@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Mobile Signer · 第一版低保真原型</title>
+<style>
+  :root { --ink:#222; --mid:#666; --line:#bbb; --soft:#f3f3f3; --bg:#e6e6e6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.5 -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+  .layout { display:grid; grid-template-columns:260px 384px minmax(280px, 1fr); gap:20px; padding:20px; align-items:start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns:1fr; justify-items:center; } }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px; width:100%; }
+  .panel h2 { font-size:15px; margin:0 0 8px; }
+  .panel h3 { font-size:13px; margin:14px 0 6px; color:var(--mid); }
+  .panel button.nav { display:block; width:100%; text-align:left; padding:6px 8px; margin:3px 0; border:1px solid var(--line);
+    background:#fff; border-radius:6px; cursor:pointer; font-size:13px; }
+  .panel button.nav:hover { background:var(--soft); }
+  .panel button.nav.on { background:#333; color:#fff; border-color:#333; }
+  .pages { display:grid; grid-template-columns:1fr 1fr; gap:3px; }
+  .pages button.nav { margin:0; padding:4px 6px; font-size:12px; }
+  .sim label { display:flex; gap:6px; align-items:flex-start; font-size:12.5px; margin:4px 0; cursor:pointer; }
+  .notes .pid { font:600 22px/1 ui-monospace, Menlo, monospace; }
+  .notes ul { padding-left:18px; margin:6px 0; }
+  .notes li { margin:3px 0; }
+  .notes .state { font-size:12px; color:var(--mid); border-top:1px solid var(--line); margin-top:12px; padding-top:8px; }
+
+  .phone { width:384px; height:780px; border:2px solid #333; border-radius:30px; background:#fff; overflow:hidden;
+    display:flex; flex-direction:column; box-shadow:0 4px 16px rgba(0,0,0,.12); }
+  .statusbar { display:flex; justify-content:space-between; padding:8px 22px 4px; font-size:12px; color:var(--mid); }
+  .appbar { display:flex; align-items:center; gap:8px; padding:6px 12px 10px; border-bottom:1px solid var(--line); min-height:46px; }
+  .appbar .back { border:1px solid var(--line); background:#fff; border-radius:6px; width:30px; height:30px; cursor:pointer; font-size:16px; }
+  .appbar .title { font-weight:600; font-size:16px; flex:1; }
+  .badge { font-size:11px; border:1px solid #333; border-radius:4px; padding:1px 5px; white-space:nowrap; }
+  .sessbar { display:flex; justify-content:space-between; gap:8px; background:#333; color:#fff; font-size:12.5px; padding:6px 14px; }
+  .sessbar:empty { display:none; }
+  .sessbar .link { color:#fff; }
+  .content { flex:1; overflow:auto; padding:14px; }
+  .foot { padding:10px 14px 16px; border-top:1px solid var(--line); }
+  .foot:empty { display:none; }
+
+  .btn { display:block; width:100%; padding:11px; margin-top:8px; border:1.5px solid #333; border-radius:8px; background:#fff;
+    font-size:15px; cursor:pointer; color:var(--ink); }
+  .btn:first-child { margin-top:0; }
+  .btn.primary { background:#333; color:#fff; }
+  .btn.demo { border-style:dashed; color:#555; font-size:13px; padding:8px; }
+  .btn.demo::before { content:"原型模拟："; }
+  .btn[disabled] { opacity:.35; cursor:default; }
+  .link { border:0; background:none; text-decoration:underline; cursor:pointer; padding:0; font-size:inherit; color:inherit; }
+  .muted { color:var(--mid); font-size:13px; }
+  h2.big { font-size:20px; margin:4px 0 10px; }
+  .card { border:1px solid var(--line); border-radius:8px; padding:10px; margin:8px 0; }
+  .kv { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px dashed #ddd; }
+  .kv:last-child { border-bottom:0; }
+  .kv b { font-weight:500; text-align:right; }
+  .sec { font-size:13px; color:var(--mid); margin:14px 0 4px; font-weight:600; }
+  .hint { background:var(--soft); border-left:4px solid #888; padding:8px 10px; font-size:13px; margin:10px 0; border-radius:4px; }
+  .warn { border:2px solid #000; padding:8px 10px; margin:10px 0; border-radius:6px; font-size:13px; }
+  .warn b::before { content:"⚠ "; }
+  .opt { display:block; width:100%; text-align:left; border:1.5px solid #333; border-radius:8px; padding:10px; margin:8px 0; background:#fff; cursor:pointer; font-size:15px; }
+  .opt small { display:block; color:var(--mid); font-size:12.5px; }
+  .opt.on { outline:3px solid #333; outline-offset:-1px; background:var(--soft); }
+  .opt[disabled] { opacity:.4; cursor:default; }
+  .opt.on::after { content:"已选"; float:right; font-size:12px; margin-top:-30px; }
+  .seg { display:flex; border:1.5px solid #333; border-radius:6px; overflow:hidden; margin:6px 0; }
+  .seg button { flex:1; padding:6px 4px; border:0; border-left:1px solid #333; background:#fff; cursor:pointer; font-size:13px; }
+  .seg button:first-child { border-left:0; }
+  .seg button.on { background:#333; color:#fff; }
+  .stepper { display:flex; align-items:center; gap:10px; }
+  .stepper button { width:34px; height:30px; border:1.5px solid #333; border-radius:6px; background:#fff; cursor:pointer; font-size:16px; }
+  .stepper span { min-width:28px; text-align:center; font-weight:600; }
+
+  .cam { height:250px; border-radius:10px; background:#4b4b4b; color:#ddd; position:relative; display:flex; align-items:center;
+    justify-content:center; text-align:center; font-size:13px; padding:20px; }
+  .cam::before { content:""; position:absolute; inset:36px 70px; border:2px dashed #bbb; border-radius:6px; }
+  .progress { height:10px; border:1px solid #333; border-radius:5px; overflow:hidden; margin:10px 0 4px; }
+  .progress i { display:block; height:100%; background:#333; width:0; transition:width .1s; }
+
+  .qr { width:228px; height:228px; margin:10px auto; display:grid; grid-template-columns:repeat(25, 1fr); border:8px solid #fff;
+    outline:1px solid #999; position:relative; }
+  .qr i.on { background:#222; }
+  .qr .fp { position:absolute; width:56px; height:56px; border:8px solid #222; background:#fff; }
+  .qr .fp::after { content:""; position:absolute; inset:8px; background:#222; }
+  .center { text-align:center; }
+
+  .addr { font:15px/1.7 ui-monospace, Menlo, Consolas, monospace; word-break:break-all; }
+  .addr span { padding:1px 2px; }
+  .addr .g1 { background:#e2e2e2; }
+  .chars { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; }
+  .chars div { border:1px solid var(--line); border-radius:6px; padding:6px; text-align:center; font:20px ui-monospace, Menlo, monospace; }
+  .chars small { display:block; font:11px sans-serif; color:var(--mid); }
+  .fpbig { font:600 34px/1.2 ui-monospace, Menlo, monospace; text-align:center; letter-spacing:2px; margin:16px 0 6px; }
+  .result { font-size:28px; font-weight:700; text-align:center; margin:14px 0; }
+
+  .typing { font:22px ui-monospace, Menlo, monospace; border-bottom:2px solid #333; padding:4px 2px; min-height:40px; }
+  .cands { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; min-height:36px; }
+  .cands button { border:1.5px solid #333; border-radius:16px; padding:5px 12px; background:#fff; cursor:pointer; font-size:14px; }
+  .kb { margin-top:8px; }
+  .kb .row { display:flex; gap:4px; justify-content:center; margin:4px 0; }
+  .kb button { flex:1; max-width:32px; height:42px; border:1px solid #999; border-radius:5px; background:#fafafa; cursor:pointer; font-size:15px; }
+  .kb button.wide { max-width:70px; font-size:12px; }
+  .kb button.space { max-width:150px; }
+  .kb button.dis { opacity:.25; cursor:default; }
+  .inputs li { margin:6px 0; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="panel" id="side">
+    <h2>三条主流程</h2>
+    <button class="nav" data-act="flow" data-arg="1">① 导入种子并导出账户</button>
+    <button class="nav" data-act="flow" data-arg="2">② 核验收款地址</button>
+    <button class="nav" data-act="flow" data-arg="3">③ 扫描、审核并签名交易</button>
+    <button class="nav" data-act="flow" data-arg="0">从首次启动开始</button>
+
+    <h3>异常分支模拟</h3>
+    <div class="sim">
+      <label><input type="checkbox" data-sim="checksum"> 助记词校验和错误</label>
+      <label><input type="checkbox" data-sim="notMine"> PSBT 不属于当前钱包</label>
+      <label><input type="checkbox" data-sim="invalid"> PSBT 验证失败</label>
+      <label><input type="checkbox" data-sim="feeWarn"> 手续费率异常（警告）</label>
+      <label><input type="checkbox" data-sim="addrMismatch"> 地址比对不一致</label>
+      <label><input type="checkbox" data-sim="authMismatch"> 授权时后端账户不一致（第二版换卡场景）</label>
+      <button class="nav" data-act="bgTimeout">模拟：退后台超时</button>
+    </div>
+
+    <h3>全部页面（直接跳转）</h3>
+    <div class="pages" id="pagelist"></div>
+    <p class="muted" style="margin-top:12px">页面编号与 <code>页面流程.md</code> 一致。所有地址、指纹、金额都是示例数据。</p>
+  </aside>
+
+  <div class="phone">
+    <div class="statusbar"><span>12:00</span><span>飞行模式 · 无 SIM</span></div>
+    <div class="appbar">
+      <button class="back" id="backBtn" data-act="back" title="返回">‹</button>
+      <div class="title" id="title"></div>
+      <span class="badge" id="secure">防截屏</span>
+    </div>
+    <div class="sessbar" id="sessbar"></div>
+    <div class="content" id="content"></div>
+    <div class="foot" id="foot"></div>
+  </div>
+
+  <section class="panel notes" id="notes"></section>
+</div>
+
+<script>
+"use strict";
+
+// Sample of BIP39 words; the real keyboard uses the full 2048-word list.
+const WORDS = ("ability able about above absent absorb abstract absurd abuse access bacon badge bag balance balcony ball bamboo banana " +
+  "cabbage cabin cable cactus cage cake call calm dad damage damp dance danger eager eagle early earn earth easily fabric face " +
+  "faculty fade faint faith gadget gain galaxy gallery game habit hair half hammer ice icon idea identify jacket jaguar jar jazz " +
+  "kangaroo keen keep ketchup lab label labor ladder machine mad magic magnet name napkin narrow nasty oak obey object oblige " +
+  "paddle page pair palace quality quantum quarter question rabbit raccoon race rack sad saddle sadness safe table tackle tag tail " +
+  "ugly umbrella unable unaware vacant vacuum vague valid wage wagon wait walk yard year yellow you zebra zero zone zoo").split(" ");
+
+const NET = { signet: "测试网络 signet", main: "主网" };
+const DEMO_SESSION = () => ({ fp: "a1b2c3d4", pass: false, net: "signet", acct: 0 });
+const ROOTS = ["G1", "H1", "W1"];
+
+const S = { sim: {} };
+let hist = [];
+let timers = [];
+
+function resetState(over) {
+  Object.assign(S, {
+    page: "H1", session: null,
+    seedMode: "12", words: [], typing: "",
+    pass: false, passBuf: "", passShow: false, kbMode: "abc", newFp: null,
+    net: "signet", acct: 0, r1Mode: "start",
+    chain: 0, idx: 0, addrOk: true, scanned: "", scanKind: "addr",
+    exportFmt: "ur", density: "中", paused: false, frame: 1,
+    scan: 0, signed: 0, verifyIdx: 0, reason: "", errText: ""
+  }, over || {});
+  hist = [];
+}
+
+// ---------- helpers ----------
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const path = w => `m/84h/${w.net === "main" ? 0 : 1}h/${w.acct}h`;
+// The current wallet is the session itself; jumping to a page that needs one creates a demo session.
+const W = () => S.session || (S.session = DEMO_SESSION());
+function prng(key) {
+  let h = 2166136261;
+  for (const c of key) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) / 4294967296; };
+}
+const B32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+function fakeAddr(key, net, taproot) {
+  const r = prng(key);
+  let s = (net === "main" ? "bc1" : "tb1") + (taproot ? "p" : "q");
+  for (let i = 0; i < (taproot ? 58 : 38); i++) s += B32[Math.floor(r() * 32)];
+  return s;
+}
+function fakeXpub(w) {
+  const r = prng("x" + w.fp + w.acct + w.net);
+  const A = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+  let s = w.net === "main" ? "xpub6" : "tpubD";
+  for (let i = 0; i < 106; i++) s += A[Math.floor(r() * A.length)];
+  return s;
+}
+const myAddr = w => fakeAddr(w.fp + w.acct + w.net + S.chain + "/" + S.idx, w.net);
+const addrHtml = a => '<div class="addr">' + a.match(/.{1,4}/g).map((g, i) => `<span class="g${i % 2}">${g}</span>`).join("") + "</div>";
+const btn = (label, go, cls) => `<button class="btn ${cls || ""}" data-go="${go}">${label}</button>`;
+const act = (label, a, arg, cls, dis) => `<button class="btn ${cls || ""}" data-act="${a}" data-arg="${arg ?? ""}" ${dis ? "disabled" : ""}>${label}</button>`;
+const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+const seg = (a, items, on) => `<div class="seg">${items.map(([v, l]) => `<button data-act="${a}" data-arg="${v}" class="${String(v) === String(on) ? "on" : ""}">${l}</button>`).join("")}</div>`;
+function qrHtml() {
+  return `<div class="qr" id="qr"><span class="fp" style="left:0;top:0"></span><span class="fp" style="right:0;top:0"></span><span class="fp" style="left:0;bottom:0"></span></div>`;
+}
+function fillQr(seed) {
+  const el = document.getElementById("qr");
+  if (!el) return;
+  const r = prng(String(seed));
+  el.querySelectorAll("i").forEach(n => n.remove());
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < 625; i++) { const n = document.createElement("i"); if (r() > 0.5) n.className = "on"; frag.appendChild(n); }
+  el.prepend(frag);
+}
+function animateQr(total) {
+  S.frame = 1;
+  fillQr(S.frame);
+  if (total > 1 && !S.paused) {
+    timers.push(setInterval(() => {
+      S.frame = S.frame % total + 1;
+      fillQr(S.frame);
+      const f = document.getElementById("frame");
+      if (f) f.textContent = `第 ${S.frame} / ${total} 帧`;
+    }, 300));
+  }
+}
+const framesFor = (kind) => ({ psbt: { "低": 60, "中": 20, "高": 6 }, acct: { "低": 8, "中": 3, "高": 1 } })[kind][S.density];
+
+function computeFp() { S.newFp = S.pass ? "5e6f7a8b" : "a1b2c3d4"; }
+function resetSeedInput() { S.words = []; S.typing = ""; S.pass = false; S.passBuf = ""; S.passShow = false; S.kbMode = "abc"; S.newFp = null; }
+function afterSeedEntered() { go("K4", { replace: true }); }
+function scanDone() {
+  const w = W();
+  if (S.sim.notMine) {
+    S.reason = `这笔交易不属于当前钱包：没有任何输入能由当前钱包（指纹 ${w.fp}，${path(w)}）推算出来。请确认导入的种子、passphrase、网络和账户编号与 Sparrow 中的钱包一致。`;
+    go("T7", { replace: true });
+  } else if (S.sim.invalid) {
+    S.reason = "输入 #1 的 non_witness_utxo 与 witness_utxo 记录的金额不一致，拒绝签名。";
+    go("T7", { replace: true });
+  } else go("T2", { replace: true });
+}
+
+// ---------- screens ----------
+const SC = {
+  G1: { title: "欢迎使用", back: false,
+    body: () => `
+      <h2 class="big">使用前请确认</h2>
+      <div class="card">
+        <div class="kv"><span>□ 这是一台专用手机，系统未 Root，仍在获得安全更新</span></div>
+        <div class="kv"><span>□ 已拔掉 SIM 卡</span></div>
+        <div class="kv"><span>□ 已打开飞行模式，关闭 Wi-Fi 和蓝牙</span></div>
+        <div class="kv"><span>□ 与电脑只用二维码交换数据</span></div>
+        <div class="kv"><span>□ 种子备份与手机分开保管</span></div>
+      </div>
+      <div class="warn"><b>安全边界</b><br>种子模式下，会话期间私钥位于手机内存，安全性弱于 SeedSigner 这样的专用设备。<br>独立安全审计完成前，不要用于真实资产。</div>`,
+    foot: () => btn("我已了解，下一步", "G2", "primary") },
+
+  G2: { title: "相机检查",
+    body: () => `
+      <p>请在飞行模式下对准任意二维码，确认相机可以正常识别。</p>
+      <div class="cam">相机取景区</div>
+      ${kv("飞行模式", "已开启")}${kv("相机", "等待识别")}`,
+    foot: () => act("识别成功，进入首页", "camOk", "", "demo") },
+
+  H1: { title: "Open Mobile Signer", back: false,
+    body: () => `
+      <h2 class="big">选择模式</h2>
+      <p class="muted">每次使用都从导入种子开始。手机不保存任何钱包信息，结束会话后全部擦除。</p>
+      ${S.session ? `<div class="hint">当前会话进行中（指纹 ${S.session.fp}）。换一份种子需要先结束会话。</div>` : ""}
+      <button class="opt" data-act="startSeed" ${S.session ? "disabled" : ""}>种子模式<small>扫描 SeedQR，或用内置键盘输入 12 / 24 个词</small></button>
+      <button class="opt" disabled>卡片模式<small>第二版：Satochip 智能卡</small></button>
+      <p class="muted" style="margin-top:16px">测试版：独立安全审计完成前不要用于真实资产。</p>`,
+    foot: () => S.session ? act("回到钱包主页", "toHome", "", "primary") : "" },
+
+  K1: { title: "导入种子", secure: true,
+    body: () => `
+      <p class="muted">种子只在本次会话的内存中使用，会话结束即擦除，不会写入手机存储。</p>
+      <button class="opt" data-act="seedMode" data-arg="qr">扫描种子二维码<small>标准 SeedQR、CompactSeedQR、助记词明文</small></button>
+      <button class="opt" data-act="seedMode" data-arg="12">输入 12 个词<small>App 内置词表键盘，不经过系统输入法</small></button>
+      <button class="opt" data-act="seedMode" data-arg="24">输入 24 个词<small>App 内置词表键盘，不经过系统输入法</small></button>`,
+    foot: () => act("取消", "home") },
+
+  K2: { title: "扫描种子二维码", secure: true,
+    body: () => `<div class="cam">对准 SeedQR / CompactSeedQR</div>
+      <p class="muted">只接受标准 SeedQR、CompactSeedQR 和助记词明文。其他二维码不会被当作种子。</p>`,
+    foot: () => act("扫到 CompactSeedQR", "seedQrOk", "", "demo") + act("扫到非种子二维码", "seedQrBad", "", "demo") },
+
+  K3: { title: "输入助记词", secure: true,
+    body: () => {
+      const total = S.seedMode === "24" ? 24 : 12;
+      const cands = S.typing ? WORDS.filter(w => w.startsWith(S.typing)).slice(0, 6) : [];
+      const ok = ch => WORDS.some(w => w.startsWith(S.typing + ch));
+      const row = r => `<div class="row">${[...r].map(ch => `<button data-act="key" data-arg="${ch}" class="${ok(ch) ? "" : "dis"}">${ch}</button>`).join("")}</div>`;
+      return `
+        <div class="muted">第 ${S.words.length + 1} / ${total} 个词${S.words.length ? `　上一个：${S.words[S.words.length - 1]}` : ""}</div>
+        <div class="typing">${S.typing || ""}▏</div>
+        <div class="cands">${cands.length ? cands.map(w => `<button data-act="pickWord" data-arg="${w}">${w}</button>`).join("") : `<span class="muted">输入前几个字母，从候选词中选择</span>`}</div>
+        <div class="kb">${row("qwertyuiop")}${row("asdfghjkl")}
+          <div class="row">${[..."zxcvbnm"].map(ch => `<button data-act="key" data-arg="${ch}" class="${ok(ch) ? "" : "dis"}">${ch}</button>`).join("")}
+          <button class="wide" data-act="del">⌫</button></div></div>`;
+    },
+    foot: () => act("自动填完剩余的词", "fillWords", "", "demo") },
+
+  K4: { title: "passphrase", secure: true,
+    body: () => `
+      <p>这份种子是否搭配 passphrase？</p>
+      <div class="hint">同一份助记词配不同的 passphrase 会得到不同的钱包。passphrase 不在助记词备份里，忘记后资金无法恢复。</div>
+      <button class="opt" data-act="noPass">不使用 passphrase</button>
+      <button class="opt" data-act="toPass">输入 passphrase<small>App 内置键盘，不经过系统输入法</small></button>`,
+    foot: () => "" },
+
+  K5: { title: "输入 passphrase", secure: true,
+    body: () => {
+      const rows = S.kbMode === "123" ? ["1234567890", "-/:;()$&@\"", ".,?!'#%*+="]
+        : S.kbMode === "ABC" ? ["QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+      const r = s => `<div class="row">${[...s].map(ch => `<button data-act="pkey" data-arg="${esc(ch)}">${esc(ch)}</button>`).join("")}</div>`;
+      const next = { abc: "ABC", ABC: "123", "123": "abc" }[S.kbMode];
+      return `
+        <div class="typing">${S.passShow ? esc(S.passBuf) : "•".repeat(S.passBuf.length)}▏</div>
+        <p class="muted">${S.passBuf.length} 个字符　<button class="link" data-act="passShow">${S.passShow ? "隐藏" : "显示"}</button></p>
+        <div class="kb">${rows.map(r).join("")}
+          <div class="row"><button class="wide" data-act="kbMode">${next}</button><button class="space" data-act="pkey" data-arg=" ">空格</button><button class="wide" data-act="pdel">⌫</button></div></div>`;
+    },
+    foot: () => act("确认", "passOk", "", "primary", !S.passBuf.length) },
+
+  K6: { title: "确认指纹", secure: true,
+    body: () => `
+      <p class="center">主密钥指纹</p>
+      <div class="fpbig">${S.newFp}</div>
+      <p class="center muted">passphrase：${S.pass ? "已使用" : "未使用"}</p>
+      <div class="hint">请与备份时记录的指纹核对。不一致通常是助记词或 passphrase 输错了。</div>`,
+    foot: () => act("指纹正确，继续", "fpOk", "", "primary") + act("不对，重新导入", "reimport") },
+
+  K7: { title: "无法导入", secure: true,
+    body: () => `<div class="result">无法导入</div><div class="warn"><b>原因</b><br>${esc(S.reason)}</div>
+      <p class="muted">已输入的内容已从内存中清除。</p>`,
+    foot: () => act("重新导入", "reimport", "", "primary") + act("取消", "home") },
+
+  R1: { title: "账户设置",
+    body: () => {
+      const w = { net: S.net, acct: S.acct };
+      return `
+        ${kv("主密钥指纹", W().fp)}${kv("脚本类型", "原生隔离见证 P2WPKH（BIP84）")}
+        <div class="sec">网络</div>${seg("setNet", [["signet", "测试网络 signet"], ["main", "主网"]], S.net)}
+        <div class="sec">账户编号</div>
+        <div class="stepper"><button data-act="acct" data-arg="-1">−</button><span>${S.acct}</span><button data-act="acct" data-arg="1">+</button>
+          <span class="muted">派生路径 ${path(w)}</span></div>
+        <div class="hint">${S.r1Mode === "start" ? "默认测试网络、账户 0，与 Sparrow 中的钱包保持一致。之后可以在钱包主页更改。"
+          : "种子模式直接用会话中的种子重新读取账户，不需要重新导入。更改后，账户导出和收款地址都随之改变。"}</div>`;
+    },
+    foot: () => S.r1Mode === "start" ? act("进入钱包主页", "r1Ok", "", "primary")
+      : act("确认", "r1Ok", "", "primary") + act("取消", "back") },
+
+  W1: { title: "钱包主页", back: false,
+    body: () => { const w = W(); return `
+      <div class="card">${kv("主密钥指纹", w.fp)}${kv("网络", NET[w.net])}${kv("派生路径", path(w))}${kv("脚本类型", "P2WPKH")}${kv("passphrase", w.pass ? "已使用" : "未使用")}</div>
+      <div style="margin-top:14px">${btn("导出账户到 Sparrow", "W2")}${act("核验收款地址", "startAddr")}${act("更改网络或账户", "changeAcct")}</div>
+      <p class="muted">手机不保存这个钱包。结束会话后需要重新导入种子。换一份种子也要先结束会话。</p>`; },
+    foot: () => act("扫描交易", "startScan", "", "primary") + btn("结束会话", "E1") },
+
+  W2: { title: "导出账户",
+    body: () => { const w = W(); return `
+      ${seg("fmt", [["ur", "UR crypto-account"], ["text", "xpub 文本"]], S.exportFmt)}
+      ${qrHtml()}
+      <p class="center muted" id="frame">${S.exportFmt === "ur" ? `第 1 / ${framesFor("acct")} 帧` : "单帧"}</p>
+      ${S.exportFmt === "ur" ? `<div class="sec">密度</div>${seg("density", [["低", "低"], ["中", "中"], ["高", "高"]], S.density)}` :
+        `<div class="addr" style="font-size:12px">[${w.fp}/84h/${w.net === "main" ? 0 : 1}h/${w.acct}h]${fakeXpub(w)}</div>`}
+      <p class="muted">在 Sparrow 中按导入 SeedSigner 的方式扫描此二维码，建立观察钱包。</p>`; },
+    mount: () => animateQr(S.exportFmt === "ur" ? framesFor("acct") : 1),
+    foot: () => act(S.paused ? "继续播放" : "暂停", "pause") + act("下一步：核对收款地址", "startAddr", "", "primary") },
+
+  A1: { title: "核验收款地址",
+    body: () => { const w = W(); return `
+      <div class="muted">当前钱包：${w.fp} · ${NET[w.net]} · 账户 ${w.acct}</div>
+      ${seg("chain", [[0, "收款地址"], [1, "找零地址"]], S.chain)}
+      <div class="stepper" style="margin:10px 0"><span class="muted">序号</span><button data-act="idx" data-arg="-1">−</button><span>${S.idx}</span><button data-act="idx" data-arg="1">+</button></div>
+      <div class="card">${addrHtml(myAddr(w))}<p class="muted" style="margin:6px 0 0">${path(w)}/${S.chain}/${S.idx}</p></div>
+      <div class="hint">地址由当前钱包在手机上推算。请与 Sparrow 显示的同一序号地址逐段比对。</div>`; },
+    foot: () => btn("扫描 Sparrow 显示的地址", "A2", "primary") },
+
+  A2: { title: "扫描地址",
+    body: () => `<div class="cam">对准 Sparrow 显示的地址二维码</div>
+      <p class="muted">可识别地址文本或 bitcoin: 链接。只与当前选择的${S.chain ? "找零" : "收款"}地址第 ${S.idx} 个比对。</p>`,
+    foot: () => act("扫到地址文本", "addrScan", "addr", "demo") + act("扫到 bitcoin: 链接", "addrScan", "uri", "demo") },
+
+  A3: { title: "比对结果",
+    body: () => `
+      <div class="result">${S.addrOk ? "✓ 一致" : "✗ 不一致"}</div>
+      <div class="sec">手机推算（${S.chain ? "找零" : "收款"}地址第 ${S.idx} 个）</div><div class="card">${addrHtml(myAddr(W()))}</div>
+      <div class="sec">扫描到${S.scanKind === "uri" ? "（bitcoin: 链接）" : ""}</div><div class="card">${addrHtml(S.scanned)}</div>
+      ${S.addrOk ? "" : `<div class="warn"><b>不要使用这个地址</b><br>电脑显示的地址不属于当前钱包的这个序号。先确认 Sparrow 显示的序号和账户；序号一致仍不一致时，电脑可能已被入侵。</div>`}`,
+    foot: () => act("核对下一个序号", "nextIdx", "", "primary") + act("返回钱包主页", "toHome") },
+
+  T1: { title: "扫描交易",
+    body: () => `<div class="cam">对准 Sparrow 显示的交易二维码</div>
+      <div class="progress"><i id="prog"></i></div>
+      <p class="muted" id="progText">等待首帧…</p>
+      <p class="muted">支持 UR、BBQr、Specter 分帧、base64、Base43。按首帧识别格式；不同交易的帧不会混在一起。</p>`,
+    mount: () => {
+      S.scan = 0;
+      timers.push(setInterval(() => {
+        S.scan++;
+        const p = document.getElementById("prog"), t = document.getElementById("progText");
+        if (p) p.style.width = (S.scan / 30 * 100) + "%";
+        if (t) t.textContent = `UR crypto-psbt · 已收到 ${S.scan} / 30 帧`;
+        if (S.scan >= 30) scanDone();
+      }, 120));
+    },
+    foot: () => act("重新开始", "rescan") + act("扫码失败（载荷过大）", "scanFail", "", "demo") },
+
+  T2: { title: "审核交易", secure: true,
+    body: () => { const w = W(); const pays = payees(w); return `
+      ${S.sim.feeWarn ? `<div class="warn"><b>警告</b><br>手续费率 152.4 sat/vB，远高于常见水平。确认这是你想要的手续费。</div>` : ""}
+      <div class="sec">对外付款（${pays.length}）</div>
+      ${pays.map((p, i) => `<div class="card">${addrHtml(p.a)}
+        ${kv("地址类型", p.t)}${kv("金额", p.v + " BTC")}
+        <button class="link" data-act="verifyAddr" data-arg="${i}">逐字符核对</button></div>`).join("")}
+      <div class="sec">找零</div>
+      <div class="card">${kv("金额", "0.00483210 BTC")}<p class="muted" style="margin:4px 0 0">✓ 已由本钱包描述符验证</p></div>
+      <div class="sec">手续费</div>
+      <div class="card">${S.sim.feeWarn ? kv("金额", "22,710 sat") + kv("费率", "152.4 sat/vB") : kv("金额", "1,240 sat") + kv("费率", "8.3 sat/vB")}</div>
+      <div class="sec">交易属性</div>
+      <div class="card">${kv("网络", NET[w.net])}${kv("输入", "2")}${kv("输出", "3")}</div>`; },
+    foot: () => act("确认并签名", "confirmSign", "", "primary") + act("取消", "toHome") },
+
+  T3: { title: "逐字符核对", secure: true,
+    body: () => { const p = payees(W())[S.verifyIdx]; return `
+      <p class="muted">对外付款 ${S.verifyIdx + 1} · ${p.v} BTC</p>
+      <div class="chars">${p.a.match(/.{1,4}/g).map((g, i) => `<div>${g}<small>${i + 1}</small></div>`).join("")}</div>
+      <p class="muted">请与收款方给出的地址逐组比对，每组 4 个字符。</p>`; },
+    foot: () => act("核对完毕", "back", "", "primary") },
+
+  T4: { title: "账户不一致", secure: true, back: false,
+    body: () => { const w = W(); return `
+      <div class="result">✗ 不一致</div>
+      <p>签名后端在当前钱包派生路径上的账户与当前钱包不一致，没有签任何输入。</p>
+      <div class="card">${kv("当前钱包指纹", w.fp)}${kv("后端返回指纹", "9f8e7d6c")}</div>
+      <div class="hint">种子模式下后端就是建立当前钱包的那份种子，正常不会出现。第二版卡片模式下，签名时贴了另一张卡会到这里。</div>`; },
+    foot: () => act("返回钱包主页", "toHome", "", "primary") },
+
+  T5: { title: "签名中", secure: true, back: false,
+    body: () => { const w = W(); const st = i => S.signed > i ? "✓ 已签名，已验签" : S.signed === i ? "签名中…" : "等待"; return `
+      <p>正在按冻结的审核数据逐个签名，每条签名都用预期公钥验证后才写入交易。</p>
+      <ol class="inputs">
+        <li>输入 #1 · ${path(w)}/0/3 — <b>${st(0)}</b></li>
+        <li>输入 #2 · ${path(w)}/1/1 — <b>${st(1)}</b></li>
+      </ol>`; },
+    mount: () => timers.push(setTimeout(() => { S.signed++; if (S.signed >= 2) go("T6", { replace: true }); else render(); }, 800)),
+    foot: () => act("取消签名", "toHome") },
+
+  T6: { title: "已签交易", secure: true, back: false,
+    body: () => `
+      ${qrHtml()}
+      <p class="center muted" id="frame">第 1 / ${framesFor("psbt")} 帧</p>
+      <div class="sec">密度</div>${seg("density", [["低", "低"], ["中", "中"], ["高", "高"]], S.density)}
+      <p class="muted">在 Sparrow 中扫描此二维码，合并签名后最终化并广播。二维码只含未签名交易和签名，其余字段已裁剪。</p>`,
+    mount: () => animateQr(framesFor("psbt")),
+    foot: () => act(S.paused ? "继续播放" : "暂停", "pause") + act("完成，返回钱包主页", "toHome", "", "primary") },
+
+  T7: { title: "无法审核", back: false,
+    body: () => `<div class="result">✗ 已拒绝</div><div class="warn"><b>原因</b><br>${esc(S.reason)}</div>`,
+    foot: () => act("重新扫描", "startScan", "", "primary") + act("返回钱包主页", "toHome") },
+
+  E1: { title: "结束会话",
+    body: () => `
+      <p>结束会话会擦除内存中的种子和当前钱包。之后需要从选择模式重新开始，再次导入种子。</p>
+      ${S.session ? "" : `<p class="muted">（当前没有会话）</p>`}`,
+    foot: () => act("结束会话", "endSession", "", "primary") + act("取消", "back") },
+
+  E2: { title: "会话已结束", back: false,
+    body: () => `<div class="result">会话已结束</div>
+      <p>App 在后台停留超过设定时长，会话已自动结束，内存中的种子和当前钱包已擦除。</p>
+      <p class="muted">进行中的审核或签名已取消。需要重新导入种子，再重新扫描交易。</p>`,
+    foot: () => act("返回首页", "home", "", "primary") },
+
+  E3: { title: "出错了", back: false,
+    body: () => `<div class="result">扫描失败</div><div class="warn"><b>原因</b><br>${esc(S.errText)}</div>`,
+    foot: () => act("重新扫描", "startScan", "", "primary") + act("返回钱包主页", "toHome") }
+};
+
+function payees(w) {
+  return [
+    { a: fakeAddr("pay1" + w.net, w.net), t: "P2WPKH", v: "0.01500000" },
+    { a: fakeAddr("pay2" + w.net, w.net, true), t: "P2TR", v: "0.00250000" }
+  ];
+}
+
+// ---------- actions ----------
+const ACT = {
+  back: () => back(),
+  home: () => home(),
+  toHome: () => toHome(),
+  flow: n => {
+    n = Number(n);
+    resetState(n >= 2 ? { session: DEMO_SESSION(), page: "W1" } : {});
+    if (n === 0) S.page = "G1";
+    render();
+  },
+  camOk: () => home(),
+  startSeed: () => { hist = []; S.page = "H1"; resetSeedInput(); go("K1"); },
+  seedMode: m => { S.seedMode = m; S.words = []; S.typing = ""; go(m === "qr" ? "K2" : "K3"); },
+  seedQrOk: () => {
+    if (S.sim.checksum) { S.reason = "助记词校验和错误。请检查 SeedQR 是否完整、是否属于这份备份。"; go("K7"); }
+    else afterSeedEntered();
+  },
+  seedQrBad: () => { S.reason = "这不是种子二维码。只接受标准 SeedQR、CompactSeedQR 或助记词明文。"; go("K7"); },
+  key: ch => { if (WORDS.some(w => w.startsWith(S.typing + ch))) { S.typing += ch; render(); } },
+  del: () => { S.typing = S.typing.slice(0, -1); render(); },
+  pickWord: w => { S.words.push(w); S.typing = ""; finishWordsIfDone(); },
+  fillWords: () => {
+    const total = S.seedMode === "24" ? 24 : 12;
+    const r = prng("fill" + S.words.length);
+    while (S.words.length < total) S.words.push(WORDS[Math.floor(r() * WORDS.length)]);
+    S.typing = "";
+    finishWordsIfDone();
+  },
+  noPass: () => { S.pass = false; computeFp(); go("K6"); },
+  toPass: () => { S.passBuf = ""; S.passShow = false; S.kbMode = "abc"; go("K5"); },
+  pkey: ch => { S.passBuf += ch; render(); },
+  pdel: () => { S.passBuf = S.passBuf.slice(0, -1); render(); },
+  passShow: () => { S.passShow = !S.passShow; render(); },
+  kbMode: () => { S.kbMode = { abc: "ABC", ABC: "123", "123": "abc" }[S.kbMode]; render(); },
+  passOk: () => { if (!S.passBuf.length) return; S.pass = true; S.passBuf = ""; computeFp(); go("K6"); },
+  fpOk: () => {
+    S.session = { fp: S.newFp, pass: S.pass, net: "signet", acct: 0 };
+    S.words = [];
+    S.net = "signet"; S.acct = 0; S.r1Mode = "start";
+    hist = []; S.page = "R1"; render();
+  },
+  reimport: () => { resetSeedInput(); go("K1"); },
+  setNet: n => { S.net = n; render(); },
+  acct: d => { S.acct = Math.max(0, S.acct + Number(d)); render(); },
+  r1Ok: () => { const w = W(); w.net = S.net; w.acct = S.acct; toHome(); },
+  changeAcct: () => { const w = W(); S.net = w.net; S.acct = w.acct; S.r1Mode = "change"; go("R1"); },
+  startAddr: () => { S.chain = 0; S.idx = 0; go("A1"); },
+  chain: c => { S.chain = Number(c); render(); },
+  idx: d => { S.idx = Math.max(0, S.idx + Number(d)); render(); },
+  addrScan: kind => {
+    const w = W();
+    S.scanKind = kind;
+    S.addrOk = !S.sim.addrMismatch;
+    S.scanned = S.addrOk ? myAddr(w) : fakeAddr("attacker" + S.idx, w.net);
+    go("A3", { replace: true });
+  },
+  nextIdx: () => { S.idx++; back(); },
+  fmt: f => { S.exportFmt = f; render(); },
+  density: d => { S.density = d; render(); },
+  pause: () => { S.paused = !S.paused; render(); },
+  startScan: () => { W(); hist = []; S.page = "W1"; go("T1"); },
+  rescan: () => render(),
+  scanFail: () => { S.errText = "二维码数据不完整或超过大小上限。请在电脑上重新显示二维码，再重新扫描。"; go("E3", { replace: true }); },
+  verifyAddr: i => { S.verifyIdx = Number(i); go("T3"); },
+  confirmSign: () => {
+    if (S.sim.authMismatch) { go("T4", { replace: true }); return; }
+    S.signed = 0; go("T5", { replace: true });
+  },
+  endSession: () => { S.session = null; resetSeedInput(); home(); },
+  bgTimeout: () => { S.session = null; resetSeedInput(); hist = []; S.page = "E2"; render(); },
+  jump: id => {
+    if (/^(R1|W|A|T|E1|E3)/.test(id)) W();
+    if (id === "R1") { S.net = W().net; S.acct = W().acct; S.r1Mode = "change"; }
+    if (id === "K6" && !S.newFp) computeFp();
+    if (id === "A3" && !S.scanned) ACT.addrScan("addr");
+    if (id === "T5") S.signed = 0;
+    if (id === "T7" && !S.reason) S.reason = "这笔交易不属于当前钱包。";
+    if (id === "E3" && !S.errText) S.errText = "二维码数据不完整或超过大小上限。";
+    if (id === "K7" && !S.reason) S.reason = "助记词校验和错误。";
+    hist = ROOTS.includes(id) ? [] : [S.session ? "W1" : "H1"];
+    S.page = id; render();
+  }
+};
+function finishWordsIfDone() {
+  const total = S.seedMode === "24" ? 24 : 12;
+  if (S.words.length < total) { render(); return; }
+  if (S.sim.checksum) { S.reason = "助记词校验和错误。请逐个检查输入的词和顺序。"; S.words = []; go("K7", { replace: true }); }
+  else afterSeedEntered();
+}
+
+// ---------- notes ----------
+const NOTES = {
+  G1: ["部署要求与安全说明", ["只在首次启动展示，日常签名前不重复。", "内容来自部署要求和种子模式的安全边界。"], ["02 第 2、3 节", "04 第 3 节第 15 条"]],
+  G2: ["相机检查", ["在飞行模式下实际验证相机可用。"], ["02 第 3 节"]],
+  H1: ["首页：选择模式", ["每次会话从这里开始；第一版只有种子模式，卡片模式入口第二版启用。", "手机不保存任何钱包，所以首页没有钱包列表。", "会话进行中时不会回到这里，换种子必须先结束会话。"], ["04 第 3.3 节"]],
+  K1: ["选择导入方式", ["种子导入页面属于后端页面。", "种子只在本次会话的内存中。"], ["04 第 1 节", "02 第 4 节"]],
+  K2: ["扫描种子二维码", ["只接受标准 SeedQR、CompactSeedQR、助记词明文。", "扫描结果以 ByteArray 传入 Rust 后立即填零。"], ["04 第 4.1 节", "02 第 4 节"]],
+  K3: ["词表键盘", ["App 内置键盘，不经过系统输入法。", "不能组成任何 BIP39 词的字母置灰，从候选词中选择。", "每选定一个词只把序号交给 Rust，Kotlin 不拼接字符串。", "原型只含部分示例词。"], ["02 第 4 节", "03 第 7.2 节 seed_views.py"]],
+  K4: ["是否使用 passphrase", ["显式的一步，必须明确选择。"], ["04 第 3 节第 10 条", "02 第 4 节"]],
+  K5: ["passphrase 键盘", ["App 内置键盘，支持大小写、数字和符号。", "以 ByteArray 传入 Rust 后填零。"], ["02 第 4 节"]],
+  K6: ["指纹确认", ["用户与备份记录的指纹核对，确认后种子会话开始。"], ["02 第 4 节", "04 第 3.3 节"]],
+  K7: ["种子错误", ["校验和错误、非种子二维码。", "原因由 Rust 给出，已输入内容清除。"], ["04 第 3 节第 9 条"]],
+  R1: ["账户设置", ["选择网络（主网 / 阶段 0 选定的测试网络）与 BIP84 账户编号，默认测试网络、账户 0。", "core 用 get_account 读出 xpub 与指纹，组成当前钱包的描述符。", "钱包主页可以再次进入更改；种子模式不需要重新导入。", "只显示公开信息，不要求防截屏。"], ["04 第 3.3 节"]],
+  W1: ["钱包主页", ["显示当前钱包的指纹、网络与派生路径。", "入口：扫描交易、账户导出、收款地址核验、更改网络或账户、结束会话。", "签完交易回到这里，会话保留。", "只显示公开信息，不要求防截屏。"], ["04 第 3.3 节"]],
+  W2: ["账户导出", ["默认 UR crypto-account，可切换为 [指纹/路径]xpub 文本。", "低 / 中 / 高三档密度，可暂停。", "xpub 不是秘密，不要求防截屏。"], ["04 第 4.1 节"]],
+  A1: ["收款地址核验", ["由当前钱包描述符本地派生。", "可切换收款 / 找零链，用明确序号，不做全路径搜索。", "地址每 4 个字符一组，深浅交替便于比对。"], ["04 第 3 节第 6 条"]],
+  A2: ["扫描地址", ["接受地址文本或 bitcoin: 链接。", "只与当前序号比对。"], ["04 第 4.1 节"]],
+  A3: ["比对结果", ["一致 / 不一致；不一致时给出处理建议。"], ["02 第 3 节"]],
+  T1: ["扫描交易", ["扫描进度、重新开始。", "按首帧识别格式，重组中途类型改变即中止。", "扫完后由 core 用当前钱包核验输入归属。"], ["04 第 3.3、4.1 节", "06 第 5 节"]],
+  T2: ["交易审核", ["字段：对外付款（完整地址、类型、金额）、找零、手续费与费率、交易属性、警告。", "数据全部来自 core，壳应用不计算。", "确认后数据冻结，签名计划由它生成；种子已在会话中，直接签名。"], ["04 第 3.2 节"]],
+  T3: ["逐字符核对", ["完整地址按 4 字符分组编号显示。"], ["04 第 3.2 节"]],
+  T4: ["账户不一致", ["授权时 core 用 get_account 比对后端账户与当前钱包，不一致即拒绝签名。", "种子模式正常不会出现；为第二版换卡场景和故障注入测试保留。"], ["04 第 3.3 节"]],
+  T5: ["签名中", ["逐条返回、逐条验签，通过后才记入进度。", "种子模式一次性完成，第一版界面不出现“已中断”。", "取消后迟到的结果一律丢弃。"], ["04 第 1、1.1 节"]],
+  T6: ["已签交易二维码", ["UR crypto-psbt，只含未签名交易与 partial_sigs。", "三档密度，可暂停。", "完成后回到钱包主页，会话保留，可以接着签下一笔。"], ["04 第 3 节第 12 条、第 4.1 节"]],
+  T7: ["拒绝审核", ["原文展示 core 给出的原因。", "例：没有任何输入属于当前钱包；PSBT 验证失败。"], ["04 第 3.1、3.3 节"]],
+  E1: ["结束会话确认", ["擦除内存中的种子和当前钱包，回到首页。", "会话中的页面顶部始终有“结束会话”入口。"], ["02 第 4 节", "04 第 3.3 节"]],
+  E2: ["会话已结束", ["退后台超时触发；进行中的流程取消。"], ["02 第 4 节"]],
+  E3: ["通用错误", ["例：扫码载荷过大或不完整。"], ["06 第 5 节"]]
+};
+const GROUPS = [["引导", "G1 G2"], ["首页", "H1"], ["种子导入", "K1 K2 K3 K4 K5 K6 K7"], ["当前钱包", "R1 W1 W2"],
+  ["地址核验", "A1 A2 A3"], ["签名", "T1 T2 T3 T4 T5 T6 T7"], ["全局", "E1 E2 E3"]];
+
+function renderSide() {
+  document.getElementById("pagelist").innerHTML = GROUPS.map(([g, ids]) =>
+    `<div style="grid-column:1/-1;font-size:12px;color:#666;margin-top:6px">${g}</div>` +
+    ids.split(" ").map(id => `<button class="nav ${S.page === id ? "on" : ""}" data-act="jump" data-arg="${id}">${id} ${NOTES[id][0]}</button>`).join("")).join("");
+  document.querySelectorAll("[data-sim]").forEach(c => { c.checked = !!S.sim[c.dataset.sim]; });
+}
+function renderNotes() {
+  const [name, items, refs] = NOTES[S.page];
+  const sc = SC[S.page];
+  const w = S.session;
+  document.getElementById("notes").innerHTML = `
+    <div class="pid">${S.page}</div>
+    <h2 style="margin-top:6px">${name}</h2>
+    <p>${sc.secure ? '<span class="badge">防截屏 FLAG_SECURE</span>' : '<span class="muted">不要求防截屏</span>'}</p>
+    <ul>${items.map(i => `<li>${esc(i)}</li>`).join("")}</ul>
+    <p class="muted">依据：${refs.map(esc).join("；")}</p>
+    <div class="state">当前状态：会话 ${w ? `进行中，指纹 ${w.fp}，${NET[w.net]}，账户 ${w.acct}` : "无"}；返回栈 ${hist.length} 层</div>`;
+}
+
+// ---------- router ----------
+function clearTimers() { timers.forEach(t => { clearInterval(t); clearTimeout(t); }); timers = []; }
+function render() {
+  clearTimers();
+  const sc = SC[S.page];
+  const w = S.session;
+  document.getElementById("title").textContent = sc.title;
+  document.getElementById("secure").style.display = sc.secure ? "" : "none";
+  document.getElementById("backBtn").style.visibility = sc.back === false || !hist.length ? "hidden" : "visible";
+  document.getElementById("sessbar").innerHTML = w && !["H1", "E1", "E2"].includes(S.page)
+    ? `<span>会话中 · ${w.fp} · ${w.net === "main" ? "主网" : "signet"} · 账户 ${w.acct}</span><button class="link" data-go="E1">结束会话</button>` : "";
+  document.getElementById("content").innerHTML = sc.body();
+  document.getElementById("foot").innerHTML = sc.foot ? sc.foot() : "";
+  if (sc.mount) sc.mount();
+  renderSide();
+  renderNotes();
+}
+function go(id, opt) {
+  if (!(opt && opt.replace) && S.page) hist.push(S.page);
+  S.page = id;
+  render();
+  document.getElementById("content").scrollTop = 0;
+}
+function back() { if (hist.length) { S.page = hist.pop(); render(); } }
+function home() { hist = []; S.page = "H1"; render(); }
+function toHome() { hist = []; S.page = S.session ? "W1" : "H1"; render(); }
+
+document.addEventListener("click", e => {
+  const g = e.target.closest("[data-go]");
+  if (g) { go(g.dataset.go); return; }
+  const a = e.target.closest("[data-act]");
+  if (a && !a.disabled && !a.classList.contains("dis")) ACT[a.dataset.act](a.dataset.arg, a);
+});
+document.addEventListener("change", e => {
+  const k = e.target.dataset && e.target.dataset.sim;
+  if (k) { S.sim[k] = e.target.checked; renderNotes(); }
+});
+
+resetState();
+render();
+</script>
+</body>
+</html>
