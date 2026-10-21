@@ -1,0 +1,18 @@
+[
+  {
+    "id": "specter_multisig_5_frames",
+    "decodepsbt": "accepted",
+    "inputs": 3,
+    "outputs": 1,
+    "analysis_next": "signer",
+    "analysis_error": null
+  },
+  {
+    "id": "base43_single_frame",
+    "decodepsbt": "accepted",
+    "inputs": 1,
+    "outputs": 2,
+    "analysis_next": "signer",
+    "analysis_error": null
+  }
+]

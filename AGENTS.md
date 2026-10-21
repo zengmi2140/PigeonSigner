@@ -27,7 +27,7 @@
 6. **签名计划在调用后端前生成并与会话绑定**。续签前核对账户与预期公钥；取消后的迟到回调一律丢弃。
 7. **会话不跨重启**。取消、退后台超时、进程退出即结束。
 8. **Rust 工作区不碰平台**。不联网、不碰文件系统（`oms-cli` 除外）、不打印；平台能力通过 trait 注入。手机上不持久化任何秘密或钱包信息。
-9. **秘密只在 Rust 里活着**，全部 `Zeroizing`；壳应用只以可清零的字节数组和整数短暂经手。
+9. **秘密只在 Rust 里活着**，自有秘密类型全部 `Zeroizing`，上游与编译器副本按 `02` 第 4 节分层处理；种子二维码在 Rust 侧解码；壳应用只以可清零的字节数组和整数短暂经手；会话结束即退出进程。
 10. **依赖方向只允许自上而下**：`app-* → oms-ffi → {oms-core, oms-signer-*} → oms-signer-api`。后端之间不互相依赖；`oms-signer-seed-testing` 只能是 dev-dependency。
 11. **新增后端不修改 `oms-core`、`oms-signer-api` 与已有后端**。若必须修改，停下来报告。
 12. **`Signer` 契约按卡片后端设计**：异步、逐条返回、可中断、可取消、可续签，不因当前只有种子后端而简化。
@@ -41,9 +41,9 @@
 - `Cargo.lock` 提交，不批量 `cargo update`。
 - Android 不引入 Google Play Services、ML Kit、任何统计或崩溃上报 SDK。
 
-**秘密**（助记词及词序号、种子、passphrase、扩展私钥、私钥、PIN、安全通道会话密钥）
+**秘密**（助记词及词序号、种子、passphrase、扩展私钥、私钥、种子二维码的相机帧与解码字节、PIN、安全通道会话密钥）
 
-- Rust：集中在各 crate 的 `secret` 模块，用 `Zeroizing`；不实现 `Clone`；`Debug` 固定输出 `"<redacted>"` 并有单元测试；不进 `Display`、错误、`panic!`、`String`、hex、可序列化结构；助记词只以词序号进入 Rust；`Drop` 时擦除并有单元测试。
+- Rust：集中在各 crate 的 `secret` 模块，用 `Zeroizing`；不实现 `Clone`；`Debug` 固定输出 `"<redacted>"` 并有单元测试；不进 `Display`、错误、`panic!`、`String`、hex、可序列化结构；助记词只以词序号进入 Rust；`Drop` 时擦除并有单元测试。上游类型（`Xpriv`、`SecretKey`）做不到这些时按 `02` 第 4 节第 2 层处理，不宣称已清零。
 - Kotlin / Swift：不用 `String` 承载秘密；字节数组传入 Rust 后在 `try / finally` 里 `fill(0)`；不进可恢复 UI 状态、存储、剪贴板、日志、崩溃报告、自动备份；相关页面 `FLAG_SECURE`；只用 App 内置键盘输入。
 
 ## 5. 禁止事项

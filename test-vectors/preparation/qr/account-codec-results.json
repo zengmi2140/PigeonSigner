@@ -1,0 +1,17 @@
+{
+  "scope": "Public fixture only; no Sparrow import yet",
+  "encoder": "Hummingbird 1.7.6",
+  "max_fragment_length": 120,
+  "frame_count": 2,
+  "checks": [
+    "Base58Check and tpub version",
+    "UR reconstruction success",
+    "master and origin fingerprint",
+    "single wpkh output",
+    "public key and chain code",
+    "origin path and depth",
+    "test network use_info",
+    "parent fingerprint"
+  ],
+  "sparrow_optical_import": "pending"
+}

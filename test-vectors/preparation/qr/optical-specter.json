@@ -1,0 +1,19 @@
+{
+  "input_format": "Specter pMofN base64",
+  "scan_order": [
+    2,
+    3,
+    4,
+    5,
+    1
+  ],
+  "expected_fixture": "specter_multisig_5_frames",
+  "device": "Pixel 3 Android 12",
+  "bytes": 1123,
+  "return_density": 30,
+  "return_frames_reported_by_owner": 38,
+  "original_sparrow_tab_closed": true,
+  "sparrow_version": "2.5.2",
+  "result": "byte-for-byte identical",
+  "sha256": "f5d1be8f317e9c63aba326eb693755e45b383abdffa1976426ad17242d57abb2"
+}

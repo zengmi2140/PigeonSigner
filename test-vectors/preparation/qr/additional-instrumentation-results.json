@@ -1,0 +1,12 @@
+{
+  "device": "Google Pixel 3; Android 12 API 31",
+  "build_and_lint": "passed",
+  "instrumentation_code": -1,
+  "fixture_count": 8,
+  "ur_roundtrips": 24,
+  "additional_frame_images_read_by_zxing": 6,
+  "camera_format_gate": "Specter and Base43 accepted; binary non-PSBT rejected",
+  "negative_cases": "invalid indices, changed counts, conflicting duplicates, malformed encodings, non-PSBT payloads and mixed formats rejected",
+  "apk_sha256": "ed86fe3202e2e7fabb07d83694dfcac7901620a3c57d75d821c5a904531026c3",
+  "optical_specter_base43": "not yet run"
+}
