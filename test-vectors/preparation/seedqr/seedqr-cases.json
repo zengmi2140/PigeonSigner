@@ -1,0 +1,1048 @@
+{
+  "status": "confirmed by owner",
+  "source_commit": "e92c4ea60d36dec8a2dec978bac1100e3dbe5892",
+  "source": "SeedSigner docs/seed_qr/README.md (Test Vectors 1-9 and spec example), src/seedsigner/models/decode_qr.py, tests/test_seedqr.py",
+  "license": "MIT; see ../qr/SeedSigner-LICENSE.txt",
+  "scope": "Public spec vectors only; never fund these seeds",
+  "wordlist": {
+    "source": "BIP39 english.txt (checked via bip39 2.2.2 src/language/english.rs)",
+    "sha256_newline_joined": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
+  },
+  "detection_order": [
+    "standard_seedqr: payload byte length // 4 is 12 or 24 (48-51 or 96-99 bytes); the first 48 or 96 bytes are ASCII digits read as 4-digit indices 0..2047; the remaining 0-3 bytes are ignored whatever they are (matches SeedSigner); BIP39 checksum must be valid",
+    "mnemonic_text: payload (surrounding whitespace trimmed) is 12 or 24 lowercase BIP39 words separated by single spaces; checksum must be valid",
+    "mnemonic_4letter: same, but every word is the unique 4-letter prefix (or the full word if shorter); checksum must be valid",
+    "compact_seedqr: payload is exactly 16 or 32 bytes and matched none of the above; checksum is derived, not checked",
+    "anything else: reject; decoded payload never leaves Rust"
+  ],
+  "positive": [
+    {
+      "id": "vector1-standard",
+      "format": "standard_seedqr",
+      "word_count": 24,
+      "payload_text": "011513251154012711900771041507421289190620080870026613431420201617920614089619290300152408010643",
+      "payload_hex": "303131353133323531313534303132373131393030373731303431353037343231323839313930363230303830383730303236363133343331343230323031363137393230363134303839363139323930333030313532343038303130363433",
+      "expected_word_indices": [
+        115,
+        1325,
+        1154,
+        127,
+        1190,
+        771,
+        415,
+        742,
+        1289,
+        1906,
+        2008,
+        870,
+        266,
+        1343,
+        1420,
+        2016,
+        1792,
+        614,
+        896,
+        1929,
+        300,
+        1524,
+        801,
+        643
+      ],
+      "words": "attack pizza motion avocado network gather crop fresh patrol unusual wild holiday candy pony ranch winter theme error hybrid van cereal salon goddess expire",
+      "source": "docs/seed_qr/README.md Test Vector 1",
+      "image": {
+        "path": "docs/seed_qr/img/vector1_standard_24word.png",
+        "sha256": "6e7e0b79bb3e580b559f9176477a5ffb93ca84fa20913a6f4bf9118e6b8fd867"
+      }
+    },
+    {
+      "id": "vector1-compact",
+      "format": "compact_seedqr",
+      "word_count": 24,
+      "payload_hex": "0e74b64107f94cc0ccfae6a13dcbec3662154fec67e0e00999c07892597d190a",
+      "expected_word_indices": [
+        115,
+        1325,
+        1154,
+        127,
+        1190,
+        771,
+        415,
+        742,
+        1289,
+        1906,
+        2008,
+        870,
+        266,
+        1343,
+        1420,
+        2016,
+        1792,
+        614,
+        896,
+        1929,
+        300,
+        1524,
+        801,
+        643
+      ],
+      "words": "attack pizza motion avocado network gather crop fresh patrol unusual wild holiday candy pony ranch winter theme error hybrid van cereal salon goddess expire",
+      "source": "docs/seed_qr/README.md Test Vector 1",
+      "image": {
+        "path": "docs/seed_qr/img/vector1_compact_24word.png",
+        "sha256": "ff11adb82fd84a798be337d4c3655c232087a520e19bf364cbad130c1cca2fc2"
+      }
+    },
+    {
+      "id": "vector2-standard",
+      "format": "standard_seedqr",
+      "word_count": 24,
+      "payload_text": "011416550964188800731119157218870156061002561932122514430573003611011405110613292018175411971576",
+      "payload_hex": "303131343136353530393634313838383030373331313139313537323138383730313536303631303032353631393332313232353134343330353733303033363131303131343035313130363133323932303138313735343131393731353736",
+      "expected_word_indices": [
+        114,
+        1655,
+        964,
+        1888,
+        73,
+        1119,
+        1572,
+        1887,
+        156,
+        610,
+        256,
+        1932,
+        1225,
+        1443,
+        573,
+        36,
+        1101,
+        1405,
+        1106,
+        1329,
+        2018,
+        1754,
+        1197,
+        1576
+      ],
+      "words": "atom solve joy ugly ankle message setup typical bean era cactus various odor refuse element afraid meadow quick medal plate wisdom swap noble shallow",
+      "source": "docs/seed_qr/README.md Test Vector 2",
+      "image": {
+        "path": "docs/seed_qr/img/vector2_standard_24word.png",
+        "sha256": "3646bbfe6dc633807de4419abcef2385708f705ae705ceb8d7451d597046dee6"
+      }
+    },
+    {
+      "id": "vector2-compact",
+      "format": "compact_seedqr",
+      "word_count": 24,
+      "payload_hex": "0e59dde276009317f1275f1389888078c99368d1e82489b5f629531fc5b6a56e",
+      "expected_word_indices": [
+        114,
+        1655,
+        964,
+        1888,
+        73,
+        1119,
+        1572,
+        1887,
+        156,
+        610,
+        256,
+        1932,
+        1225,
+        1443,
+        573,
+        36,
+        1101,
+        1405,
+        1106,
+        1329,
+        2018,
+        1754,
+        1197,
+        1576
+      ],
+      "words": "atom solve joy ugly ankle message setup typical bean era cactus various odor refuse element afraid meadow quick medal plate wisdom swap noble shallow",
+      "source": "docs/seed_qr/README.md Test Vector 2",
+      "image": {
+        "path": "docs/seed_qr/img/vector2_compact_24word.png",
+        "sha256": "c6d9ecee995e776fbf26c0d5f8ef3eed9ef87a9d1097aa876eabc0dbb6c2364a"
+      }
+    },
+    {
+      "id": "vector3-standard",
+      "format": "standard_seedqr",
+      "word_count": 24,
+      "payload_text": "166206750203018810361417065805941507171219081456140818651401074412730727143709940798183613501710",
+      "payload_hex": "313636323036373530323033303138383130333631343137303635383035393431353037313731323139303831343536313430383138363531343031303734343132373330373237313433373039393430373938313833363133353031373130",
+      "expected_word_indices": [
+        1662,
+        675,
+        203,
+        188,
+        1036,
+        1417,
+        658,
+        594,
+        1507,
+        1712,
+        1908,
+        1456,
+        1408,
+        1865,
+        1401,
+        744,
+        1273,
+        727,
+        1437,
+        994,
+        798,
+        1836,
+        1350,
+        1710
+      ],
+      "words": "sound federal bonus bleak light raise false engage round stock update render quote truck quality fringe palace foot recipe labor glow tortoise potato still",
+      "source": "docs/seed_qr/README.md Test Vector 3",
+      "image": {
+        "path": "docs/seed_qr/img/vector3_standard_24word.png",
+        "sha256": "6592c466740b6b97f197926bc5cdec995a1acdb8fe40e96ed33cdee4633f5440"
+      }
+    },
+    {
+      "id": "vector3-compact",
+      "format": "compact_seedqr",
+      "word_count": 24,
+      "payload_hex": "cfca8c658bc81962549252bc7ac3ba5b0b01d26bcae89f2b5ecebe263dcb2a36",
+      "expected_word_indices": [
+        1662,
+        675,
+        203,
+        188,
+        1036,
+        1417,
+        658,
+        594,
+        1507,
+        1712,
+        1908,
+        1456,
+        1408,
+        1865,
+        1401,
+        744,
+        1273,
+        727,
+        1437,
+        994,
+        798,
+        1836,
+        1350,
+        1710
+      ],
+      "words": "sound federal bonus bleak light raise false engage round stock update render quote truck quality fringe palace foot recipe labor glow tortoise potato still",
+      "source": "docs/seed_qr/README.md Test Vector 3",
+      "image": {
+        "path": "docs/seed_qr/img/vector3_compact_24word.png",
+        "sha256": "6f1d5514233f88f5f411dfc0242a06a6d15e601a3cf2e06ace125815c9e3b27f"
+      }
+    },
+    {
+      "id": "vector4-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "073318950739065415961602009907670428187212261116",
+      "payload_hex": "303733333138393530373339303635343135393631363032303039393037363730343238313837323132323631313136",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "words": "forum undo fragile fade shy sign arrest garment culture tube off merit",
+      "source": "docs/seed_qr/README.md Test Vector 4",
+      "image": {
+        "path": "docs/seed_qr/img/vector4_standard_12word.png",
+        "sha256": "71d8acb98237b4c758b349b2223c2be08539b91fbeccd030b6f143073a88f2aa"
+      }
+    },
+    {
+      "id": "vector4-compact",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "5bbd9d71a8ec7990831aff359d426545",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "words": "forum undo fragile fade shy sign arrest garment culture tube off merit",
+      "source": "docs/seed_qr/README.md Test Vector 4",
+      "image": {
+        "path": "docs/seed_qr/img/vector4_compact_12word.png",
+        "sha256": "61b023b0d6eec0b0bbe9efdc94795c3b93100a145ab22bc20d74868cd09abee8"
+      }
+    },
+    {
+      "id": "vector5-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "080301540200062600251559007008931730078802752004",
+      "payload_hex": "303830333031353430323030303632363030323531353539303037303038393331373330303738383032373532303034",
+      "expected_word_indices": [
+        803,
+        154,
+        200,
+        626,
+        25,
+        1559,
+        70,
+        893,
+        1730,
+        788,
+        275,
+        2004
+      ],
+      "words": "good battle boil exact add seed angle hurry success glad carbon whisper",
+      "source": "docs/seed_qr/README.md Test Vector 5",
+      "image": {
+        "path": "docs/seed_qr/img/vector5_standard_12word.png",
+        "sha256": "05cc1a662e8285093e7ea5e728fe162da9d9f206dff38559fe899efbd8c64e23"
+      }
+    },
+    {
+      "id": "vector5-compact",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "6462686427203385c2337dd84c5089fd",
+      "expected_word_indices": [
+        803,
+        154,
+        200,
+        626,
+        25,
+        1559,
+        70,
+        893,
+        1730,
+        788,
+        275,
+        2004
+      ],
+      "words": "good battle boil exact add seed angle hurry success glad carbon whisper",
+      "source": "docs/seed_qr/README.md Test Vector 5",
+      "image": {
+        "path": "docs/seed_qr/img/vector5_compact_12word.png",
+        "sha256": "9c82d88cb7c4931e07f8858c897a51e4fbd4475ed30b25d568de1f8587acdc08"
+      }
+    },
+    {
+      "id": "vector6-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "008607501025021714880023171503630517020917211425",
+      "payload_hex": "303038363037353031303235303231373134383830303233313731353033363330353137303230393137323131343235",
+      "expected_word_indices": [
+        86,
+        750,
+        1025,
+        217,
+        1488,
+        23,
+        1715,
+        363,
+        517,
+        209,
+        1721,
+        1425
+      ],
+      "words": "approve fruit lens brass ring actual stool coin doll boss strong rate",
+      "source": "docs/seed_qr/README.md Test Vector 6",
+      "image": {
+        "path": "docs/seed_qr/img/vector6_standard_12word.png",
+        "sha256": "3ca8604dc4c4e578e434904c68c37356a681c6b1e40dc3a8dd68626a978cb98f"
+      }
+    },
+    {
+      "id": "vector6-compact",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "0acbba008d9ba005f5996b40a3475cd9",
+      "expected_word_indices": [
+        86,
+        750,
+        1025,
+        217,
+        1488,
+        23,
+        1715,
+        363,
+        517,
+        209,
+        1721,
+        1425
+      ],
+      "words": "approve fruit lens brass ring actual stool coin doll boss strong rate",
+      "source": "docs/seed_qr/README.md Test Vector 6",
+      "image": {
+        "path": "docs/seed_qr/img/vector6_compact_12word.png",
+        "sha256": "e04b9a59e247c34ac5c818943a8d0bf9e6d4d639aab05c8f6060660e6590e8e2"
+      }
+    },
+    {
+      "id": "vector7_lf-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "049619221923158517990268067811630950204300210397",
+      "payload_hex": "303439363139323231393233313538353137393930323638303637383131363330393530323034333030323130333937",
+      "expected_word_indices": [
+        496,
+        1922,
+        1923,
+        1585,
+        1799,
+        268,
+        678,
+        1163,
+        950,
+        2043,
+        21,
+        397
+      ],
+      "words": "dignity utility vacant shiver thought canoe feel multiply item youth actor coyote",
+      "source": "docs/seed_qr/README.md Test Vector 7"
+    },
+    {
+      "id": "vector7_lf-compact",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "3e1e0bc1e31e0e4315348b76dfec0a98",
+      "expected_word_indices": [
+        496,
+        1922,
+        1923,
+        1585,
+        1799,
+        268,
+        678,
+        1163,
+        950,
+        2043,
+        21,
+        397
+      ],
+      "words": "dignity utility vacant shiver thought canoe feel multiply item youth actor coyote",
+      "source": "docs/seed_qr/README.md Test Vector 7",
+      "image": {
+        "path": "docs/seed_qr/img/vector7_compact_12word.png",
+        "sha256": "a019b02d8541841a9a4870400c60d323a844e0484566741bc2bfbbbfea4cc0ca"
+      }
+    },
+    {
+      "id": "vector8_cr-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "038719631547010112530489185713790169032209701051",
+      "payload_hex": "303338373139363331353437303130313132353330343839313835373133373930313639303332323039373031303531",
+      "expected_word_indices": [
+        387,
+        1963,
+        1547,
+        101,
+        1253,
+        489,
+        1857,
+        1379,
+        169,
+        322,
+        970,
+        1051
+      ],
+      "words": "corn voice scrap arrow original diamond trial property benefit choose junk lock",
+      "source": "docs/seed_qr/README.md Test Vector 8"
+    },
+    {
+      "id": "vector8_cr-compact",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "307eaf058659ca7a7a0d63152509e541",
+      "expected_word_indices": [
+        387,
+        1963,
+        1547,
+        101,
+        1253,
+        489,
+        1857,
+        1379,
+        169,
+        322,
+        970,
+        1051
+      ],
+      "words": "corn voice scrap arrow original diamond trial property benefit choose junk lock",
+      "source": "docs/seed_qr/README.md Test Vector 8",
+      "image": {
+        "path": "docs/seed_qr/img/vector8_compact_12word.png",
+        "sha256": "041f84863ea3832859dfaf85a3ca54ee008e9ad112809f0b36ad19a176e50578"
+      }
+    },
+    {
+      "id": "vector9_crlf-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "196218530783182905421028028912901848107106301753",
+      "payload_hex": "313936323138353330373833313832393035343231303238303238393132393031383438313037313036333031373533",
+      "expected_word_indices": [
+        1962,
+        1853,
+        783,
+        1829,
+        542,
+        1028,
+        289,
+        1290,
+        1848,
+        1071,
+        630,
+        1753
+      ],
+      "words": "vocal tray giggle tool duck letter category pattern train magnet excite swamp",
+      "source": "docs/seed_qr/README.md Test Vector 9"
+    },
+    {
+      "id": "vector9_crlf-compact",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "f55cf587f2543d01090d0ae710bd3b6d",
+      "expected_word_indices": [
+        1962,
+        1853,
+        783,
+        1829,
+        542,
+        1028,
+        289,
+        1290,
+        1848,
+        1071,
+        630,
+        1753
+      ],
+      "words": "vocal tray giggle tool duck letter category pattern train magnet excite swamp",
+      "source": "docs/seed_qr/README.md Test Vector 9",
+      "image": {
+        "path": "docs/seed_qr/img/vector9_compact_12word.png",
+        "sha256": "86200d3e004cae8d71090febfdf6da2d807396e0627d9ac15495a5e1bbc09ddd"
+      }
+    },
+    {
+      "id": "spec-example-standard",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "192402220235174306311124037817700641198012901210",
+      "payload_hex": "313932343032323230323335313734333036333131313234303337383137373030363431313938303132393031323130",
+      "expected_word_indices": [
+        1924,
+        222,
+        235,
+        1743,
+        631,
+        1124,
+        378,
+        1770,
+        641,
+        1980,
+        1290,
+        1210
+      ],
+      "words": "vacuum bridge buddy supreme exclude milk consider tail expand wasp pattern nuclear",
+      "source": "docs/seed_qr/README.md \"Generate the SeedQR\"",
+      "image": {
+        "path": "docs/seed_qr/img/standard_12word.png",
+        "sha256": "fec9481db420f7f12c287108380dd41a8642114911f886573478f2bb935e88dc"
+      }
+    },
+    {
+      "id": "vector4-mnemonic-text",
+      "format": "mnemonic_text",
+      "word_count": 12,
+      "payload_text": "forum undo fragile fade shy sign arrest garment culture tube off merit",
+      "payload_hex": "666f72756d20756e646f2066726167696c65206661646520736879207369676e20617272657374206761726d656e742063756c747572652074756265206f6666206d65726974",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "source": "SeedSigner decode_qr.py SEED__MNEMONIC; words from vector4"
+    },
+    {
+      "id": "vector4-mnemonic-4letter",
+      "format": "mnemonic_4letter",
+      "word_count": 12,
+      "payload_text": "foru undo frag fade shy sign arre garm cult tube off meri",
+      "payload_hex": "666f727520756e646f2066726167206661646520736879207369676e2061727265206761726d2063756c742074756265206f6666206d657269",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "source": "SeedSigner decode_qr.py SEED__FOUR_LETTER_MNEMONIC; words from vector4"
+    },
+    {
+      "id": "vector1-mnemonic-text",
+      "format": "mnemonic_text",
+      "word_count": 24,
+      "payload_text": "attack pizza motion avocado network gather crop fresh patrol unusual wild holiday candy pony ranch winter theme error hybrid van cereal salon goddess expire",
+      "payload_hex": "61747461636b2070697a7a61206d6f74696f6e2061766f6361646f206e6574776f726b206761746865722063726f7020667265736820706174726f6c20756e757375616c2077696c6420686f6c696461792063616e647920706f6e792072616e63682077696e746572207468656d65206572726f72206879627269642076616e2063657265616c2073616c6f6e20676f646465737320657870697265",
+      "expected_word_indices": [
+        115,
+        1325,
+        1154,
+        127,
+        1190,
+        771,
+        415,
+        742,
+        1289,
+        1906,
+        2008,
+        870,
+        266,
+        1343,
+        1420,
+        2016,
+        1792,
+        614,
+        896,
+        1929,
+        300,
+        1524,
+        801,
+        643
+      ],
+      "source": "SeedSigner decode_qr.py SEED__MNEMONIC; words from vector1"
+    },
+    {
+      "id": "vector1-mnemonic-4letter",
+      "format": "mnemonic_4letter",
+      "word_count": 24,
+      "payload_text": "atta pizz moti avoc netw gath crop fres patr unus wild holi cand pony ranc wint them erro hybr van cere salo godd expi",
+      "payload_hex": "617474612070697a7a206d6f74692061766f63206e65747720676174682063726f702066726573207061747220756e75732077696c6420686f6c692063616e6420706f6e792072616e632077696e74207468656d206572726f20687962722076616e20636572652073616c6f20676f64642065787069",
+      "expected_word_indices": [
+        115,
+        1325,
+        1154,
+        127,
+        1190,
+        771,
+        415,
+        742,
+        1289,
+        1906,
+        2008,
+        870,
+        266,
+        1343,
+        1420,
+        2016,
+        1792,
+        614,
+        896,
+        1929,
+        300,
+        1524,
+        801,
+        643
+      ],
+      "source": "SeedSigner decode_qr.py SEED__FOUR_LETTER_MNEMONIC; words from vector1"
+    },
+    {
+      "id": "vector4-mnemonic-text-trailing-newline",
+      "format": "mnemonic_text",
+      "word_count": 12,
+      "payload_hex": "666f72756d20756e646f2066726167696c65206661646520736879207369676e20617272657374206761726d656e742063756c747572652074756265206f6666206d657269740a",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "source": "SeedSigner strips surrounding whitespace (segment.strip())"
+    },
+    {
+      "id": "vector4-standard-trailing-2-digits",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "07331895073906541596160200990767042818721226111600",
+      "payload_hex": "3037333331383935303733393036353431353936313630323030393930373637303432383138373231323236313131363030",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "source": "SeedSigner decode_qr.py SeedQrDecoder.add: num_words = len(segment) / 4, 2 trailing digits ignored"
+    },
+    {
+      "id": "vector4-standard-trailing-newline",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "073318950739065415961602009907670428187212261116\n",
+      "payload_hex": "3037333331383935303733393036353431353936313630323030393930373637303432383138373231323236313131360a",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "source": "SeedSigner decode_qr.py SeedQrDecoder.add: num_words = len(segment) / 4, trailing LF ignored"
+    },
+    {
+      "id": "vector4-standard-trailing-letters",
+      "format": "standard_seedqr",
+      "word_count": 12,
+      "payload_text": "073318950739065415961602009907670428187212261116ab",
+      "payload_hex": "3037333331383935303733393036353431353936313630323030393930373637303432383138373231323236313131366162",
+      "expected_word_indices": [
+        733,
+        1895,
+        739,
+        654,
+        1596,
+        1602,
+        99,
+        767,
+        428,
+        1872,
+        1226,
+        1116
+      ],
+      "source": "SeedSigner decode_qr.py SeedQrDecoder.add: num_words = len(segment) / 4, 2 trailing non-digits ignored"
+    },
+    {
+      "id": "vector1-standard-trailing-3-digits",
+      "format": "standard_seedqr",
+      "word_count": 24,
+      "payload_text": "011513251154012711900771041507421289190620080870026613431420201617920614089619290300152408010643123",
+      "payload_hex": "303131353133323531313534303132373131393030373731303431353037343231323839313930363230303830383730303236363133343331343230323031363137393230363134303839363139323930333030313532343038303130363433313233",
+      "expected_word_indices": [
+        115,
+        1325,
+        1154,
+        127,
+        1190,
+        771,
+        415,
+        742,
+        1289,
+        1906,
+        2008,
+        870,
+        266,
+        1343,
+        1420,
+        2016,
+        1792,
+        614,
+        896,
+        1929,
+        300,
+        1524,
+        801,
+        643
+      ],
+      "source": "SeedSigner decode_qr.py SeedQrDecoder.add: num_words = len(segment) / 4, 3 trailing digits ignored"
+    },
+    {
+      "id": "compact-utf8-valid-16",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_hex": "12155c316a60330b6b4c7d66005a594b",
+      "expected_word_indices": [
+        144,
+        1367,
+        98,
+        1702,
+        25,
+        1069,
+        1385,
+        1149,
+        816,
+        22,
+        1202,
+        1214
+      ],
+      "words": "bamboo priority arrange state add mad pudding moral gravity actress north oak",
+      "source": "tests/test_seedqr.py test_compact_seedqr_bytes_interpretable_as_str (issue #656)"
+    },
+    {
+      "id": "compact-utf8-valid-32",
+      "format": "compact_seedqr",
+      "word_count": 24,
+      "payload_hex": "69484b60341a35d3afd3b43768744a2e7d3ceabf885868012e3f52325ec2b127",
+      "expected_word_indices": [
+        842,
+        530,
+        1728,
+        833,
+        1306,
+        1870,
+        1530,
+        948,
+        443,
+        541,
+        148,
+        743,
+        1694,
+        938,
+        2033,
+        88,
+        832,
+        75,
+        1150,
+        1315,
+        303,
+        778,
+        1572,
+        1865
+      ],
+      "words": "harsh drastic submit habit person truth satisfy isolate danger dry barely friend stable inspire wreck arch gym annual more piece chalk genuine setup truck",
+      "source": "tests/test_seedqr.py test_compact_seedqr_bytes_interpretable_as_str (issue #656)"
+    },
+    {
+      "id": "compact-ascii-text-16",
+      "format": "compact_seedqr",
+      "word_count": 12,
+      "payload_text": "hello world 1234",
+      "payload_hex": "68656c6c6f20776f726c642031323334",
+      "expected_word_indices": [
+        835,
+        347,
+        216,
+        1778,
+        59,
+        1469,
+        1613,
+        1124,
+        257,
+        1100,
+        1126,
+        840
+      ],
+      "words": "half clock brand tattoo alter response situate milk cage maze mimic harbor",
+      "source": "CompactSeedQR is defined only by a 16/32-byte payload; valid UTF-8 compact payloads exist (issue #656), so text-looking payloads cannot be excluded. Matches SeedSigner; the fingerprint confirmation step is the guard. Owner decision."
+    }
+  ],
+  "negative": [
+    {
+      "id": "standard-bad-checksum",
+      "payload_hex": "303733333138393530373339303635343135393631363032303039393037363730343238313837323132323631313137",
+      "expected": "reject",
+      "reason": "invalid BIP39 checksum",
+      "payload_text": "073318950739065415961602009907670428187212261117",
+      "baseline_note": "SeedSigner decoder does not check; Seed() relies on embit 0.8.0 mnemonic_to_seed (not verified locally)"
+    },
+    {
+      "id": "standard-index-2048",
+      "payload_hex": "303733333230343830373339303635343135393631363032303039393037363730343238313837323132323631313136",
+      "expected": "reject",
+      "reason": "word index out of range (>2047)",
+      "payload_text": "073320480739065415961602009907670428187212261116"
+    },
+    {
+      "id": "standard-47-digits",
+      "payload_hex": "3037333331383935303733393036353431353936313630323030393930373637303432383138373231323236313131",
+      "expected": "reject",
+      "reason": "digit count not 48 or 96",
+      "payload_text": "07331895073906541596160200990767042818721226111"
+    },
+    {
+      "id": "standard-52-digits",
+      "payload_hex": "30373333313839353037333930363534313539363136303230303939303736373034323831383732313232363131313630303030",
+      "expected": "reject",
+      "reason": "length // 4 is 13 words (only 12 or 24)",
+      "payload_text": "0733189507390654159616020099076704281872122611160000"
+    },
+    {
+      "id": "standard-60-digits",
+      "payload_hex": "303733333138393530373339303635343135393631363032303039393037363730343238313837323132323631313136303733333138393530373339",
+      "expected": "reject",
+      "reason": "15 words not supported (only 12 or 24)",
+      "payload_text": "073318950739065415961602009907670428187212261116073318950739"
+    },
+    {
+      "id": "standard-non-digit",
+      "payload_hex": "303733333138393530373339303635343135393661363032303039393037363730343238313837323132323631313136",
+      "expected": "reject",
+      "reason": "non-digit character in standard SeedQR",
+      "payload_text": "07331895073906541596a602009907670428187212261116"
+    },
+    {
+      "id": "standard-with-prefix",
+      "payload_hex": "736565643a303733333138393530373339303635343135393631363032303039393037363730343238313837323132323631313136",
+      "expected": "reject",
+      "reason": "extra characters around digit stream",
+      "payload_text": "seed:073318950739065415961602009907670428187212261116",
+      "baseline_note": "SeedSigner regex search matches, then int() fails; also rejected"
+    },
+    {
+      "id": "compact-15-bytes",
+      "payload_hex": "808182838485868788898a8b8c8d8e",
+      "expected": "reject",
+      "reason": "byte payload length not 16 or 32"
+    },
+    {
+      "id": "compact-17-bytes",
+      "payload_hex": "808182838485868788898a8b8c8d8e8f90",
+      "expected": "reject",
+      "reason": "byte payload length not 16 or 32"
+    },
+    {
+      "id": "compact-24-bytes",
+      "payload_hex": "808182838485868788898a8b8c8d8e8f9091929394959697",
+      "expected": "reject",
+      "reason": "byte payload length not 16 or 32 (18-word entropy not supported)"
+    },
+    {
+      "id": "compact-31-bytes",
+      "payload_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e",
+      "expected": "reject",
+      "reason": "byte payload length not 16 or 32"
+    },
+    {
+      "id": "compact-33-bytes",
+      "payload_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0",
+      "expected": "reject",
+      "reason": "byte payload length not 16 or 32"
+    },
+    {
+      "id": "mnemonic-bad-checksum",
+      "payload_hex": "666f72756d20756e646f2066726167696c65206661646520736879207369676e20617272657374206761726d656e742063756c747572652074756265206f6666206d65727279",
+      "expected": "reject",
+      "reason": "invalid BIP39 checksum",
+      "payload_text": "forum undo fragile fade shy sign arrest garment culture tube off merry"
+    },
+    {
+      "id": "mnemonic-unknown-word",
+      "payload_hex": "666f72756d20756e646f2066726167696c65206661646520736879207369676e20617272657374206761726d656e742063756c747572652074756265206f666620626974636f696e",
+      "expected": "reject",
+      "reason": "word not in BIP39 English list",
+      "payload_text": "forum undo fragile fade shy sign arrest garment culture tube off bitcoin"
+    },
+    {
+      "id": "mnemonic-11-words",
+      "payload_hex": "666f72756d20756e646f2066726167696c65206661646520736879207369676e20617272657374206761726d656e742063756c747572652074756265206f6666",
+      "expected": "reject",
+      "reason": "word count not 12 or 24",
+      "payload_text": "forum undo fragile fade shy sign arrest garment culture tube off"
+    },
+    {
+      "id": "mnemonic-15-words-valid-checksum",
+      "payload_hex": "61747461636b2070697a7a61206d6f74696f6e2061766f6361646f206e6574776f726b206761746865722063726f7020667265736820706174726f6c20756e757375616c2077696c6420686f6c696461792063616e647920706f6e792072656365697665",
+      "expected": "reject",
+      "reason": "only 12 or 24 words supported",
+      "payload_text": "attack pizza motion avocado network gather crop fresh patrol unusual wild holiday candy pony receive"
+    },
+    {
+      "id": "mnemonic-uppercase",
+      "payload_hex": "464f52554d20554e444f2046524147494c45204641444520534859205349474e20415252455354204741524d454e542043554c545552452054554245204f4646204d45524954",
+      "expected": "reject",
+      "reason": "words must be lowercase",
+      "payload_text": "FORUM UNDO FRAGILE FADE SHY SIGN ARREST GARMENT CULTURE TUBE OFF MERIT"
+    },
+    {
+      "id": "mnemonic-mixed-forms",
+      "payload_hex": "666f727520756e646f2066726167696c65206661646520736879207369676e20617272657374206761726d656e742063756c747572652074756265206f6666206d65726974",
+      "expected": "reject",
+      "reason": "mixing 4-letter prefixes and full words",
+      "payload_text": "foru undo fragile fade shy sign arrest garment culture tube off merit"
+    },
+    {
+      "id": "mnemonic-double-space",
+      "payload_hex": "666f72756d2020756e646f202066726167696c65202066616465202073687920207369676e202061727265737420206761726d656e74202063756c7475726520207475626520206f666620206d65726974",
+      "expected": "reject",
+      "reason": "words must be separated by single spaces",
+      "payload_text": "forum  undo  fragile  fade  shy  sign  arrest  garment  culture  tube  off  merit"
+    },
+    {
+      "id": "not-seed-address",
+      "payload_hex": "7462317138676b357a336479377a76397977653773796e6c726b3538656c7a3468726e6532396370646a",
+      "expected": "reject",
+      "reason": "not a seed QR (bitcoin address)",
+      "payload_text": "tb1q8gk5z3dy7zv9ywe7synlrk58elz4hrne29cpdj"
+    },
+    {
+      "id": "not-seed-ur-psbt",
+      "payload_hex": "55523a43525950544f2d505342542f312d332f4c504144415843464158484c4359594e4b4f594c4357484443584b4b41",
+      "expected": "reject",
+      "reason": "not a seed QR (synthetic UR PSBT frame header)",
+      "payload_text": "UR:CRYPTO-PSBT/1-3/LPADAXCFAXHLCYYNKOYLCWHDCXKKA"
+    },
+    {
+      "id": "empty",
+      "payload_hex": "",
+      "expected": "reject",
+      "reason": "empty payload"
+    }
+  ]
+}
