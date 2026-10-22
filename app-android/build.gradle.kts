@@ -9,6 +9,7 @@ android {
     namespace = "org.oms.signer"
     compileSdk = 36
     buildFeatures { compose = true }
+    sourceSets["main"].java.srcDir("src/main/generated")
     defaultConfig {
         applicationId = "org.oms.signer"
         minSdk = 26
@@ -16,13 +17,18 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        testInstrumentationRunner = "org.oms.signer.BindingInstrumentation"
     }
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (providers.gradleProperty("oms.releaseTest").isPresent) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
+    testBuildType = if (providers.gradleProperty("oms.releaseTest").isPresent) "release" else "debug"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -39,6 +45,18 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencyLocking { lockAllConfigurations() }
+
+val buildRust by tasks.registering(Exec::class) {
+    workingDir(rootDir.parentFile)
+    commandLine("sh", "scripts/build-android.sh", "--native-only")
+    inputs.dir(rootDir.parentFile.resolve("crates"))
+    inputs.file(rootDir.parentFile.resolve("Cargo.lock"))
+    inputs.file(rootDir.parentFile.resolve("Cargo.toml"))
+    inputs.file(rootDir.parentFile.resolve("scripts/build-android.sh"))
+    outputs.dir("src/main/generated")
+    outputs.dir("src/main/jniLibs")
+}
+tasks.named("preBuild") { dependsOn(buildRust) }
 
 dependencies {
     implementation(platform(libs.compose.bom))

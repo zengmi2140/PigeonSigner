@@ -1,0 +1,4 @@
+[bindings.kotlin]
+android = true
+disable_java_cleaner = true
+package_name = "org.oms.signer.bindings"
