@@ -1,0 +1,8 @@
+network: signet
+master fingerprint: 73c5da0a
+account path: m/84h/1h/0h
+descriptor: wpkh([73c5da0a/84'/1'/0']tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M/<0;1>/*)#gwycrcrh
+receive 0: m/84h/1h/0h/0/0 tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl 02e7ab2537b5d49e970309aae06e9e49f36ce1c9febbd44ec8e0d1cca0b4f9c319
+receive 1: m/84h/1h/0h/0/1 tb1qd7spv5q28348xl4myc8zmh983w5jx32cjhkn97 03eeed205a69022fed4a62a02457f3699b19c06bf74bf801acc6d9ae84bc16a9e1
+receive 2: m/84h/1h/0h/0/2 tb1qxdyjf6h5d6qxap4n2dap97q4j5ps6ua8sll0ct 02339193c34cd8ecb21ebd48af64ead71d78213470d61d7274f932489d6ba21bd3
+change 0: m/84h/1h/0h/1/0 tb1q9u62588spffmq4dzjxsr5l297znf3z6j5p2688 035d49eccd54d0099e43676277c7a6d4625d611da88a5df49bf9517a7791a777a5

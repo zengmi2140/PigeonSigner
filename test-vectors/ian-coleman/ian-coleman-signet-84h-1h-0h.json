@@ -1,0 +1,35 @@
+{
+  "tool": "Ian Coleman BIP39 0.5.6 offline (bip39-standalone.html)",
+  "tool_sha256": "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a",
+  "operated_by": "AI (Droid), headless system Chrome via Playwright, offline context",
+  "external_requests": [],
+  "network": "BTC - Bitcoin Testnet",
+  "tab": "BIP84, purpose 84, coin 1, account 0",
+  "passphrase": "",
+  "account_extended_public_key": "vpub5Y6cjg78GGuNLsaPhmYsiw4gYX3HoQiRBiSwDaBXKUafCt9bNwWQiitDk5VZ5BVxYnQdwoTyXSs2JHRPAgjAvtbBrf8ZhDYe2jWAqvZVnsc",
+  "receive": [
+    {
+      "path": "m/84'/1'/0'/0/0",
+      "address": "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl",
+      "pubkey": "02e7ab2537b5d49e970309aae06e9e49f36ce1c9febbd44ec8e0d1cca0b4f9c319"
+    },
+    {
+      "path": "m/84'/1'/0'/0/1",
+      "address": "tb1qd7spv5q28348xl4myc8zmh983w5jx32cjhkn97",
+      "pubkey": "03eeed205a69022fed4a62a02457f3699b19c06bf74bf801acc6d9ae84bc16a9e1"
+    },
+    {
+      "path": "m/84'/1'/0'/0/2",
+      "address": "tb1qxdyjf6h5d6qxap4n2dap97q4j5ps6ua8sll0ct",
+      "pubkey": "02339193c34cd8ecb21ebd48af64ead71d78213470d61d7274f932489d6ba21bd3"
+    }
+  ],
+  "change": [
+    {
+      "path": "m/84'/1'/0'/1/0",
+      "address": "tb1q9u62588spffmq4dzjxsr5l297znf3z6j5p2688",
+      "pubkey": "035d49eccd54d0099e43676277c7a6d4625d611da88a5df49bf9517a7791a777a5"
+    }
+  ],
+  "bip32_tab_path_m_extended_public_key": "tpubD6NzVbkrYhZ4XYa9MoLt4BiMZ4gkt2faZ4BcmKu2a9te4LDpQmvEz2L2yDERivHxFPnxXXhqDRkUNnQCpZggCyEZLBktV7VaSmwayqMJy1s"
+}
