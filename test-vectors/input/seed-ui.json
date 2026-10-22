@@ -1,0 +1,202 @@
+{
+  "source": "https://github.com/iancoleman/bip39/releases/tag/0.5.6",
+  "html_sha256": "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a",
+  "mnemonic_commit": "b57a5ad77a981e743f4167ab2f7927a55c1e82a8",
+  "scope": "Public fixtures only. External library execution, not browser UI verification. See A-024.",
+  "network": "bitcoin",
+  "account_path": "m/84h/0h/0h",
+  "receive_index": 0,
+  "cases": [
+    {
+      "id": "12-none",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ],
+      "passphrase_codepoints": [],
+      "fingerprint": "73c5da0a",
+      "address": "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+    },
+    {
+      "id": "12-ascii",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ],
+      "passphrase_codepoints": [
+        84,
+        82,
+        69,
+        90,
+        79,
+        82
+      ],
+      "fingerprint": "b4e3f5ed",
+      "address": "bc1qv5rmq0kt9yz3pm36wvzct7p3x6mtgehjul0feu"
+    },
+    {
+      "id": "24-ascii",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        102
+      ],
+      "passphrase_codepoints": [
+        84,
+        82,
+        69,
+        90,
+        79,
+        82
+      ],
+      "fingerprint": "88bca92b",
+      "address": "bc1q8ee9jp2ga509lae7xdcu88j0elzlyv0khhryaq"
+    },
+    {
+      "id": "24-none",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        102
+      ],
+      "passphrase_codepoints": [],
+      "fingerprint": "5436d724",
+      "address": "bc1qzmtrqsfuaf6l6kkcsseumq26ukaphfj9skkug6"
+    },
+    {
+      "id": "12-composed",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ],
+      "passphrase_codepoints": [
+        233
+      ],
+      "fingerprint": "ea49649a",
+      "address": "bc1q008nr6ajetlytrxzju9mrms4895a94q5575cdv"
+    },
+    {
+      "id": "12-decomposed",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ],
+      "passphrase_codepoints": [
+        101,
+        769
+      ],
+      "fingerprint": "ea49649a",
+      "address": "bc1q008nr6ajetlytrxzju9mrms4895a94q5575cdv"
+    },
+    {
+      "id": "12-mixed",
+      "word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        3
+      ],
+      "passphrase_codepoints": [
+        97,
+        65,
+        55,
+        33,
+        32,
+        128512,
+        0
+      ],
+      "fingerprint": "6cdfe374",
+      "address": "bc1qtkymdgwlvnynyv0tq98mlp8pyew28ae3gmfjxg"
+    }
+  ]
+}

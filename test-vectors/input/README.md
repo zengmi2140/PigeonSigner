@@ -15,3 +15,11 @@ python3 test-vectors/input/generate.py
 ```
 
 该脚本先与批准摘要比对，再写回同样的公开字节。修改预期必须先走项目审批，不能从 OMS 输出反推预期。
+
+`seed-ui.json` / `seed-ui.bin` 按 A-024 记录 7 组公开导入向量，包括 12/24 词、空/ASCII passphrase、Unicode 组合/分解与混合标量。`generate-seed-ui.py` 使用固定 python-mnemonic 源码及固定摘要的 Ian Coleman 0.5.6 离线文件中的 bitcoinjs 模块，独立生成指纹和主网 BIP84 账户 0 收款地址 0；与官方 BIP39 根键、BIP84 地址交叉断言。该操作是外部库裁判，未操作浏览器 UI。
+
+二进制格式依次为 BE u32 案例数；每例 BE u32 词数、BE u16 词序号；BE u32 码点数、BE u32 码点；案例名、指纹、地址各为 BE u16 长度加 ASCII 字节。只放进独立测试 APK。
+
+```bash
+python3 test-vectors/input/generate-seed-ui.py
+```

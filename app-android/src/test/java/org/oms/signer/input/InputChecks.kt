@@ -97,5 +97,6 @@ fun main() {
     try { broken.takeBytes() } catch (_: NegativeArraySizeException) { copyFailed = true }
     check(copyFailed && abandonedStorage.all { it == 0.toByte() })
     broken.close()
+    checkTypedSession()
     println("PASS: official wordlist, prefix constraints, 17 independent UTF-8 boundary vectors, erased growth/delete/transfer/close and redacted diagnostics")
 }

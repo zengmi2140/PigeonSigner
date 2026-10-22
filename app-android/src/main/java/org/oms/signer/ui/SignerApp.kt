@@ -1,8 +1,11 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +27,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,10 +63,13 @@ fun SignerApp(
     visible: Boolean,
     cameraPermission: CameraPermission,
     airplaneMode: Boolean,
+    wordList: List<String>,
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
     completeGuide: () -> Unit,
 ) {
+    val pageScroll = rememberScrollState()
+    LaunchedEffect(state.page, state.error, state.endConfirmation) { pageScroll.scrollTo(0) }
     MaterialTheme(colorScheme = lightColorScheme(primary = Ink, onPrimary = Color.White,
         secondary = Muted, background = Color.White, surface = Color.White, onSurface = Ink)) {
         Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding()) {
@@ -77,7 +87,7 @@ fun SignerApp(
                 }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink, trackColor = Soft)
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+            Column(Modifier.weight(1f).verticalScroll(pageScroll).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (!visible || !state.foreground) {
                     Heading("会话已暂停")
@@ -87,7 +97,7 @@ fun SignerApp(
                     Body("内存中的种子、钱包和当前交易会被销毁，随后退出应用。下次使用需要重新导入。")
                     Action("结束会话并退出", onClick = { session.endSession() })
                     Action("继续当前会话", primary = false, onClick = session::keepSession)
-                } else if (state.error != null) {
+                } else if (state.error != null && state.page != HostPage.SEED_ERROR) {
                     Heading("无法继续")
                     Body(errorMessage(state.error))
                     Action("返回重试", enabled = !state.busy, onClick = session::dismissError)
@@ -134,14 +144,21 @@ fun SignerApp(
                         Heading("准备好种子备份")
                         Body("可扫描种子二维码，或使用应用内置键盘逐词输入助记词。请在无人窥视的环境中操作。")
                         Action("扫描种子二维码", enabled = false, onClick = {})
-                        Action("输入助记词", enabled = false, onClick = {})
+                        Action("输入 12 词助记词", enabled = !state.busy, onClick = { session.startWords(12, wordList) })
+                        Action("输入 24 词助记词", enabled = !state.busy, onClick = { session.startWords(24, wordList) })
                         Action("取消", primary = false, enabled = !state.busy, onClick = session::cancelEmptyImport)
                     }
+                    HostPage.WORDS -> WordKeyboard(state, session, wordList)
+                    HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
+                    HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
+                    HostPage.FINGERPRINT -> FingerprintConfirm(state, session)
+                    HostPage.SEED_ERROR -> SeedError(state, session)
                     HostPage.ACCOUNT -> AccountScreen(state, session)
                     HostPage.WALLET -> {
                         Kicker("当前钱包")
                         Heading("核对，再签名")
                         PublicWallet(state)
+                        DerivedAddress(state)
                         Action("扫描交易", enabled = false, onClick = {})
                         Action("导出账户二维码", enabled = false, onClick = {})
                         Action("收款地址核验", enabled = false, onClick = {})
@@ -150,10 +167,6 @@ fun SignerApp(
                     HostPage.ENDED -> {
                         Heading(if (state.timedOut) "会话已到期" else "正在结束会话")
                         Body("正在释放当前会话。应用随后退出，下次打开时请重新导入种子。")
-                    }
-                    else -> {
-                        Heading("导入种子")
-                        Body("已输入 ${state.wordCount} 个词")
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -169,6 +182,149 @@ fun SignerApp(
     }
 }
 
+/** K3: dictionary candidates come from the public wordlist; prefix bytes are wipeable; selected word indices stay in Rust. */
+@Composable private fun WordKeyboard(state: HostState, session: SessionController, words: List<String>) {
+    Kicker("输入助记词")
+    Heading("第 ${state.wordCount + 1} 个词\n共 ${state.targetWords} 个")
+    Body("已输入 ${state.wordCount} 个词。已输入的词不会在界面上显示，只按词序号保存在内存中。")
+    LinearProgressIndicator(progress = { state.wordCount.toFloat() / state.targetWords },
+        modifier = Modifier.fillMaxWidth(), color = Ink, trackColor = Soft)
+    // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
+    key(state.inputRevision) {
+        if (state.prefixLength >= 2) {
+            val candidates = words.filter { session.matchesWord(it) }
+            for ((ordinal, word) in candidates.take(6).withIndex()) {
+                OutlinedButton(onClick = { session.selectWord(words.indexOf(word), state.inputRevision) }, enabled = !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .semantics { contentDescription = "选择候选 ${ordinal + 1} · 第 ${state.wordCount + 1} 词 · ${state.prefixLength} 个字母" }, shape = RoundedCornerShape(6.dp)) {
+                    // Draw a public dictionary label without putting the narrowed candidate in semantics.
+                    Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.DKGRAY
+                            textSize = 16.sp.toPx()
+                            typeface = android.graphics.Typeface.MONOSPACE
+                            textAlign = android.graphics.Paint.Align.CENTER
+                        }
+                        drawContext.canvas.nativeCanvas.drawText(word, size.width / 2,
+                            size.height / 2 - (paint.ascent() + paint.descent()) / 2, paint)
+                    }
+                }
+            }
+            if (candidates.size > 6) Body("候选较多，继续输入字母可缩小范围。")
+        } else {
+            Body("先输入字母，再从候选词中选择。至少两个字母后显示候选。")
+        }
+        for (row in "abcdefghijklmnopqrstuvwxyz".chunked(6)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (letter in row) {
+                    Key(modifier = Modifier.weight(1f), label = letter.toString(), description = "字母 $letter",
+                        enabled = !state.busy && session.canTypeLetter(letter)) { session.typeLetter(letter) }
+                }
+            }
+        }
+        Action("删除字母", primary = false, enabled = !state.busy && state.prefixLength > 0, onClick = session::deletePrefix)
+        Action("撤销上一词", primary = false, enabled = !state.busy && state.wordCount > 0, onClick = session::popWord)
+        Action("重新输入全部", primary = false, enabled = !state.busy && state.wordCount > 0, onClick = session::resetWords)
+    }
+}
+
+/** K4: passphrase is an explicit step; skipping submits an empty passphrase. */
+@Composable private fun PassphraseChoice(state: HostState, session: SessionController) {
+    Kicker("Passphrase")
+    Heading("是否使用\npassphrase？")
+    Body("Passphrase 是种子的隐藏部分，忘记就无法找回。请先确认备份中有这一步的记录。")
+    Action("跳过 passphrase", enabled = !state.busy, onClick = { session.choosePassphrase(ByteArray(0)) })
+    Action("输入 passphrase", enabled = !state.busy, onClick = session::showPassphraseEntry)
+}
+
+/** K5: only wipeable UTF-8 bytes enter Rust; nothing typed is ever rendered as content. */
+@Composable private fun PassphraseKeyboard(state: HostState, session: SessionController) {
+    Kicker("Passphrase")
+    Heading("设置 passphrase")
+    Body("输入内容不显示，只用圆点表示长度。只使用应用内置键盘。")
+    Text(if (state.passphraseLength == 0) "未输入" else "●".repeat(state.passphraseLength.coerceAtMost(40)) +
+        if (state.passphraseLength > 40) "…" else "", fontFamily = FontFamily.Monospace, fontSize = 16.sp)
+    Body("${state.passphraseLength} 个字符")
+    var tab by remember { mutableStateOf(0) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((index, name) in listOf("小写", "大写", "数字与符号", "Unicode 码点").withIndex()) {
+            OutlinedButton(onClick = { tab = index }, enabled = index != tab,
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(6.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
+                Text(name, fontSize = 13.sp)
+            }
+        }
+    }
+    when (tab) {
+        0 -> LetterRows("abcdefghijklmnopqrstuvwxyz".chunked(6), "键", state, session)
+        1 -> LetterRows("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunked(6), "键", state, session)
+        2 -> for (row in ("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(6)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (symbol in row) {
+                    Key(modifier = Modifier.weight(1f), label = if (symbol == ' ') "空格" else symbol.toString(),
+                        description = "键 ${if (symbol == ' ') "空格" else symbol.toString()}",
+                        enabled = !state.busy) { session.typeScalar(symbol.code) }
+                }
+            }
+        }
+        3 -> {
+            Body("逐位输入码点的十六进制数字，然后确认。已输入 ${state.unicodeDigits}/6 位。")
+            for (row in "0123456789ABCDEF".chunked(6)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (symbol in row) {
+                        Key(modifier = Modifier.weight(1f), label = symbol.toString(), description = "码点 $symbol",
+                            enabled = !state.busy && state.unicodeDigits < 6) {
+                            session.typeUnicodeDigit(symbol.digitToInt(16))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (tab == 3) {
+        Action("删除一位码点", primary = false, enabled = !state.busy && state.unicodeDigits > 0, onClick = session::deleteUnicodeDigit)
+        Action("确认码点", enabled = !state.busy && state.unicodeDigits > 0, onClick = session::commitUnicode)
+    } else {
+        Action("删除字符", primary = false, enabled = !state.busy && state.passphraseLength > 0, onClick = session::deleteScalar)
+    }
+    Action("清空", primary = false, enabled = !state.busy && (state.passphraseLength > 0 || state.unicodeDigits > 0), onClick = session::clearPassphrase)
+    Action("返回选择", primary = false, enabled = !state.busy, onClick = session::backToPassphraseChoice)
+    Action("提交 passphrase", enabled = !state.busy && state.passphraseLength > 0 && state.unicodeDigits == 0,
+        onClick = session::submitTypedPassphrase)
+}
+
+@Composable private fun LetterRows(rows: List<String>, prefix: String, state: HostState, session: SessionController) {
+    for (row in rows) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (letter in row) {
+                Key(modifier = Modifier.weight(1f), label = letter.toString(), description = "$prefix $letter", enabled = !state.busy) {
+                    session.typeScalar(letter.code)
+                }
+            }
+        }
+    }
+}
+
+/** K6: the fingerprint is the only seed-derived value shown; the user must compare it against their records. */
+@Composable private fun FingerprintConfirm(state: HostState, session: SessionController) {
+    Kicker("确认指纹")
+    Heading("核对主密钥指纹")
+    Body(if (state.passphraseUsed) "本次导入使用了 passphrase。" else "本次导入未使用 passphrase。")
+    Body("请与备份记录或桌面钱包显示的指纹核对。一致才确认；不一致说明输入有误。")
+    Text(state.fingerprint ?: "", fontFamily = FontFamily.Monospace, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+    Action("确认指纹，开始会话", enabled = !state.busy, onClick = session::confirmFingerprint)
+    Action("不对，重新导入", primary = false, enabled = !state.busy, onClick = session::beginImport)
+}
+
+/** K7: checksum failures return to entry with the words cleared. */
+@Composable private fun SeedError(state: HostState, session: SessionController) {
+    Kicker("导入种子")
+    Heading("种子导入失败")
+    Body(state.error?.let(::errorMessage) ?: "词数或校验和不正确，请核对备份后重新输入。")
+    Action("重新输入助记词", enabled = !state.busy, onClick = session::beginImport)
+    Action("结束会话并退出", primary = false, enabled = !state.busy, onClick = { session.endSession() })
+}
+
 @Composable private fun AccountScreen(state: HostState, session: SessionController) {
     val wallet = state.wallet ?: return
     var network by remember(wallet.network) { mutableStateOf(wallet.network) }
@@ -176,6 +332,7 @@ fun SignerApp(
     Kicker("账户设置")
     Heading("选择当前账户")
     PublicWallet(state)
+    DerivedAddress(state)
     Action(if (network == AppNetwork.SIGNET) "已选：测试网络 signet" else "测试网络 signet",
         primary = network == AppNetwork.SIGNET, onClick = { network = AppNetwork.SIGNET })
     Action(if (network == AppNetwork.BITCOIN) "已选：比特币主网" else "比特币主网",
@@ -193,6 +350,18 @@ fun SignerApp(
     Body("主密钥指纹 · P2WPKH")
     Text(state.fingerprint ?: "", fontFamily = FontFamily.Monospace, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     Text(wallet.path, fontFamily = FontFamily.Monospace, fontSize = 15.sp)
+}
+@Composable private fun DerivedAddress(state: HostState) {
+    val address = state.receiveAddress ?: return
+    Body("当前账户派生的收款地址 0")
+    Text(address, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+}
+@Composable private fun Key(modifier: Modifier = Modifier, label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
+        shape = RoundedCornerShape(6.dp), contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)) {
+        Text(label, fontSize = 15.sp)
+    }
 }
 @Composable private fun Kicker(text: String) { Text(text, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold) }
 @Composable private fun Heading(text: String) { Text(text, fontSize = 28.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold) }
@@ -213,6 +382,7 @@ private fun errorMessage(error: HostError): String = when (error) {
     HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
     HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
     HostError.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
+    HostError.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
     HostError.SESSION_ENDED -> "当前会话已经结束，请重新打开应用并导入种子。"
     HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束会话后重新导入。"

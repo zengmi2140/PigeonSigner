@@ -28,5 +28,15 @@
     public org.oms.signer.bindings.WalletSnapshot getWallet();
     public boolean getBusy();
     public boolean getForeground();
+    public int getWordCount();
+    public int getPrefixLength();
+    public int getPassphraseLength();
+    public int getUnicodeDigits();
+    public boolean getPassphraseUsed();
+    public java.lang.String getFingerprint();
+    public java.lang.String getReceiveAddress();
+    public org.oms.signer.session.HostError getError();
+    public boolean getEndConfirmation();
 }
 -keep,allowobfuscation enum org.oms.signer.session.HostPage { *; }
+-keep,allowobfuscation enum org.oms.signer.session.HostError { *; }

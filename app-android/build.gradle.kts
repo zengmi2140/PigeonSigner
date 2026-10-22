@@ -10,6 +10,7 @@ val prepareBindingFixtures by tasks.registering(Exec::class) {
     commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/seedsigner.json"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-binding-fixtures.py"))
+    inputs.file(rootDir.parentFile.resolve("test-vectors/input/seed-ui.bin"))
     outputs.dir(layout.buildDirectory.dir("generated/binding-fixtures"))
 }
 
@@ -18,7 +19,7 @@ android {
     compileSdk = 36
     buildFeatures { compose = true }
     sourceSets["main"].java.srcDir("src/main/generated")
-    sourceSets["androidTest"].assets.srcDir(prepareBindingFixtures)
+    sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
         applicationId = "org.oms.signer"
         minSdk = 26
@@ -97,7 +98,8 @@ val sessionChecks by tasks.registering(JavaExec::class) {
 }
 
 val inputChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin")
+    dependsOn("compileDebugUnitTestKotlin", buildRust)
     mainClass.set("org.oms.signer.input.InputChecksKt")
     classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
 }

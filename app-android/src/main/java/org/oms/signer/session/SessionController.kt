@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.oms.signer.bindings.AddressChain
+import org.oms.signer.input.WordPrefix
+import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
@@ -23,8 +26,8 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
-enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
 data class HostState(
     val page: HostPage,
     val busy: Boolean = false,
@@ -37,6 +40,13 @@ data class HostState(
     val timedOut: Boolean = false,
     val endConfirmation: Boolean = false,
     val editingAccount: Boolean = false,
+    val targetWords: Int = 12,
+    val prefixLength: Int = 0,
+    val inputRevision: Long = 0,
+    val passphraseLength: Int = 0,
+    val unicodeDigits: Int = 0,
+    val passphraseUsed: Boolean = false,
+    val receiveAddress: String? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -60,21 +70,155 @@ class SessionController(
     private var expiryJob: Job? = null
     private var generation = 0L
     private var closing = false
+    private var prefix: WordPrefix? = null
+    private var typedPassphrase: SecretPassphrase? = null
+    private var unicodeScalar = 0
+    private var unicodeLength = 0
 
     fun beginImport() {
         checkOwner()
         if (!available() || state.value.wallet != null) return
+        clearInputBuffers()
         fingerprint = null
         nativeSessionStarted = true
         submit(work = {
             entry?.endImport()
             entry?.close()
             entry = SeedEntry()
-        }) { update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null) } }
+        }) { update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null, prefixLength = 0, inputRevision = it.inputRevision + 1, passphraseLength = 0, unicodeDigits = 0, passphraseUsed = false, error = null) } }
     }
 
     fun showWordEntry() = navigate(HostPage.WORDS, HostPage.IMPORT)
-    fun showPassphraseEntry() = navigate(HostPage.PASSPHRASE, HostPage.PASSPHRASE_CHOICE)
+    fun showPassphraseEntry() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE_CHOICE) return
+        typedPassphrase?.close()
+        typedPassphrase = SecretPassphrase()
+        resetUnicode()
+        update { it.copy(page = HostPage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0) }
+    }
+    fun startWords(total: Int, words: List<String>) {
+        checkOwner()
+        require(total == 12 || total == 24)
+        if (!available() || state.value.page != HostPage.IMPORT) return
+        prefix?.close()
+        prefix = WordPrefix(words)
+        update { it.copy(page = HostPage.WORDS, targetWords = total, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+    }
+    fun canTypeLetter(letter: Char): Boolean = prefix?.canAppend(letter) == true
+    fun matchesWord(publicWord: String): Boolean = prefix?.matches(publicWord) == true
+    fun typeLetter(letter: Char) {
+        checkOwner()
+        if (available() && state.value.page == HostPage.WORDS && prefix?.appendLetter(letter) == true) {
+            update { it.copy(prefixLength = requireNotNull(prefix).length, inputRevision = it.inputRevision + 1) }
+        }
+    }
+    fun deletePrefix() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.WORDS) {
+            prefix?.deleteLast()
+            update { it.copy(prefixLength = prefix?.length ?: 0, inputRevision = it.inputRevision + 1) }
+        }
+    }
+    fun selectWord(index: Int, revision: Long = state.value.inputRevision) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.WORDS) return
+        // A delayed view callback cannot select a word for a newer prefix.
+        if (revision != state.value.inputRevision) return
+        if (index !in 0..2047 || prefix?.matchesIndex(index) != true) {
+            update { it.copy(error = HostError.INVALID_WORD) }
+            return
+        }
+        prefix?.clear()
+        update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        val total = state.value.targetWords
+        submit(work = {
+            val entry = requireEntry()
+            try {
+                entry.pushWord(index.toUShort())
+                val count = entry.wordCount().toInt()
+                if (count == total) entry.finishWords()
+                Pair<Int, HostError?>(count, null)
+            } catch (failure: SessionException) {
+                if (failure !is SessionException.InvalidChecksum && failure !is SessionException.InvalidWordCount) throw failure
+                entry.clearWords()
+                Pair(0, HostError.INVALID_CHECKSUM)
+            }
+        }) { result ->
+            if (result.second != null || result.first == total) { prefix?.close(); prefix = null }
+            update { it.copy(wordCount = result.first, error = result.second,
+                page = if (result.second != null) HostPage.SEED_ERROR else if (result.first == total) HostPage.PASSPHRASE_CHOICE else HostPage.WORDS) }
+        }
+    }
+    fun resetWords() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.WORDS) return
+        prefix?.clear()
+        submit(work = { requireEntry().clearWords() }) { update { it.copy(wordCount = 0, prefixLength = 0, inputRevision = it.inputRevision + 1) } }
+    }
+    fun typeScalar(point: Int) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE) return
+        val input = requireNotNull(typedPassphrase)
+        if (input.appendScalar(point)) update { it.copy(passphraseLength = input.characterCount) }
+        else update { it.copy(error = HostError.INVALID_CODEPOINT) }
+    }
+    fun deleteScalar() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.PASSPHRASE) {
+            typedPassphrase?.deleteLast()
+            update { it.copy(passphraseLength = typedPassphrase?.characterCount ?: 0) }
+        }
+    }
+    fun typeUnicodeDigit(digit: Int) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE || digit !in 0..15 || unicodeLength == 6) return
+        unicodeScalar = (unicodeScalar shl 4) or digit
+        unicodeLength++
+        update { it.copy(unicodeDigits = unicodeLength) }
+    }
+    fun deleteUnicodeDigit() {
+        checkOwner()
+        if (available() && unicodeLength > 0) {
+            unicodeScalar = unicodeScalar ushr 4
+            unicodeLength--
+            update { it.copy(unicodeDigits = unicodeLength) }
+        }
+    }
+    fun commitUnicode() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE || unicodeLength == 0) return
+        typeScalar(unicodeScalar)
+        resetUnicode()
+        update { it.copy(unicodeDigits = 0) }
+    }
+    fun clearPassphrase() {
+        checkOwner()
+        if (!available()) return
+        typedPassphrase?.clear()
+        resetUnicode()
+        update { it.copy(passphraseLength = 0, unicodeDigits = 0) }
+    }
+    fun backToPassphraseChoice() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE) return
+        typedPassphrase?.close(); typedPassphrase = null
+        resetUnicode()
+        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, unicodeDigits = 0) }
+    }
+    fun submitTypedPassphrase() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.passphraseLength == 0 || unicodeLength != 0) return
+        val bytes = requireNotNull(typedPassphrase).takeBytes()
+        update { it.copy(passphraseLength = 0) }
+        choosePassphrase(bytes)
+    }
+    private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
+    private fun clearInputBuffers() {
+        prefix?.close(); prefix = null
+        typedPassphrase?.close(); typedPassphrase = null
+        resetUnicode()
+    }
     fun showCameraCheck() = navigate(HostPage.CAMERA_CHECK, HostPage.GUIDE)
     fun completeGuide() = navigate(HostPage.HOME, HostPage.CAMERA_CHECK)
     fun showGuide() = navigate(HostPage.GUIDE, HostPage.CAMERA_CHECK)
@@ -96,10 +240,16 @@ class SessionController(
         requireEntry().wordCount().toInt()
     }) { count -> update { it.copy(wordCount = count) } }
 
-    fun popWord() = submit(work = {
-        requireEntry().popWord()
-        requireEntry().wordCount().toInt()
-    }) { count -> update { it.copy(wordCount = count) } }
+    fun popWord() {
+        checkOwner()
+        if (!available()) return
+        prefix?.clear()
+        update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        submit(work = {
+            requireEntry().popWord()
+            requireEntry().wordCount().toInt()
+        }) { count -> update { it.copy(wordCount = count) } }
+    }
 
     fun finishWords() = submit(work = { requireEntry().finishWords() }) {
         update { it.copy(page = HostPage.PASSPHRASE_CHOICE) }
@@ -109,22 +259,23 @@ class SessionController(
     fun choosePassphrase(bytes: ByteArray) = submit(cleanup = { bytes.fill(0) }, work = {
         requireEntry().choosePassphraseClearing(bytes)
     }) { publicFingerprint ->
+        clearInputBuffers()
         fingerprint = publicFingerprint
         val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
-        update { it.copy(page = HostPage.FINGERPRINT, fingerprint = text) }
+        update { it.copy(page = HostPage.FINGERPRINT, fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, unicodeDigits = 0) }
     }
 
     fun confirmFingerprint() = submit(work = {
         wallet = requireEntry().confirm(requireNotNull(fingerprint), AppNetwork.SIGNET, 0u)
         entry?.close()
         entry = null
-        requireNotNull(wallet).snapshot()
-    }) { snapshot -> update { it.copy(page = HostPage.ACCOUNT, wallet = snapshot, wordCount = 0) } }
+        Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
+    }) { result -> update { it.copy(page = HostPage.ACCOUNT, wallet = result.first, receiveAddress = result.second, wordCount = 0) } }
 
     fun changeAccount(network: AppNetwork, account: UInt) = submit(work = {
         requireNotNull(wallet).changeAccount(network, account)
-        requireNotNull(wallet).snapshot()
-    }) { snapshot -> update { it.copy(page = HostPage.WALLET, wallet = snapshot, editingAccount = false) } }
+        Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
+    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false) } }
 
     fun showAccountSettings() {
         checkOwner()
@@ -185,6 +336,7 @@ class SessionController(
         checkOwner()
         if (closing) return
         closing = true
+        clearInputBuffers()
         generation++
         backgroundAt = null
         expiryJob?.cancel()

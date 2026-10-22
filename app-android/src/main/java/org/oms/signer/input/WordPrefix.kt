@@ -15,6 +15,7 @@ internal class WordPrefix(private val words: List<String>) : AutoCloseable {
         for (index in 0 until length) if (word[index].code != storage[index].toInt()) return false
         return true
     }
+    fun matchesIndex(index: Int): Boolean = index in words.indices && matches(words[index])
     fun canAppend(letter: Char): Boolean {
         if (closed || letter !in 'a'..'z' || length == storage.size) return false
         return words.any { it.length > length && matches(it) && it[length] == letter }

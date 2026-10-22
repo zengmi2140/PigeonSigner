@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
+        // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
+        val wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
@@ -76,7 +78,7 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
-            SignerApp(state, session, contentVisible, permission, airplaneMode,
+            SignerApp(state, session, contentVisible, permission, airplaneMode, wordList,
                 requestCamera = { cameraRequest.launch(Manifest.permission.CAMERA) },
                 openSettings = {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))

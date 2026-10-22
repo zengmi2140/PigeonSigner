@@ -18,3 +18,6 @@ for name, case_id in [("review", "payment-and-change"), ("multi", "two-inputs")]
     (output / f"{name}.psbt").write_bytes(payload)
     (output / f"{name}-words.bin").write_bytes(b"".join(word.to_bytes(2, "big") for word in words))
     (output / f"{name}-expected.json").write_text(json.dumps(case["expected"], sort_keys=True) + "\n")
+
+# Approved external public seed UI matrix remains in the independent test APK only.
+(output / "seed-ui.bin").write_bytes((root / "test-vectors/input/seed-ui.bin").read_bytes())
