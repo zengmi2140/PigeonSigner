@@ -12,9 +12,21 @@ use bitcoin::psbt::{Error as PsbtError, Psbt, raw};
 use bitcoin::sighash::{EcdsaSighashType, SighashCache};
 use bitcoin::{Amount, Script, Transaction};
 
+mod review;
 #[cfg(test)]
 mod tests;
 
+pub use review::{Change, Destination, OutputKind, Payment, TransactionReview, Warning};
+
+use crate::wallet::CurrentWallet;
+
+/// Decodes `data` and checks it against `wallet` (docs/04 section 3.1).
+pub fn review_psbt(
+    wallet: &CurrentWallet,
+    data: &[u8],
+) -> Result<TransactionReview, TransactionRejection> {
+    review::review(&decode(data)?, wallet)
+}
 /// Largest binary PSBT accepted. Previous transactions of many inputs can be
 /// large, but a phone-sized review has to stop somewhere.
 pub(crate) const MAX_PSBT_BYTES: usize = 4 * 1024 * 1024;
@@ -192,6 +204,7 @@ fn reject_v2_fields(psbt: &Psbt) -> Result<(), TransactionRejection> {
 }
 
 /// Binary serialization (BIP174).
+#[cfg_attr(not(test), expect(dead_code, reason = "consumed by signature export"))]
 pub(crate) fn encode(psbt: &Psbt) -> Vec<u8> {
     psbt.serialize()
 }

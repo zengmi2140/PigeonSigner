@@ -10,7 +10,7 @@ use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemFailure,
     ItemResult, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_seed::{Passphrase, SeedSigner, WordIndices};
+use oms_signer_seed::{Passphrase, SeedError, SeedSigner, WordIndices};
 
 /// BIP39 test vector mnemonic. Public; never fund it.
 pub const TEST_MNEMONIC: &str =
@@ -51,21 +51,27 @@ impl TestSeedSigner {
 
     /// Same mnemonic, different wallet: models a backend that is not the current wallet.
     pub fn with_passphrase(passphrase: &[u8]) -> Self {
+        Self::from_word_indices(&TEST_WORD_INDICES, passphrase)
+            .expect("fixed test mnemonic is valid")
+    }
+
+    /// A public fixture mnemonic other than [`TEST_MNEMONIC`], given as BIP39
+    /// word indices (for example the wallets of third-party PSBT test vectors).
+    pub fn from_word_indices(indices: &[u16], passphrase: &[u8]) -> Result<Self, SeedError> {
         let mut words = WordIndices::new();
-        for index in TEST_WORD_INDICES {
-            // The fixed indices are in range and fit in 12 words.
-            words.push(index).expect("fixed test word index");
+        for index in indices {
+            words.push(*index)?;
         }
         let passphrase = if passphrase.is_empty() {
             Passphrase::none()
         } else {
             Passphrase::from_bytes(passphrase.to_vec())
         };
-        let inner = SeedSigner::new(&words, passphrase).expect("fixed test mnemonic is valid");
-        Self {
+        let inner = SeedSigner::new(&words, passphrase)?;
+        Ok(Self {
             inner,
             faults: Mutex::new(Faults::default()),
-        }
+        })
     }
 
     pub fn with_faults(self, faults: Faults) -> Self {

@@ -364,7 +364,7 @@ def seedsigner(root, wordlist):
     receive_hex = data["SINGLE_SIG_NATIVE_SEGWIT_RECEIVE"]
     recipient = 1_000_000
     fee = 5_000
-    full_fee = 50_000
+    full_fee = 5_000
 
     def composed(outputs):
         return base64.b64encode(add_outputs(one_input, outputs)).decode()
@@ -431,7 +431,7 @@ def seedsigner(root, wordlist):
         {
             "id": "full-spend",
             "wallet": "seed",
-            "source": "run_basic_test full spend: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + RECEIVE, no change (fee fixed at 50,000 instead of random)",
+            "source": "run_basic_test full spend: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + RECEIVE, no change (fee fixed at 5,000 instead of random, below the 120 sat/vB warning)",
             "psbt_base64": composed([(receive_hex, input_amount - full_fee)]),
             "upstream": "num_destinations 1, num_change_outputs 0, change_amount 0",
             "expected": {
@@ -624,7 +624,7 @@ SHIELDSIGNER_CASES = {
     "TX-14.cross_net": (reject("path_outside_wallet", input=0), "the claimed path names another coin type, which is outside the current wallet account"),
     "TX-16.foreign_fingerprint": (review([0], fee=1_000, own_receive=1), None),
     "TX-16.global_xpub_injected": (review([0], fee=1_000, own_receive=1), None),
-    "TX-16.unknown_field": (review([0], fee=1_000, own_receive=1), None),
+    "TX-16.unknown_field": (reject("malformed"), "the global 0xFC key declares a 79-byte proprietary identifier inside 14 bytes of key data, which BIP174 does not allow; Bitcoin Core 31.1 decodepsbt also refuses it (end of data)"),
     "TX-09.attacker_internal_key": (review([0], fee=1_000), None),
     "TX-09.hidden_taptree": (review([0], fee=1_000), None),
     "TX-07": (reject("unsupported_sighash", input=0), None),

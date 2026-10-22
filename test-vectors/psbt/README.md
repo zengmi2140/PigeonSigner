@@ -33,7 +33,7 @@ R=~/.local/share/oms-dev/references
   - 收款链（`/0/*`）上的输出按对外付款展示并标明"本钱包地址"，不算找零（SeedSigner 把自转账计为找零）。
   - 第一版只签当前钱包 BIP84 账户的 P2WPKH 输入，taproot 派生映射与本钱包无关，忽略；P2SH-P2WPKH、P2PKH 输入与 PSBT v2 一律拒绝。
   - 不做时间锁、RBF、粉尘、"未核验输入金额"提示，只有 `04` 第 3.1 节列出的三类警告；`nLockTime` 非零时在审核数据中展示。
-- **SeedSigner 组合 PSBT**：SeedSigner 的测试在运行时把输出片段追加到只含输入的夹具上（`create_output`）。脚本按同样方式组合，把片段中的 PSBTv2 字段（`0x03` 金额、`0x04` 脚本）写入未签名交易后去掉；SeedSigner 用随机金额的地方固定为 1,000,000 sat 收款与 50,000 sat 手续费，预期金额按其断言公式计算。
+- **SeedSigner 组合 PSBT**：SeedSigner 的测试在运行时把输出片段追加到只含输入的夹具上（`create_output`）。脚本按同样方式组合，把片段中的 PSBTv2 字段（`0x03` 金额、`0x04` 脚本）写入未签名交易后去掉；SeedSigner 用随机金额的地方固定为 1,000,000 sat 收款与 5,000 sat 手续费（费率低于 120 sat/vB 警告线），预期金额按其断言公式计算。
 - **变形用例**（`mutations`）：上游在测试中现场修改夹具。这里只记录修改方式与上游结论，由 Rust 测试用 `bitcoin` 类型执行同样的修改。
 
 ## 拒绝原因与警告代码

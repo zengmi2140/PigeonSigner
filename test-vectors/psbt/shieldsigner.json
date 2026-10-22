@@ -388,17 +388,10 @@
         "owned_outputs": 1
       },
       "expected": {
-        "result": "review",
-        "signed_inputs": [
-          0
-        ],
-        "foreign_inputs": 0,
-        "payment_count": 2,
-        "own_receive_payments": 1,
-        "change_count": 0,
-        "warnings": [],
-        "fee_sat": 1000
-      }
+        "result": "reject",
+        "reason": "malformed"
+      },
+      "difference": "the global 0xFC key declares a 79-byte proprietary identifier inside 14 bytes of key data, which BIP174 does not allow; Bitcoin Core 31.1 decodepsbt also refuses it (end of data)"
     },
     {
       "id": "TX-09.attacker_internal_key",

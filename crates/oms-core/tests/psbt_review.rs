@@ -1,0 +1,363 @@
+//! Transaction safety rules (docs/04 section 3.1) against the SeedSigner and
+//! ShieldSigner vectors in `test-vectors/psbt/`.
+
+use bitcoin::psbt::Psbt;
+use bitcoin::{Amount, ScriptBuf};
+use oms_core::{
+    CurrentWallet, Destination, Location, Network, TransactionReview, read_master_fingerprint,
+    review_psbt,
+};
+use oms_signer_api::Signer;
+use oms_signer_seed_testing::TestSeedSigner;
+use serde_json::Value;
+
+const SEEDSIGNER: &str = include_str!("../../../test-vectors/psbt/seedsigner.json");
+const SHIELDSIGNER: &str = include_str!("../../../test-vectors/psbt/shieldsigner.json");
+
+fn json(text: &str) -> Value {
+    serde_json::from_str(text).expect("vector JSON")
+}
+
+fn wallet(signer: &dyn Signer, network: Network, fingerprint: &str) -> CurrentWallet {
+    let read = read_master_fingerprint(signer).expect("fingerprint");
+    assert_eq!(hex::encode(read), fingerprint, "fixture fingerprint");
+    CurrentWallet::establish(signer, read, network, 0).expect("wallet")
+}
+
+fn network(name: &str) -> Network {
+    match name {
+        "bitcoin" => Network::Bitcoin,
+        "signet" => Network::Signet,
+        "regtest" => Network::Regtest,
+        other => panic!("unknown network {other}"),
+    }
+}
+
+fn seedsigner_wallet(vectors: &Value, name: &str) -> CurrentWallet {
+    let fixture = &vectors["wallets"][name];
+    let indices: Vec<u16> = fixture["word_indices"]
+        .as_array()
+        .expect("indices")
+        .iter()
+        .map(|index| u16::try_from(index.as_u64().expect("index")).expect("u16"))
+        .collect();
+    let signer = TestSeedSigner::from_word_indices(&indices, b"").expect("fixture seed");
+    wallet(
+        &signer,
+        network(fixture["network"].as_str().expect("network")),
+        fixture["master_fingerprint"].as_str().expect("fingerprint"),
+    )
+}
+
+fn shieldsigner_wallet(vectors: &Value) -> CurrentWallet {
+    let fixture = &vectors["wallet"];
+    wallet(
+        &TestSeedSigner::new(),
+        network(fixture["network"].as_str().expect("network")),
+        fixture["master_fingerprint"].as_str().expect("fingerprint"),
+    )
+}
+
+fn u64_field(value: &Value, key: &str) -> Option<u64> {
+    value.get(key).map(|v| v.as_u64().expect(key))
+}
+
+fn u32_list(value: &Value) -> Vec<u32> {
+    value
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|v| u32::try_from(v.as_u64().expect("u64")).expect("u32"))
+        .collect()
+}
+
+fn check(
+    id: &str,
+    result: Result<TransactionReview, oms_core::TransactionRejection>,
+    expected: &Value,
+) {
+    match expected["result"].as_str().expect("result") {
+        "reject" => {
+            let rejection = match result {
+                Ok(review) => panic!("{id}: expected rejection, got {review:?}"),
+                Err(rejection) => rejection,
+            };
+            assert_eq!(
+                rejection.code(),
+                expected["reason"].as_str().expect("reason"),
+                "{id}: {rejection}"
+            );
+            let location = match (u64_field(expected, "input"), u64_field(expected, "output")) {
+                (Some(input), _) => Some(Location::Input(u32::try_from(input).expect("u32"))),
+                (_, Some(output)) => Some(Location::Output(u32::try_from(output).expect("u32"))),
+                _ => None,
+            };
+            if location.is_some() {
+                assert_eq!(rejection.location(), location, "{id}: {rejection}");
+            }
+            assert!(!rejection.to_string().is_empty());
+        }
+        "review" => {
+            let review = result.unwrap_or_else(|rejection| {
+                panic!(
+                    "{id}: expected review, got {} ({rejection})",
+                    rejection.code()
+                )
+            });
+            check_review(id, &review, expected);
+        }
+        other => panic!("{id}: unknown result {other}"),
+    }
+}
+
+fn check_review(id: &str, review: &TransactionReview, expected: &Value) {
+    assert_eq!(
+        review.signed_inputs(),
+        u32_list(&expected["signed_inputs"]),
+        "{id}"
+    );
+    if let Some(foreign) = u64_field(expected, "foreign_inputs") {
+        let signed = u32::try_from(review.signed_inputs().len()).expect("u32");
+        assert_eq!(u64::from(review.input_count() - signed), foreign, "{id}");
+    }
+    if let Some(fee) = u64_field(expected, "fee_sat") {
+        assert_eq!(review.fee_sat(), fee, "{id} fee");
+    }
+    if let Some(input) = u64_field(expected, "input_sat") {
+        assert_eq!(review.input_sat(), input, "{id} input total");
+    }
+    if let Some(lock_time) = u64_field(expected, "lock_time") {
+        assert_eq!(u64::from(review.lock_time()), lock_time, "{id} lock time");
+    }
+    let payments = review.payments();
+    if let Some(count) = u64_field(expected, "payment_count") {
+        assert_eq!(payments.len() as u64, count, "{id} payments");
+    }
+    if let Some(total) = u64_field(expected, "payment_sat") {
+        assert_eq!(
+            payments.iter().map(|p| p.amount_sat).sum::<u64>(),
+            total,
+            "{id}"
+        );
+    }
+    if let Some(own) = u64_field(expected, "own_receive_payments") {
+        let counted = payments
+            .iter()
+            .filter(|p| p.own_receive_index.is_some())
+            .count();
+        assert_eq!(counted as u64, own, "{id} own receive payments");
+    }
+    let change = review.change();
+    if let Some(count) = u64_field(expected, "change_count") {
+        assert_eq!(change.len() as u64, count, "{id} change");
+    }
+    if let Some(total) = u64_field(expected, "change_sat") {
+        assert_eq!(
+            change.iter().map(|c| c.amount_sat).sum::<u64>(),
+            total,
+            "{id}"
+        );
+    }
+    if let Some(listed) = expected.get("payments").and_then(Value::as_array) {
+        assert_eq!(payments.len(), listed.len(), "{id}");
+        for (payment, want) in payments.iter().zip(listed) {
+            assert_eq!(
+                payment.destination,
+                Destination::Address(want["address"].as_str().expect("address").into()),
+                "{id}"
+            );
+            assert_eq!(
+                Some(payment.amount_sat),
+                u64_field(want, "amount_sat"),
+                "{id}"
+            );
+        }
+    }
+    if let Some(listed) = expected.get("change").and_then(Value::as_array) {
+        assert_eq!(change.len(), listed.len(), "{id}");
+        let mut by_index: Vec<_> = change.iter().collect();
+        by_index.sort_by_key(|change| change.index);
+        for (change, want) in by_index.into_iter().zip(listed) {
+            assert_eq!(
+                change.address,
+                want["address"].as_str().expect("address"),
+                "{id}"
+            );
+            assert_eq!(
+                Some(u64::from(change.index)),
+                u64_field(want, "index"),
+                "{id}"
+            );
+            assert_eq!(
+                Some(change.amount_sat),
+                u64_field(want, "amount_sat"),
+                "{id}"
+            );
+        }
+    }
+    if let Some(warnings) = expected.get("warnings").and_then(Value::as_array) {
+        let got: Vec<&str> = review.warnings().iter().map(|w| w.code()).collect();
+        let want: Vec<&str> = warnings.iter().map(|w| w.as_str().expect("code")).collect();
+        assert_eq!(got, want, "{id} warnings");
+    }
+}
+
+fn base64_bytes(case: &Value) -> Vec<u8> {
+    case["psbt_base64"]
+        .as_str()
+        .expect("psbt_base64")
+        .as_bytes()
+        .to_vec()
+}
+
+fn find<'a>(cases: &'a Value, id: &str) -> &'a Value {
+    cases
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|case| case["id"] == id)
+        .unwrap_or_else(|| panic!("no case {id}"))
+}
+
+fn usize_field(value: &Value, key: &str) -> usize {
+    usize::try_from(value[key].as_u64().expect(key)).expect("usize")
+}
+
+fn mutate(psbt: &mut Psbt, mutation: &Value) {
+    let delta = || Amount::from_sat(mutation["delta_sat"].as_u64().expect("delta"));
+    match mutation["kind"].as_str().expect("kind") {
+        "non_witness_utxo_output_value" => {
+            let input = &mut psbt.inputs[usize_field(mutation, "input")];
+            let previous = input.non_witness_utxo.as_mut().expect("non_witness_utxo");
+            previous.output[usize_field(mutation, "output")].value += delta();
+        }
+        "witness_utxo_value" => {
+            let input = &mut psbt.inputs[usize_field(mutation, "input")];
+            input.witness_utxo.as_mut().expect("witness_utxo").value += delta();
+        }
+        "witness_utxo_script" => {
+            let input = &mut psbt.inputs[usize_field(mutation, "input")];
+            let script = mutation["script_hex"].as_str().expect("script");
+            input
+                .witness_utxo
+                .as_mut()
+                .expect("witness_utxo")
+                .script_pubkey = ScriptBuf::from_hex(script).expect("script hex");
+        }
+        "remove_non_witness_utxo" => {
+            psbt.inputs[usize_field(mutation, "input")].non_witness_utxo = None;
+        }
+        "remove_all_utxo" => {
+            let input = &mut psbt.inputs[usize_field(mutation, "input")];
+            input.non_witness_utxo = None;
+            input.witness_utxo = None;
+        }
+        "outpoint_past_non_witness_outputs" => {
+            let index = usize_field(mutation, "input");
+            let outputs = psbt.inputs[index]
+                .non_witness_utxo
+                .as_ref()
+                .expect("non_witness_utxo")
+                .output
+                .len();
+            psbt.unsigned_tx.input[index].previous_output.vout =
+                u32::try_from(outputs).expect("u32");
+        }
+        "output_value" => {
+            let output = &mut psbt.unsigned_tx.output[usize_field(mutation, "output")];
+            output.value = Amount::from_sat(mutation["value_sat"].as_u64().expect("value"));
+        }
+        other => panic!("unknown mutation {other}"),
+    }
+}
+
+fn mutated(case: &Value, mutation: &Value) -> Vec<u8> {
+    let text = case["psbt_base64"].as_str().expect("psbt_base64");
+    let mut psbt: Psbt = text.parse().expect("base case decodes");
+    mutate(&mut psbt, mutation);
+    psbt.serialize()
+}
+
+#[test]
+fn seedsigner_cases_match_the_baseline() {
+    let vectors = json(SEEDSIGNER);
+    let cases = vectors["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let id = case["id"].as_str().expect("id");
+        let wallet = seedsigner_wallet(&vectors, case["wallet"].as_str().expect("wallet"));
+        check(
+            id,
+            review_psbt(&wallet, &base64_bytes(case)),
+            &case["expected"],
+        );
+    }
+}
+
+#[test]
+fn seedsigner_mutations_match_the_baseline() {
+    let vectors = json(SEEDSIGNER);
+    let mutations = vectors["mutations"].as_array().expect("mutations");
+    assert_eq!(mutations.len(), 7);
+    for mutation in mutations {
+        let id = mutation["id"].as_str().expect("id");
+        let base = find(&vectors["cases"], mutation["base"].as_str().expect("base"));
+        let wallet = seedsigner_wallet(&vectors, base["wallet"].as_str().expect("wallet"));
+        let data = mutated(base, &mutation["mutation"]);
+        check(id, review_psbt(&wallet, &data), &mutation["expected"]);
+    }
+}
+
+#[test]
+fn shieldsigner_cases_match_the_converted_expectations() {
+    let vectors = json(SHIELDSIGNER);
+    let wallet = shieldsigner_wallet(&vectors);
+    let cases = vectors["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 72);
+    for case in cases {
+        let id = case["id"].as_str().expect("id");
+        check(
+            id,
+            review_psbt(&wallet, &base64_bytes(case)),
+            &case["expected"],
+        );
+    }
+}
+
+#[test]
+fn shieldsigner_mutations_match_the_converted_expectations() {
+    let vectors = json(SHIELDSIGNER);
+    let wallet = shieldsigner_wallet(&vectors);
+    let mutations = vectors["mutations"].as_array().expect("mutations");
+    assert_eq!(mutations.len(), 2);
+    for mutation in mutations {
+        let id = mutation["id"].as_str().expect("id");
+        let base = find(&vectors["cases"], mutation["base"].as_str().expect("base"));
+        let data = mutated(base, &mutation["mutation"]);
+        check(id, review_psbt(&wallet, &data), &mutation["expected"]);
+    }
+}
+
+/// A PSBT for the SeedSigner wallet reviewed by another wallet proves nothing.
+#[test]
+fn another_wallet_owns_no_input() {
+    let vectors = json(SEEDSIGNER);
+    let case = find(&vectors["cases"], "payment-and-change");
+    let other = seedsigner_wallet(&vectors, "two_input_seed");
+    let rejection = review_psbt(&other, &base64_bytes(case)).expect_err("not owned");
+    assert_eq!(rejection.code(), "not_owned");
+    assert_eq!(rejection.to_string(), "这笔交易不属于当前钱包");
+}
+
+/// The same keys on another network are a different wallet (coin type 1h vs regtest addresses).
+#[test]
+fn network_of_the_current_wallet_is_enforced() {
+    let vectors = json(SHIELDSIGNER);
+    let case = find(&vectors["cases"], "NORMAL-1_p2wpkh");
+    let signer = TestSeedSigner::new();
+    let fingerprint = read_master_fingerprint(&signer).expect("fingerprint");
+    let signet =
+        CurrentWallet::establish(&signer, fingerprint, Network::Signet, 0).expect("wallet");
+    let rejection = review_psbt(&signet, &base64_bytes(case)).expect_err("wrong network");
+    assert_eq!(rejection.code(), "path_outside_wallet");
+}

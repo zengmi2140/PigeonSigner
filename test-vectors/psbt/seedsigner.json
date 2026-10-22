@@ -138,8 +138,8 @@
     {
       "id": "full-spend",
       "wallet": "seed",
-      "source": "run_basic_test full spend: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + RECEIVE, no change (fee fixed at 50,000 instead of random)",
-      "psbt_base64": "cHNidP8BAFICAAAAAU4T/0aX9mmNZHyKh+0AHYY+EtdJxndMRra0gn4QPCZdAQAAAAD9////AbAd9QUAAAAAFgAU/CQyke7BQzfOgYF3eMJR6S2nxFZwAAAATwEENYfPA1eZSZWAAAAA1EVrtHmBgPzhZuFrd3VCeOB9g84HDzuifpxdLfZajKoCw8W0/EHs9FN1u6NScE9RUOH1hQG3CuXidzQ5xE0a8jIQD7iC/1QAAIABAACAAAAAgAABAIgCAAAAAdU3LdtqpQluYkzmQ316lbugipcHU7az4WzyO6XE0PxlAQAAABcWABQj6QLGFlDSZ0xKzo5KAoZ0MpRqev3///8CzS4aHgEAAAAWABSOJVORAGSJcPzKV+q94Idc6msxDgDh9QUAAAAAFgAUWIy6PsONzU/ua84Dwjbsu/ZWYw5uAAAAAQEfAOH1BQAAAAAWABRYjLo+w43NT+5rzgPCNuy79lZjDgEDBAEAAAAiBgL126p5Jlg1zzRJB85z9JdlRRapdlqYF+Nsg92fXyWP9xgPuIL/VAAAgAEAAIAAAACAAAAAAAMAAAAAAA==",
+      "source": "run_basic_test full spend: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + RECEIVE, no change (fee fixed at 5,000 instead of random, below the 120 sat/vB warning)",
+      "psbt_base64": "cHNidP8BAFICAAAAAU4T/0aX9mmNZHyKh+0AHYY+EtdJxndMRra0gn4QPCZdAQAAAAD9////AXjN9QUAAAAAFgAU/CQyke7BQzfOgYF3eMJR6S2nxFZwAAAATwEENYfPA1eZSZWAAAAA1EVrtHmBgPzhZuFrd3VCeOB9g84HDzuifpxdLfZajKoCw8W0/EHs9FN1u6NScE9RUOH1hQG3CuXidzQ5xE0a8jIQD7iC/1QAAIABAACAAAAAgAABAIgCAAAAAdU3LdtqpQluYkzmQ316lbugipcHU7az4WzyO6XE0PxlAQAAABcWABQj6QLGFlDSZ0xKzo5KAoZ0MpRqev3///8CzS4aHgEAAAAWABSOJVORAGSJcPzKV+q94Idc6msxDgDh9QUAAAAAFgAUWIy6PsONzU/ua84Dwjbsu/ZWYw5uAAAAAQEfAOH1BQAAAAAWABRYjLo+w43NT+5rzgPCNuy79lZjDgEDBAEAAAAiBgL126p5Jlg1zzRJB85z9JdlRRapdlqYF+Nsg92fXyWP9xgPuIL/VAAAgAEAAIAAAACAAAAAAAMAAAAAAA==",
       "upstream": "num_destinations 1, num_change_outputs 0, change_amount 0",
       "expected": {
         "result": "review",
@@ -147,9 +147,9 @@
           0
         ],
         "input_sat": 100000000,
-        "fee_sat": 50000,
+        "fee_sat": 5000,
         "payment_count": 1,
-        "payment_sat": 99950000,
+        "payment_sat": 99995000,
         "change_count": 0,
         "change_sat": 0,
         "warnings": []

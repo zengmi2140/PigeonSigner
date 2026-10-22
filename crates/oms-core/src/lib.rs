@@ -5,16 +5,16 @@
 #![forbid(unsafe_code)]
 
 mod flow;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "decoding is consumed by transaction review")
-)]
 mod psbt;
+
 mod qr;
 mod wallet;
 
 pub use flow::{Flow, FlowError, FlowState, KeyRequest, Rejection, ReviewedTransaction};
-pub use psbt::{Location, TransactionRejection, to_base64};
+pub use psbt::{
+    Change, Destination, Location, OutputKind, Payment, TransactionRejection, TransactionReview,
+    Warning, review_psbt, to_base64,
+};
 pub use qr::{
     DecodedPayload, MultiPartFormat, PartProgress, QrCodec, QrCodecError, QrFrameSink, QrScanner,
 };
