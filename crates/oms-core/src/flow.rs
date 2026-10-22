@@ -106,6 +106,8 @@ pub enum FlowError {
     InvalidPlan,
     #[error(transparent)]
     Wallet(#[from] WalletError),
+    #[error("signed PSBT could not be assembled")]
+    Export,
 }
 
 /// One signing flow, bound to the wallet and reviewed transaction it started with.
@@ -240,6 +242,27 @@ impl Flow {
         Ok(())
     }
 
+    /// The signed PSBT to hand back to the desktop wallet: the unsigned
+    /// transaction plus every verified signature, nothing else. Only in `Export`.
+    pub fn signed_psbt(&self) -> Result<Vec<u8>, FlowError> {
+        self.require(&FlowState::Export)?;
+        let transaction = self
+            .transaction
+            .as_ref()
+            .ok_or_else(|| FlowError::InvalidTransition(self.state.clone()))?;
+        let keys: BTreeMap<u32, [u8; 33]> = transaction
+            .plan
+            .items()
+            .iter()
+            .map(|item| (item.id, item.expected_public_key))
+            .collect();
+        let signatures = self.verified.iter().filter_map(|(id, signature)| {
+            keys.get(id)
+                .map(|key| (*id, *key, signature.bytes.as_slice()))
+        });
+        psbt::signatures_only(&transaction.psbt.unsigned_tx, signatures).ok_or(FlowError::Export)
+    }
+
     /// Interrupted → Authorizing; the next `sign` only covers unfinished items.
     pub fn resume(&mut self) -> Result<(), FlowError> {
         if !matches!(self.state, FlowState::Interrupted(_)) {
@@ -349,4 +372,82 @@ fn verify(item: &SigningItem, signature: &Signature) -> Option<Signature> {
         algorithm: SignatureAlgorithm::Ecdsa,
         bytes: parsed.serialize_der().to_vec(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use bitcoin::sighash::SighashCache;
+
+    use super::*;
+
+    const LOW_S: &[u8] =
+        include_bytes!("../../../test-vectors/preparation/signature-behavior/original-low-s.psbt");
+    const HIGH_S: &[u8] = include_bytes!(
+        "../../../test-vectors/preparation/signature-behavior/equivalent-high-s.psbt"
+    );
+    const CORRUPTED: &[u8] = include_bytes!(
+        "../../../test-vectors/preparation/signature-behavior/one-byte-corrupted.psbt"
+    );
+
+    /// The only partial signature of input 0 and the item it answers.
+    fn item_and_signature(file: &[u8]) -> (SigningItem, bitcoin::psbt::Psbt, Vec<u8>) {
+        let decoded = psbt::decode(file).expect("stage 0.5 file decodes");
+        let utxo = decoded.inputs[0]
+            .witness_utxo
+            .clone()
+            .expect("witness_utxo");
+        let (key, signature) = decoded.inputs[0]
+            .partial_sigs
+            .iter()
+            .next()
+            .map(|(key, signature)| (*key, *signature))
+            .expect("partial signature");
+        let mut cache = SighashCache::new(&decoded.unsigned_tx);
+        let sighash =
+            psbt::p2wpkh_sighash(&mut cache, 0, &utxo.script_pubkey, utxo.value).expect("sighash");
+        let item = SigningItem {
+            id: 0,
+            path: oms_signer_api::DerivationPath::new(Vec::new()).expect("path"),
+            sighash,
+            expected_public_key: key.inner.serialize(),
+            algorithm: SignatureAlgorithm::Ecdsa,
+        };
+        let der = signature.signature.serialize_der().to_vec();
+        (item, decoded, der)
+    }
+
+    #[test]
+    fn high_s_signature_is_normalized_to_the_original_low_s() {
+        let (item, original, low) = item_and_signature(LOW_S);
+        let (high_item, _, high) = item_and_signature(HIGH_S);
+        assert_eq!(item, high_item, "same key and sighash");
+        assert_ne!(low, high, "the file really carries a different encoding");
+
+        let ecdsa = |bytes: &[u8]| Signature {
+            algorithm: SignatureAlgorithm::Ecdsa,
+            bytes: bytes.to_vec(),
+        };
+        assert_eq!(verify(&item, &ecdsa(&low)), Some(ecdsa(&low)));
+        assert_eq!(verify(&item, &ecdsa(&high)), Some(ecdsa(&low)));
+        let (_, _, corrupted) = item_and_signature(CORRUPTED);
+        assert_eq!(verify(&item, &ecdsa(&corrupted)), None);
+
+        let exported = psbt::signatures_only(
+            &original.unsigned_tx,
+            [(0, item.expected_public_key, low.as_slice())],
+        )
+        .expect("export");
+        let exported = psbt::decode(&exported).expect("decodes");
+        assert_eq!(exported.unsigned_tx, original.unsigned_tx);
+        assert_eq!(
+            exported.inputs[0].partial_sigs,
+            original.inputs[0].partial_sigs
+        );
+        let written = exported.inputs[0]
+            .partial_sigs
+            .values()
+            .next()
+            .expect("sig");
+        assert_eq!(written.to_vec().last(), Some(&0x01), "DER + SIGHASH_ALL");
+    }
 }

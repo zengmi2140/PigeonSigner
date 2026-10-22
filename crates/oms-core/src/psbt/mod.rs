@@ -207,7 +207,6 @@ fn reject_v2_fields(psbt: &Psbt) -> Result<(), TransactionRejection> {
 }
 
 /// Binary serialization (BIP174).
-#[cfg_attr(not(test), expect(dead_code, reason = "consumed by signature export"))]
 pub(crate) fn encode(psbt: &Psbt) -> Vec<u8> {
     psbt.serialize()
 }
@@ -215,6 +214,27 @@ pub(crate) fn encode(psbt: &Psbt) -> Vec<u8> {
 /// Base64 text serialization, as written to `.psbt` text files and QR payloads.
 pub fn to_base64(psbt: &[u8]) -> String {
     BASE64.encode(psbt)
+}
+
+/// A PSBT carrying only the unsigned transaction and the given signatures,
+/// like SeedSigner's `PSBTParser.trim`: the desktop wallet already holds every
+/// other field and combines this file with its own copy. Signatures are DER
+/// (already low-S); each is written as DER + SIGHASH_ALL under its key.
+pub(crate) fn signatures_only<'a>(
+    unsigned: &Transaction,
+    signatures: impl IntoIterator<Item = (u32, [u8; 33], &'a [u8])>,
+) -> Option<Vec<u8>> {
+    let mut psbt = Psbt::from_unsigned_tx(unsigned.clone()).ok()?;
+    for (input, key, der) in signatures {
+        let slot = psbt.inputs.get_mut(usize::try_from(input).ok()?)?;
+        let key = bitcoin::PublicKey::from_slice(&key).ok()?;
+        let signature = bitcoin::ecdsa::Signature {
+            signature: bitcoin::secp256k1::ecdsa::Signature::from_der(der).ok()?,
+            sighash_type: EcdsaSighashType::All,
+        };
+        slot.partial_sigs.insert(key, signature);
+    }
+    Some(encode(&psbt))
 }
 
 /// BIP143 SIGHASH_ALL digest for a P2WPKH input.
