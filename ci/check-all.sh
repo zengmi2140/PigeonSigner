@@ -17,5 +17,7 @@ step "dependency whitelist and direction"
 python3 ci/check-deps.py
 step "source rules"
 sh ci/check-source.sh
+step "regtest end-to-end"
+sh ci/regtest-e2e.sh
 
 printf '\nAll guardrails passed.\n'
