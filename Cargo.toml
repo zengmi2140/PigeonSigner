@@ -8,6 +8,10 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[workspace.lints.clippy]
+# External input must produce a specific error, never a panic (AGENTS.md section 7).
+unwrap_used = "deny"
+
 [workspace.dependencies]
 oms-core = { path = "crates/oms-core" }
 oms-signer-api = { path = "crates/oms-signer-api" }

@@ -1,0 +1,68 @@
+#!/bin/sh
+# Source-text guardrails from docs/05 section 4. Each rule prints offending lines and fails.
+set -eu
+cd "$(dirname "$0")/.."
+
+failed=0
+fail() {
+    printf 'FAIL: %s\n' "$1" >&2
+    failed=1
+}
+# Prints matches and returns success when the pattern is found.
+found() {
+    rg -n --no-heading "$@"
+}
+
+# 1. Every crate except oms-ffi forbids unsafe code; oms-ffi has no handwritten unsafe.
+for root in crates/*/src/lib.rs crates/*/src/main.rs; do
+    [ -f "$root" ] || continue
+    case "$root" in crates/oms-ffi/*) continue ;; esac
+    grep -q '^#!\[forbid(unsafe_code)\]' "$root" || fail "$root lacks #![forbid(unsafe_code)]"
+done
+if found '\bunsafe\b' crates/oms-ffi/src; then
+    fail "handwritten unsafe in oms-ffi"
+fi
+
+# 2. Libraries do not print or log; only oms-cli may touch the platform.
+lib_dirs=$(ls -d crates/*/src | grep -v '^crates/oms-cli/')
+# shellcheck disable=SC2086
+if found '\b(e?println!|e?print!|dbg!)|\blog::' $lib_dirs; then
+    fail "printing or logging in a library crate"
+fi
+# shellcheck disable=SC2086
+if found 'std::(net|fs|process|env)\b|std::\{[^}]*\b(net|fs|process|env)\b' $lib_dirs; then
+    fail "std::net / std::fs / std::process / std::env outside oms-cli"
+fi
+
+# 3. Randomness: ECDSA nonces are RFC 6979; only oms-signer-satochip may draw random bytes.
+rand_dirs=$(ls -d crates/*/src crates/*/tests 2>/dev/null | grep -v '^crates/oms-signer-satochip/' || true)
+# shellcheck disable=SC2086
+if found '\brand::|thread_rng|rand::random|\bOsRng\b|\bgetrandom\b|\brand_core\b' $rand_dirs; then
+    fail "random number source outside oms-signer-satochip"
+fi
+
+# 4. Secret types live in `secret` modules: no Clone, no derived Debug, no to_string.
+secret_files=$(find crates -path '*/src/*' \( -name 'secret.rs' -o -path '*/src/secret/*' \) -name '*.rs' | sort)
+for file in $secret_files; do
+    if found '#\[derive\([^)]*\b(Clone|Copy|Debug)\b' "$file"; then
+        fail "$file derives Clone/Copy/Debug on a secret type"
+    fi
+    if found 'impl[^{]*\bClone\b for|\.to_string\(\)|impl[^{]*\bDisplay\b for' "$file"; then
+        fail "$file implements Clone/Display or calls to_string on secrets"
+    fi
+    grep -q '"<redacted>"' "$file" || fail "$file has no redacted Debug output"
+done
+
+# 5. Test mnemonic and fault injection stay in oms-signer-seed-testing (oms-cli may use them).
+nontest_dirs=$(ls -d crates/*/src | grep -v -e '^crates/oms-signer-seed-testing/' -e '^crates/oms-cli/')
+# shellcheck disable=SC2086
+if found -i '\babandon\b' $nontest_dirs; then
+    fail "test mnemonic outside oms-signer-seed-testing"
+fi
+# shellcheck disable=SC2086
+if found '\bFault[A-Za-z]*\b|\bfail_at\b' $nontest_dirs; then
+    fail "fault injection outside oms-signer-seed-testing"
+fi
+
+[ "$failed" -eq 0 ] || exit 1
+echo "source rules passed"

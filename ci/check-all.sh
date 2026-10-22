@@ -1,0 +1,21 @@
+#!/bin/sh
+# Single entry point for every machine guardrail in docs/05 section 4.
+set -eu
+cd "$(dirname "$0")/.."
+
+step() { printf '\n== %s\n' "$1"; }
+
+step "cargo fmt"
+cargo fmt --all --check
+step "cargo clippy"
+cargo clippy --workspace --all-targets --locked -- -D warnings
+step "cargo test"
+cargo test --workspace --locked
+step "cargo deny"
+cargo deny check
+step "dependency whitelist and direction"
+python3 ci/check-deps.py
+step "source rules"
+sh ci/check-source.sh
+
+printf '\nAll guardrails passed.\n'
