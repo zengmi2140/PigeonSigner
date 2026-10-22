@@ -5,12 +5,20 @@ plugins {
     alias(libs.plugins.compose)
 }
 
+val prepareBindingFixtures by tasks.registering(Exec::class) {
+    workingDir(rootDir.parentFile)
+    commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
+    inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/seedsigner.json"))
+    inputs.file(rootDir.parentFile.resolve("ci/prepare-binding-fixtures.py"))
+    outputs.dir(layout.buildDirectory.dir("generated/binding-fixtures"))
+}
+
 android {
     namespace = "org.oms.signer"
     compileSdk = 36
     buildFeatures { compose = true }
     sourceSets["main"].java.srcDir("src/main/generated")
-    sourceSets["androidTest"].assets.srcDir(layout.buildDirectory.dir("generated/binding-fixtures"))
+    sourceSets["androidTest"].assets.srcDir(prepareBindingFixtures)
     defaultConfig {
         applicationId = "org.oms.signer"
         minSdk = 26
@@ -59,15 +67,6 @@ val buildRust by tasks.registering(Exec::class) {
 }
 tasks.named("preBuild") { dependsOn(buildRust) }
 
-val prepareBindingFixtures by tasks.registering(Exec::class) {
-    workingDir(rootDir.parentFile)
-    commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
-    inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/seedsigner.json"))
-    inputs.file(rootDir.parentFile.resolve("ci/prepare-binding-fixtures.py"))
-    outputs.dir(layout.buildDirectory.dir("generated/binding-fixtures"))
-}
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("AndroidTestAssets") }
-    .configureEach { dependsOn(prepareBindingFixtures) }
 
 dependencies {
     implementation(platform(libs.compose.bom))

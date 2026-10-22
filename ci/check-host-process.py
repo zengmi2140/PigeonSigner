@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Verify the installed independent host test actually loses its target PID."""
+import re
+import subprocess
+import sys
+import time
+
+mode = sys.argv[1]
+assert mode in ('exit', 'timeout')
+adb = ['adb', '-d']
+subprocess.run(adb + ['shell', 'am', 'force-stop', 'org.oms.signer'], check=True)
+started = time.monotonic()
+process = subprocess.Popen(adb + ['shell', 'am', 'instrument', '-w', '-e', 'suite', 'host',
+    '-e', 'mode', mode, 'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+lines = []
+pid = None
+ready = None
+for line in process.stdout:
+    print(line, end='', flush=True)
+    lines.append(line)
+    match = re.match(r'INSTRUMENTATION_STATUS: pid=(\d+)', line)
+    if match:
+        pid = int(match[1])
+    if line.strip() == 'INSTRUMENTATION_STATUS: ready=' + mode:
+        ready = time.monotonic()
+code = process.wait(timeout=5)
+assert pid is not None and ready is not None, 'test did not reach the real termination action'
+assert not any('host watchdog' in line or 'result=FAIL' in line for line in lines), 'host test failed'
+check = subprocess.run(adb + ['shell', 'pidof', 'org.oms.signer'], capture_output=True, text=True)
+assert not check.stdout.strip(), 'app process survived or restarted: ' + check.stdout
+crash = subprocess.run(adb + ['logcat', '-d', '-b', 'crash', '--pid=' + str(pid)], capture_output=True, text=True, check=True)
+assert 'FATAL EXCEPTION' not in crash.stdout and 'Fatal signal' not in crash.stdout, 'app crashed during termination'
+elapsed = time.monotonic() - ready
+if mode == 'timeout':
+    assert 29 <= elapsed < 45, f'background expiration took {elapsed:.2f}s'
+else:
+    assert elapsed < 10, f'explicit shutdown took {elapsed:.2f}s'
+print(f'PASS: mode={mode}; pid={pid} absent; no restart/crash; elapsed_after_ready={elapsed:.2f}s; adb_exit={code}; total={time.monotonic()-started:.2f}s')

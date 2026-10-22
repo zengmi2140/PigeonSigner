@@ -14,13 +14,15 @@ import org.oms.signer.bindings.SessionException
 import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
 
-class BindingInstrumentation : Instrumentation() {
+class BindingInstrumentation : HostInstrumentation() {
+    private var hostSuite = false
     override fun onCreate(arguments: Bundle?) {
+        hostSuite = arguments?.getString("suite") == "host"
         super.onCreate(arguments)
-        start()
     }
 
     override fun onStart() {
+        if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }

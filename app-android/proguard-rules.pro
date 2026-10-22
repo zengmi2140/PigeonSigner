@@ -13,3 +13,20 @@
 -keepclassmembers,allowobfuscation class kotlin.UInt { public static int constructor-impl(int); }
 -keepclassmembers,allowobfuscation class kotlin.ULong { public static long constructor-impl(long); }
 -dontwarn java.awt.**
+# Stable public observation/action ABI for the independently compiled host test APK.
+-keepclassmembers,allowobfuscation class org.oms.signer.MainActivity {
+    public org.oms.signer.session.SessionController getSession();
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public kotlinx.coroutines.flow.StateFlow getState();
+    public void beginImport();
+    public void requestEnd();
+    public void cancelEmptyImport();
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public org.oms.signer.session.HostPage getPage();
+    public org.oms.signer.bindings.WalletSnapshot getWallet();
+    public boolean getBusy();
+    public boolean getForeground();
+}
+-keep,allowobfuscation enum org.oms.signer.session.HostPage { *; }

@@ -23,7 +23,7 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, END_CONFIRMATION, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
 data class HostState(
     val page: HostPage,
@@ -35,6 +35,8 @@ data class HostState(
     val wallet: WalletSnapshot? = null,
     val error: HostError? = null,
     val timedOut: Boolean = false,
+    val endConfirmation: Boolean = false,
+    val editingAccount: Boolean = false,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -58,7 +60,6 @@ class SessionController(
     private var expiryJob: Job? = null
     private var generation = 0L
     private var closing = false
-    private var returnPage = HostPage.HOME
 
     fun beginImport() {
         checkOwner()
@@ -75,6 +76,20 @@ class SessionController(
     fun showWordEntry() = navigate(HostPage.WORDS, HostPage.IMPORT)
     fun showPassphraseEntry() = navigate(HostPage.PASSPHRASE, HostPage.PASSPHRASE_CHOICE)
     fun showCameraCheck() = navigate(HostPage.CAMERA_CHECK, HostPage.GUIDE)
+    fun completeGuide() = navigate(HostPage.HOME, HostPage.CAMERA_CHECK)
+    fun showGuide() = navigate(HostPage.GUIDE, HostPage.CAMERA_CHECK)
+    fun cancelEmptyImport() {
+        checkOwner()
+        if (state.value.page != HostPage.IMPORT || state.value.wordCount != 0) return
+        submit(work = {
+            entry?.endImport()
+            entry?.close()
+            entry = null
+        }) {
+            nativeSessionStarted = false
+            update { it.copy(page = HostPage.HOME) }
+        }
+    }
 
     fun pushWord(index: UShort) = submit(work = {
         requireEntry().pushWord(index)
@@ -109,24 +124,40 @@ class SessionController(
     fun changeAccount(network: AppNetwork, account: UInt) = submit(work = {
         requireNotNull(wallet).changeAccount(network, account)
         requireNotNull(wallet).snapshot()
-    }) { snapshot -> update { it.copy(page = HostPage.WALLET, wallet = snapshot) } }
+    }) { snapshot -> update { it.copy(page = HostPage.WALLET, wallet = snapshot, editingAccount = false) } }
 
-    fun showAccountSettings() = navigate(HostPage.ACCOUNT, HostPage.WALLET)
+    fun showAccountSettings() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.WALLET) update { it.copy(page = HostPage.ACCOUNT, editingAccount = true) }
+    }
+    fun keepAccount() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.ACCOUNT && state.value.editingAccount) {
+            update { it.copy(page = HostPage.WALLET, editingAccount = false) }
+        }
+    }
     fun dismissError() { checkOwner(); update { it.copy(error = null) } }
     fun requestEnd() {
         checkOwner()
-        if (closing || !nativeSessionStarted || state.value.page == HostPage.END_CONFIRMATION) return
-        returnPage = state.value.page
-        update { it.copy(page = HostPage.END_CONFIRMATION) }
+        if (closing || !nativeSessionStarted) return
+        update { it.copy(endConfirmation = true) }
     }
-    fun keepSession() = navigate(returnPage, HostPage.END_CONFIRMATION)
+    fun keepSession() {
+        checkOwner()
+        if (!closing) update { it.copy(endConfirmation = false) }
+    }
+
+    fun pauseDisplay() {
+        checkOwner()
+        if (!closing && state.value.foreground) {
+            update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1) }
+        }
+    }
 
     fun background() {
         checkOwner()
         if (closing) return
-        if (state.value.foreground) {
-            update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1) }
-        }
+        pauseDisplay()
         if (nativeSessionStarted && backgroundAt == null) {
             val started = clock()
             backgroundAt = started

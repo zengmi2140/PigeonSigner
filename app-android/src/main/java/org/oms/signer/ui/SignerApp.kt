@@ -1,0 +1,219 @@
+package org.oms.signer.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.camera.CameraCheckPreview
+import org.oms.signer.session.HostError
+import org.oms.signer.session.HostPage
+import org.oms.signer.session.HostState
+import org.oms.signer.session.SessionController
+
+private val Ink = Color(0xff222222)
+private val Muted = Color(0xff666666)
+private val Line = Color(0xffbbbbbb)
+private val Soft = Color(0xfff3f3f3)
+
+data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
+
+@Composable
+fun SignerApp(
+    state: HostState,
+    session: SessionController,
+    visible: Boolean,
+    cameraPermission: CameraPermission,
+    airplaneMode: Boolean,
+    requestCamera: () -> Unit,
+    openSettings: () -> Unit,
+    completeGuide: () -> Unit,
+) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = Ink, onPrimary = Color.White,
+        secondary = Muted, background = Color.White, surface = Color.White, onSurface = Ink)) {
+        Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("OPEN MOBILE SIGNER", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("离线签名器", fontSize = 12.sp, color = Muted)
+            }
+            HorizontalDivider(color = Line)
+            if (state.page !in listOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME, HostPage.ENDED)) {
+                Row(Modifier.fillMaxWidth().background(Soft).padding(start = 20.dp, end = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("当前会话 · 仅存内存", Modifier.padding(vertical = 14.dp), fontSize = 13.sp)
+                    TextButton(onClick = session::requestEnd) { Text("结束会话") }
+                }
+            }
+            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink, trackColor = Soft)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (!visible || !state.foreground) {
+                    Heading("会话已暂停")
+                    Body("回到前台后才能继续。后台超过 30 秒，会话自动结束。")
+                } else if (state.endConfirmation) {
+                    Heading("结束当前会话？")
+                    Body("内存中的种子、钱包和当前交易会被销毁，随后退出应用。下次使用需要重新导入。")
+                    Action("结束会话并退出", onClick = { session.endSession() })
+                    Action("继续当前会话", primary = false, onClick = session::keepSession)
+                } else if (state.error != null) {
+                    Heading("无法继续")
+                    Body(errorMessage(state.error))
+                    Action("返回重试", enabled = !state.busy, onClick = session::dismissError)
+                    Action("结束会话并退出", enabled = !state.busy, primary = false, onClick = { session.endSession() })
+                } else when (state.page) {
+                    HostPage.GUIDE -> {
+                        Kicker("首次使用")
+                        Heading("准备一台\n专用离线手机")
+                        Body("本机负责解析交易、显示收款信息并签名。请使用来源可信、未 Root、仍有安全更新且相机正常的专用手机。")
+                        Rule("01", "拔除 SIM 卡，开启飞行模式，并关闭 Wi-Fi 与蓝牙。")
+                        Rule("02", "只通过二维码与电脑钱包交换数据。种子备份与手机分开保管。")
+                        Rule("03", "种子只在会话内存中使用。操作系统被攻破仍可能泄露私钥；本机不保存钱包。")
+                        Body("种子模式的安全性弱于 SeedSigner 等专用设备。独立安全审计完成前，请勿用于真实资产。自有秘密缓冲区会擦除，结束会话后退出进程；上游、系统与硬件中的副本无法保证全部清除。智能卡模式将减少私钥在手机内存中的暴露。")
+                    }
+                    HostPage.CAMERA_CHECK -> {
+                        Kicker("离线检查")
+                        Heading("飞行模式下\n检查相机")
+                        Body("请在系统中开启飞行模式，关闭 Wi-Fi 与蓝牙，然后确认下方能看到清晰的相机画面。")
+                        var running by remember { mutableStateOf(false) }
+                        var failed by remember { mutableStateOf(false) }
+                        if (cameraPermission.granted) {
+                            if (visible && !failed) CameraCheckPreview(Modifier.fillMaxWidth().height(240.dp),
+                                onRunning = { running = it }, onFailure = { failed = true; running = false })
+                            Body(if (failed) "无法启动相机。请关闭其他使用相机的应用后重试。" else if (running) "相机预览已开启" else "正在开启相机…")
+                            if (failed) Action("重新开启相机", onClick = { failed = false })
+                        } else {
+                            Body(if (cameraPermission.blocked) "相机权限已关闭。请到系统设置中允许本应用使用相机，再返回这里。" else "需要相机权限来读取二维码。相机画面不会保存。")
+                            Action(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
+                                onClick = if (cameraPermission.blocked) openSettings else requestCamera)
+                        }
+                        Body(if (airplaneMode) "飞行模式已开启" else "请先开启飞行模式")
+                        Action("画面正常，完成检查", enabled = running && airplaneMode, onClick = completeGuide)
+                        Action("返回部署说明", primary = false, onClick = session::showGuide)
+                    }
+                    HostPage.HOME -> {
+                        Kicker("开始一个会话")
+                        Heading("你的备份，\n你的签名器")
+                        Body("导入种子后，核对指纹并选择当前账户。每次重新打开，都需要重新导入。")
+                        Action("种子模式", enabled = !state.busy, onClick = session::beginImport)
+                        Body("没有保存的钱包。独立安全审计完成前，请勿用于真实资产。")
+                    }
+                    HostPage.IMPORT -> {
+                        Kicker("导入种子")
+                        Heading("准备好种子备份")
+                        Body("可扫描种子二维码，或使用应用内置键盘逐词输入助记词。请在无人窥视的环境中操作。")
+                        Action("扫描种子二维码", enabled = false, onClick = {})
+                        Action("输入助记词", enabled = false, onClick = {})
+                        Action("取消", primary = false, enabled = !state.busy, onClick = session::cancelEmptyImport)
+                    }
+                    HostPage.ACCOUNT -> AccountScreen(state, session)
+                    HostPage.WALLET -> {
+                        Kicker("当前钱包")
+                        Heading("核对，再签名")
+                        PublicWallet(state)
+                        Action("扫描交易", enabled = false, onClick = {})
+                        Action("导出账户二维码", enabled = false, onClick = {})
+                        Action("收款地址核验", enabled = false, onClick = {})
+                        Action("更改网络或账户", primary = false, onClick = session::showAccountSettings)
+                    }
+                    HostPage.ENDED -> {
+                        Heading(if (state.timedOut) "会话已到期" else "正在结束会话")
+                        Body("正在释放当前会话。应用随后退出，下次打开时请重新导入种子。")
+                    }
+                    else -> {
+                        Heading("导入种子")
+                        Body("已输入 ${state.wordCount} 个词")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            HorizontalDivider(color = Line)
+            if (state.page == HostPage.GUIDE && visible && state.foreground) {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)) {
+                    Action("开始相机检查", onClick = session::showCameraCheck)
+                }
+            }
+            Text("不保存种子 · 不保存钱包", Modifier.padding(horizontal = 20.dp, vertical = 14.dp), fontSize = 12.sp, color = Muted)
+        }
+    }
+}
+
+@Composable private fun AccountScreen(state: HostState, session: SessionController) {
+    val wallet = state.wallet ?: return
+    var network by remember(wallet.network) { mutableStateOf(wallet.network) }
+    var account by remember(wallet.account) { mutableStateOf(wallet.account.toString()) }
+    Kicker("账户设置")
+    Heading("选择当前账户")
+    PublicWallet(state)
+    Action(if (network == AppNetwork.SIGNET) "已选：测试网络 signet" else "测试网络 signet",
+        primary = network == AppNetwork.SIGNET, onClick = { network = AppNetwork.SIGNET })
+    Action(if (network == AppNetwork.BITCOIN) "已选：比特币主网" else "比特币主网",
+        primary = network == AppNetwork.BITCOIN, onClick = { network = AppNetwork.BITCOIN })
+    OutlinedTextField(value = account, onValueChange = { account = it }, label = { Text("BIP84 账户编号") },
+        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Body("默认账户为 0。请与桌面钱包使用的账户保持一致。")
+    if (state.editingAccount) Action("保留当前账户", primary = false, enabled = !state.busy, onClick = session::keepAccount)
+    Action("使用此账户", enabled = !state.busy && account.toUIntOrNull() != null,
+        onClick = { account.toUIntOrNull()?.let { session.changeAccount(network, it) } })
+}
+@Composable private fun PublicWallet(state: HostState) {
+    val wallet = state.wallet ?: return
+    Body(if (wallet.network == AppNetwork.SIGNET) "测试网络 signet" else "比特币主网")
+    Body("主密钥指纹 · P2WPKH")
+    Text(state.fingerprint ?: "", fontFamily = FontFamily.Monospace, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+    Text(wallet.path, fontFamily = FontFamily.Monospace, fontSize = 15.sp)
+}
+@Composable private fun Kicker(text: String) { Text(text, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold) }
+@Composable private fun Heading(text: String) { Text(text, fontSize = 28.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold) }
+@Composable private fun Body(text: String) { Text(text, fontSize = 16.sp, lineHeight = 25.sp, color = Muted) }
+@Composable private fun Rule(number: String, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(number, fontFamily = FontFamily.Monospace, color = Ink, fontSize = 16.sp)
+        Text(text, fontSize = 16.sp, lineHeight = 25.sp)
+    }
+}
+@Composable private fun Action(text: String, enabled: Boolean = true, primary: Boolean = true, onClick: () -> Unit) {
+    val modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+    if (primary) Button(onClick, modifier, enabled, shape = RoundedCornerShape(8.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(text, fontSize = 16.sp) }
+    else OutlinedButton(onClick, modifier, enabled, shape = RoundedCornerShape(8.dp)) { Text(text, fontSize = 16.sp) }
+}
+private fun errorMessage(error: HostError): String = when (error) {
+    HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
+    HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
+    HostError.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
+    HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
+    HostError.SESSION_ENDED -> "当前会话已经结束，请重新打开应用并导入种子。"
+    HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束会话后重新导入。"
+}

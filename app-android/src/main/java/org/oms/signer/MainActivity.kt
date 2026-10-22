@@ -1,15 +1,130 @@
 package org.oms.signer
 
-import android.app.Activity
+import android.Manifest
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.WindowManager
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import org.oms.signer.session.HostPage
+import org.oms.signer.session.SessionController
+import org.oms.signer.ui.CameraPermission
+import org.oms.signer.ui.SignerApp
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
+    lateinit var session: SessionController
+        private set
+    private var contentVisible by mutableStateOf(false)
+    private var permission by mutableStateOf(CameraPermission())
+    private var airplaneMode by mutableStateOf(false)
+    private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permission = CameraPermission(granted, !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
+    }
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                contentVisible = false
+                session.background()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Every page may show secrets or wallet data; block screenshots and recents thumbnails.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        setContentView(TextView(this).apply { setText(R.string.app_name) })
+        val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
+        session = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                require(modelClass == SessionController::class.java)
+                return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
+            }
+        })[SessionController::class.java]
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
+        else registerReceiver(screenOff, filter)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                val state = session.state.value
+                if (state.endConfirmation) { session.keepSession(); return }
+                if (state.error != null) { session.dismissError(); return }
+                when (state.page) {
+                    HostPage.CAMERA_CHECK -> session.showGuide()
+                    HostPage.HOME, HostPage.GUIDE -> session.endSession()
+                    HostPage.IMPORT -> session.cancelEmptyImport()
+                    HostPage.ACCOUNT -> if (state.editingAccount) session.keepAccount() else session.requestEnd()
+                    else -> session.requestEnd()
+                }
+            }
+        })
+        setContent {
+            val state by session.state.collectAsStateWithLifecycle()
+            SignerApp(state, session, contentVisible, permission, airplaneMode,
+                requestCamera = { cameraRequest.launch(Manifest.permission.CAMERA) },
+                openSettings = {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                },
+                completeGuide = {
+                    if (contentVisible && permission.granted && airplaneMode && state.page == HostPage.CAMERA_CHECK) {
+                        session.completeGuide()
+                        preferences.edit { putBoolean("deployment_camera_checked", true) }
+                    }
+                })
+        }
+    }
+    override fun onResume() {
+        super.onResume()
+        refreshForeground()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!::session.isInitialized) return
+        if (hasFocus) refreshForeground() else {
+            contentVisible = false
+            session.pauseDisplay()
+        }
+    }
+    private fun refreshForeground() {
+        permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+        airplaneMode = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        val unlocked = !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val interactive = getSystemService(PowerManager::class.java).isInteractive
+        if (unlocked && interactive) {
+            session.foreground()
+            contentVisible = true
+        } else {
+            contentVisible = false
+            session.background()
+        }
+    }
+    override fun onPause() {
+        contentVisible = false
+        session.pauseDisplay()
+        super.onPause()
+    }
+    override fun onStop() {
+        if (!isChangingConfigurations) session.background()
+        super.onStop()
+    }
+    override fun onDestroy() {
+        unregisterReceiver(screenOff)
+        super.onDestroy()
     }
 }
