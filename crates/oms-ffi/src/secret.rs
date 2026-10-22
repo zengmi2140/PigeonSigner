@@ -14,19 +14,25 @@ pub struct SeedEntry {
 pub(crate) struct WalletState {
     pub signer: Arc<SeedSigner>,
     pub wallet: CurrentWallet,
+    pub active: Option<oms_signer_api::CancellationToken>,
+    pub running: bool,
 }
 
 #[derive(uniffi::Object)]
 pub struct WalletSession {
     pub(crate) state: Mutex<Option<WalletState>>,
     pub(crate) revision: std::sync::atomic::AtomicU64,
+    pub(crate) id: u64,
 }
 
 #[derive(uniffi::Object)]
 pub struct Transaction {
     pub(crate) owner: Arc<WalletSession>,
     pub(crate) revision: u64,
-    pub(crate) flow: Mutex<oms_core::Flow>,
+    pub(crate) flow: Mutex<Option<oms_core::Flow>>,
+    pub(crate) cached_review: Result<crate::ReviewSnapshot, crate::SessionError>,
+    pub(crate) cancel: oms_signer_api::CancellationToken,
+    pub(crate) status: Mutex<crate::SignSnapshot>,
 }
 impl fmt::Debug for Transaction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -68,6 +74,7 @@ mod tests {
         assert_eq!(format!("{:?}", SeedEntry::new()), "<redacted>");
         let session = WalletSession {
             state: Mutex::new(None),
+            id: 0,
             revision: std::sync::atomic::AtomicU64::new(0),
         };
         assert_eq!(format!("{session:?}"), "<redacted>");

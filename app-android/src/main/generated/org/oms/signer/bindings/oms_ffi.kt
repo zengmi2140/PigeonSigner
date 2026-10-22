@@ -613,6 +613,28 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceTransactionObserverMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`progress`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "onProgress")
+internal open class UniffiVTableCallbackInterfaceTransactionObserver(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `onProgress`: UniffiCallbackInterfaceTransactionObserverMethod0? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `onProgress`: UniffiCallbackInterfaceTransactionObserverMethod0? = null,
+    ): UniffiVTableCallbackInterfaceTransactionObserver(`uniffiFree`,`uniffiClone`,`onProgress`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceTransactionObserver) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `onProgress` = other.`onProgress`
+    }
+
+}
 
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
@@ -660,6 +682,18 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_transaction_review(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_cancel(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_discard_review(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_resume(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_sign(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_signed_psbt(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_status(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_address(
@@ -673,6 +707,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_transactionobserver_on_progress(
     ): Int
     external fun ffi_oms_ffi_uniffi_contract_version(
     ): Int
@@ -690,6 +726,7 @@ internal object UniffiLib {
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "oms_ffi"))
+        uniffiCallbackInterfaceTransactionObserver.register(this)
 
     }
     external fun uniffi_oms_ffi_fn_clone_seedentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -724,6 +761,18 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_oms_ffi_fn_method_transaction_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
+    external fun uniffi_oms_ffi_fn_method_transaction_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    external fun uniffi_oms_ffi_fn_method_transaction_discard_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    external fun uniffi_oms_ffi_fn_method_transaction_resume(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    external fun uniffi_oms_ffi_fn_method_transaction_sign(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    external fun uniffi_oms_ffi_fn_method_transaction_signed_psbt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    external fun uniffi_oms_ffi_fn_method_transaction_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     external fun uniffi_oms_ffi_fn_clone_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -740,6 +789,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
+    external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`: UniffiVTableCallbackInterfaceTransactionObserver,
+    ): Unit
     external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     external fun ffi_oms_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -897,6 +948,24 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_transaction_review() != 62423) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_cancel() != 56061) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_discard_review() != 52502) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_resume() != 54670) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_sign() != 48424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_signed_psbt() != 1634) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_status() != 52344) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_transaction() != 19401) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -916,6 +985,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_seedentry_new() != 16412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transactionobserver_on_progress() != 60503) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1009,7 +1081,38 @@ object UniffiWithHandle
  *
  * @suppress
  * */
-object NoHandle
+object NoHandle// Magic number for the Rust proxy to call using the same mechanism as every other method,
+// to free the callback once it's dropped by Rust.
+internal const val IDX_CALLBACK_FREE = 0
+// Callback return codes
+internal const val UNIFFI_CALLBACK_SUCCESS = 0
+internal const val UNIFFI_CALLBACK_ERROR = 1
+internal const val UNIFFI_CALLBACK_UNEXPECTED_ERROR = 2
+
+/**
+ * @suppress
+ */
+public abstract class FfiConverterCallbackInterface<CallbackInterface: Any>: FfiConverter<CallbackInterface, Long> {
+    internal val handleMap = UniffiHandleMap<CallbackInterface>()
+
+    internal fun drop(handle: Long) {
+        handleMap.remove(handle)
+    }
+
+    override fun lift(value: Long): CallbackInterface {
+        return handleMap.get(value)
+    }
+
+    override fun read(buf: ByteBuffer) = lift(buf.getLong())
+
+    override fun lower(value: CallbackInterface) = handleMap.insert(value)
+
+    override fun allocationSize(value: CallbackInterface) = 8UL
+
+    override fun write(value: CallbackInterface, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
 /**
  * The cleaner interface for Object finalization code to run.
  * This is the entry point to any implementation that we're using.
@@ -1717,6 +1820,24 @@ public interface TransactionInterface {
 
     fun `review`(): ReviewSnapshot
 
+    fun `cancel`()
+
+    /**
+     * Discard a review/export without ending the seed session.
+     */
+    fun `discardReview`()
+
+    fun `resume`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
+
+    /**
+     * Blocking worker call; Kotlin must invoke off its UI thread.
+     */
+    fun `sign`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
+
+    fun `signedPsbt`(): kotlin.ByteArray
+
+    fun `status`(): SignSnapshot
+
     companion object
 }
 
@@ -1822,6 +1943,92 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_transaction_review(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `cancel`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_cancel(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    /**
+     * Discard a review/export without ending the seed session.
+     */
+    @Throws(SessionException::class)override fun `discardReview`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_discard_review(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `resume`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_resume(
+        it,
+        FfiConverterULong.lower(`expectedId`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Blocking worker call; Kotlin must invoke off its UI thread.
+     */
+    @Throws(SessionException::class)override fun `sign`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_sign(
+        it,
+        FfiConverterULong.lower(`expectedId`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `signedPsbt`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_signed_psbt(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `status`(): SignSnapshot {
+            return FfiConverterTypeSignSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_status(
         it,
         _status)
 }
@@ -2348,6 +2555,8 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
 
 
 data class ReviewSnapshot (
+    var `sessionId`: kotlin.ULong
+    ,
     var `transactionId`: kotlin.ULong
     ,
     var `network`: AppNetwork
@@ -2390,6 +2599,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
     override fun read(buf: ByteBuffer): ReviewSnapshot {
         return ReviewSnapshot(
             FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
             FfiConverterTypeAppNetwork.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
@@ -2406,6 +2616,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
     }
 
     override fun allocationSize(value: ReviewSnapshot) = (
+            FfiConverterULong.allocationSize(value.`sessionId`) +
             FfiConverterULong.allocationSize(value.`transactionId`) +
             FfiConverterTypeAppNetwork.allocationSize(value.`network`) +
             FfiConverterUInt.allocationSize(value.`inputCount`) +
@@ -2422,6 +2633,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
     )
 
     override fun write(value: ReviewSnapshot, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`sessionId`, buf)
             FfiConverterULong.write(value.`transactionId`, buf)
             FfiConverterTypeAppNetwork.write(value.`network`, buf)
             FfiConverterUInt.write(value.`inputCount`, buf)
@@ -2435,6 +2647,97 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterSequenceTypePaymentView.write(value.`payments`, buf)
             FfiConverterSequenceTypeChangeView.write(value.`change`, buf)
             FfiConverterSequenceTypeWarningView.write(value.`warnings`, buf)
+    }
+}
+
+
+
+data class SignProgress (
+    var `sessionId`: kotlin.ULong
+    ,
+    var `transactionId`: kotlin.ULong
+    ,
+    var `completed`: kotlin.UInt
+    ,
+    var `total`: kotlin.UInt
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSignProgress: FfiConverterRustBuffer<SignProgress> {
+    override fun read(buf: ByteBuffer): SignProgress {
+        return SignProgress(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SignProgress) = (
+            FfiConverterULong.allocationSize(value.`sessionId`) +
+            FfiConverterULong.allocationSize(value.`transactionId`) +
+            FfiConverterUInt.allocationSize(value.`completed`) +
+            FfiConverterUInt.allocationSize(value.`total`)
+    )
+
+    override fun write(value: SignProgress, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`sessionId`, buf)
+            FfiConverterULong.write(value.`transactionId`, buf)
+            FfiConverterUInt.write(value.`completed`, buf)
+            FfiConverterUInt.write(value.`total`, buf)
+    }
+}
+
+
+
+data class SignSnapshot (
+    var `state`: SignState
+    ,
+    var `progress`: SignProgress
+    ,
+    var `reason`: kotlin.String?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSignSnapshot: FfiConverterRustBuffer<SignSnapshot> {
+    override fun read(buf: ByteBuffer): SignSnapshot {
+        return SignSnapshot(
+            FfiConverterTypeSignState.read(buf),
+            FfiConverterTypeSignProgress.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SignSnapshot) = (
+            FfiConverterTypeSignState.allocationSize(value.`state`) +
+            FfiConverterTypeSignProgress.allocationSize(value.`progress`) +
+            FfiConverterOptionalString.allocationSize(value.`reason`)
+    )
+
+    override fun write(value: SignSnapshot, buf: ByteBuffer) {
+            FfiConverterTypeSignState.write(value.`state`, buf)
+            FfiConverterTypeSignProgress.write(value.`progress`, buf)
+            FfiConverterOptionalString.write(value.`reason`, buf)
     }
 }
 
@@ -2728,6 +3031,12 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class Busy(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
     class InvalidWordCount(
         ) : SessionException() {
         override val message
@@ -2842,24 +3151,25 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
 
         return when(buf.getInt()) {
             1 -> SessionException.InvalidState()
-            2 -> SessionException.InvalidWordCount()
-            3 -> SessionException.WordOutOfRange()
-            4 -> SessionException.TooManyWords()
-            5 -> SessionException.InvalidChecksum()
-            6 -> SessionException.InvalidPassphrase()
-            7 -> SessionException.InvalidFrame()
-            8 -> SessionException.MultipleCodes()
-            9 -> SessionException.NotSeedQr()
-            10 -> SessionException.DecoderFailure()
-            11 -> SessionException.FingerprintMismatch()
-            12 -> SessionException.InvalidAccount()
-            13 -> SessionException.InvalidAddress()
-            14 -> SessionException.SessionEnded()
-            15 -> SessionException.ReviewRejected(
+            2 -> SessionException.Busy()
+            3 -> SessionException.InvalidWordCount()
+            4 -> SessionException.WordOutOfRange()
+            5 -> SessionException.TooManyWords()
+            6 -> SessionException.InvalidChecksum()
+            7 -> SessionException.InvalidPassphrase()
+            8 -> SessionException.InvalidFrame()
+            9 -> SessionException.MultipleCodes()
+            10 -> SessionException.NotSeedQr()
+            11 -> SessionException.DecoderFailure()
+            12 -> SessionException.FingerprintMismatch()
+            13 -> SessionException.InvalidAccount()
+            14 -> SessionException.InvalidAddress()
+            15 -> SessionException.SessionEnded()
+            16 -> SessionException.ReviewRejected(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            16 -> SessionException.Internal()
+            17 -> SessionException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -2867,6 +3177,10 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
     override fun allocationSize(value: SessionException): ULong {
         return when(value) {
             is SessionException.InvalidState -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.Busy -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -2941,72 +3255,174 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(1)
                 Unit
             }
-            is SessionException.InvalidWordCount -> {
+            is SessionException.Busy -> {
                 buf.putInt(2)
                 Unit
             }
-            is SessionException.WordOutOfRange -> {
+            is SessionException.InvalidWordCount -> {
                 buf.putInt(3)
                 Unit
             }
-            is SessionException.TooManyWords -> {
+            is SessionException.WordOutOfRange -> {
                 buf.putInt(4)
                 Unit
             }
-            is SessionException.InvalidChecksum -> {
+            is SessionException.TooManyWords -> {
                 buf.putInt(5)
                 Unit
             }
-            is SessionException.InvalidPassphrase -> {
+            is SessionException.InvalidChecksum -> {
                 buf.putInt(6)
                 Unit
             }
-            is SessionException.InvalidFrame -> {
+            is SessionException.InvalidPassphrase -> {
                 buf.putInt(7)
                 Unit
             }
-            is SessionException.MultipleCodes -> {
+            is SessionException.InvalidFrame -> {
                 buf.putInt(8)
                 Unit
             }
-            is SessionException.NotSeedQr -> {
+            is SessionException.MultipleCodes -> {
                 buf.putInt(9)
                 Unit
             }
-            is SessionException.DecoderFailure -> {
+            is SessionException.NotSeedQr -> {
                 buf.putInt(10)
                 Unit
             }
-            is SessionException.FingerprintMismatch -> {
+            is SessionException.DecoderFailure -> {
                 buf.putInt(11)
                 Unit
             }
-            is SessionException.InvalidAccount -> {
+            is SessionException.FingerprintMismatch -> {
                 buf.putInt(12)
                 Unit
             }
-            is SessionException.InvalidAddress -> {
+            is SessionException.InvalidAccount -> {
                 buf.putInt(13)
                 Unit
             }
-            is SessionException.SessionEnded -> {
+            is SessionException.InvalidAddress -> {
                 buf.putInt(14)
                 Unit
             }
-            is SessionException.ReviewRejected -> {
+            is SessionException.SessionEnded -> {
                 buf.putInt(15)
+                Unit
+            }
+            is SessionException.ReviewRejected -> {
+                buf.putInt(16)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is SessionException.Internal -> {
-                buf.putInt(16)
+                buf.putInt(17)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
 }
+
+
+
+
+enum class SignState {
+
+    REVIEW,
+    SIGNING,
+    INTERRUPTED,
+    EXPORT,
+    REJECTED,
+    CLOSED;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSignState: FfiConverterRustBuffer<SignState> {
+    override fun read(buf: ByteBuffer) = try {
+        SignState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SignState) = 4UL
+
+    override fun write(value: SignState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+
+public interface TransactionObserver {
+
+    fun `onProgress`(`progress`: SignProgress)
+
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceTransactionObserver {
+    internal object `onProgress`: UniffiCallbackInterfaceTransactionObserverMethod0 {
+        override fun callback(`uniffiHandle`: Long,`progress`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeTransactionObserver.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`onProgress`(
+                    FfiConverterTypeSignProgress.lift(`progress`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeTransactionObserver.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeTransactionObserver.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceTransactionObserver.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `onProgress`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypeTransactionObserver: FfiConverterCallbackInterface<TransactionObserver>()
 
 
 
@@ -3036,6 +3452,38 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
         } else {
             buf.put(1)
             FfiConverterUInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?> {
+    override fun read(buf: ByteBuffer): kotlin.String? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterString.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.String?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterString.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.String?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterString.write(value, buf)
         }
     }
 }

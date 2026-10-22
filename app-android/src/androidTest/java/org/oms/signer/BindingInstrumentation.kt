@@ -7,6 +7,9 @@ import org.oms.signer.bindings.bindingVersion
 import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.AddressChain
+import org.oms.signer.bindings.SignProgress
+import org.oms.signer.bindings.SignState
+import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
@@ -23,7 +26,10 @@ class BindingInstrumentation : Instrumentation() {
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }
             checkSeedSession()
             checkReview()
-            result.putString("result", "PASS: native binding version 0.1.0; wallet lifecycle, byte wiping and frozen review")
+            checkSigning("review", false, result)
+            checkSigning("multi", false, result)
+            checkSigning("multi", true, result)
+            result.putString("result", "PASS: native binding version 0.1.0; wallet lifecycle, byte wiping, frozen review and verified signing callbacks")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("result", "FAIL: " + failure.javaClass.simpleName)
@@ -129,6 +135,65 @@ class BindingInstrumentation : Instrumentation() {
                         transaction.review()
                         error("stale transaction remained readable")
                     } catch (_: SessionException.InvalidState) { }
+                }
+            }
+        }
+    }
+
+    private fun checkSigning(name: String, cancel: Boolean, result: Bundle) {
+        disposing(SeedEntry()) { entry ->
+            val words = fixture(name + "-words.bin")
+            try {
+                var offset = 0
+                while (offset < words.size) {
+                    entry.pushWord((((words[offset].toInt() and 255) shl 8) or
+                        (words[offset + 1].toInt() and 255)).toUShort())
+                    offset += 2
+                }
+            } finally {
+                java.util.Arrays.fill(words, 0.toByte())
+            }
+            check(words.all { it == 0.toByte() })
+            entry.finishWords()
+            val fingerprint = entry.choosePassphraseClearing(ByteArray(0))
+            disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
+                disposing(wallet.importTransaction(fixture(name + ".psbt"))) { transaction ->
+                    val review = transaction.review()
+                    val count = java.util.concurrent.atomic.AtomicInteger(0)
+                    transaction.sign(review.transactionId, object : TransactionObserver {
+                        override fun onProgress(progress: SignProgress) {
+                            check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
+                            check(progress.sessionId == review.sessionId)
+                            check(progress.transactionId == review.transactionId)
+                            check(progress.completed.toInt() == count.incrementAndGet())
+                            check(progress.total.toInt() == review.signedInputs.size)
+                            check(transaction.review() == review)
+                            check(transaction.status().state == SignState.SIGNING)
+                            wallet.snapshot()
+                            try {
+                                wallet.changeAccount(AppNetwork.SIGNET, 1u)
+                                error("account changed during signing")
+                            } catch (_: SessionException.Busy) { }
+                            if (cancel) transaction.cancel()
+                        }
+                    })
+                    if (cancel) {
+                        check(count.get() == 1)
+                        check(transaction.status().state == SignState.CLOSED)
+                        try {
+                            transaction.signedPsbt()
+                            error("cancelled signature exported")
+                        } catch (_: SessionException.SessionEnded) { }
+                    } else {
+                        check(count.get() == review.signedInputs.size)
+                        check(transaction.status().state == SignState.EXPORT)
+                        val signed = transaction.signedPsbt()
+                        check(signed.size > 5)
+                        result.putString(name + "_signed_psbt", android.util.Base64.encodeToString(signed, android.util.Base64.NO_WRAP))
+                        transaction.discardReview()
+                        check(transaction.status().state == SignState.CLOSED)
+                        wallet.snapshot()
+                    }
                 }
             }
         }

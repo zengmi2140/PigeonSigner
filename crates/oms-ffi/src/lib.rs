@@ -23,3 +23,10 @@ static ALLOC: ZeroAlloc<std::alloc::System> = ZeroAlloc(std::alloc::System);
 pub fn binding_version() -> String {
     env!("CARGO_PKG_VERSION").into()
 }
+
+mod signing;
+pub use signing::{SignProgress, SignSnapshot, SignState, TransactionObserver};
+
+#[cfg(test)]
+#[path = "../tests/unit/signing.rs"]
+mod signing_tests;

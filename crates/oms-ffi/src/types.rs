@@ -55,6 +55,7 @@ pub struct AddressResult {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
 pub enum SessionError {
     InvalidState,
+    Busy,
     InvalidWordCount,
     WordOutOfRange,
     TooManyWords,

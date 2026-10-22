@@ -63,10 +63,13 @@ impl SeedEntry {
         let signer = entry.confirm_fingerprint(fingerprint)?;
         let wallet = CurrentWallet::establish(&signer, fingerprint, network.into(), account)?;
         Ok(Arc::new(WalletSession {
+            id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
             state: Mutex::new(Some(WalletState {
                 signer: Arc::new(signer),
                 wallet,
+                active: None,
+                running: false,
             })),
         }))
     }
@@ -101,10 +104,16 @@ impl WalletSession {
     pub fn change_account(&self, network: AppNetwork, account: u32) -> Result<(), SessionError> {
         let mut guard = self.lock()?;
         let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
+        if state.running {
+            return Err(SessionError::Busy);
+        }
         let wallet = state
             .wallet
             .change_account(state.signer.as_ref(), network.into(), account)?;
         self.bump_revision()?;
+        if let Some(cancel) = state.active.take() {
+            cancel.cancel();
+        }
         state.wallet = wallet;
         Ok(())
     }
@@ -134,14 +143,7 @@ impl WalletSession {
         })
     }
     pub fn end_session(&self) {
-        let _ = self.revision.try_update(
-            std::sync::atomic::Ordering::SeqCst,
-            std::sync::atomic::Ordering::SeqCst,
-            |n| Some(n.saturating_add(1)),
-        );
-        if let Some(state) = self.state.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            state.signer.end_session();
-        }
+        let _ = self.terminate(None);
     }
 }
 impl WalletSession {

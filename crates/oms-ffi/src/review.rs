@@ -32,6 +32,7 @@ pub struct WarningView {
 }
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ReviewSnapshot {
+    pub session_id: u64,
     pub transaction_id: u64,
     pub network: AppNetwork,
     pub input_count: u32,
@@ -47,13 +48,18 @@ pub struct ReviewSnapshot {
     pub warnings: Vec<WarningView>,
 }
 
-fn snapshot(review: &TransactionReview, revision: u64) -> Result<ReviewSnapshot, SessionError> {
+fn snapshot(
+    review: &TransactionReview,
+    revision: u64,
+    session_id: u64,
+) -> Result<ReviewSnapshot, SessionError> {
     let network = match review.network() {
         oms_core::Network::Bitcoin => AppNetwork::Bitcoin,
         oms_core::Network::Signet => AppNetwork::Signet,
         oms_core::Network::Regtest => return Err(SessionError::InvalidAccount),
     };
     Ok(ReviewSnapshot {
+        session_id,
         transaction_id: revision,
         network,
         input_count: review.input_count(),
@@ -111,15 +117,37 @@ impl WalletSession {
         self: Arc<Self>,
         bytes: Vec<u8>,
     ) -> Result<Arc<Transaction>, SessionError> {
-        let guard = self.state.lock().map_err(|_| SessionError::Internal)?;
-        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
+        let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
+        if state.running {
+            return Err(SessionError::Busy);
+        }
         let revision = self.bump_revision()?;
+        if let Some(cancel) = state.active.take() {
+            cancel.cancel();
+        }
         let mut flow = Flow::new(state.wallet.clone());
         flow.import(&bytes).map_err(|_| SessionError::Internal)?;
+        let cached_review = if let Some(transaction) = flow.transaction() {
+            snapshot(transaction.review(), revision, self.id)
+        } else if let FlowState::Rejected(Rejection::Transaction(reason)) = flow.state() {
+            Err(SessionError::ReviewRejected {
+                code: reason.code().into(),
+                reason: reason.to_string(),
+            })
+        } else {
+            Err(SessionError::InvalidState)
+        };
+        let cancel = oms_signer_api::CancellationToken::new();
+        state.active = Some(cancel.clone());
+        let status = crate::signing::initial_status(&flow, self.id, revision);
         Ok(Arc::new(Transaction {
             owner: self.clone(),
             revision,
-            flow: Mutex::new(flow),
+            flow: Mutex::new(Some(flow)),
+            cached_review,
+            cancel,
+            status: Mutex::new(status),
         }))
     }
 }
@@ -146,16 +174,9 @@ impl Transaction {
         if self.owner.revision.load(Ordering::SeqCst) != self.revision {
             return Err(SessionError::InvalidState);
         }
-        let flow = self.flow.lock().map_err(|_| SessionError::Internal)?;
-        if let Some(transaction) = flow.transaction() {
-            return snapshot(transaction.review(), self.revision);
+        if self.cancel.is_cancelled() {
+            return Err(SessionError::InvalidState);
         }
-        if let FlowState::Rejected(Rejection::Transaction(reason)) = flow.state() {
-            return Err(SessionError::ReviewRejected {
-                code: reason.code().into(),
-                reason: reason.to_string(),
-            });
-        }
-        Err(SessionError::InvalidState)
+        self.cached_review.clone()
     }
 }

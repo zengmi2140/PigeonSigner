@@ -20,4 +20,5 @@ zeroize.workspace = true
 zeroizing-alloc.workspace = true
 
 [dev-dependencies]
+oms-signer-seed-testing.workspace = true
 serde_json.workspace = true
