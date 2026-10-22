@@ -83,7 +83,16 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.jna) { artifact { type = "aar" } }
+    testRuntimeOnly(libs.jna)
     implementation(libs.hummingbird)
     implementation(libs.zxing)
     implementation(libs.zxingcpp)
+}
+
+// Plain assertions avoid adding a test framework to the approved dependency set.
+val sessionChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin", buildRust)
+    mainClass.set("org.oms.signer.session.SessionChecksKt")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
 }
