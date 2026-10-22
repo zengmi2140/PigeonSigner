@@ -1,0 +1,24 @@
+# Licenses, sources and advisories. The per-crate direct-dependency whitelist
+# (docs/03 section 6.1) is enforced by ci/check-deps.py.
+
+[graph]
+all-features = false
+
+[licenses]
+allow = ["MIT", "Apache-2.0", "CC0-1.0", "BSD-2-Clause", "BSD-3-Clause", "MPL-2.0", "Unicode-3.0"]
+# docs/03 section 6.1: the only license exception, for a transitive dependency of bitcoin.
+exceptions = [{ crate = "hex_lit", allow = ["MITNFA"] }]
+
+[bans]
+wildcards = "deny"
+# Workspace path dependencies are private (publish = false).
+allow-wildcard-paths = true
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[advisories]
+yanked = "deny"

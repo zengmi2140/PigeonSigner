@@ -1,0 +1,15 @@
+[package]
+name = "oms-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+oms-core.workspace = true
+oms-signer-api.workspace = true
+oms-signer-seed.workspace = true
+oms-signer-seed-testing.workspace = true
+bitcoin.workspace = true
+clap.workspace = true
+hex.workspace = true
