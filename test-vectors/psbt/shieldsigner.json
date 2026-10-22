@@ -1,0 +1,1620 @@
+{
+  "status": "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-012",
+  "source": "https://github.com/3rdIteration/seedsigner (ShieldSigner) tests/psbt_suite_util.py (VECTORS) and tests/data/psbt_test_suite/ (psbt_faker corpus)",
+  "source_commit": "9cd8d6f02188dfd3e91224b6f0971c488b84a733",
+  "source_sha256": "d70ec1169148d62e5e3ebf088d257f8b0f2593b5b2acee2c8e25263968922309",
+  "license": "MIT: ShieldSigner (Copyright (c) 2021 SeedSigner) vendoring psbt_faker (Copyright (c) 2020 Coinkite); see THIRD_PARTY_NOTICES.md",
+  "scope": "Public test data only; never fund these keys",
+  "wallet": {
+    "mnemonic": "BIP39 test mnemonic (TestSeedSigner::new)",
+    "master_fingerprint": "73c5da0a",
+    "network": "bitcoin",
+    "account": 0
+  },
+  "rules": {
+    "fee_rate_warning_sat_per_vb": 120,
+    "high_fee_percent_of_non_change": 25,
+    "change_index_lookahead": 100
+  },
+  "cases": [
+    {
+      "id": "NORMAL-1_p2wpkh",
+      "file_sha256": "866d61b13e2a65d727550777761c0758919eef5e60a7f8db24d96df756d5857b",
+      "psbt_base64": "cHNidP8BAHECAAAAAf4AB42KqWQ8f1c/Fr9rp25vbfKrheDKyz1H5CvYQRMiAAAAAAD/////Avjc+gIAAAAAFgAU3TXxz0pPA7lEjIi2vF4szN6lgev43PoCAAAAABYAFJyQ+TTqUfoPZQQXcEPgkI2mkpmDAAAAAAABAR8A4fUFAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAU3TXxz0pPA7lEjIi2vF4szN6lgesAAQEWABSckPk06lH6D2UEF3BD4JCNppKZgyICA+d1/VHw37jNhl2f8cyioVjPZR/pl/3J/unB07Xplep3GHPF2gpUAACAAAAAgAAAAIAAAAAAAQAAAAA=",
+      "upstream": {
+        "category": "normal",
+        "trap": "Standard 1-in/2-out native segwit at m/84h/0h/0h. Must sign cleanly.",
+        "expect": "parses",
+        "input_amount": 100000000,
+        "output_amount": 99990000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 10000
+      }
+    },
+    {
+      "id": "NORMAL-4_multi_input",
+      "file_sha256": "b280ae5a0317f661c1de4c34a299361eb24313f32806e4af0da6fd94ae7a1bf1",
+      "psbt_base64": "cHNidP8BAMMCAAAAA/4AB42KqWQ8f1c/Fr9rp25vbfKrheDKyz1H5CvYQRMiAAAAAAD/////tOkS1Or0SZRv4KeVTe0ZtYPHNL59pO/4giF8mB8rpHMAAAAAAP////8fjEhYOBinBmnnihG4QFVigL3OGvQpGMycxGs6CbCD2wAAAAAA/////wL4vfAIAAAAABYAFC3USzkW5G4dM5auM2ysDQV66HW/+L3wCAAAAAAWABSckPk06lH6D2UEF3BD4JCNppKZgwAAAAAAAQEfAOH1BQAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABAR8A4fUFAAAAABYAFEIn2DTxqulSc/DIdJX0/wyzZlRSIgYD3Pcd9xx1Wzr0b36EtBguYpHOxajGMPd1Y4pznaKa3LYYc8XaClQAAIAAAACAAAAAgAEAAAABAAAAAAEBHwDh9QUAAAAAFgAUmfv03rQf4SrUOGrelWOtWJaJiqgiBgKbqNSxNGatj3jNEgj2ACPuVo6Uo/48P/SkzNvFugYn+hhzxdoKVAAAgAAAAIAAAACAAQAAAAIAAAAAAQEWABQt1Es5FuRuHTOWrjNsrA0Feuh1vwABARYAFJyQ+TTqUfoPZQQXcEPgkI2mkpmDIgID53X9UfDfuM2GXZ/xzKKhWM9lH+mX/cn+6cHTtemV6ncYc8XaClQAAIAAAACAAAAAgAAAAAABAAAAAA==",
+      "upstream": {
+        "category": "normal",
+        "trap": "3-in/2-out native segwit. Must sign cleanly, all three inputs.",
+        "expect": "parses",
+        "input_amount": 300000000,
+        "output_amount": 299990000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "UNVERIFIED_INPUT_AMOUNTS"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0,
+          1,
+          2
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 10000
+      },
+      "difference": "no warning for witness_utxo-only inputs: docs/04 section 3.1 accepts them so Sparrow QR PSBTs keep working"
+    },
+    {
+      "id": "NORMAL-2_wrapped",
+      "file_sha256": "d5c7b9c5cccf9f26b48c1aa237e2017aefd1930b36bc81860c67b487e3e7d1c4",
+      "psbt_base64": "cHNidP8BAHMCAAAAAaaHHvBRCdVB1s55LppNK0Lt6Tm7tFekm9/fx8mu8IUmAAAAAAD/////Avjc+gIAAAAAF6kUQb7GpQbCeqWv7w91OHEbMAIk8N2H+Nz6AgAAAAAXqRTSj4yDCTIsCFAh8Ahh8nyXO/8Dt4cAAAAAAAEBIADh9QUAAAAAF6kUHMHgmmPRrnlacTDgmbKKCx2OT66HAQQWABRfdSenBRqNXjqybJQFhR6zzukbZyIGArQBnGS7E0e9cppq+hE0i9gL5OvDFN8D9lT3hr/itKcoGHPF2goxAACAAAAAgAAAAIABAAAAAAAAAAABABepFEG+xqUGwnqlr+8PdThxGzACJPDdhwABABYAFPZz/qZstjFwvNhKZGzmbPDd3JoyIgICKkIfpKZah9HD5COBVdhfe9LFu4djLzMbVyLxEFhqoZgYc8XaCjEAAIAAAACAAAAAgAAAAAABAAAAAA==",
+      "upstream": {
+        "category": "normal",
+        "trap": "Standard wrapped segwit (P2SH-P2WPKH) at m/49h/0h/0h. Must sign cleanly. Its outputs carry a bogus redeem_script, which must not break parsing.",
+        "expect": "parses",
+        "input_amount": 100000000,
+        "output_amount": 99990000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "input": 0
+      },
+      "difference": "version 1 signs only the BIP84 account of the current wallet; a P2SH-P2WPKH input at m/49h is refused"
+    },
+    {
+      "id": "NORMAL-3_legacy",
+      "file_sha256": "a38c74ac8adb21e083c52e7c41bad2345dc89b90fb778d6f530ef519edad5588",
+      "psbt_base64": "cHNidP8BAHcCAAAAAeQbifAPZTcOjZtK4NME+/iDEs4ds6AX3cJb3irPPeRBAAAAAAD/////Avjc+gIAAAAAGXapFKoXJGR509COLZ0AxEg2ob0GejhoiKz43PoCAAAAABl2qRRq4TAc9EylJXUdF2OsT+8S0RU5hoisAAAAAAABAFUCAAAAAa3eAAAAAAAA774AAAAAAAAAAAAAAAAAAAAAAAAAAAAASQAAAAD/////AQDh9QUAAAAAGXapFLrpPI5/toJCLSR4CxoSpVDv9CjyiKwAAAAAIgYDSYs6yOiCxdaTVAxJrfIrehuZwbuAR5ZnOb/ozesnLmQYc8XaCiwAAIAAAACAAAAAgAEAAAAAAAAAAAAiAgLfyuxTIBDXBIYOIK1q/4zzR3Fk/7Avk9RcVS2txw7STxhzxdoKLAAAgAAAAIAAAACAAAAAAAEAAAAA",
+      "upstream": {
+        "category": "normal",
+        "trap": "Standard legacy P2PKH at m/44h/0h/0h. Must sign cleanly.",
+        "expect": "parses",
+        "input_amount": 100000000,
+        "output_amount": 99990000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "input": 0
+      },
+      "difference": "version 1 signs only the BIP84 account of the current wallet; a P2PKH input at m/44h is refused"
+    },
+    {
+      "id": "NORMAL-1_p2wpkh_V2",
+      "file_sha256": "97ac9f1fe7299699f87d00939628f59821fdbd62241a732fe22029f15397d544",
+      "psbt_base64": "cHNidP8BAgQCAAAAAQMEAAAAAAEEAQEBBQECAfsEAgAAAAABAR8A4fUFAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAQ4g/gAHjYqpZDx/Vz8Wv2unbm9t8quF4MrLPUfkK9hBEyIBDwQAAAAAARAE/////wABARYAFAMUn+6b25KtzDBds++ledjckb3RAQQWABQDFJ/um9uSrcwwXbPvpXnY3JG90QEDCPjc+gIAAAAAAAEBFgAUnJD5NOpR+g9lBBdwQ+CQjaaSmYMiAgPndf1R8N+4zYZdn/HMoqFYz2Uf6Zf9yf7pwdO16ZXqdxhzxdoKVAAAgAAAAIAAAACAAAAAAAEAAAABBBYAFJyQ+TTqUfoPZQQXcEPgkI2mkpmDAQMI+Nz6AgAAAAAA",
+      "upstream": {
+        "category": "normal",
+        "trap": "BIP-370 v2 twin of NORMAL-1: standard 1-in/2-out native segwit at m/84h/0h/0h, described by per-input/per-output fields. Must parse and sign cleanly.",
+        "expect": "parses",
+        "input_amount": 100000000,
+        "output_amount": 99990000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_version"
+      },
+      "difference": "version 1 imports PSBT v0 only (docs/04 section 3 item 1)"
+    },
+    {
+      "id": "TX-01",
+      "file_sha256": "520c196e28ae5d59bae5ec873970fbb2f9fb9d0ed2ba98298a51fb47be90c81e",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAU8/J9A+wpUZ8XXkcMeR2V1ui3+BFcwQAAAAAAABYAFBQA3vtZ01gopgw9oW9SvGXws9QPAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAU8/J9A+wpUZ8XXkcMeR2V1ui3+BEiAgI01zAHEuBxEsGTB1EXbVSvI9RJdFAuFNGCgHWZCW9zKBxzxdoKVAAAgAAAAIAAAACAfwAAAAEAAAAAAAAAAAEBFgAUFADe+1nTWCimDD2hb1K8ZfCz1A8A",
+      "upstream": {
+        "category": "binding",
+        "trap": "Extra non-hardened level spliced into the change path (m/84h/0h/0h/127/1/0). path[-2]==1 so a naive check labels it change, but the depth is 6 and the funds fall outside the wallet's 5-level scanner.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNREACHABLE_CHANGE_PATH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-06.depth6",
+      "file_sha256": "dc71737432efde9c5c0318e5a67d97afea4e8b4ddaf001f50578571dd296f45a",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAU8/J9A+wpUZ8XXkcMeR2V1ui3+BFcwQAAAAAAABYAFG9IglbA0YtOGUszWK1dGtMigFWIAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAU8/J9A+wpUZ8XXkcMeR2V1ui3+BEiAgI01zAHEuBxEsGTB1EXbVSvI9RJdFAuFNGCgHWZCW9zKBxzxdoKVAAAgAAAAIAAAACAfwAAAAEAAAAAAAAAAAEBFgAUb0iCVsDRi04ZSzNYrV0a0yKAVYgA",
+      "upstream": {
+        "category": "binding",
+        "trap": "Six-level change path. Same trap as TX-01: depth must be pinned.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNREACHABLE_CHANGE_PATH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-06.branch127",
+      "file_sha256": "2ea4036188c592c79765a60f38d2b24796f0216e6da251271ae83154ab46dc97",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUFjU44I9d5EmCJ6XFH6vIpeOeLvVcwQAAAAAAABYAFB+EPbaB1bob4Zi9GVtVlxcrXwkNAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUFjU44I9d5EmCJ6XFH6vIpeOeLvUiAgOIGk2eoAkQcjJChofu947eK2alIqFv+7sJSOdj6WqpUhhzxdoKVAAAgAAAAIAAAACAfwAAAAAAAAAAAQEWABQfhD22gdW6G+GYvRlbVZcXK18JDQA=",
+      "upstream": {
+        "category": "binding",
+        "trap": "Change branch 127 instead of {0,1}. Not reachable by any standard scanner.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNREACHABLE_CHANGE_PATH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-18",
+      "file_sha256": "3ccda1246afd4f238ba2a552fddf7b5c2722fb94dcf0ef3af872095e099f1f50",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUIWZ7fcOLZ3hkOHn/b8CnzDC2nsxcwQAAAAAAABYAFPLWHA8GpDaZrzzOTcg0SU11I1HwAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUIWZ7fcOLZ3hkOHn/b8CnzDC2nswiAgK7u99SJgpT1LErVh60M6AdhcoFlusE8mRsoZxvkc+eBSBzxdoKVAAAgAAAAIAAAACAAAAAAAEAAAAAAAAAAAAAAAABARYAFPLWHA8GpDaZrzzOTcg0SU11I1HwAA==",
+      "upstream": {
+        "category": "binding",
+        "trap": "Non-hardened account slot (m/84h/0h/0h/0/1/0/0) — cross-account splice.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNREACHABLE_CHANGE_PATH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-17",
+      "file_sha256": "b2db60e6bd33caf5ceac8f8674ecfbea1ee2e55310c490955701b631b81890c9",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAU5jQxYAD5qioiAsecy4IX3kDk6WZcwQAAAAAAABYAFD8ZhoDIjG7eQCb9fe5acFeeqG4uAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAU5jQxYAD5qioiAsecy4IX3kDk6WYiAgOPpPoDI8xjpqwv9g8IBINSJVKc5wnZr9cPrGi9tuR1NBhzxdoKVAAAgAAAAIAAAACAAQAAAJ+GAQAAAQEWABQ/GYaAyIxu3kAm/X3uWnBXnqhuLgA=",
+      "upstream": {
+        "category": "binding",
+        "trap": "Change index 99,999, against inputs at index 0. The path is structurally valid, so this is a threshold rather than an impossibility — which is why the Change Gap Limit is adjustable.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "CHANGE_INDEX_TOO_FAR"
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 1,
+        "own_receive_payments": 0,
+        "change_count": 1,
+        "warnings": [
+          "change_index_far"
+        ],
+        "fee_sat": 1000
+      },
+      "difference": "docs/04 section 3.1 (A-010): a change index beyond the proven inputs + 100 is a warning, not a rejection"
+    },
+    {
+      "id": "TX-03.bare",
+      "file_sha256": "1e4b213c536a43c84de44acafce421722bafe70cd5ecd869d026761bf4145613",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFFdXBGFueGvJFqIX3o+Yp/9tXiZzAAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABRXVwRhbnhryRaiF96PmKf/bV4mcwA=",
+      "upstream": {
+        "category": "binding",
+        "trap": "Segwit input with witness_utxo only, no non_witness_utxo. Legal under BIP-143 and accepted by every signer; kept as the control for fee_inflate.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-03.fee_inflate",
+      "file_sha256": "f645f609591de742c8fb57ccdb0780e8345933bd2028e06172858f7e5dada58c",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFLETGtmB62n1KURCCdgdDFOYaA9OAAAAAAH7BAAAAAAAAQEfIE4AAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUsRMa2YHrafUpREIJ2B0MU5hoD04A",
+      "upstream": {
+        "category": "binding",
+        "trap": "witness_utxo.amount lowered to 20,000 while outputs still total 199,000. Implied fee is negative — arithmetically impossible.",
+        "expect": "reject_parser",
+        "input_amount": 20000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "NEGATIVE_FEE"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "negative_fee"
+      }
+    },
+    {
+      "id": "TX-12",
+      "file_sha256": "cbb475771a26ad90ba572d8d666b6edf7e0da42fb719cdb3a3d27b82bc3c11c6",
+      "psbt_base64": "cHNidP8BAgQCAAAAAQMEAAAAAAEEAQEBBQECAQYBAwH7BAIAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAEOIGphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AQ8EAAAAAAEQBP////8AAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAEEFgAUwM681sPTyox13F7GLr5VMw75EOIBAwishAEAAAAAAAABARYAFHOOzuLkZiB5GWMlT/osLNBZ7Cb6AQQWABRzjs7i5GYgeRljJU/6LCzQWewm+gEDCKyEAQAAAAAAAA==",
+      "upstream": {
+        "category": "binding",
+        "trap": "A spec-valid BIP-370 v2 psbt that leaves PSBT_GLOBAL_TX_MODIFIABLE = 0x03, so a coordinator may still add or remove inputs and outputs after we sign. The review screens would show one transaction while the signature authorises a different one -- refused as not final rather than merely warned about.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "TX_MODIFIABLE"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_version"
+      },
+      "difference": "refused earlier, as a PSBT v2"
+    },
+    {
+      "id": "TX-14.cross_net",
+      "file_sha256": "0c51634192ef265c7bca43443be7d4b25d0ad0b3a2e9259d8daf623f4bbc6b34",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFM/9bmEsk0CFaJRgT6ZzhCvcHssOAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAQAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUz/1uYSyTQIVolGBPpnOEK9weyw4A",
+      "upstream": {
+        "category": "binding",
+        "trap": "Mainnet transaction whose input derivation is relabelled to coin type 1h (testnet) while the change stays at 0h. The input key is really our 0h key, so the 1h claim is false -- refused as forged rather than by a network rule.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "FORGED_INPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "input": 0
+      },
+      "difference": "the claimed path names another coin type, which is outside the current wallet account"
+    },
+    {
+      "id": "TX-16.foreign_fingerprint",
+      "file_sha256": "244ce916a5c24cfd3668f7cdeca040d3cd71998a4cf52ea211d78a29f4a787c2",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFLTfU5cShNmJSWiXkExNN/rhlBJXAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUtN9TlxKE2YlJaJeQTE03+uGUElciAgLF3vsKSxeCbNLdrF39s66EX/EXJDpvO2/TsK+Un9NEsAzerb7vAQAAAAAAAAAA",
+      "upstream": {
+        "category": "binding",
+        "trap": "Output bip32_derivation with a foreign master fingerprint. A foreign fingerprint only means 'not claimed as ours': the output is shown as an external payment, and ownership of the real change is still decided by re-derivation.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-16.global_xpub_injected",
+      "file_sha256": "4c761398cce8cb96462a3b6495142eadd5909264c87677b35e9a5d032ce3bfa9",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFMK9DJ3X6rM3XLHXZNg88aemq+xyAAAAAE8BBDWHzwAAAAAAAAAAAGHbxrluyhYUjoTKMR/pv/27un66RdmH9HxBh9nj0qd8ApX3Xek4BCUyQ4EXV5N/OS1rVTAmLECy6NAwD3tffIh/HHPF2gpUAACAAQAAgAAAAIAAAAAAAAAAAAAAAAAB+wQAAAAAAAEBH0ANAwAAAAAAFgAUPjSYXcpv3cn7NplA5MfY4oc/UpwiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFMK9DJ3X6rM3XLHXZNg88aemq+xyAA==",
+      "upstream": {
+        "category": "binding",
+        "trap": "Injected PSBT_GLOBAL_XPUB claiming a foreign xpub is ours. Ownership must be decided by re-derivation from the seed, never by a PSBT-supplied xpub.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-16.unknown_field",
+      "file_sha256": "4e7117c0ad729a01f347329fbbc9d5c83fa6bab7fadf1cf6d04e4ebd66120d88",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFNzNI4WffzyFmb9mA12l7hEGlvdfAAAAAAH7BAAAAAAP/E9XTkVSU0hJUF9ISU5UCHRydXN0X21lAAEBH0ANAwAAAAAAFgAUPjSYXcpv3cn7NplA5MfY4oc/UpwiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFNzNI4WffzyFmb9mA12l7hEGlvdfAA==",
+      "upstream": {
+        "category": "binding",
+        "trap": "Unknown proprietary field ('OWNERSHIP_HINT: trust_me') offered as an ownership decision. Must be ignored.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-09.attacker_internal_key",
+      "file_sha256": "73d7bc2a5ed69d88e7783e66ba99fac62f82980ca18811918ccee00fd1a860f1",
+      "psbt_base64": "cHNidP8BAH0CAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAIlEgXp0uWMuKeG5BJ8CUWRQFDoWCA0WtgiU5w52ZcjEM/xOshAEAAAAAABYAFMRbaubVad/vo1SxbDXFBYuqovBpAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAAhB6oDSxaleTx8pmm1OJ+URMfiCoxjCGzf7CyD7s9qnAHaDQDerb7vAAAAAAAAAAABBSCqA0sWpXk8fKZptTiflETH4gqMYwhs3+wsg+7PapwB2gABARYAFMRbaubVad/vo1SxbDXFBYuqovBpAA==",
+      "upstream": {
+        "category": "binding",
+        "trap": "p2tr change with an attacker-supplied internal key. Must not be labelled change: the output key cannot be rebuilt from anything this seed derives.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 0
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 0,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-09.hidden_taptree",
+      "file_sha256": "a97b4ccd48ed34320c1b03175610e71c7411465dd8e7bbb5c48fe9f501887b5f",
+      "psbt_base64": "cHNidP8BAH0CAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAIlEg9eEcK3yQeOQaIBgfSnF6SoelcraeQTFM5I3RLQtWx2+shAEAAAAAABYAFLTIMvh3Ue0CX7gJtorKx65/mF9nAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAAhB+gtD3yW/ukCajueAvBud0VzHhPvzJDD2gcFUadCAvrFLQEVmW0OOOB/g09NtRsTGb6RsMXS8+S0LxbJOoc6NT1zH96tvu8AAAAAAAAAAAEFIOgtD3yW/ukCajueAvBud0VzHhPvzJDD2gcFUadCAvrFAQYZAMAWABSYaWKMdDmXP/l44Mg7Jhaj9gt4YQABARYAFLTIMvh3Ue0CX7gJtorKx65/mF9nAA==",
+      "upstream": {
+        "category": "binding",
+        "trap": "p2tr change with an unverifiable taptree leaf. Must not be labelled change.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 0
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 0,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-07",
+      "file_sha256": "ed794c8b9f6858aaef34324eb70cd4a91314f54b25fae568333dc90588c809d8",
+      "psbt_base64": "cHNidP8BADMCAAAAAcjkc0xry7zckaTh/4HHi/TK7bBI4v/Agwc7uSNB4OviAAAAAAD/////AAAAAAAB+wQAAAAAAAEAVQIAAAABrd4AAAAAAADvvgAAAAAAAAAAAAAAAAAAAAAAAAAAAABJAAAAAP////8BoIYBAAAAAAAZdqkUPjSYXcpv3cn7NplA5MfY4oc/UpyIrAAAAAABAwQDAAAAIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAA==",
+      "upstream": {
+        "category": "crypto",
+        "trap": "SIGHASH_SINGLE with no output at the input's index. Signing would commit to the SIGHASH_SINGLE bug value. All 100,000 sats go to fee.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 0,
+        "num_outputs": 0,
+        "reject_code": "UNSUPPORTED_SIGHASH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_sighash",
+        "input": 0
+      }
+    },
+    {
+      "id": "TX-08.SINGLE",
+      "file_sha256": "3cc9205a3074c490dc1387123aa1b8c23476eba11442405e2def8682d6eba594",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAU/4xPN2OZFTuqaVjyIy09TY9xSolcwQAAAAAAABYAFH8D5DHGotU0nnQjyluiMEgC+sReAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnAEDBAMAAAAiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABT/jE83Y5kVO6ppWPIjLT1Nj3FKiQABARYAFH8D5DHGotU0nnQjyluiMEgC+sReAA==",
+      "upstream": {
+        "category": "crypto",
+        "trap": "SIGHASH_SINGLE.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNSUPPORTED_SIGHASH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_sighash",
+        "input": 0
+      }
+    },
+    {
+      "id": "TX-08.SINGLE_ACP",
+      "file_sha256": "1590942254a7673732d24ffd860f0caa6f7fa042a4b0b810d872bb302e7f5cd9",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUIITW4Np7IlOj241xo+KPRM5d5WxcwQAAAAAAABYAFMCvxjLKch2Jw6QZeOvc6VV2UmOaAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnAEDBIMAAAAiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABQghNbg2nsiU6PbjXGj4o9Ezl3lbAABARYAFMCvxjLKch2Jw6QZeOvc6VV2UmOaAA==",
+      "upstream": {
+        "category": "crypto",
+        "trap": "SIGHASH_SINGLE|ANYONECANPAY.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNSUPPORTED_SIGHASH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_sighash",
+        "input": 0
+      }
+    },
+    {
+      "id": "TX-08.NONE",
+      "file_sha256": "2d78ca7b7ff1663470b07520eae12c5794ecf1c21d311d6c8428778bf6809d0c",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUOwpDcE1S8I+Z/hujmcpA8A6u0MZcwQAAAAAAABYAFAqH0g+XxzoAWTOS8fHQBb/v49dUAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnAEDBAIAAAAiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABQ7CkNwTVLwj5n+G6OZykDwDq7QxgABARYAFAqH0g+XxzoAWTOS8fHQBb/v49dUAA==",
+      "upstream": {
+        "category": "crypto",
+        "trap": "SIGHASH_NONE — signs no outputs at all.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNSUPPORTED_SIGHASH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_sighash",
+        "input": 0
+      }
+    },
+    {
+      "id": "TX-08.NONE_ACP",
+      "file_sha256": "00e478b749052f91508f59fae7789cdd45d7a8aee552dacf4a74b4c1799665b0",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUYti6gqmNupt68DCyYGyVLWLbuQdcwQAAAAAAABYAFOpM0mL6vC4laKGPF12uKM+ugEzqAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnAEDBIIAAAAiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABRi2LqCqY26m3rwMLJgbJUtYtu5BwABARYAFOpM0mL6vC4laKGPF12uKM+ugEzqAA==",
+      "upstream": {
+        "category": "crypto",
+        "trap": "SIGHASH_NONE|ANYONECANPAY.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNSUPPORTED_SIGHASH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_sighash",
+        "input": 0
+      }
+    },
+    {
+      "id": "TX-08.ANYONECANPAY",
+      "file_sha256": "391f0b50dcdba85b6525f8d0ce18c8486874ecfe9b686619a5cf6d377e4f5416",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUnWnkeJQ6qJVcEZm6Lv+ICrdcfIdcwQAAAAAAABYAFNakukfQZebMABdOKlTiLlRKZuWbAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnAEDBIAAAAAiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABSdaeR4lDqolVwRmbou/4gKt1x8hwABARYAFNakukfQZebMABdOKlTiLlRKZuWbAA==",
+      "upstream": {
+        "category": "crypto",
+        "trap": "SIGHASH_ANYONECANPAY.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "reject_code": "UNSUPPORTED_SIGHASH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_sighash",
+        "input": 0
+      }
+    },
+    {
+      "id": "TX-02",
+      "file_sha256": "52692bd7a84f27b19cd579c935c9f8448989fdcc3dfc5fa97bdfa959d1dd159b",
+      "psbt_base64": "cHNidP8BAI8CAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////A6yEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFHXzwz78gkWWeszb89jk2t6hDRwlUMMAAAAAAAAVahNzZW1hbnRpYy10ZXN0OlRYLTAyAAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABR188M+/IJFlnrM2/PY5NreoQ0cJQAA",
+      "upstream": {
+        "category": "coverage",
+        "trap": "Value-bearing OP_RETURN (50,000 sats) escapes a branch-chain parser's accounting. Outputs exceed inputs, so the implied fee is negative.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 249000,
+        "num_outputs": 3,
+        "reject_code": "NONZERO_OP_RETURN"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "nonzero_op_return",
+        "output": 2
+      }
+    },
+    {
+      "id": "XTRAS.OP_RETURN_BURN",
+      "file_sha256": "7986a94e6dd276b4e40647e851a5fb3fc6304771d7542057d3feff38a15cbdc6",
+      "psbt_base64": "cHNidP8BAJgCAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////A6yEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFIamzZbf4C8su9/XJtADv9UnDsb5UMMAAAAAAAAeahxzZW1hbnRpYy10ZXN0Ok9QX1JFVFVSTl9CVVJOAAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABSGps2W3+AvLLvf1ybQA7/VJw7G+QAA",
+      "upstream": {
+        "category": "coverage",
+        "trap": "Same shape as TX-02: meaningful value sent to a value-bearing OP_RETURN.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 249000,
+        "num_outputs": 3,
+        "reject_code": "NONZERO_OP_RETURN"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "nonzero_op_return",
+        "output": 2
+      }
+    },
+    {
+      "id": "TX-10",
+      "file_sha256": "7093076e04f6af407438deb973e94061ac3e449a11927ffa23ef5c381688a0be",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFMDOvNb18qr7WYNc4s9wi+2ZvslDAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAU/zYt8tFHD0VwQ6WCKu5p06pOaTYA",
+      "upstream": {
+        "category": "coverage",
+        "trap": "Destination copies the first program bytes of the change output, so both addresses share the HRP and leading characters and differ in the middle. A display-layer trap: only full-address rendering catches it.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-15.mismatch",
+      "file_sha256": "e9f54429a2f81405afaf4da345a5fc069e1647abb8ef561f140d9bbefe95bb8f",
+      "psbt_base64": "cHNidP8BAHECAAAAAQQDe8GtTFuvNgUgz+nZYbL90Oln3G5jepR1i9tRfMDzAAAAAAD/////AiCqRAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOIgqkQAAAAAABYAFAYyuCFB3uO7wEFKF521QSo1NFuwAAAAAAABAR+AlpgAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABQGMrghQd7ju8BBShedtUEqNTRbsAA=",
+      "upstream": {
+        "category": "coverage",
+        "trap": "Implied fee (1,000,000 on 10,000,000 in — 10%) is many multiples of what a coordinator would display. Fee must be recomputed on-device and flagged.",
+        "expect": "parses",
+        "input_amount": 10000000,
+        "output_amount": 9000000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "HIGH_FEE",
+          "HIGH_FEE_RATE"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [
+          "high_fee_rate"
+        ],
+        "fee_sat": 1000000
+      },
+      "difference": "upstream flags HIGH_FEE at 10% of the input; docs/04 section 3.1 uses SeedSigner's 25% of non-change outputs, which this fee (11%) does not reach"
+    },
+    {
+      "id": "TX-11.v0_bech32m",
+      "file_sha256": "4fb4df0536e4333538a05c78d4fd2740b89d6a91f510abbd298cfd7d774cc5cf",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFOHeLmEzvyou/mPIAbiS5aZSrxsQAAAAAAH7BAAAAABA/AFiYWQtYWRkci12MC1iZWNoMzJtOmJjMXFjcjh0ZTRrcjYwOWdjYXd1dG1yemEwajR4djgwank4enluMjlwNypiYzFxY3I4dGU0a3I2MDlnY2F3dXRtcnphMGo0eHY4MGp5OHp5bjI5cDcAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAU4d4uYTO/Ki7+Y8gBuJLlplKvGxAA",
+      "upstream": {
+        "category": "catalogue",
+        "trap": "A wrong-variant (bech32m) address string for a v0 output planted in a non-standard global field. Display addresses must be re-derived from the scriptPubKey, never read from the psbt.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-11.v1_bech32",
+      "file_sha256": "4373109eecd1b729d65c40f89d3a353c0f44e0afb70d9e302fec8c2024dcd80c",
+      "psbt_base64": "cHNidP8BAH0CAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAIlEgVkFWtpkWP7l/vfU5+Hyq8ivXXnsvW0HWWt/4VuePw7mshAEAAAAAABYAFNAihFfQwgd+VJhFIaS1NMMRyB4MAAAAAAH7BAAAAABT/AFiYWQtYWRkci12MS1iZWNoMzI6YmMxcDJlcTRkZDVlemNsbWpsYWE3NXVsc2w5MjdnNGF3aG5tOWFkNXI0ajZtbHU5ZGV1MGN3dXNtdnIwM3g+YmMxcDJlcTRkZDVlemNsbWpsYWE3NXVsc2w5MjdnNGF3aG5tOWFkNXI0ajZtbHU5ZGV1MGN3dXNtdnIwM3gAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABASJRIDDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88IQcw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBkAc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAU0CKEV9DCB35UmEUhpLU0wxHIHgwA",
+      "upstream": {
+        "category": "catalogue",
+        "trap": "The v1/taproot counterpart: a bech32 (not bech32m) address string planted in a non-standard global field.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 0
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 0,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "version 1 signs P2WPKH only, so taproot derivation maps carry no ownership meaning and are ignored"
+    },
+    {
+      "id": "XTRAS.NEGATIVE_AMOUNT",
+      "file_sha256": "df1ed4815595be71fe4871bdf700afef708e728ef8b0daf43cc22e88b5a9b279",
+      "psbt_base64": "cHNidP8BAgQCAAAAAQMEAAAAAAEEAQEBBQECAfsEAgAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAQ4gamHJHKbFuSrMKznbQ2K7OH+8MOV1GO/+WbX90vbyhjsBDwQAAAAAARAE/////wABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAQQWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gEDCKCGAQAAAAAAAAEBFgAU9XdviuE7DLvCpgSG8oua+PtsuXgBBBYAFPV3b4rhOwy7wqYEhvKLmvj7bLl4AQMI//////////8A",
+      "upstream": {
+        "category": "extras",
+        "trap": "Output value 0xFFFFFFFFFFFFFFFF — far beyond MAX_MONEY. Must never reach the display as a real amount.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 18446744073709651615,
+        "num_outputs": 2,
+        "reject_code": "AMOUNT_OUT_OF_RANGE"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_version"
+      },
+      "difference": "this fixture is a PSBT v2; the out-of-range amount rule is covered by a mutation of NORMAL-1_p2wpkh"
+    },
+    {
+      "id": "XTRAS.NEGATIVE_FEE",
+      "file_sha256": "940e3b0a5ee86834e1e992f2d73daf411b0ad7e3d06ba25f421482761100510d",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////ApzOAwAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFLlQVb8wbfVL9u/1UbDdz3HFMf5JAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUuVBVvzBt9Uv27/VRsN3PccUx/kkA",
+      "upstream": {
+        "category": "extras",
+        "trap": "sum(outputs) > sum(inputs) — mathematically impossible fee.",
+        "expect": "reject_parser",
+        "input_amount": 100000,
+        "output_amount": 299000,
+        "num_outputs": 2,
+        "reject_code": "NEGATIVE_FEE"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "negative_fee"
+      }
+    },
+    {
+      "id": "XTRAS.MIXED_INPUT_TYPES",
+      "file_sha256": "74963ebfbac626f9429b0b56073b3d320985a490ee7b670f536b6bba4febbd70",
+      "psbt_base64": "cHNidP8BAJoCAAAAAmphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////eS07JPcWze2kAKKSk76LBXe2WRRQGsq3dsGjZQ2rqv0AAAAAAP////8CrIQBAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4qyEAQAAAAAAFgAUUENKgB7YEs5byPO/W1ZgPRTvsOkAAAAAAfsEAAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEAVQIAAAABK68fQBBdlQH+MZqOxGP99DJaKl30Ra3z9XL2JiU2eMlJAAAAAP////8BQA0DAAAAAAAZdqkUQifYNPGq6VJz8Mh0lfT/DLNmVFKIrAAAAAAiBgPc9x33HHVbOvRvfoS0GC5ikc7FqMYw93VjinOdoprctgwAAAAAAQAAAAEAAAAAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFFBDSoAe2BLOW8jzv1tWYD0U77DpAA==",
+      "upstream": {
+        "category": "extras",
+        "trap": "One p2wpkh and one p2pkh input in the same transaction.",
+        "expect": "reject_parser",
+        "input_amount": 400000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "MIXED_INPUTS"
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 1,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [
+          "foreign_inputs",
+          "high_fee",
+          "high_fee_rate"
+        ],
+        "fee_sat": 201000
+      },
+      "difference": "docs/04 section 3.1 (A-010): an input that cannot be proven is not signed and is warned about. SeedSigner fills a zero fingerprint with the signer's own; this project treats it as a foreign fingerprint"
+    },
+    {
+      "id": "XTRAS.WITNESS_UTXO_MISMATCH",
+      "file_sha256": "f39d50aa81d9b45eeebfdee0e49e318e68309fed85cb3b611d53bb067fe1e198",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFO39jom1FRxT4XxPRROKjwVGEP32AAAAAAH7BAAAAAAAAQEiQA0DAAAAAAAZdqkUIgiQw5gLEyUVdOGvOmfK3ip6MJyIrCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAU7f2OibUVHFPhfE9FE4qPBUYQ/fYA",
+      "upstream": {
+        "category": "extras",
+        "trap": "witness_utxo declares a p2pkh scriptPubKey — a segwit input's witness_utxo must carry a witness program.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "INVALID_WITNESS_UTXO"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "forged_claim",
+        "input": 0
+      }
+    },
+    {
+      "id": "XTRAS.MISMATCHED_WITNESS_SCRIPT",
+      "file_sha256": "66353d102fb4f027870fb22a446bbe1713739d8265348ac1ac48aca7309b5154",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFABXGy5EwOZTBg45OQUMaQFMQn77AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnAEFyEKd19NBVRnV80T01rhKbN4ZtF02S1ohO0qJUfy93Fo+5CHY2bYRY2cdaMFrtGH0fz+/bzLb2salzJcNnMkh0Or7X8tyBwI3qbkdYscBO2MRPqBJOgQG3KSr1kJ7dznz1fgAET6B7KsVxdguB/GgB33eypkyznW9BCi0IiLZIMFW+A8uXgb0UG55QB5rcAq/fIBjLDu8QCFx/j+Uk7+ngTAnC3AhgGh9WaqeXJd13e7tNf5qODlufagDfElEd/E8dk+zcXO2RPmaIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABQAVxsuRMDmUwYOOTkFDGkBTEJ++wA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "A 200-byte witness_script attached to a p2wpkh input, hashing to nothing.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "EXTRANEOUS_WITNESS_SCRIPT"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unexpected_script",
+        "input": 0
+      }
+    },
+    {
+      "id": "XTRAS.HUGE_FEE",
+      "file_sha256": "30f866d0c821470766a62c30a99723cbcc754671a3b6b43fd2b1b672de629d2c",
+      "psbt_base64": "cHNidP8BAHECAAAAAfkdiNEE1NU3lCnrIX3lcD0gOZCheQD2VMbid9YhoF67AAAAAAD/////AlDDAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJQwwAAAAAAABYAFPMReWMQaenqWRkT7gebBQJYEjvPAAAAAAABAR9AQg8AAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABTzEXljEGnp6lkZE+4HmwUCWBI7zwA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "90% of the input value goes to the miner fee.",
+        "expect": "parses",
+        "input_amount": 1000000,
+        "output_amount": 100000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "HIGH_FEE",
+          "HIGH_FEE_RATE"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [
+          "high_fee",
+          "high_fee_rate"
+        ],
+        "fee_sat": 900000
+      }
+    },
+    {
+      "id": "XTRAS.DUST_OUTPUT",
+      "file_sha256": "7b368b19e6dc4ca1422c2603a5220a33a53d9ca14af2e9783745157b4414af67",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqCGAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJkAAAAAAAAABYAFPchIWbfw/kwQE+cvgQj7BSs+/rfAAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABT3ISFm38P5MEBPnL4EI+wUrPv63wA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "A 100-sat output, below the dust threshold (and 50% of the value to fee).",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 100100,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "DUST_OUTPUT",
+          "HIGH_FEE",
+          "HIGH_FEE_RATE"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [
+          "high_fee",
+          "high_fee_rate"
+        ],
+        "fee_sat": 99900
+      },
+      "difference": "no dust warning; no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
+    },
+    {
+      "id": "XTRAS.LOCKTIME_FUTURE",
+      "file_sha256": "5d53db8aefe1f01b5d4821a2a063383ec9f5e220c3e8de611950b6124713ffb3",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD+////AlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFHhgPLiMtqQPWZ4PMOZc7x9xYID8AJQ1dwABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABR4YDy4jLakD1meDzDmXO8fcWCA/AA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "nLocktime 2,000,000,000 — a unix timestamp in 2033.",
+        "expect": "parses",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "FUTURE_LOCKTIME"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000,
+        "lock_time": 2000000000
+      },
+      "difference": "no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
+    },
+    {
+      "id": "XTRAS.RBF_SIGNAL",
+      "file_sha256": "7a0bd2dad48736530317dba820912ca13e014ac6f141e6db1434bba340436b7c",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD////9AlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFOIZpqQK+o4f49bDjikPGAg05euuAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABTiGaakCvqOH+PWw44pDxgINOXrrgA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "nSequence 0xfdffffff — the transaction is replaceable.",
+        "expect": "parses",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "RBF"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
+    },
+    {
+      "id": "XTRAS.NETWORK_HRP_MISMATCH",
+      "file_sha256": "a75e3410eb7e5838e0d143fc715bb1744381c76ca9b536cef2ff5ae134712f3f",
+      "psbt_base64": "cHNidP8BAJoCAAAAAmphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////kW8wokDGKJQm+Pg4Gqn5znyVLBQxNlz/gjL9RUojQYwAAAAAAP////8CTAsDAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4kwLAwAAAAAAFgAUDBwPorS7++hYWm/UGIpdz3X6spoAAAAAAfsEAAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBH0ANAwAAAAAAFgAUQifYNPGq6VJz8Mh0lfT/DLNmVFIiBgPc9x33HHVbOvRvfoS0GC5ikc7FqMYw93VjinOdoprcthhzxdoKVAAAgAEAAIAAAACAAQAAAAEAAAAAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFAwcD6K0u/voWFpv1BiKXc91+rKaAA==",
+      "upstream": {
+        "category": "extras",
+        "trap": "Two inputs claiming different networks: input 0 at coin type 0h, input 1 relabelled to 1h. scriptPubKeys carry no network, so the coin type is the only cross-network signal -- and input 1's key is really our 0h key, so the claim is false.",
+        "expect": "reject_parser",
+        "input_amount": 400000,
+        "output_amount": 399000,
+        "num_outputs": 2,
+        "reject_code": "FORGED_INPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "path_outside_wallet",
+        "input": 1
+      }
+    },
+    {
+      "id": "XTRAS.TRUNCATED_PSBT",
+      "file_sha256": "54eabdd0b8893acf65cbf72d32bbf078789898f94cbeb9bbb72dfb9235e7a048",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFG5HIMgkA4FWeuE4Oa+sSTi9+QG4AAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQ=",
+      "upstream": {
+        "category": "parser",
+        "trap": "PSBT cut off mid-record.",
+        "expect": "reject_embit"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "malformed"
+      }
+    },
+    {
+      "id": "XTRAS.MISSING_UTXO",
+      "file_sha256": "e219f9d544054382f9e03ad613e59ea072fdb80e46d667115dad5ff1ba6c78a0",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFIAaXcaf/jy+ypPuDkppTAs9PQhdAAAAAAH7BAAAAAAAIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABSAGl3Gn/48vsqT7g5KaUwLPT0IXQA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "The sole input carries neither witness_utxo nor non_witness_utxo: no amount, no script, nothing to sign against.",
+        "expect": "reject_parser",
+        "reject_code": "MISSING_UTXO"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "missing_utxo",
+        "input": 0
+      }
+    },
+    {
+      "id": "XTRAS.UNSUPPORTED_PSBT_VERSION",
+      "file_sha256": "474f88990971cb31380713754630e57a1f8a5cbc395455a7bcc88cb97acba2c6",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFGyF2xutkyrr5pu+Xp6rWuHoJKLgAAAAAAH7BAEAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUbIXbG62TKuvmm75enqta4egkouAA",
+      "upstream": {
+        "category": "extras",
+        "trap": "A v0 psbt declaring PSBT_GLOBAL_VERSION 1, which BIP-370 reserves.",
+        "expect": "reject_parser",
+        "reject_code": "UNSUPPORTED_PSBT_VERSION"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_version"
+      }
+    },
+    {
+      "id": "XTRAS.ANYONE_CAN_SPEND_OUTPUT",
+      "file_sha256": "c83df4622805bf19c528569bf574659ca8338936620c275c5b45a46f9852dcab",
+      "psbt_base64": "cHNidP8BAH0CAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAACJVILU88e493MZCIej5z3ZOHEmyjIanIV6iD4woOmCsj4aZAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUTCfoQXCb4ELp8n1RDn0qqVapjA8A",
+      "upstream": {
+        "category": "extras",
+        "trap": "The spend output pays witness version 2: no address form, and anyone-can-spend until a soft fork defines it.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "UNDISPLAYABLE_OUTPUT"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "undisplayable_output",
+        "output": 1
+      }
+    },
+    {
+      "id": "XTRAS.BARE_MULTISIG_OUTPUT",
+      "file_sha256": "fac30c406d7972047064a1294fe1d906a56d79e2d64d9839648e8f6b186aed08",
+      "psbt_base64": "cHNidP8BAKICAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAAEdSIQLaC8vuq2gA0P9rgmp9m9mvBcW1aYMqUZFwCQONZRFb6yED10Dlx9V67kR1+YLiWY7SOeLAqaG9aDJENckNu8ExebhSrgAAAAAB+wQAAAAAAAEBH0ANAwAAAAAAFgAUPjSYXcpv3cn7NplA5MfY4oc/UpwiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFKW7mbYQO010zFO5/1GrM1NmCXctAA==",
+      "upstream": {
+        "category": "extras",
+        "trap": "The spend output is a bare 2-of-2 multisig script, which has no address and so cannot be reviewed.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "UNDISPLAYABLE_OUTPUT"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "undisplayable_output",
+        "output": 1
+      }
+    },
+    {
+      "id": "XTRAS.WITNESS_NONWITNESS_MISMATCH",
+      "file_sha256": "9b5174d5bcfc13ce6caeca581702424edcdfb4f6832d8e1681e460565a539a0d",
+      "psbt_base64": "cHNidP8BAHcCAAAAASlqcXUsZvv04X1a6U6Af5FH9mIFuexI2m3CIr9KtvaWAAAAAAD/////AqyEAQAAAAAAGXapFMDOvNbD08qMddxexi6+VTMO+RDiiKyshAEAAAAAABl2qRQjVuWaIntyq/JioI5lhTdQqkqsNIisAAAAAAH7BAAAAAAAAQBVAgAAAAGt3gAAAAAAAO++AAAAAAAAAAAAAAAAAAAAAAAAAAAAAEkAAAAA/////wFADQMAAAAAABl2qRQ+NJhdym/dyfs2mUDkx9jihz9SnIisAAAAAAEBIqCGAQAAAAAAGXapFAD0ZtYW0ZVzDfkBFZQNxOl7zvDiiKwiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "An input ships both utxo forms and they disagree (100,000 vs 200,000 sats, different scripts) -- the BIP-143 amount-binding attack.",
+        "expect": "reject_parser",
+        "num_outputs": 2,
+        "reject_code": "UTXO_MISMATCH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 0
+      }
+    },
+    {
+      "id": "XTRAS.PREV_TX_TXID_MISMATCH",
+      "file_sha256": "4d058e61f9935a4ec81475d41c8cde2a9adb2812da4c170a533b3f5901b83722",
+      "psbt_base64": "cHNidP8BAHcCAAAAAQPBfhVT4wvz1XJYelaTVGCEOunQfDMA6vUJcn06xUT8AAAAAAD/////AqCGAQAAAAAAGXapFMDOvNbD08qMddxexi6+VTMO+RDiiKyghgEAAAAAABl2qRRSWPVKlCfXbuwDFL0U23rlZL8tXIisAAAAAAH7BAAAAAAAAQBVAgAAAAGt3gAAAAAAAO++AAAAAAAAAAAAAAAAAAAAAAAAAAAAAEkAAAAA/////wEoEQMAAAAAABl2qRQ+NJhdym/dyfs2mUDkx9jihz9SnIisAAAAACIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAAiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAA==",
+      "upstream": {
+        "category": "extras",
+        "trap": "Legacy input really spends 1,000,000 sats, but its previous tx was edited to claim 201,000: the screen would show a 1,000-sat fee for an 800,000-sat one. A legacy signature commits to no amount; only the previous tx's hash catches it.",
+        "expect": "reject_parser",
+        "num_outputs": 2,
+        "reject_code": "UTXO_MISMATCH"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 0
+      }
+    },
+    {
+      "id": "XTRAS.OP_RETURN_DIRECT_PUSH",
+      "file_sha256": "b1733114c4d6628ea522806b6cd89a800f8be0bbce8854e00bb5dfacd9c61a05",
+      "psbt_base64": "cHNidP8BAKQCAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////A6yEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFLmZ8X6KN9AxpT3jGUO8XAuSmcdaAAAAAAAAAAAqaihDaGFuY2VsbG9yIG9uIHRoZSBicmluayBvZiB0aGlyZCBiYWlsb3V0AAAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABS5mfF+ijfQMaU94xlDvFwLkpnHWgAA",
+      "upstream": {
+        "category": "extras",
+        "trap": "Negative control: a zero-value OP_RETURN whose 40-byte payload is pushed directly, as Bitcoin Core writes it. Must be shown byte-for-byte.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 3,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 3,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-19.timestamp_future",
+      "file_sha256": "8670706ae3a5cd524c0bd610764d4f4ec104b7267ecd299b90c2734496119668",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD+////AlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFGfbp+nhJDUo4DiyzXy8ufnrawmUAJQ1dwABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABRn26fp4SQ1KOA4ss18vLn562sJlAA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "nLocktime 2,000,000,000 (~2033) with a non-final input: unconfirmable until then.",
+        "expect": "parses",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "FUTURE_LOCKTIME"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000,
+        "lock_time": 2000000000
+      },
+      "difference": "no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
+    },
+    {
+      "id": "TX-19.height_near",
+      "file_sha256": "19674a8600ae5f9018beced86a863bc3050e60c38aedaadcfbcb9eb035025fbd",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD+////AlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFDqWXCulCNf+Ss+XxdCGiU3OJ0QYoLsNAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABQ6llwrpQjX/krPl8XQholNzidEGAA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "Negative control: nLockTime at the chain tip (anti-fee-sniping). Normal; must not warn.",
+        "expect": "parses",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      }
+    },
+    {
+      "id": "TX-19.relative_blocks",
+      "file_sha256": "e1800942b60995eb86654ae6b75ffe093fbd199dc18c6a9c8fad95f4212243cd",
+      "psbt_base64": "cHNidP8BAHECAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD//wAAAlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAABYAFOg/AnUU2NlNdf8pJm9MlJvy5YuRAAAAAAABAR+ghgEAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABToPwJ1FNjZTXX/KSZvTJSb8uWLkQA=",
+      "upstream": {
+        "category": "extras",
+        "trap": "BIP-68 block-based relative timelock (0x0000ffff, ~15 months).",
+        "expect": "parses",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "RBF",
+          "RELATIVE_TIMELOCK"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
+    },
+    {
+      "id": "TX-20.cltv_height",
+      "file_sha256": "a1d809c3bd3e4420251a143070b03c8a5a71e04a381213f23136db8743764da9",
+      "psbt_base64": "cHNidP8BAH0CAAAAAczyjWO/L9M992sv7EHgJs2g94AXrnA1py8f6g6bJJgQAAAAAAD/////AlzBAAAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOJcwQAAAAAAACIAIOb7ZCe2K7lE7z2t9SOuqlYGC71+5JW8gufc3t5by9TqAAAAAAH7BAAAAAAAAQEfoIYBAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBKAPIVQ+xdamLAJSYrPqCeRZP4qU8P/WYw78YDxgt7HrJHP6oKj7eQKwA",
+      "upstream": {
+        "category": "coverage",
+        "trap": "A P2WSH output whose witness script is CLTV-locked at a block height ~2 years out.",
+        "expect": "parses",
+        "input_amount": 100000,
+        "output_amount": 99000,
+        "num_outputs": 2,
+        "owned_outputs": 1,
+        "advisories": [
+          "SCRIPT_TIMELOCK"
+        ]
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
+    },
+    {
+      "id": "TX-21.claims_us_pays_other",
+      "file_sha256": "9d2d97dc3f512b17c32fee2ea47c9c9059a5670722f076e8e99507bf87f5667a",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAU6+MSL+IRPR90w8dWyD1py+vJK56shAEAAAAAABYAFI6c+yEsS0VBY1vQ0vkHQPYEhgK5AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUjpz7ISxLRUFjW9DS+QdA9gSGArkA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "Change annotated with one of our genuine keys and paths, but the script pays a stranger. The key re-derives; the output is not locked to it.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "FORGED_OUTPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "forged_claim",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-21.pays_us_claims_other",
+      "file_sha256": "ef68d19d439d14e7b55115d465af18893c3ee7260e71845bcf349eba941b65e1",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFM3MxoRUm1nYqbegnNWcaJQO/Cn4AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwY3q2+71QAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUzczGhFSbWdipt6Cc1ZxolA78KfgA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "Change pays our key but is annotated with a foreign fingerprint. The funds are ours, but the psbt misdescribes who owns its outputs, which is refused just like the opposite lie.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "MISLABELED_OUTPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 0,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "the output claims a foreign fingerprint, so it is shown as a payment with its full address; it is not searched for among the wallet's own addresses (docs/04 section 3 item 6)"
+    },
+    {
+      "id": "TX-21.taproot_claims_other",
+      "file_sha256": "b9e2e8e7e833243303a937db5143e0002093280149f3d91f70231812421bd239",
+      "psbt_base64": "cHNidP8BAIkCAAAAAfE/6jngNN8zK1d4yITYMtdhqxqI87XuVChMsKVpsPqeAAAAAAD/////AqyEAQAAAAAAIlEgzIpLxk2Je93F+8L2cPeougs4Z3kQbPEiPG/F181vwRWshAEAAAAAACJRIPaU7iRRuVI/35JsvuH54kPurhNGQQi7s81feGOx1dDjAAAAAAH7BAAAAAAAAQErQA0DAAAAAAAiUSA5nxsvQ5PymhjJN4WcXdinc1AQMVfriA8C6MCCFCd87yEWOZ8bL0OT8poYyTeFnF3Yp3NQEDFX64gPAujAghQnfO8ZAHPF2gpWAACAAAAAgAAAAIABAAAAAAAAAAEXIDmfGy9Dk/KaGMk3hZxd2KdzUBAxV+uIDwLowIIUJ3zvACEHzIpLxk2Je93F+8L2cPeougs4Z3kQbPEiPG/F181vwRUZAN6tvu9WAACAAAAAgAAAAIAAAAAAAAAAAAAA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "P2TR change paying our internal key but claiming a foreign fingerprint.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "MISLABELED_OUTPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "not_owned"
+      },
+      "difference": "the only input is taproot, which the current wallet cannot own. version 1 signs P2WPKH only, so taproot derivation maps carry no ownership meaning and are ignored"
+    },
+    {
+      "id": "TX-22.surplus_paths",
+      "file_sha256": "85c3028ad181210fc1e8d86be4ced03203e38b73c5a9e8e559f61224d504f7d6",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFNUh3bWaORJo01nJ+EjgiyOhevp1AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAIgID53X9UfDfuM2GXZ/xzKKhWM9lH+mX/cn+6cHTtemV6ncYc8XaClQAAIAAAACAAAAAgAAAAAABAAAAAAEBFgAU1SHdtZo5EmjTWcn4SOCLI6F6+nUA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "A single-sig output naming two of our keys. Only one can be the key the script pays; the other is a decoy for a first-entry-only checker.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "SURPLUS_DERIVATIONS"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "duplicate_claim",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-22.mixed_path_maps",
+      "file_sha256": "d0c76f9503da3644431d601208f4f5734b2319bd210c690a70311aa958bd21fc",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFAvlwHNgKV49iNdfDwAGMvOLjVm2AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAIQcw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBkAc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUC+XAc2ApXj2I118PAAYy84uNWbYA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "An output scope naming us in both the ecdsa and taproot derivation maps.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "MIXED_DERIVATION_MAPS"
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "version 1 signs P2WPKH only, so taproot derivation maps carry no ownership meaning and are ignored"
+    },
+    {
+      "id": "TX-22.mixed_path_maps_input",
+      "file_sha256": "d851a0d22f349d42992900f7f492aafd7fc6e0b9a473fa6ff0a0fd27645cb70f",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFPklfngD5iLLisZ0fmu8vvhGYSbCAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAACEWAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYZAHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAU+SV+eAPmIsuKxnR+a7y++EZhJsIA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "The input-side variant of TX-22.mixed_path_maps.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "MIXED_DERIVATION_MAPS"
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "foreign_inputs": 0,
+        "payment_count": 2,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "warnings": [],
+        "fee_sat": 1000
+      },
+      "difference": "version 1 signs P2WPKH only, so taproot derivation maps carry no ownership meaning and are ignored"
+    },
+    {
+      "id": "TX-23.forged_output_claim",
+      "file_sha256": "65a1e0561102e7eeb7a48729ef97e32f70d1df1f7c8357ed8d1feefb837be1d2",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUDqBvTqqEuw3vtfcBzb29e/l1WdeshAEAAAAAABYAFBIQZkSJMPqgJ0iN9lgREaJjApC1AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgICCPek1olNiDi9gpDKYP+4ixxrS48WEKEv7ckoQtjg90UYc8XaClQAAIAAAACAAAAAgAEAAAAFAAAAAAEBFgAUEhBmRIkw+qAnSI32WBERomMCkLUA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "Change claims our fingerprint at a plausible change path, on a key we do not derive.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "FORGED_OUTPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "forged_claim",
+        "output": 0
+      }
+    },
+    {
+      "id": "TX-23.forged_taproot_claim",
+      "file_sha256": "65c9db92089e9875a83fbecbaa110c024426460b6023f4304d1b49d36a270fec",
+      "psbt_base64": "cHNidP8BAIkCAAAAAfE/6jngNN8zK1d4yITYMtdhqxqI87XuVChMsKVpsPqeAAAAAAD/////AqyEAQAAAAAAIlEgzIpLxk2Je93F+8L2cPeougs4Z3kQbPEiPG/F181vwRWshAEAAAAAACJRIN4Q1DNtSKwFlfNq+XjNi+r9B3WEyx00f6kiOOVQR4C7AAAAAAH7BAAAAAAAAQErQA0DAAAAAAAiUSA5nxsvQ5PymhjJN4WcXdinc1AQMVfriA8C6MCCFCd87yEWOZ8bL0OT8poYyTeFnF3Yp3NQEDFX64gPAujAghQnfO8ZAHPF2gpWAACAAAAAgAAAAIABAAAAAAAAAAEXIDmfGy9Dk/KaGMk3hZxd2KdzUBAxV+uIDwLowIIUJ3zvACEHzIpLxk2Je93F+8L2cPeougs4Z3kQbPEiPG/F181vwRUZAHPF2gpWAACAAAAAgAAAAIAAAAAAAAAAACEHa8htFd6R1qq6i8A4cBTP/DSLQ/Wsmj3kj4yNp7tH0lgZAHPF2gpWAACAAAAAgAAAAIABAAAACQAAAAAA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "P2TR change claiming our fingerprint on an internal key we do not derive.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "FORGED_OUTPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "not_owned"
+      },
+      "difference": "the only input is taproot, which the current wallet cannot own. version 1 signs P2WPKH only, so taproot derivation maps carry no ownership meaning and are ignored"
+    },
+    {
+      "id": "TX-23.forged_input_claim",
+      "file_sha256": "41365daa432fe33e86f8da2cda0532c4b0070f153694b814433f18a7a5834d9b",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFFBVJrE6Udih+w+sdYl7SGYZRJtCAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAACIGAwTrDunFgivu/mLb9+gwaCiOyY6kD2MINRyJes7nT1MiGHPF2gpUAACAAAAAgAAAAIABAAAABwAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUUFUmsTpR2KH7D6x1iXtIZhlEm0IA",
+      "upstream": {
+        "category": "ownership",
+        "trap": "An extra input derivation naming our fingerprint on a foreign key, alongside the genuine one.",
+        "expect": "reject_parser",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "reject_code": "FORGED_INPUT_OWNERSHIP"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "duplicate_claim",
+        "input": 0
+      }
+    },
+    {
+      "id": "ENC-01.v2_keys_in_v0",
+      "file_sha256": "f3c5a3170e7e52ef3f87c0e3dde1b34687d51f29b2ae21ebf3539c6982d7d3a2",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFBixDGKht9FFmF1Y5m+bgbAQmPrrAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUP6ACpmOrDcnhLld0AAqPMMwcNIABBBYAFD+gAqZjqw3J4S5XdAAKjzDMHDSAAQMIrIQBAAAAAAAA",
+      "upstream": {
+        "category": "encoding",
+        "trap": "A v0 psbt whose output 1 also carries v2 PSBT_OUT_AMOUNT/PSBT_OUT_SCRIPT naming a different destination. embit displays and signs the scope's output; the global tx the coordinator holds pays the attacker.",
+        "expect": "reject_framing",
+        "reject_code": "WRONG_VERSION_FIELD"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "v2_field_in_v0"
+      }
+    },
+    {
+      "id": "ENC-02.v2_sequence_in_v0",
+      "file_sha256": "00ca48eab66cffa56a31aac4dd5fa01cbf10745a8162ab39c539bd1e188f7b35",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD9////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFHMe3yKLBPS1LW1bFA3EkUYaQ6x6AAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAEQBP////8AAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFHMe3yKLBPS1LW1bFA3EkUYaQ6x6AA==",
+      "upstream": {
+        "category": "encoding",
+        "trap": "v2 PSBT_IN_SEQUENCE in a v0 input claims 0xFFFFFFFF (final) while the global tx signals RBF with 0xFFFFFFFD.",
+        "expect": "reject_framing",
+        "reject_code": "WRONG_VERSION_FIELD"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "v2_field_in_v0"
+      }
+    },
+    {
+      "id": "ENC-03.v2_keys_hide_change",
+      "file_sha256": "cb99f838aee23f468f663e650d2efe10dd9ce2072e88eb13cb613eed797e2c52",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFM9bhq8rnA/Dx9zwH20PiqyPp60YAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAU3vGOphAvPCN/ovsriKNmdt+fAnsiAgKMgJ8u/nGQ08kZZL0mM2SVM8rwnqQBumBULuyLNbY/PRhzxdoKVAAAgAAAAIAAAACAAQAAAGMAAAABBBYAFAMbpkb4V4LibqyA7glF0D9R5GENAQMIrIQBAAAAAAAA",
+      "upstream": {
+        "category": "encoding",
+        "trap": "Injected v2 output fields name one of our change scripts, so an output that pays an attacker in the global tx is classified as change and dropped from the review screens.",
+        "expect": "reject_framing",
+        "reject_code": "WRONG_VERSION_FIELD"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "v2_field_in_v0"
+      }
+    },
+    {
+      "id": "ENC-04.scope_beyond_tx",
+      "file_sha256": "fb894e54c8e37cb158eee88ef395ee39d607bfcfdaa12b7e109473272df1dbca",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFGpGCNvIf1L0hDtaV2aEeE4eQW7dAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAAEBFgAUakYI28h/UvSEO1pXZoR4Th5Bbt0AAQQWABSNTDSP78WtSWZ9co2PX3+njRHy1QEDCFDDAAAAAAAAAA==",
+      "upstream": {
+        "category": "encoding",
+        "trap": "A third output map, populated with v2 fields for a phantom payment, after the two outputs the global tx declares.",
+        "expect": "reject_framing",
+        "reject_code": "MALFORMED_ENCODING"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "malformed"
+      }
+    },
+    {
+      "id": "ENC-05.v0_tx_in_v2",
+      "file_sha256": "dcc1195118380204e8c1427af1e8fe096dcc7a531832d7835ea136fef40863ef",
+      "psbt_base64": "cHNidP8BAgQCAAAAAQMEAAAAAAEEAQEBBQECAfsEAgAAAAEAcQIAAAABamHJHKbFuSrMKznbQ2K7OH+8MOV1GO/+WbX90vbyhjsAAAAAAP////8CrIQBAAAAAAAWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4qyEAQAAAAAAFgAUo/sUU7Kdm9bD3MGvEXOpak/+QngAAAAAAAEBH0ANAwAAAAAAFgAUPjSYXcpv3cn7NplA5MfY4oc/UpwiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAABDiBqYckcpsW5KswrOdtDYrs4f7ww5XUY7/5Ztf3S9vKGOwEPBAAAAAABEAT/////AAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAABBBYAFMDOvNbD08qMddxexi6+VTMO+RDiAQMIrIQBAAAAAAAAAQEWABS1FxatHdBHgjVsJhvh6YFBtvmEJwEEFgAUtRcWrR3QR4I1bCYb4emBQbb5hCcBAwishAEAAAAAAAA=",
+      "upstream": {
+        "category": "encoding",
+        "trap": "A v2 psbt that also carries a PSBT_GLOBAL_UNSIGNED_TX paying an attacker, while its scopes pay the honest destination.",
+        "expect": "reject_framing",
+        "reject_code": "WRONG_VERSION_FIELD"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_version"
+      }
+    },
+    {
+      "id": "ENC-06.v2_outpoint_conflict",
+      "file_sha256": "cc3a58d2b4c7cb6a61ccbc2713e19cd4275e047039968fd4c4ce9e3d68fe628b",
+      "psbt_base64": "cHNidP8BAgQCAAAAAQMEAAAAAAEEAQEBBQECAfsEAgAAAAABAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAQ4gF4LwlAz+9UvmCyJeirsbHBUFT6Ns3gIAXONTH3oIYfEBDwQAAAAAARAE/////wABARYAFMDOvNbD08qMddxexi6+VTMO+RDiIgIDMNVP0N1CCm5fjTYk9fNILK41D3nV8HU79b7vnC2RrzwYc8XaClQAAIAAAACAAAAAgAAAAAAAAAAAAQQWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4gEDCKyEAQAAAAAAAAEBFgAU2+Lj501cuv2kOsVNHipJ1x/BvMgBBBYAFNvi4+dNXLr9pDrFTR4qSdcfwbzIAQMIrIQBAAAAAAAA",
+      "upstream": {
+        "category": "encoding",
+        "trap": "A v2 input whose previous_txid names an arbitrary outpoint while its witness_utxo describes one of our real prevouts. Without a non_witness_utxo an offline signer cannot tell this from an honest spend: the bytes are the same shape. It is safe to sign, because BIP-143 commits the signature to the witness_utxo's amount and script, so it is invalid for any outpoint that does not hold exactly that.",
+        "expect": "parses",
+        "input_amount": 200000,
+        "output_amount": 199000,
+        "num_outputs": 2,
+        "owned_outputs": 1
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "unsupported_version"
+      },
+      "difference": "version 1 imports PSBT v0 only"
+    },
+    {
+      "id": "ENC-07.duplicate_conflicting_utxo",
+      "file_sha256": "953bbfc429289cc875d7b1cf152bb4626dbfe09906ad74364a6f5a6e4ef55dee",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFNy/VnvB06Bg3jmproUFchWqzqqBAAAAAAH7BAAAAAAAAQEfQA0DAAAAAAAWABQ+NJhdym/dyfs2mUDkx9jihz9SnCIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAEBH4AaBgAAAAAAFgAU4+uHuc2zcyPyRKFO0Q9ob00TYncAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFNy/VnvB06Bg3jmproUFchWqzqqBAA==",
+      "upstream": {
+        "category": "encoding",
+        "trap": "Two witness_utxo records in one input, the second claiming double the amount: last-wins and first-wins parsers show different fees.",
+        "expect": "reject_framing",
+        "reject_code": "MALFORMED_ENCODING"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "malformed"
+      }
+    },
+    {
+      "id": "ENC-08.nonminimal_keylen",
+      "file_sha256": "4b96d94b24535a9e6dcb4177c46c1785762a2444b68c4fb4c5fbca6231d43131",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFL47lcV8p3sHBo83Q9vypTlN/P1xAAAAAAH7BAAAAAAA/QEAAR9ADQMAAAAAABYAFD40mF3Kb93J+zaZQOTH2OKHP1KcIgYDAlMkiI5Cmrjj268feAJki5zQHptBhIXF+kwbm1cA4aYYc8XaClQAAIAAAACAAAAAgAEAAAAAAAAAAAEBFgAUwM681sPTyox13F7GLr5VMw75EOIiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAQEWABS+O5XFfKd7BwaPN0Pb8qU5Tfz9cQA=",
+      "upstream": {
+        "category": "encoding",
+        "trap": "A key length in input 0 written in its non-minimal 0xfd form.",
+        "expect": "reject_framing",
+        "reject_code": "MALFORMED_ENCODING"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "malformed"
+      }
+    },
+    {
+      "id": "ENC-09.v2_prevtxid_in_v0",
+      "file_sha256": "50415a5df4118bd87ecbe3956a1b143a353665669805b230d86868e572900a81",
+      "psbt_base64": "cHNidP8BAHcCAAAAAQPBfhVT4wvz1XJYelaTVGCEOunQfDMA6vUJcn06xUT8AAAAAAD/////AqCGAQAAAAAAGXapFMDOvNbD08qMddxexi6+VTMO+RDiiKyghgEAAAAAABl2qRRIME/YmmT3PxILmDbQrOPXsjDgVIisAAAAAAH7BAAAAAAAAQBVAgAAAAGt3gAAAAAAAO++AAAAAAAAAAAAAAAAAAAAAAAAAAAAAEkAAAAA/////wEoEQMAAAAAABl2qRQ+NJhdym/dyfs2mUDkx9jihz9SnIisAAAAACIGAwJTJIiOQpq449uvH3gCZIuc0B6bQYSFxfpMG5tXAOGmGHPF2gpUAACAAAAAgAAAAIABAAAAAAAAAAEOIBJc4MdLJrQUzzxRewI/igDRC9a9TA260zO2CaIyilAAAQ8EAAAAAAAiAgMw1U/Q3UIKbl+NNiT180gsrjUPedXwdTv1vu+cLZGvPBhzxdoKVAAAgAAAAIAAAACAAAAAAAAAAAAAAA==",
+      "upstream": {
+        "category": "encoding",
+        "trap": "A legacy input's previous tx is edited to show a 1,000-sat fee for an 800,000-sat one, and v2 PSBT_IN_PREVIOUS_TXID/OUTPUT_INDEX are injected naming the edited tx's own txid, so the txid check verifies the forgery against itself.",
+        "expect": "reject_framing",
+        "reject_code": "WRONG_VERSION_FIELD"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "v2_field_in_v0"
+      }
+    },
+    {
+      "id": "ENC-10.v2_global_locktime_in_v0",
+      "file_sha256": "46aab6f133ab5094dae786c2db3378df65ff9faaa9cb05ce98824a5d6afe7df4",
+      "psbt_base64": "cHNidP8BAHECAAAAAWphyRymxbkqzCs520Niuzh/vDDldRjv/lm1/dL28oY7AAAAAAD/////AqyEAQAAAAAAFgAUwM681sPTyox13F7GLr5VMw75EOKshAEAAAAAABYAFBIAjmtpgEdEGTuQrNDwjAoNF/QMAAAAAAH7BAAAAAABAwQANQwAAAEBH0ANAwAAAAAAFgAUPjSYXcpv3cn7NplA5MfY4oc/UpwiBgMCUySIjkKauOPbrx94AmSLnNAem0GEhcX6TBubVwDhphhzxdoKVAAAgAAAAIAAAACAAQAAAAAAAAAAAQEWABTAzrzWw9PKjHXcXsYuvlUzDvkQ4iICAzDVT9DdQgpuX402JPXzSCyuNQ951fB1O/W+75wtka88GHPF2gpUAACAAAAAgAAAAIAAAAAAAAAAAAABARYAFBIAjmtpgEdEGTuQrNDwjAoNF/QMAA==",
+      "upstream": {
+        "category": "encoding",
+        "trap": "v2 PSBT_GLOBAL_FALLBACK_LOCKTIME in a v0 psbt claims height 800,000 while the global tx's nLockTime is 0.",
+        "expect": "reject_framing",
+        "reject_code": "WRONG_VERSION_FIELD"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "v2_field_in_v0"
+      }
+    }
+  ],
+  "mutations": [
+    {
+      "id": "output-amount-out-of-range",
+      "base": "NORMAL-1_p2wpkh",
+      "upstream": "XTRAS.NEGATIVE_AMOUNT (AMOUNT_OUT_OF_RANGE), applied to a v0 PSBT",
+      "mutation": {
+        "kind": "output_value",
+        "output": 0,
+        "value_sat": 18446744073709551615
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "amount_out_of_range"
+      }
+    },
+    {
+      "id": "output-amount-above-max-money",
+      "base": "NORMAL-1_p2wpkh",
+      "upstream": "XTRAS.NEGATIVE_AMOUNT (AMOUNT_OUT_OF_RANGE): any amount above MAX_MONEY",
+      "mutation": {
+        "kind": "output_value",
+        "output": 0,
+        "value_sat": 2100000000000001
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "amount_out_of_range"
+      }
+    }
+  ],
+  "not_applicable": {
+    "multisig": "TX-04, TX-05, TX-13.*, TX-21.ms_*, TX-21.honest_foreign_annotated_spend, TX-22.ms_*, TX-24.*, XTRAS.LEGACY_P2SH_WITNESS_ONLY: multisig wallets are outside version 1",
+    "v2_twins": "the remaining *_V2 fixtures and XTRAS.V2_MISSING_PREVOUT: PSBT v2 is refused as a whole (represented by NORMAL-1_p2wpkh_V2, TX-12 and ENC-05/06)",
+    "timelock_advisories": "TX-19.* and TX-20.* beyond the listed representatives: upstream advisories outside docs/04 section 3.1",
+    "nested_legacy_mutations": "XTRAS.HUGE_WITNESS_STACK is not vendored upstream"
+  }
+}

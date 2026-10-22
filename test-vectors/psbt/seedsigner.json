@@ -1,0 +1,334 @@
+{
+  "status": "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-012",
+  "source": "https://github.com/SeedSigner/seedsigner tests/psbt_testing_util.py and tests/test_psbt_parser.py",
+  "source_commit": "e92c4ea60d36dec8a2dec978bac1100e3dbe5892",
+  "source_sha256": {
+    "tests/psbt_testing_util.py": "b9bef23fdc0a15a5f7edfc94b3fb664ace67d7774d41d1708b6d8da56c9380c7",
+    "tests/test_psbt_parser.py": "920e3f0cf3b30c37b2d94ef7d3a5c980122e8ae0aacc3e3e20b1313b389d393c"
+  },
+  "license": "MIT, Copyright (c) 2021 SeedSigner (see THIRD_PARTY_NOTICES.md)",
+  "scope": "Public test data only; never fund these keys",
+  "wallets": {
+    "seed": {
+      "mnemonic": "model ensure search plunge galaxy firm exclude brain satoshi meadow cable roast",
+      "word_indices": [
+        1140,
+        602,
+        1552,
+        1335,
+        759,
+        698,
+        631,
+        215,
+        1531,
+        1101,
+        255,
+        1496
+      ],
+      "passphrase": "",
+      "network": "regtest",
+      "account": 0,
+      "master_fingerprint": "0fb882ff"
+    },
+    "two_input_seed": {
+      "mnemonic": "goddess rough corn exclude cream trial fee trumpet million prevent gaze power",
+      "word_indices": [
+        801,
+        1506,
+        387,
+        631,
+        407,
+        1857,
+        676,
+        1868,
+        1125,
+        1362,
+        773,
+        1354
+      ],
+      "passphrase": "",
+      "network": "regtest",
+      "account": 0,
+      "master_fingerprint": "394aed14"
+    }
+  },
+  "cases": [
+    {
+      "id": "two-inputs",
+      "wallet": "two_input_seed",
+      "source": "PSBTTestData.SINGLE_SIG_NATIVE_SEGWIT_2_INPUTS (complete PSBT; amounts from its comment)",
+      "psbt_base64": "cHNidP8BANgCAAAAAsTXZs3fz/dmGb6M80+jjvJZdYya+cw5bT/dGuhZFdSlAAAAAAD9////qo6xg/UZAvUkcbse1F+C9zbP/FeZNjThx7SCIn6eMCgBAAAAAP3///8EQOIBAAAAAAAWABSkZPM7kLcTRE2En1t33/0RCHgMjQXYnnYAAAAAFgAUKMaPRKXdY4m8iKrE9j+rycskJU1A4gEAAAAAABYAFPYc9wiHRrYKAZYLLztREAwpPBIwipVcAwAAAAAWABSiFuiJIa4NrxLUBVQNS0NIun6DDtoRAABPAQQ1h88DBcQGZIAAAAA+0J+jlNL3dpWwlnBi8Dx+Ipg4e6uvB3HdjzFPX7r9CAOOlAIxgII+/xCcj+XoEenKH7wj5s5wlu7Q7CCZWFLGLhA5Su0UVAAAgAEAAIAAAACAAAEA7QIAAAAEE6njX/fnvn7hbkKIRcxzNYFOSfbCdNeWnd7Fe/1UcQ0BAAAAAP3///8TqeNf9+e+fuFuQohFzHM1gU5J9sJ015ad3sV7/VRxDQMAAAAA/f///xOp41/3575+4W5CiEXMczWBTkn2wnTXlp3exXv9VHENBAAAAAD9////E6njX/fnvn7hbkKIRcxzNYFOSfbCdNeWnd7Fe/1UcQ0GAAAAAP3///8CUnheAwAAAAAWABRCfygPJ+Fjsx4BknYvvm3A3qKn2xJ/XQcAAAAAF6kU1I4TAst5nAj15ey7vwe5cM3OFq+HlhEAAAEBH1J4XgMAAAAAFgAUQn8oDyfhY7MeAZJ2L75twN6ip9sBAwQBAAAAIgYCo7sfm78RQY3B5n0ac/QF8VtMAzFnci+h5D1MtpgRY7oYOUrtFFQAAIABAACAAAAAgAEAAAAGAAAAAAEAcQIAAAABxY7wh0nsfJQfzWrD/9rN9BYsM+iOmPaO6I0ANFgO/PcAAAAAAP3///8CptiUAAAAAAAWABRIm4HhQY/TzOjeWSPRrbuJo9MlW826oHYAAAAAFgAU0z+0L2QSLGtyQTn8FhbCpcI7jbliAQAAAQEfzbqgdgAAAAAWABTTP7QvZBIsa3JBOfwWFsKlwjuNuQEDBAEAAAAiBgITHmebEANk81CraV4xZIpqkNjjw0tIvezl1Ism1NRH3Rg5Su0UVAAAgAEAAIAAAACAAQAAAAAAAAAAIgICuTT7WnuiUTpObjWnZFHzIeEvW9PTB+1LLVFNQJVFeIIYOUrtFFQAAIABAACAAAAAgAEAAAAHAAAAACICAk8f3hpc5C35chgSg+Pe2zZ9IhHREd4aKW2+yAMRIFeqGDlK7RRUAACAAQAAgAAAAIABAAAACQAAAAAAIgIDjt1CjvrnMMnjbmTNKUAYoKEDRbmKjNjbq+6Ppqj3bqQYOUrtFFQAAIABAACAAAAAgAEAAAAIAAAAAA==",
+      "upstream": "verified_input_amount 56,522,834 + 1,990,245,069; 1 destination; 3 change at 1/7, 1/8, 1/9; fee 272; is_high_fee False",
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0,
+          1
+        ],
+        "input_sat": 2046767903,
+        "fee_sat": 272,
+        "payments": [
+          {
+            "address": "bcrt1q7cw0wzy8g6mq5qvkpvhnk5gsps5ncy3srp0n2j",
+            "amount_sat": 123456
+          }
+        ],
+        "change": [
+          {
+            "index": 7,
+            "address": "bcrt1q53j0xwuskuf5gnvynadh0hlazyy8srydlucrhg",
+            "amount_sat": 123456
+          },
+          {
+            "index": 8,
+            "address": "bcrt1q5gtw3zfp4cx67yk5q42q6j6rfza8aqcwpyyslv",
+            "amount_sat": 56399242
+          },
+          {
+            "index": 9,
+            "address": "bcrt1q9rrg7399m43cn0yg4tz0v0ate89jgf2d6kpz7v",
+            "amount_sat": 1990121477
+          }
+        ],
+        "warnings": []
+      }
+    },
+    {
+      "id": "payment-and-change",
+      "wallet": "seed",
+      "source": "run_basic_test: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + RECEIVE + CHANGE, fee 5,000 (recipient amount fixed at 1,000,000 instead of random)",
+      "psbt_base64": "cHNidP8BAHECAAAAAU4T/0aX9mmNZHyKh+0AHYY+EtdJxndMRra0gn4QPCZdAQAAAAD9////AkBCDwAAAAAAFgAU/CQyke7BQzfOgYF3eMJR6S2nxFY4i+YFAAAAABYAFKzBNAcJ6be6vv+SGAbwVwxlK9BYcAAAAE8BBDWHzwNXmUmVgAAAANRFa7R5gYD84Wbha3d1QnjgfYPOBw87on6cXS32WoyqAsPFtPxB7PRTdbujUnBPUVDh9YUBtwrl4nc0OcRNGvIyEA+4gv9UAACAAQAAgAAAAIAAAQCIAgAAAAHVNy3baqUJbmJM5kN9epW7oIqXB1O2s+Fs8julxND8ZQEAAAAXFgAUI+kCxhZQ0mdMSs6OSgKGdDKUanr9////As0uGh4BAAAAFgAUjiVTkQBkiXD8ylfqveCHXOprMQ4A4fUFAAAAABYAFFiMuj7Djc1P7mvOA8I27Lv2VmMObgAAAAEBHwDh9QUAAAAAFgAUWIy6PsONzU/ua84Dwjbsu/ZWYw4BAwQBAAAAIgYC9duqeSZYNc80SQfOc/SXZUUWqXZamBfjbIPdn18lj/cYD7iC/1QAAIABAACAAAAAgAAAAAADAAAAAAAiAgIsFe/QjIIqYofxtCtsMOzO1H8cVITD59cudoCjBYk9JxgPuIL/VAAAgAEAAIAAAACAAQAAAAAAAAAA",
+      "upstream": "num_destinations 1, num_change_outputs 1, spend_amount = recipient, change_amount = input - recipient - fee, fee 5,000",
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "input_sat": 100000000,
+        "fee_sat": 5000,
+        "payment_count": 1,
+        "payment_sat": 1000000,
+        "change_count": 1,
+        "change_sat": 98995000,
+        "warnings": []
+      }
+    },
+    {
+      "id": "self-transfer",
+      "wallet": "seed",
+      "source": "run_basic_test: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + SELF_TRANSFER, fee 5,000",
+      "psbt_base64": "cHNidP8BAFICAAAAAU4T/0aX9mmNZHyKh+0AHYY+EtdJxndMRra0gn4QPCZdAQAAAAD9////AXjN9QUAAAAAFgAU+LYJo7gtgJH7LJn08DAru4OOSO1wAAAATwEENYfPA1eZSZWAAAAA1EVrtHmBgPzhZuFrd3VCeOB9g84HDzuifpxdLfZajKoCw8W0/EHs9FN1u6NScE9RUOH1hQG3CuXidzQ5xE0a8jIQD7iC/1QAAIABAACAAAAAgAABAIgCAAAAAdU3LdtqpQluYkzmQ316lbugipcHU7az4WzyO6XE0PxlAQAAABcWABQj6QLGFlDSZ0xKzo5KAoZ0MpRqev3///8CzS4aHgEAAAAWABSOJVORAGSJcPzKV+q94Idc6msxDgDh9QUAAAAAFgAUWIy6PsONzU/ua84Dwjbsu/ZWYw5uAAAAAQEfAOH1BQAAAAAWABRYjLo+w43NT+5rzgPCNuy79lZjDgEDBAEAAAAiBgL126p5Jlg1zzRJB85z9JdlRRapdlqYF+Nsg92fXyWP9xgPuIL/VAAAgAEAAIAAAACAAAAAAAMAAAAAIgICjQs/qsa9OKzCB1GRvsmGErhxAAR6eo137Z70464D38MYD7iC/1QAAIABAACAAAAAgAAAAAAGAAAAAA==",
+      "upstream": "num_destinations 0, num_change_outputs 1 (SeedSigner counts a self-transfer as change), fee 5,000",
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "input_sat": 100000000,
+        "fee_sat": 5000,
+        "payment_count": 1,
+        "payment_sat": 99995000,
+        "own_receive_payments": 1,
+        "change_count": 0,
+        "change_sat": 0,
+        "warnings": []
+      },
+      "difference": "docs/04 section 3.1 proves change on the change chain (/1/*) only; a receive-chain output is shown as a payment marked as an address of the current wallet"
+    },
+    {
+      "id": "full-spend",
+      "wallet": "seed",
+      "source": "run_basic_test full spend: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + RECEIVE, no change (fee fixed at 50,000 instead of random)",
+      "psbt_base64": "cHNidP8BAFICAAAAAU4T/0aX9mmNZHyKh+0AHYY+EtdJxndMRra0gn4QPCZdAQAAAAD9////AbAd9QUAAAAAFgAU/CQyke7BQzfOgYF3eMJR6S2nxFZwAAAATwEENYfPA1eZSZWAAAAA1EVrtHmBgPzhZuFrd3VCeOB9g84HDzuifpxdLfZajKoCw8W0/EHs9FN1u6NScE9RUOH1hQG3CuXidzQ5xE0a8jIQD7iC/1QAAIABAACAAAAAgAABAIgCAAAAAdU3LdtqpQluYkzmQ316lbugipcHU7az4WzyO6XE0PxlAQAAABcWABQj6QLGFlDSZ0xKzo5KAoZ0MpRqev3///8CzS4aHgEAAAAWABSOJVORAGSJcPzKV+q94Idc6msxDgDh9QUAAAAAFgAUWIy6PsONzU/ua84Dwjbsu/ZWYw5uAAAAAQEfAOH1BQAAAAAWABRYjLo+w43NT+5rzgPCNuy79lZjDgEDBAEAAAAiBgL126p5Jlg1zzRJB85z9JdlRRapdlqYF+Nsg92fXyWP9xgPuIL/VAAAgAEAAIAAAACAAAAAAAMAAAAAAA==",
+      "upstream": "num_destinations 1, num_change_outputs 0, change_amount 0",
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "input_sat": 100000000,
+        "fee_sat": 50000,
+        "payment_count": 1,
+        "payment_sat": 99950000,
+        "change_count": 0,
+        "change_sat": 0,
+        "warnings": []
+      }
+    },
+    {
+      "id": "high-fee",
+      "wallet": "seed",
+      "source": "test_parse_sets_is_high_fee: SINGLE_SIG_NATIVE_SEGWIT_1_INPUT + 50,000 recipient + 10,000 change",
+      "psbt_base64": "cHNidP8BAHECAAAAAU4T/0aX9mmNZHyKh+0AHYY+EtdJxndMRra0gn4QPCZdAQAAAAD9////AlDDAAAAAAAAFgAU/CQyke7BQzfOgYF3eMJR6S2nxFYQJwAAAAAAABYAFKzBNAcJ6be6vv+SGAbwVwxlK9BYcAAAAE8BBDWHzwNXmUmVgAAAANRFa7R5gYD84Wbha3d1QnjgfYPOBw87on6cXS32WoyqAsPFtPxB7PRTdbujUnBPUVDh9YUBtwrl4nc0OcRNGvIyEA+4gv9UAACAAQAAgAAAAIAAAQCIAgAAAAHVNy3baqUJbmJM5kN9epW7oIqXB1O2s+Fs8julxND8ZQEAAAAXFgAUI+kCxhZQ0mdMSs6OSgKGdDKUanr9////As0uGh4BAAAAFgAUjiVTkQBkiXD8ylfqveCHXOprMQ4A4fUFAAAAABYAFFiMuj7Djc1P7mvOA8I27Lv2VmMObgAAAAEBHwDh9QUAAAAAFgAUWIy6PsONzU/ua84Dwjbsu/ZWYw4BAwQBAAAAIgYC9duqeSZYNc80SQfOc/SXZUUWqXZamBfjbIPdn18lj/cYD7iC/1QAAIABAACAAAAAgAAAAAADAAAAAAAiAgIsFe/QjIIqYofxtCtsMOzO1H8cVITD59cudoCjBYk9JxgPuIL/VAAAgAEAAIAAAACAAQAAAAAAAAAA",
+      "upstream": "is_high_fee True",
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "input_sat": 100000000,
+        "fee_sat": 99940000,
+        "payment_count": 1,
+        "payment_sat": 50000,
+        "change_count": 1,
+        "change_sat": 10000,
+        "warnings": [
+          "high_fee",
+          "high_fee_rate"
+        ]
+      },
+      "difference": "the fee rate of this fixture is also above 120 sat/vB, which docs/04 section 3.1 adds as a second warning"
+    }
+  ],
+  "mutations": [
+    {
+      "id": "tampered-non-witness-utxo",
+      "base": "full-spend",
+      "upstream": "test_tampered_non_witness_utxo_raises: PSBTInputAmountVerificationError",
+      "mutation": {
+        "kind": "non_witness_utxo_output_value",
+        "input": 0,
+        "output": 0,
+        "delta_sat": 100000
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 0
+      }
+    },
+    {
+      "id": "witness-utxo-value-disagrees",
+      "base": "full-spend",
+      "upstream": "test_witness_utxo_value_disagreeing_with_non_witness_utxo_raises: PSBTInputAmountVerificationError",
+      "mutation": {
+        "kind": "witness_utxo_value",
+        "input": 0,
+        "delta_sat": 100000
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 0
+      }
+    },
+    {
+      "id": "witness-utxo-script-disagrees",
+      "base": "full-spend",
+      "upstream": "test_witness_utxo_script_pubkey_disagreeing_with_non_witness_utxo_raises: PSBTInputAmountVerificationError",
+      "mutation": {
+        "kind": "witness_utxo_script",
+        "input": 0,
+        "script_hex": "00141111111111111111111111111111111111111111"
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 0
+      }
+    },
+    {
+      "id": "segwit-without-non-witness-utxo",
+      "base": "full-spend",
+      "upstream": "test_segwit_input_without_non_witness_utxo_is_allowed: parses, verified_input_amount = witness_utxo value",
+      "mutation": {
+        "kind": "remove_non_witness_utxo",
+        "input": 0
+      },
+      "expected": {
+        "result": "review",
+        "signed_inputs": [
+          0
+        ],
+        "input_sat": 100000000
+      }
+    },
+    {
+      "id": "no-utxo-data",
+      "base": "full-spend",
+      "upstream": "test_input_with_no_utxo_data_raises: PSBTMissingInputUtxoError",
+      "mutation": {
+        "kind": "remove_all_utxo",
+        "input": 0
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "missing_utxo",
+        "input": 0
+      }
+    },
+    {
+      "id": "outpoint-past-end",
+      "base": "full-spend",
+      "upstream": "test_outpoint_index_past_end_of_non_witness_utxo_raises: PSBTMissingInputUtxoError",
+      "mutation": {
+        "kind": "outpoint_past_non_witness_outputs",
+        "input": 0
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 0
+      },
+      "difference": "reported as a mismatch between the outpoint and its previous transaction; signing is refused either way"
+    },
+    {
+      "id": "second-input-tampered",
+      "base": "two-inputs",
+      "upstream": "test_every_input_is_checked_not_just_the_first: PSBTInputAmountVerificationError naming 'Input 1:'",
+      "mutation": {
+        "kind": "non_witness_utxo_output_value",
+        "input": 1,
+        "output": 0,
+        "delta_sat": 100000
+      },
+      "expected": {
+        "result": "reject",
+        "reason": "utxo_mismatch",
+        "input": 1
+      }
+    }
+  ],
+  "high_fee_threshold": {
+    "rule": "fee > 25% of the non-change output total (SeedSigner HIGH_FEES_WARNING_THRESHOLD)",
+    "upstream": "test_has_high_fee parametrize table",
+    "cases": [
+      {
+        "id": "has-high-fee-1",
+        "fee_sat": 30,
+        "non_change_output_sat": 125,
+        "high_fee": false
+      },
+      {
+        "id": "has-high-fee-2",
+        "fee_sat": 40,
+        "non_change_output_sat": 125,
+        "high_fee": true
+      },
+      {
+        "id": "has-high-fee-3",
+        "fee_sat": 15,
+        "non_change_output_sat": 60,
+        "high_fee": false
+      },
+      {
+        "id": "has-high-fee-4",
+        "fee_sat": 7,
+        "non_change_output_sat": 0,
+        "high_fee": false
+      },
+      {
+        "id": "has-high-fee-5",
+        "fee_sat": 60,
+        "non_change_output_sat": 300,
+        "high_fee": false
+      },
+      {
+        "id": "has-high-fee-6",
+        "fee_sat": 100,
+        "non_change_output_sat": 300,
+        "high_fee": true
+      }
+    ]
+  }
+}
