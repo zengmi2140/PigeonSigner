@@ -1,0 +1,246 @@
+//! Secret buffers owned by this crate (layer 1 of docs/02 section 4).
+//!
+//! Upstream copies (`Mnemonic` internals, `Xpriv`, `SecretKey`) are layer 2 and
+//! are handled where they are created; nothing here claims to clear them.
+
+use std::fmt;
+
+use bip39::Mnemonic;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::SeedError;
+
+const MAX_WORDS: usize = 24;
+const WORD_COUNT: u16 = 2048;
+
+/// BIP39 word indices entered one at a time or decoded from a SeedQR.
+pub struct WordIndices {
+    words: Zeroizing<[u16; MAX_WORDS]>,
+    len: usize,
+}
+
+impl WordIndices {
+    pub fn new() -> Self {
+        Self {
+            words: Zeroizing::new([0; MAX_WORDS]),
+            len: 0,
+        }
+    }
+
+    pub fn push(&mut self, index: u16) -> Result<(), SeedError> {
+        if index >= WORD_COUNT {
+            return Err(SeedError::WordIndexOutOfRange);
+        }
+        if self.len == MAX_WORDS {
+            return Err(SeedError::TooManyWords);
+        }
+        self.words[self.len] = index;
+        self.len += 1;
+        Ok(())
+    }
+
+    /// Removes the last word (keyboard backspace).
+    pub fn pop(&mut self) {
+        if self.len > 0 {
+            self.len -= 1;
+            self.words[self.len] = 0;
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    pub fn clear(&mut self) {
+        self.words.zeroize();
+        self.len = 0;
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u16] {
+        &self.words[..self.len]
+    }
+
+    /// Validates word count and checksum; the returned `Mnemonic` zeroizes itself on drop.
+    pub(crate) fn to_mnemonic(&self) -> Result<Mnemonic, SeedError> {
+        if self.len != 12 && self.len != 24 {
+            return Err(SeedError::InvalidWordCount);
+        }
+        let words = self.as_slice();
+        // 11 bits per word, packed big-endian; the last len/3 bits are the checksum.
+        let mut packed = Zeroizing::new([0u8; 33]);
+        for (i, &word) in words.iter().enumerate() {
+            for bit in 0..11 {
+                let pos = i * 11 + bit;
+                packed[pos / 8] |= (((word >> (10 - bit)) & 1) as u8) << (7 - pos % 8);
+            }
+        }
+        let mnemonic =
+            Mnemonic::from_entropy(&packed[..self.len * 4 / 3]).map_err(|_| SeedError::Internal)?;
+        // Entropy fixes every bit except the checksum, so any mismatch is a checksum error.
+        if mnemonic
+            .word_indices()
+            .eq(words.iter().map(|&w| usize::from(w)))
+        {
+            Ok(mnemonic)
+        } else {
+            Err(SeedError::InvalidChecksum)
+        }
+    }
+}
+
+impl Default for WordIndices {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Debug for WordIndices {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// The explicit passphrase choice of docs/02 section 4: none, or caller bytes (UTF-8).
+pub struct Passphrase(Zeroizing<Vec<u8>>);
+
+impl Passphrase {
+    pub fn none() -> Self {
+        Self(Zeroizing::new(Vec::new()))
+    }
+
+    /// Takes ownership of `bytes`; they are erased when this value drops.
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    pub(crate) fn as_str(&self) -> Result<&str, SeedError> {
+        std::str::from_utf8(&self.0).map_err(|_| SeedError::PassphraseNotUtf8)
+    }
+}
+
+impl fmt::Debug for Passphrase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// BIP32 seed bytes (64 from BIP39; 16 to 64 in raw BIP32 vectors).
+pub(crate) struct Seed(Zeroizing<Vec<u8>>);
+
+impl Seed {
+    pub(crate) fn from_mnemonic(
+        mnemonic: &Mnemonic,
+        passphrase: &Passphrase,
+    ) -> Result<Self, SeedError> {
+        let mut raw = mnemonic.to_seed(passphrase.as_str()?);
+        let seed = Self(Zeroizing::new(raw.to_vec()));
+        raw.zeroize();
+        Ok(seed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_slice(bytes: &[u8]) -> Self {
+        Self(Zeroizing::new(bytes.to_vec()))
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Seed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// Camera luma frames and decoded SeedQR payloads.
+pub(crate) struct SecretBytes(Zeroizing<Vec<u8>>);
+
+impl SecretBytes {
+    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretBytes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct WipeProbe<'a>(&'a Cell<bool>);
+
+    impl Zeroize for WipeProbe<'_> {
+        fn zeroize(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    impl Drop for WipeProbe<'_> {
+        fn drop(&mut self) {
+            assert!(self.0.get(), "inner value dropped before wipe");
+        }
+    }
+
+    #[test]
+    fn zeroizing_wrapper_wipes_before_drop() {
+        // Every secret type here stores its bytes in `Zeroizing`; this pins that wrapper's contract.
+        let wiped = Cell::new(false);
+        drop(Zeroizing::new(WipeProbe(&wiped)));
+        assert!(wiped.get());
+    }
+
+    #[test]
+    fn debug_is_redacted() {
+        let mut words = WordIndices::new();
+        words.push(3).expect("in range");
+        assert_eq!(format!("{words:?}"), "<redacted>");
+        assert_eq!(
+            format!("{:?}", Passphrase::from_bytes(b"secret".to_vec())),
+            "<redacted>"
+        );
+        assert_eq!(format!("{:?}", Seed::from_slice(&[7; 64])), "<redacted>");
+        assert_eq!(format!("{:?}", SecretBytes::new(vec![9; 16])), "<redacted>");
+    }
+
+    #[test]
+    fn word_indices_clear_and_pop_wipe_storage() {
+        let mut words = WordIndices::new();
+        for index in [5, 6, 7] {
+            words.push(index).expect("in range");
+        }
+        words.pop();
+        assert_eq!(words.as_slice(), [5, 6]);
+        assert_eq!(words.words[2], 0, "popped slot not wiped");
+        words.clear();
+        assert!(words.is_empty());
+        assert!(
+            words.words.iter().all(|&w| w == 0),
+            "cleared words not wiped"
+        );
+    }
+
+    #[test]
+    fn word_indices_reject_out_of_range_and_overflow() {
+        let mut words = WordIndices::new();
+        assert_eq!(words.push(2048), Err(SeedError::WordIndexOutOfRange));
+        for _ in 0..24 {
+            words.push(1).expect("in range");
+        }
+        assert_eq!(words.push(1), Err(SeedError::TooManyWords));
+    }
+}
