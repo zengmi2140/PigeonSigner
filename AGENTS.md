@@ -36,7 +36,7 @@
 
 **依赖**
 
-- 只用 `03` 第 6.1 节白名单里的 crate（`deny.toml` 强制）。新增任何直接依赖先停下来说明理由、维护状况与许可证，批准后才能加。
+- 只用 `03` 第 6.1 节白名单里的 crate（`deny.toml` 强制）。新增或升级直接依赖由 AI 按 `05` 第 2.1 节审批并记入 `docs/reports/审批记录.md`，之后才能加。
 - 不手写密码学；ECDSA nonce 用 RFC 6979。
 - `Cargo.lock` 提交，不批量 `cargo update`。
 - Android 不引入 Google Play Services、ML Kit、任何统计或崩溃上报 SDK。
@@ -58,11 +58,11 @@
 
 ## 6. 完成的定义
 
-`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`cargo deny check`、`./ci/check-all.sh` 全部通过；相关 `test-vectors/` 通过，新规则有正向与反向向量；报告已写出。之后由负责人按 `05` 第 3 节用外部裁判验收，裁判通过才算完成。需要真卡的测试标记 `#[ignore]`，手动运行并在报告中注明。
+`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`cargo deny check`、`./ci/check-all.sh` 全部通过；相关 `test-vectors/` 通过，新规则有正向与反向向量；报告已写出。之后按 `05` 第 3 节用外部裁判验收（能自动化的由 AI 操作，见 `05` 第 2.1 节），裁判通过才算完成。需要真卡的测试标记 `#[ignore]`，手动运行并在报告中注明。
 
 ## 7. 工作流程与报告
 
-先读向量再写代码（没有向量先补并让负责人确认）→ 小步改动 → 测试先红后绿 → 桌面优先 → 与基准比对 → 错误要具体，不对外部输入 `unwrap()` → 不确定就问。
+先读向量再写代码（没有向量先补，按 `05` 第 2.1 节审批并记录）→ 小步改动 → 测试先红后绿 → 桌面优先 → 与基准比对 → 错误要具体，不对外部输入 `unwrap()` → 不确定就问。
 
 报告用中文：
 
