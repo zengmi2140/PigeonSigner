@@ -13,6 +13,25 @@ use crate::SeedError;
 const MAX_WORDS: usize = 24;
 const WORD_COUNT: u16 = 2048;
 
+/// Secret-bearing import state; no word sequence or passphrase is readable by callers.
+pub struct SeedImport {
+    pub(crate) words: WordIndices,
+    pub(crate) signer: Option<crate::SeedSigner>,
+    pub(crate) stage: crate::ImportStage,
+}
+
+impl fmt::Debug for SeedImport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for SeedImport {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 /// BIP39 word indices entered one at a time or decoded from a SeedQR.
 pub struct WordIndices {
     words: Zeroizing<[u16; MAX_WORDS]>,
@@ -194,6 +213,16 @@ mod tests {
         fn drop(&mut self) {
             assert!(self.0.get(), "inner value dropped before wipe");
         }
+    }
+
+    #[test]
+    fn import_close_wipes_word_storage_and_is_redacted() {
+        let mut entry = SeedImport::new();
+        entry.push_word(123).expect("in range");
+        assert_eq!(format!("{entry:?}"), "<redacted>");
+        entry.close();
+        assert!(entry.words.words.iter().all(|&word| word == 0));
+        assert!(entry.signer.is_none());
     }
 
     #[test]

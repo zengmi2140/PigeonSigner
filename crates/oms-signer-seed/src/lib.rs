@@ -4,6 +4,7 @@
 //! bytes in and get public account data and signatures out.
 #![forbid(unsafe_code)]
 
+mod import;
 mod secret;
 mod seedqr;
 mod worker;
@@ -20,7 +21,8 @@ use oms_signer_api::{
     SignerError, SigningItem, SigningPlan,
 };
 
-pub use secret::{Passphrase, WordIndices};
+pub use import::{ImportError, ImportStage};
+pub use secret::{Passphrase, SeedImport, WordIndices};
 pub use seedqr::{SeedQrScan, scan_seedqr_luma};
 
 use secret::Seed;
