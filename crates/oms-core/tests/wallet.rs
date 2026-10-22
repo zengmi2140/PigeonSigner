@@ -1,0 +1,233 @@
+//! Current wallet rules of docs/04 section 3.3, positive and negative.
+
+use bitcoin::base58;
+use oms_core::{Chain, CurrentWallet, Network, WalletError, read_master_fingerprint};
+use oms_signer_api::{
+    AccountInfo, CancellationToken, Capabilities, DerivationPath, SignOutcome,
+    SignProgressListener, Signer, SignerError, SigningPlan,
+};
+use oms_signer_seed_testing::{Faults, TestSeedSigner};
+use serde_json::Value;
+
+const BIP84: &str = include_str!("../../../test-vectors/bip/bip84.json");
+const XPUB_VERSION: [u8; 4] = [0x04, 0x88, 0xb2, 0x1e];
+
+fn bip84() -> Value {
+    serde_json::from_str(BIP84).expect("valid JSON")
+}
+
+fn wallet(signer: &dyn Signer, network: Network, account: u32) -> CurrentWallet {
+    let fingerprint = read_master_fingerprint(signer).expect("fingerprint");
+    CurrentWallet::establish(signer, fingerprint, network, account).expect("wallet")
+}
+
+#[test]
+fn establishes_bip84_wallet_matching_the_official_vector() {
+    let vector = bip84();
+    let signer = TestSeedSigner::new();
+    let wallet = wallet(&signer, Network::Bitcoin, 0);
+    assert_eq!(wallet.master_fingerprint(), [0x73, 0xc5, 0xda, 0x0a]);
+    assert_eq!(wallet.account_path().to_string(), "m/84h/0h/0h");
+
+    let mut raw =
+        base58::decode_check(vector["account_zpub"].as_str().expect("zpub")).expect("b58");
+    raw[..4].copy_from_slice(&XPUB_VERSION);
+    let xpub = base58::encode_check(&raw);
+    let text = wallet.descriptor().to_string();
+    assert!(
+        text.starts_with(&format!("wpkh([73c5da0a/84'/0'/0']{xpub}/<0;1>/*)#")),
+        "{text}"
+    );
+
+    let addresses = vector["addresses"].as_array().expect("addresses");
+    for (entry, (chain, index)) in
+        addresses
+            .iter()
+            .zip([(Chain::Receive, 0), (Chain::Receive, 1), (Chain::Change, 0)])
+    {
+        assert_eq!(
+            wallet.address(chain, index).expect("address").to_string(),
+            entry["address"].as_str().expect("address")
+        );
+        let key: String = wallet
+            .public_key(chain, index)
+            .expect("key")
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(key, entry["pubkey_hex"].as_str().expect("pubkey"));
+        assert_eq!(
+            wallet.key_path(chain, index).expect("path").to_string(),
+            entry["path"].as_str().expect("path")
+        );
+    }
+}
+
+#[test]
+fn test_networks_use_coin_type_one_and_test_addresses() {
+    let signer = TestSeedSigner::new();
+    let wallet = wallet(&signer, Network::Signet, 0);
+    assert_eq!(wallet.account_path().to_string(), "m/84h/1h/0h");
+    assert!(wallet.descriptor().to_string().contains("]tpub"));
+    let address = wallet
+        .address(Chain::Receive, 0)
+        .expect("address")
+        .to_string();
+    assert!(address.starts_with("tb1q"), "{address}");
+    let regtest = wallet
+        .change_account(&signer, Network::Regtest, 0)
+        .expect("regtest");
+    assert!(
+        regtest
+            .address(Chain::Receive, 0)
+            .expect("address")
+            .to_string()
+            .starts_with("bcrt1q")
+    );
+}
+
+#[test]
+fn unconfirmed_fingerprint_is_refused() {
+    let signer = TestSeedSigner::new();
+    let mut fingerprint = read_master_fingerprint(&signer).expect("fingerprint");
+    fingerprint[0] ^= 1;
+    assert_eq!(
+        CurrentWallet::establish(&signer, fingerprint, Network::Signet, 0),
+        Err(WalletError::FingerprintMismatch)
+    );
+}
+
+#[test]
+fn change_account_rereads_the_same_backend() {
+    let signer = TestSeedSigner::new();
+    let first = wallet(&signer, Network::Signet, 0);
+    let second = first
+        .change_account(&signer, Network::Signet, 1)
+        .expect("account 1");
+    assert_eq!(second.account_path().to_string(), "m/84h/1h/1h");
+    assert_eq!(second.master_fingerprint(), first.master_fingerprint());
+    assert_ne!(
+        second.address(Chain::Receive, 0),
+        first.address(Chain::Receive, 0)
+    );
+    let mainnet = second
+        .change_account(&signer, Network::Bitcoin, 0)
+        .expect("mainnet");
+    assert_eq!(mainnet.network(), Network::Bitcoin);
+    assert_eq!(mainnet.account_number(), 0);
+}
+
+#[test]
+fn change_account_refuses_a_different_seed() {
+    let signer = TestSeedSigner::new();
+    let other = TestSeedSigner::with_passphrase(b"another wallet");
+    let current = wallet(&signer, Network::Signet, 0);
+    assert_eq!(
+        current.change_account(&other, Network::Signet, 1),
+        Err(WalletError::FingerprintMismatch)
+    );
+}
+
+#[test]
+fn authorization_check_accepts_only_the_same_backend_account() {
+    let signer = TestSeedSigner::new();
+    let current = wallet(&signer, Network::Signet, 0);
+    assert_eq!(current.verify_backend(&signer), Ok(()));
+
+    let other = TestSeedSigner::with_passphrase(b"another wallet");
+    assert_eq!(
+        current.verify_backend(&other),
+        Err(WalletError::BackendAccountMismatch)
+    );
+
+    signer.set_faults(Faults {
+        account_error: Some(SignerError::Disconnected),
+        ..Faults::default()
+    });
+    assert_eq!(
+        current.verify_backend(&signer),
+        Err(WalletError::Backend(SignerError::Disconnected))
+    );
+    signer.end_session();
+    assert_eq!(
+        current.verify_backend(&signer),
+        Err(WalletError::Backend(SignerError::SessionEnded))
+    );
+}
+
+#[test]
+fn out_of_range_numbers_are_refused() {
+    let signer = TestSeedSigner::new();
+    let fingerprint = read_master_fingerprint(&signer).expect("fingerprint");
+    assert_eq!(
+        CurrentWallet::establish(&signer, fingerprint, Network::Signet, 1 << 31),
+        Err(WalletError::AccountOutOfRange)
+    );
+    let current = wallet(&signer, Network::Signet, 0);
+    assert_eq!(
+        current.address(Chain::Receive, 1 << 31),
+        Err(WalletError::IndexOutOfRange)
+    );
+    assert_eq!(
+        current.public_key(Chain::Change, 1 << 31),
+        Err(WalletError::IndexOutOfRange)
+    );
+}
+
+/// A backend that returns inconsistent account data.
+struct Lying {
+    inner: TestSeedSigner,
+    wrong_path: bool,
+}
+
+impl Signer for Lying {
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        let mut account = self.inner.get_account(path)?;
+        if self.wrong_path {
+            account.path = "m/0".parse().expect("path");
+        } else {
+            account.public_key = [0; 33];
+        }
+        Ok(account)
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        self.inner.sign(plan, listener, cancel)
+    }
+}
+
+#[test]
+fn inconsistent_backend_account_data_is_refused() {
+    let honest = TestSeedSigner::new();
+    let fingerprint = read_master_fingerprint(&honest).expect("fingerprint");
+    let wrong_path = Lying {
+        inner: TestSeedSigner::new(),
+        wrong_path: true,
+    };
+    assert_eq!(
+        CurrentWallet::establish(&wrong_path, fingerprint, Network::Signet, 0),
+        Err(WalletError::AccountPathMismatch)
+    );
+    let bad_key = Lying {
+        inner: TestSeedSigner::new(),
+        wrong_path: false,
+    };
+    assert_eq!(
+        CurrentWallet::establish(&bad_key, fingerprint, Network::Signet, 0),
+        Err(WalletError::InvalidPublicKey)
+    );
+    let current = wallet(&honest, Network::Signet, 0);
+    assert_eq!(
+        current.verify_backend(&bad_key),
+        Err(WalletError::InvalidPublicKey)
+    );
+}

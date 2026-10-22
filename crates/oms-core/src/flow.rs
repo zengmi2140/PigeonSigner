@@ -1,0 +1,338 @@
+//! Signing flow state machine (docs/04 section 1.1).
+//!
+//! `Authorizing` and `Signing` hand control to the backend's pages; every other
+//! state belongs to the core. Signatures are verified here, one by one, before
+//! they count as progress.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use bitcoin::secp256k1::{Message, PublicKey, Secp256k1, ecdsa};
+use oms_signer_api::{
+    CancellationToken, InterruptReason, ItemFailure, ItemResult, SignOutcome, SignProgressListener,
+    Signature, SignatureAlgorithm, Signer, SignerError, SigningItem, SigningPlan,
+};
+
+use crate::wallet::{Chain, CurrentWallet, WalletError};
+
+/// A transaction the user has reviewed, frozen together with its signing plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewedTransaction {
+    plan: SigningPlan,
+}
+
+/// One signature request against a key of the current wallet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyRequest {
+    pub chain: Chain,
+    pub index: u32,
+    pub sighash: [u8; 32],
+}
+
+impl ReviewedTransaction {
+    /// Builds a plan whose paths and expected keys come from `wallet`'s
+    /// descriptor, never from the caller. Item ids are request positions.
+    pub fn for_wallet_keys(
+        wallet: &CurrentWallet,
+        requests: &[KeyRequest],
+    ) -> Result<Self, FlowError> {
+        let mut items = Vec::with_capacity(requests.len());
+        for (position, request) in requests.iter().enumerate() {
+            items.push(SigningItem {
+                id: u32::try_from(position).map_err(|_| FlowError::InvalidPlan)?,
+                path: wallet.key_path(request.chain, request.index)?,
+                sighash: request.sighash,
+                expected_public_key: wallet.public_key(request.chain, request.index)?,
+                algorithm: SignatureAlgorithm::Ecdsa,
+            });
+        }
+        let plan = SigningPlan::new(items).map_err(|_| FlowError::InvalidPlan)?;
+        Ok(Self { plan })
+    }
+
+    pub fn plan(&self) -> &SigningPlan {
+        &self.plan
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlowState {
+    Import,
+    Review,
+    /// Backend control: seed mode checks the account; cards ask for PIN and tap.
+    Authorizing,
+    /// Backend control: results arrive one by one.
+    Signing,
+    /// The backend stopped part-way; only unfinished items are signed after re-authorization.
+    Interrupted(InterruptReason),
+    Export,
+    Rejected(Rejection),
+    Closed,
+}
+
+impl FlowState {
+    /// Whether the shell should show the backend's own pages.
+    pub fn backend_has_control(&self) -> bool {
+        matches!(self, Self::Authorizing | Self::Signing)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum Rejection {
+    #[error("transaction rejected: {0}")]
+    InvalidTransaction(String),
+    #[error("backend refused item {id}: {failure}")]
+    BackendRefused { id: u32, failure: ItemFailure },
+    #[error("signature for item {id} does not verify against the expected public key")]
+    InvalidSignature { id: u32 },
+    #[error("backend reported completion without signing every item")]
+    MissingSignatures,
+    #[error("backend error: {0}")]
+    Backend(SignerError),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum FlowError {
+    #[error("action not allowed in state {0:?}")]
+    InvalidTransition(FlowState),
+    #[error("signing plan is empty or too large")]
+    InvalidPlan,
+    #[error(transparent)]
+    Wallet(#[from] WalletError),
+}
+
+/// One signing flow, bound to the wallet and reviewed transaction it started with.
+#[derive(Debug)]
+pub struct Flow {
+    wallet: CurrentWallet,
+    state: FlowState,
+    transaction: Option<ReviewedTransaction>,
+    verified: BTreeMap<u32, Signature>,
+    discarded: usize,
+}
+
+impl Flow {
+    pub fn new(wallet: CurrentWallet) -> Self {
+        Self {
+            wallet,
+            state: FlowState::Import,
+            transaction: None,
+            verified: BTreeMap::new(),
+            discarded: 0,
+        }
+    }
+
+    pub fn state(&self) -> &FlowState {
+        &self.state
+    }
+
+    pub fn wallet(&self) -> &CurrentWallet {
+        &self.wallet
+    }
+
+    pub fn transaction(&self) -> Option<&ReviewedTransaction> {
+        self.transaction.as_ref()
+    }
+
+    /// Signatures that passed verification, keyed by item id; DER, low-S.
+    pub fn verified_signatures(&self) -> &BTreeMap<u32, Signature> {
+        &self.verified
+    }
+
+    /// Results dropped because they were late, unknown, repeated or arrived after cancellation.
+    pub fn discarded_results(&self) -> usize {
+        self.discarded
+    }
+
+    pub fn import(&mut self, transaction: ReviewedTransaction) -> Result<(), FlowError> {
+        self.require(&FlowState::Import)?;
+        self.transaction = Some(transaction);
+        self.state = FlowState::Review;
+        Ok(())
+    }
+
+    pub fn reject_import(&mut self, reason: String) -> Result<(), FlowError> {
+        self.require(&FlowState::Import)?;
+        self.state = FlowState::Rejected(Rejection::InvalidTransaction(reason));
+        Ok(())
+    }
+
+    /// The user confirmed the review; control passes to the backend.
+    pub fn confirm(&mut self) -> Result<(), FlowError> {
+        self.require(&FlowState::Review)?;
+        self.state = FlowState::Authorizing;
+        Ok(())
+    }
+
+    /// Checks that `signer` still holds the current wallet. On mismatch the flow
+    /// stays in `Authorizing` and nothing is signed.
+    pub fn authorize(&mut self, signer: &dyn Signer) -> Result<(), FlowError> {
+        self.require(&FlowState::Authorizing)?;
+        self.wallet.verify_backend(signer)?;
+        self.state = FlowState::Signing;
+        Ok(())
+    }
+
+    /// Asks `signer` for every unfinished item and verifies each result as it arrives.
+    pub fn sign(
+        &mut self,
+        signer: &dyn Signer,
+        cancel: &CancellationToken,
+    ) -> Result<(), FlowError> {
+        self.require(&FlowState::Signing)?;
+        let pending: Vec<SigningItem> = self
+            .transaction
+            .as_ref()
+            .map(|tx| {
+                tx.plan
+                    .items()
+                    .iter()
+                    .filter(|item| !self.verified.contains_key(&item.id))
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Ok(plan) = SigningPlan::new(pending) else {
+            self.state = FlowState::Export;
+            return Ok(());
+        };
+        let collector = Collector::new(&plan, cancel);
+        let outcome = signer.sign(&plan, &collector, cancel);
+        let collected = collector.finish();
+        self.discarded += collected.discarded;
+        if cancel.is_cancelled() {
+            self.discarded += collected.verified.len();
+            self.state = FlowState::Closed;
+            return Ok(());
+        }
+        self.verified.extend(collected.verified);
+        self.state = match (collected.rejection, outcome) {
+            (Some(rejection), _) => FlowState::Rejected(rejection),
+            (None, Ok(SignOutcome::Completed)) if self.all_signed() => FlowState::Export,
+            (None, Ok(SignOutcome::Completed)) => FlowState::Rejected(Rejection::MissingSignatures),
+            (None, Ok(SignOutcome::Interrupted(reason))) => FlowState::Interrupted(reason),
+            (None, Ok(SignOutcome::Cancelled) | Err(SignerError::SessionEnded)) => {
+                FlowState::Closed
+            }
+            (None, Err(SignerError::AuthorizationRequired)) => {
+                FlowState::Interrupted(InterruptReason::AuthorizationRequired)
+            }
+            (None, Err(SignerError::Disconnected)) => {
+                FlowState::Interrupted(InterruptReason::Disconnected)
+            }
+            (None, Err(SignerError::Timeout)) => FlowState::Interrupted(InterruptReason::Timeout),
+            (None, Err(error)) => FlowState::Rejected(Rejection::Backend(error)),
+        };
+        Ok(())
+    }
+
+    /// Interrupted → Authorizing; the next `sign` only covers unfinished items.
+    pub fn resume(&mut self) -> Result<(), FlowError> {
+        if !matches!(self.state, FlowState::Interrupted(_)) {
+            return Err(FlowError::InvalidTransition(self.state.clone()));
+        }
+        self.state = FlowState::Authorizing;
+        Ok(())
+    }
+
+    /// Cancel, export done or rejection acknowledged; valid from any state.
+    pub fn close(&mut self) {
+        self.state = FlowState::Closed;
+    }
+
+    fn all_signed(&self) -> bool {
+        self.transaction.as_ref().is_some_and(|tx| {
+            tx.plan
+                .items()
+                .iter()
+                .all(|item| self.verified.contains_key(&item.id))
+        })
+    }
+
+    fn require(&self, expected: &FlowState) -> Result<(), FlowError> {
+        if &self.state == expected {
+            Ok(())
+        } else {
+            Err(FlowError::InvalidTransition(self.state.clone()))
+        }
+    }
+}
+
+#[derive(Default)]
+struct Collected {
+    verified: BTreeMap<u32, Signature>,
+    rejection: Option<Rejection>,
+    discarded: usize,
+}
+
+/// Verifies results as the backend delivers them, possibly from another thread.
+struct Collector<'a> {
+    pending: BTreeMap<u32, &'a SigningItem>,
+    cancel: &'a CancellationToken,
+    state: Mutex<Collected>,
+}
+
+impl<'a> Collector<'a> {
+    fn new(plan: &'a SigningPlan, cancel: &'a CancellationToken) -> Self {
+        Self {
+            pending: plan.items().iter().map(|item| (item.id, item)).collect(),
+            cancel,
+            state: Mutex::new(Collected::default()),
+        }
+    }
+
+    fn finish(self) -> Collected {
+        match self.state.into_inner() {
+            Ok(collected) => collected,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+}
+
+impl SignProgressListener for Collector<'_> {
+    fn on_item(&self, result: ItemResult) {
+        let mut state = match self.state.lock() {
+            Ok(state) => state,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let item = self.pending.get(&result.id);
+        let late_or_unknown = self.cancel.is_cancelled()
+            || state.rejection.is_some()
+            || state.verified.contains_key(&result.id);
+        let Some(item) = item.filter(|_| !late_or_unknown) else {
+            state.discarded += 1;
+            return;
+        };
+        match result.outcome {
+            Ok(signature) => match verify(item, &signature) {
+                Some(normalized) => {
+                    state.verified.insert(item.id, normalized);
+                }
+                None => state.rejection = Some(Rejection::InvalidSignature { id: item.id }),
+            },
+            Err(failure) => {
+                state.rejection = Some(Rejection::BackendRefused {
+                    id: item.id,
+                    failure,
+                });
+            }
+        }
+    }
+}
+
+/// Returns the low-S DER signature if it verifies against the plan's expected key.
+fn verify(item: &SigningItem, signature: &Signature) -> Option<Signature> {
+    if item.algorithm != SignatureAlgorithm::Ecdsa || signature.algorithm != item.algorithm {
+        return None;
+    }
+    let mut parsed = ecdsa::Signature::from_der(&signature.bytes).ok()?;
+    parsed.normalize_s();
+    let key = PublicKey::from_slice(&item.expected_public_key).ok()?;
+    Secp256k1::verification_only()
+        .verify_ecdsa(&Message::from_digest(item.sighash), &parsed, &key)
+        .ok()?;
+    Some(Signature {
+        algorithm: SignatureAlgorithm::Ecdsa,
+        bytes: parsed.serialize_der().to_vec(),
+    })
+}

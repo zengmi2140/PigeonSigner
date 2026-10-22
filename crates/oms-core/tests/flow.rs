@@ -1,0 +1,362 @@
+//! Flow state machine walk-throughs (docs/04 section 1.1), including the
+//! interrupted → re-authorize path, driven by the fault-injecting test signer.
+
+use std::sync::Mutex;
+
+use oms_core::{
+    Chain, CurrentWallet, Flow, FlowError, FlowState, KeyRequest, Network, Rejection,
+    ReviewedTransaction, WalletError, read_master_fingerprint,
+};
+use oms_signer_api::{
+    AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemFailure,
+    ItemResult, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
+};
+use oms_signer_seed_testing::{Faults, TestSeedSigner};
+
+fn current_wallet(signer: &dyn Signer) -> CurrentWallet {
+    let fingerprint = read_master_fingerprint(signer).expect("fingerprint");
+    CurrentWallet::establish(signer, fingerprint, Network::Signet, 0).expect("wallet")
+}
+
+fn reviewed(wallet: &CurrentWallet, count: u32) -> ReviewedTransaction {
+    let requests: Vec<_> = (0..count)
+        .map(|i| KeyRequest {
+            chain: if i % 2 == 0 {
+                Chain::Receive
+            } else {
+                Chain::Change
+            },
+            index: i,
+            sighash: [u8::try_from(i).expect("small") + 1; 32],
+        })
+        .collect();
+    ReviewedTransaction::for_wallet_keys(wallet, &requests).expect("plan")
+}
+
+/// Drives a flow from import to the start of signing.
+fn flow_at_signing(signer: &dyn Signer, count: u32) -> Flow {
+    let wallet = current_wallet(signer);
+    let mut flow = Flow::new(wallet.clone());
+    assert_eq!(flow.state(), &FlowState::Import);
+    flow.import(reviewed(&wallet, count)).expect("import");
+    assert_eq!(flow.state(), &FlowState::Review);
+    flow.confirm().expect("confirm");
+    assert!(flow.state().backend_has_control());
+    flow.authorize(signer).expect("authorize");
+    assert_eq!(flow.state(), &FlowState::Signing);
+    flow
+}
+
+fn verified_ids(flow: &Flow) -> Vec<u32> {
+    flow.verified_signatures().keys().copied().collect()
+}
+
+#[test]
+fn full_flow_reaches_export_with_verified_signatures() {
+    let signer = TestSeedSigner::new();
+    let mut flow = flow_at_signing(&signer, 3);
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    assert_eq!(flow.state(), &FlowState::Export);
+    assert_eq!(verified_ids(&flow), [0, 1, 2]);
+    assert_eq!(flow.discarded_results(), 0);
+    flow.close();
+    assert_eq!(flow.state(), &FlowState::Closed);
+}
+
+/// Records which item ids each `sign` call was asked for.
+struct Recording<'a> {
+    inner: &'a TestSeedSigner,
+    calls: Mutex<Vec<Vec<u32>>>,
+}
+
+impl<'a> Recording<'a> {
+    fn new(inner: &'a TestSeedSigner) -> Self {
+        Self {
+            inner,
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn calls(&self) -> Vec<Vec<u32>> {
+        self.calls.lock().expect("lock").clone()
+    }
+}
+
+impl Signer for Recording<'_> {
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        self.inner.get_account(path)
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        let ids = plan.items().iter().map(|item| item.id).collect();
+        self.calls.lock().expect("lock").push(ids);
+        self.inner.sign(plan, listener, cancel)
+    }
+}
+
+#[test]
+fn interrupted_flow_resumes_with_only_unfinished_items() {
+    let signer = TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    });
+    let recording = Recording::new(&signer);
+    let mut flow = flow_at_signing(&recording, 3);
+    flow.sign(&recording, &CancellationToken::new())
+        .expect("sign");
+    assert_eq!(
+        flow.state(),
+        &FlowState::Interrupted(InterruptReason::Disconnected)
+    );
+    assert_eq!(verified_ids(&flow), [0]);
+    assert_eq!(
+        flow.sign(&recording, &CancellationToken::new()),
+        Err(FlowError::InvalidTransition(FlowState::Interrupted(
+            InterruptReason::Disconnected
+        )))
+    );
+
+    flow.resume().expect("resume");
+    assert_eq!(flow.state(), &FlowState::Authorizing);
+    flow.authorize(&recording).expect("re-authorize");
+    flow.sign(&recording, &CancellationToken::new())
+        .expect("sign");
+    assert_eq!(flow.state(), &FlowState::Export);
+    assert_eq!(verified_ids(&flow), [0, 1, 2]);
+    assert_eq!(recording.calls(), [vec![0, 1, 2], vec![1, 2]]);
+}
+
+#[test]
+fn backend_errors_needing_authorization_interrupt_the_flow() {
+    let signer = TestSeedSigner::new();
+    let mut flow = flow_at_signing(&signer, 2);
+    signer.set_faults(Faults {
+        sign_error: Some(SignerError::AuthorizationRequired),
+        ..Faults::default()
+    });
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    assert_eq!(
+        flow.state(),
+        &FlowState::Interrupted(InterruptReason::AuthorizationRequired)
+    );
+    flow.resume().expect("resume");
+    flow.authorize(&signer).expect("authorize");
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    assert_eq!(flow.state(), &FlowState::Export);
+}
+
+#[test]
+fn reauthorization_with_a_different_backend_is_refused() {
+    let signer = TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    });
+    let mut flow = flow_at_signing(&signer, 2);
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    flow.resume().expect("resume");
+
+    let other = TestSeedSigner::with_passphrase(b"another card");
+    assert_eq!(
+        flow.authorize(&other),
+        Err(FlowError::Wallet(WalletError::BackendAccountMismatch))
+    );
+    assert_eq!(flow.state(), &FlowState::Authorizing);
+    assert_eq!(
+        flow.sign(&other, &CancellationToken::new()),
+        Err(FlowError::InvalidTransition(FlowState::Authorizing))
+    );
+    flow.authorize(&signer).expect("original backend");
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    assert_eq!(flow.state(), &FlowState::Export);
+}
+
+#[test]
+fn backend_refusal_rejects_the_flow() {
+    let signer = TestSeedSigner::new();
+    let mut flow = flow_at_signing(&signer, 3);
+    signer.set_faults(Faults {
+        fail_at: Some((1, ItemFailure::DeviceRejected)),
+        ..Faults::default()
+    });
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    assert_eq!(
+        flow.state(),
+        &FlowState::Rejected(Rejection::BackendRefused {
+            id: 1,
+            failure: ItemFailure::DeviceRejected
+        })
+    );
+}
+
+#[test]
+fn cancellation_closes_the_flow_and_drops_late_results() {
+    let signer = TestSeedSigner::new();
+    let mut flow = flow_at_signing(&signer, 2);
+    signer.set_faults(Faults {
+        ignore_cancellation: true,
+        ..Faults::default()
+    });
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    flow.sign(&signer, &cancel).expect("sign");
+    assert_eq!(flow.state(), &FlowState::Closed);
+    assert!(flow.verified_signatures().is_empty());
+    assert_eq!(flow.discarded_results(), 2);
+}
+
+#[derive(Clone, Copy)]
+enum Misbehavior {
+    /// Signs a different message: valid DER that does not verify.
+    WrongMessage,
+    /// Delivers every result twice.
+    Duplicate,
+    /// Skips the last item but reports completion.
+    SkipLast,
+}
+
+struct Misbehaving {
+    inner: TestSeedSigner,
+    mode: Misbehavior,
+}
+
+struct Repeat<'a>(&'a dyn SignProgressListener);
+
+impl SignProgressListener for Repeat<'_> {
+    fn on_item(&self, result: ItemResult) {
+        self.0.on_item(result.clone());
+        self.0.on_item(result);
+    }
+}
+
+impl Signer for Misbehaving {
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        self.inner.get_account(path)
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        match self.mode {
+            Misbehavior::WrongMessage => {
+                let mut items = plan.items().to_vec();
+                for item in &mut items {
+                    item.sighash[0] ^= 0xff;
+                }
+                let altered = SigningPlan::new(items).expect("plan");
+                self.inner.sign(&altered, listener, cancel)
+            }
+            Misbehavior::Duplicate => self.inner.sign(plan, &Repeat(listener), cancel),
+            Misbehavior::SkipLast => {
+                let items = plan.items()[..plan.items().len() - 1].to_vec();
+                let shorter = SigningPlan::new(items).expect("plan");
+                self.inner.sign(&shorter, listener, cancel)
+            }
+        }
+    }
+}
+
+fn run_misbehaving(mode: Misbehavior) -> Flow {
+    let signer = Misbehaving {
+        inner: TestSeedSigner::new(),
+        mode,
+    };
+    let mut flow = flow_at_signing(&signer, 2);
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    flow
+}
+
+#[test]
+fn signatures_that_do_not_verify_reject_the_flow() {
+    let flow = run_misbehaving(Misbehavior::WrongMessage);
+    assert_eq!(
+        flow.state(),
+        &FlowState::Rejected(Rejection::InvalidSignature { id: 0 })
+    );
+    assert!(flow.verified_signatures().is_empty());
+}
+
+#[test]
+fn repeated_results_are_discarded() {
+    let flow = run_misbehaving(Misbehavior::Duplicate);
+    assert_eq!(flow.state(), &FlowState::Export);
+    assert_eq!(flow.discarded_results(), 2);
+}
+
+#[test]
+fn completion_without_every_signature_is_rejected() {
+    let flow = run_misbehaving(Misbehavior::SkipLast);
+    assert_eq!(
+        flow.state(),
+        &FlowState::Rejected(Rejection::MissingSignatures)
+    );
+}
+
+#[test]
+fn invalid_transitions_leave_state_unchanged() {
+    let signer = TestSeedSigner::new();
+    let wallet = current_wallet(&signer);
+    let mut flow = Flow::new(wallet.clone());
+    assert_eq!(
+        flow.confirm(),
+        Err(FlowError::InvalidTransition(FlowState::Import))
+    );
+    assert_eq!(
+        flow.authorize(&signer),
+        Err(FlowError::InvalidTransition(FlowState::Import))
+    );
+    assert_eq!(
+        flow.resume(),
+        Err(FlowError::InvalidTransition(FlowState::Import))
+    );
+    flow.import(reviewed(&wallet, 1)).expect("import");
+    assert_eq!(
+        flow.import(reviewed(&wallet, 1)),
+        Err(FlowError::InvalidTransition(FlowState::Review))
+    );
+    assert_eq!(
+        flow.sign(&signer, &CancellationToken::new()),
+        Err(FlowError::InvalidTransition(FlowState::Review))
+    );
+    assert_eq!(flow.state(), &FlowState::Review);
+    flow.close();
+    assert_eq!(flow.state(), &FlowState::Closed);
+}
+
+#[test]
+fn import_rejection_and_empty_plans() {
+    let signer = TestSeedSigner::new();
+    let wallet = current_wallet(&signer);
+    let mut flow = Flow::new(wallet.clone());
+    flow.reject_import("not a PSBT".into()).expect("reject");
+    assert_eq!(
+        flow.state(),
+        &FlowState::Rejected(Rejection::InvalidTransaction("not a PSBT".into()))
+    );
+    assert_eq!(
+        ReviewedTransaction::for_wallet_keys(&wallet, &[]),
+        Err(FlowError::InvalidPlan)
+    );
+    let plan = reviewed(&wallet, 2);
+    let items = plan.plan().items();
+    assert_eq!(items[1].path.to_string(), "m/84h/1h/0h/1/1");
+    assert_eq!(
+        items[1].expected_public_key,
+        wallet.public_key(Chain::Change, 1).expect("key")
+    );
+}

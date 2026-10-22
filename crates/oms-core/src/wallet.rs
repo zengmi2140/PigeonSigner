@@ -1,0 +1,275 @@
+//! The current wallet: trust root for ownership, change and address checks (docs/04 section 3.3).
+//!
+//! A wallet comes only from a backend's `get_account` plus the user's
+//! fingerprint confirmation. There is deliberately no constructor from a
+//! descriptor string, QR code, PSBT or file.
+
+use std::fmt;
+use std::str::FromStr;
+
+use bitcoin::bip32::{ChainCode, ChildNumber as Bip32Child, Fingerprint, Xpub};
+use bitcoin::secp256k1::{PublicKey, Secp256k1};
+use bitcoin::{Address, NetworkKind};
+use miniscript::descriptor::{Descriptor, DescriptorPublicKey, DescriptorType};
+use oms_signer_api::{AccountInfo, ChildNumber, DerivationPath, Signer, SignerError};
+
+/// BIP44 purpose for native SegWit single-sig.
+const BIP84_PURPOSE: u32 = 84;
+
+/// Networks a wallet can be on. The app offers `Bitcoin` and `Signet`;
+/// `Regtest` exists only for `oms-cli` and tests (docs/04 section 4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Network {
+    Bitcoin,
+    Signet,
+    Regtest,
+}
+
+impl Network {
+    /// BIP44 coin type: 0 for mainnet, 1 for every test network.
+    pub fn coin_type(self) -> u32 {
+        match self {
+            Self::Bitcoin => 0,
+            Self::Signet | Self::Regtest => 1,
+        }
+    }
+
+    pub fn to_bitcoin(self) -> bitcoin::Network {
+        match self {
+            Self::Bitcoin => bitcoin::Network::Bitcoin,
+            Self::Signet => bitcoin::Network::Signet,
+            Self::Regtest => bitcoin::Network::Regtest,
+        }
+    }
+
+    fn kind(self) -> NetworkKind {
+        NetworkKind::from(self.to_bitcoin())
+    }
+}
+
+/// Receive (`/0/*`) or change (`/1/*`) chain of the account descriptor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Chain {
+    Receive,
+    Change,
+}
+
+impl Chain {
+    fn index(self) -> u32 {
+        match self {
+            Self::Receive => 0,
+            Self::Change => 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WalletError {
+    #[error("backend error: {0}")]
+    Backend(#[from] SignerError),
+    #[error("backend master fingerprint differs from the confirmed fingerprint")]
+    FingerprintMismatch,
+    #[error("backend account differs from the current wallet")]
+    BackendAccountMismatch,
+    #[error("backend returned account data for a different path")]
+    AccountPathMismatch,
+    #[error("backend returned an invalid public key")]
+    InvalidPublicKey,
+    #[error("account number must be below 2^31")]
+    AccountOutOfRange,
+    #[error("address index must be below 2^31")]
+    IndexOutOfRange,
+    #[error("descriptor could not be built: {0}")]
+    Descriptor(String),
+}
+
+/// Master fingerprint shown to the user for confirmation before a wallet is built.
+pub fn read_master_fingerprint(signer: &dyn Signer) -> Result<[u8; 4], WalletError> {
+    let root = DerivationPath::new(Vec::new()).map_err(|_| SignerError::InvalidPath)?;
+    let account = read_account(signer, &root)?;
+    Ok(account.master_fingerprint)
+}
+
+/// Returns `m/84h/<coin>h/<account>h`.
+pub fn bip84_account_path(network: Network, account: u32) -> Result<DerivationPath, WalletError> {
+    let hardened = |index| ChildNumber::hardened(index).map_err(|_| WalletError::AccountOutOfRange);
+    DerivationPath::new(vec![
+        hardened(BIP84_PURPOSE)?,
+        hardened(network.coin_type())?,
+        hardened(account)?,
+    ])
+    .map_err(|_| WalletError::AccountOutOfRange)
+}
+
+fn read_account(signer: &dyn Signer, path: &DerivationPath) -> Result<AccountInfo, WalletError> {
+    let account = signer.get_account(path)?;
+    if &account.path != path {
+        return Err(WalletError::AccountPathMismatch);
+    }
+    PublicKey::from_slice(&account.public_key).map_err(|_| WalletError::InvalidPublicKey)?;
+    Ok(account)
+}
+
+/// The one wallet of this session. Public data only; never persisted.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CurrentWallet {
+    network: Network,
+    account_number: u32,
+    account: AccountInfo,
+    descriptor: Descriptor<DescriptorPublicKey>,
+}
+
+impl CurrentWallet {
+    /// Builds the wallet for `network` and `account_number` after the user confirmed
+    /// `confirmed_fingerprint` (from [`read_master_fingerprint`]).
+    pub fn establish(
+        signer: &dyn Signer,
+        confirmed_fingerprint: [u8; 4],
+        network: Network,
+        account_number: u32,
+    ) -> Result<Self, WalletError> {
+        let path = bip84_account_path(network, account_number)?;
+        let account = read_account(signer, &path)?;
+        if account.master_fingerprint != confirmed_fingerprint {
+            return Err(WalletError::FingerprintMismatch);
+        }
+        let descriptor = build_descriptor(&account, network)?;
+        Ok(Self {
+            network,
+            account_number,
+            account,
+            descriptor,
+        })
+    }
+
+    /// Changes network or account number by re-reading the same backend. A
+    /// different seed or card is refused; that requires ending the session.
+    pub fn change_account(
+        &self,
+        signer: &dyn Signer,
+        network: Network,
+        account_number: u32,
+    ) -> Result<Self, WalletError> {
+        Self::establish(
+            signer,
+            self.account.master_fingerprint,
+            network,
+            account_number,
+        )
+    }
+
+    /// Checks before every authorization and resume that the backend still holds this wallet.
+    pub fn verify_backend(&self, signer: &dyn Signer) -> Result<(), WalletError> {
+        let account = read_account(signer, &self.account.path)?;
+        if account != self.account {
+            return Err(WalletError::BackendAccountMismatch);
+        }
+        Ok(())
+    }
+
+    pub fn network(&self) -> Network {
+        self.network
+    }
+
+    pub fn account_number(&self) -> u32 {
+        self.account_number
+    }
+
+    pub fn master_fingerprint(&self) -> [u8; 4] {
+        self.account.master_fingerprint
+    }
+
+    pub fn account_path(&self) -> &DerivationPath {
+        &self.account.path
+    }
+
+    pub fn descriptor(&self) -> &Descriptor<DescriptorPublicKey> {
+        &self.descriptor
+    }
+
+    /// Full path of the key at `chain`/`index`.
+    pub fn key_path(&self, chain: Chain, index: u32) -> Result<DerivationPath, WalletError> {
+        let index = ChildNumber::normal(index).map_err(|_| WalletError::IndexOutOfRange)?;
+        self.account
+            .path
+            .child(ChildNumber::Normal(chain.index()))
+            .and_then(|path| path.child(index))
+            .map_err(|_| WalletError::IndexOutOfRange)
+    }
+
+    /// Compressed public key at `chain`/`index`, derived from the descriptor alone.
+    pub fn public_key(&self, chain: Chain, index: u32) -> Result<[u8; 33], WalletError> {
+        let definite = self
+            .single(chain)?
+            .at_derivation_index(index)
+            .map_err(|_| WalletError::IndexOutOfRange)?;
+        let Descriptor::Wpkh(wpkh) = definite else {
+            return Err(WalletError::Descriptor("not a wpkh descriptor".into()));
+        };
+        let key = wpkh
+            .as_inner()
+            .derive_public_key(&Secp256k1::verification_only())
+            .map_err(|e| WalletError::Descriptor(e.to_string()))?;
+        Ok(key.inner.serialize())
+    }
+
+    /// Address at `chain`/`index`, derived from the descriptor alone.
+    pub fn address(&self, chain: Chain, index: u32) -> Result<Address, WalletError> {
+        self.single(chain)?
+            .at_derivation_index(index)
+            .map_err(|_| WalletError::IndexOutOfRange)?
+            .address(self.network.to_bitcoin())
+            .map_err(|e| WalletError::Descriptor(e.to_string()))
+    }
+
+    fn single(&self, chain: Chain) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+        self.descriptor
+            .clone()
+            .into_single_descriptors()
+            .map_err(|e| WalletError::Descriptor(e.to_string()))?
+            .into_iter()
+            .nth(chain.index() as usize)
+            .ok_or_else(|| WalletError::Descriptor("missing chain".into()))
+    }
+}
+
+impl fmt::Debug for CurrentWallet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CurrentWallet")
+            .field("network", &self.network)
+            .field("account_number", &self.account_number)
+            .field("descriptor", &self.descriptor.to_string())
+            .finish()
+    }
+}
+
+fn build_descriptor(
+    account: &AccountInfo,
+    network: Network,
+) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+    let children = account.path.children();
+    let depth = u8::try_from(children.len()).map_err(|_| WalletError::AccountPathMismatch)?;
+    let xpub = Xpub {
+        network: network.kind(),
+        depth,
+        parent_fingerprint: Fingerprint::from(account.parent_fingerprint),
+        child_number: children
+            .last()
+            .map_or(Bip32Child::from(0), |c| Bip32Child::from(c.to_u32())),
+        public_key: PublicKey::from_slice(&account.public_key)
+            .map_err(|_| WalletError::InvalidPublicKey)?,
+        chain_code: ChainCode::from(account.chain_code),
+    };
+    let origin_path = account.path.to_string();
+    let origin = origin_path.strip_prefix("m").unwrap_or(&origin_path);
+    let text = format!(
+        "wpkh([{}{origin}]{xpub}/<0;1>/*)",
+        Fingerprint::from(account.master_fingerprint)
+    );
+    let descriptor = Descriptor::<DescriptorPublicKey>::from_str(&text)
+        .map_err(|e| WalletError::Descriptor(e.to_string()))?;
+    if descriptor.desc_type() != DescriptorType::Wpkh {
+        return Err(WalletError::Descriptor("not a wpkh descriptor".into()));
+    }
+    Ok(descriptor)
+}
