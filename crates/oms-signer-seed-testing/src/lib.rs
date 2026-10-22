@@ -18,6 +18,11 @@ pub const TEST_MNEMONIC: &str =
 /// Word indices of [`TEST_MNEMONIC`] ("abandon" is 0, "about" is 3).
 pub const TEST_WORD_INDICES: [u16; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
 
+/// Public signet integration fixture, authorized by its owner (approval A-014).
+pub const INTEGRATION_WORD_INDICES: [u16; 12] = [
+    75, 1208, 900, 1383, 1207, 1086, 929, 714, 513, 370, 1602, 1788,
+];
+
 /// Faults to inject. Each one-shot fault fires once and is then cleared, so a
 /// resumed `sign` call after the fault runs normally.
 #[derive(Debug, Clone, Default)]

@@ -9,7 +9,7 @@ use oms_core::{
     bip84_account_path, format_btc, read_master_fingerprint, to_base64,
 };
 use oms_signer_api::{CancellationToken, ChildNumber, DerivationPath, InterruptReason, Signer};
-use oms_signer_seed_testing::{Faults, TestSeedSigner};
+use oms_signer_seed_testing::{Faults, INTEGRATION_WORD_INDICES, TestSeedSigner};
 
 const RECEIVE_COUNT: u32 = 3;
 const CHANGE_COUNT: u32 = 1;
@@ -38,6 +38,13 @@ fn cli() -> Command {
                         .long("test-seed")
                         .action(ArgAction::SetTrue)
                         .help("Use the public BIP39 test mnemonic"),
+                )
+                .arg(
+                    Arg::new("integration-test-seed")
+                        .long("integration-test-seed")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("test-seed")
+                        .help("Use the public OMS Signet Integration fixture (test coins only)"),
                 ),
         )
         .subcommand(
@@ -73,6 +80,13 @@ fn cli() -> Command {
                         .long("test-seed")
                         .action(ArgAction::SetTrue)
                         .help("Use the public BIP39 test mnemonic"),
+                )
+                .arg(
+                    Arg::new("integration-test-seed")
+                        .long("integration-test-seed")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("test-seed")
+                        .help("Use the public OMS Signet Integration fixture (test coins only)"),
                 )
                 .arg(
                     Arg::new("fail-at")
@@ -134,10 +148,17 @@ fn parse_account_number(path: &DerivationPath, network: Network) -> Result<u32, 
     Ok(account)
 }
 
-fn account(args: &ArgMatches) -> Result<(), String> {
-    if !args.get_flag("test-seed") {
-        return Err("no backend selected; pass --test-seed".to_owned());
+fn test_signer(args: &ArgMatches) -> Result<TestSeedSigner, String> {
+    if args.get_flag("integration-test-seed") {
+        TestSeedSigner::from_word_indices(&INTEGRATION_WORD_INDICES, b"").map_err(|e| e.to_string())
+    } else if args.get_flag("test-seed") {
+        Ok(TestSeedSigner::new())
+    } else {
+        Err("no backend selected; pass --test-seed or --integration-test-seed".to_owned())
     }
+}
+
+fn account(args: &ArgMatches) -> Result<(), String> {
     let network_name = args
         .get_one::<String>("network")
         .ok_or("missing --network")?;
@@ -149,7 +170,7 @@ fn account(args: &ArgMatches) -> Result<(), String> {
         .map_err(|e| format!("invalid --path: {e}"))?;
     let account_number = parse_account_number(&path, network)?;
 
-    let signer = TestSeedSigner::new();
+    let signer = test_signer(args)?;
     let signer: &dyn Signer = &signer;
     // The test mnemonic is public, so its fingerprint is confirmed without a prompt.
     let fingerprint = read_master_fingerprint(signer).map_err(|e| e.to_string())?;
@@ -181,9 +202,6 @@ fn account(args: &ArgMatches) -> Result<(), String> {
 }
 
 fn sign(args: &ArgMatches) -> Result<(), String> {
-    if !args.get_flag("test-seed") {
-        return Err("no backend selected; pass --test-seed".to_owned());
-    }
     let input = args.get_one::<String>("psbt").ok_or("missing --psbt")?;
     let output = args.get_one::<String>("out").ok_or("missing --out")?;
     let network = parse_network(
@@ -195,7 +213,7 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     let resume = args.get_flag("resume");
     let data = std::fs::read(input).map_err(|e| format!("cannot read {input}: {e}"))?;
 
-    let signer = TestSeedSigner::new();
+    let signer = test_signer(args)?;
     let fingerprint = read_master_fingerprint(&signer).map_err(|e| e.to_string())?;
     let wallet = CurrentWallet::establish(&signer, fingerprint, network, account)
         .map_err(|e| e.to_string())?;
@@ -331,6 +349,38 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn integration_fixture_matches_sparrow_and_is_exclusive() {
+        let matches = cli()
+            .try_get_matches_from([
+                "oms-cli",
+                "account",
+                "--path",
+                "m/84h/1h/0h",
+                "--integration-test-seed",
+            ])
+            .expect("integration fixture option");
+        let (_, args) = matches.subcommand().expect("account");
+        let signer = test_signer(args).expect("fixture");
+        let fingerprint = read_master_fingerprint(&signer).expect("fingerprint");
+        assert_eq!(hex::encode(fingerprint), "64d6b690");
+        let wallet =
+            CurrentWallet::establish(&signer, fingerprint, Network::Signet, 0).expect("wallet");
+        assert!(wallet.descriptor().to_string().contains("tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S"));
+        assert!(
+            cli()
+                .try_get_matches_from([
+                    "oms-cli",
+                    "account",
+                    "--path",
+                    "m/84h/1h/0h",
+                    "--test-seed",
+                    "--integration-test-seed",
+                ])
+                .is_err()
+        );
     }
 
     #[test]

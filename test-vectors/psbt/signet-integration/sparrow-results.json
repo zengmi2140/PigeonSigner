@@ -1,0 +1,28 @@
+{
+  "tool": "Sparrow 2.5.2",
+  "operator": "AI via native UI",
+  "network": "signet",
+  "wallet_for_construction": "OMS Signet Integration",
+  "wallet_for_finalization": "OMS Signet Signature Observer (watch-only)",
+  "fingerprint": "64d6b690",
+  "account_path": "m/84h/1h/0h",
+  "input_sat": 1000,
+  "payment_sat": 600,
+  "change_sat": 300,
+  "fee_sat": 100,
+  "txid": "3910e719639eeb5eff85dc9ca397d0c9f702c4ddf17eee4c49a7c24cd86c148e",
+  "signature_progress": 1,
+  "view_final_transaction": true,
+  "final_transaction_equals_core": true,
+  "broadcast": false,
+  "files_sha256": {
+    "core-combined.psbt": "d7149b952d815168ee60a52aead667d00a12762441dbe3054274a75479764231",
+    "core-finalized.psbt": "6d3775d76766526c9e0370252573fd16ef8061f17bb8beba06b6b5ff99e7b547",
+    "core-results.json": "4bc61953d52d42b1f37cb3273c01fd81a50f05d2db4a23dd97e0866b2c408b3f",
+    "oms-signed.psbt": "ca04ebd4fed52a28b8a8b9c396dde343a8b52f8d4c76635f0cfa8cd0e02229d7",
+    "sparrow-final.hex": "b64b5715d75087f2c2a7ceb63475cd0aadb25de5ecdceb332b57ec9730597110",
+    "sparrow-finalized-ax.txt": "a3653640e195a42c48bd7a6be1a64acf0c94484391f41160003268a369509fda",
+    "sparrow-finalized.png": "f809e8b2da170a68fcf1cc9cb2a7ed775cdb08697447d523f7142fe3ce4655db",
+    "sparrow-unsigned.psbt": "1b55d4941b884d86b08a9f021a133c15f88845a51f781fb502bbf450dd39f48b"
+  }
+}
