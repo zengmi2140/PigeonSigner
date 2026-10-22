@@ -1,0 +1,110 @@
+use oms_core::{Chain, Network, WalletError};
+use oms_signer_seed::{ImportError, SeedError};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AppNetwork {
+    Bitcoin,
+    Signet,
+}
+impl From<AppNetwork> for Network {
+    fn from(value: AppNetwork) -> Self {
+        match value {
+            AppNetwork::Bitcoin => Self::Bitcoin,
+            AppNetwork::Signet => Self::Signet,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum AddressChain {
+    Receive,
+    Change,
+}
+impl From<AddressChain> for Chain {
+    fn from(value: AddressChain) -> Self {
+        match value {
+            AddressChain::Receive => Self::Receive,
+            AddressChain::Change => Self::Change,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum ImportStep {
+    Words,
+    Passphrase,
+    Fingerprint,
+    Ended,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct WalletSnapshot {
+    pub fingerprint: Vec<u8>,
+    pub network: AppNetwork,
+    pub account: u32,
+    pub path: String,
+    pub descriptor: String,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AddressResult {
+    pub matches: bool,
+    pub expected: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum SessionError {
+    InvalidState,
+    InvalidWordCount,
+    WordOutOfRange,
+    TooManyWords,
+    InvalidChecksum,
+    InvalidPassphrase,
+    InvalidFrame,
+    MultipleCodes,
+    NotSeedQr,
+    DecoderFailure,
+    FingerprintMismatch,
+    InvalidAccount,
+    InvalidAddress,
+    SessionEnded,
+    Internal,
+}
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for SessionError {}
+
+impl From<ImportError> for SessionError {
+    fn from(error: ImportError) -> Self {
+        match error {
+            ImportError::InvalidState => Self::InvalidState,
+            ImportError::FingerprintMismatch => Self::FingerprintMismatch,
+            ImportError::Backend(_) => Self::Internal,
+            ImportError::Seed(error) => match error {
+                SeedError::InvalidWordCount => Self::InvalidWordCount,
+                SeedError::TooManyWords => Self::TooManyWords,
+                SeedError::WordIndexOutOfRange => Self::WordOutOfRange,
+                SeedError::InvalidChecksum => Self::InvalidChecksum,
+                SeedError::PassphraseNotUtf8 => Self::InvalidPassphrase,
+                SeedError::InvalidFrame => Self::InvalidFrame,
+                SeedError::MultipleCodes => Self::MultipleCodes,
+                SeedError::NotASeedQr => Self::NotSeedQr,
+                SeedError::DecoderFailure => Self::DecoderFailure,
+                SeedError::Internal => Self::Internal,
+            },
+        }
+    }
+}
+impl From<WalletError> for SessionError {
+    fn from(error: WalletError) -> Self {
+        match error {
+            WalletError::FingerprintMismatch => Self::FingerprintMismatch,
+            WalletError::AccountOutOfRange | WalletError::IndexOutOfRange => Self::InvalidAccount,
+            WalletError::InvalidAddress => Self::InvalidAddress,
+            _ => Self::Internal,
+        }
+    }
+}

@@ -2,6 +2,14 @@
 
 uniffi::setup_scaffolding!();
 
+mod secret;
+mod session;
+mod types;
+pub use secret::{SeedEntry, WalletSession};
+pub use types::{
+    AddressChain, AddressResult, AppNetwork, ImportStep, SessionError, WalletSnapshot,
+};
+
 use zeroizing_alloc::ZeroAlloc;
 
 // Zeroes every Rust heap block on free, covering copies left by upstream crates and FFI buffers.

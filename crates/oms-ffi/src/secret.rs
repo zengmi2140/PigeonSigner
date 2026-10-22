@@ -1,0 +1,82 @@
+//! Secret-bearing handles. No secret content is readable or printable through FFI.
+use oms_core::CurrentWallet;
+use oms_signer_seed::{SeedImport, SeedSigner};
+use std::{
+    fmt,
+    sync::{Arc, Mutex},
+};
+
+#[derive(uniffi::Object)]
+pub struct SeedEntry {
+    pub(crate) entry: Mutex<SeedImport>,
+}
+
+pub(crate) struct WalletState {
+    pub signer: Arc<SeedSigner>,
+    pub wallet: CurrentWallet,
+}
+
+#[derive(uniffi::Object)]
+pub struct WalletSession {
+    pub(crate) state: Mutex<Option<WalletState>>,
+}
+
+impl fmt::Debug for SeedEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for WalletSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for WalletState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl Drop for SeedEntry {
+    fn drop(&mut self) {
+        self.end_import();
+    }
+}
+impl Drop for WalletSession {
+    fn drop(&mut self) {
+        self.end_session();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn handle_debug_is_redacted() {
+        assert_eq!(format!("{:?}", SeedEntry::new()), "<redacted>");
+        let session = WalletSession {
+            state: Mutex::new(None),
+        };
+        assert_eq!(format!("{session:?}"), "<redacted>");
+    }
+
+    #[test]
+    fn live_wallet_state_debug_is_redacted() {
+        let entry = SeedEntry::new();
+        // Existing public BIP84 fixture, restricted to this test module.
+        for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
+            entry.push_word(index).expect("BIP84 word index");
+        }
+        entry.finish_words().expect("BIP84 checksum");
+        let fingerprint = entry
+            .choose_passphrase(vec![])
+            .expect("explicit no passphrase");
+        let wallet = entry
+            .confirm(fingerprint, crate::AppNetwork::Bitcoin, 0)
+            .expect("BIP84 wallet");
+        let state = wallet.state.lock().expect("not poisoned");
+        assert_eq!(
+            format!("{:?}", state.as_ref().expect("live wallet")),
+            "<redacted>"
+        );
+    }
+}

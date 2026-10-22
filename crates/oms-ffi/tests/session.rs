@@ -1,0 +1,135 @@
+use oms_ffi::{AddressChain, AppNetwork, SeedEntry, SessionError};
+
+fn entry() -> std::sync::Arc<SeedEntry> {
+    let entry = SeedEntry::new();
+    for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
+        entry.push_word(index).expect("BIP84 word index");
+    }
+    entry
+}
+
+#[test]
+fn wallet_requires_confirmation_and_matches_bip84() {
+    let entry = entry();
+    assert_eq!(
+        entry.choose_passphrase(vec![]),
+        Err(SessionError::InvalidState)
+    );
+    entry.finish_words().unwrap();
+    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    assert_eq!(fingerprint, [0x73, 0xc5, 0xda, 0x0a]);
+    let session = entry.confirm(fingerprint, AppNetwork::Bitcoin, 0).unwrap();
+    let address = session.address(AddressChain::Receive, 0).unwrap();
+    assert_eq!(address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+    assert!(
+        session
+            .verify_address(
+                AddressChain::Receive,
+                0,
+                format!("bitcoin:{address}?amount=1")
+            )
+            .unwrap()
+            .matches
+    );
+    assert!(
+        !session
+            .verify_address(AddressChain::Receive, 1, address)
+            .unwrap()
+            .matches
+    );
+    assert_eq!(session.snapshot().unwrap().path, "m/84h/0h/0h");
+    session.change_account(AppNetwork::Signet, 0).unwrap();
+    assert!(
+        session
+            .address(AddressChain::Receive, 0)
+            .unwrap()
+            .starts_with("tb1q")
+    );
+    session.end_session();
+    assert!(matches!(
+        session.snapshot(),
+        Err(SessionError::SessionEnded)
+    ));
+    assert_eq!(
+        session.address(AddressChain::Receive, 0),
+        Err(SessionError::SessionEnded)
+    );
+}
+
+#[test]
+fn invalid_inputs_and_mismatch_do_not_leak_or_leave_live_handles() {
+    let entry = entry();
+    assert_eq!(entry.push_word(2048), Err(SessionError::WordOutOfRange));
+    entry.finish_words().unwrap();
+    assert_eq!(
+        entry.choose_passphrase(vec![255]),
+        Err(SessionError::InvalidPassphrase)
+    );
+    entry.choose_passphrase(vec![]).unwrap();
+    assert!(matches!(
+        entry.confirm(vec![0; 4], AppNetwork::Bitcoin, 0),
+        Err(SessionError::FingerprintMismatch)
+    ));
+    assert_eq!(entry.push_word(3), Err(SessionError::InvalidState));
+    assert_eq!(format!("{entry:?}"), "<redacted>");
+    entry.end_import();
+}
+
+#[test]
+fn close_races_with_account_reads_without_resurrecting_the_wallet() {
+    let entry = entry();
+    entry.finish_words().unwrap();
+    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
+    assert_eq!(
+        wallet.change_account(AppNetwork::Bitcoin, 1 << 31),
+        Err(SessionError::InvalidAccount)
+    );
+    assert_eq!(
+        wallet.address(AddressChain::Receive, 1 << 31),
+        Err(SessionError::InvalidAccount)
+    );
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            let wallet = &wallet;
+            scope.spawn(move || {
+                for _ in 0..20 {
+                    match wallet.address(AddressChain::Receive, 0) {
+                        Ok(address) => assert!(address.starts_with("tb1q")),
+                        Err(error) => assert_eq!(error, SessionError::SessionEnded),
+                    }
+                }
+            });
+        }
+        wallet.end_session();
+    });
+    assert_eq!(
+        wallet.address(AddressChain::Receive, 0),
+        Err(SessionError::SessionEnded)
+    );
+    assert_eq!(format!("{wallet:?}"), "<redacted>");
+}
+
+#[test]
+fn malformed_confirmation_and_invalid_initial_account_end_import() {
+    for invalid_account in [false, true] {
+        let entry = entry();
+        entry.finish_words().unwrap();
+        let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+        let result = if invalid_account {
+            entry.confirm(fingerprint, AppNetwork::Bitcoin, 1 << 31)
+        } else {
+            entry.confirm(vec![0; 3], AppNetwork::Bitcoin, 0)
+        };
+        let error = result.unwrap_err();
+        assert_eq!(
+            error,
+            if invalid_account {
+                SessionError::InvalidAccount
+            } else {
+                SessionError::FingerprintMismatch
+            }
+        );
+        assert_eq!(entry.push_word(3), Err(SessionError::InvalidState));
+    }
+}
