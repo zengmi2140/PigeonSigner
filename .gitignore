@@ -1,6 +1,7 @@
 .DS_Store
 **/target/
 **/.gradle/
+**/.kotlin/
 **/build/
 **/local.properties
 **/src/main/jniLibs/
