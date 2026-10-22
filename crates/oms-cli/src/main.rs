@@ -4,9 +4,12 @@
 use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use oms_core::{Chain, CurrentWallet, Network, bip84_account_path, read_master_fingerprint};
-use oms_signer_api::{ChildNumber, DerivationPath, Signer};
-use oms_signer_seed_testing::TestSeedSigner;
+use oms_core::{
+    Chain, CurrentWallet, Destination, Flow, FlowState, Network, TransactionReview,
+    bip84_account_path, format_btc, read_master_fingerprint, to_base64,
+};
+use oms_signer_api::{CancellationToken, ChildNumber, DerivationPath, InterruptReason, Signer};
+use oms_signer_seed_testing::{Faults, TestSeedSigner};
 
 const RECEIVE_COUNT: u32 = 3;
 const CHANGE_COUNT: u32 = 1;
@@ -37,12 +40,61 @@ fn cli() -> Command {
                         .help("Use the public BIP39 test mnemonic"),
                 ),
         )
+        .subcommand(
+            Command::new("sign")
+                .about("Review a PSBT and sign the current wallet's inputs with the test seed")
+                .arg(
+                    Arg::new("psbt")
+                        .long("psbt")
+                        .required(true)
+                        .help("Input PSBT file, binary or base64"),
+                )
+                .arg(
+                    Arg::new("out")
+                        .long("out")
+                        .required(true)
+                        .help("Output file for the signatures-only PSBT (base64)"),
+                )
+                .arg(
+                    Arg::new("network")
+                        .long("network")
+                        .value_parser(["bitcoin", "signet", "regtest"])
+                        .default_value("signet"),
+                )
+                .arg(
+                    Arg::new("account")
+                        .long("account")
+                        .value_parser(clap::value_parser!(u32))
+                        .default_value("0")
+                        .help("BIP84 account number"),
+                )
+                .arg(
+                    Arg::new("test-seed")
+                        .long("test-seed")
+                        .action(ArgAction::SetTrue)
+                        .help("Use the public BIP39 test mnemonic"),
+                )
+                .arg(
+                    Arg::new("fail-at")
+                        .long("fail-at")
+                        .value_parser(clap::value_parser!(usize))
+                        .help("Interrupt the backend before the plan item at this 0-based position"),
+                )
+                .arg(
+                    Arg::new("resume")
+                        .long("resume")
+                        .action(ArgAction::SetTrue)
+                        .requires("fail-at")
+                        .help("After the interruption, re-authorize in the same process and sign the rest"),
+                ),
+        )
 }
 
 fn main() -> ExitCode {
     let matches = cli().get_matches();
     let result = match matches.subcommand() {
         Some(("account", args)) => account(args),
+        Some(("sign", args)) => sign(args),
         _ => Err("unknown command".to_owned()),
     };
     match result {
@@ -128,6 +180,127 @@ fn account(args: &ArgMatches) -> Result<(), String> {
     Ok(())
 }
 
+fn sign(args: &ArgMatches) -> Result<(), String> {
+    if !args.get_flag("test-seed") {
+        return Err("no backend selected; pass --test-seed".to_owned());
+    }
+    let input = args.get_one::<String>("psbt").ok_or("missing --psbt")?;
+    let output = args.get_one::<String>("out").ok_or("missing --out")?;
+    let network = parse_network(
+        args.get_one::<String>("network")
+            .ok_or("missing --network")?,
+    )?;
+    let account = *args.get_one::<u32>("account").ok_or("missing --account")?;
+    let fail_at = args.get_one::<usize>("fail-at").copied();
+    let resume = args.get_flag("resume");
+    let data = std::fs::read(input).map_err(|e| format!("cannot read {input}: {e}"))?;
+
+    let signer = TestSeedSigner::new();
+    let fingerprint = read_master_fingerprint(&signer).map_err(|e| e.to_string())?;
+    let wallet = CurrentWallet::establish(&signer, fingerprint, network, account)
+        .map_err(|e| e.to_string())?;
+    println!(
+        "wallet: {} {}",
+        hex::encode(wallet.master_fingerprint()),
+        wallet.account_path()
+    );
+
+    let mut flow = Flow::new(wallet);
+    flow.import(&data).map_err(|e| e.to_string())?;
+    if let FlowState::Rejected(rejection) = flow.state() {
+        return Err(format!("PSBT rejected: {rejection}"));
+    }
+    let transaction = flow.transaction().ok_or("no reviewed transaction")?;
+    print_review(transaction.review(), network);
+
+    // The user confirms by running the command; the review above is what was confirmed.
+    flow.confirm().map_err(|e| e.to_string())?;
+    if let Some(position) = fail_at {
+        signer.set_faults(Faults {
+            interrupt_at: Some((position, InterruptReason::Disconnected)),
+            ..Faults::default()
+        });
+    }
+    let cancel = CancellationToken::new();
+    flow.authorize(&signer).map_err(|e| e.to_string())?;
+    flow.sign(&signer, &cancel).map_err(|e| e.to_string())?;
+    if let FlowState::Interrupted(reason) = flow.state() {
+        println!(
+            "interrupted ({reason:?}) after {} verified signature(s)",
+            flow.verified_signatures().len()
+        );
+        if !resume {
+            return Err("signing interrupted; nothing written (use --resume)".to_owned());
+        }
+        flow.resume().map_err(|e| e.to_string())?;
+        flow.authorize(&signer).map_err(|e| e.to_string())?;
+        flow.sign(&signer, &cancel).map_err(|e| e.to_string())?;
+        println!("resumed in the same session");
+    }
+    match flow.state() {
+        FlowState::Export => {}
+        FlowState::Rejected(rejection) => return Err(format!("signing rejected: {rejection}")),
+        other => return Err(format!("signing did not finish: {other:?}")),
+    }
+    let signed = flow.signed_psbt().map_err(|e| e.to_string())?;
+    let text = format!("{}\n", to_base64(&signed));
+    std::fs::write(output, text).map_err(|e| format!("cannot write {output}: {e}"))?;
+    println!(
+        "signed {} input(s); wrote {output}",
+        flow.verified_signatures().len()
+    );
+    flow.close();
+    Ok(())
+}
+
+fn print_review(review: &TransactionReview, network: Network) {
+    println!("network: {network:?}");
+    println!(
+        "inputs: {} (signing {:?}), outputs: {}",
+        review.input_count(),
+        review.signed_inputs(),
+        review.output_count()
+    );
+    for payment in review.payments() {
+        let destination = match &payment.destination {
+            Destination::Address(address) => address.clone(),
+            Destination::Data(data) => format!("data {}", hex::encode(data)),
+        };
+        let own = payment
+            .own_receive_index
+            .map(|index| format!(" (current wallet receive {index})"))
+            .unwrap_or_default();
+        println!(
+            "payment #{}: {} BTC to {} {destination}{own}",
+            payment.output,
+            format_btc(payment.amount_sat),
+            payment.kind.label()
+        );
+    }
+    for change in review.change() {
+        println!(
+            "change #{}: {} BTC to {} (change {}, verified by the wallet descriptor)",
+            change.output,
+            format_btc(change.amount_sat),
+            change.address,
+            change.index
+        );
+    }
+    let rate = review.fee_rate_tenths();
+    println!(
+        "fee: {} sat, {}.{} sat/vB (estimated {} vB)",
+        review.fee_sat(),
+        rate / 10,
+        rate % 10,
+        review.vsize()
+    );
+    if review.lock_time() != 0 {
+        println!("nLockTime: {}", review.lock_time());
+    }
+    for warning in review.warnings() {
+        println!("warning: {warning}");
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
