@@ -1,12 +1,14 @@
 // Versions follow the stage 0.5 approved toolchain (Gradle 8.13, AGP 8.13.2, Kotlin 2.3.20, JDK 17).
 plugins {
-    id("com.android.application") version "8.13.2"
-    id("org.jetbrains.kotlin.android") version "2.3.20"
+    alias(libs.plugins.android)
+    alias(libs.plugins.kotlin)
+    alias(libs.plugins.compose)
 }
 
 android {
     namespace = "org.oms.signer"
     compileSdk = 36
+    buildFeatures { compose = true }
     defaultConfig {
         applicationId = "org.oms.signer"
         minSdk = 26
@@ -37,3 +39,22 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencyLocking { lockAllConfigurations() }
+
+dependencies {
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.foundation)
+    implementation(libs.compose.material)
+    implementation(libs.activity)
+    implementation(libs.lifecycle.viewmodel)
+    implementation(libs.lifecycle.runtime)
+    implementation(libs.coroutines)
+    implementation(libs.camera.core)
+    implementation(libs.camera.camera2)
+    implementation(libs.camera.lifecycle)
+    implementation(libs.camera.view)
+    implementation(libs.jna) { artifact { type = "aar" } }
+    implementation(libs.hummingbird)
+    implementation(libs.zxing)
+    implementation(libs.zxingcpp)
+}
