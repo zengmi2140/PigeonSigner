@@ -4,7 +4,7 @@
 //! state belongs to the core. Signatures are verified here, one by one, before
 //! they count as progress.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
 use bitcoin::secp256k1::{Message, PublicKey, Secp256k1, ecdsa};
@@ -15,6 +15,24 @@ use oms_signer_api::{
 
 use crate::psbt::{self, OwnedInput, TransactionRejection, TransactionReview};
 use crate::wallet::{CurrentWallet, WalletError};
+
+/// Public progress emitted only after core independently verifies a signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VerifiedProgress {
+    pub completed: u32,
+    pub total: u32,
+}
+
+/// Observes progress without access to the plan, signatures or approval policy.
+/// Calls are ordered and made without holding the collector lock.
+pub trait VerifiedProgressObserver: Send + Sync {
+    fn on_progress(&self, progress: VerifiedProgress);
+}
+impl<F: Fn(VerifiedProgress) + Send + Sync> VerifiedProgressObserver for F {
+    fn on_progress(&self, progress: VerifiedProgress) {
+        self(progress);
+    }
+}
 
 /// A transaction the user reviews, frozen together with the signing plan
 /// generated from that review. Only [`Flow::import`] creates one.
@@ -195,6 +213,24 @@ impl Flow {
         signer: &dyn Signer,
         cancel: &CancellationToken,
     ) -> Result<(), FlowError> {
+        self.sign_observed(signer, cancel, None)
+    }
+
+    pub fn sign_with_progress(
+        &mut self,
+        signer: &dyn Signer,
+        cancel: &CancellationToken,
+        observer: &dyn VerifiedProgressObserver,
+    ) -> Result<(), FlowError> {
+        self.sign_observed(signer, cancel, Some(observer))
+    }
+
+    fn sign_observed(
+        &mut self,
+        signer: &dyn Signer,
+        cancel: &CancellationToken,
+        observer: Option<&dyn VerifiedProgressObserver>,
+    ) -> Result<(), FlowError> {
         self.require(&FlowState::Signing)?;
         let pending: Vec<SigningItem> = self
             .transaction
@@ -212,7 +248,11 @@ impl Flow {
             self.state = FlowState::Export;
             return Ok(());
         };
-        let collector = Collector::new(&plan, cancel);
+        let total = self
+            .transaction
+            .as_ref()
+            .map_or(0, |tx| tx.plan.items().len());
+        let collector = Collector::new(&plan, cancel, observer, self.verified.len(), total);
         let outcome = signer.sign(&plan, &collector, cancel);
         let collected = collector.finish();
         self.discarded += collected.discarded;
@@ -297,6 +337,8 @@ impl Flow {
 
 #[derive(Default)]
 struct Collected {
+    queued: VecDeque<VerifiedProgress>,
+    notifying: bool,
     verified: BTreeMap<u32, Signature>,
     rejection: Option<Rejection>,
     discarded: usize,
@@ -307,14 +349,48 @@ struct Collector<'a> {
     pending: BTreeMap<u32, &'a SigningItem>,
     cancel: &'a CancellationToken,
     state: Mutex<Collected>,
+    observer: Option<&'a dyn VerifiedProgressObserver>,
+    completed_before: usize,
+    total: usize,
 }
 
 impl<'a> Collector<'a> {
-    fn new(plan: &'a SigningPlan, cancel: &'a CancellationToken) -> Self {
+    fn new(
+        plan: &'a SigningPlan,
+        cancel: &'a CancellationToken,
+        observer: Option<&'a dyn VerifiedProgressObserver>,
+        completed_before: usize,
+        total: usize,
+    ) -> Self {
         Self {
             pending: plan.items().iter().map(|item| (item.id, item)).collect(),
             cancel,
             state: Mutex::new(Collected::default()),
+            observer,
+            completed_before,
+            total,
+        }
+    }
+
+    // One caller drains the queue; concurrent and reentrant deliveries only enqueue.
+    fn notify(&self) {
+        let Some(observer) = self.observer else {
+            return;
+        };
+        loop {
+            let event = {
+                let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                match state.queued.pop_front() {
+                    Some(event) => event,
+                    None => {
+                        state.notifying = false;
+                        return;
+                    }
+                }
+            };
+            if !self.cancel.is_cancelled() {
+                observer.on_progress(event);
+            }
         }
     }
 
@@ -344,6 +420,13 @@ impl SignProgressListener for Collector<'_> {
             Ok(signature) => match verify(item, &signature) {
                 Some(normalized) => {
                     state.verified.insert(item.id, normalized);
+                    if self.observer.is_some() {
+                        let completed = (self.completed_before + state.verified.len()) as u32;
+                        state.queued.push_back(VerifiedProgress {
+                            completed,
+                            total: self.total as u32,
+                        });
+                    }
                 }
                 None => state.rejection = Some(Rejection::InvalidSignature { id: item.id }),
             },
@@ -353,6 +436,14 @@ impl SignProgressListener for Collector<'_> {
                     failure,
                 });
             }
+        }
+        let notify = !state.notifying && !state.queued.is_empty();
+        if notify {
+            state.notifying = true;
+        }
+        drop(state);
+        if notify {
+            self.notify();
         }
     }
 }
@@ -414,6 +505,109 @@ mod tests {
         };
         let der = signature.signature.serialize_der().to_vec();
         (item, decoded, der)
+    }
+
+    #[test]
+    fn observer_runs_unlocked_and_allows_reentrant_duplicate_results() {
+        let (item, _, signature) = item_and_signature(LOW_S);
+        let result = ItemResult {
+            id: item.id,
+            outcome: Ok(Signature {
+                algorithm: SignatureAlgorithm::Ecdsa,
+                bytes: signature,
+            }),
+        };
+        let plan = SigningPlan::new(vec![item]).expect("plan");
+        let cancel = CancellationToken::new();
+        let target = std::sync::OnceLock::<&Collector<'_>>::new();
+        let events = Mutex::new(Vec::new());
+        let observe = |progress| {
+            let collector = target.get().expect("collector installed");
+            assert!(
+                collector.state.try_lock().is_ok(),
+                "callback held collector lock"
+            );
+            collector.on_item(result.clone());
+            events.lock().expect("events").push(progress);
+        };
+        let collector = Collector::new(&plan, &cancel, Some(&observe), 0, 1);
+        assert!(target.set(&collector).is_ok());
+        collector.on_item(result.clone());
+        collector.on_item(result.clone());
+        collector.on_item(ItemResult {
+            id: 999,
+            ..result.clone()
+        });
+        assert_eq!(
+            *events.lock().expect("events"),
+            vec![VerifiedProgress {
+                completed: 1,
+                total: 1
+            }]
+        );
+        assert_eq!(collector.state.lock().expect("state").discarded, 3);
+    }
+
+    #[test]
+    fn invalid_signature_never_notifies_progress() {
+        let (item, _, _) = item_and_signature(LOW_S);
+        let (_, _, broken) = item_and_signature(CORRUPTED);
+        let plan = SigningPlan::new(vec![item]).expect("plan");
+        let cancel = CancellationToken::new();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let observe = |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        };
+        let collector = Collector::new(&plan, &cancel, Some(&observe), 0, 1);
+        collector.on_item(ItemResult {
+            id: 0,
+            outcome: Ok(Signature {
+                algorithm: SignatureAlgorithm::Ecdsa,
+                bytes: broken,
+            }),
+        });
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(collector.finish().rejection.is_some());
+    }
+
+    #[test]
+    fn concurrent_results_emit_ordered_counts() {
+        let (item, _, signature) = item_and_signature(LOW_S);
+        let mut items = Vec::new();
+        for id in 0..3 {
+            let mut item = item.clone();
+            item.id = id;
+            items.push(item);
+        }
+        let plan = SigningPlan::new(items).expect("plan");
+        let cancel = CancellationToken::new();
+        let events = Mutex::new(Vec::new());
+        let observe = |progress| events.lock().expect("events").push(progress);
+        let collector = Collector::new(&plan, &cancel, Some(&observe), 0, 3);
+        std::thread::scope(|scope| {
+            for id in 0..3 {
+                let signature = signature.clone();
+                let collector = &collector;
+                scope.spawn(move || {
+                    collector.on_item(ItemResult {
+                        id,
+                        outcome: Ok(Signature {
+                            algorithm: SignatureAlgorithm::Ecdsa,
+                            bytes: signature,
+                        }),
+                    })
+                });
+            }
+        });
+        assert_eq!(
+            *events.lock().expect("events"),
+            (1..=3)
+                .map(|completed| VerifiedProgress {
+                    completed,
+                    total: 3
+                })
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

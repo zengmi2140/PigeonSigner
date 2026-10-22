@@ -10,7 +10,10 @@ mod psbt;
 mod qr;
 mod wallet;
 
-pub use flow::{Flow, FlowError, FlowState, Rejection, ReviewedTransaction};
+pub use flow::{
+    Flow, FlowError, FlowState, Rejection, ReviewedTransaction, VerifiedProgress,
+    VerifiedProgressObserver,
+};
 pub use psbt::{
     Change, Destination, Location, OutputKind, Payment, TransactionRejection, TransactionReview,
     Warning, format_btc, review_psbt, to_base64,
