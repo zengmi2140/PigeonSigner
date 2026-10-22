@@ -1,0 +1,64 @@
+{
+  "status": "confirmed by owner",
+  "scope": "Sparrow 2.5.2 signet signature behavior experiment; never broadcast",
+  "source_wallet": "OMS Signet Integration (owner-created random seed, no password)",
+  "unsigned_transaction_id": "b4607b11a481375aac4e810900c234173b1abf94519898cdc276450ca787c2fe",
+  "input": {
+    "transaction_id": "90fc7e7a220c18c8fdef6dbe09ca572d59ec230304579f1553b9712d2e77a970",
+    "vout": 1,
+    "sats": 1000
+  },
+  "outputs": {
+    "self_payment_sats": 600,
+    "change_sats": 330,
+    "fee_sats": 70
+  },
+  "sighash": "SIGHASH_ALL",
+  "cases": [
+    {
+      "id": "original-low-s",
+      "construction": "Sparrow signs baseline PSBT and exports partial_sigs",
+      "expected": {
+        "input_count": 1,
+        "partial_signatures": 1,
+        "der_valid": true,
+        "ecdsa_valid": true,
+        "low_s": true
+      }
+    },
+    {
+      "id": "one-byte-corrupted",
+      "construction": "Change one bit of the final R scalar byte in the first partial signature, preserving DER layout and SIGHASH_ALL",
+      "expected": {
+        "unsigned_transaction_unchanged": true,
+        "changed_signature_bytes": 1,
+        "der_valid": true,
+        "ecdsa_valid": false
+      }
+    },
+    {
+      "id": "equivalent-high-s",
+      "construction": "Use the same R and replace S with curve_order-S through existing signature-library scalar/DER facilities",
+      "expected": {
+        "unsigned_transaction_unchanged": true,
+        "der_valid": true,
+        "high_s": true,
+        "canonicalized_signature_equals_original": true
+      }
+    }
+  ],
+  "observations_to_collect": [
+    "Sparrow watch-only wallet import acceptance or error",
+    "Sparrow displays signature complete or incomplete",
+    "Sparrow finalization acceptance or error",
+    "offline Bitcoin Core analyzepsbt and finalizepsbt behavior"
+  ],
+  "sparrow_acceptance_expectation": "unknown by design; record each stage without presuming rejection",
+  "restrictions": [
+    "Never read/export seed or private keys",
+    "Never broadcast any transaction",
+    "Use existing approved crypto libraries; no handwritten ECDSA",
+    "No new third-party dependency",
+    "Owner confirms vectors before mutation implementation"
+  ]
+}

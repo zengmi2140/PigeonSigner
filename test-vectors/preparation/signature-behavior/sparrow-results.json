@@ -1,0 +1,43 @@
+{
+  "sparrow": "2.5.2",
+  "network": "signet",
+  "txid": "b4607b11a481375aac4e810900c234173b1abf94519898cdc276450ca787c2fe",
+  "source_wallet": "OMS Signet Integration",
+  "source_seed": "owner-generated; never read or exported",
+  "observer_wallet": "OMS Signet Signature Observer",
+  "observer_type": "Watch Only Wallet",
+  "hot_wallet_tab_closed_before_observer_imports": true,
+  "previous_transaction_tab_closed_before_each_case": true,
+  "restart": "owner-authorized SIGTERM then normal app launch in same isolated directory; UI recovered",
+  "baseline_export_note": "Sparrow exported finalized witness. Fixture tool restored identical public signature into unsigned PSBT partial_sigs, keeping transaction unchanged and verifying before mutation.",
+  "cases": [
+    {
+      "case": "original-low-s",
+      "import": "accepted",
+      "signature_progress": 1,
+      "finalization": "automatic; View Final Transaction and Broadcast Transaction shown",
+      "broadcast_performed": false,
+      "input_file_sha256": "29275be7d66fac9dfdcbfdc9b5bc97172e58268dd0093ec3095a0205d8903037"
+    },
+    {
+      "case": "one-byte-corrupted",
+      "import": "rejected",
+      "dialog": "Invalid PSBT",
+      "message": "Partial signature does not verify against provided public key",
+      "signature_progress": "not reached",
+      "finalization": "not reached",
+      "broadcast_performed": false,
+      "input_file_sha256": "2556a25b51a9f2bdcfaf4d6933adfea38ad2949d134c3e82b2c38cb71fd67c9c"
+    },
+    {
+      "case": "equivalent-high-s",
+      "import": "accepted",
+      "signature_progress": 1,
+      "finalization": "automatic; saved final witness retains identical high-S signature",
+      "normalized_to_low_s": false,
+      "export": "sparrow-high-s-finalized.psbt",
+      "broadcast_performed": false,
+      "input_file_sha256": "5ff1ea9985ee1e03e6f8f13ae7df0ff6200f1427058dc53d8efe386c9ce8a839"
+    }
+  ]
+}

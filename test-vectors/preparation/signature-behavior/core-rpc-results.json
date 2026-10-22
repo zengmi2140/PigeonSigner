@@ -1,0 +1,103 @@
+{
+  "core_version": "/Satoshi:31.1.0/",
+  "networkactive": false,
+  "scope": "offline per-file PSBT operations, no chain sync or broadcast; no testmempoolaccept for signet UTXO",
+  "fixture_probe": [
+    "account_tpub=tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S",
+    "fingerprint=64d6b690",
+    "account_path=84'/1'/0'",
+    "txid=b4607b11a481375aac4e810900c234173b1abf94519898cdc276450ca787c2fe",
+    "final_witness_kept_high_s=true",
+    "final_witness_normalized_to_low_s=false",
+    "PASS: original verifies low-S; one-byte DER mutation fails verification; high-S normalizes to original; unsigned transaction unchanged"
+  ],
+  "unsigned_as_signed_rejected": true,
+  "cases": [
+    {
+      "case": "original-low-s",
+      "file_sha256": "29275be7d66fac9dfdcbfdc9b5bc97172e58268dd0093ec3095a0205d8903037",
+      "analyzepsbt": {
+        "inputs": [
+          {
+            "has_utxo": true,
+            "is_final": false,
+            "next": "finalizer"
+          }
+        ],
+        "estimated_vsize": 141,
+        "estimated_feerate": 4.96e-06,
+        "fee": 7e-07,
+        "next": "finalizer"
+      },
+      "finalizepsbt": {
+        "psbt": "cHNidP8BAHECAAAAAXCpdy4tcblTFZ9XBAMj7FktV8oJvm3v/cgYDCJ6fvyQAQAAAAD9////AlgCAAAAAAAAFgAUs26u7R7yIakQLFj4nPfWuiVvKVtKAQAAAAAAABYAFE39Ai77aDY0R4iwP/HrW0T4ZIadsP4EAE8BBDWHzwMpX9ClgAAAAHXOZ6ioQGKKjUpeoM2HOuseyTP/vDVTSq5+kiZd1LH0A2YDZyJnrs1o+1M7FIun8c6BEqhPiN3+bj3PW3fS1yl6EGTWtpBUAACAAQAAgAAAAIAAAQB9AQAAAAEE12jrJfdP/kYQb0AIz9rTd/rTzxGvgPfkd8lezc9XuQAAAAAA/////wI3v8EAAAAAACJRIN1gvRiOEK9E7ghFnuHHuCRZrdtrUjuGOr78zWTVTQS06AMAAAAAAAAWABSo86OsI7uTmZT7iT3qY94QWnvVqgAAAAABAR/oAwAAAAAAABYAFKjzo6wju5OZlPuJPepj3hBae9WqAQhrAkcwRAIgBGGVCIbHXxYHXHbvg0Tg90UxEcF65IhjuTkwaTJt8nUCIEc3E6bRb/W2PEuPwv/dmfEpTtmN3+gRYmquaoH5fQlbASEDw+gO4feLf+SiAgIIFKSGJu1VWsOFYs4brUvEYeLNAT8AIgIDWX3pMlpJQZHgB+5RzUeSjILy+QAEe/HQb1bYCLqX9PYYZNa2kFQAAIABAACAAAAAgAAAAAABAAAAACICAvSDX5mcKlcg3R7adfqFgVaZT5fE6ng97RmClNZ3w9WVGGTWtpBUAACAAQAAgAAAAIABAAAAAAAAAAA=",
+        "complete": true
+      },
+      "finalized_file": "core-original-low-s-finalized.psbt"
+    },
+    {
+      "case": "one-byte-corrupted",
+      "file_sha256": "2556a25b51a9f2bdcfaf4d6933adfea38ad2949d134c3e82b2c38cb71fd67c9c",
+      "analyzepsbt": {
+        "inputs": [
+          {
+            "has_utxo": true,
+            "is_final": false,
+            "next": "updater"
+          }
+        ],
+        "estimated_vsize": 141,
+        "estimated_feerate": 4.96e-06,
+        "fee": 7e-07,
+        "next": "updater"
+      },
+      "finalizepsbt": {
+        "psbt": "cHNidP8BAHECAAAAAXCpdy4tcblTFZ9XBAMj7FktV8oJvm3v/cgYDCJ6fvyQAQAAAAD9////AlgCAAAAAAAAFgAUs26u7R7yIakQLFj4nPfWuiVvKVtKAQAAAAAAABYAFE39Ai77aDY0R4iwP/HrW0T4ZIadsP4EAE8BBDWHzwMpX9ClgAAAAHXOZ6ioQGKKjUpeoM2HOuseyTP/vDVTSq5+kiZd1LH0A2YDZyJnrs1o+1M7FIun8c6BEqhPiN3+bj3PW3fS1yl6EGTWtpBUAACAAQAAgAAAAIAAAQB9AQAAAAEE12jrJfdP/kYQb0AIz9rTd/rTzxGvgPfkd8lezc9XuQAAAAAA/////wI3v8EAAAAAACJRIN1gvRiOEK9E7ghFnuHHuCRZrdtrUjuGOr78zWTVTQS06AMAAAAAAAAWABSo86OsI7uTmZT7iT3qY94QWnvVqgAAAAABAR/oAwAAAAAAABYAFKjzo6wju5OZlPuJPepj3hBae9WqIgIDw+gO4feLf+SiAgIIFKSGJu1VWsOFYs4brUvEYeLNAT9HMEQCIARhlQiGx18WB1x274NE4PdFMRHBeuSIY7k5MGkybfJ0AiBHNxOm0W/1tjxLj8L/3ZnxKU7Zjd/oEWJqrmqB+X0JWwEBAwQBAAAAIgYDw+gO4feLf+SiAgIIFKSGJu1VWsOFYs4brUvEYeLNAT8YZNa2kFQAAIABAACAAAAAgAAAAAAAAAAAACICA1l96TJaSUGR4AfuUc1HkoyC8vkABHvx0G9W2Ai6l/T2GGTWtpBUAACAAQAAgAAAAIAAAAAAAQAAAAAiAgL0g1+ZnCpXIN0e2nX6hYFWmU+XxOp4Pe0ZgpTWd8PVlRhk1raQVAAAgAEAAIAAAACAAQAAAAAAAAAA",
+        "complete": false
+      }
+    },
+    {
+      "case": "equivalent-high-s",
+      "file_sha256": "5ff1ea9985ee1e03e6f8f13ae7df0ff6200f1427058dc53d8efe386c9ce8a839",
+      "analyzepsbt": {
+        "inputs": [
+          {
+            "has_utxo": true,
+            "is_final": false,
+            "next": "updater"
+          }
+        ],
+        "fee": 7e-07,
+        "next": "updater"
+      },
+      "finalizepsbt": {
+        "psbt": "cHNidP8BAHECAAAAAXCpdy4tcblTFZ9XBAMj7FktV8oJvm3v/cgYDCJ6fvyQAQAAAAD9////AlgCAAAAAAAAFgAUs26u7R7yIakQLFj4nPfWuiVvKVtKAQAAAAAAABYAFE39Ai77aDY0R4iwP/HrW0T4ZIadsP4EAE8BBDWHzwMpX9ClgAAAAHXOZ6ioQGKKjUpeoM2HOuseyTP/vDVTSq5+kiZd1LH0A2YDZyJnrs1o+1M7FIun8c6BEqhPiN3+bj3PW3fS1yl6EGTWtpBUAACAAQAAgAAAAIAAAQB9AQAAAAEE12jrJfdP/kYQb0AIz9rTd/rTzxGvgPfkd8lezc9XuQAAAAAA/////wI3v8EAAAAAACJRIN1gvRiOEK9E7ghFnuHHuCRZrdtrUjuGOr78zWTVTQS06AMAAAAAAAAWABSo86OsI7uTmZT7iT3qY94QWnvVqgAAAAABAR/oAwAAAAAAABYAFKjzo6wju5OZlPuJPepj3hBae9WqIgIDw+gO4feLf+SiAgIIFKSGJu1VWsOFYs4brUvEYeLNAT9IMEUCIARhlQiGx18WB1x274NE4PdFMRHBeuSIY7k5MGkybfJ1AiEAuMjsWS6QCknDtHA9ACJmDZFgA1jPYI7ZVSP0Cta5N+YBAQMEAQAAACIGA8PoDuH3i3/kogICCBSkhibtVVrDhWLOG61LxGHizQE/GGTWtpBUAACAAQAAgAAAAIAAAAAAAAAAAAAiAgNZfekyWklBkeAH7lHNR5KMgvL5AAR78dBvVtgIupf09hhk1raQVAAAgAEAAIAAAACAAAAAAAEAAAAAIgIC9INfmZwqVyDdHtp1+oWBVplPl8TqeD3tGYKU1nfD1ZUYZNa2kFQAAIABAACAAAAAgAEAAAAAAAAAAA==",
+        "complete": false
+      }
+    }
+  ],
+  "already_finalized_high_s": {
+    "file_sha256": "ff81b8778128356fd60fa0cce2e201ef08ee6a4b8b4a80f66149c335e39d2ae7",
+    "analyzepsbt": {
+      "inputs": [
+        {
+          "has_utxo": true,
+          "is_final": false,
+          "next": "finalizer"
+        }
+      ],
+      "estimated_vsize": 141,
+      "estimated_feerate": 4.96e-06,
+      "fee": 7e-07,
+      "next": "finalizer"
+    },
+    "finalizepsbt": {
+      "psbt": "cHNidP8BAHECAAAAAXCpdy4tcblTFZ9XBAMj7FktV8oJvm3v/cgYDCJ6fvyQAQAAAAD9////AlgCAAAAAAAAFgAUs26u7R7yIakQLFj4nPfWuiVvKVtKAQAAAAAAABYAFE39Ai77aDY0R4iwP/HrW0T4ZIadsP4EAE8BBDWHzwMpX9ClgAAAAHXOZ6ioQGKKjUpeoM2HOuseyTP/vDVTSq5+kiZd1LH0A2YDZyJnrs1o+1M7FIun8c6BEqhPiN3+bj3PW3fS1yl6EGTWtpBUAACAAQAAgAAAAIAAAQB9AQAAAAEE12jrJfdP/kYQb0AIz9rTd/rTzxGvgPfkd8lezc9XuQAAAAAA/////wI3v8EAAAAAACJRIN1gvRiOEK9E7ghFnuHHuCRZrdtrUjuGOr78zWTVTQS06AMAAAAAAAAWABSo86OsI7uTmZT7iT3qY94QWnvVqgAAAAABAR/oAwAAAAAAABYAFKjzo6wju5OZlPuJPepj3hBae9WqAQhsAkgwRQIgBGGVCIbHXxYHXHbvg0Tg90UxEcF65IhjuTkwaTJt8nUCIQC4yOxZLpAKScO0cD0AImYNkWADWM9gjtlVI/QK1rk35gEhA8PoDuH3i3/kogICCBSkhibtVVrDhWLOG61LxGHizQE/ACICA1l96TJaSUGR4AfuUc1HkoyC8vkABHvx0G9W2Ai6l/T2GGTWtpBUAACAAQAAgAAAAIAAAAAAAQAAAAAiAgL0g1+ZnCpXIN0e2nX6hYFWmU+XxOp4Pe0ZgpTWd8PVlRhk1raQVAAAgAEAAIAAAACAAQAAAAAAAAAA",
+      "complete": true
+    },
+    "final_witness_probe": [
+      "final_witness_kept_high_s=true",
+      "final_witness_normalized_to_low_s=false"
+    ]
+  }
+}
