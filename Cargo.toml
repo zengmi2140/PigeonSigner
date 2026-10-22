@@ -20,7 +20,7 @@ oms-signer-seed-testing = { path = "crates/oms-signer-seed-testing" }
 
 # Versions and features are recorded in docs/reports/审批记录.md; do not bump without a new entry.
 bip39 = { version = "=2.2.2", features = ["zeroize"] }
-bitcoin = { version = "=0.32.11", default-features = false, features = ["std"] }
+bitcoin = { version = "=0.32.11", default-features = false, features = ["std", "base64"] }
 clap = { version = "=4.6.7", default-features = false, features = ["std", "help", "usage", "error-context"] }
 hex = "=0.4.3"
 miniscript = { version = "=12.3.7", default-features = false, features = ["std"] }
