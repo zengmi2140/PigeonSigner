@@ -13,46 +13,51 @@ use oms_signer_api::{
     Signature, SignatureAlgorithm, Signer, SignerError, SigningItem, SigningPlan,
 };
 
-use crate::wallet::{Chain, CurrentWallet, WalletError};
+use crate::psbt::{self, OwnedInput, TransactionRejection, TransactionReview};
+use crate::wallet::{CurrentWallet, WalletError};
 
-/// A transaction the user has reviewed, frozen together with its signing plan.
+/// A transaction the user reviews, frozen together with the signing plan
+/// generated from that review. Only [`Flow::import`] creates one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewedTransaction {
+    psbt: bitcoin::Psbt,
+    review: TransactionReview,
     plan: SigningPlan,
 }
 
-/// One signature request against a key of the current wallet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyRequest {
-    pub chain: Chain,
-    pub index: u32,
-    pub sighash: [u8; 32],
-}
-
 impl ReviewedTransaction {
-    /// Builds a plan whose paths and expected keys come from `wallet`'s
-    /// descriptor, never from the caller. Item ids are request positions.
-    pub fn for_wallet_keys(
-        wallet: &CurrentWallet,
-        requests: &[KeyRequest],
-    ) -> Result<Self, FlowError> {
-        let mut items = Vec::with_capacity(requests.len());
-        for (position, request) in requests.iter().enumerate() {
-            items.push(SigningItem {
-                id: u32::try_from(position).map_err(|_| FlowError::InvalidPlan)?,
-                path: wallet.key_path(request.chain, request.index)?,
-                sighash: request.sighash,
-                expected_public_key: wallet.public_key(request.chain, request.index)?,
-                algorithm: SignatureAlgorithm::Ecdsa,
-            });
-        }
-        let plan = SigningPlan::new(items).map_err(|_| FlowError::InvalidPlan)?;
-        Ok(Self { plan })
+    fn from_psbt(wallet: &CurrentWallet, data: &[u8]) -> Result<Self, TransactionRejection> {
+        let psbt = psbt::decode(data)?;
+        let review = psbt::review::review(&psbt, wallet)?;
+        let plan = for_wallet_keys(wallet, review.owned_inputs())
+            .map_err(|_| TransactionRejection::NotOwned)?;
+        Ok(Self { psbt, review, plan })
+    }
+
+    /// Everything the confirmation screen shows (docs/04 section 3.2).
+    pub fn review(&self) -> &TransactionReview {
+        &self.review
     }
 
     pub fn plan(&self) -> &SigningPlan {
         &self.plan
     }
+}
+
+/// Builds a plan whose paths and expected keys come from `wallet`'s descriptor,
+/// never from the PSBT. Item ids are input indices.
+fn for_wallet_keys(wallet: &CurrentWallet, owned: &[OwnedInput]) -> Result<SigningPlan, FlowError> {
+    let mut items = Vec::with_capacity(owned.len());
+    for input in owned {
+        items.push(SigningItem {
+            id: input.input,
+            path: wallet.key_path(input.chain, input.index)?,
+            sighash: input.sighash,
+            expected_public_key: wallet.public_key(input.chain, input.index)?,
+            algorithm: SignatureAlgorithm::Ecdsa,
+        });
+    }
+    SigningPlan::new(items).map_err(|_| FlowError::InvalidPlan)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +86,8 @@ impl FlowState {
 pub enum Rejection {
     #[error("transaction rejected: {0}")]
     InvalidTransaction(String),
+    #[error("{0}")]
+    Transaction(TransactionRejection),
     #[error("backend refused item {id}: {failure}")]
     BackendRefused { id: u32, failure: ItemFailure },
     #[error("signature for item {id} does not verify against the expected public key")]
@@ -144,10 +151,17 @@ impl Flow {
         self.discarded
     }
 
-    pub fn import(&mut self, transaction: ReviewedTransaction) -> Result<(), FlowError> {
+    /// Decodes and reviews a PSBT against this flow's wallet. A refused PSBT
+    /// moves the flow to `Rejected` with the reason; it is not an error.
+    pub fn import(&mut self, psbt: &[u8]) -> Result<(), FlowError> {
         self.require(&FlowState::Import)?;
-        self.transaction = Some(transaction);
-        self.state = FlowState::Review;
+        match ReviewedTransaction::from_psbt(&self.wallet, psbt) {
+            Ok(transaction) => {
+                self.transaction = Some(transaction);
+                self.state = FlowState::Review;
+            }
+            Err(rejection) => self.state = FlowState::Rejected(Rejection::Transaction(rejection)),
+        }
         Ok(())
     }
 

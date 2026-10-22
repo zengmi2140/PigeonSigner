@@ -3,42 +3,23 @@
 
 use std::sync::Mutex;
 
-use oms_core::{
-    Chain, CurrentWallet, Flow, FlowError, FlowState, KeyRequest, Network, Rejection,
-    ReviewedTransaction, WalletError, read_master_fingerprint,
-};
+mod common;
+
+use common::{current_wallet, wallet_psbt_bytes};
+use oms_core::{Chain, Flow, FlowError, FlowState, Rejection, TransactionRejection, WalletError};
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemFailure,
     ItemResult, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
 use oms_signer_seed_testing::{Faults, TestSeedSigner};
 
-fn current_wallet(signer: &dyn Signer) -> CurrentWallet {
-    let fingerprint = read_master_fingerprint(signer).expect("fingerprint");
-    CurrentWallet::establish(signer, fingerprint, Network::Signet, 0).expect("wallet")
-}
-
-fn reviewed(wallet: &CurrentWallet, count: u32) -> ReviewedTransaction {
-    let requests: Vec<_> = (0..count)
-        .map(|i| KeyRequest {
-            chain: if i % 2 == 0 {
-                Chain::Receive
-            } else {
-                Chain::Change
-            },
-            index: i,
-            sighash: [u8::try_from(i).expect("small") + 1; 32],
-        })
-        .collect();
-    ReviewedTransaction::for_wallet_keys(wallet, &requests).expect("plan")
-}
-
 /// Drives a flow from import to the start of signing.
 fn flow_at_signing(signer: &dyn Signer, count: u32) -> Flow {
     let wallet = current_wallet(signer);
     let mut flow = Flow::new(wallet.clone());
     assert_eq!(flow.state(), &FlowState::Import);
-    flow.import(reviewed(&wallet, count)).expect("import");
+    flow.import(&wallet_psbt_bytes(&wallet, count))
+        .expect("import");
     assert_eq!(flow.state(), &FlowState::Review);
     flow.confirm().expect("confirm");
     assert!(flow.state().backend_has_control());
@@ -324,9 +305,10 @@ fn invalid_transitions_leave_state_unchanged() {
         flow.resume(),
         Err(FlowError::InvalidTransition(FlowState::Import))
     );
-    flow.import(reviewed(&wallet, 1)).expect("import");
+    let psbt = wallet_psbt_bytes(&wallet, 1);
+    flow.import(&psbt).expect("import");
     assert_eq!(
-        flow.import(reviewed(&wallet, 1)),
+        flow.import(&psbt),
         Err(FlowError::InvalidTransition(FlowState::Review))
     );
     assert_eq!(
@@ -348,12 +330,28 @@ fn import_rejection_and_empty_plans() {
         flow.state(),
         &FlowState::Rejected(Rejection::InvalidTransaction("not a PSBT".into()))
     );
+
+    let other = TestSeedSigner::with_passphrase(b"another wallet");
+    let mut flow = Flow::new(wallet.clone());
+    flow.import(&wallet_psbt_bytes(&current_wallet(&other), 2))
+        .expect("import");
     assert_eq!(
-        ReviewedTransaction::for_wallet_keys(&wallet, &[]),
-        Err(FlowError::InvalidPlan)
+        flow.state(),
+        &FlowState::Rejected(Rejection::Transaction(TransactionRejection::NotOwned))
     );
-    let plan = reviewed(&wallet, 2);
-    let items = plan.plan().items();
+    assert!(flow.transaction().is_none());
+
+    let mut flow = Flow::new(wallet.clone());
+    flow.import(b"not a PSBT").expect("import");
+    assert!(matches!(
+        flow.state(),
+        FlowState::Rejected(Rejection::Transaction(TransactionRejection::Malformed(_)))
+    ));
+
+    let mut flow = Flow::new(wallet.clone());
+    flow.import(&wallet_psbt_bytes(&wallet, 2)).expect("import");
+    let items = flow.transaction().expect("reviewed").plan().items();
+    assert_eq!(items[1].id, 1);
     assert_eq!(items[1].path.to_string(), "m/84h/1h/0h/1/1");
     assert_eq!(
         items[1].expected_public_key,

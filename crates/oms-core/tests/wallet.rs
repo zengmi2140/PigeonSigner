@@ -1,7 +1,7 @@
 //! Current wallet rules of docs/04 section 3.3, positive and negative.
 
 use bitcoin::base58;
-use oms_core::{Chain, CurrentWallet, Network, WalletError, read_master_fingerprint};
+use oms_core::{AddressCheck, Chain, CurrentWallet, Network, WalletError, read_master_fingerprint};
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, SignOutcome,
     SignProgressListener, Signer, SignerError, SigningPlan,
@@ -229,5 +229,58 @@ fn inconsistent_backend_account_data_is_refused() {
     assert_eq!(
         current.verify_backend(&bad_key),
         Err(WalletError::InvalidPublicKey)
+    );
+}
+
+#[test]
+fn scanned_receive_addresses_are_compared_with_the_descriptor() {
+    let vector = bip84();
+    let signer = TestSeedSigner::new();
+    let wallet = wallet(&signer, Network::Bitcoin, 0);
+    let receive0 = vector["addresses"][0]["address"].as_str().expect("address");
+    let receive1 = vector["addresses"][1]["address"].as_str().expect("address");
+    let change0 = vector["addresses"][2]["address"].as_str().expect("address");
+
+    for scanned in [
+        receive0.to_owned(),
+        receive0.to_uppercase(),
+        format!("bitcoin:{receive0}?amount=0.001"),
+        format!("BITCOIN:{}", receive0.to_uppercase()),
+        format!("  {receive0}\n"),
+    ] {
+        assert_eq!(
+            wallet.verify_address(Chain::Receive, 0, &scanned),
+            Ok(AddressCheck::Match),
+            "{scanned}"
+        );
+    }
+    assert_eq!(
+        wallet.verify_address(Chain::Change, 0, change0),
+        Ok(AddressCheck::Match)
+    );
+    let mismatch = AddressCheck::Mismatch {
+        expected: receive0.to_owned(),
+    };
+    assert_eq!(
+        wallet.verify_address(Chain::Receive, 0, receive1),
+        Ok(mismatch.clone())
+    );
+    assert_eq!(
+        wallet.verify_address(Chain::Receive, 0, change0),
+        Ok(mismatch.clone())
+    );
+    // Same key on a test network: never a match for a mainnet wallet.
+    let signet = self::wallet(&signer, Network::Signet, 0);
+    let testnet_address = signet
+        .address(Chain::Receive, 0)
+        .expect("address")
+        .to_string();
+    assert_eq!(
+        wallet.verify_address(Chain::Receive, 0, &testnet_address),
+        Ok(mismatch)
+    );
+    assert_eq!(
+        wallet.verify_address(Chain::Receive, 0, "not an address"),
+        Err(WalletError::InvalidAddress)
     );
 }

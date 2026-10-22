@@ -12,11 +12,14 @@ use bitcoin::psbt::{Error as PsbtError, Psbt, raw};
 use bitcoin::sighash::{EcdsaSighashType, SighashCache};
 use bitcoin::{Amount, Script, Transaction};
 
-mod review;
+pub(crate) mod review;
 #[cfg(test)]
 mod tests;
 
-pub use review::{Change, Destination, OutputKind, Payment, TransactionReview, Warning};
+pub(crate) use review::OwnedInput;
+pub use review::{
+    Change, Destination, OutputKind, Payment, TransactionReview, Warning, format_btc,
+};
 
 use crate::wallet::CurrentWallet;
 

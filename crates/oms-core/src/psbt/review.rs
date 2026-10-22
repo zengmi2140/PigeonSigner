@@ -222,10 +222,14 @@ impl TransactionReview {
         self.owned.iter().map(|owned| owned.input).collect()
     }
 
-    #[expect(dead_code, reason = "consumed by the signing plan")]
     pub(crate) fn owned_inputs(&self) -> &[OwnedInput] {
         &self.owned
     }
+}
+
+/// Formats satoshis as BTC with 8 decimals, for example `0.00123456`.
+pub fn format_btc(sat: u64) -> String {
+    format!("{}.{:08}", sat / 100_000_000, sat % 100_000_000)
 }
 
 /// Checks `psbt` against the current wallet and returns what the user reviews.

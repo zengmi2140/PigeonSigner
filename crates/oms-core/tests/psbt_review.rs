@@ -1,6 +1,8 @@
 //! Transaction safety rules (docs/04 section 3.1) against the SeedSigner and
 //! ShieldSigner vectors in `test-vectors/psbt/`.
 
+mod common;
+
 use bitcoin::psbt::Psbt;
 use bitcoin::{Amount, ScriptBuf};
 use oms_core::{
@@ -360,4 +362,95 @@ fn network_of_the_current_wallet_is_enforced() {
         CurrentWallet::establish(&signer, fingerprint, Network::Signet, 0).expect("wallet");
     let rejection = review_psbt(&signet, &base64_bytes(case)).expect_err("wrong network");
     assert_eq!(rejection.code(), "path_outside_wallet");
+}
+
+/// Every field of docs/04 section 3.2 comes from the core's review data.
+#[test]
+fn review_carries_every_confirmation_field() {
+    use bitcoin::absolute::LockTime;
+    use bitcoin::psbt::Output;
+    use bitcoin::{Amount, TxOut};
+    use oms_core::{Chain, Flow, FlowState, OutputKind, Warning, format_btc};
+
+    let signer = TestSeedSigner::new();
+    let wallet = common::current_wallet(&signer);
+    let mut psbt = common::wallet_psbt(&wallet, 2);
+    psbt.unsigned_tx.lock_time = LockTime::from_height(250_000).expect("height");
+    // Split the payment: 150,000 external, 40,000 change at index 5, 9,000 to our receive index 3.
+    psbt.unsigned_tx.output[0].value = Amount::from_sat(150_000);
+    let change = wallet.address(Chain::Change, 5).expect("address");
+    let own = wallet.address(Chain::Receive, 3).expect("address");
+    psbt.unsigned_tx.output.push(TxOut {
+        value: Amount::from_sat(40_000),
+        script_pubkey: change.script_pubkey(),
+    });
+    psbt.unsigned_tx.output.push(TxOut {
+        value: Amount::from_sat(9_000),
+        script_pubkey: own.script_pubkey(),
+    });
+    psbt.outputs.push(Output {
+        bip32_derivation: common::claim(&wallet, Chain::Change, 5),
+        ..Output::default()
+    });
+    psbt.outputs.push(Output {
+        bip32_derivation: common::claim(&wallet, Chain::Receive, 3),
+        ..Output::default()
+    });
+
+    let mut flow = Flow::new(wallet.clone());
+    flow.import(&psbt.serialize()).expect("import");
+    assert_eq!(flow.state(), &FlowState::Review);
+    let review = flow.transaction().expect("reviewed").review();
+    assert_eq!(review.network(), Network::Signet);
+    assert_eq!((review.input_count(), review.output_count()), (2, 3));
+    assert_eq!(review.lock_time(), 250_000);
+    assert_eq!(review.input_sat(), 200_000);
+    assert_eq!(review.fee_sat(), 1_000);
+    // 2-in/3-out P2WPKH: 10.5 + 2 * 68 + 3 * 31 vB, rounded up.
+    assert_eq!(review.vsize(), 240);
+    assert_eq!(review.fee_rate_tenths(), 41);
+    assert_eq!(review.signed_inputs(), [0, 1]);
+    assert!(review.warnings().is_empty());
+
+    let payments = review.payments();
+    assert_eq!(payments.len(), 2);
+    assert_eq!(payments[0].kind, OutputKind::P2wpkh);
+    assert_eq!(payments[0].kind.label(), "P2WPKH");
+    assert_eq!(payments[0].own_receive_index, None);
+    assert_eq!(format_btc(payments[0].amount_sat), "0.00150000");
+    assert_eq!(
+        payments[1].destination,
+        Destination::Address(own.to_string())
+    );
+    assert_eq!(payments[1].own_receive_index, Some(3));
+    let change_outputs = review.change();
+    assert_eq!(change_outputs.len(), 1);
+    assert_eq!(change_outputs[0].address, change.to_string());
+    assert_eq!((change_outputs[0].output, change_outputs[0].index), (1, 5));
+    assert_eq!(format_btc(21_000_000 * 100_000_000), "21000000.00000000");
+
+    assert_eq!(
+        Warning::ForeignInputs(2).to_string(),
+        "有 2 个输入不属于当前钱包，本机不会为它们签名"
+    );
+    assert_eq!(
+        Warning::ChangeIndexFar {
+            output: 1,
+            index: 500
+        }
+        .to_string(),
+        "第 2 个输出的找零索引 500 过远，钱包软件可能找不到这笔找零"
+    );
+}
+
+/// A wallet input that is already finalized is refused, not silently re-signed.
+#[test]
+fn finalized_wallet_input_is_refused() {
+    let signer = TestSeedSigner::new();
+    let wallet = common::current_wallet(&signer);
+    let mut psbt = common::wallet_psbt(&wallet, 1);
+    psbt.inputs[0].final_script_witness = Some(bitcoin::Witness::from_slice(&[[1u8; 72]]));
+    let rejection = review_psbt(&wallet, &psbt.serialize()).expect_err("finalized");
+    assert_eq!(rejection.code(), "already_finalized");
+    assert_eq!(rejection.location(), Some(Location::Input(0)));
 }

@@ -79,6 +79,8 @@ pub enum WalletError {
     AccountOutOfRange,
     #[error("address index must be below 2^31")]
     IndexOutOfRange,
+    #[error("text is not a Bitcoin address")]
+    InvalidAddress,
     #[error("descriptor could not be built: {0}")]
     Descriptor(String),
 }
@@ -108,6 +110,16 @@ fn read_account(signer: &dyn Signer, path: &DerivationPath) -> Result<AccountInf
     }
     PublicKey::from_slice(&account.public_key).map_err(|_| WalletError::InvalidPublicKey)?;
     Ok(account)
+}
+
+/// Result of comparing a scanned address with the current wallet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AddressCheck {
+    Match,
+    /// `expected` is the address the descriptor derives, shown in full.
+    Mismatch {
+        expected: String,
+    },
 }
 
 /// The one wallet of this session. Public data only; never persisted.
@@ -220,6 +232,35 @@ impl CurrentWallet {
             .map_err(|_| WalletError::IndexOutOfRange)?
             .address(self.network.to_bitcoin())
             .map_err(|e| WalletError::Descriptor(e.to_string()))
+    }
+
+    /// Compares an address scanned from the desktop wallet with the address the
+    /// descriptor derives at `chain`/`index`. Accepts a bare address or a
+    /// `bitcoin:` URI; an address of another network never matches.
+    pub fn verify_address(
+        &self,
+        chain: Chain,
+        index: u32,
+        scanned: &str,
+    ) -> Result<AddressCheck, WalletError> {
+        let expected = self.address(chain, index)?;
+        let text = scanned.trim();
+        let text = match text.get(..8) {
+            Some(scheme) if scheme.eq_ignore_ascii_case("bitcoin:") => &text[8..],
+            _ => text,
+        };
+        let text = text.split('?').next().unwrap_or_default();
+        let parsed = Address::from_str(text).map_err(|_| WalletError::InvalidAddress)?;
+        let matches = parsed
+            .require_network(self.network.to_bitcoin())
+            .is_ok_and(|address| address == expected);
+        Ok(if matches {
+            AddressCheck::Match
+        } else {
+            AddressCheck::Mismatch {
+                expected: expected.to_string(),
+            }
+        })
     }
 
     fn single(&self, chain: Chain) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {

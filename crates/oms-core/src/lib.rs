@@ -10,14 +10,15 @@ mod psbt;
 mod qr;
 mod wallet;
 
-pub use flow::{Flow, FlowError, FlowState, KeyRequest, Rejection, ReviewedTransaction};
+pub use flow::{Flow, FlowError, FlowState, Rejection, ReviewedTransaction};
 pub use psbt::{
     Change, Destination, Location, OutputKind, Payment, TransactionRejection, TransactionReview,
-    Warning, review_psbt, to_base64,
+    Warning, format_btc, review_psbt, to_base64,
 };
 pub use qr::{
     DecodedPayload, MultiPartFormat, PartProgress, QrCodec, QrCodecError, QrFrameSink, QrScanner,
 };
 pub use wallet::{
-    Chain, CurrentWallet, Network, WalletError, bip84_account_path, read_master_fingerprint,
+    AddressCheck, Chain, CurrentWallet, Network, WalletError, bip84_account_path,
+    read_master_fingerprint,
 };
