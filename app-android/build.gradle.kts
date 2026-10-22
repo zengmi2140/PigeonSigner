@@ -95,3 +95,9 @@ val sessionChecks by tasks.registering(JavaExec::class) {
     classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
     systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
 }
+
+val inputChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin")
+    mainClass.set("org.oms.signer.input.InputChecksKt")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+}

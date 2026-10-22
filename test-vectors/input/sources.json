@@ -1,0 +1,35 @@
+{
+  "wordlist": {
+    "source": "https://github.com/bitcoin/bips/blob/c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1/bip-0039/english.txt",
+    "sha256": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda",
+    "bytes": 13116,
+    "identical_python_mnemonic_commit": "b57a5ad77a981e743f4167ab2f7927a55c1e82a8",
+    "license": "MIT; bundled licenses/bip39-wordlist.txt"
+  },
+  "utf8": {
+    "oracle": "CPython built-in utf-8 codec; product uses byte-only scalar transport under AGENTS invariant 9 (A-023)",
+    "python_version": "3.9.6",
+    "record_format": "repeated BE u32 codepoint, u8 byte length, exact UTF-8 bytes",
+    "sha256": "0e4ae029aa20e662131257134906a4fc13a19168411ebbea8694eaa7ddaec32b",
+    "codepoints": [
+      0,
+      36,
+      127,
+      128,
+      162,
+      2047,
+      2048,
+      8364,
+      55295,
+      57344,
+      65535,
+      65536,
+      66376,
+      1114111,
+      233,
+      101,
+      769
+    ],
+    "scope": "Unicode scalar boundaries and composed/decomposed accent bytes; no normalization in Kotlin; not a secret fixture"
+  }
+}
