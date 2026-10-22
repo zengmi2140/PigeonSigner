@@ -68,6 +68,7 @@ pub enum SessionError {
     InvalidAccount,
     InvalidAddress,
     SessionEnded,
+    ReviewRejected { code: String, reason: String },
     Internal,
 }
 impl std::fmt::Display for SessionError {

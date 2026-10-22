@@ -2,10 +2,12 @@
 
 uniffi::setup_scaffolding!();
 
+mod review;
 mod secret;
 mod session;
 mod types;
-pub use secret::{SeedEntry, WalletSession};
+pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
+pub use secret::{SeedEntry, Transaction, WalletSession};
 pub use types::{
     AddressChain, AddressResult, AppNetwork, ImportStep, SessionError, WalletSnapshot,
 };

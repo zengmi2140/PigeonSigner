@@ -658,6 +658,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_seedentry_word_count(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_transaction_review(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_address(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
@@ -714,10 +718,18 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_oms_ffi_fn_method_seedentry_word_count(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Int
+    external fun uniffi_oms_ffi_fn_clone_transaction(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Long
+    external fun uniffi_oms_ffi_fn_free_transaction(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    external fun uniffi_oms_ffi_fn_method_transaction_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     external fun uniffi_oms_ffi_fn_clone_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Long
     external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
     ): Unit
+    external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Long
     external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
@@ -880,6 +892,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_word_count() != 35602) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_review() != 62423) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_transaction() != 19401) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_address() != 25734) {
@@ -1077,6 +1095,29 @@ public object FfiConverterUInt: FfiConverter<UInt, Int> {
 
     override fun write(value: UInt, buf: ByteBuffer) {
         buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterULong: FfiConverter<ULong, Long> {
+    override fun lift(value: Long): ULong {
+        return value.toULong()
+    }
+
+    override fun read(buf: ByteBuffer): ULong {
+        return lift(buf.getLong())
+    }
+
+    override fun lower(value: ULong): Long {
+        return value.toLong()
+    }
+
+    override fun allocationSize(value: ULong) = 8UL
+
+    override fun write(value: ULong, buf: ByteBuffer) {
+        buf.putLong(value.toLong())
     }
 }
 
@@ -1672,7 +1713,260 @@ public object FfiConverterTypeSeedEntry: FfiConverter<SeedEntry, Long> {
 //
 
 
+public interface TransactionInterface {
+
+    fun `review`(): ReviewSnapshot
+
+    companion object
+}
+
+open class Transaction: Disposable, AutoCloseable, TransactionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_transaction(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_transaction(handle, status)
+        }
+    }
+
+
+    @Throws(SessionException::class)override fun `review`(): ReviewSnapshot {
+            return FfiConverterTypeReviewSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_review(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTransaction: FfiConverter<Transaction, Long> {
+    override fun lower(value: Transaction): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): Transaction {
+        return Transaction(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): Transaction {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: Transaction) = 8UL
+
+    override fun write(value: Transaction, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface WalletSessionInterface {
+
+    fun `importTransaction`(`bytes`: kotlin.ByteArray): Transaction
 
     fun `address`(`chain`: AddressChain, `index`: kotlin.UInt): kotlin.String
 
@@ -1782,6 +2076,20 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
             UniffiLib.uniffi_oms_ffi_fn_clone_walletsession(handle, status)
         }
     }
+
+
+    @Throws(SessionException::class)override fun `importTransaction`(`bytes`: kotlin.ByteArray): Transaction {
+            return FfiConverterTypeTransaction.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_import_transaction(
+        it,
+        FfiConverterByteArray.lower(`bytes`),_status)
+}
+    }
+    )
+    }
+
 
 
     @Throws(SessionException::class)override fun `address`(`chain`: AddressChain, `index`: kotlin.UInt): kotlin.String {
@@ -1928,6 +2236,210 @@ public object FfiConverterTypeAddressResult: FfiConverterRustBuffer<AddressResul
 
 
 
+data class ChangeView (
+    var `output`: kotlin.UInt
+    ,
+    var `index`: kotlin.UInt
+    ,
+    var `address`: kotlin.String
+    ,
+    var `amountSat`: kotlin.ULong
+    ,
+    var `amountBtc`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
+    override fun read(buf: ByteBuffer): ChangeView {
+        return ChangeView(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChangeView) = (
+            FfiConverterUInt.allocationSize(value.`output`) +
+            FfiConverterUInt.allocationSize(value.`index`) +
+            FfiConverterString.allocationSize(value.`address`) +
+            FfiConverterULong.allocationSize(value.`amountSat`) +
+            FfiConverterString.allocationSize(value.`amountBtc`)
+    )
+
+    override fun write(value: ChangeView, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`output`, buf)
+            FfiConverterUInt.write(value.`index`, buf)
+            FfiConverterString.write(value.`address`, buf)
+            FfiConverterULong.write(value.`amountSat`, buf)
+            FfiConverterString.write(value.`amountBtc`, buf)
+    }
+}
+
+
+
+data class PaymentView (
+    var `output`: kotlin.UInt
+    ,
+    var `destination`: PaymentDestination
+    ,
+    var `kind`: kotlin.String
+    ,
+    var `amountSat`: kotlin.ULong
+    ,
+    var `amountBtc`: kotlin.String
+    ,
+    var `ownReceiveIndex`: kotlin.UInt?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
+    override fun read(buf: ByteBuffer): PaymentView {
+        return PaymentView(
+            FfiConverterUInt.read(buf),
+            FfiConverterTypePaymentDestination.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PaymentView) = (
+            FfiConverterUInt.allocationSize(value.`output`) +
+            FfiConverterTypePaymentDestination.allocationSize(value.`destination`) +
+            FfiConverterString.allocationSize(value.`kind`) +
+            FfiConverterULong.allocationSize(value.`amountSat`) +
+            FfiConverterString.allocationSize(value.`amountBtc`) +
+            FfiConverterOptionalUInt.allocationSize(value.`ownReceiveIndex`)
+    )
+
+    override fun write(value: PaymentView, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`output`, buf)
+            FfiConverterTypePaymentDestination.write(value.`destination`, buf)
+            FfiConverterString.write(value.`kind`, buf)
+            FfiConverterULong.write(value.`amountSat`, buf)
+            FfiConverterString.write(value.`amountBtc`, buf)
+            FfiConverterOptionalUInt.write(value.`ownReceiveIndex`, buf)
+    }
+}
+
+
+
+data class ReviewSnapshot (
+    var `transactionId`: kotlin.ULong
+    ,
+    var `network`: AppNetwork
+    ,
+    var `inputCount`: kotlin.UInt
+    ,
+    var `outputCount`: kotlin.UInt
+    ,
+    var `lockTime`: kotlin.UInt
+    ,
+    var `inputSat`: kotlin.ULong
+    ,
+    var `feeSat`: kotlin.ULong
+    ,
+    var `vsize`: kotlin.ULong
+    ,
+    var `feeRateTenths`: kotlin.ULong
+    ,
+    var `signedInputs`: List<kotlin.UInt>
+    ,
+    var `payments`: List<PaymentView>
+    ,
+    var `change`: List<ChangeView>
+    ,
+    var `warnings`: List<WarningView>
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnapshot> {
+    override fun read(buf: ByteBuffer): ReviewSnapshot {
+        return ReviewSnapshot(
+            FfiConverterULong.read(buf),
+            FfiConverterTypeAppNetwork.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceUInt.read(buf),
+            FfiConverterSequenceTypePaymentView.read(buf),
+            FfiConverterSequenceTypeChangeView.read(buf),
+            FfiConverterSequenceTypeWarningView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ReviewSnapshot) = (
+            FfiConverterULong.allocationSize(value.`transactionId`) +
+            FfiConverterTypeAppNetwork.allocationSize(value.`network`) +
+            FfiConverterUInt.allocationSize(value.`inputCount`) +
+            FfiConverterUInt.allocationSize(value.`outputCount`) +
+            FfiConverterUInt.allocationSize(value.`lockTime`) +
+            FfiConverterULong.allocationSize(value.`inputSat`) +
+            FfiConverterULong.allocationSize(value.`feeSat`) +
+            FfiConverterULong.allocationSize(value.`vsize`) +
+            FfiConverterULong.allocationSize(value.`feeRateTenths`) +
+            FfiConverterSequenceUInt.allocationSize(value.`signedInputs`) +
+            FfiConverterSequenceTypePaymentView.allocationSize(value.`payments`) +
+            FfiConverterSequenceTypeChangeView.allocationSize(value.`change`) +
+            FfiConverterSequenceTypeWarningView.allocationSize(value.`warnings`)
+    )
+
+    override fun write(value: ReviewSnapshot, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`transactionId`, buf)
+            FfiConverterTypeAppNetwork.write(value.`network`, buf)
+            FfiConverterUInt.write(value.`inputCount`, buf)
+            FfiConverterUInt.write(value.`outputCount`, buf)
+            FfiConverterUInt.write(value.`lockTime`, buf)
+            FfiConverterULong.write(value.`inputSat`, buf)
+            FfiConverterULong.write(value.`feeSat`, buf)
+            FfiConverterULong.write(value.`vsize`, buf)
+            FfiConverterULong.write(value.`feeRateTenths`, buf)
+            FfiConverterSequenceUInt.write(value.`signedInputs`, buf)
+            FfiConverterSequenceTypePaymentView.write(value.`payments`, buf)
+            FfiConverterSequenceTypeChangeView.write(value.`change`, buf)
+            FfiConverterSequenceTypeWarningView.write(value.`warnings`, buf)
+    }
+}
+
+
+
 data class WalletSnapshot (
     var `fingerprint`: kotlin.ByteArray
     ,
@@ -1976,6 +2488,44 @@ public object FfiConverterTypeWalletSnapshot: FfiConverterRustBuffer<WalletSnaps
             FfiConverterUInt.write(value.`account`, buf)
             FfiConverterString.write(value.`path`, buf)
             FfiConverterString.write(value.`descriptor`, buf)
+    }
+}
+
+
+
+data class WarningView (
+    var `code`: kotlin.String
+    ,
+    var `message`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeWarningView: FfiConverterRustBuffer<WarningView> {
+    override fun read(buf: ByteBuffer): WarningView {
+        return WarningView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: WarningView) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterString.allocationSize(value.`message`)
+    )
+
+    override fun write(value: WarningView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterString.write(value.`message`, buf)
     }
 }
 
@@ -2085,6 +2635,89 @@ public object FfiConverterTypeImportStep: FfiConverterRustBuffer<ImportStep> {
 
 
 
+sealed class PaymentDestination {
+
+    data class Address(
+        val `address`: kotlin.String) : PaymentDestination()
+
+    {
+
+
+        companion object
+    }
+
+    data class Data(
+        val `bytes`: kotlin.ByteArray) : PaymentDestination()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePaymentDestination : FfiConverterRustBuffer<PaymentDestination>{
+    override fun read(buf: ByteBuffer): PaymentDestination {
+        return when(buf.getInt()) {
+            1 -> PaymentDestination.Address(
+                FfiConverterString.read(buf),
+                )
+            2 -> PaymentDestination.Data(
+                FfiConverterByteArray.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: PaymentDestination) = when(value) {
+        is PaymentDestination.Address -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`address`)
+            )
+        }
+        is PaymentDestination.Data -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`bytes`)
+            )
+        }
+    }
+
+    override fun write(value: PaymentDestination, buf: ByteBuffer) {
+        when(value) {
+            is PaymentDestination.Address -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`address`, buf)
+                Unit
+            }
+            is PaymentDestination.Data -> {
+                buf.putInt(2)
+                FfiConverterByteArray.write(value.`bytes`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 
 sealed class SessionException: kotlin.Exception() {
@@ -2173,6 +2806,16 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class ReviewRejected(
+
+        val `code`: kotlin.String,
+
+        val `reason`: kotlin.String
+        ) : SessionException() {
+        override val message
+            get() = "code=${ `code` }, reason=${ `reason` }"
+    }
+
     class Internal(
         ) : SessionException() {
         override val message
@@ -2212,7 +2855,11 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             12 -> SessionException.InvalidAccount()
             13 -> SessionException.InvalidAddress()
             14 -> SessionException.SessionEnded()
-            15 -> SessionException.Internal()
+            15 -> SessionException.ReviewRejected(
+                FfiConverterString.read(buf),
+                FfiConverterString.read(buf),
+                )
+            16 -> SessionException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -2274,6 +2921,12 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             is SessionException.SessionEnded -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
+            )
+            is SessionException.ReviewRejected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterString.allocationSize(value.`code`)
+                + FfiConverterString.allocationSize(value.`reason`)
             )
             is SessionException.Internal -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -2340,13 +2993,163 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(14)
                 Unit
             }
-            is SessionException.Internal -> {
+            is SessionException.ReviewRejected -> {
                 buf.putInt(15)
+                FfiConverterString.write(value.`code`, buf)
+                FfiConverterString.write(value.`reason`, buf)
+                Unit
+            }
+            is SessionException.Internal -> {
+                buf.putInt(16)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
+    override fun read(buf: ByteBuffer): kotlin.UInt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UInt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UInt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeChangeView: FfiConverterRustBuffer<List<ChangeView>> {
+    override fun read(buf: ByteBuffer): List<ChangeView> {
+        val len = buf.getInt()
+        return List<ChangeView>(len) {
+            FfiConverterTypeChangeView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ChangeView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeChangeView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ChangeView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeChangeView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypePaymentView: FfiConverterRustBuffer<List<PaymentView>> {
+    override fun read(buf: ByteBuffer): List<PaymentView> {
+        val len = buf.getInt()
+        return List<PaymentView>(len) {
+            FfiConverterTypePaymentView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PaymentView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePaymentView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PaymentView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePaymentView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeWarningView: FfiConverterRustBuffer<List<WarningView>> {
+    override fun read(buf: ByteBuffer): List<WarningView> {
+        val len = buf.getInt()
+        return List<WarningView>(len) {
+            FfiConverterTypeWarningView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<WarningView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeWarningView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<WarningView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeWarningView.write(it, buf)
+        }
+    }
 }
         /**
          * Version of the native API loaded by the platform shell.

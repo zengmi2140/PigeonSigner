@@ -693,6 +693,7 @@ dependencies = [
  "oms-core",
  "oms-signer-api",
  "oms-signer-seed",
+ "serde_json",
  "uniffi",
  "zeroize",
  "zeroizing-alloc",

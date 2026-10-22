@@ -19,6 +19,19 @@ pub(crate) struct WalletState {
 #[derive(uniffi::Object)]
 pub struct WalletSession {
     pub(crate) state: Mutex<Option<WalletState>>,
+    pub(crate) revision: std::sync::atomic::AtomicU64,
+}
+
+#[derive(uniffi::Object)]
+pub struct Transaction {
+    pub(crate) owner: Arc<WalletSession>,
+    pub(crate) revision: u64,
+    pub(crate) flow: Mutex<oms_core::Flow>,
+}
+impl fmt::Debug for Transaction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
 }
 
 impl fmt::Debug for SeedEntry {
@@ -55,6 +68,7 @@ mod tests {
         assert_eq!(format!("{:?}", SeedEntry::new()), "<redacted>");
         let session = WalletSession {
             state: Mutex::new(None),
+            revision: std::sync::atomic::AtomicU64::new(0),
         };
         assert_eq!(format!("{session:?}"), "<redacted>");
     }

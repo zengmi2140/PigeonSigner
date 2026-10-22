@@ -22,7 +22,8 @@ class BindingInstrumentation : Instrumentation() {
         try {
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }
             checkSeedSession()
-            result.putString("result", "PASS: native binding version 0.1.0; wallet lifecycle and byte wiping")
+            checkReview()
+            result.putString("result", "PASS: native binding version 0.1.0; wallet lifecycle, byte wiping and frozen review")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("result", "FAIL: " + failure.javaClass.simpleName)
@@ -84,6 +85,55 @@ class BindingInstrumentation : Instrumentation() {
             check(blank.all { it == 0.toByte() })
         }
     }
+    private fun fixture(name: String): ByteArray {
+        val input = context.assets.open(name)
+        val output = java.io.ByteArrayOutputStream()
+        try {
+            val buffer = ByteArray(1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+            }
+            return output.toByteArray()
+        } finally {
+            input.close()
+            output.close()
+        }
+    }
+
+    private fun checkReview() {
+        disposing(SeedEntry()) { entry ->
+            val words = fixture("review-words.bin")
+            try {
+                var index = 0
+                while (index < words.size) {
+                    entry.pushWord((((words[index].toInt() and 255) shl 8) or
+                        (words[index + 1].toInt() and 255)).toUShort())
+                    index += 2
+                }
+            } finally {
+                java.util.Arrays.fill(words, 0.toByte())
+            }
+            entry.finishWords()
+            val fingerprint = entry.choosePassphraseClearing(ByteArray(0))
+            disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
+                disposing(wallet.importTransaction(fixture("review.psbt"))) { transaction ->
+                    val review = transaction.review()
+                    val expected = org.json.JSONObject(java.lang.String(fixture("review-expected.json"), java.nio.charset.StandardCharsets.UTF_8).toString())
+                    check(review.feeSat == expected.getLong("fee_sat").toULong())
+                    check(review.payments[0].amountSat == expected.getLong("payment_sat").toULong())
+                    check(review.change[0].amountSat == expected.getLong("change_sat").toULong())
+                    wallet.changeAccount(AppNetwork.SIGNET, 1u)
+                    try {
+                        transaction.review()
+                        error("stale transaction remained readable")
+                    } catch (_: SessionException.InvalidState) { }
+                }
+            }
+        }
+    }
+
     private inline fun <T : AutoCloseable> disposing(value: T, action: (T) -> Unit) {
         try {
             action(value)
