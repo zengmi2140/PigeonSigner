@@ -21,3 +21,43 @@ for name, case_id in [("review", "payment-and-change"), ("multi", "two-inputs")]
 
 # Approved external public seed UI matrix remains in the independent test APK only.
 (output / "seed-ui.bin").write_bytes((root / "test-vectors/input/seed-ui.bin").read_bytes())
+
+# Reuse A-012 public external cases for the product review UI, never main assets.
+import io
+import struct
+matrix = io.BytesIO()
+def number(value):
+    matrix.write(struct.pack('>i', value))
+def text(value):
+    raw = value.encode('utf-8')
+    assert len(raw) <= 65535
+    matrix.write(struct.pack('>H', len(raw)))
+    matrix.write(raw)
+shield = json.loads((root / 'test-vectors/psbt/shieldsigner.json').read_text())
+number(len(vectors['cases']) + len(shield['cases']))
+for source, cases in [(vectors, vectors['cases']), (shield, shield['cases'])]:
+    for case in cases:
+        text(case['id'])
+        if source is vectors:
+            indices = source['wallets'][case['wallet']]['word_indices']
+            text('signet')
+        else:
+            indices = [0] * 11 + [3]
+            text('bitcoin')
+        number(len(indices))
+        for index in indices:
+            matrix.write(struct.pack('>H', index))
+        payload = base64.b64decode(case['psbt_base64'], validate=True)
+        number(len(payload)); matrix.write(payload)
+        expected = case['expected']
+        text(expected['result'])
+        text(expected.get('reason', ''))
+        matrix.write(struct.pack('>q', expected.get('fee_sat', -1)))
+        number(expected.get('payment_count', -1))
+        number(expected.get('change_count', -1))
+        matrix.write(struct.pack('>q', expected.get('lock_time', -1)))
+        warnings = expected.get('warnings', [])
+        number(len(warnings))
+        for warning in warnings:
+            text(warning)
+(output / 'reviews.bin').write_bytes(matrix.getvalue())

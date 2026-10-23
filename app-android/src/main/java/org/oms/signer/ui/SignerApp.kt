@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.oms.signer.ui.transaction.ReviewScreen
+import org.oms.signer.ui.transaction.AddressDetailScreen
+import org.oms.signer.ui.transaction.RejectionScreen
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
 import org.oms.signer.bindings.AddressChain
@@ -171,12 +174,9 @@ fun SignerApp(
                         Action("重新开始",primary=false,onClick=session::restartScanner)
                         Action("返回",primary=false,onClick=session::leaveScanner)
                     }
-                    HostPage.PSBT_READY -> {
-                        Kicker("交易已接收")
-                        Heading("扫码完成")
-                        Body("已接收 ${state.receivedPsbtBytes} 字节。交易尚未审核，尚未签名。")
-                        Action("返回钱包",onClick=session::leaveScanner)
-                    }
+                    HostPage.REVIEW -> ReviewScreen(state,session)
+                    HostPage.ADDRESS_DETAIL -> state.detailAddress?.let { AddressDetailScreen(it,session::returnToReview) }
+                    HostPage.REJECTED -> RejectionScreen(state,session)
                     HostPage.WORDS -> WordKeyboard(state, session, wordList)
                     HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
                     HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
@@ -395,15 +395,15 @@ fun SignerApp(
     }
 }
 @Composable private fun Kicker(text: String) { Text(text, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold) }
-@Composable private fun Heading(text: String) { Text(text, fontSize = 28.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold) }
-@Composable private fun Body(text: String) { Text(text, fontSize = 16.sp, lineHeight = 25.sp, color = Muted) }
+@Composable internal fun Heading(text: String) { Text(text, fontSize = 28.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold) }
+@Composable internal fun Body(text: String) { Text(text, fontSize = 16.sp, lineHeight = 25.sp, color = Muted) }
 @Composable private fun Rule(number: String, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(number, fontFamily = FontFamily.Monospace, color = Ink, fontSize = 16.sp)
         Text(text, fontSize = 16.sp, lineHeight = 25.sp)
     }
 }
-@Composable private fun Action(text: String, enabled: Boolean = true, primary: Boolean = true, onClick: () -> Unit) {
+@Composable internal fun Action(text: String, enabled: Boolean = true, primary: Boolean = true, onClick: () -> Unit) {
     val modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     if (primary) Button(onClick, modifier, enabled, shape = RoundedCornerShape(8.dp),
         colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(text, fontSize = 16.sp) }

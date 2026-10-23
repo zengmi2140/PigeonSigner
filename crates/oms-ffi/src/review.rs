@@ -42,6 +42,7 @@ pub struct ReviewSnapshot {
     pub fee_sat: u64,
     pub vsize: u64,
     pub fee_rate_tenths: u64,
+    pub fee_rate: String,
     pub signed_inputs: Vec<u32>,
     pub payments: Vec<PaymentView>,
     pub change: Vec<ChangeView>,
@@ -69,6 +70,7 @@ fn snapshot(
         fee_sat: review.fee_sat(),
         vsize: review.vsize(),
         fee_rate_tenths: review.fee_rate_tenths(),
+        fee_rate: review.fee_rate(),
         signed_inputs: review.signed_inputs(),
         payments: review
             .payments()

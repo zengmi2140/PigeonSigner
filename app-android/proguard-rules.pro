@@ -68,3 +68,17 @@
 -keep class org.oms.signer.qr.AccountQrKt {
     public static byte[] accountCbor(org.oms.signer.bindings.AccountExportView);
 }
+# Public frozen review observation ABI for independent release acceptance.
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public void showPsbtScanner();
+    public void showSeedScanner();
+    public void endSession(boolean);
+    public static void endSession$default(org.oms.signer.session.SessionController, boolean, int, java.lang.Object);
+    public void changeAccount-**(...);
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public org.oms.signer.bindings.ReviewSnapshot getReview();
+    public org.oms.signer.session.RejectionView getRejection();
+    public boolean getReviewConfirmed();
+}
+-keep class org.oms.signer.session.RejectionView { *; }

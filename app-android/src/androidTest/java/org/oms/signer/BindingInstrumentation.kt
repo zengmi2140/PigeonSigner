@@ -15,11 +15,13 @@ import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
 
 class BindingInstrumentation : HostInstrumentation() {
+    private var reviewSuite = false
     private var hostSuite = false
     private var qrSuite = false
     private var cameraSuite = false
     private var accountSuite = false
     override fun onCreate(arguments: Bundle?) {
+        reviewSuite = arguments?.getString("suite") == "review"
         accountSuite = arguments?.getString("suite") == "account"
         cameraSuite = arguments?.getString("suite") == "camera"
         qrSuite = arguments?.getString("suite") == "qr"
@@ -31,6 +33,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (reviewSuite) {checkReviewUi(this);return}
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))

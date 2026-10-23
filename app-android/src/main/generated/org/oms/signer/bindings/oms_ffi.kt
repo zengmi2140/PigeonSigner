@@ -3239,6 +3239,8 @@ data class ReviewSnapshot (
     ,
     var `feeRateTenths`: kotlin.ULong
     ,
+    var `feeRate`: kotlin.String
+    ,
     var `signedInputs`: List<kotlin.UInt>
     ,
     var `payments`: List<PaymentView>
@@ -3272,6 +3274,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterSequenceUInt.read(buf),
             FfiConverterSequenceTypePaymentView.read(buf),
             FfiConverterSequenceTypeChangeView.read(buf),
@@ -3290,6 +3293,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.allocationSize(value.`feeSat`) +
             FfiConverterULong.allocationSize(value.`vsize`) +
             FfiConverterULong.allocationSize(value.`feeRateTenths`) +
+            FfiConverterString.allocationSize(value.`feeRate`) +
             FfiConverterSequenceUInt.allocationSize(value.`signedInputs`) +
             FfiConverterSequenceTypePaymentView.allocationSize(value.`payments`) +
             FfiConverterSequenceTypeChangeView.allocationSize(value.`change`) +
@@ -3307,6 +3311,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.write(value.`feeSat`, buf)
             FfiConverterULong.write(value.`vsize`, buf)
             FfiConverterULong.write(value.`feeRateTenths`, buf)
+            FfiConverterString.write(value.`feeRate`, buf)
             FfiConverterSequenceUInt.write(value.`signedInputs`, buf)
             FfiConverterSequenceTypePaymentView.write(value.`payments`, buf)
             FfiConverterSequenceTypeChangeView.write(value.`change`, buf)

@@ -9,6 +9,7 @@ val prepareBindingFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/seedsigner.json"))
+    inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/shieldsigner.json"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-binding-fixtures.py"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/input/seed-ui.bin"))
     outputs.dir(layout.buildDirectory.dir("generated/binding-fixtures"))
@@ -124,7 +125,7 @@ val qrChecks by tasks.registering(JavaExec::class) {
 }
 // AGP's legacy asset source set does not retain the FileCollection producer.
 tasks.matching { it.name.contains("AndroidTest") }.configureEach {
-    dependsOn(prepareQrFixtures)
+    dependsOn(prepareQrFixtures,prepareBindingFixtures)
 }
 
 val cameraChecks by tasks.registering(JavaExec::class) {
@@ -138,6 +139,14 @@ val cameraChecks by tasks.registering(JavaExec::class) {
 val accountChecks by tasks.registering(JavaExec::class) {
     dependsOn("compileDebugUnitTestKotlin",buildRust,prepareQrFixtures)
     mainClass.set("org.oms.signer.account.AccountChecksKt")
+    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
+    workingDir(projectDir)
+}
+
+val reviewChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareBindingFixtures)
+    mainClass.set("org.oms.signer.transaction.ReviewChecksKt")
     classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
     systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
     workingDir(projectDir)

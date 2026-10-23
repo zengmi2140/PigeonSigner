@@ -205,6 +205,12 @@ impl TransactionReview {
         self.fee_sat.saturating_mul(10) / self.vsize.max(1)
     }
 
+    /// Display the already computed fee rate without platform floating point.
+    pub fn fee_rate(&self) -> String {
+        let tenths = self.fee_rate_tenths();
+        format!("{}.{:01}", tenths / 10, tenths % 10)
+    }
+
     pub fn payments(&self) -> &[Payment] {
         &self.payments
     }

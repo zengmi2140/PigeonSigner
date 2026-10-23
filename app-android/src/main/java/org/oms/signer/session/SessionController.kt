@@ -26,10 +26,14 @@ import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
+import org.oms.signer.bindings.Transaction
+import org.oms.signer.bindings.ReviewSnapshot
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, PSBT_READY, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
+data class RejectionView(val code: String, val reason: String)
+
 data class HostState(
     val page: HostPage,
     val busy: Boolean = false,
@@ -60,6 +64,10 @@ data class HostState(
     val scanPercent: Int = 0,
     val scanCameraRunning: Boolean = false,
     val receivedPsbtBytes: Int = 0,
+    val review: ReviewSnapshot? = null,
+    val rejection: RejectionView? = null,
+    val reviewConfirmed: Boolean = false,
+    val detailAddress: String? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -76,7 +84,7 @@ class SessionController(
     private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE))
     val state = mutableState.asStateFlow()
     private val cameraDrains=mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
-    private var pendingPsbt: ByteArray? = null
+    @Volatile private var transaction: Transaction? = null
     private var entry: SeedEntry? = null
     @Volatile private var wallet: WalletSession? = null
     private var fingerprint: ByteArray? = null // Public identifier, never seed material.
@@ -117,7 +125,6 @@ class SessionController(
     fun showPsbtScanner() {
         checkOwner()
         if (available() && state.value.page == HostPage.WALLET) {
-            pendingPsbt=null
             update { it.copy(page=HostPage.PSBT_SCAN,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
         }
     }
@@ -132,11 +139,10 @@ class SessionController(
         if (!available()) return
         val page=when(state.value.page) {
             HostPage.SEED_SCAN -> HostPage.IMPORT
-            HostPage.PSBT_SCAN,HostPage.PSBT_READY -> HostPage.WALLET
+            HostPage.PSBT_SCAN -> HostPage.WALLET
             HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
             else -> return
         }
-        pendingPsbt=null
         update { it.copy(page=page,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
     }
     fun scanCameraRunning(running:Boolean) {
@@ -171,12 +177,55 @@ class SessionController(
         when(result) {
             is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent=result.percent) }
             is org.oms.signer.camera.PublicScanResult.Psbt -> {
-                pendingPsbt=result.bytes
-                update { it.copy(page=HostPage.PSBT_READY,receivedPsbtBytes=result.bytes.size) }
+                importTransaction(result.bytes)
             }
             is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
             else -> Unit
         }
+    }
+
+    private fun importTransaction(bytes: ByteArray) {
+        // The only transaction parser and policy authority is Rust Flow::import.
+        submit(work = {
+            transaction?.close()
+            val current = requireNotNull(wallet).importTransaction(bytes)
+            transaction = current
+            try { Pair(current.review(), null) }
+            catch (failure: SessionException.ReviewRejected) {
+                Pair<ReviewSnapshot?, RejectionView?>(null, RejectionView(failure.code, failure.reason))
+            }
+        }) { result -> update { it.copy(page=if(result.first!=null) HostPage.REVIEW else HostPage.REJECTED,
+            review=result.first,rejection=result.second,reviewConfirmed=false,detailAddress=null,scanError=null,
+            scanRevision=it.scanRevision+1,receivedPsbtBytes=bytes.size) } }
+    }
+    fun confirmReview(sessionId: ULong, transactionId: ULong) {
+        checkOwner()
+        val shown=state.value.review ?: return
+        if(!available() || state.value.page!=HostPage.REVIEW ||
+            shown.sessionId!=sessionId || shown.transactionId!=transactionId)return
+        submit(work={requireNotNull(transaction).review()}) { current ->
+            if(current.sessionId==shown.sessionId && current.transactionId==shown.transactionId)update {it.copy(reviewConfirmed=true)}
+        }
+    }
+    fun showTransactionAddress(address: String) {
+        checkOwner()
+        val review=state.value.review ?: return
+        if(!available() || state.value.page!=HostPage.REVIEW)return
+        val permitted=review.payments.any { (it.destination as? org.oms.signer.bindings.PaymentDestination.Address)?.address==address } ||
+            review.change.any {it.address==address}
+        if(permitted)update {it.copy(page=HostPage.ADDRESS_DETAIL,detailAddress=address)}
+    }
+    fun returnToReview() {
+        checkOwner()
+        if(available() && state.value.page==HostPage.ADDRESS_DETAIL)update {it.copy(page=HostPage.REVIEW,detailAddress=null)}
+    }
+    fun discardTransaction() {
+        checkOwner()
+        if(!available() || state.value.page !in listOf(HostPage.REVIEW,HostPage.ADDRESS_DETAIL,HostPage.REJECTED))return
+        submit(work={
+            val old=transaction;transaction=null
+            try { old?.discardReview() } finally {old?.close()}
+        }) {update {it.copy(page=HostPage.WALLET,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0)}}
     }
 
     fun showWordEntry() = navigate(HostPage.WORDS, HostPage.IMPORT)
@@ -364,9 +413,10 @@ class SessionController(
     }) { result -> update { it.copy(page = HostPage.ACCOUNT, wallet = result.first, receiveAddress = result.second, wordCount = 0) } }
 
     fun changeAccount(network: AppNetwork, account: UInt) = submit(work = {
+        transaction?.close(); transaction=null
         requireNotNull(wallet).changeAccount(network, account)
         Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
+    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
 
     fun showAccountQr() {
         checkOwner()
@@ -481,7 +531,6 @@ class SessionController(
         if (closing) return
         closing = true
         clearInputBuffers()
-        pendingPsbt=null
         generation++
         backgroundAt = null
         expiryJob?.cancel()
@@ -502,6 +551,8 @@ class SessionController(
                             wallet?.endSession()
                         } finally {
                             try {
+                                transaction?.close()
+                                transaction = null
                                 wallet?.close()
                                 wallet = null
                             } finally {

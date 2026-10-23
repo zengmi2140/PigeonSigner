@@ -6,13 +6,13 @@ import sys
 import time
 
 mode = sys.argv[1]
-assert mode in ('exit', 'timeout', 'typed', 'matrix', 'camera', 'account')
+assert mode in ('exit', 'timeout', 'typed', 'matrix', 'camera', 'account', 'review')
 adb = ['adb', '-d']
 start_case = sys.argv[2] if len(sys.argv) > 2 else '0'
 assert start_case in tuple(str(i) for i in range(7))
 subprocess.run(adb + ['shell', 'am', 'force-stop', 'org.oms.signer'], check=True)
 started = time.monotonic()
-process = subprocess.Popen(adb + ['shell', 'am', 'instrument', '-w', '-e', 'suite', mode if mode in ('camera', 'account') else 'host',
+process = subprocess.Popen(adb + ['shell', 'am', 'instrument', '-w', '-e', 'suite', mode if mode in ('camera', 'account', 'review') else 'host',
     '-e', 'mode', mode, '-e', 'start_case', start_case, 'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 lines = []
