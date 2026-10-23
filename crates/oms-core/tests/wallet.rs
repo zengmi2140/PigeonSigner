@@ -284,3 +284,43 @@ fn scanned_receive_addresses_are_compared_with_the_descriptor() {
         Err(WalletError::InvalidAddress)
     );
 }
+
+#[test]
+fn exported_account_and_addresses_match_external_offline_accounts() {
+    let fixtures: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/qr/native-accounts.json"
+    ))
+    .expect("external accounts");
+    let signer = TestSeedSigner::new();
+    for case in fixtures["cases"].as_array().expect("cases") {
+        let network = if case["network"] == "bitcoin" {
+            Network::Bitcoin
+        } else {
+            Network::Signet
+        };
+        let account = case["account"].as_u64().expect("account") as u32;
+        let current = wallet(&signer, network, account);
+        let export = current.export_account().expect("export");
+        assert_eq!(export.text, case["text_qr"].as_str().expect("text"));
+        let raw = base58::decode_check(case["xpub"].as_str().expect("xpub")).expect("base58");
+        assert_eq!(export.public_key.as_slice(), &raw[45..78]);
+        assert_eq!(export.chain_code.as_slice(), &raw[13..45]);
+        assert_eq!(export.parent_fingerprint.as_slice(), &raw[5..9]);
+        assert_eq!(export.fingerprint, [0x73, 0xc5, 0xda, 0x0a]);
+        assert_eq!(
+            (export.coin_type, export.account),
+            (network.coin_type(), account)
+        );
+        for (name, chain) in [("receive", Chain::Receive), ("change", Chain::Change)] {
+            for (index, address) in case[name].as_array().expect("addresses").iter().enumerate() {
+                assert_eq!(
+                    current
+                        .address(chain, index as u32)
+                        .expect("derived")
+                        .to_string(),
+                    address.as_str().expect("address")
+                );
+            }
+        }
+    }
+}

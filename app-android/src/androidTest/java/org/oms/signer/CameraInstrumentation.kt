@@ -10,14 +10,14 @@ import org.oms.signer.camera.SeedFrameResult
 import org.oms.signer.session.HostPage
 
 /** No screenshots; injected native fixtures do not count as optical acceptance. */
-fun checkCameraPipeline(test:Instrumentation) {
+fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     fun await(condition:()->Boolean) {
         val deadline=SystemClock.elapsedRealtime()+15000
         while(!condition()) {check(SystemClock.elapsedRealtime()<deadline) {"camera integration timeout"};SystemClock.sleep(100)}
     }
     fun find(node:AccessibilityNodeInfo?,text:String):AccessibilityNodeInfo? {
         if(node==null)return null
-        if(node.text?.toString()==text)return node
+        if(node.isVisibleToUser && (node.text?.toString()==text || node.contentDescription?.toString()==text))return node
         for(i in 0 until node.childCount) {val found=find(node.getChild(i),text);if(found!=null)return found}
         return null
     }
@@ -25,17 +25,32 @@ fun checkCameraPipeline(test:Instrumentation) {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
         return find(test.uiAutomation.rootInActiveWindow,text)
     }
-    fun scroll(node:AccessibilityNodeInfo?):Boolean {
+    fun scroll(node:AccessibilityNodeInfo?,action:Int=AccessibilityNodeInfo.ACTION_SCROLL_FORWARD):Boolean {
         if(node==null)return false
-        if(node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true
-        for(i in 0 until node.childCount)if(scroll(node.getChild(i)))return true
+        if(node.isScrollable && node.performAction(action))return true
+        for(i in 0 until node.childCount)if(scroll(node.getChild(i),action))return true
         return false
     }
     fun click(text:String) {
-        await {if(node(text)!=null)true else {scroll(test.uiAutomation.rootInActiveWindow);false}}
-        var found=checkNotNull(node(text))
-        while(!found.isClickable && found.parent!=null)found=found.parent
-        check(found.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {"camera control not clickable"}
+        fun attempt():Boolean {
+            var found=node(text)
+            while(found!=null) {
+                if(found.isVisibleToUser && found.isEnabled && found.isClickable && found.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true
+                found=found.parent
+            }
+            return false
+        }
+        if(attempt()) {test.waitForIdleSync();return}
+        for(step in 0 until 6) {
+            if(!scroll(test.uiAutomation.rootInActiveWindow,AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))break
+            SystemClock.sleep(250)
+            if(attempt()) {test.waitForIdleSync();return}
+        }
+        try {
+            await {
+                if(attempt())true else {scroll(test.uiAutomation.rootInActiveWindow);SystemClock.sleep(250);false}
+            }
+        } catch(failure:Exception) {throw IllegalStateException("no visible enabled action: $text",failure)}
         test.waitForIdleSync()
     }
     // Scan a known native fixture, then dispose without transfer: no owner may survive close.
@@ -66,6 +81,11 @@ fun checkCameraPipeline(test:Instrumentation) {
     SystemClock.sleep(700)
     test.runOnMainSync {test.targetContext.startActivity(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))}
     await {activity.session.state.value.foreground && node("相机已开启")!=null}
+    if(accountSuite) {
+        val candidate=org.oms.signer.bindings.SeedEntry()
+        repeat(11) {candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
+        test.runOnMainSync {activity.session.acceptScannedSeed(candidate)}
+    } else {
     val candidate=SeedFrameScanner()
     val stream=java.io.DataInputStream(test.context.assets.open("vector4_compact.luma"))
     val frame=ByteArray(240*240)
@@ -76,6 +96,7 @@ fun checkCameraPipeline(test:Instrumentation) {
         val imported=checkNotNull(candidate.takeImported())
         test.runOnMainSync {activity.session.acceptScannedSeed(imported)}
     } finally {java.util.Arrays.fill(frame,0.toByte());candidate.close()}
+    }
     await {activity.session.state.value.page==HostPage.PASSPHRASE_CHOICE}
     click("跳过 passphrase")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
@@ -100,9 +121,10 @@ fun checkCameraPipeline(test:Instrumentation) {
         val decoded=publicScanner.receive(publicFrame)
         check(decoded is org.oms.signer.camera.PublicScanResult.Psbt && decoded.bytes.contentEquals(expected))
     } finally {cases.close();publicScanner.close()}
+    if(accountSuite)checkAccountUi(test,activity,::click,::await)
     test.sendStatus(1,Bundle().apply {
         putString("camera_checks","PASS: native candidate discard/transfer; real camera repeated reopen and HOME/resume; explicit passphrase/fingerprint; public camera restart and native transport; optical untested")
-        putInt("pid",android.os.Process.myPid());putString("ready","camera")
+        putInt("pid",android.os.Process.myPid());putString("ready",if(accountSuite) "account" else "camera")
     })
     test.runOnMainSync {activity.session.requestEnd()}
     click("结束会话并退出")

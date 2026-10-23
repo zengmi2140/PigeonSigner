@@ -71,7 +71,8 @@ class MainActivity : ComponentActivity() {
                     HostPage.CAMERA_CHECK -> session.showGuide()
                     HostPage.HOME, HostPage.GUIDE -> session.endSession()
                     HostPage.IMPORT -> session.cancelEmptyImport()
-                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.PSBT_READY -> session.leaveScanner()
+                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.PSBT_READY,HostPage.ADDRESS_SCAN -> session.leaveScanner()
+                    HostPage.ACCOUNT_QR,HostPage.ADDRESS -> session.returnToWallet()
                     HostPage.ACCOUNT -> if (state.editingAccount) session.keepAccount() else session.requestEnd()
                     else -> session.requestEnd()
                 }

@@ -1,0 +1,91 @@
+{
+  "source": "Pinned Ian Coleman 0.5.6 bitcoinjs module, offline library execution; python-mnemonic b57a5ad77a981e743f4167ab2f7927a55c1e82a8",
+  "html_sha256": "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a",
+  "mnemonic_source": "BIP39 trezor-english-0, empty passphrase; public test fixture only",
+  "cases": [
+    {
+      "network": "bitcoin",
+      "coin_type": 0,
+      "account": 0,
+      "fingerprint": "73c5da0a",
+      "xpub": "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
+      "text_qr": "[73c5da0a/84h/0h/0h]xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
+      "receive": [
+        "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+        "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g",
+        "bc1qp59yckz4ae5c4efgw2s5wfyvrz0ala7rgvuz8z"
+      ],
+      "change": [
+        "bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el",
+        "bc1qggnasd834t54yulsep6fta8lpjekv4zj6gv5rf",
+        "bc1qn8alfh45rlsj44pcdt0f2cadtztgnz4gq3h3uf"
+      ],
+      "parent_fingerprint": "7ef32bdb",
+      "chain_code": "4a53a0ab21b9dc95869c4e92a161194e03c0ef3ff5014ac692f433c4765490fc",
+      "public_key": "02707a62fdacc26ea9b63b1c197906f56ee0180d0bcf1966e1a2da34f5f3a09a9b"
+    },
+    {
+      "network": "bitcoin",
+      "coin_type": 0,
+      "account": 1,
+      "fingerprint": "73c5da0a",
+      "xpub": "xpub6CatWdiZiodmYVtWLtEQsAg1H9ooS1bmsJUBwQ83FE1Fyk386FWcyicJgEZv3quZSJKA5dh5Lo2PbubMGxCfZtRthV6ST2qquL9w3HSzcUn",
+      "text_qr": "[73c5da0a/84h/0h/1h]xpub6CatWdiZiodmYVtWLtEQsAg1H9ooS1bmsJUBwQ83FE1Fyk386FWcyicJgEZv3quZSJKA5dh5Lo2PbubMGxCfZtRthV6ST2qquL9w3HSzcUn",
+      "receive": [
+        "bc1qku0qh0mc00y8tk0n65x2tqw4trlspak0fnjmfz",
+        "bc1qx0tpa0ctsy5v8xewdkpf69hhtz5cw0rf5uvyj6",
+        "bc1qtyhvpd5mlhuvcwhsy976ayq2ewa9pa6ljgt7z5"
+      ],
+      "change": [
+        "bc1qt0x83f5vmnapgl2gjj9r3d67rcghvjaqrvgpck",
+        "bc1qa7mufelw8xtut05n0pt8cn7dwfy99lhwxp93yf",
+        "bc1q5zg8q73m6mdqnra9ut8taan3derlhgjmt0lev8"
+      ],
+      "parent_fingerprint": "7ef32bdb",
+      "chain_code": "cd432b179d8421cfdcd6f9747d465e158dec3263829cb445ed7ebd16a1c78768",
+      "public_key": "027570d308cd8e665dccd70342e81959c6a466a631e987b940569d5670e35f39cd"
+    },
+    {
+      "network": "signet",
+      "coin_type": 1,
+      "account": 0,
+      "fingerprint": "73c5da0a",
+      "xpub": "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M",
+      "text_qr": "[73c5da0a/84h/1h/0h]tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M",
+      "receive": [
+        "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl",
+        "tb1qd7spv5q28348xl4myc8zmh983w5jx32cjhkn97",
+        "tb1qxdyjf6h5d6qxap4n2dap97q4j5ps6ua8sll0ct"
+      ],
+      "change": [
+        "tb1q9u62588spffmq4dzjxsr5l297znf3z6j5p2688",
+        "tb1qkwgskuzmmwwvqajnyr7yp9hgvh5y45kg8wvdmd",
+        "tb1q2vma00td2g9llw8hwa8ny3r774rtt7aenfn5zu"
+      ],
+      "parent_fingerprint": "0ef4b1af",
+      "chain_code": "3c8c2037ee4c1621da0d348db51163709a622d0d2838dde6d8419c51f6301c62",
+      "public_key": "03b88e0fbe3f646337ed93bc0c0f3b843fcf7d2589e5ec884754e6402027a890b4"
+    },
+    {
+      "network": "signet",
+      "coin_type": 1,
+      "account": 1,
+      "fingerprint": "73c5da0a",
+      "xpub": "tpubDC8msFGeGuwnP2xwTZBBZSie1BLgRAkJhgzpFYTdpGgZNzguXQhNDVWp7mJbHJUjQQvV2myLU9dkx67a7VAUnzY7yT7nvhHj7FgS4oNivvq",
+      "text_qr": "[73c5da0a/84h/1h/1h]tpubDC8msFGeGuwnP2xwTZBBZSie1BLgRAkJhgzpFYTdpGgZNzguXQhNDVWp7mJbHJUjQQvV2myLU9dkx67a7VAUnzY7yT7nvhHj7FgS4oNivvq",
+      "receive": [
+        "tb1qp7shgcwx3mpzgxjvff0d77vuhchcldzfy60x6s",
+        "tb1qynt29nsj8j972la4lu3efu42m5us2svmc8ekx8",
+        "tb1qpcp2dkjrrc6ltktdur4z8yqp3vkyj2nz5ygpz2"
+      ],
+      "change": [
+        "tb1qkvjfredfz59jwvqru7a2spvugqd7dlx6e4aqvm",
+        "tb1q7yr68q7t7l0wg7yt7s9jtytrzk7x7x80edqdjg",
+        "tb1qnctdxjzx5r6x0g04qhe2rk2mz3j6rq5jhxkn6s"
+      ],
+      "parent_fingerprint": "0ef4b1af",
+      "chain_code": "b77c83bbc286ab388fded611aa5adebb8d3932c44005ecda4295198b1598eaaf",
+      "public_key": "03ad1e393861a74d4cbf8e5ffb86fa0d91ae674b684aa031bd21a4437259f1d69d"
+    }
+  ]
+}

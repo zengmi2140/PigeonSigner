@@ -23,6 +23,6 @@ pub use qr::{
     QrLimits, QrScanner, ScanError, ScanEvent,
 };
 pub use wallet::{
-    AddressCheck, Chain, CurrentWallet, Network, WalletError, bip84_account_path,
+    AccountExport, AddressCheck, Chain, CurrentWallet, Network, WalletError, bip84_account_path,
     read_master_fingerprint,
 };

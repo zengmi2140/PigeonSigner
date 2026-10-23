@@ -101,6 +101,11 @@ impl WalletSession {
             descriptor: wallet.descriptor().to_string(),
         })
     }
+    pub fn export_account(&self) -> Result<crate::AccountExportView, SessionError> {
+        let guard = self.lock()?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        Ok(state.wallet.export_account()?.into())
+    }
     pub fn change_account(&self, network: AppNetwork, account: u32) -> Result<(), SessionError> {
         let mut guard = self.lock()?;
         let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;

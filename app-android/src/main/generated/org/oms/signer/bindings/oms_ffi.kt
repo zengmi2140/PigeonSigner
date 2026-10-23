@@ -770,6 +770,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_end_session(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
@@ -888,6 +890,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_export_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1107,6 +1111,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_end_session() != 886) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_export_account() != 22551) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_snapshot() != 65239) {
@@ -2706,6 +2713,8 @@ public interface WalletSessionInterface {
 
     fun `endSession`()
 
+    fun `exportAccount`(): AccountExportView
+
     fun `snapshot`(): WalletSnapshot
 
     fun `verifyAddress`(`chain`: AddressChain, `index`: kotlin.UInt, `scanned`: kotlin.String): AddressResult
@@ -2863,6 +2872,20 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
+    @Throws(SessionException::class)override fun `exportAccount`(): AccountExportView {
+            return FfiConverterTypeAccountExportView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_export_account(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(SessionException::class)override fun `snapshot`(): WalletSnapshot {
             return FfiConverterTypeWalletSnapshot.lift(
     callWithHandle {
@@ -2925,6 +2948,69 @@ public object FfiConverterTypeWalletSession: FfiConverter<WalletSession, Long> {
 
     override fun write(value: WalletSession, buf: ByteBuffer) {
         buf.putLong(lower(value))
+    }
+}
+
+
+
+data class AccountExportView (
+    var `fingerprint`: kotlin.ByteArray
+    ,
+    var `parentFingerprint`: kotlin.ByteArray
+    ,
+    var `publicKey`: kotlin.ByteArray
+    ,
+    var `chainCode`: kotlin.ByteArray
+    ,
+    var `coinType`: kotlin.UInt
+    ,
+    var `account`: kotlin.UInt
+    ,
+    var `text`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountExportView: FfiConverterRustBuffer<AccountExportView> {
+    override fun read(buf: ByteBuffer): AccountExportView {
+        return AccountExportView(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AccountExportView) = (
+            FfiConverterByteArray.allocationSize(value.`fingerprint`) +
+            FfiConverterByteArray.allocationSize(value.`parentFingerprint`) +
+            FfiConverterByteArray.allocationSize(value.`publicKey`) +
+            FfiConverterByteArray.allocationSize(value.`chainCode`) +
+            FfiConverterUInt.allocationSize(value.`coinType`) +
+            FfiConverterUInt.allocationSize(value.`account`) +
+            FfiConverterString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: AccountExportView, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`fingerprint`, buf)
+            FfiConverterByteArray.write(value.`parentFingerprint`, buf)
+            FfiConverterByteArray.write(value.`publicKey`, buf)
+            FfiConverterByteArray.write(value.`chainCode`, buf)
+            FfiConverterUInt.write(value.`coinType`, buf)
+            FfiConverterUInt.write(value.`account`, buf)
+            FfiConverterString.write(value.`text`, buf)
     }
 }
 

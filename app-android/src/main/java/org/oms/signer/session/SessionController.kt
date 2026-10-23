@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.oms.signer.bindings.AccountExportView
+import org.oms.signer.bindings.AddressResult
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.input.WordPrefix
 import org.oms.signer.input.SecretPassphrase
@@ -26,7 +28,7 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, PSBT_READY, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, PSBT_READY, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
 data class HostState(
     val page: HostPage,
@@ -47,6 +49,12 @@ data class HostState(
     val unicodeDigits: Int = 0,
     val passphraseUsed: Boolean = false,
     val receiveAddress: String? = null,
+    val accountExport: AccountExportView? = null,
+    val addressChain: AddressChain = AddressChain.RECEIVE,
+    val addressIndex: UInt = 0u,
+    val selectedAddress: String? = null,
+    val addressResult: AddressResult? = null,
+    val addressError: String? = null,
     val scanRevision: Long = 0,
     val scanError: String? = null,
     val scanPercent: Int = 0,
@@ -115,7 +123,7 @@ class SessionController(
     }
     fun restartScanner() {
         checkOwner()
-        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN)) {
+        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN)) {
             update { it.copy(scanError=null,scanPercent=0,scanRevision=it.scanRevision+1) }
         }
     }
@@ -125,6 +133,7 @@ class SessionController(
         val page=when(state.value.page) {
             HostPage.SEED_SCAN -> HostPage.IMPORT
             HostPage.PSBT_SCAN,HostPage.PSBT_READY -> HostPage.WALLET
+            HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
             else -> return
         }
         pendingPsbt=null
@@ -149,7 +158,16 @@ class SessionController(
     }
     fun publicScanResult(result:org.oms.signer.camera.PublicScanResult) {
         checkOwner()
-        if (!available() || state.value.page!=HostPage.PSBT_SCAN) return
+        if (!available()) return
+        if(state.value.page==HostPage.ADDRESS_SCAN) {
+            when(result) {
+                is org.oms.signer.camera.PublicScanResult.Address -> verifyScannedAddress(result.text)
+                is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
+                else -> Unit
+            }
+            return
+        }
+        if(state.value.page!=HostPage.PSBT_SCAN)return
         when(result) {
             is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent=result.percent) }
             is org.oms.signer.camera.PublicScanResult.Psbt -> {
@@ -348,7 +366,60 @@ class SessionController(
     fun changeAccount(network: AppNetwork, account: UInt) = submit(work = {
         requireNotNull(wallet).changeAccount(network, account)
         Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false) } }
+    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
+
+    fun showAccountQr() {
+        checkOwner()
+        if(state.value.page!=HostPage.WALLET)return
+        submit(work={requireNotNull(wallet).exportAccount()}) {data ->
+            update {it.copy(page=HostPage.ACCOUNT_QR,accountExport=data)}
+        }
+    }
+    fun returnToWallet() {
+        checkOwner()
+        if(available() && state.value.page in listOf(HostPage.ACCOUNT_QR,HostPage.ADDRESS,HostPage.ADDRESS_SCAN)) {
+            update {it.copy(page=HostPage.WALLET,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1)}
+        }
+    }
+    fun showAddress() {
+        checkOwner()
+        if(state.value.page!=HostPage.WALLET)return
+        submit(work={requireNotNull(wallet).address(AddressChain.RECEIVE,0u)}) {address ->
+            update {it.copy(page=HostPage.ADDRESS,addressChain=AddressChain.RECEIVE,addressIndex=0u,selectedAddress=address,addressResult=null,addressError=null)}
+        }
+    }
+    fun selectAddress(chain:AddressChain,index:UInt) {
+        checkOwner()
+        if(state.value.page!=HostPage.ADDRESS || !available())return
+        update {it.copy(selectedAddress=null,addressResult=null,addressError=null)}
+        submit(work={
+            try {Pair(requireNotNull(wallet).address(chain,index),false)}
+            catch(failure:SessionException) {
+                if(failure !is SessionException.InvalidAccount)throw failure
+                Pair<String?,Boolean>(null,true)
+            }
+        }) {result ->
+            if(result.second)update {it.copy(addressError="地址索引超出范围，请使用小于 2147483648 的索引")}
+            else update {it.copy(addressChain=chain,addressIndex=index,selectedAddress=result.first)}
+        }
+    }
+    fun showAddressScanner() {
+        checkOwner()
+        if(available() && state.value.page==HostPage.ADDRESS && state.value.selectedAddress!=null) {
+            update {it.copy(page=HostPage.ADDRESS_SCAN,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1)}
+        }
+    }
+    private fun verifyScannedAddress(text:String) {
+        val chain=state.value.addressChain;val index=state.value.addressIndex
+        update {it.copy(page=HostPage.ADDRESS,addressResult=null,addressError=null)}
+        submit(work={
+            try { Pair(requireNotNull(wallet).verifyAddress(chain,index,text),false) }
+            catch(failure:SessionException) {
+                if(failure !is SessionException.InvalidAddress)throw failure
+                Pair<AddressResult?,Boolean>(null,true)
+            }
+        }) {result ->update {it.copy(addressResult=result.first,addressError=if(result.second) "不是有效的比特币地址或 bitcoin: URI" else null)}}
+    }
 
     fun showAccountSettings() {
         checkOwner()

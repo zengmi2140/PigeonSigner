@@ -18,7 +18,9 @@ class BindingInstrumentation : HostInstrumentation() {
     private var hostSuite = false
     private var qrSuite = false
     private var cameraSuite = false
+    private var accountSuite = false
     override fun onCreate(arguments: Bundle?) {
+        accountSuite = arguments?.getString("suite") == "account"
         cameraSuite = arguments?.getString("suite") == "camera"
         qrSuite = arguments?.getString("suite") == "qr"
         hostSuite = arguments?.getString("suite") == "host"
@@ -29,7 +31,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
-            if (cameraSuite) {checkCameraPipeline(this);return}
+            if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))
                 finish(Activity.RESULT_OK,result);return

@@ -9,7 +9,8 @@ mod types;
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{SeedEntry, Transaction, WalletSession};
 pub use types::{
-    AddressChain, AddressResult, AppNetwork, ImportStep, SessionError, WalletSnapshot,
+    AccountExportView, AddressChain, AddressResult, AppNetwork, ImportStep, SessionError,
+    WalletSnapshot,
 };
 
 use zeroizing_alloc::ZeroAlloc;

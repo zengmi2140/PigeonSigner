@@ -46,6 +46,30 @@ pub struct WalletSnapshot {
     pub descriptor: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AccountExportView {
+    pub fingerprint: Vec<u8>,
+    pub parent_fingerprint: Vec<u8>,
+    pub public_key: Vec<u8>,
+    pub chain_code: Vec<u8>,
+    pub coin_type: u32,
+    pub account: u32,
+    pub text: String,
+}
+impl From<oms_core::AccountExport> for AccountExportView {
+    fn from(data: oms_core::AccountExport) -> Self {
+        Self {
+            fingerprint: data.fingerprint.to_vec(),
+            parent_fingerprint: data.parent_fingerprint.to_vec(),
+            public_key: data.public_key.to_vec(),
+            chain_code: data.chain_code.to_vec(),
+            coin_type: data.coin_type,
+            account: data.account,
+            text: data.text,
+        }
+    }
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AddressResult {
     pub matches: bool,

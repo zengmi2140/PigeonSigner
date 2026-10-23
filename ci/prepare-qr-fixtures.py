@@ -29,3 +29,39 @@ path = ROOT / 'app-android/build/generated/qr-fixtures/cases.bin'
 path.parent.mkdir(parents=True, exist_ok=True)
 path.write_bytes(output)
 print(f'checked and packaged {len(records)} external public QR fixtures')
+
+# Account bytes were already accepted by Sparrow in stage 0.5 (A-025).
+for name in ('preparation/qr/account-case.json', 'preparation/qr/account-ur-frames.txt'):
+    source = next(item for item in index['sources'] if item['path'] == name)
+    path = ROOT / 'test-vectors' / name
+    assert hashlib.sha256(path.read_bytes()).hexdigest() == source['sha256']
+account = json.loads((ROOT / 'test-vectors/preparation/qr/account-case.json').read_text())
+frames = (ROOT / 'test-vectors/preparation/qr/account-ur-frames.txt').read_text().splitlines()
+assert len(frames) == 2
+output = bytearray(text(account['fingerprint']) + text(account['text_qr']))
+for chain in ('receive', 'change'):
+    addresses = account['core_expected'][chain]['addresses']
+    assert len(addresses) == 3
+    for address in addresses:
+        output += text(address)
+output += struct.pack('>I', len(frames))
+for frame in frames:
+    output += text(frame)
+path = ROOT / 'app-android/build/generated/qr-fixtures/account.bin'
+path.write_bytes(output)
+print('checked and packaged external account, six Core addresses and Sparrow-accepted UR frames')
+source = next(item for item in index['sources'] if item['path'] == 'qr/native-accounts.json')
+path = ROOT / 'test-vectors' / source['path']
+assert hashlib.sha256(path.read_bytes()).hexdigest() == source['sha256']
+native = json.loads(path.read_text())['cases']
+assert len(native) == 4
+output = bytearray(struct.pack('>I', len(native)))
+for case in native:
+    output += text(case['network']) + struct.pack('>I', case['account'])
+    for key in ('fingerprint', 'text_qr', 'parent_fingerprint', 'chain_code', 'public_key'):
+        output += text(case[key])
+    for chain in ('receive', 'change'):
+        for address in case[chain]:
+            output += text(address)
+(ROOT / 'app-android/build/generated/qr-fixtures/native-accounts.bin').write_bytes(output)
+print('checked and packaged four independently derived native account goldens')

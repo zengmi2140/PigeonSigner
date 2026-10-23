@@ -22,6 +22,7 @@ class PublicQrScanner(private val addressMode:Boolean=false,private val clock:()
     private val reader=zxingcpp.BarcodeReader()
     private val maxFrame=qrBudget().maxFrameBytes.toInt()
     private var terminal=false
+    private var closed=false
     fun scan(image:ImageProxy):PublicScanResult {
         if(terminal)return PublicScanResult.NoCode
         val codes=reader.read(image)
@@ -36,7 +37,11 @@ class PublicQrScanner(private val addressMode:Boolean=false,private val clock:()
             terminal=true;native.stop();return PublicScanResult.Error("二维码文本格式无效或超过大小限制")
         }
         val text=String(bytes,java.nio.charset.StandardCharsets.US_ASCII)
-        if(addressMode) {terminal=true;native.stop();return PublicScanResult.Address(text)}
+        if(addressMode) {
+            val deadline=native.tick(generation,clock().toULong())
+            if(deadline is QrUpdate.Rejected)return event(deadline)
+            terminal=true;native.stop();return PublicScanResult.Address(text)
+        }
         return event(native.receive(generation,text,clock().toULong()))
     }
     fun tick():PublicScanResult=if(terminal) PublicScanResult.NoCode else event(native.tick(generation,clock().toULong()))
@@ -46,5 +51,5 @@ class PublicQrScanner(private val addressMode:Boolean=false,private val clock:()
         is QrUpdate.Complete -> {terminal=true;PublicScanResult.Psbt(value.bytes)}
         is QrUpdate.Rejected -> {terminal=true;PublicScanResult.Error(value.reason)}
     }
-    override fun close() {terminal=true;native.stop();native.close()}
+    override fun close() {if(!closed) {closed=true;terminal=true;try {native.stop()} finally {native.close()}}}
 }

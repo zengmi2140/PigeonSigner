@@ -1,0 +1,58 @@
+package org.oms.signer.qr
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.google.zxing.common.BitMatrix
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlin.math.floor
+
+/** Draws whole modules directly; old frames contain no bitmap/native allocation. */
+@Composable
+fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean,interval:Long=200,
+    onFrame:(Int)->Unit,onFailure:()->Unit,
+) {
+    val encoder=remember(type,cbor,text,density) {if(cbor!=null)UrEncoder(type,cbor,density) else null}
+    var matrix by remember(encoder,text) {mutableStateOf<BitMatrix?>(null)}
+    var count by remember(encoder,text) {mutableStateOf(0)}
+    DisposableEffect(encoder) {onDispose {encoder?.close()}}
+    LaunchedEffect(encoder,text,paused,interval) {
+        if(paused && matrix!=null)return@LaunchedEffect
+        try {
+            while(isActive) {
+                val next=withContext(Dispatchers.Default) {QrImage.matrix(encoder?.nextPart() ?: checkNotNull(text))}
+                matrix=next;count++;onFrame(count)
+                if(encoder==null || paused)return@LaunchedEffect
+                delay(interval)
+            }
+        } catch(cancel:CancellationException) {throw cancel}
+        catch(_:Exception) {onFailure()}
+    }
+    Canvas(Modifier.fillMaxWidth().height(280.dp).semantics {contentDescription="账户二维码"}) {
+        drawRect(Color.White)
+        val qr=matrix ?: return@Canvas
+        val scale=floor(minOf(size.width/qr.width,size.height/qr.height)).coerceAtLeast(1f)
+        val left=floor((size.width-qr.width*scale)/2);val top=floor((size.height-qr.height*scale)/2)
+        for(y in 0 until qr.height)for(x in 0 until qr.width)if(qr[x,y]) {
+            drawRect(Color.Black,Offset(left+x*scale,top+y*scale),Size(scale,scale))
+        }
+    }
+}

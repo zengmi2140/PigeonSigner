@@ -54,3 +54,17 @@
 }
 -keep class org.oms.signer.camera.PublicQrScanner { *; }
 -keep class org.oms.signer.camera.PublicScanResult** { *; }
+# Public account/address state and callback ABI for independent release acceptance.
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public void publicScanResult(org.oms.signer.camera.PublicScanResult);
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public org.oms.signer.bindings.AccountExportView getAccountExport();
+    public java.lang.String getSelectedAddress();
+    public org.oms.signer.bindings.AddressResult getAddressResult();
+    public java.lang.String getAddressError();
+    public int getAddressIndex-**();
+}
+-keep class org.oms.signer.qr.AccountQrKt {
+    public static byte[] accountCbor(org.oms.signer.bindings.AccountExportView);
+}

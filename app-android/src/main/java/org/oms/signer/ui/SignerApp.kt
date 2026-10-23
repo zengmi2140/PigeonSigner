@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.oms.signer.qr.QrPlayer
+import org.oms.signer.qr.accountCbor
+import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
@@ -150,20 +153,21 @@ fun SignerApp(
                         Action("输入 24 词助记词", enabled = !state.busy, onClick = { session.startWords(24, wordList) })
                         Action("取消", primary = false, enabled = !state.busy, onClick = session::cancelEmptyImport)
                     }
-                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN -> {
+                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> {
                         val seed=state.page==HostPage.SEED_SCAN
-                        Kicker(if(seed) "导入种子" else "接收交易")
-                        Heading(if(seed) "扫描种子二维码" else "扫描交易二维码")
-                        Body(if(seed) "请只展示一个种子二维码。识别后仍需选择 passphrase 并确认指纹。" else "一次只扫描一个来源。更换交易请重新开始；完成后还需审核并确认。")
+                        val address=state.page==HostPage.ADDRESS_SCAN
+                        Kicker(if(seed) "导入种子" else if(address) "核验地址" else "接收交易")
+                        Heading(if(seed) "扫描种子二维码" else if(address) "扫描地址二维码" else "扫描交易二维码")
+                        Body(if(seed) "请只展示一个种子二维码。识别后仍需选择 passphrase 并确认指纹。" else if(address) "请展示桌面钱包的地址二维码或 bitcoin: URI，与本钱包当前链和索引的地址比较。" else "一次只展示一笔交易；BBQr / Specter 无法检测所有混帧。换交易请重新开始，完成后仍需审核并确认。")
                         if(!cameraPermission.granted) {
                             Body(if(cameraPermission.blocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。")
                             Action(if(cameraPermission.blocked) "打开应用设置" else "允许使用相机",onClick=if(cameraPermission.blocked) openSettings else requestCamera)
                         } else if(state.scanError!=null) Body(state.scanError)
                         else if(visible && state.foreground) QrScanPreview(Modifier.fillMaxWidth().height(280.dp),
-                            if(seed) CameraScanMode.SEED else CameraScanMode.PSBT,state.scanRevision,
+                            if(seed) CameraScanMode.SEED else if(address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,state.scanRevision,
                             session::acceptScannedSeed,session::publicScanResult,session::scanFailed,session::scanCameraRunning,session::trackCameraDrain)
                         if(state.scanCameraRunning)Body("相机已开启")
-                        if(!seed)Body("重组进度 ${state.scanPercent}%")
+                        if(!seed && !address)Body("重组进度 ${state.scanPercent}%")
                         Action("重新开始",primary=false,onClick=session::restartScanner)
                         Action("返回",primary=false,onClick=session::leaveScanner)
                     }
@@ -185,10 +189,12 @@ fun SignerApp(
                         PublicWallet(state)
                         DerivedAddress(state)
                         Action("扫描交易", enabled = !state.busy, onClick = session::showPsbtScanner)
-                        Action("导出账户二维码", enabled = false, onClick = {})
-                        Action("收款地址核验", enabled = false, onClick = {})
+                        Action("导出账户二维码", enabled = !state.busy, onClick = session::showAccountQr)
+                        Action("收款地址核验", enabled = !state.busy, onClick = session::showAddress)
                         Action("更改网络或账户", primary = false, onClick = session::showAccountSettings)
                     }
+                    HostPage.ACCOUNT_QR -> AccountExportScreen(state,session,visible)
+                    HostPage.ADDRESS -> AddressScreen(state,session)
                     HostPage.ENDED -> {
                         Heading(if (state.timedOut) "会话已到期" else "正在结束会话")
                         Body("正在释放当前会话。应用随后退出，下次打开时请重新导入种子。")
@@ -411,4 +417,56 @@ private fun errorMessage(error: HostError): String = when (error) {
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
     HostError.SESSION_ENDED -> "当前会话已经结束，请重新打开应用并导入种子。"
     HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束会话后重新导入。"
+}
+
+@Composable private fun AccountExportScreen(state:HostState,session:SessionController,visible:Boolean) {
+    val data=state.accountExport ?: return
+    var textMode by remember(data) {mutableStateOf(false)}
+    var density by remember(data) {mutableStateOf(30)}
+    var interval by remember(data) {mutableStateOf(200L)}
+    var paused by remember(data) {mutableStateOf(false)}
+    var frame by remember(data) {mutableStateOf(0)}
+    var failed by remember(data) {mutableStateOf(false)}
+    val cbor=remember(data) {accountCbor(data)}
+    Kicker("注册观察钱包")
+    Heading("导出当前账户")
+    Body("${state.wallet?.path} · 指纹 ${state.fingerprint}")
+    Body(if(state.wallet?.network==AppNetwork.SIGNET) "测试网络 signet" else "比特币主网")
+    Action(if(textMode) "切换为 UR 账户码" else "切换为文本账户码",primary=false,onClick={textMode=!textMode;paused=false;frame=0})
+    if(failed)Body("二维码生成失败，请返回钱包后重试。")
+    else if(visible && state.foreground)QrPlayer("crypto-account",if(textMode)null else cbor,if(textMode)data.text else null,
+        density,paused,interval,onFrame={frame=it},onFailure={failed=true})
+    Body(if(textMode) "文本账户码" else "UR crypto-account · 已显示第 $frame 帧")
+    if(!textMode) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            for((value,label) in listOf(10 to "低密度",30 to "中密度",120 to "高密度")) {
+                OutlinedButton(onClick={density=value;frame=0},modifier=Modifier.weight(1f)) {Text(if(density==value) "✓ $label" else label,fontSize=13.sp)}
+            }
+        }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick={paused=!paused},modifier=Modifier.weight(1f)) {Text(if(paused) "继续播放" else "暂停播放")}
+            OutlinedButton(onClick={interval=if(interval==200L)500L else 200L},modifier=Modifier.weight(1f)) {Text("${interval} ms")}
+        }
+    }
+    Action("返回钱包",primary=false,onClick=session::returnToWallet)
+}
+
+@Composable private fun AddressScreen(state:HostState,session:SessionController) {
+    var index by remember(state.addressChain,state.addressIndex) {mutableStateOf(state.addressIndex.toString())}
+    Kicker("核对桌面钱包")
+    Heading("收款地址核验")
+    Body(if(state.wallet?.network==AppNetwork.SIGNET) "测试网络 signet" else "比特币主网")
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(onClick={session.selectAddress(AddressChain.RECEIVE,index.toUIntOrNull() ?: state.addressIndex)},enabled=!state.busy && index.toUIntOrNull()!=null,modifier=Modifier.weight(1f)) {Text("收款链")}
+        OutlinedButton(onClick={session.selectAddress(AddressChain.CHANGE,index.toUIntOrNull() ?: state.addressIndex)},enabled=!state.busy && index.toUIntOrNull()!=null,modifier=Modifier.weight(1f)) {Text("找零链")}
+    }
+    OutlinedTextField(value=index,onValueChange={index=it},label={Text("地址索引")},singleLine=true,modifier=Modifier.fillMaxWidth())
+    Action("使用索引",enabled=!state.busy && index.toUIntOrNull()!=null,onClick={index.toUIntOrNull()?.let {session.selectAddress(state.addressChain,it)}})
+    Body("当前：${if(state.addressChain==AddressChain.RECEIVE) "收款链" else "找零链"} · 索引 ${state.addressIndex}")
+    Body("本钱包预期地址")
+    Text(state.selectedAddress ?: if(state.addressError!=null) "请修改索引后重新派生地址" else "正在派生地址…",fontFamily=FontFamily.Monospace,fontSize=16.sp)
+    state.addressResult?.let {Body(if(it.matches) "地址一致" else "地址不一致，请勿使用桌面钱包显示的地址")}
+    state.addressError?.let {Body(it)}
+    Action("扫描桌面钱包地址",enabled=!state.busy && state.selectedAddress!=null,onClick=session::showAddressScanner)
+    Action("返回钱包",primary=false,onClick=session::returnToWallet)
 }

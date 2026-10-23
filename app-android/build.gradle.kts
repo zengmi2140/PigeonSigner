@@ -134,3 +134,11 @@ val cameraChecks by tasks.registering(JavaExec::class) {
     systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
     workingDir(projectDir)
 }
+
+val accountChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareQrFixtures)
+    mainClass.set("org.oms.signer.account.AccountChecksKt")
+    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
+    workingDir(projectDir)
+}

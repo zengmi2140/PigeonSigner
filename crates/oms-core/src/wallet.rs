@@ -131,6 +131,18 @@ pub struct CurrentWallet {
     descriptor: Descriptor<DescriptorPublicKey>,
 }
 
+/// Public BIP84 account transport data, from the confirmed backend only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountExport {
+    pub fingerprint: [u8; 4],
+    pub parent_fingerprint: [u8; 4],
+    pub public_key: [u8; 33],
+    pub chain_code: [u8; 32],
+    pub coin_type: u32,
+    pub account: u32,
+    pub text: String,
+}
+
 impl CurrentWallet {
     /// Builds the wallet for `network` and `account_number` after the user confirmed
     /// `confirmed_fingerprint` (from [`read_master_fingerprint`]).
@@ -197,6 +209,24 @@ impl CurrentWallet {
 
     pub fn descriptor(&self) -> &Descriptor<DescriptorPublicKey> {
         &self.descriptor
+    }
+
+    pub fn export_account(&self) -> Result<AccountExport, WalletError> {
+        let xpub = account_xpub(&self.account, self.network)?;
+        let path = self.account.path.to_string();
+        let origin = path.strip_prefix('m').unwrap_or(&path);
+        Ok(AccountExport {
+            fingerprint: self.account.master_fingerprint,
+            parent_fingerprint: self.account.parent_fingerprint,
+            public_key: self.account.public_key,
+            chain_code: self.account.chain_code,
+            coin_type: self.network.coin_type(),
+            account: self.account_number,
+            text: format!(
+                "[{}{origin}]{xpub}",
+                Fingerprint::from(self.account.master_fingerprint)
+            ),
+        })
     }
 
     /// Full path of the key at `chain`/`index`.
@@ -288,19 +318,7 @@ fn build_descriptor(
     account: &AccountInfo,
     network: Network,
 ) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
-    let children = account.path.children();
-    let depth = u8::try_from(children.len()).map_err(|_| WalletError::AccountPathMismatch)?;
-    let xpub = Xpub {
-        network: network.kind(),
-        depth,
-        parent_fingerprint: Fingerprint::from(account.parent_fingerprint),
-        child_number: children
-            .last()
-            .map_or(Bip32Child::from(0), |c| Bip32Child::from(c.to_u32())),
-        public_key: PublicKey::from_slice(&account.public_key)
-            .map_err(|_| WalletError::InvalidPublicKey)?,
-        chain_code: ChainCode::from(account.chain_code),
-    };
+    let xpub = account_xpub(account, network)?;
     let origin_path = account.path.to_string();
     let origin = origin_path.strip_prefix("m").unwrap_or(&origin_path);
     let text = format!(
@@ -313,4 +331,20 @@ fn build_descriptor(
         return Err(WalletError::Descriptor("not a wpkh descriptor".into()));
     }
     Ok(descriptor)
+}
+
+fn account_xpub(account: &AccountInfo, network: Network) -> Result<Xpub, WalletError> {
+    let children = account.path.children();
+    let depth = u8::try_from(children.len()).map_err(|_| WalletError::AccountPathMismatch)?;
+    Ok(Xpub {
+        network: network.kind(),
+        depth,
+        parent_fingerprint: Fingerprint::from(account.parent_fingerprint),
+        child_number: children
+            .last()
+            .map_or(Bip32Child::from(0), |c| Bip32Child::from(c.to_u32())),
+        public_key: PublicKey::from_slice(&account.public_key)
+            .map_err(|_| WalletError::InvalidPublicKey)?,
+        chain_code: ChainCode::from(account.chain_code),
+    })
 }
