@@ -72,7 +72,7 @@ class MainActivity : ComponentActivity() {
                     HostPage.HOME, HostPage.GUIDE -> session.endSession()
                     HostPage.IMPORT -> session.cancelEmptyImport()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()
-                    HostPage.REVIEW,HostPage.REJECTED -> session.discardTransaction()
+                    HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()
                     HostPage.ADDRESS_DETAIL -> session.returnToReview()
                     HostPage.ACCOUNT_QR,HostPage.ADDRESS -> session.returnToWallet()
                     HostPage.ACCOUNT -> if (state.editingAccount) session.keepAccount() else session.requestEnd()

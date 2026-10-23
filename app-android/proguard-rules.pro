@@ -82,3 +82,8 @@
     public boolean getReviewConfirmed();
 }
 -keep class org.oms.signer.session.RejectionView { *; }
+# Public signing state is observed by the independent release test APK.
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public org.oms.signer.bindings.SignProgress getSignProgress();
+    public byte[] getSignedPsbt();
+}

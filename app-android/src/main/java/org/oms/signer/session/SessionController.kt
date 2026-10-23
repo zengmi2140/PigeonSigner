@@ -28,9 +28,12 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
 import org.oms.signer.bindings.Transaction
 import org.oms.signer.bindings.ReviewSnapshot
+import org.oms.signer.bindings.SignProgress
+import org.oms.signer.bindings.SignState
+import org.oms.signer.bindings.TransactionObserver
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
 data class RejectionView(val code: String, val reason: String)
 
@@ -68,6 +71,9 @@ data class HostState(
     val rejection: RejectionView? = null,
     val reviewConfirmed: Boolean = false,
     val detailAddress: String? = null,
+    val signProgress: SignProgress? = null,
+    val signReason: String? = null,
+    val signedPsbt: ByteArray? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -195,7 +201,7 @@ class SessionController(
                 Pair<ReviewSnapshot?, RejectionView?>(null, RejectionView(failure.code, failure.reason))
             }
         }) { result -> update { it.copy(page=if(result.first!=null) HostPage.REVIEW else HostPage.REJECTED,
-            review=result.first,rejection=result.second,reviewConfirmed=false,detailAddress=null,scanError=null,
+            review=result.first,rejection=result.second,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,scanError=null,
             scanRevision=it.scanRevision+1,receivedPsbtBytes=bytes.size) } }
     }
     fun confirmReview(sessionId: ULong, transactionId: ULong) {
@@ -221,11 +227,54 @@ class SessionController(
     }
     fun discardTransaction() {
         checkOwner()
-        if(!available() || state.value.page !in listOf(HostPage.REVIEW,HostPage.ADDRESS_DETAIL,HostPage.REJECTED))return
+        if(!available() || state.value.page !in listOf(HostPage.REVIEW,HostPage.ADDRESS_DETAIL,HostPage.REJECTED,HostPage.SIGNED_QR))return
         submit(work={
             val old=transaction;transaction=null
             try { old?.discardReview() } finally {old?.close()}
-        }) {update {it.copy(page=HostPage.WALLET,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0)}}
+        }) {update {it.copy(page=HostPage.WALLET,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0,signProgress=null,signReason=null,signedPsbt=null)}}
+    }
+
+    fun startSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId,transactionId,false)
+    fun resumeSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId,transactionId,true)
+    private fun signTransaction(sessionId: ULong, transactionId: ULong, resume: Boolean) {
+        checkOwner()
+        val shown=state.value.review ?: return
+        if(!available() || shown.sessionId!=sessionId || shown.transactionId!=transactionId ||
+            state.value.page!=(if(resume)HostPage.INTERRUPTED else HostPage.REVIEW) ||
+            (!resume && !state.value.reviewConfirmed))return
+        val current=transaction ?: return
+        val started=generation
+        val observer=object:TransactionObserver {
+            override fun onProgress(progress: SignProgress) {
+                scope.launch {
+                    val active=state.value.review
+                    if(!closing && generation==started && state.value.page==HostPage.SIGNING &&
+                        active?.sessionId==shown.sessionId && active.transactionId==shown.transactionId &&
+                        progress.sessionId==shown.sessionId && progress.transactionId==shown.transactionId) {
+                        update {it.copy(signProgress=progress)}
+                    }
+                }
+            }
+        }
+        update {it.copy(page=HostPage.SIGNING,signProgress=null,signReason=null,signedPsbt=null)}
+        submit(work={
+            if(resume)current.resume(transactionId,observer) else current.sign(transactionId,observer)
+            val status=current.status()
+            Pair(status,if(status.state==SignState.EXPORT)current.signedPsbt() else null)
+        }) {result ->
+            val status=result.first
+            when(status.state) {
+                SignState.EXPORT -> update {it.copy(page=HostPage.SIGNED_QR,signProgress=status.progress,signedPsbt=result.second)}
+                SignState.INTERRUPTED -> update {it.copy(page=HostPage.INTERRUPTED,signProgress=status.progress,signReason=status.reason,reviewConfirmed=false)}
+                SignState.REJECTED -> update {it.copy(page=HostPage.REJECTED,review=null,reviewConfirmed=false,
+                    rejection=RejectionView("signing_rejected",status.reason ?: "签名未通过 core 核验"))}
+                else -> endSession()
+            }
+        }
+    }
+    fun finishTransaction() {
+        checkOwner()
+        if(state.value.page==HostPage.SIGNED_QR)discardTransaction()
     }
 
     fun showWordEntry() = navigate(HostPage.WORDS, HostPage.IMPORT)
@@ -416,7 +465,7 @@ class SessionController(
         transaction?.close(); transaction=null
         requireNotNull(wallet).changeAccount(network, account)
         Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
+    }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
 
     fun showAccountQr() {
         checkOwner()
@@ -503,6 +552,9 @@ class SessionController(
         checkOwner()
         if (closing) return
         pauseDisplay()
+        if(state.value.page==HostPage.SIGNING || state.value.page==HostPage.INTERRUPTED) {
+            endSession();return
+        }
         if (nativeSessionStarted && backgroundAt == null) {
             val started = clock()
             backgroundAt = started

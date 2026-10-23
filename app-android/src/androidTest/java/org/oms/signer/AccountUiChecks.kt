@@ -73,7 +73,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     val resumed=checkNotNull(caption())
     fun frameNumber(value:String):Int {
         val match=java.util.regex.Pattern.compile(".*第 ([0-9]+) 帧").matcher(value)
-        check(match.matches());return Integer.parseInt(match.group(1))
+        check(match.matches());return Integer.parseInt(checkNotNull(match.group(1)))
     }
     check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
     click("继续播放")

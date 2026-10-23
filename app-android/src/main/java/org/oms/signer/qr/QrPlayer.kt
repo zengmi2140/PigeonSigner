@@ -28,14 +28,16 @@ import kotlin.math.floor
 /** Draws whole modules directly; old frames contain no bitmap/native allocation. */
 @Composable
 fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean,interval:Long=200,
-    onFrame:(Int)->Unit,onFailure:()->Unit,
+    onFrame:(Int)->Unit,onFailure:()->Unit,description:String="账户二维码",
 ) {
-    val encoder=remember(type,cbor,text,density) {if(cbor!=null)UrEncoder(type,cbor,density) else null}
+    val configured=remember(type,cbor,text,density) {runCatching {if(cbor!=null)UrEncoder(type,cbor,density) else null}}
+    val encoder=configured.getOrNull()
     var matrix by remember(encoder,text) {mutableStateOf<BitMatrix?>(null)}
     var count by remember(encoder,text) {mutableStateOf(0)}
     DisposableEffect(encoder) {onDispose {encoder?.close()}}
     LaunchedEffect(encoder,text,paused,interval) {
         if(paused && matrix!=null)return@LaunchedEffect
+        if(configured.isFailure) {onFailure();return@LaunchedEffect}
         try {
             while(isActive) {
                 val next=withContext(Dispatchers.Default) {QrImage.matrix(encoder?.nextPart() ?: checkNotNull(text))}
@@ -46,10 +48,11 @@ fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean
         } catch(cancel:CancellationException) {throw cancel}
         catch(_:Exception) {onFailure()}
     }
-    Canvas(Modifier.fillMaxWidth().height(280.dp).semantics {contentDescription="账户二维码"}) {
+    Canvas(Modifier.fillMaxWidth().height(280.dp).semantics {contentDescription=description}) {
         drawRect(Color.White)
         val qr=matrix ?: return@Canvas
-        val scale=floor(minOf(size.width/qr.width,size.height/qr.height)).coerceAtLeast(1f)
+        val scale=floor(minOf(size.width/qr.width,size.height/qr.height))
+        if(scale<1f)return@Canvas
         val left=floor((size.width-qr.width*scale)/2);val top=floor((size.height-qr.height*scale)/2)
         for(y in 0 until qr.height)for(x in 0 until qr.width)if(qr[x,y]) {
             drawRect(Color.Black,Offset(left+x*scale,top+y*scale),Size(scale,scale))

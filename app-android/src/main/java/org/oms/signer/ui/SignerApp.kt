@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.oms.signer.ui.transaction.SigningScreen
+import org.oms.signer.ui.transaction.SignedQrScreen
 import org.oms.signer.ui.transaction.ReviewScreen
 import org.oms.signer.ui.transaction.AddressDetailScreen
 import org.oms.signer.ui.transaction.RejectionScreen
@@ -175,6 +177,8 @@ fun SignerApp(
                         Action("返回",primary=false,onClick=session::leaveScanner)
                     }
                     HostPage.REVIEW -> ReviewScreen(state,session)
+                    HostPage.SIGNING,HostPage.INTERRUPTED -> SigningScreen(state,session)
+                    HostPage.SIGNED_QR -> SignedQrScreen(state,session,visible)
                     HostPage.ADDRESS_DETAIL -> state.detailAddress?.let { AddressDetailScreen(it,session::returnToReview) }
                     HostPage.REJECTED -> RejectionScreen(state,session)
                     HostPage.WORDS -> WordKeyboard(state, session, wordList)

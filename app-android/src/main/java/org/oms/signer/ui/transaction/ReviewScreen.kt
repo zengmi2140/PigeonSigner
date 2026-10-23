@@ -61,6 +61,8 @@ fun reviewSummary(review: ReviewSnapshot): List<String> = buildList {
     Body("请核对每个付款输出、完整地址、金额及全部警告后再确认。")
     Action(if(state.reviewConfirmed) "已确认当前交易" else "确认以上交易",enabled=!state.busy && !state.reviewConfirmed,
         onClick={session.confirmReview(review.sessionId,review.transactionId)})
+    if(state.reviewConfirmed)Action("开始签名",enabled=!state.busy,
+        onClick={session.startSigning(review.sessionId,review.transactionId)})
     Action("放弃交易，返回钱包",enabled=!state.busy,primary=false,onClick=session::discardTransaction)
 }
 
