@@ -40,3 +40,9 @@
 }
 -keep,allowobfuscation enum org.oms.signer.session.HostPage { *; }
 -keep,allowobfuscation enum org.oms.signer.session.HostError { *; }
+
+# Stable public QR transport ABI exercised by the independent release test APK.
+-keep class org.oms.signer.qr.QrCodecBridge { *; }
+-keep class org.oms.signer.qr.QrImage { *; }
+-keep class org.oms.signer.qr.UrEncoder { *; }
+-keep class org.oms.signer.qr.UrCodecKt { *; }

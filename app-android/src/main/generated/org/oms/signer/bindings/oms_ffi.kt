@@ -613,8 +613,60 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceQrCodecMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`format`: RustBuffer.ByValue,`budget`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceQrCodecMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceQrCodecMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`part`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceQrCodecMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`urType`: RustBuffer.ByValue,`cbor`: RustBuffer.ByValue,`maxFragmentLen`: Int,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceQrCodecMethod4 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceQrCodecMethod5 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceTransactionObserverMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`progress`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "startDecode", "stopDecode", "receivePart", "startUrEncode", "nextUrPart", "stopUrEncode")
+internal open class UniffiVTableCallbackInterfaceQrCodec(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `startDecode`: UniffiCallbackInterfaceQrCodecMethod0? = null,
+    @JvmField internal var `stopDecode`: UniffiCallbackInterfaceQrCodecMethod1? = null,
+    @JvmField internal var `receivePart`: UniffiCallbackInterfaceQrCodecMethod2? = null,
+    @JvmField internal var `startUrEncode`: UniffiCallbackInterfaceQrCodecMethod3? = null,
+    @JvmField internal var `nextUrPart`: UniffiCallbackInterfaceQrCodecMethod4? = null,
+    @JvmField internal var `stopUrEncode`: UniffiCallbackInterfaceQrCodecMethod5? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `startDecode`: UniffiCallbackInterfaceQrCodecMethod0? = null,
+        `stopDecode`: UniffiCallbackInterfaceQrCodecMethod1? = null,
+        `receivePart`: UniffiCallbackInterfaceQrCodecMethod2? = null,
+        `startUrEncode`: UniffiCallbackInterfaceQrCodecMethod3? = null,
+        `nextUrPart`: UniffiCallbackInterfaceQrCodecMethod4? = null,
+        `stopUrEncode`: UniffiCallbackInterfaceQrCodecMethod5? = null,
+    ): UniffiVTableCallbackInterfaceQrCodec(`uniffiFree`,`uniffiClone`,`startDecode`,`stopDecode`,`receivePart`,`startUrEncode`,`nextUrPart`,`stopUrEncode`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceQrCodec) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `startDecode` = other.`startDecode`
+        `stopDecode` = other.`stopDecode`
+        `receivePart` = other.`receivePart`
+        `startUrEncode` = other.`startUrEncode`
+        `nextUrPart` = other.`nextUrPart`
+        `stopUrEncode` = other.`stopUrEncode`
+    }
+
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "onProgress")
 internal open class UniffiVTableCallbackInterfaceTransactionObserver(
@@ -659,6 +711,22 @@ internal object IntegrityCheckingUniffiLib {
         uniffiCheckApiChecksums(this)
     }
     external fun uniffi_oms_ffi_checksum_func_binding_version(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_func_qr_budget(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_next_encoded_part(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_receive(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_restart(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_start_encoding(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_stop(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_stop_encoding(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrsession_tick(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase(
     ): Int
@@ -706,7 +774,21 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
     ): Int
+    external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
+    ): Int
     external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrcodec_start_decode(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrcodec_stop_decode(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrcodec_receive_part(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrcodec_start_ur_encode(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrcodec_next_ur_part(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_qrcodec_stop_ur_encode(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_transactionobserver_on_progress(
     ): Int
@@ -726,177 +808,202 @@ internal object UniffiLib {
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "oms_ffi"))
+        uniffiCallbackInterfaceQrCodec.register(this)
         uniffiCallbackInterfaceTransactionObserver.register(this)
 
     }
-    external fun uniffi_oms_ffi_fn_clone_seedentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun uniffi_oms_ffi_fn_free_seedentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_constructor_seedentry_new(uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun uniffi_oms_ffi_fn_method_seedentry_choose_passphrase(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_method_seedentry_clear_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_seedentry_confirm(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun uniffi_oms_ffi_fn_method_seedentry_end_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_seedentry_finish_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_seedentry_pop_word(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_seedentry_push_word(`ptr`: Long,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_seedentry_scan_frame(`ptr`: Long,`luma`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus,
-    ): Byte
-    external fun uniffi_oms_ffi_fn_method_seedentry_step(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_method_seedentry_word_count(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Int
-    external fun uniffi_oms_ffi_fn_clone_transaction(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun uniffi_oms_ffi_fn_free_transaction(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_transaction_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_method_transaction_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_transaction_discard_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_transaction_resume(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_transaction_sign(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_transaction_signed_psbt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_method_transaction_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_clone_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`: UniffiVTableCallbackInterfaceTransactionObserver,
-    ): Unit
-    external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun ffi_oms_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun ffi_oms_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun ffi_oms_ffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
-    external fun ffi_oms_ffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun ffi_oms_ffi_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_u8(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_u8(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Int
-    external fun ffi_oms_ffi_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_i8(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_i8(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Byte
-    external fun ffi_oms_ffi_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_u16(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_u16(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Int
-    external fun ffi_oms_ffi_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_i16(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_i16(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Short
-    external fun ffi_oms_ffi_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_u32(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_u32(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Int
-    external fun ffi_oms_ffi_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_i32(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_i32(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Int
-    external fun ffi_oms_ffi_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_u64(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_u64(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun ffi_oms_ffi_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_i64(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_i64(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Long
-    external fun ffi_oms_ffi_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_f32(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_f32(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Float
-    external fun ffi_oms_ffi_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_f64(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_f64(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Double
-    external fun ffi_oms_ffi_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_rust_buffer(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_rust_buffer(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): RustBuffer.ByValue
-    external fun ffi_oms_ffi_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_cancel_void(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_free_void(`handle`: Long,
-    ): Unit
-    external fun ffi_oms_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
-    ): Unit
+    external fun uniffi_oms_ffi_fn_clone_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_constructor_qrsession_new(`codec`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_qrsession_next_encoded_part(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_qrsession_receive(`ptr`: Long,`generation`: Long,`text`: RustBuffer.ByValue,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_qrsession_restart(`ptr`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_qrsession_start_encoding(`ptr`: Long,`kind`: RustBuffer.ByValue,`cbor`: RustBuffer.ByValue,`maxFragmentLen`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Byte
+external fun uniffi_oms_ffi_fn_method_qrsession_stop(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_qrsession_stop_encoding(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_qrsession_tick(`ptr`: Long,`generation`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_clone_seedentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_seedentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_constructor_seedentry_new(uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_seedentry_choose_passphrase(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_seedentry_clear_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_seedentry_confirm(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_seedentry_end_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_seedentry_finish_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_seedentry_pop_word(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_seedentry_push_word(`ptr`: Long,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_seedentry_scan_frame(`ptr`: Long,`luma`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Byte
+external fun uniffi_oms_ffi_fn_method_seedentry_step(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_seedentry_word_count(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Int
+external fun uniffi_oms_ffi_fn_clone_transaction(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_transaction(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_transaction_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_discard_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_resume(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_sign(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_signed_psbt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_transaction_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_clone_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_init_callback_vtable_qrcodec(`vtable`: UniffiVTableCallbackInterfaceQrCodec,
+): Unit
+external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`: UniffiVTableCallbackInterfaceTransactionObserver,
+): Unit
+external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun ffi_oms_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun ffi_oms_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun ffi_oms_ffi_rustbuffer_free(`buf`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun ffi_oms_ffi_rustbuffer_reserve(`buf`: RustBuffer.ByValue,`additional`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun ffi_oms_ffi_rust_future_poll_u8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_u8(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_u8(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_u8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Int
+external fun ffi_oms_ffi_rust_future_poll_i8(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_i8(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_i8(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_i8(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
+external fun ffi_oms_ffi_rust_future_poll_u16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_u16(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_u16(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_u16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Int
+external fun ffi_oms_ffi_rust_future_poll_i16(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_i16(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_i16(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_i16(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Short
+external fun ffi_oms_ffi_rust_future_poll_u32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_u32(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_u32(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_u32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Int
+external fun ffi_oms_ffi_rust_future_poll_i32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_i32(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_i32(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_i32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Int
+external fun ffi_oms_ffi_rust_future_poll_u64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_u64(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_u64(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_u64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun ffi_oms_ffi_rust_future_poll_i64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_i64(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_i64(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_i64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun ffi_oms_ffi_rust_future_poll_f32(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_f32(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_f32(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_f32(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Float
+external fun ffi_oms_ffi_rust_future_poll_f64(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_f64(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_f64(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_f64(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Double
+external fun ffi_oms_ffi_rust_future_poll_rust_buffer(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_rust_buffer(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_rust_buffer(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_rust_buffer(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun ffi_oms_ffi_rust_future_poll_void(`handle`: Long,`callback`: UniffiRustFutureContinuationCallback,`callbackData`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_cancel_void(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_free_void(`handle`: Long,
+): Unit
+external fun ffi_oms_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 
 
 }
@@ -913,6 +1020,30 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_binding_version() != 13110) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_next_encoded_part() != 6285) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_receive() != 48939) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_restart() != 34087) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_start_encoding() != 14153) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_stop() != 60410) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_stop_encoding() != 8196) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrsession_tick() != 3741) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase() != 19284) {
@@ -984,7 +1115,28 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_verify_address() != 22007) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new() != 15715) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_constructor_seedentry_new() != 16412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrcodec_start_decode() != 7927) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrcodec_stop_decode() != 13266) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrcodec_receive_part() != 61614) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrcodec_start_ur_encode() != 33927) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrcodec_next_ur_part() != 58914) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_qrcodec_stop_ur_encode() != 45532) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_transactionobserver_on_progress() != 60503) {
@@ -1150,6 +1302,33 @@ private class UniffiJnaCleanable(
 
 private fun UniffiCleaner.Companion.create(): UniffiCleaner = UniffiJnaCleaner()
 
+
+/**
+ * @suppress
+ */
+public object FfiConverterUByte: FfiConverter<UByte, Byte> {
+    override fun lift(value: Byte): UByte {
+        return value.toUByte()
+    }
+
+    fun lift(value: Int): UByte {
+        return value.toUByte()
+    }
+
+    override fun read(buf: ByteBuffer): UByte {
+        return lift(buf.get())
+    }
+
+    override fun lower(value: UByte): Byte {
+        return value.toByte()
+    }
+
+    override fun allocationSize(value: UByte) = 1UL
+
+    override fun write(value: UByte, buf: ByteBuffer) {
+        buf.put(value.toByte())
+    }
+}
 
 /**
  * @suppress
@@ -1320,6 +1499,352 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
     override fun write(value: ByteArray, buf: ByteBuffer) {
         buf.putInt(value.size)
         buf.put(value)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface QrSessionInterface {
+
+    fun `nextEncodedPart`(): kotlin.String?
+
+    fun `receive`(`generation`: kotlin.ULong, `text`: kotlin.String, `nowMs`: kotlin.ULong): QrUpdate
+
+    fun `restart`(`nowMs`: kotlin.ULong): kotlin.ULong
+
+    fun `startEncoding`(`kind`: kotlin.String, `cbor`: kotlin.ByteArray, `maxFragmentLen`: kotlin.UInt): kotlin.Boolean
+
+    fun `stop`()
+
+    fun `stopEncoding`()
+
+    fun `tick`(`generation`: kotlin.ULong, `nowMs`: kotlin.ULong): QrUpdate
+
+    companion object
+}
+
+open class QrSession: Disposable, AutoCloseable, QrSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`codec`: QrCodec) :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_qrsession_new(
+
+        FfiConverterTypeQrCodec.lower(`codec`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_qrsession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_qrsession(handle, status)
+        }
+    }
+
+    override fun `nextEncodedPart`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_next_encoded_part(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `receive`(`generation`: kotlin.ULong, `text`: kotlin.String, `nowMs`: kotlin.ULong): QrUpdate {
+            return FfiConverterTypeQrUpdate.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_receive(
+        it,
+        FfiConverterULong.lower(`generation`),FfiConverterString.lower(`text`),FfiConverterULong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `restart`(`nowMs`: kotlin.ULong): kotlin.ULong {
+            return FfiConverterULong.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_restart(
+        it,
+        FfiConverterULong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `startEncoding`(`kind`: kotlin.String, `cbor`: kotlin.ByteArray, `maxFragmentLen`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_start_encoding(
+        it,
+        FfiConverterString.lower(`kind`),FfiConverterByteArray.lower(`cbor`),FfiConverterUInt.lower(`maxFragmentLen`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `stop`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_stop(
+        it,
+        _status)
+}
+    }
+
+
+
+    override fun `stopEncoding`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_stop_encoding(
+        it,
+        _status)
+}
+    }
+
+
+
+    override fun `tick`(`generation`: kotlin.ULong, `nowMs`: kotlin.ULong): QrUpdate {
+            return FfiConverterTypeQrUpdate.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_qrsession_tick(
+        it,
+        FfiConverterULong.lower(`generation`),FfiConverterULong.lower(`nowMs`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQrSession: FfiConverter<QrSession, Long> {
+    override fun lower(value: QrSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): QrSession {
+        return QrSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): QrSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: QrSession) = 8UL
+
+    override fun write(value: QrSession, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -2554,6 +3079,59 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
 
 
 
+data class QrBudget (
+    var `maxFrameBytes`: kotlin.UInt
+    ,
+    var `maxPayloadBytes`: kotlin.UInt
+    ,
+    var `maxEncodedBytes`: kotlin.UInt
+    ,
+    var `maxParts`: kotlin.UInt
+    ,
+    var `maxUrFrames`: kotlin.UInt
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQrBudget: FfiConverterRustBuffer<QrBudget> {
+    override fun read(buf: ByteBuffer): QrBudget {
+        return QrBudget(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: QrBudget) = (
+            FfiConverterUInt.allocationSize(value.`maxFrameBytes`) +
+            FfiConverterUInt.allocationSize(value.`maxPayloadBytes`) +
+            FfiConverterUInt.allocationSize(value.`maxEncodedBytes`) +
+            FfiConverterUInt.allocationSize(value.`maxParts`) +
+            FfiConverterUInt.allocationSize(value.`maxUrFrames`)
+    )
+
+    override fun write(value: QrBudget, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`maxFrameBytes`, buf)
+            FfiConverterUInt.write(value.`maxPayloadBytes`, buf)
+            FfiConverterUInt.write(value.`maxEncodedBytes`, buf)
+            FfiConverterUInt.write(value.`maxParts`, buf)
+            FfiConverterUInt.write(value.`maxUrFrames`, buf)
+    }
+}
+
+
+
 data class ReviewSnapshot (
     var `sessionId`: kotlin.ULong
     ,
@@ -2902,6 +3480,153 @@ public object FfiConverterTypeAppNetwork: FfiConverterRustBuffer<AppNetwork> {
 
 
 
+sealed class CodecResult {
+
+    data class Progress(
+        val `percent`: kotlin.UByte,
+        val `received`: kotlin.UInt) : CodecResult()
+
+    {
+
+
+        companion object
+    }
+
+    data class Complete(
+        val `kind`: kotlin.String,
+        val `bytes`: kotlin.ByteArray) : CodecResult()
+
+    {
+
+
+        companion object
+    }
+
+    object Malformed : CodecResult()
+
+
+    object Conflict : CodecResult()
+
+
+    object TooLarge : CodecResult()
+
+
+    object Failed : CodecResult()
+
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCodecResult : FfiConverterRustBuffer<CodecResult>{
+    override fun read(buf: ByteBuffer): CodecResult {
+        return when(buf.getInt()) {
+            1 -> CodecResult.Progress(
+                FfiConverterUByte.read(buf),
+                FfiConverterUInt.read(buf),
+                )
+            2 -> CodecResult.Complete(
+                FfiConverterString.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            3 -> CodecResult.Malformed
+            4 -> CodecResult.Conflict
+            5 -> CodecResult.TooLarge
+            6 -> CodecResult.Failed
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CodecResult) = when(value) {
+        is CodecResult.Progress -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUByte.allocationSize(value.`percent`)
+                + FfiConverterUInt.allocationSize(value.`received`)
+            )
+        }
+        is CodecResult.Complete -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`kind`)
+                + FfiConverterByteArray.allocationSize(value.`bytes`)
+            )
+        }
+        is CodecResult.Malformed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CodecResult.Conflict -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CodecResult.TooLarge -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is CodecResult.Failed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: CodecResult, buf: ByteBuffer) {
+        when(value) {
+            is CodecResult.Progress -> {
+                buf.putInt(1)
+                FfiConverterUByte.write(value.`percent`, buf)
+                FfiConverterUInt.write(value.`received`, buf)
+                Unit
+            }
+            is CodecResult.Complete -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`kind`, buf)
+                FfiConverterByteArray.write(value.`bytes`, buf)
+                Unit
+            }
+            is CodecResult.Malformed -> {
+                buf.putInt(3)
+                Unit
+            }
+            is CodecResult.Conflict -> {
+                buf.putInt(4)
+                Unit
+            }
+            is CodecResult.TooLarge -> {
+                buf.putInt(5)
+                Unit
+            }
+            is CodecResult.Failed -> {
+                buf.putInt(6)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 enum class ImportStep {
 
@@ -3011,6 +3736,161 @@ public object FfiConverterTypePaymentDestination : FfiConverterRustBuffer<Paymen
             is PaymentDestination.Data -> {
                 buf.putInt(2)
                 FfiConverterByteArray.write(value.`bytes`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class QrFormat {
+
+    UR,
+    BBQR;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQrFormat: FfiConverterRustBuffer<QrFormat> {
+    override fun read(buf: ByteBuffer) = try {
+        QrFormat.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: QrFormat) = 4UL
+
+    override fun write(value: QrFormat, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+sealed class QrUpdate {
+
+    object Ignored : QrUpdate()
+
+
+    data class Progress(
+        val `percent`: kotlin.UByte) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
+    data class Complete(
+        val `bytes`: kotlin.ByteArray) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
+    data class Rejected(
+        val `reason`: kotlin.String) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
+
+
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
+    override fun read(buf: ByteBuffer): QrUpdate {
+        return when(buf.getInt()) {
+            1 -> QrUpdate.Ignored
+            2 -> QrUpdate.Progress(
+                FfiConverterUByte.read(buf),
+                )
+            3 -> QrUpdate.Complete(
+                FfiConverterByteArray.read(buf),
+                )
+            4 -> QrUpdate.Rejected(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: QrUpdate) = when(value) {
+        is QrUpdate.Ignored -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is QrUpdate.Progress -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterUByte.allocationSize(value.`percent`)
+            )
+        }
+        is QrUpdate.Complete -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`bytes`)
+            )
+        }
+        is QrUpdate.Rejected -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`reason`)
+            )
+        }
+    }
+
+    override fun write(value: QrUpdate, buf: ByteBuffer) {
+        when(value) {
+            is QrUpdate.Ignored -> {
+                buf.putInt(1)
+                Unit
+            }
+            is QrUpdate.Progress -> {
+                buf.putInt(2)
+                FfiConverterUByte.write(value.`percent`, buf)
+                Unit
+            }
+            is QrUpdate.Complete -> {
+                buf.putInt(3)
+                FfiConverterByteArray.write(value.`bytes`, buf)
+                Unit
+            }
+            is QrUpdate.Rejected -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -3368,6 +4248,144 @@ public object FfiConverterTypeSignState: FfiConverterRustBuffer<SignState> {
 
 
 
+/**
+ * Synchronous transport callback. Implementations must not reenter QrSession.
+ */
+public interface QrCodec {
+
+    fun `startDecode`(`format`: QrFormat, `budget`: QrBudget)
+
+    fun `stopDecode`()
+
+    fun `receivePart`(`part`: kotlin.String): CodecResult
+
+    fun `startUrEncode`(`urType`: kotlin.String, `cbor`: kotlin.ByteArray, `maxFragmentLen`: kotlin.UInt): kotlin.Boolean
+
+    fun `nextUrPart`(): kotlin.String?
+
+    fun `stopUrEncode`()
+
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceQrCodec {
+    internal object `startDecode`: UniffiCallbackInterfaceQrCodecMethod0 {
+        override fun callback(`uniffiHandle`: Long,`format`: RustBuffer.ByValue,`budget`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeQrCodec.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`startDecode`(
+                    FfiConverterTypeQrFormat.lift(`format`),
+                    FfiConverterTypeQrBudget.lift(`budget`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `stopDecode`: UniffiCallbackInterfaceQrCodecMethod1 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeQrCodec.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`stopDecode`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `receivePart`: UniffiCallbackInterfaceQrCodecMethod2 {
+        override fun callback(`uniffiHandle`: Long,`part`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeQrCodec.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`receivePart`(
+                    FfiConverterString.lift(`part`),
+                )
+            }
+            val writeReturn = { value: CodecResult -> uniffiOutReturn.setValue(FfiConverterTypeCodecResult.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `startUrEncode`: UniffiCallbackInterfaceQrCodecMethod3 {
+        override fun callback(`uniffiHandle`: Long,`urType`: RustBuffer.ByValue,`cbor`: RustBuffer.ByValue,`maxFragmentLen`: Int,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeQrCodec.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`startUrEncode`(
+                    FfiConverterString.lift(`urType`),
+                    FfiConverterByteArray.lift(`cbor`),
+                    FfiConverterUInt.lift(`maxFragmentLen`),
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `nextUrPart`: UniffiCallbackInterfaceQrCodecMethod4 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeQrCodec.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`nextUrPart`(
+                )
+            }
+            val writeReturn = { value: kotlin.String? -> uniffiOutReturn.setValue(FfiConverterOptionalString.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `stopUrEncode`: UniffiCallbackInterfaceQrCodecMethod5 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeQrCodec.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`stopUrEncode`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeQrCodec.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeQrCodec.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceQrCodec.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `startDecode`,
+        `stopDecode`,
+        `receivePart`,
+        `startUrEncode`,
+        `nextUrPart`,
+        `stopUrEncode`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_oms_ffi_fn_init_callback_vtable_qrcodec(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypeQrCodec: FfiConverterCallbackInterface<QrCodec>()
+
+
+
+
+
 public interface TransactionObserver {
 
     fun `onProgress`(`progress`: SignProgress)
@@ -3605,6 +4623,16 @@ public object FfiConverterSequenceTypeWarningView: FfiConverterRustBuffer<List<W
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_oms_ffi_fn_func_binding_version(
+
+        _status)
+}
+    )
+    }
+
+ fun `qrBudget`(): QrBudget {
+            return FfiConverterTypeQrBudget.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_qr_budget(
 
         _status)
 }

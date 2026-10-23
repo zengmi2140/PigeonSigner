@@ -1,0 +1,121 @@
+package org.oms.signer.qr
+
+import org.oms.signer.bindings.CodecResult
+import org.oms.signer.bindings.QrFormat
+import org.oms.signer.bindings.QrSession
+import org.oms.signer.bindings.QrUpdate
+import org.oms.signer.bindings.qrBudget
+import com.sparrowwallet.hummingbird.Bytewords
+import com.sparrowwallet.hummingbird.fountain.FountainEncoder
+import java.io.File
+import java.util.Base64
+
+fun main() {
+    val records=File("build/generated/qr-fixtures/cases.bin").inputStream().use { raw ->
+        java.io.DataInputStream(raw).use { input ->
+            List(input.readInt()) {
+                val id=input.readUTF()
+                val expected=ByteArray(input.readInt()).also(input::readFully)
+                val frames=List(input.readInt()) { input.readUTF() }
+                Triple(id,expected,frames)
+            }
+        }
+    }
+    for ((id,expected,frames) in records) {
+        val bridge=QrCodecBridge()
+        QrSession(bridge).use { scan ->
+            val generation=scan.restart(0u)
+            var recovered:ByteArray?=null
+            var now=0uL
+            for (frame in frames.reversed()) {
+                val result=scan.receive(generation,frame,++now)
+                check(result !is QrUpdate.Rejected) { "fixture rejected: $id $result" }
+                if (result is QrUpdate.Complete) recovered=result.bytes
+                check(scan.receive(generation,frame,++now) !is QrUpdate.Rejected)
+            }
+            check(recovered.contentEquals(expected)) { "external fixture mismatch: $id" }
+        }
+        for (density in listOf(10,30,120)) {
+            val encoder=UrEncoder("crypto-psbt",cborBytes(expected),density)
+            val decoder=QrCodecBridge();decoder.startDecode(QrFormat.UR,qrBudget())
+            val seen=mutableSetOf<String>();var completed:ByteArray?=null
+            // Skip the first systematic cycle: recovery must work from fountain frames.
+            repeat(encoder.partCount) { encoder.nextPart() }
+            repeat(encoder.partCount*12+10) {
+                val frame=encoder.nextPart();seen+=frame
+                if (completed==null) {
+                    when(val result=decoder.receivePart(frame)) {
+                        is CodecResult.Complete -> completed=result.bytes
+                        is CodecResult.Progress -> Unit
+                        else -> error("UR recovery failed: $id $density ${result.javaClass.simpleName}")
+                    }
+                }
+            }
+            check(seen.size>encoder.partCount) { "encoder repeats only first cycle" }
+            check(completed.contentEquals(cborBytes(expected))) { "UR fountain recovery: $id $density" }
+            check(encoder.maximumFragmentLength<=density)
+            encoder.close();decoder.stopDecode()
+        }
+    }
+    fun base32(bytes:ByteArray):String {
+        val alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";val out=StringBuilder();var bits=0;var value=0
+        for (b in bytes) { value=(value shl 8) or (b.toInt() and 255);bits+=8
+            while(bits>=5) {bits-=5;out.append(alphabet[(value ushr bits) and 31])}
+        }
+        if(bits>0)out.append(alphabet[(value shl (5-bits)) and 31]);return out.toString()
+    }
+    fun deflate(bytes:ByteArray):ByteArray {
+        val encoder=java.util.zip.Deflater(9,true)
+        return try { encoder.setInput(bytes);encoder.finish()
+            val out=java.io.ByteArrayOutputStream();val b=ByteArray(8192)
+            while(!encoder.finished()) {val n=encoder.deflate(b);check(n>0);out.write(b,0,n)}
+            out.toByteArray()
+        } finally {encoder.end()}
+    }
+    val sample=records.first().second
+    fun bbqr(frame:String):CodecResult = QrCodecBridge().also { it.startDecode(QrFormat.BBQR,qrBudget()) }.receivePart(frame)
+    check((bbqr("B\$HP0100"+sample.joinToString("") { "%02X".format(it) }) as CodecResult.Complete).bytes.contentEquals(sample))
+    for (bad in listOf("B\$2P0000AA","B\$2P0101AA","B\$2J0100AA","B\$HP0100A","B\$2P0100A","B\$2P0100AB","B\$ZP0100AA","B\$2PZZZZAA")) {
+        check(bbqr(bad) !is CodecResult.Complete && bbqr(bad) !is CodecResult.Progress) { "bad BBQr accepted" }
+    }
+    val packed=deflate(sample)
+    check((bbqr("B\$ZP0100"+base32(packed)) as CodecResult.Complete).bytes.contentEquals(sample))
+    check(bbqr("B\$ZP0100"+base32(packed+byteArrayOf(0)))==CodecResult.Malformed)
+    check(bbqr("B\$ZP0100"+base32(packed.copyOf(packed.size-1)))==CodecResult.Malformed)
+    val limited=QrCodecBridge();limited.startDecode(QrFormat.BBQR,qrBudget().copy(maxPayloadBytes=100u))
+    check(limited.receivePart("B\$ZP0100"+base32(deflate(ByteArray(101))))==CodecResult.TooLarge)
+    val atLimit=QrCodecBridge();atLimit.startDecode(QrFormat.BBQR,qrBudget().copy(maxPayloadBytes=100u))
+    check((atLimit.receivePart("B\$ZP0100"+base32(deflate(ByteArray(100)))) as CodecResult.Complete).bytes.size==100)
+    val bridge=QrCodecBridge();bridge.startDecode(QrFormat.BBQR,qrBudget())
+    check(bridge.receivePart("B\$HP02007073") is CodecResult.Progress)
+    check(bridge.receivePart("B\$HP02007073") is CodecResult.Progress)
+    check(bridge.receivePart("B\$HP02000000") == CodecResult.Conflict)
+    bridge.startDecode(QrFormat.UR,qrBudget())
+    val part=FountainEncoder.Part(1,2,100,1,ByteArray(50))
+    fun ur(part:FountainEncoder.Part)="ur:crypto-psbt/${part.seqNum}-${part.seqLen}/"+Bytewords.encode(part.toCborBytes(),Bytewords.Style.MINIMAL)
+    check(bridge.receivePart(ur(part)) is CodecResult.Progress)
+    check(bridge.receivePart(ur(FountainEncoder.Part(2,2,100,2,ByteArray(50)))) == CodecResult.Conflict)
+    for (part in listOf(FountainEncoder.Part(1,4097,100,1,ByteArray(50)),FountainEncoder.Part(1,2,Int.MAX_VALUE,1,ByteArray(50)))) {
+        bridge.startDecode(QrFormat.UR,qrBudget());check(bridge.receivePart(ur(part))==CodecResult.TooLarge)
+    }
+    bridge.startDecode(QrFormat.UR,qrBudget())
+    check(bridge.receivePart(ur(FountainEncoder.Part(1,4096,4096,1,ByteArray(1)))) is CodecResult.Progress)
+    bridge.startDecode(QrFormat.BBQR,qrBudget())
+    check(bridge.receivePart("B\$2PZZZYAA") is CodecResult.Progress)
+    val bomb=byteArrayOf(0x85.toByte(),1,2,0x18,100,1,0x5a,0x7f,-1,-1,-1)
+    bridge.startDecode(QrFormat.UR,qrBudget())
+    val malformed="ur:crypto-psbt/1-2/"+Bytewords.encode(bomb,Bytewords.Style.MINIMAL)
+    check(bridge.receivePart(malformed)==CodecResult.TooLarge)
+    val tiny=qrBudget().copy(maxEncodedBytes=12u,maxUrFrames=1u)
+    bridge.startDecode(QrFormat.BBQR,tiny)
+    check(bridge.receivePart("B\$HP02007073") is CodecResult.Progress)
+    check(bridge.receivePart("B\$HP020174ff")==CodecResult.TooLarge)
+    check(runCatching { UrEncoder("crypto-psbt",cborBytes(sample),11) }.isFailure)
+    QrSession(QrCodecBridge()).use { session ->
+        check(session.startEncoding("crypto-psbt",cborBytes(sample),30u))
+        check(session.nextEncodedPart()?.startsWith("UR:CRYPTO-PSBT/")==true)
+        session.stopEncoding();check(session.nextEncodedPart()==null)
+        check(!session.startEncoding("crypto-psbt",cborBytes(sample),11u))
+    }
+    println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header and compression limits")
+}

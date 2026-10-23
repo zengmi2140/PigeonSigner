@@ -14,10 +14,20 @@ val prepareBindingFixtures by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("generated/binding-fixtures"))
 }
 
+val prepareQrFixtures by tasks.registering(Exec::class) {
+    workingDir(rootDir.parentFile)
+    commandLine("/usr/bin/python3", "ci/prepare-qr-fixtures.py")
+    inputs.dir(rootDir.parentFile.resolve("test-vectors/qr"))
+    inputs.dir(rootDir.parentFile.resolve("test-vectors/preparation/qr"))
+    inputs.file(rootDir.parentFile.resolve("ci/prepare-qr-fixtures.py"))
+    outputs.dir(layout.buildDirectory.dir("generated/qr-fixtures"))
+}
+
 android {
     namespace = "org.oms.signer"
     compileSdk = 36
     buildFeatures { compose = true }
+    sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/qr-fixtures")).builtBy(prepareQrFixtures))
     sourceSets["main"].java.srcDir("src/main/generated")
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
@@ -102,4 +112,16 @@ val inputChecks by tasks.registering(JavaExec::class) {
     mainClass.set("org.oms.signer.input.InputChecksKt")
     classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
     systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
+}
+
+val qrChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin", buildRust, prepareQrFixtures)
+    mainClass.set("org.oms.signer.qr.QrChecksKt")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
+    workingDir(projectDir)
+}
+// AGP's legacy asset source set does not retain the FileCollection producer.
+tasks.matching { it.name.contains("AndroidTest") }.configureEach {
+    dependsOn(prepareQrFixtures)
 }

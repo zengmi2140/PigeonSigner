@@ -16,7 +16,9 @@ import org.oms.signer.session.scanFrameClearing
 
 class BindingInstrumentation : HostInstrumentation() {
     private var hostSuite = false
+    private var qrSuite = false
     override fun onCreate(arguments: Bundle?) {
+        qrSuite = arguments?.getString("suite") == "qr"
         hostSuite = arguments?.getString("suite") == "host"
         super.onCreate(arguments)
     }
@@ -25,6 +27,10 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (qrSuite) {
+                result.putString("result",checkQrTransport(context))
+                finish(Activity.RESULT_OK,result);return
+            }
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }
             checkSeedSession()
             checkReview()

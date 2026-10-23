@@ -30,3 +30,6 @@ pub use signing::{SignProgress, SignSnapshot, SignState, TransactionObserver};
 #[cfg(test)]
 #[path = "../tests/unit/signing.rs"]
 mod signing_tests;
+
+mod qr;
+pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};
