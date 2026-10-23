@@ -159,3 +159,11 @@ val signingChecks by tasks.registering(JavaExec::class) {
     systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
     workingDir(projectDir)
 }
+
+val lifecycleChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareBindingFixtures)
+    mainClass.set("org.oms.signer.transaction.LifecycleChecksKt")
+    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
+    workingDir(projectDir)
+}

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.ui.transaction.SigningScreen
@@ -97,7 +99,9 @@ fun SignerApp(
                 }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Ink, trackColor = Soft)
-            Column(Modifier.weight(1f).verticalScroll(pageScroll).padding(20.dp),
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val qrHeight=minOf(280.dp,(maxHeight-40.dp).coerceAtLeast(1.dp))
+            Column(Modifier.fillMaxSize().verticalScroll(pageScroll).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (!visible || !state.foreground) {
                     Heading("会话已暂停")
@@ -178,7 +182,7 @@ fun SignerApp(
                     }
                     HostPage.REVIEW -> ReviewScreen(state,session)
                     HostPage.SIGNING,HostPage.INTERRUPTED -> SigningScreen(state,session)
-                    HostPage.SIGNED_QR -> SignedQrScreen(state,session,visible)
+                    HostPage.SIGNED_QR -> SignedQrScreen(state,session,visible,qrHeight)
                     HostPage.ADDRESS_DETAIL -> state.detailAddress?.let { AddressDetailScreen(it,session::returnToReview) }
                     HostPage.REJECTED -> RejectionScreen(state,session)
                     HostPage.WORDS -> WordKeyboard(state, session, wordList)
@@ -197,7 +201,7 @@ fun SignerApp(
                         Action("收款地址核验", enabled = !state.busy, onClick = session::showAddress)
                         Action("更改网络或账户", primary = false, onClick = session::showAccountSettings)
                     }
-                    HostPage.ACCOUNT_QR -> AccountExportScreen(state,session,visible)
+                    HostPage.ACCOUNT_QR -> AccountExportScreen(state,session,visible,qrHeight)
                     HostPage.ADDRESS -> AddressScreen(state,session)
                     HostPage.ENDED -> {
                         Heading(if (state.timedOut) "会话已到期" else "正在结束会话")
@@ -205,6 +209,7 @@ fun SignerApp(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
+            }
             }
             HorizontalDivider(color = Line)
             if (state.page == HostPage.GUIDE && visible && state.foreground) {
@@ -423,7 +428,7 @@ private fun errorMessage(error: HostError): String = when (error) {
     HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束会话后重新导入。"
 }
 
-@Composable private fun AccountExportScreen(state:HostState,session:SessionController,visible:Boolean) {
+@Composable private fun AccountExportScreen(state:HostState,session:SessionController,visible:Boolean,qrHeight:Dp) {
     val data=state.accountExport ?: return
     var textMode by remember(data) {mutableStateOf(false)}
     var density by remember(data) {mutableStateOf(30)}
@@ -439,7 +444,7 @@ private fun errorMessage(error: HostError): String = when (error) {
     Action(if(textMode) "切换为 UR 账户码" else "切换为文本账户码",primary=false,onClick={textMode=!textMode;paused=false;frame=0})
     if(failed)Body("二维码生成失败，请返回钱包后重试。")
     else if(visible && state.foreground)QrPlayer("crypto-account",if(textMode)null else cbor,if(textMode)data.text else null,
-        density,paused,interval,onFrame={frame=it},onFailure={failed=true})
+        density,paused,interval,onFrame={frame=it},onFailure={failed=true},height=qrHeight)
     Body(if(textMode) "文本账户码" else "UR crypto-account · 已显示第 $frame 帧")
     if(!textMode) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {

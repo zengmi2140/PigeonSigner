@@ -209,8 +209,10 @@ class SessionController(
         val shown=state.value.review ?: return
         if(!available() || state.value.page!=HostPage.REVIEW ||
             shown.sessionId!=sessionId || shown.transactionId!=transactionId)return
+        val visibleGeneration=state.value.visibilityGeneration
         submit(work={requireNotNull(transaction).review()}) { current ->
-            if(current.sessionId==shown.sessionId && current.transactionId==shown.transactionId)update {it.copy(reviewConfirmed=true)}
+            if(state.value.foreground && state.value.visibilityGeneration==visibleGeneration &&
+                current.sessionId==shown.sessionId && current.transactionId==shown.transactionId)update {it.copy(reviewConfirmed=true)}
         }
     }
     fun showTransactionAddress(address: String) {
@@ -552,6 +554,7 @@ class SessionController(
         checkOwner()
         if (closing) return
         pauseDisplay()
+        update {it.copy(reviewConfirmed=false)}
         if(state.value.page==HostPage.SIGNING || state.value.page==HostPage.INTERRUPTED) {
             endSession();return
         }

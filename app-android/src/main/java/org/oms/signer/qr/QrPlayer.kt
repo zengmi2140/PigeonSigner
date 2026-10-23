@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.zxing.common.BitMatrix
 import kotlinx.coroutines.CancellationException
@@ -28,7 +29,7 @@ import kotlin.math.floor
 /** Draws whole modules directly; old frames contain no bitmap/native allocation. */
 @Composable
 fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean,interval:Long=200,
-    onFrame:(Int)->Unit,onFailure:()->Unit,description:String="账户二维码",
+    onFrame:(Int)->Unit,onFailure:()->Unit,description:String="账户二维码",height:Dp=280.dp,
 ) {
     val configured=remember(type,cbor,text,density) {runCatching {if(cbor!=null)UrEncoder(type,cbor,density) else null}}
     val encoder=configured.getOrNull()
@@ -48,7 +49,7 @@ fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean
         } catch(cancel:CancellationException) {throw cancel}
         catch(_:Exception) {onFailure()}
     }
-    Canvas(Modifier.fillMaxWidth().height(280.dp).semantics {contentDescription=description}) {
+    Canvas(Modifier.fillMaxWidth().height(height).semantics {contentDescription=description}) {
         drawRect(Color.White)
         val qr=matrix ?: return@Canvas
         val scale=floor(minOf(size.width/qr.width,size.height/qr.height))

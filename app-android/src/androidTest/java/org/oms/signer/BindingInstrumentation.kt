@@ -15,6 +15,10 @@ import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
 
 class BindingInstrumentation : HostInstrumentation() {
+    private var lifecycleSuite = false
+    private var coldSuite = false
+    private var lifecyclePhase = 0
+    private var lifecycleOperation = "retain"
     private var signingSuite = false
     private var signingMulti = false
     private var reviewSuite = false
@@ -23,6 +27,10 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cameraSuite = false
     private var accountSuite = false
     override fun onCreate(arguments: Bundle?) {
+        lifecycleSuite = arguments?.getString("suite") == "lifecycle"
+        coldSuite = arguments?.getString("suite") == "cold"
+        lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
+        lifecycleOperation = arguments?.getString("operation") ?: "retain"
         signingSuite = arguments?.getString("suite") == "signing"
         signingMulti = arguments?.getString("start_case") == "1"
         reviewSuite = arguments?.getString("suite") == "review"
@@ -37,6 +45,8 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}
+            if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
@@ -147,7 +157,7 @@ class BindingInstrumentation : HostInstrumentation() {
             disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
                 disposing(wallet.importTransaction(fixture("review.psbt"))) { transaction ->
                     val review = transaction.review()
-                    val expected = org.json.JSONObject(java.lang.String(fixture("review-expected.json"), java.nio.charset.StandardCharsets.UTF_8).toString())
+                    val expected = org.json.JSONObject(String(fixture("review-expected.json"), java.nio.charset.StandardCharsets.UTF_8))
                     check(review.feeSat == expected.getLong("fee_sat").toULong())
                     check(review.payments[0].amountSat == expected.getLong("payment_sat").toULong())
                     check(review.change[0].amountSat == expected.getLong("change_sat").toULong())

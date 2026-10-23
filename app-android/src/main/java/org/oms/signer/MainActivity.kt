@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
     }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+            // Screen broadcasts can arrive after wake; current power state is authoritative.
+            if (intent?.action == Intent.ACTION_SCREEN_OFF && !getSystemService(PowerManager::class.java).isInteractive) {
                 contentVisible = false
                 session.background()
             }

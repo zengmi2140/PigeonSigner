@@ -87,3 +87,15 @@
     public org.oms.signer.bindings.SignProgress getSignProgress();
     public byte[] getSignedPsbt();
 }
+# Lifecycle acceptance observes the production camera and dispatches normal owner actions.
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public boolean getScanCameraRunning();
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public void startWords(int, java.util.List);
+    public void typeLetter(char);
+    public void leaveScanner();
+    public void background();
+    public void confirmReview-**(...);
+    public void startSigning-**(...);
+}
