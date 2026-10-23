@@ -1,0 +1,16 @@
+#!/bin/sh
+# Device tests are a separate mandatory acceptance gate, never an implicit skip.
+set -eu
+cd "$(dirname "$0")/.."
+gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-8.13/bin/gradle}"
+python3 ci/check-android-toolchain.py
+sh scripts/build-android.sh --check-bindings
+# Release evidence must not inherit stale incremental Kotlin/R8 outputs.
+"$gradle" -p app-android --offline --console=plain clean
+"$gradle" -p app-android --offline --console=plain \
+    sessionChecks inputChecks qrChecks cameraChecks accountChecks reviewChecks signingChecks lifecycleChecks \
+    assembleDebug assembleRelease lint runtimeInventory
+python3 ci/check-package.py app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk \
+    --out app-android/build/reports/package.json
+python3 ci/test-package-guards.py app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk
+printf '\nAndroid build/package checks passed. Device and optical acceptance remain separate.\n'

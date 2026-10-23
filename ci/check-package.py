@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Inspect the actual unsigned/R8 release APK and its normal Rust dependency graph."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import sys
+import zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+ABIS = {"arm64-v8a": 183, "x86_64": 62}
+LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
+             "libandroidx.graphics.path.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
+FORBIDDEN = [b"abandon " * 11 + b"about", b"oms-signer-seed-testing", b"oms_signer_seed_testing",
+             b"FaultInjectingSigner", b"fail_at", b"BindingInstrumentation", b"LifecycleUiChecks"]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def check(apk):
+    sdk = Path(os.environ["ANDROID_HOME"])
+    aapt = sdk / "build-tools/35.0.0/aapt"
+    badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
+    manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
+    permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
+    require(set(permissions) == {"android.permission.CAMERA", "org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
+            "Unexpected release permissions: " + repr(permissions))
+    application = re.search(r"(?m)^( *)E: application[^\n]*\n((?:\1  A:[^\n]*\n)*)", manifest)
+    require(application is not None, "Missing application in merged Manifest")
+    attributes = application.group(2)
+    require(re.search(r"android:allowBackup[^\n]*\(type 0x12\)0x0", attributes), "Backup must explicitly be disabled")
+    require(re.search(r"android:fullBackupContent[^\n]*\(type 0x12\)0x0", attributes), "Full backup must be disabled")
+    require(not re.search(r"android:debuggable[^\n]*\(type 0x12\)0xffffffff", attributes), "Release is debuggable")
+    normal_crates = set()
+    for target in ("aarch64-linux-android", "x86_64-linux-android"):
+        tree = subprocess.check_output(["cargo", "tree", "--locked", "--offline", "-p", "oms-ffi", "--edges", "normal",
+                                        "--target", target, "--prefix", "none", "--format", "{p}"], cwd=ROOT, text=True)
+        require("oms-signer-seed-testing" not in tree, "Testing backend in normal release graph: " + target)
+        normal_crates.update((line.split()[0], line.split()[1][1:]) for line in tree.splitlines())
+    entries = {}
+    native = {}
+    with zipfile.ZipFile(apk) as bundle:
+        names = bundle.namelist()
+        require(len(names) == len(set(names)), "Duplicate APK entries")
+        require(any(re.fullmatch(r"classes\d*\.dex", n) for n in names), "Missing release DEX")
+        for name in names:
+            data = bundle.read(name)
+            entries[name] = hashlib.sha256(data).hexdigest()
+            if name.startswith("assets/"):
+                require(name in ("assets/bip39-english.txt", "assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm") or name.startswith("assets/licenses/"),
+                        "Unapproved asset/fixture: " + name)
+            if name.endswith((".dex", ".so")):
+                for marker in FORBIDDEN:
+                    require(marker not in data, "Forbidden test marker in " + name + ": " + marker.decode())
+            if name.endswith(".so"):
+                parts = name.split("/")
+                require(len(parts) == 3 and parts[0] == "lib" and parts[1] in ABIS, "Unexpected native ABI: " + name)
+                require(data[:6] == b"\x7fELF\x02\x01", "Native library is not little-endian ELF64: " + name)
+                require(struct.unpack_from("<H", data, 18)[0] == ABIS[parts[1]], "Wrong ELF machine: " + name)
+                phoff = struct.unpack_from("<Q", data, 32)[0]
+                phsize, phcount = struct.unpack_from("<HH", data, 54)
+                for number in range(phcount):
+                    header = phoff + phsize * number
+                    if struct.unpack_from("<I", data, header)[0] == 1:
+                        require(struct.unpack_from("<Q", data, header + 48)[0] >= 16384,
+                                "Native LOAD segment is not 16 KiB aligned: " + name)
+                native.setdefault(parts[1], set()).add(parts[2])
+        require(native == {abi: LIBRARIES for abi in ABIS}, "Native/JNA libraries differ: " + repr(native))
+        index = json.loads(bundle.read("assets/licenses/index.json"))
+        require(len(index["rust"]) >= 100 and len(index["maven"]) >= 100, "Incomplete license inventory")
+        recorded_crates = {(p["crate"], p["version"]) for p in index["rust"]}
+        require(normal_crates <= recorded_crates, "Rust dependency missing from license inventory: " + repr(sorted(normal_crates - recorded_crates)))
+        runtime = json.loads((ROOT / "app-android/build/reports/runtime-coordinates.json").read_text())
+        approved = {p["artifact"] for p in index["maven"]}
+        require(set(runtime) <= approved, "Runtime dependency missing from license inventory: " + repr(sorted(set(runtime) - approved)))
+        for package in index["rust"] + index["maven"]:
+            for notice in package["notices"]:
+                data = bundle.read("assets/licenses/" + notice)
+                require(hashlib.sha256(data).hexdigest() == Path(notice).stem, "License text hash mismatch")
+        for notice in index["additional_notices"] + [index["apache_license"]]:
+            require(len(bundle.read("assets/licenses/" + notice)) > 100, "Missing license notice: " + notice)
+        expected_notices = {"assets/licenses/index.json", "assets/licenses/bip39-wordlist.txt"}
+        for package in index["rust"] + index["maven"]:
+            expected_notices.update("assets/licenses/" + notice for notice in package["notices"])
+        provenance = json.loads((ROOT / "docs/reports/evidence/stage3-package/license-sources.json").read_text())
+        for source in provenance:
+            name = "assets/" + source["file"].split("/assets/", 1)[1]
+            expected_notices.add(name)
+            require(hashlib.sha256(bundle.read(name)).hexdigest() == source["sha256"], "Upstream license differs: " + name)
+        require({name for name in names if name.startswith("assets/licenses/")} == expected_notices,
+                "Unapproved license asset or missing notice")
+    subprocess.run([str(sdk / "build-tools/35.0.0/zipalign"), "-c", "-P", "16", "4", str(apk)], check=True)
+    return {"apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "permissions": permissions,
+            "entries": dict(sorted(entries.items())), "native": {k: sorted(v) for k, v in native.items()},
+            "rust_license_count": len(index["rust"]), "maven_license_count": len(index["maven"]),
+            "rust_normal_count": len(normal_crates), "maven_runtime_count": len(runtime)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("apk", type=Path)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    try:
+        result = check(args.apk.resolve())
+    except (ValueError, KeyError, OSError, struct.error, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+        print("FAIL: " + str(error), file=sys.stderr)
+        return 1
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(result, indent=2) + "\n")
+    print("Package checks passed: " + result["apk_sha256"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

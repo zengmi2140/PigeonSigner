@@ -4,18 +4,31 @@ cd "$(dirname "$0")/.."
 bindgen="${OMS_BINDGEN:-$HOME/.local/share/oms-dev/uniffi-0.31.2/bin/uniffi-bindgen}"
 gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-8.13/bin/gradle}"
 case "${1:-}" in
-    ""|--native-only) ;;
-    *) printf 'Usage: %s [--native-only]\n' "$0" >&2; exit 2 ;;
+    ""|--native-only|--check-bindings) ;;
+    *) printf 'Usage: %s [--native-only|--check-bindings]\n' "$0" >&2; exit 2 ;;
 esac
 cargo build --locked -p oms-ffi
+binding_out=app-android/src/main/generated
+if [ "${1:-}" = --check-bindings ]; then
+    binding_out=$(mktemp -d "${TMPDIR:-/tmp}/oms-bindings.XXXXXX")
+    trap 'rm -rf "$binding_out"' EXIT HUP INT TERM
+fi
 "$bindgen" generate target/debug/liboms_ffi.dylib --language kotlin \
-    --config crates/oms-ffi/uniffi.toml --out-dir app-android/src/main/generated --no-format
-/usr/bin/python3 - <<'PY'
+    --config crates/oms-ffi/uniffi.toml --out-dir "$binding_out" --no-format
+/usr/bin/python3 - "$binding_out" <<'PY'
 from pathlib import Path
-for path in Path('app-android/src/main/generated').rglob('*.kt'):
+import sys
+for path in Path(sys.argv[1]).rglob('*.kt'):
     path.write_text('\n'.join(line.rstrip() for line in path.read_text().splitlines()) + '\n')
 PY
-cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release --locked -p oms-ffi
+if [ "${1:-}" = --check-bindings ]; then
+    diff -ru app-android/src/main/generated "$binding_out"
+    exit 0
+fi
+test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" = 30.0.16248370
+# Panic source locations must not encode the checkout or registry cache path.
+RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/oms --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+    cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release --locked -p oms-ffi
 if [ "${1:-}" != --native-only ]; then
     "$gradle" -p app-android assembleDebug assembleRelease lint --console=plain
 fi

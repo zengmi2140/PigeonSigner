@@ -19,5 +19,7 @@ step "source rules"
 sh ci/check-source.sh
 step "regtest end-to-end"
 sh ci/regtest-e2e.sh
+step "Android JVM, lint, builds, bindings and release package"
+sh ci/check-android.sh
 
 printf '\nAll guardrails passed.\n'

@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.compose)
 }
 
+val prepareLicenseAssets by tasks.registering(Exec::class) {
+    workingDir(rootDir.parentFile)
+    commandLine("/usr/bin/python3", "ci/prepare-licenses.py")
+    inputs.file(rootDir.parentFile.resolve("Cargo.lock"))
+    inputs.dir(rootDir.parentFile.resolve("crates"))
+    inputs.file(rootDir.parentFile.resolve("ci/prepare-licenses.py"))
+    inputs.file(rootDir.parentFile.resolve("docs/reports/evidence/stage3-dependencies/runtime-licenses.json"))
+    inputs.dir("src/main/assets/licenses/upstream")
+    outputs.dir(layout.buildDirectory.dir("generated/license-assets"))
+}
+
 val prepareBindingFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
@@ -28,9 +39,12 @@ android {
     sourceSets["androidTest"].assets.srcDir(rootDir.parentFile.resolve("test-vectors/seedqr-images"))
     namespace = "org.oms.signer"
     compileSdk = 36
+    buildToolsVersion = "35.0.0"
+    ndkVersion = "30.0.16248370"
     buildFeatures { compose = true }
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/qr-fixtures")).builtBy(prepareQrFixtures))
     sourceSets["main"].java.srcDir("src/main/generated")
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license-assets"))
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
         applicationId = "org.oms.signer"
@@ -68,6 +82,21 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 
 dependencyLocking { lockAllConfigurations() }
 
+val runtimeInventory by tasks.registering {
+    val inventory = layout.buildDirectory.file("reports/runtime-coordinates.json")
+    outputs.file(inventory)
+    outputs.upToDateWhen { false }
+    doLast {
+        val coordinates = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult
+            .allComponents.filter { it.id is org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            .mapNotNull { it.moduleVersion?.toString() }.sorted()
+        inventory.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText(coordinates.joinToString(",\n", "[\n", "\n]\n") { "\"$it\"" })
+        }
+    }
+}
+
 val buildRust by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("sh", "scripts/build-android.sh", "--native-only")
@@ -78,7 +107,7 @@ val buildRust by tasks.registering(Exec::class) {
     outputs.dir("src/main/generated")
     outputs.dir("src/main/jniLibs")
 }
-tasks.named("preBuild") { dependsOn(buildRust) }
+tasks.named("preBuild") { dependsOn(buildRust, prepareLicenseAssets) }
 
 
 dependencies {

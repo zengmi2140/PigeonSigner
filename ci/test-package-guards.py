@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Inject real APK/graph violations into temporary copies and require precise failures."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+spec = importlib.util.spec_from_file_location("package_check", Path(__file__).with_name("check-package.py"))
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+def main():
+    apk = Path(sys.argv[1]).resolve()
+    guard.check(apk)
+    with tempfile.TemporaryDirectory(prefix="oms-package-negative-") as temporary:
+        work = Path(temporary)
+        with zipfile.ZipFile(apk) as bundle:
+            original = {name: bundle.read(name) for name in bundle.namelist()}
+
+        def reject(label, changes, expected):
+            candidate = work / (label + ".apk")
+            entries = dict(original)
+            entries.update(changes)
+            with zipfile.ZipFile(candidate, "w") as bundle:
+                for name, data in entries.items():
+                    if data is not None:
+                        bundle.writestr(name, data)
+            try:
+                guard.check(candidate)
+            except ValueError as error:
+                assert expected in str(error), (label, str(error))
+                print("PASS negative: " + label + " -> " + str(error))
+            else:
+                raise AssertionError("Violation accepted: " + label)
+
+        sdk = Path(os.environ["ANDROID_HOME"])
+        for label, permission, backup, expected in [
+            ("internet", '<uses-permission android:name="android.permission.INTERNET"/>', "false", "Unexpected release permissions"),
+            ("backup", "", "true", "Backup must explicitly be disabled"),
+        ]:
+            manifest = work / "AndroidManifest.xml"
+            manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.oms.signer">'
+                                '<uses-permission android:name="android.permission.CAMERA"/>'
+                                '<uses-permission android:name="org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
+                                + permission + '<application android:allowBackup="' + backup + '" android:fullBackupContent="false"/></manifest>')
+            compiled = work / (label + "-manifest.apk")
+            subprocess.run([str(sdk / "build-tools/35.0.0/aapt2"), "link", "-I", str(sdk / "platforms/android-36/android.jar"),
+                            "--manifest", str(manifest), "-o", str(compiled), "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
+            with zipfile.ZipFile(compiled) as bundle:
+                reject(label, {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")}, expected)
+        reject("fixture", {"assets/reviews.bin": b"public test fixture"}, "Unapproved asset/fixture")
+        reject("fixture-in-license-folder", {"assets/licenses/reviews.bin": b"public test fixture"}, "Unapproved license asset")
+        library = "lib/arm64-v8a/liboms_ffi.so"
+        reject("native-test-seed", {library: original[library] + b"abandon " * 11 + b"about"}, "Forbidden test marker")
+        reject("missing-jna", {"lib/x86_64/libjnidispatch.so": None}, "Native/JNA libraries differ")
+        reject("missing-license", {"assets/licenses/upstream/libffi.txt": b""}, "Missing license notice")
+        index_name = "assets/licenses/index.json"
+        index = json.loads(original[index_name])
+        missing_rust = dict(index, rust=[p for p in index["rust"] if p["crate"] != "oms-ffi"])
+        reject("missing-rust-license-entry", {index_name: json.dumps(missing_rust).encode()}, "Rust dependency missing from license inventory")
+        missing_jna = dict(index, maven=[p for p in index["maven"] if not p["artifact"].startswith("net.java.dev.jna:jna:")])
+        reject("missing-maven-license-entry", {index_name: json.dumps(missing_jna).encode()}, "Runtime dependency missing from license inventory")
+        root = guard.ROOT
+        isolated = work / "graph"
+        isolated.mkdir()
+        for name in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml"):
+            shutil.copy2(root / name, isolated / name)
+        shutil.copytree(root / "crates", isolated / "crates")
+        manifest = isolated / "crates/oms-ffi/Cargo.toml"
+        manifest.write_text(manifest.read_text().replace("[dependencies]", '[dependencies]\noms-signer-seed-testing = { path = "../oms-signer-seed-testing" }', 1))
+        guard.ROOT = isolated
+        try:
+            reject("testing-backend", {}, "Testing backend in normal release graph")
+        finally:
+            guard.ROOT = root
+        # A missing device must fail before any build, install, or instrumentation.
+        tools = work / "no-device-bin"
+        tools.mkdir()
+        fake_adb = tools / "adb"
+        fake_adb.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$OMS_ADB_TRACE"\nexit 1\n')
+        fake_adb.chmod(0o755)
+        trace = work / "adb-trace.txt"
+        env = dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"], OMS_ADB_TRACE=str(trace))
+        result = subprocess.run([sys.executable, str(root / "ci/check-android-device.py"), "--out", str(work / "no-device-report")],
+                                env=env, capture_output=True, text=True)
+        assert result.returncode != 0 and trace.read_text().splitlines() == ["-d get-state"], "Missing device was skipped"
+        print("PASS negative: no authorized USB device -> gate failed before build/install")
+    print("All package negative checks passed")
+
+
+if __name__ == "__main__":
+    main()

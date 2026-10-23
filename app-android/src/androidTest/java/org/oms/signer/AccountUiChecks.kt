@@ -38,9 +38,12 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         return find(test.uiAutomation.rootInActiveWindow) {java.util.regex.Pattern.matches("UR crypto-account · 已显示第 [0-9]+ 帧",it.text?.toString() ?: "")}?.text?.toString()
     }
     fun setIndex(value:String) {
+        test.waitForIdleSync()
         await {
+            test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
             if(find(test.uiAutomation.rootInActiveWindow){it.isEditable}!=null)true else {
                 find(test.uiAutomation.rootInActiveWindow){it.isScrollable}?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                SystemClock.sleep(250)
                 false
             }
         }
