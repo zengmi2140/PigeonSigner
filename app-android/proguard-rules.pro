@@ -46,3 +46,11 @@
 -keep class org.oms.signer.qr.QrImage { *; }
 -keep class org.oms.signer.qr.UrEncoder { *; }
 -keep class org.oms.signer.qr.UrCodecKt { *; }
+# Candidate-seed ownership API used by the independent camera integration test.
+-keep class org.oms.signer.camera.SeedFrameScanner { *; }
+-keep enum org.oms.signer.camera.SeedFrameResult { *; }
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public void acceptScannedSeed(org.oms.signer.bindings.SeedEntry);
+}
+-keep class org.oms.signer.camera.PublicQrScanner { *; }
+-keep class org.oms.signer.camera.PublicScanResult** { *; }

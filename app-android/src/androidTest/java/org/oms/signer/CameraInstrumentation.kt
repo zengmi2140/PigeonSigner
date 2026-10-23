@@ -1,0 +1,111 @@
+package org.oms.signer
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import org.oms.signer.camera.SeedFrameScanner
+import org.oms.signer.camera.SeedFrameResult
+import org.oms.signer.session.HostPage
+
+/** No screenshots; injected native fixtures do not count as optical acceptance. */
+fun checkCameraPipeline(test:Instrumentation) {
+    fun await(condition:()->Boolean) {
+        val deadline=SystemClock.elapsedRealtime()+15000
+        while(!condition()) {check(SystemClock.elapsedRealtime()<deadline) {"camera integration timeout"};SystemClock.sleep(100)}
+    }
+    fun find(node:AccessibilityNodeInfo?,text:String):AccessibilityNodeInfo? {
+        if(node==null)return null
+        if(node.text?.toString()==text)return node
+        for(i in 0 until node.childCount) {val found=find(node.getChild(i),text);if(found!=null)return found}
+        return null
+    }
+    fun node(text:String):AccessibilityNodeInfo? {
+        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
+        return find(test.uiAutomation.rootInActiveWindow,text)
+    }
+    fun scroll(node:AccessibilityNodeInfo?):Boolean {
+        if(node==null)return false
+        if(node.isScrollable && node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))return true
+        for(i in 0 until node.childCount)if(scroll(node.getChild(i)))return true
+        return false
+    }
+    fun click(text:String) {
+        await {if(node(text)!=null)true else {scroll(test.uiAutomation.rootInActiveWindow);false}}
+        var found=checkNotNull(node(text))
+        while(!found.isClickable && found.parent!=null)found=found.parent
+        check(found.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {"camera control not clickable"}
+        test.waitForIdleSync()
+    }
+    // Scan a known native fixture, then dispose without transfer: no owner may survive close.
+    val discarded=SeedFrameScanner()
+    val fixture=java.io.DataInputStream(test.context.assets.open("vector4_standard.luma"))
+    val bytes=ByteArray(240*240)
+    try {fixture.readFully(bytes)} finally {fixture.close()}
+    try {
+        check(discarded.scan(bytes,240,240)==SeedFrameResult.IMPORTED)
+        check(bytes.all {it==0.toByte()});discarded.close();check(discarded.takeImported()==null)
+    } finally {java.util.Arrays.fill(bytes,0.toByte());discarded.close()}
+    val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    await {activity.hasWindowFocus()}
+    test.runOnMainSync {activity.session.beginImport()}
+    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.IMPORT}
+    repeat(3) {
+        click("扫描种子二维码")
+        await {activity.session.state.value.page==HostPage.SEED_SCAN && node("相机已开启")!=null}
+        // No image is captured or interpreted as an acceptance vector here.
+        click("返回")
+        await {activity.session.state.value.page==HostPage.IMPORT}
+    }
+    click("扫描种子二维码")
+    await {activity.session.state.value.page==HostPage.SEED_SCAN && node("相机已开启")!=null}
+    test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+    await {!activity.session.state.value.foreground}
+    await {test.uiAutomation.rootInActiveWindow?.packageName?.toString()!="org.oms.signer"}
+    SystemClock.sleep(700)
+    test.runOnMainSync {test.targetContext.startActivity(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))}
+    await {activity.session.state.value.foreground && node("相机已开启")!=null}
+    val candidate=SeedFrameScanner()
+    val stream=java.io.DataInputStream(test.context.assets.open("vector4_compact.luma"))
+    val frame=ByteArray(240*240)
+    try {stream.readFully(frame)} finally {stream.close()}
+    try {
+        check(candidate.scan(frame,240,240)==SeedFrameResult.IMPORTED)
+        check(frame.all {it==0.toByte()})
+        val imported=checkNotNull(candidate.takeImported())
+        test.runOnMainSync {activity.session.acceptScannedSeed(imported)}
+    } finally {java.util.Arrays.fill(frame,0.toByte());candidate.close()}
+    await {activity.session.state.value.page==HostPage.PASSPHRASE_CHOICE}
+    click("跳过 passphrase")
+    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
+    check(activity.session.state.value.fingerprint?.length==8)
+    click("确认指纹，开始会话")
+    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT}
+    click("使用此账户")
+    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
+    click("扫描交易")
+    await {activity.session.state.value.page==HostPage.PSBT_SCAN && node("相机已开启")!=null}
+    click("重新开始")
+    await {node("相机已开启")!=null}
+    click("返回")
+    await {activity.session.state.value.page==HostPage.WALLET}
+    val publicScanner=org.oms.signer.camera.PublicQrScanner()
+    val cases=java.io.DataInputStream(test.context.assets.open("cases.bin"))
+    try {
+        check(cases.readInt()==8);cases.readUTF()
+        val expected=ByteArray(cases.readInt());cases.readFully(expected)
+        check(cases.readInt()==1)
+        val publicFrame=cases.readUTF().toByteArray(java.nio.charset.StandardCharsets.US_ASCII)
+        val decoded=publicScanner.receive(publicFrame)
+        check(decoded is org.oms.signer.camera.PublicScanResult.Psbt && decoded.bytes.contentEquals(expected))
+    } finally {cases.close();publicScanner.close()}
+    test.sendStatus(1,Bundle().apply {
+        putString("camera_checks","PASS: native candidate discard/transfer; real camera repeated reopen and HOME/resume; explicit passphrase/fingerprint; public camera restart and native transport; optical untested")
+        putInt("pid",android.os.Process.myPid());putString("ready","camera")
+    })
+    test.runOnMainSync {activity.session.requestEnd()}
+    click("结束会话并退出")
+    SystemClock.sleep(15000)
+    error("camera session process survived explicit shutdown")
+}

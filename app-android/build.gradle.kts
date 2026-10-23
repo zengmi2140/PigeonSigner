@@ -24,6 +24,7 @@ val prepareQrFixtures by tasks.registering(Exec::class) {
 }
 
 android {
+    sourceSets["androidTest"].assets.srcDir(rootDir.parentFile.resolve("test-vectors/seedqr-images"))
     namespace = "org.oms.signer"
     compileSdk = 36
     buildFeatures { compose = true }
@@ -124,4 +125,12 @@ val qrChecks by tasks.registering(JavaExec::class) {
 // AGP's legacy asset source set does not retain the FileCollection producer.
 tasks.matching { it.name.contains("AndroidTest") }.configureEach {
     dependsOn(prepareQrFixtures)
+}
+
+val cameraChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin",buildRust)
+    mainClass.set("org.oms.signer.camera.CameraChecksKt")
+    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
+    workingDir(projectDir)
 }

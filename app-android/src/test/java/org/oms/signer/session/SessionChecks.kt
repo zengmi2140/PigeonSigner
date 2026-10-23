@@ -56,11 +56,16 @@ fun main() = runBlocking {
     now += 29999
     controller.foreground()
     check(exits == 0 && controller.state.value.foreground)
+    val pendingCamera=java.util.concurrent.CompletableFuture<Unit>()
+    check(controller.trackCameraDrain(pendingCamera))
     controller.background()
     now += 15000
     controller.background()
     now += 15000
     controller.foreground()
+    delay(50)
+    check(exits==0) {"shutdown did not drain camera work"}
+    pendingCamera.complete(Unit)
     withTimeout(5000) { while (exits == 0) delay(1) }
     check(exits == 1)
     check(controller.state.value.page == HostPage.ENDED)

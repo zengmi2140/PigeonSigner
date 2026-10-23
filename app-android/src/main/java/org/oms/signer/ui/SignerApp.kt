@@ -43,6 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.camera.CameraScanMode
+import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.camera.CameraCheckPreview
 import org.oms.signer.session.HostError
 import org.oms.signer.session.HostPage
@@ -143,10 +145,33 @@ fun SignerApp(
                         Kicker("导入种子")
                         Heading("准备好种子备份")
                         Body("可扫描种子二维码，或使用应用内置键盘逐词输入助记词。请在无人窥视的环境中操作。")
-                        Action("扫描种子二维码", enabled = false, onClick = {})
+                        Action("扫描种子二维码", enabled = !state.busy, onClick = session::showSeedScanner)
                         Action("输入 12 词助记词", enabled = !state.busy, onClick = { session.startWords(12, wordList) })
                         Action("输入 24 词助记词", enabled = !state.busy, onClick = { session.startWords(24, wordList) })
                         Action("取消", primary = false, enabled = !state.busy, onClick = session::cancelEmptyImport)
+                    }
+                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN -> {
+                        val seed=state.page==HostPage.SEED_SCAN
+                        Kicker(if(seed) "导入种子" else "接收交易")
+                        Heading(if(seed) "扫描种子二维码" else "扫描交易二维码")
+                        Body(if(seed) "请只展示一个种子二维码。识别后仍需选择 passphrase 并确认指纹。" else "一次只扫描一个来源。更换交易请重新开始；完成后还需审核并确认。")
+                        if(!cameraPermission.granted) {
+                            Body(if(cameraPermission.blocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。")
+                            Action(if(cameraPermission.blocked) "打开应用设置" else "允许使用相机",onClick=if(cameraPermission.blocked) openSettings else requestCamera)
+                        } else if(state.scanError!=null) Body(state.scanError)
+                        else if(visible && state.foreground) QrScanPreview(Modifier.fillMaxWidth().height(280.dp),
+                            if(seed) CameraScanMode.SEED else CameraScanMode.PSBT,state.scanRevision,
+                            session::acceptScannedSeed,session::publicScanResult,session::scanFailed,session::scanCameraRunning,session::trackCameraDrain)
+                        if(state.scanCameraRunning)Body("相机已开启")
+                        if(!seed)Body("重组进度 ${state.scanPercent}%")
+                        Action("重新开始",primary=false,onClick=session::restartScanner)
+                        Action("返回",primary=false,onClick=session::leaveScanner)
+                    }
+                    HostPage.PSBT_READY -> {
+                        Kicker("交易已接收")
+                        Heading("扫码完成")
+                        Body("已接收 ${state.receivedPsbtBytes} 字节。交易尚未审核，尚未签名。")
+                        Action("返回钱包",onClick=session::leaveScanner)
                     }
                     HostPage.WORDS -> WordKeyboard(state, session, wordList)
                     HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
@@ -159,7 +184,7 @@ fun SignerApp(
                         Heading("核对，再签名")
                         PublicWallet(state)
                         DerivedAddress(state)
-                        Action("扫描交易", enabled = false, onClick = {})
+                        Action("扫描交易", enabled = !state.busy, onClick = session::showPsbtScanner)
                         Action("导出账户二维码", enabled = false, onClick = {})
                         Action("收款地址核验", enabled = false, onClick = {})
                         Action("更改网络或账户", primary = false, onClick = session::showAccountSettings)

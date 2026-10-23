@@ -1,0 +1,50 @@
+package org.oms.signer.camera
+
+import java.nio.ByteBuffer
+import java.nio.file.Files
+import java.nio.file.Paths
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.session.choosePassphraseClearing
+
+fun main() {
+    val source=ByteBuffer.wrap(byteArrayOf(9,1,8,2,8,3,8,9,4,8,5,8,6,8,9))
+    source.position(1)
+    val expected=mapOf(0 to byteArrayOf(2,3,5,6),90 to byteArrayOf(5,2,6,3),180 to byteArrayOf(6,5,3,2),270 to byteArrayOf(3,6,2,5))
+    for ((rotation,want) in expected) {
+        var retained:ByteArray?=null
+        withClearedLuma(source,3,2,7,2,1,0,2,2,rotation) { bytes,w,h ->
+            check(w==2 && h==2 && bytes.contentEquals(want));retained=bytes
+        }
+        check(retained!!.all { it==0.toByte() })
+    }
+    withClearedLuma(source,3,2,7,2,rotation=90) {bytes,w,h ->
+        check(w==2 && h==3 && bytes.contentEquals(byteArrayOf(4,1,5,2,6,3)))
+    }
+    check(source.position()==1)
+    var retained:ByteArray?=null
+    check(runCatching { withClearedLuma(source,3,2,7,2,0,0,3,2,0) { bytes,_,_ ->retained=bytes;error("test") } }.isFailure)
+    check(retained!!.all { it==0.toByte() })
+    for(params in listOf(intArrayOf(0,2,7,2),intArrayOf(3,2,0,2),intArrayOf(3,2,7,0),intArrayOf(Int.MAX_VALUE,2,7,2),intArrayOf(3,3,7,2))) {
+        check(runCatching { withClearedLuma(source,params[0],params[1],params[2],params[3]) { _,_,_ ->error("unexpected") } }.isFailure)
+    }
+    for(name in arrayOf("vector1_standard.luma","vector1_compact.luma")) {
+        val scanner=SeedFrameScanner()
+        val bytes=Files.readAllBytes(Paths.get("../test-vectors/seedqr-images",name))
+        try {
+            check(scanner.scan(bytes,240,240)==SeedFrameResult.IMPORTED)
+            check(bytes.all { it==0.toByte() })
+            val entry=checkNotNull(scanner.takeImported())
+            scanner.close()
+            try {
+                check(entry.wordCount()==24u)
+                val fp=entry.choosePassphraseClearing(byteArrayOf())
+                val wallet=entry.confirm(fp,AppNetwork.BITCOIN,0u)
+                try { check(wallet.snapshot().fingerprint.contentEquals(fp)) } finally {wallet.endSession();wallet.close()}
+            } finally {entry.endImport();entry.close()}
+            check(scanner.takeImported()==null)
+        } finally {scanner.close();bytes.fill(0)}
+    }
+    val closed=SeedFrameScanner();closed.close();val bytes=byteArrayOf(1,2,3)
+    check(closed.scan(bytes,1,3)==SeedFrameResult.CLOSED);check(bytes.all {it==0.toByte()})
+    println("PASS: strided/cropped/rotated luma; success/error wiping; native seed image import and transfer/close isolation")
+}

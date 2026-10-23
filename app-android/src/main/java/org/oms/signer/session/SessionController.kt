@@ -26,7 +26,7 @@ import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, PSBT_READY, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, SESSION_ENDED, INTERNAL }
 data class HostState(
     val page: HostPage,
@@ -47,6 +47,11 @@ data class HostState(
     val unicodeDigits: Int = 0,
     val passphraseUsed: Boolean = false,
     val receiveAddress: String? = null,
+    val scanRevision: Long = 0,
+    val scanError: String? = null,
+    val scanPercent: Int = 0,
+    val scanCameraRunning: Boolean = false,
+    val receivedPsbtBytes: Int = 0,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -62,6 +67,8 @@ class SessionController(
     private val operations = Mutex()
     private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE))
     val state = mutableState.asStateFlow()
+    private val cameraDrains=mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
+    private var pendingPsbt: ByteArray? = null
     private var entry: SeedEntry? = null
     @Volatile private var wallet: WalletSession? = null
     private var fingerprint: ByteArray? = null // Public identifier, never seed material.
@@ -86,6 +93,72 @@ class SessionController(
             entry?.close()
             entry = SeedEntry()
         }) { update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null, prefixLength = 0, inputRevision = it.inputRevision + 1, passphraseLength = 0, unicodeDigits = 0, passphraseUsed = false, error = null) } }
+    }
+
+    /** Only a completion handle is retained; camera/lifecycle owners stay in the UI. */
+    fun trackCameraDrain(drain:java.util.concurrent.CompletableFuture<Unit>):Boolean {
+        checkOwner()
+        if(closing)return false
+        cameraDrains.removeAll {it.isDone}
+        cameraDrains.add(drain);return true
+    }
+    fun showSeedScanner() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.IMPORT) update { it.copy(page=HostPage.SEED_SCAN,scanError=null,scanRevision=it.scanRevision+1) }
+    }
+    fun showPsbtScanner() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.WALLET) {
+            pendingPsbt=null
+            update { it.copy(page=HostPage.PSBT_SCAN,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
+        }
+    }
+    fun restartScanner() {
+        checkOwner()
+        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN)) {
+            update { it.copy(scanError=null,scanPercent=0,scanRevision=it.scanRevision+1) }
+        }
+    }
+    fun leaveScanner() {
+        checkOwner()
+        if (!available()) return
+        val page=when(state.value.page) {
+            HostPage.SEED_SCAN -> HostPage.IMPORT
+            HostPage.PSBT_SCAN,HostPage.PSBT_READY -> HostPage.WALLET
+            else -> return
+        }
+        pendingPsbt=null
+        update { it.copy(page=page,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
+    }
+    fun scanCameraRunning(running:Boolean) {
+        checkOwner()
+        if (!closing)update {it.copy(scanCameraRunning=running)}
+    }
+    fun scanFailed(message:String) {
+        checkOwner()
+        if (available())update { it.copy(scanError=message) }
+    }
+    fun acceptScannedSeed(candidate:SeedEntry) {
+        checkOwner()
+        if (!available() || state.value.page!=HostPage.SEED_SCAN) {
+            try { candidate.endImport() } finally {candidate.close()};return
+        }
+        try {entry?.endImport()} finally {entry?.close()}
+        entry=candidate
+        update { it.copy(page=HostPage.PASSPHRASE_CHOICE,wordCount=0,scanError=null,passphraseUsed=false) }
+    }
+    fun publicScanResult(result:org.oms.signer.camera.PublicScanResult) {
+        checkOwner()
+        if (!available() || state.value.page!=HostPage.PSBT_SCAN) return
+        when(result) {
+            is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent=result.percent) }
+            is org.oms.signer.camera.PublicScanResult.Psbt -> {
+                pendingPsbt=result.bytes
+                update { it.copy(page=HostPage.PSBT_READY,receivedPsbtBytes=result.bytes.size) }
+            }
+            is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
+            else -> Unit
+        }
     }
 
     fun showWordEntry() = navigate(HostPage.WORDS, HostPage.IMPORT)
@@ -301,7 +374,7 @@ class SessionController(
     fun pauseDisplay() {
         checkOwner()
         if (!closing && state.value.foreground) {
-            update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1) }
+            update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,scanCameraRunning=false,scanPercent=0,scanRevision=it.scanRevision+1) }
         }
     }
 
@@ -337,6 +410,7 @@ class SessionController(
         if (closing) return
         closing = true
         clearInputBuffers()
+        pendingPsbt=null
         generation++
         backgroundAt = null
         expiryJob?.cancel()
@@ -344,12 +418,15 @@ class SessionController(
         fingerprint = null
         update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut) }
         // Revoke independently of the serialized worker, then drain it before destroying handles.
+        val drains=cameraDrains.toList()
+        cameraDrains.clear()
         val revoke = scope.launch(Dispatchers.Default) { wallet?.endSession() }
         scope.launch {
             try {
                 revoke.join()
                 operations.withLock {
                     withContext(Dispatchers.Default) {
+                        for(drain in drains)drain.get()
                         try {
                             wallet?.endSession()
                         } finally {

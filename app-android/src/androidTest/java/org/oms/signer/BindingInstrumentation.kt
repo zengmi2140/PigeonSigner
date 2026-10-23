@@ -17,7 +17,9 @@ import org.oms.signer.session.scanFrameClearing
 class BindingInstrumentation : HostInstrumentation() {
     private var hostSuite = false
     private var qrSuite = false
+    private var cameraSuite = false
     override fun onCreate(arguments: Bundle?) {
+        cameraSuite = arguments?.getString("suite") == "camera"
         qrSuite = arguments?.getString("suite") == "qr"
         hostSuite = arguments?.getString("suite") == "host"
         super.onCreate(arguments)
@@ -27,6 +29,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (cameraSuite) {checkCameraPipeline(this);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))
                 finish(Activity.RESULT_OK,result);return
