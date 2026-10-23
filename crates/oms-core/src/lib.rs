@@ -19,7 +19,8 @@ pub use psbt::{
     Warning, format_btc, review_psbt, to_base64,
 };
 pub use qr::{
-    DecodedPayload, MultiPartFormat, PartProgress, QrCodec, QrCodecError, QrFrameSink, QrScanner,
+    DecodedPayload, MultiPartFormat, PartProgress, PsbtScanner, QrCodec, QrCodecError, QrFrameSink,
+    QrLimits, QrScanner, ScanError, ScanEvent,
 };
 pub use wallet::{
     AddressCheck, Chain, CurrentWallet, Network, WalletError, bip84_account_path,

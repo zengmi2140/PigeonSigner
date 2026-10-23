@@ -1,6 +1,30 @@
 //! Platform QR traits (docs/04 section 2). Implementations move bytes and text
 //! only; they never interpret PSBTs or accounts.
 
+mod scan;
+pub use scan::{PsbtScanner, ScanError, ScanEvent};
+
+/// Limits supplied by core before any codec allocation or decoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QrLimits {
+    pub max_frame_bytes: u32,
+    pub max_payload_bytes: u32,
+    pub max_encoded_bytes: u32,
+    pub max_parts: u32,
+    pub max_ur_frames: u32,
+}
+impl Default for QrLimits {
+    fn default() -> Self {
+        Self {
+            max_frame_bytes: 16 * 1024,
+            max_payload_bytes: 4 * 1024 * 1024,
+            max_encoded_bytes: 8 * 1024 * 1024,
+            max_parts: 4096,
+            max_ur_frames: 4096,
+        }
+    }
+}
+
 /// Multi-part QR formats whose algorithms the platform implements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MultiPartFormat {
@@ -24,6 +48,8 @@ pub enum PartProgress {
     /// More parts are needed; `percent` is 0 to 99.
     InProgress {
         percent: u8,
+        /// Number of independent source fragments recovered, not raw frame count.
+        received: u32,
     },
     Complete(DecodedPayload),
 }
@@ -43,7 +69,10 @@ pub enum QrCodecError {
 /// Multi-part frame codec. The core owns the flow state and size limits.
 pub trait QrCodec: Send + Sync {
     /// Discards any partial message and starts decoding `format`.
-    fn start_decode(&self, format: MultiPartFormat);
+    fn start_decode(&self, format: MultiPartFormat, limits: QrLimits);
+
+    /// Releases the partial decoder on cancellation, failure or completion.
+    fn stop_decode(&self);
 
     /// Feeds one scanned part of the message started by `start_decode`.
     fn receive_part(&self, part: String) -> Result<PartProgress, QrCodecError>;
