@@ -15,6 +15,7 @@ import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
 
 class BindingInstrumentation : HostInstrumentation() {
+    private var opticalArguments: Bundle? = null
     private var lifecycleSuite = false
     private var coldSuite = false
     private var lifecyclePhase = 0
@@ -27,6 +28,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cameraSuite = false
     private var accountSuite = false
     override fun onCreate(arguments: Bundle?) {
+        if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
         lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
@@ -42,6 +44,7 @@ class BindingInstrumentation : HostInstrumentation() {
     }
 
     override fun onStart() {
+        opticalArguments?.let { OpticalChecks(this).run(it); return }
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
