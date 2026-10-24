@@ -6,11 +6,28 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.SystemClock
 import org.oms.signer.bindings.SeedEntry
+import org.oms.signer.bindings.CardChannel
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.HostPage
 
+private class LateLifecycleCardChannel : CardChannel {
+    var transmits = 0
+    var closes = 0
+    override fun transmit(apdu: ByteArray): ByteArray {
+        transmits++
+        return byteArrayOf(0x90.toByte(), 0x00)
+    }
+    override fun isConnected() = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closes++ }
+}
+
 /** Platform lifecycle uses real Activity recreation and system events; no seed screenshots. */
 fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) {
+    if (operation == "card-pending") {
+        checkCardPendingTapLifecycle(test)
+        return
+    }
     val ui=UiActions(test)
     var activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await{activity.hasWindowFocus()}
@@ -219,6 +236,63 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     }
     SystemClock.sleep(if(operation=="timeout")45000 else 15000)
     error("lifecycle process survived expected shutdown")
+}
+
+/** Real Activity rotation while the product is holding a one-use card PIN handle. */
+private fun checkCardPendingTapLifecycle(test: Instrumentation) {
+    val context = test.targetContext
+    val preferences = context.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
+    val previousGuideComplete = preferences.getBoolean("deployment_camera_checked", false)
+    check(preferences.edit().putBoolean("deployment_camera_checked", true).commit())
+    var activity = test.startActivitySync(Intent(context, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    ui.await { activity.hasWindowFocus() }
+    val host = activity.session
+    try {
+        check(host.state.value.page == HostPage.HOME)
+        test.runOnMainSync {
+            host.showCardIdentity()
+            host.startCardIdentity("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", bootstrapFirst = true)
+        }
+        ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_BOOTSTRAP }
+        val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+        test.runOnMainSync { check(host.submitCardPin(pin)) }
+        check(pin.all { it == 0.toByte() })
+        ui.await { host.state.value.cardWaitingForTap }
+        val oldAttempt = host.state.value.cardAttemptToken
+        val oldPinRevision = host.state.value.cardPinRevision
+        val initialOrientation = activity.resources.configuration.orientation
+        val targetOrientation = if (initialOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        val monitor = test.addMonitor(MainActivity::class.java.name, null, false)
+        try {
+            test.runOnMainSync { activity.requestedOrientation = targetOrientation }
+            val rotated = checkNotNull(monitor.waitForActivityWithTimeout(15000)) as MainActivity
+            ui.await { rotated.hasWindowFocus() && host.state.value.foreground && !host.state.value.busy }
+            check(rotated.session === host) { "rotation must retain the live session owner" }
+            activity = rotated
+        } finally {
+            test.removeMonitor(monitor)
+        }
+        check(host.state.value.page == HostPage.HOME)
+        check(!host.state.value.cardWaitingForTap && host.state.value.cardPinRevision > oldPinRevision)
+        val late = LateLifecycleCardChannel()
+        test.runOnMainSync { host.bootstrapCardIdentity(late, oldAttempt) }
+        check(late.transmits == 0 && late.closes == 1) {
+            "rotation must erase the staged PIN and reject the old tap callback before APDU"
+        }
+        test.sendStatus(1, Bundle().apply {
+            putInt("pid", android.os.Process.myPid())
+            putString("ready", "lifecycle")
+            putString("lifecycle_checks", "PASS: card PIN erased on real Activity rotation; stale tap callback closed before APDU; retained session owner")
+        })
+    } finally {
+        preferences.edit().putBoolean("deployment_camera_checked", previousGuideComplete).commit()
+    }
+    test.runOnMainSync { host.endSession() }
+    SystemClock.sleep(15000)
+    error("card lifecycle process survived expected shutdown")
 }
 
 fun checkColdProduct(test: Instrumentation): String {

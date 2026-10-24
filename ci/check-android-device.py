@@ -67,6 +67,7 @@ def main():
                 logs.append(run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case, 180))
             cases = [(phase, "retain") for phase in range(5)] + [(phase, "timeout") for phase in (0, 1, 2, 4)]
             cases += [(phase, "kill") for phase in range(5)] + [(3, "sign-cancel"), (3, "sign-background")]
+            cases += [(0, "card-pending")]
             for phase, operation in cases:
                 run(["python3", "ci/check-product-lifecycle.py", "--phase", str(phase), "--operation", operation],
                     variant + "-lifecycle-" + str(phase) + "-" + operation, 200)

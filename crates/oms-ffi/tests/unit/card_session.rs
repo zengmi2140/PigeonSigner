@@ -857,6 +857,78 @@ fn closing_a_busy_card_authorization_unblocks_transport_and_drops_late_results()
     assert!(transaction.review().is_ok());
 }
 
+struct CountProgress(Arc<std::sync::atomic::AtomicU64>);
+
+impl TransactionObserver for CountProgress {
+    fn on_progress(&self, _: SignProgress) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn terminate_busy_card_signing(cancel_transaction: bool) {
+    let (indices, psbt) = fixture();
+    let seed = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("seed"));
+    let (started_tx, started_rx) = mpsc::channel();
+    let raw_channel = Arc::new(BlockingChannel::new(started_tx));
+    let late_signer = Arc::new(LateResultSigner {
+        seed: Arc::clone(&seed),
+        channel: Arc::clone(&raw_channel),
+    });
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    install_fake_authorization(
+        &backend,
+        late_signer,
+        CardChannelAdapter::new(Box::new(ForwardingChannel(Arc::clone(&raw_channel)))),
+        || {},
+    );
+    let wallet = wallet_with_card_backend(&seed, backend);
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("review transaction");
+    let transaction_id = transaction.review().unwrap().transaction_id;
+    let progress = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let worker_transaction = Arc::clone(&transaction);
+    let worker_progress = Arc::clone(&progress);
+    let worker = std::thread::spawn(move || {
+        worker_transaction.sign(transaction_id, Box::new(CountProgress(worker_progress)))
+    });
+
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("card transport entered signing");
+    if cancel_transaction {
+        transaction
+            .cancel()
+            .expect("cancel revokes the transaction and card authorization");
+    } else {
+        wallet.end_session();
+    }
+    assert!(
+        raw_channel.is_closed(),
+        "termination closes transport promptly"
+    );
+    let _ = worker.join().expect("late signer callback returns");
+
+    assert_eq!(progress.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Closed
+    );
+    assert!(transaction.signed_psbt().is_err());
+    assert_eq!(wallet.snapshot(), Err(crate::SessionError::SessionEnded));
+}
+
+#[test]
+fn cancelling_busy_card_signing_discards_late_signature_and_progress() {
+    terminate_busy_card_signing(true);
+}
+
+#[test]
+fn ending_session_during_busy_card_signing_discards_late_signature_and_progress() {
+    terminate_busy_card_signing(false);
+}
+
 #[derive(Default)]
 struct PendingState {
     closed: bool,
@@ -985,6 +1057,36 @@ fn failed_replacement_closes_pending_channel_and_leaves_old_authorization_revoke
         transaction.review().is_ok(),
         "failed replacement leaves Flow intact"
     );
+}
+
+#[test]
+fn ending_session_during_pending_card_authorization_rejects_late_apdu_result() {
+    let (indices, _) = fixture();
+    let seed = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("seed"));
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    let wallet = wallet_with_card_backend(&seed, backend);
+    let (started_tx, started_rx) = mpsc::channel();
+    let pending = Arc::new(PendingAuthorizationChannel::new(started_tx));
+    let pending_adapter =
+        CardChannelAdapter::new(Box::new(ForwardingPendingChannel(Arc::clone(&pending))));
+    let worker_wallet = Arc::clone(&wallet);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization(pending_adapter, pin_request(b"1234".to_vec()))
+    });
+
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("authorization APDU started");
+    wallet.end_session();
+    assert!(
+        pending.is_closed(),
+        "session end closes the pending channel first"
+    );
+    assert_eq!(
+        worker.join().expect("authorization worker joins"),
+        Err(crate::SessionError::CardAuthorizationFailed)
+    );
+    assert_eq!(wallet.snapshot(), Err(crate::SessionError::SessionEnded));
 }
 
 struct FlagChannel(Arc<Mutex<bool>>);

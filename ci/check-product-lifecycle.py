@@ -8,7 +8,7 @@ import time
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--phase',type=int,choices=range(5),required=True)
-parser.add_argument('--operation',choices=['retain','timeout','kill','sign-cancel','sign-background'],required=True)
+parser.add_argument('--operation',choices=['retain','timeout','kill','sign-cancel','sign-background','card-pending'],required=True)
 args=parser.parse_args()
 assert not (args.phase==3 and args.operation=="timeout"), "active signing expires immediately via sign-background"
 adb=['adb','-d']

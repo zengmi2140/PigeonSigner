@@ -68,7 +68,38 @@ fun main() = runBlocking {
     check(staleChannel.calls == 0 && staleChannel.closes == 1) {
         "a late bootstrap callback must close its channel without sending an APDU"
     }
+
+    controller.showCardIdentity()
+    controller.startCardIdentity(generator, bootstrapFirst = true)
+    idle()
+    val backgroundPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    check(controller.submitCardPin(backgroundPin))
+    check(backgroundPin.all { it == 0.toByte() })
+    val backgroundToken = controller.state.value.cardAttemptToken
+    val pinRevision = controller.state.value.cardPinRevision
+    controller.background()
+    check(!controller.state.value.foreground && controller.state.value.page == HostPage.HOME)
+    check(!controller.state.value.cardWaitingForTap && controller.state.value.cardPinRevision > pinRevision)
+    controller.foreground()
+    val lateBackgroundChannel = StaleCardChannel()
+    controller.bootstrapCardIdentity(lateBackgroundChannel, backgroundToken)
+    check(lateBackgroundChannel.calls == 0 && lateBackgroundChannel.closes == 1) {
+        "background must erase the staged PIN and reject the old card callback after foreground"
+    }
+
+    controller.showCardIdentity()
+    controller.startCardIdentity(generator, bootstrapFirst = true)
+    idle()
+    val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    check(controller.submitCardPin(endingPin))
+    check(endingPin.all { it == 0.toByte() })
+    val endingToken = controller.state.value.cardAttemptToken
     controller.endSession()
     withTimeout(5000) { while (exits == 0) delay(1) }
-    println("PASS: compressed Authentikey reference, one-time confirmation, and stale bootstrap callback rejection")
+    val lateEndChannel = StaleCardChannel()
+    controller.bootstrapCardIdentity(lateEndChannel, endingToken)
+    check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {
+        "session end must reject a late card identity callback before APDU transmission"
+    }
+    println("PASS: compressed Authentikey reference, one-time confirmation, cancel/background/end PIN wiping, and late callback rejection")
 }
