@@ -1,0 +1,86 @@
+{
+  "schema": "oms-satochip-protocol-facts-v1",
+  "source_index": "sources.json",
+  "card_profile": {
+    "protocol_version": "0.12",
+    "applet_version": "0.5",
+    "status_evidence": "docs/reports/evidence/stage4/4.1/status.log"
+  },
+  "facts": [
+    {
+      "id": "secure_request_envelope",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:SecureChannel.py"],
+      "expected": {
+        "fields": ["iv:16 bytes", "ciphertext_length:2-byte big-endian", "ciphertext:length bytes", "mac_length:2-byte big-endian equal to 20", "mac:20 bytes"],
+        "mac": "HMAC-SHA1 over IV || ciphertext_length || ciphertext"
+      }
+    },
+    {
+      "id": "secure_response_envelope",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:SecureChannel.py"],
+      "expected": {
+        "fields": ["iv:16 bytes", "ciphertext_length:2-byte big-endian", "ciphertext:length bytes"],
+        "response_mac": false,
+        "security_property": "AES-CBC confidentiality only; no response integrity or source authentication"
+      }
+    },
+    {
+      "id": "invalid_request_mac_status",
+      "source_files": ["SatochipApplet:CardEdge.java"],
+      "expected_status_word": "9C23"
+    },
+    {
+      "id": "invalid_or_replayed_request_iv_status",
+      "source_files": ["SatochipApplet:CardEdge.java"],
+      "expected_status_word": "9C22"
+    },
+    {
+      "id": "legacy_extended_key_response",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py"],
+      "expected_fields": ["chain_code", "child_public_key_x_coordinate", "child_public_key_self_signature", "authentikey_signature"],
+      "full_public_key_present": false,
+      "acceptance": "verify both signatures and recover the compressed child key; reject malformed or unsupported encodings"
+    },
+    {
+      "id": "maximum_bip32_path_depth",
+      "source_files": ["SatochipApplet:CardEdge.java"],
+      "maximum_depth": 10,
+      "acceptance": "reject deeper paths before sending the command"
+    },
+    {
+      "id": "status_and_outer_sw_authentication",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py"],
+      "authenticated": false,
+      "acceptance": "may prompt or reject; cannot alone prove card state, PIN authorization, or signature success"
+    }
+  ],
+  "parser_cases": [
+    {"id": "request_valid_shape", "fact": "secure_request_envelope", "expect": "accept_shape"},
+    {"id": "request_truncated_iv", "fact": "secure_request_envelope", "mutation": "remove_one_iv_byte", "expect": "reject"},
+    {"id": "request_length_mismatch", "fact": "secure_request_envelope", "mutation": "declared_ciphertext_length_exceeds_remaining_bytes", "expect": "reject"},
+    {"id": "request_wrong_mac_length", "fact": "secure_request_envelope", "mutation": "mac_length_not_20", "expect": "reject"},
+    {"id": "response_valid_shape_no_mac", "fact": "secure_response_envelope", "expect": "accept_shape_only_not_authenticated"},
+    {"id": "response_truncated_iv", "fact": "secure_response_envelope", "mutation": "remove_one_iv_byte", "expect": "reject"},
+    {"id": "response_zero_or_non_block_ciphertext", "fact": "secure_response_envelope", "mutation": "ciphertext_length_zero_or_not_multiple_of_16", "expect": "reject"},
+    {"id": "response_length_mismatch", "fact": "secure_response_envelope", "mutation": "declared_ciphertext_length_differs_from_remaining_bytes", "expect": "reject"},
+    {"id": "response_extra_mac", "fact": "secure_response_envelope", "mutation": "append_unexpected_bytes", "expect": "reject"},
+    {"id": "response_oversized_ciphertext", "fact": "secure_response_envelope", "mutation": "declared_length_exceeds_supported_short_apdu_response", "expect": "reject_before_allocation"},
+    {"id": "request_wrong_mac_sw", "fact": "invalid_request_mac_status", "expect": "reject_channel"},
+    {"id": "request_wrong_iv_sw", "fact": "invalid_or_replayed_request_iv_status", "expect": "reject_channel"},
+    {"id": "outer_non_success_sw", "fact": "status_and_outer_sw_authentication", "mutation": "status_word_not_9000", "expect": "reject_channel"},
+    {"id": "legacy_key_x_coordinate_not_on_curve", "fact": "legacy_extended_key_response", "mutation": "x_coordinate_has_no_secp256k1_point", "expect": "reject"},
+    {"id": "legacy_child_signature_malformed", "fact": "legacy_extended_key_response", "mutation": "truncate_or_malformed_child_signature", "expect": "reject"},
+    {"id": "legacy_authentikey_signature_malformed", "fact": "legacy_extended_key_response", "mutation": "truncate_or_malformed_authentikey_signature", "expect": "reject"},
+    {"id": "legacy_child_signature_invalid", "fact": "legacy_extended_key_response", "mutation": "well_formed_signature_does_not_verify_for_child_key", "expect": "reject"},
+    {"id": "legacy_authentikey_signature_invalid", "fact": "legacy_extended_key_response", "mutation": "well_formed_signature_does_not_verify_for_authentikey", "expect": "reject"},
+    {"id": "path_depth_exact_limit", "fact": "maximum_bip32_path_depth", "path_depth": 10, "expect": "accept_if_other_fields_valid"},
+    {"id": "path_depth_over_limit", "fact": "maximum_bip32_path_depth", "path_depth": 11, "expect": "reject_before_transmit"},
+    {"id": "unsupported_2fa_configuration", "fact": "status_and_outer_sw_authentication", "mutation": "status_reports_2fa_enabled", "expect": "reject_without_pin_or_signing"},
+    {"id": "unsupported_protocol_or_response_shape", "fact": "legacy_extended_key_response", "mutation": "unknown_protocol_version_or_key_response_layout", "expect": "reject"}
+  ],
+  "limitations": [
+    "This file fixes source-backed format facts and parser case contracts, not cryptographic key or signature values.",
+    "A response that passes shape and padding checks is still unauthenticated unless a protocol signature covers the relevant data.",
+    "Errors exposed to callers must not distinguish CBC padding details; malformed response ends the secure channel without retry."
+  ]
+}

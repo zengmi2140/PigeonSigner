@@ -1,0 +1,46 @@
+{
+  "scope": "Satochip Applet protocol 0.12 / applet 0.5, matching the dedicated test card read-only status in docs/reports/evidence/stage4/4.1/status.log",
+  "sources": [
+    {
+      "project": "SatochipApplet",
+      "commit": "c3baeb6b1b84f5bdd05b47bbf2dd9cf8631c11ef",
+      "tag": "v0.12",
+      "license": "AGPL-3.0 (repository README; source is not copied)",
+      "files": [
+        {
+          "path": "src/org/satochip/applet/CardEdge.java",
+          "url": "https://github.com/Toporin/SatochipApplet/blob/c3baeb6b1b84f5bdd05b47bbf2dd9cf8631c11ef/src/org/satochip/applet/CardEdge.java",
+          "sha256": "469d752a475deb046acf440103b0bae86ab21ed7f5e1ee076d2d544c2d6e8d5b"
+        }
+      ]
+    },
+    {
+      "project": "pysatochip",
+      "commit": "05829eb4f15cbf09621a3db8a379ca5e869ae864",
+      "tag": "v0.12.6",
+      "license": "LGPL-3.0 (repository metadata; source is not copied)",
+      "files": [
+        {
+          "path": "pysatochip/SecureChannel.py",
+          "url": "https://github.com/Toporin/pysatochip/blob/05829eb4f15cbf09621a3db8a379ca5e869ae864/pysatochip/SecureChannel.py",
+          "sha256": "4466d25621c021aa3182f8bb624bc90bd327904a0931d435ab8de1b06b8bd497"
+        },
+        {
+          "path": "pysatochip/CardConnector.py",
+          "url": "https://github.com/Toporin/pysatochip/blob/05829eb4f15cbf09621a3db8a379ca5e869ae864/pysatochip/CardConnector.py",
+          "sha256": "b48c69d6e748c30a3b9e79cec9ca5ec2c79cd1e2a63756681fa84987e7e68e78"
+        },
+        {
+          "path": "pysatochip/JCconstants.py",
+          "url": "https://github.com/Toporin/pysatochip/blob/05829eb4f15cbf09621a3db8a379ca5e869ae864/pysatochip/JCconstants.py",
+          "sha256": "6746289095c2378b14632777c3d2fbebb204c0c9eeeb19c074111659f335f894"
+        }
+      ]
+    }
+  ],
+  "non_matching_reference": {
+    "project": "SatochipApplet",
+    "commit": "048d789af6581d0391a1581358f28db0c4915230",
+    "source_status": "protocol 0.16 / applet 0.1; not the test-card protocol and not used for 0.12 wire-format expectations"
+  }
+}
