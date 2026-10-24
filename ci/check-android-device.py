@@ -22,6 +22,14 @@ def payload(path):
                 if not (name == "META-INF/MANIFEST.MF" or (name.startswith("META-INF/") and name.endswith((".RSA", ".DSA", ".EC", ".SF"))))}
 
 
+def git_evidence():
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    status = subprocess.check_output(["git", "status", "--porcelain=v1"], cwd=ROOT, text=True)
+    diff = subprocess.check_output(["git", "diff", "--binary", "HEAD"], cwd=ROOT)
+    return {"commit": commit, "working_tree_paths": [line[3:] for line in status.splitlines()],
+            "working_tree_diff_sha256": hashlib.sha256(diff).hexdigest()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
@@ -33,7 +41,8 @@ def main():
     serial = subprocess.check_output(adb + ["get-serialno"], text=True).strip()
     gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev/gradle-8.13/bin/gradle"))
     report = {"device": serial, "model": subprocess.check_output(adb + ["shell", "getprop", "ro.product.model"], text=True).strip(),
-              "android": subprocess.check_output(adb + ["shell", "getprop", "ro.build.version.release"], text=True).strip(), "variants": {}}
+              "android": subprocess.check_output(adb + ["shell", "getprop", "ro.build.version.release"], text=True).strip(),
+              "git": git_evidence(), "variants": {}}
     unsigned = ROOT / "app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk"
     assert unsigned.is_file(), "Run check-android.sh first to produce the unsigned candidate"
     candidate_payload = payload(unsigned)
@@ -62,6 +71,10 @@ def main():
             binding = run(adb + ["shell", "am", "instrument", "-w", "org.oms.signer.test/org.oms.signer.BindingInstrumentation"], variant + "-binding", 180)
             content = binding.read_text()
             assert "INSTRUMENTATION_RESULT: result=PASS:" in content and "INSTRUMENTATION_CODE: -1" in content and "result=FAIL" not in content
+            card = run(adb + ["shell", "am", "instrument", "-w", "-e", "suite", "card",
+                              "org.oms.signer.test/org.oms.signer.BindingInstrumentation"], variant + "-card")
+            card_content = card.read_text()
+            assert "PASS: card FFI error mapping" in card_content and "INSTRUMENTATION_CODE: -1" in card_content and "result=FAIL" not in card_content
             logs = []
             for suite, case in (("camera", "0"), ("account", "0"), ("review", "0"), ("signing", "0"), ("signing", "1")):
                 logs.append(run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case, 180))

@@ -25,6 +25,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var reviewSuite = false
     private var hostSuite = false
     private var qrSuite = false
+    private var cardSuite = false
     private var cameraSuite = false
     private var accountSuite = false
     override fun onCreate(arguments: Bundle?) {
@@ -39,6 +40,7 @@ class BindingInstrumentation : HostInstrumentation() {
         accountSuite = arguments?.getString("suite") == "account"
         cameraSuite = arguments?.getString("suite") == "camera"
         qrSuite = arguments?.getString("suite") == "qr"
+        cardSuite = arguments?.getString("suite") == "card"
         hostSuite = arguments?.getString("suite") == "host"
         super.onCreate(arguments)
     }
@@ -55,6 +57,11 @@ class BindingInstrumentation : HostInstrumentation() {
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))
+                finish(Activity.RESULT_OK,result);return
+            }
+            if (cardSuite) {
+                checkCardDeviceFfi()
+                result.putString("result", "PASS: card FFI error mapping, PIN, identity reference, account gate and channel close")
                 finish(Activity.RESULT_OK,result);return
             }
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }

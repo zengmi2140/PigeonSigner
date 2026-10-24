@@ -3,6 +3,10 @@
 -keep class org.oms.signer.bindings.** { *; }
 # The separate release test APK calls these platform secret-boundary helpers.
 -keep class org.oms.signer.session.SecretInputKt { *; }
+# The separate release test APK exercises the card error mapping through UniFFI exceptions.
+-keep class org.oms.signer.session.CardErrorsKt { *; }
+-keep class org.oms.signer.session.CardErrorAction { *; }
+-keep enum org.oms.signer.session.CardErrorActionKind { *; }
 # Separately compiled instrumentation must use the original null-check call signature.
 -keepclassmembers,allowobfuscation class kotlin.jvm.internal.Intrinsics {
     public static void checkNotNullExpressionValue(java.lang.Object, java.lang.String);
@@ -98,4 +102,16 @@
     public void background();
     public void confirmReview-**(...);
     public void startSigning-**(...);
+}
+# Release card lifecycle instrumentation calls these production owner boundaries directly.
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public void showCardIdentity();
+    public void startCardIdentity(java.lang.String, boolean);
+    public boolean submitCardPin(byte[]);
+    public void bootstrapCardIdentity(org.oms.signer.bindings.CardChannel, long);
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public boolean getCardWaitingForTap();
+    public long getCardAttemptToken();
+    public int getCardPinRevision();
 }

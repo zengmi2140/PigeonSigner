@@ -41,8 +41,21 @@ class UiActions(private val test: Instrumentation) {
         error("review text not visible: $text")
     }
     fun click(text:String) {
-        var node:AccessibilityNodeInfo?=seek(text)
-        while(node!=null){if(node.isClickable && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)){test.waitForIdleSync();return};node=node.parent}
-        error("review action not clickable: $text")
+        seek(text)
+        val deadline=SystemClock.elapsedRealtime()+5000
+        var lastState="missing"
+        while(SystemClock.elapsedRealtime()<deadline) {
+            test.waitForIdleSync()
+            var node:AccessibilityNodeInfo?=find(test.uiAutomation.rootInActiveWindow,text)
+            while(node!=null) {
+                lastState="clickable=${node.isClickable}, enabled=${node.isEnabled}"
+                if(node.isClickable && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    test.waitForIdleSync();return
+                }
+                node=node.parent
+            }
+            SystemClock.sleep(80)
+        }
+        error("review action not clickable: $text ($lastState)")
     }
 }
