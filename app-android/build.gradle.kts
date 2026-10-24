@@ -224,3 +224,10 @@ val cardIdentityChecks by tasks.registering(JavaExec::class) {
     classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
     systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
 }
+
+val cardErrorChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin", buildRust)
+    mainClass.set("org.oms.signer.session.CardErrorChecksKt")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
+}

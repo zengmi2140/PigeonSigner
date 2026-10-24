@@ -4,6 +4,8 @@ use oms_signer_api::{ChannelError, InterruptReason, SignerError};
 /// cross-backend error vocabulary at the API boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SatochipError {
+    #[error("no compatible Satochip applet was selected")]
+    AppletUnavailable,
     #[error("PIN must contain between 4 and 16 bytes")]
     InvalidPinLength,
     #[error("unsupported Satochip protocol version")]

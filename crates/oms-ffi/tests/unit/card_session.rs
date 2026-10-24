@@ -241,7 +241,7 @@ fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vect
             0,
         )
         .err(),
-        Some(crate::SessionError::FingerprintMismatch),
+        Some(crate::SessionError::CardWalletMismatch),
         "wallet construction must reject an unconfirmed or changed fingerprint"
     );
     assert!(rejected_state.closed.load(Ordering::SeqCst));
@@ -1047,7 +1047,7 @@ fn failed_replacement_closes_pending_channel_and_leaves_old_authorization_revoke
     );
     assert_eq!(
         worker.join().expect("authorization worker joins"),
-        Err(crate::SessionError::CardAuthorizationFailed)
+        Err(crate::SessionError::CardChannelFailed)
     );
     assert_eq!(
         transaction.sign(transaction_id, Box::new(NoEvents)),
@@ -1084,9 +1084,78 @@ fn ending_session_during_pending_card_authorization_rejects_late_apdu_result() {
     );
     assert_eq!(
         worker.join().expect("authorization worker joins"),
-        Err(crate::SessionError::CardAuthorizationFailed)
+        Err(crate::SessionError::CardChannelFailed)
     );
     assert_eq!(wallet.snapshot(), Err(crate::SessionError::SessionEnded));
+}
+
+#[test]
+fn card_failures_keep_safe_categories_for_the_android_error_matrix() {
+    use oms_signer_api::ChannelError;
+    use oms_signer_satochip::SatochipError;
+
+    let cases = [
+        (
+            SatochipError::AppletUnavailable,
+            crate::SessionError::CardAppletUnavailable,
+        ),
+        (
+            SatochipError::Uninitialized,
+            crate::SessionError::CardUninitialized,
+        ),
+        (
+            SatochipError::SetupIncomplete,
+            crate::SessionError::CardUninitialized,
+        ),
+        (
+            SatochipError::UnsupportedApplet,
+            crate::SessionError::CardUnsupportedProfile,
+        ),
+        (
+            SatochipError::UnsupportedProtocol,
+            crate::SessionError::CardUnsupportedProfile,
+        ),
+        (
+            SatochipError::TwoFactorEnabled,
+            crate::SessionError::CardTwoFactorEnabled,
+        ),
+        (
+            SatochipError::WrongPin,
+            crate::SessionError::CardPinRejected,
+        ),
+        (
+            SatochipError::PinBlocked,
+            crate::SessionError::CardPinBlocked,
+        ),
+        (
+            SatochipError::AuthorizationRequired,
+            crate::SessionError::CardAuthorizationRequired,
+        ),
+        (
+            SatochipError::Channel(ChannelError::Timeout),
+            crate::SessionError::CardChannelFailed,
+        ),
+        (
+            SatochipError::Channel(ChannelError::Disconnected),
+            crate::SessionError::CardChannelFailed,
+        ),
+        (
+            SatochipError::InvalidResponse,
+            crate::SessionError::CardSecurityFailure,
+        ),
+        (
+            SatochipError::InvalidSignature,
+            crate::SessionError::CardSecurityFailure,
+        ),
+        (
+            SatochipError::CardRejected(0x9c23),
+            crate::SessionError::CardSecurityFailure,
+        ),
+    ];
+
+    for (failure, expected) in cases {
+        assert_eq!(crate::backend::map_card_error(failure), expected);
+    }
 }
 
 struct FlagChannel(Arc<Mutex<bool>>);

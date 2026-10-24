@@ -893,6 +893,17 @@ fn signer_rejects_bad_pin_once_and_profile_before_pin() {
 }
 
 #[test]
+fn missing_satochip_applet_is_reported_before_any_pin_exchange() {
+    let card = FakeChannel::new(vec![Ok(with_status(Vec::new(), 0x6a82))]);
+    assert!(matches!(
+        crate::SatochipSigner::bootstrap_identity(&card, synthetic_pin()),
+        Err(crate::SatochipError::AppletUnavailable)
+    ));
+    assert_eq!(card.commands().len(), 1, "only SELECT may be sent");
+    assert_eq!(card.close_count(), 1);
+}
+
+#[test]
 fn signer_account_fields_match_independent_synthetic_response_vectors() {
     use oms_signer_api::Signer;
 

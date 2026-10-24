@@ -468,7 +468,11 @@ fn select_and_validate(channel: &dyn oms_signer_api::CardChannel) -> Result<(), 
         0,
         apdu::SATOCHIP_AID,
     );
-    transmit_plain(channel, &select)?;
+    match transmit_plain(channel, &select) {
+        Ok(_) => {}
+        Err(SatochipError::CardRejected(_)) => return Err(SatochipError::AppletUnavailable),
+        Err(error) => return Err(error),
+    }
     let status = CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_STATUS, 0, 0, &[]);
     let response = transmit_plain(channel, &status)?;
     validate_status(&response)

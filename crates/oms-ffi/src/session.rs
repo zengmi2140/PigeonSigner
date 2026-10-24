@@ -1,6 +1,6 @@
 use crate::backend::{
     CardAuthorization, CardBackend, SessionBackend, authorize_card, card_identity,
-    establish_card_wallet,
+    establish_card_wallet, map_card_wallet_error,
 };
 use crate::secret::{WalletOperation, WalletState};
 use crate::{
@@ -303,8 +303,15 @@ impl WalletSession {
             )
         };
         let _operation = WalletOperation::new(self);
-        let wallet =
-            current_wallet.change_account(lease.signer.as_ref(), network.into(), account)?;
+        let wallet = current_wallet
+            .change_account(lease.signer.as_ref(), network.into(), account)
+            .map_err(|error| {
+                if lease.is_card() {
+                    map_card_wallet_error(error)
+                } else {
+                    SessionError::from(error)
+                }
+            })?;
         if !lease.is_current() {
             return Err(SessionError::InvalidState);
         }

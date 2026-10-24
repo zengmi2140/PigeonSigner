@@ -59,16 +59,22 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.camera.CameraCheckPreview
-import org.oms.signer.session.HostError
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.PinInputBuffer
 import org.oms.signer.session.isAuthentikeyHex
 import org.oms.signer.card.NfcReaderController
+import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.session.CardErrorActionKind
+import org.oms.signer.session.cardEntryMessage
+import org.oms.signer.session.cardErrorAction
+import org.oms.signer.session.cardNfcMessage
+import org.oms.signer.session.cardTrustDisclosure
+import org.oms.signer.session.hostErrorMessage
 
 private val Ink = Color(0xff222222)
 private val Muted = Color(0xff666666)
@@ -141,9 +147,23 @@ internal fun SignerApp(
                     Action("继续当前会话", primary = false, onClick = session::keepSession)
                 } else if (state.error != null && state.page != HostPage.SEED_ERROR) {
                     Heading("无法继续")
-                    Body(errorMessage(state.error))
-                    Action("返回重试", enabled = !state.busy, onClick = session::dismissError)
-                    Action("结束会话并退出", enabled = !state.busy, primary = false, onClick = { session.endSession() })
+                    Body(hostErrorMessage(state.error))
+                    val cardAction = cardErrorAction(state.error)
+                    if (cardAction == null) {
+                        Action("返回重试", enabled = !state.busy, onClick = session::dismissError)
+                        Action("结束会话并退出", enabled = !state.busy, primary = false, onClick = { session.endSession() })
+                    } else when (cardAction.kind) {
+                        CardErrorActionKind.RETURN_TO_FLOW -> {
+                            Action(cardAction.label, enabled = !state.busy, onClick = session::dismissError)
+                            Action("结束会话并退出", enabled = !state.busy, primary = false, onClick = { session.endSession() })
+                        }
+                        CardErrorActionKind.CLOSE_FLOW -> {
+                            Action(cardAction.label, enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+                            Action("结束会话并退出", enabled = !state.busy, primary = false, onClick = { session.endSession() })
+                        }
+                        CardErrorActionKind.END_SESSION ->
+                            Action(cardAction.label, enabled = !state.busy, onClick = { session.endSession() })
+                    }
                 } else when (state.page) {
                     HostPage.GUIDE -> {
                         Kicker("首次使用")
@@ -179,7 +199,9 @@ internal fun SignerApp(
                         Heading("你的备份，\n你的签名器")
                         Body("选择种子或 Satochip 卡片模式。应用不保存钱包；重新打开后需重新导入种子或核验卡片身份。")
                         Action("种子模式", enabled = !state.busy, onClick = session::beginImport)
-                        Action("Satochip 卡片模式", enabled = !state.busy, onClick = session::showCardIdentity)
+                        Action("Satochip 卡片模式", enabled = !state.busy && nfcState.availability == NfcAvailability.ENABLED,
+                            onClick = session::showCardIdentity)
+                        cardEntryMessage(nfcState.availability)?.let { Body(it) }
                         Body("没有保存的钱包。独立安全审计完成前，请勿用于真实资产。")
                     }
                     HostPage.CARD_IDENTITY -> CardIdentityStartScreen(state, session)
@@ -396,7 +418,7 @@ internal fun SignerApp(
 @Composable private fun SeedError(state: HostState, session: SessionController) {
     Kicker("导入种子")
     Heading("种子导入失败")
-    Body(state.error?.let(::errorMessage) ?: "词数或校验和不正确，请核对备份后重新输入。")
+    Body(state.error?.let(::hostErrorMessage) ?: "词数或校验和不正确，请核对备份后重新输入。")
     Action("重新输入助记词", enabled = !state.busy, onClick = session::beginImport)
     Action("结束会话并退出", primary = false, enabled = !state.busy, onClick = { session.endSession() })
 }
@@ -447,6 +469,7 @@ internal fun SignerApp(
     onSubmit: (ByteArray) -> Boolean,
     onCancel: () -> Unit,
     onDisposeCancel: () -> Unit = onCancel,
+    submitEnabled: Boolean = true,
 ) {
     val input = remember { PinInputBuffer() }
     var length by remember { mutableStateOf(0) }
@@ -456,6 +479,13 @@ internal fun SignerApp(
         onDispose {
             input.close()
             latestDisposeCancel()
+        }
+    }
+    LaunchedEffect(submitEnabled) {
+        if (!submitEnabled) {
+            input.clear()
+            length = 0
+            submitted = false
         }
     }
 
@@ -469,25 +499,25 @@ internal fun SignerApp(
     for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (digit in row) Key(Modifier.weight(1f), digit.toString(), "数字键 $digit",
-                !submitted && length < 16) {
+                submitEnabled && !submitted && length < 16) {
                 if (input.appendDigit(digit)) length = input.length
             }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Key(Modifier.weight(1f), "清空", "清空 PIN", !submitted && length > 0) {
+        Key(Modifier.weight(1f), "清空", "清空 PIN", submitEnabled && !submitted && length > 0) {
             input.clear()
             length = input.length
         }
-        Key(Modifier.weight(1f), "0", "数字键 0", !submitted && length < 16) {
+        Key(Modifier.weight(1f), "0", "数字键 0", submitEnabled && !submitted && length < 16) {
             if (input.appendDigit(0)) length = input.length
         }
-        Key(Modifier.weight(1f), "退格", "删除 PIN 末位", !submitted && length > 0) {
+        Key(Modifier.weight(1f), "退格", "删除 PIN 末位", submitEnabled && !submitted && length > 0) {
             input.backspace()
             length = input.length
         }
     }
-    Action("确认 PIN 并等待贴卡", enabled = !submitted && length in 4..16) {
+    Action("确认 PIN 并等待贴卡", enabled = submitEnabled && !submitted && length in 4..16) {
         val bytes = input.takeValidatedBytes() ?: return@Action
         length = input.length
         try {
@@ -509,6 +539,7 @@ internal fun SignerApp(
     Heading("输入独立保管的\nAuthentikey")
     Body("请输入完整压缩公钥：33 字节、66 位十六进制。它必须来自你此前独立记录的卡片身份。")
     Body("Authentikey 是卡片身份；BIP32 主密钥指纹是钱包账户身份。二者用途不同，后者不能替代这里的卡片身份核对。")
+    CardTrustNotice()
     OutlinedTextField(
         value = reference,
         onValueChange = { if (it.length <= 66) reference = it },
@@ -556,9 +587,15 @@ internal fun SignerApp(
             onSubmit = session::submitCardPin,
             onCancel = session::cancelCardIdentityFlow,
             onDisposeCancel = session::cancelPendingCardPin,
+            submitEnabled = nfcState.availability == NfcAvailability.ENABLED,
         )
     }
-    if (state.cardWaitingForTap) Body(cardNfcMessage(nfcState.status))
+    if (nfcState.availability != NfcAvailability.ENABLED) {
+        cardEntryMessage(nfcState.availability)?.let { Body(it) }
+    } else if (state.cardWaitingForTap || nfcState.status in setOf(
+            NfcReaderStatus.UNSUPPORTED_TAG,
+            NfcReaderStatus.CONNECTION_FAILED,
+        )) Body(cardNfcMessage(nfcState.status))
     Action("取消卡片身份验证", enabled = !state.busy, primary = false, onClick = session::cancelCardIdentityFlow)
 }
 
@@ -601,17 +638,11 @@ internal fun SignerApp(
     Body("卡片身份 Authentikey")
     Text(state.cardAuthentikey ?: "未设置", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
     Body("这是卡片身份；上方钱包主密钥指纹来自当前 BIP84 账户。两者不可互相替代。")
+    CardTrustNotice()
 }
 
-private fun cardNfcMessage(status: NfcReaderStatus): String = when (status) {
-    NfcReaderStatus.IDLE -> "准备开启 NFC。保持本页，并将卡片贴近手机背部。"
-    NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。请取消本次授权并使用支持 NFC 的设备。"
-    NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭。开启 NFC 后重新输入 PIN 再贴卡。"
-    NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部。PIN 只会用于本次操作一次。"
-    NfcReaderStatus.CONNECTING -> "已发现卡片，正在建立本次 NFC 通道。"
-    NfcReaderStatus.CONNECTED -> "卡片已连接，正在执行一次身份引导或新通道授权。"
-    NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的 ISO-DEP 卡。请重新输入 PIN 后再试。"
-    NfcReaderStatus.CONNECTION_FAILED -> "卡片连接失败。本次 PIN 已清除；重试前必须重新输入。"
+@Composable private fun CardTrustNotice() {
+    cardTrustDisclosure.forEach { Body(it) }
 }
 
 @Composable private fun Kicker(text: String) { Text(text, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold) }
@@ -629,18 +660,6 @@ private fun cardNfcMessage(status: NfcReaderStatus): String = when (status) {
         colors = ButtonDefaults.buttonColors(containerColor = Ink)) { Text(text, fontSize = 16.sp) }
     else OutlinedButton(onClick, modifier, enabled, shape = RoundedCornerShape(8.dp)) { Text(text, fontSize = 16.sp) }
 }
-private fun errorMessage(error: HostError): String = when (error) {
-    HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
-    HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
-    HostError.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
-    HostError.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
-    HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
-    HostError.INVALID_CARD_IDENTITY -> "Authentikey 格式无效或卡片身份与独立参考不匹配。此次引导已停止；请核对独立记录，不要把卡片自报值当作新参考。"
-    HostError.CARD_AUTHORIZATION -> "卡配置、握手或 PIN 验证未通过。该通道已关闭，不会自动重试；请重新输入 PIN 后再开始。"
-    HostError.SESSION_ENDED -> "当前会话已经结束，请重新打开应用并重新开始。"
-    HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束当前会话后重新开始。"
-}
-
 @Composable private fun AccountExportScreen(state:HostState,session:SessionController,visible:Boolean,qrHeight:Dp) {
     val data=state.accountExport ?: return
     var textMode by remember(data) {mutableStateOf(false)}

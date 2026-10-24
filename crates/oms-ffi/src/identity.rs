@@ -1,6 +1,6 @@
 //! Session-only Satochip identity proof and tap authorization handles.
 
-use crate::backend::{CardAuthorization, authorize_card, map_card_error};
+use crate::backend::{CardAuthorization, authorize_card, map_card_error, map_card_signer_error};
 use crate::{AppNetwork, CardChannelAdapter, PendingCardPin, SessionError};
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as _;
@@ -160,9 +160,9 @@ impl CardTapAuthorization {
                 self.close_after_failed_preview()?;
                 Err(SessionError::Internal)
             }
-            Err(_) => {
+            Err(error) => {
                 self.close_after_failed_preview()?;
-                Err(SessionError::CardAuthorizationFailed)
+                Err(map_card_signer_error(error))
             }
         }
     }

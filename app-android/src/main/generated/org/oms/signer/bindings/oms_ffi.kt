@@ -5850,6 +5850,60 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class CardAppletUnavailable(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardUninitialized(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardUnsupportedProfile(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardTwoFactorEnabled(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardPinRejected(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardPinBlocked(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardChannelFailed(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardSecurityFailure(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardWalletMismatch(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
 
 
 
@@ -5893,6 +5947,15 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 FfiConverterString.read(buf),
                 )
             21 -> SessionException.Internal()
+            22 -> SessionException.CardAppletUnavailable()
+            23 -> SessionException.CardUninitialized()
+            24 -> SessionException.CardUnsupportedProfile()
+            25 -> SessionException.CardTwoFactorEnabled()
+            26 -> SessionException.CardPinRejected()
+            27 -> SessionException.CardPinBlocked()
+            28 -> SessionException.CardChannelFailed()
+            29 -> SessionException.CardSecurityFailure()
+            30 -> SessionException.CardWalletMismatch()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -5985,6 +6048,42 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
+            is SessionException.CardAppletUnavailable -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardUninitialized -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardUnsupportedProfile -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardTwoFactorEnabled -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardPinRejected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardPinBlocked -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardChannelFailed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardSecurityFailure -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardWalletMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
         }
     }
 
@@ -6074,6 +6173,42 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             }
             is SessionException.Internal -> {
                 buf.putInt(21)
+                Unit
+            }
+            is SessionException.CardAppletUnavailable -> {
+                buf.putInt(22)
+                Unit
+            }
+            is SessionException.CardUninitialized -> {
+                buf.putInt(23)
+                Unit
+            }
+            is SessionException.CardUnsupportedProfile -> {
+                buf.putInt(24)
+                Unit
+            }
+            is SessionException.CardTwoFactorEnabled -> {
+                buf.putInt(25)
+                Unit
+            }
+            is SessionException.CardPinRejected -> {
+                buf.putInt(26)
+                Unit
+            }
+            is SessionException.CardPinBlocked -> {
+                buf.putInt(27)
+                Unit
+            }
+            is SessionException.CardChannelFailed -> {
+                buf.putInt(28)
+                Unit
+            }
+            is SessionException.CardSecurityFailure -> {
+                buf.putInt(29)
+                Unit
+            }
+            is SessionException.CardWalletMismatch -> {
+                buf.putInt(30)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

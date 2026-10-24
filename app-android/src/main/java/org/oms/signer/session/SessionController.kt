@@ -41,7 +41,6 @@ import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTITY, CARD_BOOTSTRAP, CARD_IDENTITY_MATCH, CARD_REAUTHORIZE, CARD_AUTHORIZED, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
-enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, INVALID_CARD_IDENTITY, CARD_AUTHORIZATION, SESSION_ENDED, INTERNAL }
 data class RejectionView(val code: String, val reason: String)
 private data class PendingCardSigning(
     val sessionId: ULong,
@@ -1261,16 +1260,11 @@ class SessionController(
             }
         }
     }
-    private fun errorFor(failure: Exception): HostError = when (failure) {
-        is SessionException.WordOutOfRange, is SessionException.TooManyWords -> HostError.INVALID_WORD
-        is SessionException.InvalidWordCount, is SessionException.InvalidChecksum -> HostError.INVALID_CHECKSUM
-        is SessionException.InvalidPassphrase -> HostError.INVALID_PASSPHRASE
-        is SessionException.InvalidAccount -> HostError.INVALID_ACCOUNT
-        is SessionException.InvalidCardIdentity -> HostError.INVALID_CARD_IDENTITY
-        is SessionException.CardAuthorizationFailed -> HostError.CARD_AUTHORIZATION
-        is SessionException.SessionEnded -> HostError.SESSION_ENDED
-        else -> HostError.INTERNAL
-    }
+    private fun errorFor(failure: Exception): HostError = hostErrorFor(
+        failure,
+        cardContext = state.value.cardMode || state.value.cardAuthentikey != null ||
+            state.value.cardIdentityReference != null || state.value.page in cardPages,
+    )
     companion object {
         const val BACKGROUND_LIMIT_MS = 30_000L
         private val cardPages = setOf(

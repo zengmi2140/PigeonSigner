@@ -99,6 +99,15 @@ pub enum SessionError {
     SessionEnded,
     ReviewRejected { code: String, reason: String },
     Internal,
+    CardAppletUnavailable,
+    CardUninitialized,
+    CardUnsupportedProfile,
+    CardTwoFactorEnabled,
+    CardPinRejected,
+    CardPinBlocked,
+    CardChannelFailed,
+    CardSecurityFailure,
+    CardWalletMismatch,
 }
 impl std::fmt::Display for SessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

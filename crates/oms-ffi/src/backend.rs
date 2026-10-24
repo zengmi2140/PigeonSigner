@@ -3,9 +3,9 @@
 use crate::{CardChannelAdapter, SessionError};
 use oms_core::CurrentWallet;
 use oms_signer_api::{
-    AccountInfo, CancellationToken, Capabilities, CardChannel as SignerCardChannel, DerivationPath,
-    InterruptReason, ItemResult, SignOutcome, SignProgressListener, Signer, SignerError,
-    SigningPlan,
+    AccountInfo, CancellationToken, Capabilities, CardChannel as SignerCardChannel, ChannelError,
+    DerivationPath, InterruptReason, ItemResult, SignOutcome, SignProgressListener, Signer,
+    SignerError, SigningPlan,
 };
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipError, SatochipSigner, SecretPin};
 use oms_signer_seed::SeedSigner;
@@ -335,13 +335,54 @@ pub(crate) fn card_identity(
 pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
     match error {
         SatochipError::InvalidPinLength => SessionError::InvalidPin,
+        SatochipError::AppletUnavailable => SessionError::CardAppletUnavailable,
         SatochipError::InvalidAuthentikey | SatochipError::IdentityMismatch => {
             SessionError::InvalidCardIdentity
         }
-        SatochipError::AuthorizationRequired
-        | SatochipError::WrongPin
-        | SatochipError::PinBlocked => SessionError::CardAuthorizationFailed,
+        SatochipError::Uninitialized | SatochipError::SetupIncomplete => {
+            SessionError::CardUninitialized
+        }
+        SatochipError::UnsupportedApplet
+        | SatochipError::UnsupportedProtocol
+        | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedProfile,
+        SatochipError::TwoFactorEnabled => SessionError::CardTwoFactorEnabled,
+        SatochipError::WrongPin => SessionError::CardPinRejected,
+        SatochipError::PinBlocked => SessionError::CardPinBlocked,
+        SatochipError::AuthorizationRequired => SessionError::CardAuthorizationRequired,
+        SatochipError::Channel(
+            ChannelError::NotConnected
+            | ChannelError::Disconnected
+            | ChannelError::Timeout
+            | ChannelError::Transport,
+        ) => SessionError::CardChannelFailed,
+        SatochipError::InvalidExtendedKey
+        | SatochipError::InvalidSignature
+        | SatochipError::PublicKeyMismatch
+        | SatochipError::InvalidResponse
+        | SatochipError::CardRejected(_)
+        | SatochipError::Random
+        | SatochipError::UnsupportedAlgorithm => SessionError::CardSecurityFailure,
+        SatochipError::SessionEnded => SessionError::SessionEnded,
         _ => SessionError::CardAuthorizationFailed,
+    }
+}
+
+pub(crate) fn map_card_signer_error(error: SignerError) -> SessionError {
+    match error {
+        SignerError::AuthorizationRequired => SessionError::CardAuthorizationRequired,
+        SignerError::Disconnected | SignerError::Timeout => SessionError::CardChannelFailed,
+        SignerError::SessionEnded => SessionError::SessionEnded,
+        _ => SessionError::CardSecurityFailure,
+    }
+}
+
+pub(crate) fn map_card_wallet_error(error: oms_core::WalletError) -> SessionError {
+    match error {
+        oms_core::WalletError::FingerprintMismatch
+        | oms_core::WalletError::BackendAccountMismatch
+        | oms_core::WalletError::AccountPathMismatch => SessionError::CardWalletMismatch,
+        oms_core::WalletError::Backend(error) => map_card_signer_error(error),
+        other => SessionError::from(other),
     }
 }
 
@@ -352,5 +393,5 @@ pub(crate) fn establish_card_wallet(
     account: u32,
 ) -> Result<CurrentWallet, SessionError> {
     CurrentWallet::establish(authorization.signer.as_ref(), fingerprint, network, account)
-        .map_err(SessionError::from)
+        .map_err(map_card_wallet_error)
 }
