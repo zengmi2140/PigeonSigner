@@ -58,6 +58,20 @@
       "acceptance": "reject deeper paths before sending the command"
     },
     {
+      "id": "status_profile_012_05",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py"],
+      "expected_fields": ["protocol_major", "protocol_minor", "applet_major", "applet_minor", "pin0_tries", "puk0_tries", "pin1_tries", "puk1_tries", "two_fa", "seeded", "setup_done", "needs_secure_channel"],
+      "supported_profile": {"protocol": "0.12", "applet": "0.5", "two_fa": false, "seeded": true, "setup_done": true, "needs_secure_channel": true},
+      "security": "GET_STATUS is unauthenticated and may reject unsupported configurations only; secure-channel identity and responses are checked separately"
+    },
+    {
+      "id": "sign_transaction_hash",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py"],
+      "request": {"cla": "0xB0", "ins": "0x7A", "p1": "0xFF", "p2": "0x00", "data": "32-byte precomputed sighash; no 2FA payload"},
+      "response": "DER ECDSA signature",
+      "acceptance": "reject 2FA-enabled configuration before PIN; validate DER and verify against the expected compressed public key before returning"
+    },
+    {
       "id": "status_and_outer_sw_authentication",
       "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py"],
       "authenticated": false,
@@ -89,6 +103,10 @@
     {"id": "path_depth_exact_limit", "fact": "maximum_bip32_path_depth", "path_depth": 10, "expect": "accept_if_other_fields_valid"},
     {"id": "path_depth_over_limit", "fact": "maximum_bip32_path_depth", "path_depth": 11, "expect": "reject_before_transmit"},
     {"id": "unsupported_2fa_configuration", "fact": "status_and_outer_sw_authentication", "mutation": "status_reports_2fa_enabled", "expect": "reject_without_pin_or_signing"},
+    {"id": "status_wrong_length", "fact": "status_profile_012_05", "mutation": "response_data_not_exactly_12_bytes", "expect": "reject_before_pin"},
+    {"id": "status_unsupported_profile", "fact": "status_profile_012_05", "mutation": "protocol_or_applet_version_differs", "expect": "reject_before_pin"},
+    {"id": "status_uninitialized_seed", "fact": "status_profile_012_05", "mutation": "seeded_or_setup_flag_is_false", "expect": "reject_before_pin"},
+    {"id": "sign_hash_without_2fa", "fact": "sign_transaction_hash", "expect": "send_one_sign_hash_apdu_and_validate_signature"},
     {"id": "unsupported_protocol_or_response_shape", "fact": "legacy_extended_key_response", "mutation": "unknown_protocol_version_or_key_response_layout", "expect": "reject"}
   ],
   "limitations": [

@@ -177,11 +177,13 @@ impl SecureChannel {
         result
     }
 
-    fn close(&mut self, channel: &dyn CardChannel) {
-        self.active = false;
-        self.identity_state = IdentityState::Closed;
+    pub(crate) fn close(&mut self, channel: &dyn CardChannel) {
         self.keys.clear();
-        channel.close();
+        if self.active {
+            self.active = false;
+            self.identity_state = IdentityState::Closed;
+            channel.close();
+        }
     }
 
     #[cfg(test)]
@@ -455,7 +457,7 @@ fn take_sized<'a>(
     Ok((data, length))
 }
 
-fn parse_der_signature(der: &[u8]) -> Result<Signature, ProtocolError> {
+pub(crate) fn parse_der_signature(der: &[u8]) -> Result<Signature, ProtocolError> {
     let signature = Signature::from_der(der).map_err(|_| ProtocolError::Signature)?;
     if signature.serialize_der().as_ref() != der {
         return Err(ProtocolError::Signature);
@@ -468,7 +470,7 @@ fn digest_message(message: &[u8]) -> Message {
     Message::from_digest(digest.into())
 }
 
-fn recover_key_for_x(
+pub(crate) fn recover_key_for_x(
     message: &[u8],
     der_signature: &[u8],
     expected_x: &[u8],
@@ -489,7 +491,7 @@ fn recover_key_for_x(
     Err(ProtocolError::Signature)
 }
 
-fn verify_signature(
+pub(crate) fn verify_signature(
     message: &[u8],
     der_signature: &[u8],
     public_key: &PublicKey,
@@ -499,4 +501,17 @@ fn verify_signature(
     Secp256k1::verification_only()
         .verify_ecdsa(&digest_message(message), &signature, public_key)
         .map_err(|_| ProtocolError::Signature)
+}
+
+pub(crate) fn verify_prehashed_signature(
+    digest: &[u8; 32],
+    der_signature: &[u8],
+    public_key: &PublicKey,
+) -> Result<Signature, ProtocolError> {
+    let mut signature = parse_der_signature(der_signature)?;
+    signature.normalize_s();
+    Secp256k1::verification_only()
+        .verify_ecdsa(&Message::from_digest(*digest), &signature, public_key)
+        .map_err(|_| ProtocolError::Signature)?;
+    Ok(signature)
 }

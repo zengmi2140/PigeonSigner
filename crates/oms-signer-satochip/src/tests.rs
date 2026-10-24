@@ -1,9 +1,13 @@
 use std::collections::VecDeque;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
-use bitcoin::secp256k1::{PublicKey, ecdh};
-use oms_signer_api::{CardChannel, ChannelError};
+use bitcoin::secp256k1::{Message, PublicKey, Secp256k1, ecdh, ecdsa::Signature as EcdsaSignature};
+use oms_signer_api::{
+    CancellationToken, CardChannel, ChannelError, DerivationPath, InterruptReason, ItemFailure,
+    ItemResult, SignOutcome, SignProgressListener, SignatureAlgorithm, SignerError, SigningItem,
+    SigningPlan,
+};
 use serde_json::Value;
 
 use crate::{
@@ -14,6 +18,7 @@ use crate::{
 };
 
 const CRYPTO_VECTORS: &str = include_str!("../../../test-vectors/satochip/crypto-vectors.json");
+const SIGNER_VECTORS: &str = include_str!("../../../test-vectors/satochip/signer-vectors.json");
 
 struct FakeChannel {
     responses: Mutex<VecDeque<Result<Vec<u8>, ChannelError>>>,
@@ -38,6 +43,10 @@ impl FakeChannel {
 
     fn close_count(&self) -> usize {
         *self.closes.lock().expect("close lock")
+    }
+
+    fn remaining_responses(&self) -> usize {
+        self.responses.lock().expect("response lock").len()
     }
 }
 
@@ -608,6 +617,634 @@ fn response_parser_rejects_extra_mac_truncation_and_invalid_ciphertext_size() {
     }
 }
 
+#[test]
+fn signer_vectors_recover_authentikey_and_parse_extended_keys() {
+    use crate::signer::{parse_authentikey_response, parse_extended_key_response};
+
+    let identity_response = signer_vector_bytes(&["identity", "authentikey_response_plaintext"]);
+    let authentikey = parse_authentikey_response(&identity_response).expect("valid Authentikey");
+    assert_eq!(
+        authentikey.serialize().as_slice(),
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+    );
+
+    for name in ["root", "account", "parent"] {
+        let response = signer_vector_bytes(&["accounts", name, "response_plaintext_test_only"]);
+        let parsed = parse_extended_key_response(&response, &authentikey)
+            .expect("valid extended-key response");
+        let expected_chain_code: [u8; 32] = signer_vector_bytes(&["accounts", name, "chain_code"])
+            .try_into()
+            .expect("32-byte chain code");
+        assert_eq!(parsed.chain_code, expected_chain_code);
+        assert_eq!(
+            parsed.public_key.serialize().as_slice(),
+            signer_vector_bytes(&["accounts", name, "public_key_compressed"])
+        );
+    }
+}
+
+#[test]
+fn signer_vector_parsers_reject_tampered_signatures_and_unsupported_status() {
+    use crate::SatochipError;
+    use crate::signer::{parse_authentikey_response, parse_extended_key_response, validate_status};
+
+    let mut identity_response =
+        signer_vector_bytes(&["identity", "authentikey_response_plaintext"]);
+    *identity_response.last_mut().expect("signature byte") ^= 1;
+    assert!(matches!(
+        parse_authentikey_response(&identity_response),
+        Err(SatochipError::InvalidSignature)
+    ));
+
+    let authentikey = parse_authentikey_response(&signer_vector_bytes(&[
+        "identity",
+        "authentikey_response_plaintext",
+    ]))
+    .expect("valid Authentikey");
+    let mut account_response =
+        signer_vector_bytes(&["accounts", "account", "response_plaintext_test_only"]);
+    *account_response.last_mut().expect("signature byte") ^= 1;
+    assert!(matches!(
+        parse_extended_key_response(&account_response, &authentikey),
+        Err(SatochipError::InvalidSignature)
+    ));
+
+    let valid_status = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    validate_status(&valid_status).expect("supported profile");
+
+    let mut wrong_version = valid_status.clone();
+    wrong_version[1] = 0x0b;
+    assert!(matches!(
+        validate_status(&wrong_version),
+        Err(SatochipError::UnsupportedProtocol)
+    ));
+
+    let mut two_factor = valid_status.clone();
+    two_factor[8] = 1;
+    assert!(matches!(
+        validate_status(&two_factor),
+        Err(SatochipError::TwoFactorEnabled)
+    ));
+
+    let mut uninitialized = valid_status;
+    uninitialized[9] = 0;
+    assert!(matches!(
+        validate_status(&uninitialized),
+        Err(SatochipError::Uninitialized)
+    ));
+
+    let mut setup_incomplete = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    setup_incomplete[10] = 0;
+    assert!(matches!(
+        validate_status(&setup_incomplete),
+        Err(SatochipError::SetupIncomplete)
+    ));
+
+    let mut no_secure_channel = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    no_secure_channel[11] = 0;
+    assert!(matches!(
+        validate_status(&no_secure_channel),
+        Err(SatochipError::SecureChannelNotRequired)
+    ));
+
+    assert!(matches!(
+        validate_status(&[0; 11]),
+        Err(SatochipError::InvalidResponse)
+    ));
+}
+
+#[test]
+fn signer_bootstrap_closes_after_one_pin_and_authentikey_read() {
+    use crate::SecretPin;
+
+    let card = FakeChannel::new(bootstrap_responses());
+    let mut random = test_handshake_random();
+    let identity =
+        crate::SatochipSigner::bootstrap_identity_with_random(&card, synthetic_pin(), &mut random)
+            .expect("synthetic bootstrap succeeds");
+    assert_eq!(
+        identity.authentikey().as_slice(),
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+    );
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+    assert_eq!(card.commands().len(), 5);
+    assert_eq!(
+        card.commands()[0],
+        [
+            0x00, 0xA4, 0x04, 0x00, 0x08, b'S', b'a', b't', b'o', b'C', b'h', b'i', b'p'
+        ]
+    );
+    assert_eq!(card.commands()[1], [0xB0, 0x3C, 0x00, 0x00]);
+    assert_eq!(card.commands()[2][1], apdu::INS_INIT_SECURE_CHANNEL);
+    assert_eq!(card.commands()[3][1], apdu::INS_PROCESS_SECURE_CHANNEL);
+    assert_eq!(card.commands()[4][1], apdu::INS_PROCESS_SECURE_CHANNEL);
+
+    let expected: [u8; 33] =
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+            .try_into()
+            .expect("compressed Authentikey");
+    let confirmed = identity
+        .confirm(&expected)
+        .expect("trusted identity matches");
+    assert_eq!(
+        format!("{confirmed:?}"),
+        "ConfirmedCardIdentity(<public key>)"
+    );
+    let wrong = {
+        let mut bytes = vec![0x02];
+        bytes.extend_from_slice(&vector_bytes(&["handshake", "card_ephemeral_public_key_x"]));
+        PublicKey::from_slice(&bytes)
+            .expect("alternate synthetic card key")
+            .serialize()
+    };
+    assert!(matches!(
+        identity.confirm(&wrong),
+        Err(crate::SatochipError::IdentityMismatch)
+    ));
+    assert_eq!(
+        format!(
+            "{:?}",
+            SecretPin::new(vec![9, 8, 7, 6]).expect("PIN length")
+        ),
+        "<redacted>"
+    );
+}
+
+#[test]
+fn signer_rejects_bad_pin_once_and_profile_before_pin() {
+    let mut wrong_pin_responses = vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x63C2)),
+    ];
+    let wrong_pin_card = FakeChannel::new(std::mem::take(&mut wrong_pin_responses));
+    let mut random = test_handshake_random();
+    assert!(matches!(
+        crate::SatochipSigner::bootstrap_identity_with_random(
+            &wrong_pin_card,
+            synthetic_pin(),
+            &mut random,
+        ),
+        Err(crate::SatochipError::WrongPin)
+    ));
+    assert_eq!(wrong_pin_card.commands().len(), 4, "PIN is never retried");
+    assert_eq!(wrong_pin_card.close_count(), 1);
+
+    let blocked_card = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x9C0C)),
+    ]);
+    let mut random = test_handshake_random();
+    assert!(matches!(
+        crate::SatochipSigner::bootstrap_identity_with_random(
+            &blocked_card,
+            synthetic_pin(),
+            &mut random,
+        ),
+        Err(crate::SatochipError::PinBlocked)
+    ));
+    assert_eq!(
+        blocked_card.commands().len(),
+        4,
+        "blocked PIN is never retried"
+    );
+
+    let mut two_factor_status = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    two_factor_status[8] = 1;
+    let two_factor_card = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(two_factor_status, 0x9000)),
+    ]);
+    assert!(matches!(
+        crate::SatochipSigner::bootstrap_identity(&two_factor_card, synthetic_pin()),
+        Err(crate::SatochipError::TwoFactorEnabled)
+    ));
+    assert_eq!(
+        two_factor_card.commands().len(),
+        2,
+        "status rejection precedes PIN"
+    );
+    assert_eq!(two_factor_card.close_count(), 1);
+
+    let mut unsupported_status =
+        signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    unsupported_status[3] = 4;
+    let unsupported_card = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(unsupported_status, 0x9000)),
+    ]);
+    assert!(matches!(
+        crate::SatochipSigner::bootstrap_identity(&unsupported_card, synthetic_pin()),
+        Err(crate::SatochipError::UnsupportedApplet)
+    ));
+    assert_eq!(unsupported_card.commands().len(), 2);
+
+    let mut insecure_status = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    insecure_status[11] = 0;
+    let insecure_card = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(insecure_status, 0x9000)),
+    ]);
+    assert!(matches!(
+        crate::SatochipSigner::bootstrap_identity(&insecure_card, synthetic_pin()),
+        Err(crate::SatochipError::SecureChannelNotRequired)
+    ));
+    assert_eq!(insecure_card.commands().len(), 2);
+}
+
+#[test]
+fn signer_account_fields_match_independent_synthetic_response_vectors() {
+    use oms_signer_api::Signer;
+
+    let responses = vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+    ];
+    let (signer, card) = authorized_signer(responses);
+    let path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    let account = signer.get_account(&path).expect("account data");
+    let expected_master_fingerprint: [u8; 4] =
+        signer_vector_bytes(&["accounts", "root", "master_fingerprint"])
+            .try_into()
+            .expect("fingerprint");
+    let expected_parent_fingerprint: [u8; 4] =
+        signer_vector_bytes(&["accounts", "account", "parent_fingerprint"])
+            .try_into()
+            .expect("fingerprint");
+    let expected_chain_code: [u8; 32] = signer_vector_bytes(&["accounts", "account", "chain_code"])
+        .try_into()
+        .expect("chain code");
+    let expected_public_key: [u8; 33] =
+        signer_vector_bytes(&["accounts", "account", "public_key_compressed"])
+            .try_into()
+            .expect("compressed public key");
+
+    assert_eq!(account.path, path);
+    assert_eq!(account.master_fingerprint, expected_master_fingerprint);
+    assert_eq!(account.parent_fingerprint, expected_parent_fingerprint);
+    assert_eq!(account.chain_code, expected_chain_code);
+    assert_eq!(account.public_key, expected_public_key);
+    assert_eq!(card.commands().len(), 7);
+
+    let too_deep = DerivationPath::new(vec![oms_signer_api::ChildNumber::Normal(0); 11])
+        .expect("API allows paths the card itself will reject");
+    let before = card.commands().len();
+    assert_eq!(signer.get_account(&too_deep), Err(SignerError::InvalidPath));
+    assert_eq!(
+        card.commands().len(),
+        before,
+        "reject depth before card I/O"
+    );
+    signer.end_session();
+    assert!(signer.session_is_closed_and_zeroized());
+}
+
+#[test]
+fn signer_derives_compares_and_verifies_each_signature_before_callback() {
+    use oms_signer_api::Signer;
+
+    let responses = vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+        signer_vector_response(&["signing", "input_key_encrypted_response_counter_10"]),
+        signer_vector_response(&["signing", "signature_encrypted_response_counter_12"]),
+    ];
+    let (signer, card) = authorized_signer(responses);
+    let account_path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    signer
+        .get_account(&account_path)
+        .expect("core account check");
+
+    let item = signer_vector_item(0);
+    let plan = SigningPlan::new(vec![item.clone()]).expect("one item");
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(&plan, &listener, &CancellationToken::new()),
+        Ok(SignOutcome::Completed)
+    );
+    let results = listener.results();
+    assert_eq!(results.len(), 1);
+    let signature = results[0].outcome.as_ref().expect("signature accepted");
+    assert_eq!(signature.algorithm, SignatureAlgorithm::Ecdsa);
+    let parsed = EcdsaSignature::from_der(&signature.bytes).expect("DER signature");
+    let key = PublicKey::from_slice(&item.expected_public_key).expect("expected key");
+    Secp256k1::verification_only()
+        .verify_ecdsa(&Message::from_digest(item.sighash), &parsed, &key)
+        .expect("signature matches the core's precomputed sighash");
+    assert_eq!(card.remaining_responses(), 0);
+    assert_eq!(
+        card.commands().last().expect("sign request")[1],
+        apdu::INS_PROCESS_SECURE_CHANNEL
+    );
+    signer.end_session();
+    assert!(signer.session_is_closed_and_zeroized());
+}
+
+#[test]
+fn signer_refuses_key_mismatch_and_bad_signature() {
+    use oms_signer_api::Signer;
+
+    let responses = vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+        signer_vector_response(&["signing", "input_key_encrypted_response_counter_10"]),
+        signer_vector_response(&["signing", "signature_encrypted_response_counter_12"]),
+    ];
+    let (signer, card) = authorized_signer(responses);
+    let account_path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    signer.get_account(&account_path).expect("account check");
+    let mut wrong_key_item = signer_vector_item(0);
+    wrong_key_item.expected_public_key[1] ^= 1;
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![wrong_key_item]).expect("plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    assert_eq!(
+        listener.results()[0].outcome,
+        Err(ItemFailure::PublicKeyMismatch)
+    );
+    assert_eq!(
+        card.remaining_responses(),
+        1,
+        "signature APDU was never sent"
+    );
+    drop(signer);
+
+    let responses = vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+        signer_vector_response(&["signing", "input_key_encrypted_response_counter_10"]),
+        signer_vector_response(&[
+            "signing",
+            "wrong_key_signature_encrypted_response_counter_12",
+        ]),
+    ];
+    let (signer, card) = authorized_signer(responses);
+    signer.get_account(&account_path).expect("account check");
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![signer_vector_item(0), signer_vector_item(1)])
+                .expect("two-item plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    assert_eq!(
+        listener.results()[0].outcome,
+        Err(ItemFailure::DeviceRejected)
+    );
+    assert_eq!(listener.results()[0].id, 0);
+    assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
+    assert_eq!(listener.results()[1].id, 1);
+    assert_eq!(
+        card.commands().len(),
+        9,
+        "the second item never reaches the card"
+    );
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+}
+
+#[test]
+fn signer_interrupts_without_current_callback_and_cancel_closes_between_items() {
+    use oms_signer_api::Signer;
+
+    let (signer, card) = authorized_signer(vec![Err(ChannelError::Timeout)]);
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![signer_vector_item(0)]).expect("plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Interrupted(InterruptReason::Timeout))
+    );
+    assert!(listener.results().is_empty());
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+    drop(signer);
+
+    let (reauthorized, _) = authorized_signer(vec![signer_vector_response(&[
+        "accounts",
+        "root",
+        "encrypted_response_counter_4",
+    ])]);
+    let root_path = DerivationPath::new(Vec::new()).expect("root path");
+    assert!(reauthorized.get_account(&root_path).is_ok());
+    drop(reauthorized);
+
+    let (signer, auth_loss_card) = authorized_signer(vec![Ok(with_status(Vec::new(), 0x9C06))]);
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![signer_vector_item(0)]).expect("plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Interrupted(
+            InterruptReason::AuthorizationRequired
+        ))
+    );
+    assert!(listener.results().is_empty());
+    assert!(!auth_loss_card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+    drop(signer);
+
+    let responses = vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+        signer_vector_response(&["signing", "input_key_encrypted_response_counter_10"]),
+        signer_vector_response(&["signing", "signature_encrypted_response_counter_12"]),
+        Err(ChannelError::Timeout),
+    ];
+    let (signer, card) = authorized_signer(responses);
+    let account_path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    signer.get_account(&account_path).expect("account check");
+    let cancel = CancellationToken::new();
+    let listener = CancelAfterFirstItem::new(cancel.clone());
+    let plan = SigningPlan::new(vec![signer_vector_item(0), signer_vector_item(1)])
+        .expect("two unique items");
+    assert_eq!(
+        signer.sign(&plan, &listener, &cancel),
+        Ok(SignOutcome::Cancelled)
+    );
+    assert_eq!(listener.results().len(), 1);
+    assert_eq!(
+        card.remaining_responses(),
+        1,
+        "second item never reaches the card"
+    );
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+}
+
+fn bootstrap_responses() -> Vec<Result<Vec<u8>, ChannelError>> {
+    vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x9000)),
+        signer_vector_response(&["identity", "encrypted_authentikey_response_counter_4"]),
+    ]
+}
+
+fn authorized_signer(
+    responses: Vec<Result<Vec<u8>, ChannelError>>,
+) -> (crate::SatochipSigner, Arc<FakeChannel>) {
+    let bootstrap_card = FakeChannel::new(bootstrap_responses());
+    let mut bootstrap_random = test_handshake_random();
+    let identity = crate::SatochipSigner::bootstrap_identity_with_random(
+        &bootstrap_card,
+        synthetic_pin(),
+        &mut bootstrap_random,
+    )
+    .expect("identity bootstrap");
+    let expected: [u8; 33] =
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+            .try_into()
+            .expect("compressed Authentikey");
+    let identity = identity
+        .confirm(&expected)
+        .expect("independent identity match");
+
+    let card = Arc::new(FakeChannel::new(authorized_responses(responses)));
+    let channel: Arc<dyn CardChannel> = card.clone();
+    let mut random = test_handshake_random();
+    let signer = crate::SatochipSigner::authorize_with_random(
+        channel,
+        synthetic_pin(),
+        identity,
+        &mut random,
+    )
+    .expect("authorized synthetic signer");
+    (signer, card)
+}
+
+fn authorized_responses(
+    mut responses: Vec<Result<Vec<u8>, ChannelError>>,
+) -> Vec<Result<Vec<u8>, ChannelError>> {
+    let mut prefix = vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x9000)),
+    ];
+    prefix.append(&mut responses);
+    prefix
+}
+
+#[derive(Default)]
+struct RecordingListener(Mutex<Vec<ItemResult>>);
+
+impl RecordingListener {
+    fn results(&self) -> Vec<ItemResult> {
+        self.0.lock().expect("listener lock").clone()
+    }
+}
+
+impl SignProgressListener for RecordingListener {
+    fn on_item(&self, result: ItemResult) {
+        self.0.lock().expect("listener lock").push(result);
+    }
+}
+
+struct CancelAfterFirstItem {
+    token: CancellationToken,
+    results: Mutex<Vec<ItemResult>>,
+}
+
+impl CancelAfterFirstItem {
+    fn new(token: CancellationToken) -> Self {
+        Self {
+            token,
+            results: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn results(&self) -> Vec<ItemResult> {
+        self.results.lock().expect("listener lock").clone()
+    }
+}
+
+impl SignProgressListener for CancelAfterFirstItem {
+    fn on_item(&self, result: ItemResult) {
+        let mut results = self.results.lock().expect("listener lock");
+        results.push(result);
+        self.token.cancel();
+    }
+}
+
+fn signer_vector_item(id: u32) -> SigningItem {
+    SigningItem {
+        id,
+        path: signer_vector_string(&["signing", "path"])
+            .parse()
+            .expect("signing path"),
+        sighash: signer_vector_bytes(&["signing", "sighash_sha256"])
+            .try_into()
+            .expect("sighash"),
+        expected_public_key: signer_vector_bytes(&["signing", "expected_public_key_compressed"])
+            .try_into()
+            .expect("expected public key"),
+        algorithm: SignatureAlgorithm::Ecdsa,
+    }
+}
+
+fn signer_vector_response(path: &[&str]) -> Result<Vec<u8>, ChannelError> {
+    Ok(with_status(signer_vector_bytes(path), 0x9000))
+}
+
+fn synthetic_pin() -> crate::SecretPin {
+    crate::SecretPin::new(vec![9, 8, 7, 6]).expect("synthetic PIN length")
+}
+
+fn test_handshake_random() -> FixedRandom {
+    FixedRandom::new(vec![vector_bytes(&[
+        "handshake",
+        "client_ephemeral_private_scalar_test_only",
+    ])])
+}
+
 fn authentikey() -> PublicKey {
     let uncompressed = vector_bytes(&["handshake", "authentikey_public_key_uncompressed"]);
     let mut compressed = vec![0x02 | (uncompressed[64] & 1)];
@@ -628,6 +1265,22 @@ fn response_envelope(iv: &[u8], ciphertext: &[u8]) -> Vec<u8> {
 
 fn vector_bytes(path: &[&str]) -> Vec<u8> {
     hex_bytes(&vector_string(path))
+}
+
+fn signer_vector_bytes(path: &[&str]) -> Vec<u8> {
+    hex_bytes(&signer_vector_string(path))
+}
+
+fn signer_vector_string(path: &[&str]) -> String {
+    let vectors: Value = serde_json::from_str(SIGNER_VECTORS).expect("valid signer vectors");
+    let mut value = &vectors;
+    for segment in path {
+        value = value.get(*segment).expect("required signer vector field");
+    }
+    value
+        .as_str()
+        .expect("signer vector field is a string")
+        .to_owned()
 }
 
 fn vector_array<const N: usize>(path: &[&str]) -> [u8; N] {

@@ -49,6 +49,29 @@ impl SecretBuffer {
     }
 }
 
+/// PIN bytes held only while one explicit card authorization is in progress.
+pub struct SecretPin(Zeroizing<Vec<u8>>);
+
+impl SecretPin {
+    pub fn new(bytes: Vec<u8>) -> Result<Self, crate::error::SatochipError> {
+        let bytes = Zeroizing::new(bytes);
+        if !(4..=16).contains(&bytes.len()) {
+            return Err(crate::error::SatochipError::InvalidPinLength);
+        }
+        Ok(Self(bytes))
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretPin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
 impl fmt::Debug for SecretBuffer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
@@ -110,6 +133,12 @@ mod tests {
         assert_eq!(format!("{secret:?}"), "<redacted>");
         let buffer = SecretBuffer::new(vec![1, 2, 3]);
         assert_eq!(format!("{buffer:?}"), "<redacted>");
+        let pin = SecretPin::new(vec![9, 8, 7, 6]).expect("valid synthetic PIN length");
+        assert_eq!(format!("{pin:?}"), "<redacted>");
+        assert!(matches!(
+            SecretPin::new(vec![9, 8, 7]),
+            Err(crate::error::SatochipError::InvalidPinLength)
+        ));
         let key = UpstreamSecretKey::from_bytes(&[1; 32]);
         assert_eq!(
             format!("{:?}", key.as_ref().expect("valid synthetic key")),
