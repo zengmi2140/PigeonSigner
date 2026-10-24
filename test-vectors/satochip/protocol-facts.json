@@ -35,6 +35,16 @@
       }
     },
     {
+      "id": "authentikey_response_x_only",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardDataParser.py"],
+      "expected": {
+        "fields": ["x_coordinate_length:2-byte big-endian equal to 32", "x_coordinate:32 bytes", "signature_length:2-byte big-endian", "self_signature:DER ECDSA"],
+        "full_public_key_present": false,
+        "signature_message": "x_coordinate_length || x_coordinate",
+        "acceptance": "recover the compressed Authentikey from the X coordinate and verify its self-signature"
+      }
+    },
+    {
       "id": "invalid_request_mac_status",
       "source_files": ["SatochipApplet:CardEdge.java"],
       "expected_status_word": "9C23"
@@ -87,6 +97,9 @@
     {"id": "bootstrap_pin_response_empty", "fact": "initial_authentikey_requires_pin", "expect": "accept_empty_body_only_for_successful_verify_pin"},
     {"id": "bootstrap_pin_response_unexpected_data", "fact": "initial_authentikey_requires_pin", "mutation": "append_any_response_data_to_successful_verify_pin", "expect": "reject"},
     {"id": "bootstrap_identity_order", "fact": "initial_authentikey_requires_pin", "expect": "verify_pin_then_get_authentikey_then_close"},
+    {"id": "authentikey_response_x_only", "fact": "authentikey_response_x_only", "expect": "accept_32_byte_x_and_recover_key"},
+    {"id": "authentikey_response_wrong_coordinate_length", "fact": "authentikey_response_x_only", "mutation": "coordinate_length_not_32", "expect": "reject"},
+    {"id": "authentikey_response_invalid_self_signature", "fact": "authentikey_response_x_only", "mutation": "signature_does_not_verify_for_recovered_key", "expect": "reject"},
     {"id": "response_truncated_iv", "fact": "secure_response_envelope", "mutation": "remove_one_iv_byte", "expect": "reject"},
     {"id": "response_zero_or_non_block_ciphertext", "fact": "secure_response_envelope", "mutation": "ciphertext_length_zero_or_not_multiple_of_16", "expect": "reject"},
     {"id": "response_length_mismatch", "fact": "secure_response_envelope", "mutation": "declared_ciphertext_length_differs_from_remaining_bytes", "expect": "reject"},

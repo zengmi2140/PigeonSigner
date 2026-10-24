@@ -3,15 +3,15 @@
   "source": {
     "generator": "OpenSSL 3.6.3 command-line EC and AES implementations plus CPython hashlib",
     "protocol_reference": "SatochipApplet v0.12 / applet 0.5 and pysatochip v0.12.6, fixed in sources.json",
-    "scope": "Synthetic signer-parser and command-response vectors only; generated private keys are not included; not a BIP32 derivation or real-card correctness oracle.",
+    "scope": "Synthetic signer-parser and command-response vectors; Authentikey response encodes the 32-byte X coordinate specified by the fixed Applet source. Generated private keys are not included; not a BIP32 derivation or real-card correctness oracle.",
     "signature_generation": "ECDSA message signatures with openssl dgst -sha256 -sign; the transaction hash signature uses openssl pkeyutl with digest:sha256 over the independently computed digest.",
     "envelope_generation": "openssl enc -aes-128-cbc with PKCS#7 padding and the synthetic session key in crypto-vectors.json."
   },
   "identity": {
     "authentikey_public_key_compressed": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
     "authentikey_fingerprint": "751e76e8",
-    "authentikey_response_plaintext": "004079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b800463044022042a5c9942f6a726f9c2220576777d5881f170cb132b20a9ec46628b7ac67e0190220457b3487f56cbfbd550a19dcdf1594c7b07c81f1121cf57103fc625a24a9618a",
-    "encrypted_authentikey_response_counter_4": "a0a1a2a3a4a5a6a7a8a9aaab000000040090fed95dca30f6b7579646f5c064883617c5d323f8cf3c0a8b9277ddde49bb873397917a77bde79f1c85b072773c3a2e8288ea116c25f6c5b1cc31a66e24f542a92412e11cb410edd53ad660fccb4dd00dd55dbb24851e326ff85c83de7aea93f52d5ec745e0562b8005c9a6fab412033e28d329f4c7e699dc0a2dffa926e51a455ea6b7186a09686619f25d2cbf42f9b9"
+    "authentikey_response_plaintext": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+    "encrypted_authentikey_response_counter_4": "a0a1a2a3a4a5a6a7a8a9aaab00000004007093e37bb0ebd27331893b51e43bf7a61755d6b94f039bbaac4a2cf62be1bf096ad5fdcbd9828c96eb9235cb0906b30c348ee66d73036a46eaa739671ee416e987a29dd3325901b10458252278388b196917bab66cdea135ef430c2586da0a835c5be38e890819eb6193cb667b84d6536b"
   },
   "status": {
     "response_data_supported_profile": "000c00050404040000010101",

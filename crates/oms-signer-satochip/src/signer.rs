@@ -520,11 +520,11 @@ pub(crate) fn validate_status(status: &[u8]) -> Result<(), SatochipError> {
 }
 
 pub(crate) fn parse_authentikey_response(response: &[u8]) -> Result<PublicKey, SatochipError> {
-    if response.len() < 2 + 64 + 2 + 8 {
+    if response.len() < 2 + 32 + 2 + 8 {
         return Err(SatochipError::InvalidAuthentikey);
     }
     let data_len = usize::from(u16::from_be_bytes([response[0], response[1]]));
-    if data_len != 64 {
+    if data_len != 32 {
         return Err(SatochipError::InvalidAuthentikey);
     }
     let signature_length_offset = 2 + data_len;

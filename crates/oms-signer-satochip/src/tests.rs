@@ -714,6 +714,19 @@ fn signer_vector_parsers_reject_tampered_signatures_and_unsupported_status() {
 }
 
 #[test]
+fn authentikey_parser_rejects_non_x_only_response_shape() {
+    use crate::SatochipError;
+    use crate::signer::parse_authentikey_response;
+
+    let mut response = signer_vector_bytes(&["identity", "authentikey_response_plaintext"]);
+    response[..2].copy_from_slice(&64u16.to_be_bytes());
+    assert!(matches!(
+        parse_authentikey_response(&response),
+        Err(SatochipError::InvalidAuthentikey)
+    ));
+}
+
+#[test]
 fn signer_bootstrap_closes_after_one_pin_and_authentikey_read() {
     use crate::SecretPin;
 
