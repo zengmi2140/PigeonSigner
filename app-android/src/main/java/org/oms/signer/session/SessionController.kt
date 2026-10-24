@@ -92,6 +92,8 @@ data class HostState(
     val cardMode: Boolean = false,
     val cardMessage: String? = null,
     val cardWaitingForTap: Boolean = false,
+    /** Public flag mirrored from Rust: a session PIN is held, so later taps need no PIN entry. */
+    val cardSessionPin: Boolean = false,
     val cardPinRevision: Int = 0,
     val cardAttemptToken: Long = 0,
     val scanRevision: Long = 0,
@@ -308,20 +310,20 @@ class SessionController(
         pendingCardSigning = request
         cardReturnPage = returnPage
         val token = cardAttemptGate.begin()
-        submit(work = { currentWallet.closeCardAuthorization() }) {
+        submit(work = {
+            currentWallet.closeCardAuthorization()
+            currentWallet.hasCardSessionPin()
+        }) { sessionPin ->
             if (pendingCardSigning != request) return@submit
             update { it.copy(
                 page = HostPage.CARD_REAUTHORIZE,
                 cardTargetNetwork = null,
                 cardTargetAccount = null,
-                cardWaitingForTap = false,
+                cardWaitingForTap = sessionPin,
+                cardSessionPin = sessionPin,
                 cardAttemptToken = token,
                 cardPinRevision = it.cardPinRevision + 1,
-                cardMessage = if (resume) {
-                    "交易已中断。请重新贴卡并输入 PIN；确认新授权后只会继续签未完成的输入。"
-                } else {
-                    "交易审核已确认。请重新贴卡并输入 PIN 以签名。"
-                },
+                cardMessage = cardSigningPrompt(resume, sessionPin),
                 reviewConfirmed = false,
                 signReason = null,
                 signedPsbt = null,
@@ -597,14 +599,16 @@ class SessionController(
                 transaction?.close()
                 transaction = null
                 currentWallet.closeCardAuthorization()
-            }) {
+                currentWallet.hasCardSessionPin()
+            }) { sessionPin ->
                 val token = cardAttemptGate.begin()
                 update { it.copy(
                     page = HostPage.CARD_REAUTHORIZE,
                     cardTargetNetwork = network,
                     cardTargetAccount = account,
                     cardMessage = null,
-                    cardWaitingForTap = false,
+                    cardWaitingForTap = sessionPin,
+                    cardSessionPin = sessionPin,
                     cardAttemptToken = token,
                     cardPinRevision = it.cardPinRevision + 1,
                     editingAccount = false,
@@ -665,6 +669,7 @@ class SessionController(
                 receiveAddress = result.third,
                 fingerprint = displayedFingerprint,
                 cardMode = true,
+                cardSessionPin = true,
                 cardAuthentikey = identityText,
                 cardFingerprintPreview = null,
                 cardTargetNetwork = null,
@@ -873,16 +878,18 @@ class SessionController(
             return
         }
         val pin = takePendingCardPin()
+        val useSessionPin = pin == null && state.value.cardMode && state.value.cardSessionPin
         val target = pendingCardAccount
         val currentWallet = wallet
         if (state.value.cardMode && target != null && currentWallet != null) {
-            if (pin == null) {
+            if (pin == null && !useSessionPin) {
                 channel.close()
                 cancelCardTapAttempt()
                 return
             }
-            submitCardFlow(attemptToken, cleanup = { pin.cancel() }, work = {
-                currentWallet.installCardAuthorization(CardChannelAdapter(channel), pin)
+            submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
+                onFailure = { failure -> forgetSessionPinUnlessKept(failure) }, work = {
+                installCardTap(currentWallet, channel, pin)
                 currentWallet.changeAccount(target.first, target.second)
                 Triple(currentWallet.snapshot(), currentWallet.address(AddressChain.RECEIVE, 0u), target)
             }) { result ->
@@ -891,6 +898,7 @@ class SessionController(
                 pendingCardAccount = null
                 cardReturnPage = null
                 update { it.copy(page = HostPage.WALLET,
+                    cardSessionPin = true,
                     wallet = result.first,
                     receiveAddress = result.second,
                     fingerprint = result.first.fingerprint.joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 255) },
@@ -919,7 +927,7 @@ class SessionController(
         val review = state.value.review
         val currentTransaction = transaction
         if (state.value.cardMode && signing != null && currentWallet != null) {
-            if (pin == null || currentTransaction == null || review == null ||
+            if ((pin == null && !useSessionPin) || currentTransaction == null || review == null ||
                 review.sessionId != signing.sessionId || review.transactionId != signing.transactionId) {
                 pin?.cancel()
                 channel.close()
@@ -932,9 +940,10 @@ class SessionController(
                 signProgress = null, signReason = null, signedPsbt = null, error = null) }
             submitCardFlow(
                 attemptToken,
-                cleanup = { pin.cancel() },
+                cleanup = { pin?.cancel() },
                 discard = { currentWallet.closeCardAuthorization() },
-                onFailure = { _ ->
+                onFailure = { failure ->
+                    forgetSessionPinUnlessKept(failure)
                     val status = runCatching { currentTransaction.status() }.getOrNull()
                     if (status?.state == SignState.REJECTED) {
                         pendingCardSigning = null
@@ -946,12 +955,16 @@ class SessionController(
                     } else {
                         update { it.copy(page = HostPage.CARD_REAUTHORIZE,
                             cardWaitingForTap = false,
-                            cardMessage = "本次授权或签名未完成。请核对卡片后重新输入 PIN。") }
+                            cardMessage = if (it.cardSessionPin) {
+                                "本次授权或签名未完成。请核对卡片后重新贴卡；本会话仍保留已验证的 PIN。"
+                            } else {
+                                "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
+                            }) }
                     }
                 },
                 work = {
                     try {
-                        currentWallet.installCardAuthorization(CardChannelAdapter(channel), pin)
+                        installCardTap(currentWallet, channel, pin)
                         runTransactionSigning(currentTransaction, signing.transactionId,
                             signing.resume, observer)
                     } finally {
@@ -961,6 +974,7 @@ class SessionController(
             ) { result ->
                 pendingCardSigning = null
                 cardReturnPage = null
+                update { it.copy(cardSessionPin = true) }
                 applyTransactionSigningResult(result)
             }
             return
@@ -975,6 +989,27 @@ class SessionController(
         submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.authorization?.close() }, work = {
             readCardTap(identity.authorize(CardChannelAdapter(channel), pin), identity)
         }) { result -> applyCardTapResult(result) }
+    }
+
+    /** A typed PIN wins; otherwise Rust sends its session PIN after the locked-identity check. */
+    private fun installCardTap(currentWallet: WalletSession, channel: CardChannel, pin: PendingCardPin?) {
+        if (pin != null) currentWallet.installCardAuthorization(CardChannelAdapter(channel), pin)
+        else currentWallet.installCardAuthorizationWithSessionPin(CardChannelAdapter(channel))
+    }
+
+    private fun forgetSessionPinUnlessKept(failure: Exception) {
+        if (!cardSessionPinKeptAfter(failure)) update { it.copy(cardSessionPin = false) }
+    }
+
+    /** Starts another tap wait with the Rust-held session PIN; no PIN is typed or staged. */
+    fun waitForCardWithSessionPin() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || !state.value.cardMode ||
+            !state.value.cardSessionPin || state.value.cardWaitingForTap ||
+            (pendingCardAccount == null && pendingCardSigning == null)) return
+        clearPendingCardPin()
+        val token = cardAttemptGate.begin()
+        update { it.copy(cardWaitingForTap = true, cardMessage = null, cardAttemptToken = token, error = null) }
     }
 
     fun cancelCardIdentityFlow() {
@@ -1102,7 +1137,15 @@ class SessionController(
         if (closing) return
         clearPendingCardPin()
         pauseDisplay()
-        update {it.copy(reviewConfirmed=false)}
+        update {it.copy(reviewConfirmed=false, cardSessionPin=false)}
+        wallet?.let { backgrounded ->
+            // Serialized after any in-flight card work so a late success cannot re-store the PIN.
+            scope.launch {
+                operations.withLock {
+                    withContext(Dispatchers.Default) { runCatching { backgrounded.forgetCardSessionPin() } }
+                }
+            }
+        }
         if(state.value.page==HostPage.SIGNING || state.value.page==HostPage.INTERRUPTED) {
             endSession();return
         }

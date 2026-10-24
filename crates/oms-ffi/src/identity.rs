@@ -4,6 +4,7 @@ use crate::backend::{
     CardAuthorization, authorize_card, authorize_card_first_use, map_card_error,
     map_card_signer_error,
 };
+use crate::secret::SessionPin;
 use crate::{AppNetwork, CardChannelAdapter, PendingCardPin, SessionError};
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as _;
@@ -19,12 +20,17 @@ pub struct CardSessionIdentity {
     authentikey: [u8; 33],
 }
 
+/// The open authorization, locked Authentikey and accepted PIN moved out of a tap.
+pub(crate) type TakenTap = (Arc<CardAuthorization>, [u8; 33], Option<SessionPin>);
+
 /// An identity-verified, freshly authorized tap, ready for account setup.
 #[derive(uniffi::Object)]
 pub struct CardTapAuthorization {
     authorization: Mutex<Option<Arc<CardAuthorization>>>,
     operation: Mutex<()>,
     authentikey: [u8; 33],
+    /// The PIN the card accepted on this tap; it becomes the wallet's session PIN.
+    pin: Mutex<Option<SessionPin>>,
 }
 
 #[uniffi::export]
@@ -55,11 +61,19 @@ impl CardSessionIdentity {
                 return Err(map_card_error(error));
             }
         };
-        let authorization = authorize_card(channel, pin, identity)?;
+        let secret = match pin.secret_pin() {
+            Ok(secret) => secret,
+            Err(error) => {
+                channel.close();
+                return Err(error);
+            }
+        };
+        let authorization = authorize_card(channel, secret, identity)?;
         Ok(Arc::new(CardTapAuthorization {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
             authentikey: self.authentikey,
+            pin: Mutex::new(Some(pin)),
         }))
     }
 }
@@ -81,11 +95,19 @@ impl CardTapAuthorization {
                 return Err(error);
             }
         };
-        let (authorization, authentikey) = authorize_card_first_use(channel, pin)?;
+        let secret = match pin.secret_pin() {
+            Ok(secret) => secret,
+            Err(error) => {
+                channel.close();
+                return Err(error);
+            }
+        };
+        let (authorization, authentikey) = authorize_card_first_use(channel, secret)?;
         Ok(Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
             authentikey,
+            pin: Mutex::new(Some(pin)),
         }))
     }
 
@@ -130,7 +152,7 @@ impl CardTapAuthorization {
 }
 
 impl CardTapAuthorization {
-    pub(crate) fn take(&self) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
+    pub(crate) fn take(&self) -> Result<TakenTap, SessionError> {
         let _operation = self.operation.lock().map_err(|_| SessionError::Internal)?;
         let authorization = self
             .authorization
@@ -138,7 +160,8 @@ impl CardTapAuthorization {
             .map_err(|_| SessionError::Internal)?
             .take()
             .ok_or(SessionError::InvalidState)?;
-        Ok((authorization, self.authentikey))
+        let pin = self.pin.lock().map_err(|_| SessionError::Internal)?.take();
+        Ok((authorization, self.authentikey, pin))
     }
 
     fn close_after_failed_preview(&self) -> Result<(), SessionError> {
@@ -158,10 +181,20 @@ impl CardTapAuthorization {
         authorization: Arc<CardAuthorization>,
         authentikey: [u8; 33],
     ) -> Arc<Self> {
+        Self::from_authorization_with_pin_for_test(authorization, authentikey, None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_authorization_with_pin_for_test(
+        authorization: Arc<CardAuthorization>,
+        authentikey: [u8; 33],
+        pin: Option<SessionPin>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
             authentikey,
+            pin: Mutex::new(pin),
         })
     }
 }

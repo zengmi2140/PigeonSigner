@@ -7,6 +7,7 @@ use std::{
     fmt,
     sync::{Arc, Mutex},
 };
+use zeroize::Zeroizing;
 
 #[derive(uniffi::Object)]
 pub struct SeedEntry {
@@ -30,7 +31,22 @@ pub struct WalletSession {
 /// One user-authorized PIN submission. The PIN is consumed once or erased on cancellation/drop.
 #[derive(uniffi::Object)]
 pub struct PendingCardPin {
-    pub(crate) pin: Mutex<Option<SecretPin>>,
+    pub(crate) pin: Mutex<Option<SessionPin>>,
+}
+
+/// PIN bytes held in Rust for the current card session. Not `Clone`: each tap
+/// receives its own one-use `SecretPin` copy, and the bytes are erased on drop.
+pub(crate) struct SessionPin(Zeroizing<Vec<u8>>);
+
+impl SessionPin {
+    pub(crate) fn new(bytes: Zeroizing<Vec<u8>>) -> Self {
+        Self(bytes)
+    }
+
+    pub(crate) fn secret_pin(&self) -> Result<SecretPin, crate::SessionError> {
+        let mut copy = Zeroizing::new(self.0.to_vec());
+        SecretPin::new(std::mem::take(&mut *copy)).map_err(|_| crate::SessionError::InvalidPin)
+    }
 }
 
 pub(crate) struct WalletOperation<'a>(&'a WalletSession);
@@ -76,6 +92,11 @@ impl fmt::Debug for WalletSession {
     }
 }
 impl fmt::Debug for PendingCardPin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for SessionPin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
     }

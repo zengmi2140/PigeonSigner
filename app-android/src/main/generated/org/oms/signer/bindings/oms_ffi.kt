@@ -824,7 +824,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
     ): Int
@@ -999,7 +1005,13 @@ external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,unif
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_export_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_walletsession_forget_card_session_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_has_card_session_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
 external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(`ptr`: Long,`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization_with_session_pin(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1245,7 +1257,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_export_account() != 22551) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization() != 33906) {
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin() != 28659) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin() != 54317) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization() != 20342) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin() != 23810) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_snapshot() != 65239) {
@@ -3988,10 +4009,25 @@ public interface WalletSessionInterface {
     fun `exportAccount`(): AccountExportView
 
     /**
+     * Erases the session PIN, e.g. when the app leaves the foreground.
+     */
+    fun `forgetCardSessionPin`()
+
+    fun `hasCardSessionPin`(): kotlin.Boolean
+
+    /**
      * Starts a new tap authorization for this session's locked card identity.
      * Any old authorization is invalidated and closed before the new PIN is checked.
+     * A PIN the card accepts becomes the session PIN.
      */
     fun `installCardAuthorization`(`channel`: CardChannelAdapter, `pin`: PendingCardPin)
+
+    /**
+     * Like `install_card_authorization`, but sends the session PIN after the
+     * locked identity has verified the new handshake. Fails without sending
+     * anything when no session PIN is held.
+     */
+    fun `installCardAuthorizationWithSessionPin`(`channel`: CardChannelAdapter)
 
     fun `snapshot`(): WalletSnapshot
 
@@ -4181,8 +4217,38 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
     /**
+     * Erases the session PIN, e.g. when the app leaves the foreground.
+     */override fun `forgetCardSessionPin`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_forget_card_session_pin(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `hasCardSessionPin`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_has_card_session_pin(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
      * Starts a new tap authorization for this session's locked card identity.
      * Any old authorization is invalidated and closed before the new PIN is checked.
+     * A PIN the card accepts becomes the session PIN.
      */
     @Throws(SessionException::class)override fun `installCardAuthorization`(`channel`: CardChannelAdapter, `pin`: PendingCardPin)
         =
@@ -4191,6 +4257,24 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(
         it,
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Like `install_card_authorization`, but sends the session PIN after the
+     * locked identity has verified the new handshake. Fails without sending
+     * anything when no session PIN is held.
+     */
+    @Throws(SessionException::class)override fun `installCardAuthorizationWithSessionPin`(`channel`: CardChannelAdapter)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_install_card_authorization_with_session_pin(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
 }
     }
 

@@ -60,6 +60,22 @@ internal val cardTrustDisclosure = listOf(
     "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。每个会话第一次贴卡时卡片身份未经认证，之后本会话只接受同一张卡。",
 )
 
+/** Mirrors Rust: only transport loss keeps the session PIN; anything else erases it. */
+internal fun cardSessionPinKeptAfter(failure: Exception): Boolean = when (failure) {
+    is SessionException.CardChannelFailed,
+    is SessionException.Busy,
+    is SessionException.InvalidState,
+    is SessionException.SessionEnded -> true
+    else -> false
+}
+
+internal fun cardSigningPrompt(resume: Boolean, sessionPin: Boolean): String = when {
+    resume && sessionPin -> "交易已中断。请重新贴卡，本会话已验证过 PIN，无需重新输入 PIN；新授权通过后只会继续签未完成的输入。"
+    resume -> "交易已中断。请输入 PIN 并重新贴卡；确认新授权后只会继续签未完成的输入。"
+    sessionPin -> "交易审核已确认。请贴卡签名，本会话已验证过 PIN，无需重新输入 PIN。"
+    else -> "交易审核已确认。请输入 PIN 并贴卡以签名。"
+}
+
 internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) {
     HostError.CARD_PIN_BLOCKED -> CardErrorAction("停止尝试并结束会话", CardErrorActionKind.END_SESSION)
     HostError.CARD_SECURITY_FAILURE,
@@ -72,7 +88,7 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
     HostError.INVALID_PIN -> CardErrorAction("返回卡片流程", CardErrorActionKind.RETURN_TO_FLOW)
     HostError.CARD_PIN_REJECTED -> CardErrorAction("核对后重新输入 PIN", CardErrorActionKind.RETURN_TO_FLOW)
     HostError.CARD_REAUTHORIZATION_REQUIRED -> CardErrorAction("重新贴卡并输入 PIN", CardErrorActionKind.RETURN_TO_FLOW)
-    HostError.CARD_CHANNEL_FAILED -> CardErrorAction("确认卡片后重新输入 PIN", CardErrorActionKind.RETURN_TO_FLOW)
+    HostError.CARD_CHANNEL_FAILED -> CardErrorAction("确认卡片后重新贴卡", CardErrorActionKind.RETURN_TO_FLOW)
     HostError.CARD_AUTHORIZATION -> CardErrorAction("返回卡片流程", CardErrorActionKind.RETURN_TO_FLOW)
     else -> null
 }
@@ -90,10 +106,10 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.CARD_UNINITIALIZED -> "卡片钱包尚未初始化或准备流程未完成。本应用不提供初始化或解锁；请按阶段 4 的外部准备步骤完成后再使用。"
     HostError.CARD_UNSUPPORTED_PROFILE -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
     HostError.CARD_TWO_FACTOR -> "当前卡片启用了 2FA，本应用不支持此配置。通道已关闭；请停止本次操作。"
-    HostError.CARD_PIN_REJECTED -> "卡片拒绝了本次 PIN，通道已关闭且不会自动重试。核对后如继续，必须明确重新输入 PIN 并开始新授权。"
+    HostError.CARD_PIN_REJECTED -> "卡片拒绝了本次 PIN，通道已关闭且不会自动重试；本会话保留的 PIN 已清除。核对后如继续，必须明确重新输入 PIN 并开始新授权。"
     HostError.CARD_PIN_BLOCKED -> "卡片报告 PIN 已锁定。请立刻停止输入和尝试；本应用不提供解锁或 PIN 猜测，也不显示重试次数。"
     HostError.CARD_REAUTHORIZATION_REQUIRED -> "当前操作需要新的卡片授权。旧通道已关闭；请明确重新贴卡并输入 PIN。"
-    HostError.CARD_CHANNEL_FAILED -> "卡片掉线或通信超时，本次通道已关闭。确认卡片与 NFC 状态后，再明确重新输入 PIN。"
+    HostError.CARD_CHANNEL_FAILED -> "卡片掉线或通信超时，本次通道已关闭。确认卡片与 NFC 状态后再重新贴卡；如本会话没有保留 PIN，需要重新输入。"
     HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验失败，通道已关闭。为避免暴露协议细节，不显示底层错误或 APDU；请结束会话并核查卡片。"
     HostError.CARD_WALLET_MISMATCH -> "卡片派生的钱包账户与已确认的钱包指纹不匹配，钱包没有建立或切换。请核对独立钱包记录。"
     HostError.CARD_AUTHORIZATION -> "卡片授权未通过，通道已关闭，不会自动重试。请确认使用的是本会话的同一张卡。"
@@ -111,7 +127,7 @@ internal fun cardNfcMessage(status: NfcReaderStatus): String = when (status) {
     NfcReaderStatus.IDLE -> "准备开启 NFC。保持本页，并将卡片贴近手机背部。"
     NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。请取消本次授权并使用支持 NFC 的设备。"
     NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭。开启 NFC 后重新输入 PIN 再贴卡。"
-    NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部。PIN 只会用于本次操作一次。"
+    NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部。每次贴卡最多发送一次 PIN。"
     NfcReaderStatus.CONNECTING -> "已发现卡片，正在建立本次 NFC 通道。"
     NfcReaderStatus.CONNECTED -> "卡片已连接，正在执行本次授权。"
     NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的 ISO-DEP 卡。通道已关闭；请更换兼容卡后再重新输入 PIN。"

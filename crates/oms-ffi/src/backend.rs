@@ -1,5 +1,6 @@
 //! FFI ownership of the selected signer and the card's replaceable tap authorization.
 
+use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, SessionError};
 use oms_core::CurrentWallet;
 use oms_signer_api::{
@@ -36,7 +37,10 @@ impl SessionBackend {
     pub(crate) fn end_session(&self, operation_running: bool) {
         match self {
             Self::Seed(signer) => signer.end_session(),
-            Self::Card(card) => card.close_authorization(!operation_running),
+            Self::Card(card) => {
+                card.forget_pin();
+                card.close_authorization(!operation_running);
+            }
         }
     }
 
@@ -147,15 +151,53 @@ pub(crate) struct CardBackend {
     pub(crate) trusted_authentikey: [u8; 33],
     generation: Arc<AtomicU64>,
     authorization: Mutex<AuthorizationState>,
+    session_pin: Mutex<Option<SessionPin>>,
 }
 
 impl CardBackend {
+    #[cfg(test)]
     pub(crate) fn new(trusted_authentikey: [u8; 33]) -> Arc<Self> {
+        Self::with_session_pin(trusted_authentikey, None)
+    }
+
+    pub(crate) fn with_session_pin(
+        trusted_authentikey: [u8; 33],
+        session_pin: Option<SessionPin>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             trusted_authentikey,
             generation: Arc::new(AtomicU64::new(0)),
             authorization: Mutex::new(AuthorizationState::default()),
+            session_pin: Mutex::new(session_pin),
         })
+    }
+
+    /// A fresh one-use copy of the session PIN for exactly one tap.
+    pub(crate) fn session_secret_pin(&self) -> Result<SecretPin, SessionError> {
+        self.session_pin
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .ok_or(SessionError::CardAuthorizationRequired)?
+            .secret_pin()
+    }
+
+    pub(crate) fn remember_pin(&self, pin: SessionPin) {
+        *self.session_pin.lock().unwrap_or_else(|e| e.into_inner()) = Some(pin);
+    }
+
+    pub(crate) fn forget_pin(&self) {
+        self.session_pin
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+
+    pub(crate) fn has_session_pin(&self) -> bool {
+        self.session_pin
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
     }
 
     /// Invalidates the current handle before returning it for close outside the wallet lock.

@@ -1170,3 +1170,218 @@ impl CardChannel for FlagChannel {
         *self.0.lock().expect("channel flag") = true;
     }
 }
+
+fn session_pin() -> crate::secret::SessionPin {
+    pin_request(b"1234".to_vec())
+        .take()
+        .expect("valid test PIN")
+}
+
+fn card_wallet_with_session_pin(
+    seed: &TestSeedSigner,
+    pin: Option<crate::secret::SessionPin>,
+) -> (Arc<WalletSession>, Arc<CardBackend>) {
+    let backend = CardBackend::with_session_pin(TEST_AUTHENTIKEY, pin);
+    let wallet = wallet_with_card_backend(seed, Arc::clone(&backend));
+    (wallet, backend)
+}
+
+fn probe_adapter() -> (Arc<ProbeState>, Arc<CardChannelAdapter>) {
+    let state = Arc::new(ProbeState::default());
+    let adapter = CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&state))));
+    (state, adapter)
+}
+
+#[test]
+fn session_pin_is_redacted_and_yields_one_use_copies() {
+    let pin = session_pin();
+    assert_eq!(format!("{pin:?}"), "<redacted>");
+    let first = pin.secret_pin().expect("first copy");
+    let second = pin.secret_pin().expect("second copy");
+    assert_eq!(format!("{first:?}"), "<redacted>");
+    assert_eq!(format!("{second:?}"), "<redacted>");
+}
+
+#[test]
+fn card_wallet_keeps_the_setup_pin_as_session_pin() {
+    let signer = Arc::new(TestSeedSigner::new());
+    let path = bip84_account_path(Network::Signet, 0).expect("account path");
+    let fingerprint = signer
+        .get_account(&path)
+        .expect("account data")
+        .master_fingerprint;
+    let channel_state = Arc::new(ProbeState::default());
+    let signer_dyn: Arc<dyn Signer> = signer;
+    let authorization = CardAuthorization::new(
+        signer_dyn,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&channel_state)))),
+        || {},
+    );
+    let tap = crate::CardTapAuthorization::from_authorization_with_pin_for_test(
+        authorization,
+        TEST_AUTHENTIKEY,
+        Some(session_pin()),
+    );
+    let wallet = WalletSession::new_card_from_authorization(
+        tap,
+        fingerprint.to_vec(),
+        AppNetwork::Signet,
+        0,
+    )
+    .expect("confirmed card wallet");
+    assert!(
+        channel_state.closed.load(Ordering::SeqCst),
+        "setup tap still closes"
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    wallet.forget_card_session_pin();
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+}
+
+#[test]
+fn session_pin_tap_without_a_session_pin_sends_nothing() {
+    let seed = TestSeedSigner::new();
+    let (wallet, _) = card_wallet_with_session_pin(&seed, None);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+    let (state, adapter) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_with_session_pin(adapter),
+        Err(crate::SessionError::CardAuthorizationRequired)
+    );
+    assert_eq!(state.transmits.load(Ordering::SeqCst), 0);
+    assert!(state.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn session_pin_tap_rejects_a_bad_card_before_the_pin_and_erases_it() {
+    let seed = TestSeedSigner::new();
+    let (wallet, _) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (state, adapter) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_with_session_pin(adapter),
+        Err(crate::SessionError::CardSecurityFailure),
+        "an empty GET_STATUS response is rejected before the PIN is sent"
+    );
+    assert_eq!(state.transmits.load(Ordering::SeqCst), 2);
+    assert!(state.closed.load(Ordering::SeqCst));
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+}
+
+#[test]
+fn session_pin_is_sent_once_per_tap_and_survives_only_transport_failures() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let calls = std::sync::atomic::AtomicU64::new(0);
+
+    let (_, adapter) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_using(adapter, None, |_, _, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(crate::SessionError::CardChannelFailed)
+        }),
+        Err(crate::SessionError::CardChannelFailed)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "no automatic retry");
+    assert_eq!(
+        wallet.has_card_session_pin(),
+        Ok(true),
+        "a lost tag keeps the PIN"
+    );
+
+    let (_, adapter) = probe_adapter();
+    let signer: Arc<dyn Signer> = Arc::clone(&seed) as Arc<dyn Signer>;
+    let (accepted_state, accepted_channel) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_using(adapter, None, |_, _, _| {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Ok(CardAuthorization::new(signer, accepted_channel, || {}))
+        }),
+        Ok(())
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    assert!(
+        backend.lease().is_ok(),
+        "the session PIN tap installs an authorization"
+    );
+    wallet.close_card_authorization().expect("close tap");
+    assert!(accepted_state.closed.load(Ordering::SeqCst));
+
+    for error in [
+        crate::SessionError::CardPinRejected,
+        crate::SessionError::CardPinBlocked,
+        crate::SessionError::InvalidCardIdentity,
+        crate::SessionError::CardSecurityFailure,
+        crate::SessionError::CardWalletMismatch,
+        crate::SessionError::CardAuthorizationFailed,
+    ] {
+        backend.remember_pin(session_pin());
+        let (state, adapter) = probe_adapter();
+        let before = calls.load(Ordering::SeqCst);
+        let expected = error.clone();
+        assert_eq!(
+            wallet.install_card_authorization_using(adapter, None, |_, _, _| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Err(error)
+            }),
+            Err(expected.clone())
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            before + 1,
+            "no automatic retry"
+        );
+        assert!(state.closed.load(Ordering::SeqCst));
+        assert_eq!(
+            wallet.has_card_session_pin(),
+            Ok(false),
+            "{expected:?} must erase the session PIN"
+        );
+    }
+
+    let (_, adapter) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_using(adapter, None, |_, _, _| {
+            panic!("no PIN may be sent without a session PIN")
+        }),
+        Err(crate::SessionError::CardAuthorizationRequired)
+    );
+}
+
+#[test]
+fn entered_pin_accepted_by_the_card_becomes_the_session_pin() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, _) = card_wallet_with_session_pin(&seed, None);
+    let (_, rejected) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_using(rejected, Some(session_pin()), |_, _, _| {
+            Err(crate::SessionError::CardPinRejected)
+        }),
+        Err(crate::SessionError::CardPinRejected)
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+
+    let (_, adapter) = probe_adapter();
+    let (_, accepted_channel) = probe_adapter();
+    let signer: Arc<dyn Signer> = Arc::clone(&seed) as Arc<dyn Signer>;
+    assert_eq!(
+        wallet.install_card_authorization_using(adapter, Some(session_pin()), |_, _, _| {
+            Ok(CardAuthorization::new(signer, accepted_channel, || {}))
+        }),
+        Ok(())
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+}
+
+#[test]
+fn session_end_erases_the_session_pin() {
+    let seed = TestSeedSigner::new();
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    assert!(backend.has_session_pin());
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
+    assert_eq!(
+        wallet.has_card_session_pin(),
+        Err(crate::SessionError::SessionEnded)
+    );
+}

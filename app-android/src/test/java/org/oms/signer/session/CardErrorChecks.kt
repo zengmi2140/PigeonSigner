@@ -54,6 +54,22 @@ fun main() {
     check(hostErrorMessage(HostError.INVALID_CARD_IDENTITY).contains("不会接受新的卡片身份"))
     check(cardTrustDisclosure.none { it.contains("真实资产安全") || it.contains("资金安全") })
 
+    check(cardSessionPinKeptAfter(SessionException.CardChannelFailed())) { "a lost tag keeps the session PIN" }
+    for (failure in listOf(
+        SessionException.CardPinRejected(),
+        SessionException.CardPinBlocked(),
+        SessionException.InvalidCardIdentity(),
+        SessionException.CardSecurityFailure(),
+        SessionException.CardWalletMismatch(),
+        SessionException.CardAuthorizationFailed(),
+        SessionException.CardAuthorizationRequired(),
+        IllegalStateException("unexpected"),
+    )) check(!cardSessionPinKeptAfter(failure)) { "${failure.javaClass.simpleName} must erase the session PIN" }
+    check(cardSigningPrompt(resume = false, sessionPin = true).contains("无需重新输入 PIN"))
+    check(cardSigningPrompt(resume = true, sessionPin = true).contains("无需重新输入 PIN"))
+    check(cardSigningPrompt(resume = false, sessionPin = false).contains("输入 PIN"))
+    check(!cardSigningPrompt(resume = true, sessionPin = false).contains("无需"))
+
     check(hostErrorFor(SessionException.InvalidPassphrase(), cardContext = false) == HostError.INVALID_PASSPHRASE)
     check(hostErrorMessage(HostError.INVALID_PASSPHRASE).contains("Passphrase"))
     println("PASS: card error matrix, safe action policy, NFC availability and seed error copy")

@@ -435,7 +435,7 @@ internal fun SignerApp(
     OutlinedTextField(value = account, onValueChange = { account = it }, label = { Text("BIP84 账户编号") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     Body("默认账户为 0。请与桌面钱包使用的账户保持一致。")
-    if (state.cardMode) Body("卡片钱包更改网络或账户时必须重新贴卡并输入 PIN；公开地址、账户导出和交易审核可在卡片移开后继续。")
+    if (state.cardMode) Body("卡片钱包更改网络或账户时必须重新贴卡；本会话已验证过 PIN 时无需重新输入。公开地址、账户导出和交易审核可在卡片移开后继续。")
     if (state.editingAccount) Action("保留当前账户", primary = false, enabled = !state.busy, onClick = session::keepAccount)
     Action("使用此账户", enabled = !state.busy && account.toUIntOrNull() != null,
         onClick = { account.toUIntOrNull()?.let { session.changeAccount(network, it) } })
@@ -487,11 +487,11 @@ internal fun SignerApp(
 
     Kicker("卡片 PIN")
     Heading("输入 PIN 后贴卡")
-    Body("PIN 只通过本页数字键盘输入。确认后交给 Rust 临时保管；每次授权失败都要重新输入。")
+    Body("PIN 只通过本页数字键盘输入。确认后交给 Rust 保管；卡片接受后本会话不再询问，卡片拒绝、退到后台或结束会话时清除。")
     Text(if (length == 0) "未输入" else "●".repeat(length),
         Modifier.semantics { contentDescription = "PIN 长度 $length 位" },
         fontFamily = FontFamily.Monospace, fontSize = 22.sp)
-    if (submitted) Body("PIN 已交给 Rust 临时保管。请贴卡继续；取消或切到后台会清除，失败后需重新输入。")
+    if (submitted) Body("PIN 已交给 Rust 保管。请贴卡继续；取消或切到后台会清除，卡片拒绝后需重新输入。")
     for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (digit in row) Key(Modifier.weight(1f), digit.toString(), "数字键 $digit",
@@ -548,13 +548,19 @@ internal fun SignerApp(
         Body("这不是 BIP32 主密钥指纹；账户指纹要在账户读取后单独核对。")
         if (state.cardMode && state.cardTargetNetwork != null && state.cardTargetAccount != null) {
             Body("本次操作会将当前钱包更改为 ${if (state.cardTargetNetwork == AppNetwork.SIGNET) "signet" else "比特币主网"}、账户 ${state.cardTargetAccount}。旧交易已清除；授权成功且账户读取通过后才会切换钱包。")
-            Body("卡片钱包更改网络或账户前必须重新贴卡并重新输入 PIN。")
+            Body("卡片钱包更改网络或账户前必须重新贴卡。")
         } else if (state.cardMode) {
-            Body("本次新授权会由 core 再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡、输入 PIN，并明确选择续签。")
+            Body("本次新授权会由 core 再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡，并明确选择续签。")
         }
     }
     state.cardMessage?.let { Body(it) }
-    key(state.cardPinRevision) {
+    if (!firstUse && state.cardMode && state.cardSessionPin) {
+        Body("本会话已验证过 PIN，无需重新输入。贴卡后，Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。")
+        if (!state.cardWaitingForTap) {
+            Action("贴卡继续", enabled = !state.busy && nfcState.availability == NfcAvailability.ENABLED,
+                onClick = session::waitForCardWithSessionPin)
+        }
+    } else key(state.cardPinRevision) {
         CardPinKeyboard(
             onSubmit = session::submitCardPin,
             onCancel = session::cancelCardIdentityFlow,

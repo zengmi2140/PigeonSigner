@@ -2,7 +2,7 @@ use crate::backend::{
     CardAuthorization, CardBackend, SessionBackend, authorize_card, card_identity,
     establish_card_wallet, map_card_wallet_error,
 };
-use crate::secret::{WalletOperation, WalletState};
+use crate::secret::{SessionPin, WalletOperation, WalletState};
 use crate::{
     AddressChain, AddressResult, AppNetwork, CardTapAuthorization, ImportStep, PendingCardPin,
     SeedEntry, SessionError, WalletSession, WalletSnapshot,
@@ -91,12 +91,12 @@ impl SeedEntry {
 impl PendingCardPin {
     #[uniffi::constructor]
     pub fn new(pin: Vec<u8>) -> Result<Arc<Self>, SessionError> {
-        let mut pin = Zeroizing::new(pin);
+        let pin = Zeroizing::new(pin);
         if !(4..=16).contains(&pin.len()) || !pin.iter().all(u8::is_ascii_digit) {
             return Err(SessionError::InvalidPin);
         }
-        let secret = oms_signer_satochip::SecretPin::new(std::mem::take(&mut *pin))
-            .map_err(|_| SessionError::InvalidPin)?;
+        let secret = SessionPin::new(pin);
+        secret.secret_pin()?;
         Ok(Arc::new(Self {
             pin: Mutex::new(Some(secret)),
         }))
@@ -109,7 +109,7 @@ impl PendingCardPin {
 }
 
 impl PendingCardPin {
-    pub(crate) fn take(&self) -> Result<oms_signer_satochip::SecretPin, SessionError> {
+    pub(crate) fn take(&self) -> Result<SessionPin, SessionError> {
         self.pin
             .lock()
             .map_err(|_| SessionError::Internal)?
@@ -129,7 +129,7 @@ impl WalletSession {
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<Self>, SessionError> {
-        let (authorization, authentikey) = authorization.take()?;
+        let (authorization, authentikey, pin) = authorization.take()?;
         let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
             authorization.close(true);
             return Err(SessionError::FingerprintMismatch);
@@ -147,9 +147,9 @@ impl WalletSession {
             }
         };
         // The setup tap proves the current account but is not retained for a
-        // later transaction; each signing attempt requires a fresh tap/PIN.
+        // later transaction; each signing attempt requires a fresh tap.
         authorization.close(true);
-        let backend = CardBackend::new(authentikey);
+        let backend = CardBackend::with_session_pin(authentikey, pin);
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
@@ -164,6 +164,7 @@ impl WalletSession {
 
     /// Starts a new tap authorization for this session's locked card identity.
     /// Any old authorization is invalidated and closed before the new PIN is checked.
+    /// A PIN the card accepts becomes the session PIN.
     pub fn install_card_authorization(
         &self,
         channel: Arc<crate::CardChannelAdapter>,
@@ -176,6 +177,61 @@ impl WalletSession {
                 return Err(error);
             }
         };
+        self.install_card_authorization_using(channel, Some(pin), authorize_card)
+    }
+
+    /// Like `install_card_authorization`, but sends the session PIN after the
+    /// locked identity has verified the new handshake. Fails without sending
+    /// anything when no session PIN is held.
+    pub fn install_card_authorization_with_session_pin(
+        &self,
+        channel: Arc<crate::CardChannelAdapter>,
+    ) -> Result<(), SessionError> {
+        self.install_card_authorization_using(channel, None, authorize_card)
+    }
+
+    pub fn has_card_session_pin(&self) -> Result<bool, SessionError> {
+        let guard = self.lock()?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        Ok(state.backend.card()?.has_session_pin())
+    }
+
+    /// Erases the session PIN, e.g. when the app leaves the foreground.
+    pub fn forget_card_session_pin(&self) {
+        let backend = {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            guard.as_ref().and_then(|state| state.backend.card().ok())
+        };
+        if let Some(backend) = backend {
+            backend.forget_pin();
+        }
+    }
+}
+
+/// Only transport loss may keep the session PIN; any card or protocol answer
+/// that rejected the tap erases it so the next tap requires explicit entry.
+fn session_pin_survives(error: &SessionError) -> bool {
+    matches!(
+        error,
+        SessionError::CardChannelFailed
+            | SessionError::Busy
+            | SessionError::InvalidState
+            | SessionError::SessionEnded
+    )
+}
+
+impl WalletSession {
+    /// `entered` is a PIN the user just typed; `None` uses the session PIN.
+    pub(crate) fn install_card_authorization_using(
+        &self,
+        channel: Arc<crate::CardChannelAdapter>,
+        entered: Option<SessionPin>,
+        authorize: impl FnOnce(
+            Arc<crate::CardChannelAdapter>,
+            oms_signer_satochip::SecretPin,
+            oms_signer_satochip::ConfirmedCardIdentity,
+        ) -> Result<Arc<CardAuthorization>, SessionError>,
+    ) -> Result<(), SessionError> {
         let setup = (|| {
             let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
@@ -209,7 +265,11 @@ impl WalletSession {
         let mut pending_authorization: Option<Arc<CardAuthorization>> = None;
         let result = (|| {
             let (_, identity) = card_identity(&backend.trusted_authentikey)?;
-            let authorization = authorize_card(Arc::clone(&channel), pin, identity)?;
+            let pin = match &entered {
+                Some(pin) => pin.secret_pin()?,
+                None => backend.session_secret_pin()?,
+            };
+            let authorization = authorize(Arc::clone(&channel), pin, identity)?;
             pending_authorization = Some(Arc::clone(&authorization));
             wallet.verify_backend(authorization.signer.as_ref())?;
 
@@ -233,9 +293,17 @@ impl WalletSession {
         } else if result.is_err() {
             oms_signer_api::CardChannel::close(channel.as_ref());
         }
+        match (&result, entered) {
+            (Ok(()), Some(pin)) => backend.remember_pin(pin),
+            (Err(error), None) if !session_pin_survives(error) => backend.forget_pin(),
+            _ => {}
+        }
         result
     }
+}
 
+#[uniffi::export]
+impl WalletSession {
     /// Revokes the active card tap without ending the wallet or transaction flow.
     pub fn close_card_authorization(&self) -> Result<(), SessionError> {
         let (backend, operation_running) = {
