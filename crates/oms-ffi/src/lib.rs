@@ -2,10 +2,12 @@
 
 uniffi::setup_scaffolding!();
 
+mod card;
 mod review;
 mod secret;
 mod session;
 mod types;
+pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{SeedEntry, Transaction, WalletSession};
 pub use types::{

@@ -196,3 +196,10 @@ val lifecycleChecks by tasks.registering(JavaExec::class) {
     systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
     workingDir(projectDir)
 }
+
+val cardChannelChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin", buildRust)
+    mainClass.set("org.oms.signer.card.CardChannelChecksKt")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
+}

@@ -613,6 +613,18 @@ internal open class UniffiForeignFutureResultVoid(
 internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
     fun callback(`callbackData`: Long,`result`: UniffiForeignFutureResultVoid.UniffiByValue,)
 }
+internal interface UniffiCallbackInterfaceCardChannelMethod0 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`apdu`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceCardChannelMethod1 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceCardChannelMethod2 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`timeoutMs`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+internal interface UniffiCallbackInterfaceCardChannelMethod3 : com.sun.jna.Callback {
+    fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
 internal interface UniffiCallbackInterfaceQrCodecMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`format`: RustBuffer.ByValue,`budget`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
 }
@@ -633,6 +645,34 @@ internal interface UniffiCallbackInterfaceQrCodecMethod5 : com.sun.jna.Callback 
 }
 internal interface UniffiCallbackInterfaceTransactionObserverMethod0 : com.sun.jna.Callback {
     fun callback(`uniffiHandle`: Long,`progress`: RustBuffer.ByValue,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,)
+}
+@Structure.FieldOrder("uniffiFree", "uniffiClone", "transmit", "isConnected", "setTimeout", "close")
+internal open class UniffiVTableCallbackInterfaceCardChannel(
+    @JvmField internal var `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+    @JvmField internal var `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+    @JvmField internal var `transmit`: UniffiCallbackInterfaceCardChannelMethod0? = null,
+    @JvmField internal var `isConnected`: UniffiCallbackInterfaceCardChannelMethod1? = null,
+    @JvmField internal var `setTimeout`: UniffiCallbackInterfaceCardChannelMethod2? = null,
+    @JvmField internal var `close`: UniffiCallbackInterfaceCardChannelMethod3? = null,
+) : Structure() {
+    class UniffiByValue(
+        `uniffiFree`: UniffiCallbackInterfaceFree? = null,
+        `uniffiClone`: UniffiCallbackInterfaceClone? = null,
+        `transmit`: UniffiCallbackInterfaceCardChannelMethod0? = null,
+        `isConnected`: UniffiCallbackInterfaceCardChannelMethod1? = null,
+        `setTimeout`: UniffiCallbackInterfaceCardChannelMethod2? = null,
+        `close`: UniffiCallbackInterfaceCardChannelMethod3? = null,
+    ): UniffiVTableCallbackInterfaceCardChannel(`uniffiFree`,`uniffiClone`,`transmit`,`isConnected`,`setTimeout`,`close`,), Structure.ByValue
+
+   internal fun uniffiSetValue(other: UniffiVTableCallbackInterfaceCardChannel) {
+        `uniffiFree` = other.`uniffiFree`
+        `uniffiClone` = other.`uniffiClone`
+        `transmit` = other.`transmit`
+        `isConnected` = other.`isConnected`
+        `setTimeout` = other.`setTimeout`
+        `close` = other.`close`
+    }
+
 }
 @Structure.FieldOrder("uniffiFree", "uniffiClone", "startDecode", "stopDecode", "receivePart", "startUrEncode", "nextUrPart", "stopUrEncode")
 internal open class UniffiVTableCallbackInterfaceQrCodec(
@@ -776,9 +816,19 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
     ): Int
+    external fun uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new(
+    ): Int
     external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardchannel_is_connected(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardchannel_set_timeout(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardchannel_close(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_qrcodec_start_decode(
     ): Int
@@ -810,11 +860,18 @@ internal object UniffiLib {
 
     init {
         Native.register(UniffiLib::class.java, findLibraryName(componentName = "oms_ffi"))
+        uniffiCallbackInterfaceCardChannel.register(this)
         uniffiCallbackInterfaceQrCodec.register(this)
         uniffiCallbackInterfaceTransactionObserver.register(this)
 
     }
-    external fun uniffi_oms_ffi_fn_clone_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+    external fun uniffi_oms_ffi_fn_clone_cardchanneladapter(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_cardchanneladapter(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_constructor_cardchanneladapter_new(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_clone_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_free_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -896,6 +953,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_init_callback_vtable_cardchannel(`vtable`: UniffiVTableCallbackInterfaceCardChannel,
+): Unit
 external fun uniffi_oms_ffi_fn_init_callback_vtable_qrcodec(`vtable`: UniffiVTableCallbackInterfaceQrCodec,
 ): Unit
 external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`: UniffiVTableCallbackInterfaceTransactionObserver,
@@ -1122,10 +1181,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_verify_address() != 22007) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new() != 48083) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new() != 15715) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_seedentry_new() != 16412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardchannel_transmit() != 16213) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardchannel_is_connected() != 60696) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardchannel_set_timeout() != 47920) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardchannel_close() != 30871) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_qrcodec_start_decode() != 7927) {
@@ -1506,6 +1580,255 @@ public object FfiConverterByteArray: FfiConverterRustBuffer<ByteArray> {
     override fun write(value: ByteArray, buf: ByteBuffer) {
         buf.putInt(value.size)
         buf.put(value)
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Owns one platform connection and exposes it through the existing signer API.
+ */
+public interface CardChannelAdapterInterface {
+
+    companion object
+}
+
+/**
+ * Owns one platform connection and exposes it through the existing signer API.
+ */
+open class CardChannelAdapter: Disposable, AutoCloseable, CardChannelAdapterInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`channel`: CardChannel) :
+        this(UniffiWithHandle,
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardchanneladapter_new(
+
+        FfiConverterTypeCardChannel.lower(`channel`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_cardchanneladapter(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_cardchanneladapter(handle, status)
+        }
+    }
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardChannelAdapter: FfiConverter<CardChannelAdapter, Long> {
+    override fun lower(value: CardChannelAdapter): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CardChannelAdapter {
+        return CardChannelAdapter(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CardChannelAdapter {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CardChannelAdapter) = 8UL
+
+    override fun write(value: CardChannelAdapter, buf: ByteBuffer) {
+        buf.putLong(lower(value))
     }
 }
 
@@ -3571,6 +3894,107 @@ public object FfiConverterTypeAppNetwork: FfiConverterRustBuffer<AppNetwork> {
 
 
 
+
+
+sealed class CardChannelException: kotlin.Exception() {
+
+    class NotConnected(
+        ) : CardChannelException() {
+        override val message
+            get() = ""
+    }
+
+    class Disconnected(
+        ) : CardChannelException() {
+        override val message
+            get() = ""
+    }
+
+    class Timeout(
+        ) : CardChannelException() {
+        override val message
+            get() = ""
+    }
+
+    class Transport(
+        ) : CardChannelException() {
+        override val message
+            get() = ""
+    }
+
+
+
+
+
+    companion object ErrorHandler : UniffiRustCallStatusErrorHandler<CardChannelException> {
+        override fun lift(error_buf: RustBuffer.ByValue): CardChannelException = FfiConverterTypeCardChannelError.lift(error_buf)
+    }
+
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardChannelError : FfiConverterRustBuffer<CardChannelException> {
+    override fun read(buf: ByteBuffer): CardChannelException {
+
+
+        return when(buf.getInt()) {
+            1 -> CardChannelException.NotConnected()
+            2 -> CardChannelException.Disconnected()
+            3 -> CardChannelException.Timeout()
+            4 -> CardChannelException.Transport()
+            else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: CardChannelException): ULong {
+        return when(value) {
+            is CardChannelException.NotConnected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardChannelException.Disconnected -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardChannelException.Timeout -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardChannelException.Transport -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+        }
+    }
+
+    override fun write(value: CardChannelException, buf: ByteBuffer) {
+        when(value) {
+            is CardChannelException.NotConnected -> {
+                buf.putInt(1)
+                Unit
+            }
+            is CardChannelException.Disconnected -> {
+                buf.putInt(2)
+                Unit
+            }
+            is CardChannelException.Timeout -> {
+                buf.putInt(3)
+                Unit
+            }
+            is CardChannelException.Transport -> {
+                buf.putInt(4)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+
+}
+
+
+
 sealed class CodecResult {
 
     data class Progress(
@@ -4334,6 +4758,122 @@ public object FfiConverterTypeSignState: FfiConverterRustBuffer<SignState> {
 }
 
 
+
+
+
+
+
+/**
+ * Synchronous byte-only platform transport. Call from a worker, never the UI thread.
+ */
+public interface CardChannel {
+
+    fun `transmit`(`apdu`: kotlin.ByteArray): kotlin.ByteArray
+
+    fun `isConnected`(): kotlin.Boolean
+
+    fun `setTimeout`(`timeoutMs`: kotlin.UInt)
+
+    fun `close`()
+
+    companion object
+}
+
+
+
+// Put the implementation in an object so we don't pollute the top-level namespace
+internal object uniffiCallbackInterfaceCardChannel {
+    internal object `transmit`: UniffiCallbackInterfaceCardChannelMethod0 {
+        override fun callback(`uniffiHandle`: Long,`apdu`: RustBuffer.ByValue,`uniffiOutReturn`: RustBuffer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCardChannel.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`transmit`(
+                    FfiConverterByteArray.lift(`apdu`),
+                )
+            }
+            val writeReturn = { value: kotlin.ByteArray -> uniffiOutReturn.setValue(FfiConverterByteArray.lower(value)) }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: CardChannelException -> FfiConverterTypeCardChannelError.lower(e) }
+            )
+        }
+    }
+    internal object `isConnected`: UniffiCallbackInterfaceCardChannelMethod1 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: ByteByReference,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCardChannel.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`isConnected`(
+                )
+            }
+            val writeReturn = { value: kotlin.Boolean -> uniffiOutReturn.setValue(FfiConverterBoolean.lower(value)) }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+    internal object `setTimeout`: UniffiCallbackInterfaceCardChannelMethod2 {
+        override fun callback(`uniffiHandle`: Long,`timeoutMs`: Int,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCardChannel.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`setTimeout`(
+                    FfiConverterUInt.lift(`timeoutMs`),
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCallWithError(
+                uniffiCallStatus,
+                makeCall,
+                writeReturn,
+                { e: CardChannelException -> FfiConverterTypeCardChannelError.lower(e) }
+            )
+        }
+    }
+    internal object `close`: UniffiCallbackInterfaceCardChannelMethod3 {
+        override fun callback(`uniffiHandle`: Long,`uniffiOutReturn`: Pointer,uniffiCallStatus: UniffiRustCallStatus,) {
+            val uniffiObj = FfiConverterTypeCardChannel.handleMap.get(uniffiHandle)
+            val makeCall = { ->
+                uniffiObj.`close`(
+                )
+            }
+            val writeReturn = { _: Unit -> Unit }
+            uniffiTraitInterfaceCall(uniffiCallStatus, makeCall, writeReturn)
+        }
+    }
+
+    internal object uniffiFree: UniffiCallbackInterfaceFree {
+        override fun callback(handle: Long) {
+            FfiConverterTypeCardChannel.handleMap.remove(handle)
+        }
+    }
+
+    internal object uniffiClone: UniffiCallbackInterfaceClone {
+        override fun callback(handle: Long): Long {
+            return FfiConverterTypeCardChannel.handleMap.clone(handle)
+        }
+    }
+
+    internal var vtable = UniffiVTableCallbackInterfaceCardChannel.UniffiByValue(
+        uniffiFree,
+        uniffiClone,
+        `transmit`,
+        `isConnected`,
+        `setTimeout`,
+        `close`,
+    )
+
+    // Registers the foreign callback with the Rust side.
+    // This method is generated for each callback interface.
+    internal fun register(lib: UniffiLib) {
+        lib.uniffi_oms_ffi_fn_init_callback_vtable_cardchannel(vtable)
+    }
+}
+
+/**
+ * The ffiConverter which transforms the Callbacks in to handles to pass to Rust.
+ *
+ * @suppress
+ */
+public object FfiConverterTypeCardChannel: FfiConverterCallbackInterface<CardChannel>()
 
 
 
