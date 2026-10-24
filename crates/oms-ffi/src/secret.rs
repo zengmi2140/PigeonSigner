@@ -1,6 +1,7 @@
 //! Secret-bearing handles. No secret content is readable or printable through FFI.
+use crate::backend::SessionBackend;
 use oms_core::CurrentWallet;
-use oms_signer_seed::{SeedImport, SeedSigner};
+use oms_signer_seed::SeedImport;
 use std::{
     fmt,
     sync::{Arc, Mutex},
@@ -12,7 +13,7 @@ pub struct SeedEntry {
 }
 
 pub(crate) struct WalletState {
-    pub signer: Arc<SeedSigner>,
+    pub backend: SessionBackend,
     pub wallet: CurrentWallet,
     pub active: Option<oms_signer_api::CancellationToken>,
     pub running: bool,
@@ -23,6 +24,23 @@ pub struct WalletSession {
     pub(crate) state: Mutex<Option<WalletState>>,
     pub(crate) revision: std::sync::atomic::AtomicU64,
     pub(crate) id: u64,
+}
+
+pub(crate) struct WalletOperation<'a>(&'a WalletSession);
+
+impl<'a> WalletOperation<'a> {
+    pub(crate) fn new(owner: &'a WalletSession) -> Self {
+        Self(owner)
+    }
+}
+
+impl Drop for WalletOperation<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(state) = state.as_mut() {
+            state.running = false;
+        }
+    }
 }
 
 #[derive(uniffi::Object)]

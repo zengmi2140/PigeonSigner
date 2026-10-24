@@ -808,9 +808,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_end_session(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
     ): Int
@@ -821,6 +825,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
     ): Int
@@ -939,16 +945,22 @@ external fun uniffi_oms_ffi_fn_clone_walletsession(`handle`: Long,uniffi_out_err
 ): Long
 external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card(`channel`: Long,`pin`: RustBuffer.ByValue,`trustedAuthentikey`: RustBuffer.ByValue,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_export_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(`ptr`: Long,`channel`: Long,`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1169,10 +1181,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_change_account() != 61822) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization() != 2013) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_end_session() != 886) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_export_account() != 22551) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization() != 53827) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_snapshot() != 65239) {
@@ -1188,6 +1206,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_seedentry_new() != 16412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card() != 51959) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardchannel_transmit() != 16213) {
@@ -3034,9 +3055,20 @@ public interface WalletSessionInterface {
 
     fun `changeAccount`(`network`: AppNetwork, `account`: kotlin.UInt)
 
+    /**
+     * Revokes the active card tap without ending the wallet or transaction flow.
+     */
+    fun `closeCardAuthorization`()
+
     fun `endSession`()
 
     fun `exportAccount`(): AccountExportView
+
+    /**
+     * Starts a new tap authorization for this session's previously confirmed card identity.
+     * Any old authorization is invalidated and closed before the new PIN is checked.
+     */
+    fun `installCardAuthorization`(`channel`: CardChannelAdapter, `pin`: kotlin.ByteArray)
 
     fun `snapshot`(): WalletSnapshot
 
@@ -3182,6 +3214,22 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
+
+    /**
+     * Revokes the active card tap without ending the wallet or transaction flow.
+     */
+    @Throws(SessionException::class)override fun `closeCardAuthorization`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(
+        it,
+        _status)
+}
+    }
+
+
+
     override fun `endSession`()
         =
     callWithHandle {
@@ -3206,6 +3254,23 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     }
     )
     }
+
+
+
+    /**
+     * Starts a new tap authorization for this session's previously confirmed card identity.
+     * Any old authorization is invalidated and closed before the new PIN is checked.
+     */
+    @Throws(SessionException::class)override fun `installCardAuthorization`(`channel`: CardChannelAdapter, `pin`: kotlin.ByteArray)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`pin`),_status)
+}
+    }
+
 
 
 
@@ -3242,11 +3307,25 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
+    companion object {
 
     /**
-     * @suppress
+     * Creates a card wallet from an independently confirmed Authentikey and wallet fingerprint.
+     * The PIN is used for this authorization only and is never retained by the session.
      */
-    companion object
+    @Throws(SessionException::class) fun `newCard`(`channel`: CardChannelAdapter, `pin`: kotlin.ByteArray, `trustedAuthentikey`: kotlin.ByteArray, `fingerprint`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): WalletSession {
+            return FfiConverterTypeWalletSession.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_new_card(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`pin`),FfiConverterByteArray.lower(`trustedAuthentikey`),FfiConverterByteArray.lower(`fingerprint`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    )
+    }
+
+
+
+    }
 
 }
 
@@ -4504,6 +4583,30 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class InvalidCardIdentity(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class InvalidPin(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardAuthorizationRequired(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardAuthorizationFailed(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
     class SessionEnded(
         ) : SessionException() {
         override val message
@@ -4559,12 +4662,16 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             12 -> SessionException.FingerprintMismatch()
             13 -> SessionException.InvalidAccount()
             14 -> SessionException.InvalidAddress()
-            15 -> SessionException.SessionEnded()
-            16 -> SessionException.ReviewRejected(
+            15 -> SessionException.InvalidCardIdentity()
+            16 -> SessionException.InvalidPin()
+            17 -> SessionException.CardAuthorizationRequired()
+            18 -> SessionException.CardAuthorizationFailed()
+            19 -> SessionException.SessionEnded()
+            20 -> SessionException.ReviewRejected(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            17 -> SessionException.Internal()
+            21 -> SessionException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -4624,6 +4731,22 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 4UL
             )
             is SessionException.InvalidAddress -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.InvalidCardIdentity -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.InvalidPin -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardAuthorizationRequired -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardAuthorizationFailed -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -4702,18 +4825,34 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(14)
                 Unit
             }
-            is SessionException.SessionEnded -> {
+            is SessionException.InvalidCardIdentity -> {
                 buf.putInt(15)
                 Unit
             }
-            is SessionException.ReviewRejected -> {
+            is SessionException.InvalidPin -> {
                 buf.putInt(16)
+                Unit
+            }
+            is SessionException.CardAuthorizationRequired -> {
+                buf.putInt(17)
+                Unit
+            }
+            is SessionException.CardAuthorizationFailed -> {
+                buf.putInt(18)
+                Unit
+            }
+            is SessionException.SessionEnded -> {
+                buf.putInt(19)
+                Unit
+            }
+            is SessionException.ReviewRejected -> {
+                buf.putInt(20)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is SessionException.Internal -> {
-                buf.putInt(17)
+                buf.putInt(21)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

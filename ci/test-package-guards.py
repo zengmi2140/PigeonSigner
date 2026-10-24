@@ -76,10 +76,17 @@ def main():
             shutil.copy2(root / name, isolated / name)
         shutil.copytree(root / "crates", isolated / "crates")
         manifest = isolated / "crates/oms-ffi/Cargo.toml"
-        manifest.write_text(manifest.read_text().replace("[dependencies]", '[dependencies]\noms-signer-seed-testing = { path = "../oms-signer-seed-testing" }', 1))
+        original_manifest = manifest.read_text()
         guard.ROOT = isolated
         try:
-            reject("testing-backend", {}, "Testing backend in normal release graph")
+            for label, dependency in [
+                ("testing-backend", 'oms-signer-seed-testing = { path = "../oms-signer-seed-testing" }'),
+                ("pcsc-backend", 'oms-pcsc = { path = "../oms-pcsc" }'),
+                ("cli", 'oms-cli = { path = "../oms-cli" }'),
+            ]:
+                manifest.write_text(original_manifest.replace("[dependencies]", "[dependencies]\n" + dependency, 1))
+                subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=isolated, check=True)
+                reject(label, {}, "Forbidden crate in normal release graph")
         finally:
             guard.ROOT = root
         # A missing device must fail before any build, install, or instrumentation.

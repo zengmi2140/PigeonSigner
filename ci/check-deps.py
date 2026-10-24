@@ -32,6 +32,7 @@ WHITELIST = {
 }
 
 TESTING = "oms-signer-seed-testing"
+FORBIDDEN_RELEASE_BACKENDS = {TESTING, "oms-pcsc", "oms-cli"}
 
 
 def is_backend(name):
@@ -96,8 +97,9 @@ def main():
         capture_output=True,
         text=True,
     ).stdout
-    if TESTING in tree:
-        errors.append(f"{TESTING} is in the oms-ffi release dependency graph")
+    forbidden = FORBIDDEN_RELEASE_BACKENDS.intersection(line.split()[0] for line in tree.splitlines())
+    if forbidden:
+        errors.append("forbidden crate(s) in the oms-ffi release dependency graph: " + ", ".join(sorted(forbidden)))
 
     for error in errors:
         print(error, file=sys.stderr)

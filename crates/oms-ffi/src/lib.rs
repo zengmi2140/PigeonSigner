@@ -2,6 +2,7 @@
 
 uniffi::setup_scaffolding!();
 
+mod backend;
 mod card;
 mod review;
 mod secret;
@@ -33,6 +34,10 @@ pub use signing::{SignProgress, SignSnapshot, SignState, TransactionObserver};
 #[cfg(test)]
 #[path = "../tests/unit/signing.rs"]
 mod signing_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/card_session.rs"]
+mod card_session_tests;
 
 mod qr;
 pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};

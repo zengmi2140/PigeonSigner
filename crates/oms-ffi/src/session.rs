@@ -1,11 +1,15 @@
-use crate::secret::WalletState;
+use crate::backend::{
+    CardAuthorization, CardBackend, SessionBackend, authorize_card, card_identity,
+    establish_card_wallet,
+};
+use crate::secret::{WalletOperation, WalletState};
 use crate::{
     AddressChain, AddressResult, AppNetwork, ImportStep, SeedEntry, SessionError, WalletSession,
     WalletSnapshot,
 };
 use oms_core::{AddressCheck, CurrentWallet};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::Ordering};
 use zeroize::Zeroizing;
 
 #[uniffi::export]
@@ -66,7 +70,7 @@ impl SeedEntry {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
             state: Mutex::new(Some(WalletState {
-                signer: Arc::new(signer),
+                backend: SessionBackend::Seed(Arc::new(signer)),
                 wallet,
                 active: None,
                 running: false,
@@ -85,6 +89,144 @@ impl SeedEntry {
 
 #[uniffi::export]
 impl WalletSession {
+    /// Creates a card wallet from an independently confirmed Authentikey and wallet fingerprint.
+    /// The PIN is used for this authorization only and is never retained by the session.
+    #[uniffi::constructor]
+    pub fn new_card(
+        channel: Arc<crate::CardChannelAdapter>,
+        pin: Vec<u8>,
+        trusted_authentikey: Vec<u8>,
+        fingerprint: Vec<u8>,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<Self>, SessionError> {
+        let mut pin = Zeroizing::new(pin);
+        let (authentikey, identity) = match card_identity(&trusted_authentikey) {
+            Ok(identity) => identity,
+            Err(error) => {
+                oms_signer_api::CardChannel::close(channel.as_ref());
+                return Err(error);
+            }
+        };
+        let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
+            oms_signer_api::CardChannel::close(channel.as_ref());
+            return Err(SessionError::FingerprintMismatch);
+        };
+        let authorization =
+            authorize_card(Arc::clone(&channel), std::mem::take(&mut *pin), identity)?;
+        let wallet = match establish_card_wallet(
+            authorization.as_ref(),
+            fingerprint,
+            network.into(),
+            account,
+        ) {
+            Ok(wallet) => wallet,
+            Err(error) => {
+                authorization.close(true);
+                return Err(error);
+            }
+        };
+        let backend = CardBackend::new(authentikey);
+        let (generation, previous) = backend.begin_authorization()?;
+        previous.close(true);
+        if let Err(authorization) =
+            backend.install_authorization(generation, Arc::clone(&authorization))
+        {
+            authorization.close(true);
+            return Err(SessionError::InvalidState);
+        }
+        Ok(Arc::new(Self {
+            id: crate::signing::next_session_id()?,
+            revision: std::sync::atomic::AtomicU64::new(0),
+            state: Mutex::new(Some(WalletState {
+                backend: SessionBackend::Card(backend),
+                wallet,
+                active: None,
+                running: false,
+            })),
+        }))
+    }
+
+    /// Starts a new tap authorization for this session's previously confirmed card identity.
+    /// Any old authorization is invalidated and closed before the new PIN is checked.
+    pub fn install_card_authorization(
+        &self,
+        channel: Arc<crate::CardChannelAdapter>,
+        pin: Vec<u8>,
+    ) -> Result<(), SessionError> {
+        let mut pin = Zeroizing::new(pin);
+        let setup = (|| {
+            let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
+            let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
+            if state.running {
+                return Err(SessionError::Busy);
+            }
+            let backend = state.backend.card()?;
+            let (generation, previous) = backend.begin_authorization()?;
+            backend
+                .track_pending_channel(generation, Arc::clone(&channel))
+                .map_err(|_| SessionError::InvalidState)?;
+            state.running = true;
+            Ok((
+                backend,
+                state.wallet.clone(),
+                self.revision.load(Ordering::SeqCst),
+                generation,
+                previous,
+            ))
+        })();
+        let (backend, wallet, revision, generation, previous) = match setup {
+            Ok(setup) => setup,
+            Err(error) => {
+                oms_signer_api::CardChannel::close(channel.as_ref());
+                return Err(error);
+            }
+        };
+        let _operation = WalletOperation::new(self);
+        previous.close(true);
+
+        let mut pending_authorization: Option<Arc<CardAuthorization>> = None;
+        let result = (|| {
+            let (_, identity) = card_identity(&backend.trusted_authentikey)?;
+            let authorization =
+                authorize_card(Arc::clone(&channel), std::mem::take(&mut *pin), identity)?;
+            pending_authorization = Some(Arc::clone(&authorization));
+            wallet.verify_backend(authorization.signer.as_ref())?;
+
+            let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
+            let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
+            if !state.running
+                || self.revision.load(Ordering::SeqCst) != revision
+                || !Arc::ptr_eq(&state.backend.card()?, &backend)
+                || !backend.is_generation_current(generation)
+            {
+                return Err(SessionError::InvalidState);
+            }
+            backend
+                .install_authorization(generation, authorization)
+                .map_err(|_| SessionError::InvalidState)?;
+            pending_authorization = None;
+            Ok(())
+        })();
+        if let Some(authorization) = pending_authorization {
+            authorization.close(true);
+        } else if result.is_err() {
+            oms_signer_api::CardChannel::close(channel.as_ref());
+        }
+        result
+    }
+
+    /// Revokes the active card tap without ending the wallet or transaction flow.
+    pub fn close_card_authorization(&self) -> Result<(), SessionError> {
+        let (backend, operation_running) = {
+            let guard = self.state.lock().map_err(|_| SessionError::Internal)?;
+            let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+            (state.backend.card()?, state.running)
+        };
+        backend.close_authorization(!operation_running);
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> Result<WalletSnapshot, SessionError> {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
@@ -107,14 +249,31 @@ impl WalletSession {
         Ok(state.wallet.export_account()?.into())
     }
     pub fn change_account(&self, network: AppNetwork, account: u32) -> Result<(), SessionError> {
+        let (current_wallet, lease, revision) = {
+            let mut guard = self.lock()?;
+            let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
+            if state.running {
+                return Err(SessionError::Busy);
+            }
+            let lease = state.backend.lease()?;
+            state.running = true;
+            (
+                state.wallet.clone(),
+                lease,
+                self.revision.load(Ordering::SeqCst),
+            )
+        };
+        let _operation = WalletOperation::new(self);
+        let wallet =
+            current_wallet.change_account(lease.signer.as_ref(), network.into(), account)?;
+        if !lease.is_current() {
+            return Err(SessionError::InvalidState);
+        }
         let mut guard = self.lock()?;
         let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
-        if state.running {
-            return Err(SessionError::Busy);
+        if !state.running || self.revision.load(Ordering::SeqCst) != revision {
+            return Err(SessionError::InvalidState);
         }
-        let wallet = state
-            .wallet
-            .change_account(state.signer.as_ref(), network.into(), account)?;
         self.bump_revision()?;
         if let Some(cancel) = state.active.take() {
             cancel.cancel();

@@ -1,10 +1,7 @@
 //! Run core signing with exclusive local Flow ownership and independent cancellation.
 use crate::{SessionError, Transaction, WalletSession};
 use oms_core::{Flow, FlowState, VerifiedProgress};
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 pub(crate) fn next_session_id() -> Result<u64, SessionError> {
@@ -85,7 +82,7 @@ impl WalletSession {
             if let Some(cancel) = state.active {
                 cancel.cancel();
             }
-            state.signer.end_session();
+            state.backend.end_session(state.running);
         }
         Ok(())
     }
@@ -185,7 +182,7 @@ impl Transaction {
         resume: bool,
         observer: Box<dyn TransactionObserver>,
     ) -> Result<(), SessionError> {
-        let signer = {
+        let lease = {
             let mut guard = self
                 .owner
                 .state
@@ -211,8 +208,9 @@ impl Transaction {
             {
                 return Err(SessionError::InvalidState);
             }
+            let lease = state.backend.lease()?;
             state.running = true;
-            Arc::clone(&state.signer)
+            lease
         };
         let _running = Running(self);
         let mut flow = self
@@ -226,7 +224,8 @@ impl Transaction {
             .map_err(|_| SessionError::Internal)?
             .state = SignState::Signing;
         let progress = |p: VerifiedProgress| {
-            if self.cancel.is_cancelled()
+            if !lease.is_current()
+                || self.cancel.is_cancelled()
                 || self.owner.revision.load(Ordering::SeqCst) != self.revision
             {
                 return;
@@ -245,12 +244,16 @@ impl Transaction {
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if resume {
-                flow.resume()?;
+                if matches!(flow.state(), FlowState::Interrupted(_)) {
+                    flow.resume()?;
+                } else if !matches!(flow.state(), FlowState::Authorizing) {
+                    return Err(oms_core::FlowError::InvalidTransition(flow.state().clone()));
+                }
             } else {
                 flow.confirm()?;
             }
-            flow.authorize(signer.as_ref())?;
-            flow.sign_with_progress(signer.as_ref(), &self.cancel, &progress)
+            flow.authorize(lease.signer.as_ref())?;
+            flow.sign_with_progress(lease.signer.as_ref(), &self.cancel, &progress)
         }));
         let result = match result {
             Ok(result) => result.map_err(|_| SessionError::Internal),
@@ -259,15 +262,30 @@ impl Transaction {
                 Err(SessionError::Internal)
             }
         };
-        if result.is_err()
-            || self.cancel.is_cancelled()
-            || self.owner.revision.load(Ordering::SeqCst) != self.revision
+        let authorization_lost_while_authorizing = lease.is_card()
+            && !lease.is_current()
+            && matches!(flow.state(), FlowState::Authorizing);
+        if !authorization_lost_while_authorizing
+            && (result.is_err()
+                || self.cancel.is_cancelled()
+                || self.owner.revision.load(Ordering::SeqCst) != self.revision)
         {
             flow.close();
         }
-        let snapshot = initial_status(&flow, self.owner.id, self.revision);
+        let mut snapshot = initial_status(&flow, self.owner.id, self.revision);
+        if authorization_lost_while_authorizing {
+            snapshot.state = SignState::Interrupted;
+            snapshot.reason = Some(format!(
+                "{:?}",
+                oms_signer_api::InterruptReason::Disconnected
+            ));
+        }
         *self.flow.lock().unwrap_or_else(|e| e.into_inner()) = Some(flow);
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
-        result
+        if authorization_lost_while_authorizing {
+            Ok(())
+        } else {
+            result
+        }
     }
 }

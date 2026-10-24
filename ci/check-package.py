@@ -17,6 +17,7 @@ LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
              "libandroidx.graphics.path.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
 FORBIDDEN = [b"abandon " * 11 + b"about", b"oms-signer-seed-testing", b"oms_signer_seed_testing",
              b"FaultInjectingSigner", b"fail_at", b"BindingInstrumentation", b"LifecycleUiChecks"]
+FORBIDDEN_RELEASE_CRATES = {"oms-signer-seed-testing", "oms-pcsc", "oms-cli"}
 
 
 def require(condition, message):
@@ -49,7 +50,8 @@ def check(apk):
     for target in ("aarch64-linux-android", "x86_64-linux-android"):
         tree = subprocess.check_output(["cargo", "tree", "--locked", "--offline", "-p", "oms-ffi", "--edges", "normal",
                                         "--target", target, "--prefix", "none", "--format", "{p}"], cwd=ROOT, text=True)
-        require("oms-signer-seed-testing" not in tree, "Testing backend in normal release graph: " + target)
+        present = FORBIDDEN_RELEASE_CRATES.intersection(line.split()[0] for line in tree.splitlines())
+        require(not present, "Forbidden crate in normal release graph: " + target + ": " + repr(sorted(present)))
         normal_crates.update((line.split()[0], line.split()[1][1:]) for line in tree.splitlines())
     entries = {}
     native = {}

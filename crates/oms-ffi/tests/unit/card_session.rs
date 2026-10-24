@@ -1,0 +1,566 @@
+use crate::backend::{CardAuthorization, CardBackend, SessionBackend};
+use crate::secret::WalletState;
+use crate::{
+    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, SignProgress,
+    TransactionObserver, WalletSession,
+};
+use oms_core::{CurrentWallet, Network, bip84_account_path};
+use oms_signer_api::{
+    AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, SignOutcome,
+    SignProgressListener, Signer, SignerError, SigningPlan,
+};
+use oms_signer_seed_testing::{Faults, TestSeedSigner};
+use std::sync::{
+    Arc, Condvar, Mutex,
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+use std::time::Duration;
+
+const TWO_INPUTS: &str = "two-inputs";
+const TEST_AUTHENTIKEY: [u8; 33] = [
+    0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87, 0x0b,
+    0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16, 0xf8, 0x17,
+    0x98,
+];
+
+fn fixture() -> (Vec<u16>, Vec<u8>) {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/psbt/seedsigner.json"
+    ))
+    .expect("fixture JSON");
+    assert_eq!(vectors["cases"][0]["id"], TWO_INPUTS);
+    let indices = vectors["wallets"]["two_input_seed"]["word_indices"]
+        .as_array()
+        .expect("word indices")
+        .iter()
+        .map(|word| word.as_u64().expect("word index") as u16)
+        .collect();
+    let psbt = vectors["cases"][0]["psbt_base64"]
+        .as_str()
+        .expect("PSBT")
+        .as_bytes()
+        .to_vec();
+    (indices, psbt)
+}
+
+struct IdleChannel;
+
+impl CardChannel for IdleChannel {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        Ok(vec![0x90, 0x00])
+    }
+
+    fn is_connected(&self) -> bool {
+        true
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {}
+}
+
+#[derive(Default)]
+struct ProbeState {
+    transmits: std::sync::atomic::AtomicU64,
+    closed: AtomicBool,
+}
+
+struct ProbeChannel(Arc<ProbeState>);
+
+impl CardChannel for ProbeChannel {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        self.0.transmits.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![0x90, 0x00])
+    }
+
+    fn is_connected(&self) -> bool {
+        !self.0.closed.load(Ordering::SeqCst)
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+fn install_fake_authorization(
+    backend: &CardBackend,
+    signer: Arc<dyn Signer>,
+    channel: Arc<CardChannelAdapter>,
+    end_session: impl Fn() + Send + Sync + 'static,
+) {
+    let (generation, previous) = backend.begin_authorization().expect("advance generation");
+    previous.close(true);
+    let authorization = CardAuthorization::new(signer, channel, end_session);
+    assert!(
+        backend
+            .install_authorization(generation, authorization)
+            .is_ok()
+    );
+}
+
+fn wallet_with_card_backend(
+    seed: &TestSeedSigner,
+    backend: Arc<CardBackend>,
+) -> Arc<WalletSession> {
+    let account_path = bip84_account_path(Network::Signet, 0).expect("account path");
+    let fingerprint = seed
+        .get_account(&account_path)
+        .expect("account data")
+        .master_fingerprint;
+    let wallet = CurrentWallet::establish(seed, fingerprint, Network::Signet, 0)
+        .expect("wallet matches backend");
+    Arc::new(WalletSession {
+        state: Mutex::new(Some(WalletState {
+            backend: SessionBackend::Card(backend),
+            wallet,
+            active: None,
+            running: false,
+        })),
+        revision: std::sync::atomic::AtomicU64::new(0),
+        id: crate::signing::next_session_id().expect("session id"),
+    })
+}
+
+struct NoEvents;
+
+impl TransactionObserver for NoEvents {
+    fn on_progress(&self, _: SignProgress) {
+        panic!("a revoked authorization must not report progress");
+    }
+}
+
+#[test]
+fn card_wallet_rejects_untrusted_identity_and_invalid_pin_before_any_apdu() {
+    let invalid_identity_state = Arc::new(ProbeState::default());
+    let invalid_identity_channel =
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&invalid_identity_state))));
+    let result = WalletSession::new_card(
+        invalid_identity_channel,
+        vec![1, 2, 3, 4],
+        vec![0; 33],
+        vec![0x75, 0x1e, 0x76, 0xe8],
+        AppNetwork::Signet,
+        0,
+    );
+    assert_eq!(result.err(), Some(crate::SessionError::InvalidCardIdentity));
+    assert_eq!(invalid_identity_state.transmits.load(Ordering::SeqCst), 0);
+    assert!(invalid_identity_state.closed.load(Ordering::SeqCst));
+
+    let invalid_pin_state = Arc::new(ProbeState::default());
+    let invalid_pin_channel =
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&invalid_pin_state))));
+    let result = WalletSession::new_card(
+        invalid_pin_channel,
+        vec![1, 2, 3],
+        TEST_AUTHENTIKEY.to_vec(),
+        vec![0x75, 0x1e, 0x76, 0xe8],
+        AppNetwork::Signet,
+        0,
+    );
+    assert_eq!(result.err(), Some(crate::SessionError::InvalidPin));
+    assert_eq!(invalid_pin_state.transmits.load(Ordering::SeqCst), 0);
+    assert!(invalid_pin_state.closed.load(Ordering::SeqCst));
+}
+
+struct IgnoreEvents;
+
+impl TransactionObserver for IgnoreEvents {
+    fn on_progress(&self, _: SignProgress) {}
+}
+
+#[test]
+fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
+    let (indices, psbt) = fixture();
+    let first = Arc::new(
+        TestSeedSigner::from_word_indices(&indices, b"")
+            .expect("first test signer")
+            .with_faults(Faults {
+                interrupt_at: Some((1, InterruptReason::Disconnected)),
+                ..Faults::default()
+            }),
+    );
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    install_fake_authorization(
+        &backend,
+        first.clone(),
+        CardChannelAdapter::new(Box::new(IdleChannel)),
+        || {},
+    );
+    let wallet = wallet_with_card_backend(&first, backend.clone());
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("review transaction");
+    let review = transaction.review().expect("review");
+
+    transaction
+        .sign(review.transaction_id, Box::new(IgnoreEvents))
+        .expect("first signing attempt");
+    assert_eq!(transaction.status().unwrap().progress.completed, 1);
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Interrupted
+    );
+
+    wallet
+        .close_card_authorization()
+        .expect("close first tap authorization");
+    assert_eq!(
+        transaction.review().unwrap().transaction_id,
+        review.transaction_id
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 1);
+    assert_eq!(
+        transaction.resume(review.transaction_id, Box::new(NoEvents)),
+        Err(crate::SessionError::CardAuthorizationRequired)
+    );
+
+    let second = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("new signer"));
+    install_fake_authorization(
+        &backend,
+        second,
+        CardChannelAdapter::new(Box::new(IdleChannel)),
+        || {},
+    );
+    transaction
+        .resume(review.transaction_id, Box::new(IgnoreEvents))
+        .expect("resume the same flow with new authorization");
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Export
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 2);
+    assert!(!transaction.signed_psbt().unwrap().is_empty());
+}
+
+#[derive(Default)]
+struct BlockingState {
+    closed: bool,
+    started: Option<mpsc::Sender<()>>,
+}
+
+struct BlockingChannel {
+    state: Mutex<BlockingState>,
+    wake: Condvar,
+}
+
+impl BlockingChannel {
+    fn new(started: mpsc::Sender<()>) -> Self {
+        Self {
+            state: Mutex::new(BlockingState {
+                closed: false,
+                started: Some(started),
+            }),
+            wake: Condvar::new(),
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.state.lock().expect("blocking channel state").closed
+    }
+}
+
+impl CardChannel for BlockingChannel {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        let mut state = self.state.lock().expect("blocking channel state");
+        if let Some(started) = state.started.take() {
+            started.send(()).expect("test receiver remains open");
+        }
+        while !state.closed {
+            state = self.wake.wait(state).expect("blocking channel state");
+        }
+        // Deliberately return a late response after close to exercise the FFI generation guard.
+        Ok(vec![0x90, 0x00])
+    }
+
+    fn is_connected(&self) -> bool {
+        !self.is_closed()
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.state.lock().expect("blocking channel state").closed = true;
+        self.wake.notify_all();
+    }
+}
+
+struct LateResultSigner {
+    seed: Arc<TestSeedSigner>,
+    channel: Arc<BlockingChannel>,
+}
+
+impl Signer for LateResultSigner {
+    fn capabilities(&self) -> Capabilities {
+        self.seed.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        self.seed.get_account(path)
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        CardChannel::transmit(self.channel.as_ref(), vec![0xB0, 0x7A])
+            .map_err(|_| SignerError::Disconnected)?;
+        assert!(
+            self.channel.is_closed(),
+            "close must happen before late results"
+        );
+        self.seed.sign(plan, listener, cancel)
+    }
+}
+
+struct ForwardingChannel(Arc<BlockingChannel>);
+
+impl CardChannel for ForwardingChannel {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        CardChannel::transmit(self.0.as_ref(), apdu)
+    }
+
+    fn is_connected(&self) -> bool {
+        self.0.is_connected()
+    }
+
+    fn set_timeout(&self, timeout_ms: u32) -> Result<(), CardChannelError> {
+        self.0.set_timeout(timeout_ms)
+    }
+
+    fn close(&self) {
+        self.0.close();
+    }
+}
+
+#[test]
+fn closing_a_busy_card_authorization_unblocks_transport_and_drops_late_results() {
+    let (indices, psbt) = fixture();
+    let seed = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("seed"));
+    let (started_tx, started_rx) = mpsc::channel();
+    let raw_channel = Arc::new(BlockingChannel::new(started_tx));
+    let late_signer = Arc::new(LateResultSigner {
+        seed: Arc::clone(&seed),
+        channel: Arc::clone(&raw_channel),
+    });
+    let ended = Arc::new(AtomicBool::new(false));
+    let ended_on_close = Arc::clone(&ended);
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    install_fake_authorization(
+        &backend,
+        late_signer,
+        CardChannelAdapter::new(Box::new(ForwardingChannel(Arc::clone(&raw_channel)))),
+        move || ended_on_close.store(true, Ordering::SeqCst),
+    );
+    let wallet = wallet_with_card_backend(&seed, backend);
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("review transaction");
+    let transaction_id = transaction.review().unwrap().transaction_id;
+    let worker_transaction = Arc::clone(&transaction);
+    let worker =
+        std::thread::spawn(move || worker_transaction.sign(transaction_id, Box::new(NoEvents)));
+
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("transport started");
+    assert_eq!(
+        wallet.change_account(AppNetwork::Signet, 1),
+        Err(crate::SessionError::Busy)
+    );
+    assert_eq!(
+        transaction.sign(transaction_id, Box::new(NoEvents)),
+        Err(crate::SessionError::Busy)
+    );
+
+    let attempted_channel = Arc::new(Mutex::new(false));
+    let attempted_channel_closed = Arc::clone(&attempted_channel);
+    let rejected_channel = CardChannelAdapter::new(Box::new(FlagChannel(attempted_channel_closed)));
+    assert_eq!(
+        wallet.install_card_authorization(rejected_channel, vec![1, 2, 3, 4]),
+        Err(crate::SessionError::Busy)
+    );
+    assert!(*attempted_channel.lock().expect("channel flag"));
+
+    wallet
+        .close_card_authorization()
+        .expect("close authorization while transfer is blocked");
+    assert!(raw_channel.is_closed(), "platform close ran before return");
+    assert!(
+        !ended.load(Ordering::SeqCst),
+        "close does not wait on signer state"
+    );
+    worker
+        .join()
+        .expect("signing worker joins")
+        .expect("interrupted flow");
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Interrupted
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 0);
+    assert!(transaction.signed_psbt().is_err());
+    assert!(transaction.review().is_ok());
+}
+
+#[derive(Default)]
+struct PendingState {
+    closed: bool,
+    started: Option<mpsc::Sender<()>>,
+}
+
+struct PendingAuthorizationChannel {
+    state: Mutex<PendingState>,
+    wake: Condvar,
+}
+
+impl PendingAuthorizationChannel {
+    fn new(started: mpsc::Sender<()>) -> Self {
+        Self {
+            state: Mutex::new(PendingState {
+                closed: false,
+                started: Some(started),
+            }),
+            wake: Condvar::new(),
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.state.lock().expect("pending channel state").closed
+    }
+}
+
+impl CardChannel for PendingAuthorizationChannel {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        let mut state = self.state.lock().expect("pending channel state");
+        if let Some(started) = state.started.take() {
+            started.send(()).expect("test receiver remains open");
+        }
+        while !state.closed {
+            state = self.wake.wait(state).expect("pending channel state");
+        }
+        Err(CardChannelError::Disconnected)
+    }
+
+    fn is_connected(&self) -> bool {
+        !self.is_closed()
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.state.lock().expect("pending channel state").closed = true;
+        self.wake.notify_all();
+    }
+}
+
+struct ForwardingPendingChannel(Arc<PendingAuthorizationChannel>);
+
+impl CardChannel for ForwardingPendingChannel {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        CardChannel::transmit(self.0.as_ref(), apdu)
+    }
+
+    fn is_connected(&self) -> bool {
+        self.0.is_connected()
+    }
+
+    fn set_timeout(&self, timeout_ms: u32) -> Result<(), CardChannelError> {
+        self.0.set_timeout(timeout_ms)
+    }
+
+    fn close(&self) {
+        self.0.close();
+    }
+}
+
+#[test]
+fn failed_replacement_closes_pending_channel_and_leaves_old_authorization_revoked() {
+    let (indices, psbt) = fixture();
+    let seed = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("seed"));
+    let old_channel_closed = Arc::new(Mutex::new(false));
+    let old_closed = Arc::clone(&old_channel_closed);
+    let old_ended = Arc::new(AtomicBool::new(false));
+    let old_ended_flag = Arc::clone(&old_ended);
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    install_fake_authorization(
+        &backend,
+        seed.clone(),
+        CardChannelAdapter::new(Box::new(FlagChannel(old_closed))),
+        move || old_ended_flag.store(true, Ordering::SeqCst),
+    );
+    let wallet = wallet_with_card_backend(&seed, backend);
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("review transaction");
+    let transaction_id = transaction.review().unwrap().transaction_id;
+
+    let (started_tx, started_rx) = mpsc::channel();
+    let pending = Arc::new(PendingAuthorizationChannel::new(started_tx));
+    let pending_adapter =
+        CardChannelAdapter::new(Box::new(ForwardingPendingChannel(Arc::clone(&pending))));
+    let worker_wallet = Arc::clone(&wallet);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization(pending_adapter, vec![1, 2, 3, 4])
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("authorization APDU started");
+    assert!(*old_channel_closed.lock().expect("old channel flag"));
+    assert!(old_ended.load(Ordering::SeqCst));
+
+    wallet
+        .close_card_authorization()
+        .expect("close pending authorization");
+    assert!(
+        pending.is_closed(),
+        "pending platform channel closed promptly"
+    );
+    assert_eq!(
+        worker.join().expect("authorization worker joins"),
+        Err(crate::SessionError::CardAuthorizationFailed)
+    );
+    assert_eq!(
+        transaction.sign(transaction_id, Box::new(NoEvents)),
+        Err(crate::SessionError::CardAuthorizationRequired)
+    );
+    assert!(
+        transaction.review().is_ok(),
+        "failed replacement leaves Flow intact"
+    );
+}
+
+struct FlagChannel(Arc<Mutex<bool>>);
+
+impl CardChannel for FlagChannel {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        Ok(vec![])
+    }
+
+    fn is_connected(&self) -> bool {
+        true
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        *self.0.lock().expect("channel flag") = true;
+    }
+}

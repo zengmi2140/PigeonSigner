@@ -1,0 +1,369 @@
+//! FFI ownership of the selected signer and the card's replaceable tap authorization.
+
+use crate::{CardChannelAdapter, SessionError};
+use oms_core::CurrentWallet;
+use oms_signer_api::{
+    AccountInfo, CancellationToken, Capabilities, CardChannel as SignerCardChannel, DerivationPath,
+    InterruptReason, ItemResult, SignOutcome, SignProgressListener, Signer, SignerError,
+    SigningPlan,
+};
+use oms_signer_satochip::{ConfirmedCardIdentity, SatochipError, SatochipSigner, SecretPin};
+use oms_signer_seed::SeedSigner;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+use zeroize::Zeroizing;
+
+pub(crate) enum SessionBackend {
+    Seed(Arc<SeedSigner>),
+    Card(Arc<CardBackend>),
+}
+
+impl SessionBackend {
+    pub(crate) fn lease(&self) -> Result<SignerLease, SessionError> {
+        match self {
+            Self::Seed(signer) => {
+                let signer: Arc<dyn Signer> = signer.clone();
+                Ok(SignerLease {
+                    signer,
+                    epoch: None,
+                })
+            }
+            Self::Card(card) => card.lease(),
+        }
+    }
+
+    pub(crate) fn end_session(&self, operation_running: bool) {
+        match self {
+            Self::Seed(signer) => signer.end_session(),
+            Self::Card(card) => card.close_authorization(!operation_running),
+        }
+    }
+
+    pub(crate) fn card(&self) -> Result<Arc<CardBackend>, SessionError> {
+        match self {
+            Self::Card(card) => Ok(Arc::clone(card)),
+            Self::Seed(_) => Err(SessionError::InvalidState),
+        }
+    }
+}
+
+pub(crate) struct SignerLease {
+    pub(crate) signer: Arc<dyn Signer>,
+    epoch: Option<AuthorizationEpoch>,
+}
+
+impl SignerLease {
+    pub(crate) fn is_current(&self) -> bool {
+        self.epoch
+            .as_ref()
+            .is_none_or(AuthorizationEpoch::is_current)
+    }
+
+    pub(crate) fn is_card(&self) -> bool {
+        self.epoch.is_some()
+    }
+}
+
+#[derive(Clone)]
+struct AuthorizationEpoch {
+    generation: Arc<AtomicU64>,
+    expected: u64,
+}
+
+impl AuthorizationEpoch {
+    fn is_current(&self) -> bool {
+        self.generation.load(Ordering::SeqCst) == self.expected
+    }
+}
+
+pub(crate) struct CardAuthorization {
+    pub(crate) signer: Arc<dyn Signer>,
+    channel: Arc<CardChannelAdapter>,
+    end_signer: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl CardAuthorization {
+    pub(crate) fn new(
+        signer: Arc<dyn Signer>,
+        channel: Arc<CardChannelAdapter>,
+        end_signer: impl Fn() + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            signer,
+            channel,
+            end_signer: Arc::new(end_signer),
+        })
+    }
+
+    /// Close the platform transport before touching signer state, which may be in I/O.
+    pub(crate) fn close(&self, wait_for_signer: bool) {
+        self.close_channel();
+        if wait_for_signer {
+            self.end_signer();
+        }
+    }
+
+    fn close_channel(&self) {
+        self.channel.close();
+    }
+
+    fn end_signer(&self) {
+        (self.end_signer)();
+    }
+}
+
+struct InstalledAuthorization {
+    generation: u64,
+    authorization: Arc<CardAuthorization>,
+}
+
+#[derive(Default)]
+struct AuthorizationState {
+    active: Option<InstalledAuthorization>,
+    pending: Option<(u64, Arc<CardChannelAdapter>)>,
+}
+
+pub(crate) struct RevokedAuthorization {
+    active: Option<Arc<CardAuthorization>>,
+    pending_channel: Option<Arc<CardChannelAdapter>>,
+}
+
+impl RevokedAuthorization {
+    pub(crate) fn close(self, wait_for_signer: bool) {
+        if let Some(authorization) = self.active.as_ref() {
+            authorization.close_channel();
+        }
+        if let Some(channel) = self.pending_channel {
+            channel.close();
+        }
+        if wait_for_signer && let Some(authorization) = self.active {
+            authorization.end_signer();
+        }
+    }
+}
+
+pub(crate) struct CardBackend {
+    pub(crate) trusted_authentikey: [u8; 33],
+    generation: Arc<AtomicU64>,
+    authorization: Mutex<AuthorizationState>,
+}
+
+impl CardBackend {
+    pub(crate) fn new(trusted_authentikey: [u8; 33]) -> Arc<Self> {
+        Arc::new(Self {
+            trusted_authentikey,
+            generation: Arc::new(AtomicU64::new(0)),
+            authorization: Mutex::new(AuthorizationState::default()),
+        })
+    }
+
+    /// Invalidates the current handle before returning it for close outside the wallet lock.
+    pub(crate) fn begin_authorization(&self) -> Result<(u64, RevokedAuthorization), SessionError> {
+        let previous = self
+            .generation
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_add(1))
+            .map_err(|_| SessionError::Internal)?;
+        let generation = previous + 1;
+        let mut state = self.authorization.lock().unwrap_or_else(|e| e.into_inner());
+        Ok((
+            generation,
+            RevokedAuthorization {
+                active: state.active.take().map(|installed| installed.authorization),
+                pending_channel: state.pending.take().map(|(_, channel)| channel),
+            },
+        ))
+    }
+
+    pub(crate) fn track_pending_channel(
+        &self,
+        generation: u64,
+        channel: Arc<CardChannelAdapter>,
+    ) -> Result<(), Arc<CardChannelAdapter>> {
+        let mut state = self.authorization.lock().unwrap_or_else(|e| e.into_inner());
+        if self.generation.load(Ordering::SeqCst) != generation {
+            return Err(channel);
+        }
+        state.pending = Some((generation, channel));
+        Ok(())
+    }
+
+    pub(crate) fn install_authorization(
+        &self,
+        generation: u64,
+        authorization: Arc<CardAuthorization>,
+    ) -> Result<(), Arc<CardAuthorization>> {
+        let mut state = self.authorization.lock().unwrap_or_else(|e| e.into_inner());
+        if self.generation.load(Ordering::SeqCst) != generation {
+            return Err(authorization);
+        }
+        if state
+            .pending
+            .as_ref()
+            .is_some_and(|(pending_generation, _)| *pending_generation != generation)
+        {
+            return Err(authorization);
+        }
+        state.pending = None;
+        state.active = Some(InstalledAuthorization {
+            generation,
+            authorization,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn lease(&self) -> Result<SignerLease, SessionError> {
+        let state = self.authorization.lock().unwrap_or_else(|e| e.into_inner());
+        let installed = state
+            .active
+            .as_ref()
+            .ok_or(SessionError::CardAuthorizationRequired)?;
+        let expected = self.generation.load(Ordering::SeqCst);
+        if installed.generation != expected {
+            return Err(SessionError::CardAuthorizationRequired);
+        }
+        let epoch = AuthorizationEpoch {
+            generation: Arc::clone(&self.generation),
+            expected,
+        };
+        let signer: Arc<dyn Signer> = Arc::new(GenerationBoundSigner {
+            inner: Arc::clone(&installed.authorization.signer),
+            epoch: epoch.clone(),
+        });
+        Ok(SignerLease {
+            signer,
+            epoch: Some(epoch),
+        })
+    }
+
+    pub(crate) fn close_authorization(&self, wait_for_signer: bool) {
+        if let Ok((_, revoked)) = self.begin_authorization() {
+            revoked.close(wait_for_signer);
+        }
+    }
+
+    pub(crate) fn is_generation_current(&self, generation: u64) -> bool {
+        self.generation.load(Ordering::SeqCst) == generation
+    }
+}
+
+struct GenerationBoundSigner {
+    inner: Arc<dyn Signer>,
+    epoch: AuthorizationEpoch,
+}
+
+impl Signer for GenerationBoundSigner {
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        if !self.epoch.is_current() {
+            return Err(SignerError::Disconnected);
+        }
+        let account = self.inner.get_account(path)?;
+        if !self.epoch.is_current() {
+            return Err(SignerError::Disconnected);
+        }
+        Ok(account)
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        if !self.epoch.is_current() {
+            return Ok(SignOutcome::Interrupted(InterruptReason::Disconnected));
+        }
+        let listener = GenerationBoundListener {
+            inner: listener,
+            epoch: &self.epoch,
+        };
+        let outcome = self.inner.sign(plan, &listener, cancel);
+        if !self.epoch.is_current() {
+            return Ok(SignOutcome::Interrupted(InterruptReason::Disconnected));
+        }
+        outcome
+    }
+}
+
+struct GenerationBoundListener<'a> {
+    inner: &'a dyn SignProgressListener,
+    epoch: &'a AuthorizationEpoch,
+}
+
+impl SignProgressListener for GenerationBoundListener<'_> {
+    fn on_item(&self, result: ItemResult) {
+        if self.epoch.is_current() {
+            self.inner.on_item(result);
+        }
+    }
+}
+
+pub(crate) fn authorize_card(
+    channel: Arc<CardChannelAdapter>,
+    pin: Vec<u8>,
+    identity: ConfirmedCardIdentity,
+) -> Result<Arc<CardAuthorization>, SessionError> {
+    let mut pin = Zeroizing::new(pin);
+    let secret_pin = match SecretPin::new(std::mem::take(&mut *pin)) {
+        Ok(pin) => pin,
+        Err(SatochipError::InvalidPinLength) => {
+            channel.close();
+            return Err(SessionError::InvalidPin);
+        }
+        Err(_) => {
+            channel.close();
+            return Err(SessionError::CardAuthorizationFailed);
+        }
+    };
+    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
+    let signer = match SatochipSigner::authorize(signer_channel, secret_pin, identity) {
+        Ok(signer) => Arc::new(signer),
+        Err(error) => {
+            channel.close();
+            return Err(map_card_error(error));
+        }
+    };
+    let signer_for_close = Arc::clone(&signer);
+    let signer: Arc<dyn Signer> = signer;
+    Ok(CardAuthorization::new(signer, channel, move || {
+        signer_for_close.end_session();
+    }))
+}
+
+pub(crate) fn card_identity(
+    trusted_authentikey: &[u8],
+) -> Result<([u8; 33], ConfirmedCardIdentity), SessionError> {
+    let bytes =
+        <[u8; 33]>::try_from(trusted_authentikey).map_err(|_| SessionError::InvalidCardIdentity)?;
+    let identity =
+        ConfirmedCardIdentity::from_trusted_authentikey(&bytes).map_err(map_card_error)?;
+    Ok((bytes, identity))
+}
+
+pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
+    match error {
+        SatochipError::InvalidPinLength => SessionError::InvalidPin,
+        SatochipError::InvalidAuthentikey | SatochipError::IdentityMismatch => {
+            SessionError::InvalidCardIdentity
+        }
+        SatochipError::AuthorizationRequired
+        | SatochipError::WrongPin
+        | SatochipError::PinBlocked => SessionError::CardAuthorizationFailed,
+        _ => SessionError::CardAuthorizationFailed,
+    }
+}
+
+pub(crate) fn establish_card_wallet(
+    authorization: &CardAuthorization,
+    fingerprint: [u8; 4],
+    network: oms_core::Network,
+    account: u32,
+) -> Result<CurrentWallet, SessionError> {
+    CurrentWallet::establish(authorization.signer.as_ref(), fingerprint, network, account)
+        .map_err(SessionError::from)
+}
