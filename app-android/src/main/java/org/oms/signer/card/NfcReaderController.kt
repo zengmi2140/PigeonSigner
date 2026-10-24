@@ -59,6 +59,7 @@ internal class NfcReaderController(
     private var readerEnabled = false
     private var connecting = false
     private var activeChannel: IsoDepCardChannel? = null
+    private var heldChannel: IsoDepCardChannel? = null
     private var onConnected: ((CardChannel) -> Unit)? = null
     private var onPinAttemptCancelled: () -> Unit = {}
     private val pendingLock = Any()
@@ -78,22 +79,37 @@ internal class NfcReaderController(
     fun onBackground() {
         foreground = false
         stop()
+        releaseHeldChannel()
+    }
+
+    /** Called when the system NFC adapter changes state; the platform drops reader mode and tag links when NFC turns off. */
+    fun onAvailabilityChanged() {
+        if (destroyed) return
+        if (currentAvailability() == NfcAvailability.ENABLED) {
+            refreshAndEnable()
+        } else {
+            stop()
+            releaseHeldChannel()
+        }
     }
 
     fun start(onChannel: (CardChannel) -> Unit) {
         if (destroyed || requested) return
         requested = true
         onConnected = onChannel
+        // A previous tap may still hold reader mode; restarting discovery lets a card that stayed in place be found again.
+        releaseHeldChannel()
         refreshAndEnable()
     }
 
+    /** Ends the tap wait. A channel already transferred to Rust keeps reader mode alive until Rust closes it. */
     fun stop() {
         val wasRequested = requested
         requested = false
         connecting = false
         generation += 1
         onConnected = null
-        disableReaderMode()
+        if (heldChannel == null) disableReaderMode()
         val channel = activeChannel
         activeChannel = null
         channel?.close()
@@ -102,19 +118,22 @@ internal class NfcReaderController(
         }
         pending?.close()
         if (wasRequested) onPinAttemptCancelled()
-        val availability = currentAvailability()
-        mutableState.value = NfcReaderState(availability, NfcReaderStatus.IDLE, generation)
+        val previous = mutableState.value.status
+        // Keep a tap failure visible after the wait is torn down; the next start() replaces it.
+        val status = if (previous in failureStatuses) previous else NfcReaderStatus.IDLE
+        mutableState.value = NfcReaderState(currentAvailability(), status, generation)
     }
 
     /** Transfers a connected tap to Rust authorization without closing its transport. */
     fun transferChannel(channel: CardChannel): Boolean {
         if (destroyed || activeChannel !== channel) return false
+        heldChannel = activeChannel
         activeChannel = null
         requested = false
         connecting = false
         generation += 1
         onConnected = null
-        disableReaderMode()
+        // Reader mode stays enabled: disabling it restarts discovery and Android deactivates the tag in use.
         mutableState.value = NfcReaderState(currentAvailability(), NfcReaderStatus.IDLE, generation)
         return true
     }
@@ -122,8 +141,22 @@ internal class NfcReaderController(
     fun destroy() {
         if (destroyed) return
         stop()
+        releaseHeldChannel()
         destroyed = true
         worker.shutdownNow()
+    }
+
+    private fun releaseHeldChannel() {
+        val held = heldChannel ?: return
+        heldChannel = null
+        held.close()
+        disableReaderMode()
+    }
+
+    private fun onChannelClosed(channel: IsoDepCardChannel) {
+        if (heldChannel !== channel) return
+        heldChannel = null
+        if (!requested && !connecting) disableReaderMode()
     }
 
     private fun refreshAndEnable() {
@@ -165,8 +198,8 @@ internal class NfcReaderController(
 
     private fun acceptTag(tag: NfcTagHandle, token: Long) {
         if (destroyed || !requested || !foreground || generation != token || !readerEnabled || connecting || activeChannel != null) return
+        // Reader mode must stay enabled while connecting: disabling it deactivates this tag before IsoDep.connect().
         connecting = true
-        disableReaderMode()
         mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTING, generation)
         try {
             worker.execute { connectTag(tag, token) }
@@ -189,7 +222,6 @@ internal class NfcReaderController(
                 if (isCurrent(token)) {
                     connecting = false
                     onPinAttemptCancelled()
-                    enableReaderMode()
                     mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.UNSUPPORTED_TAG, generation)
                 }
             }
@@ -209,7 +241,9 @@ internal class NfcReaderController(
         }
         try {
             transport.connect()
-            val channel = IsoDepCardChannel(transport, worker)
+            val channel = IsoDepCardChannel(transport, worker) { closed ->
+                mainExecutor.execute { onChannelClosed(closed) }
+            }
             mainExecutor.execute {
                 if (isCurrent(token)) {
                     synchronized(pendingLock) {
@@ -244,7 +278,6 @@ internal class NfcReaderController(
             if (isCurrent(token)) {
                 connecting = false
                 onPinAttemptCancelled()
-                enableReaderMode()
                 mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
             }
         }
@@ -262,6 +295,8 @@ internal class NfcReaderController(
         runCatching { platform.disableReaderMode() }
     }
 }
+
+private val failureStatuses = setOf(NfcReaderStatus.UNSUPPORTED_TAG, NfcReaderStatus.CONNECTION_FAILED)
 
 private object AndroidMainExecutor : Executor {
     private val handler by lazy { Handler(Looper.getMainLooper()) }

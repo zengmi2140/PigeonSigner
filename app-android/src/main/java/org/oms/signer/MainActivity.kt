@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -52,6 +53,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val nfcStateChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == NfcAdapter.ACTION_ADAPTER_STATE_CHANGED) nfcReader.onAvailabilityChanged()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -67,8 +74,14 @@ class MainActivity : ComponentActivity() {
         })[SessionController::class.java]
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
-        else registerReceiver(screenOff, filter)
+        val nfcFilter = IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
+            registerReceiver(nfcStateChanged, nfcFilter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(screenOff, filter)
+            registerReceiver(nfcStateChanged, nfcFilter)
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 val state = session.state.value
@@ -126,6 +139,8 @@ class MainActivity : ComponentActivity() {
         if (unlocked && interactive) {
             session.foreground()
             contentVisible = true
+            // Focus can return without onResume (notification shade, quick settings); the reader must leave background too.
+            nfcReader.onForeground()
         } else {
             contentVisible = false
             session.background()
@@ -143,6 +158,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onDestroy() {
         unregisterReceiver(screenOff)
+        unregisterReceiver(nfcStateChanged)
         nfcReader.destroy()
         super.onDestroy()
     }

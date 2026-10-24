@@ -32,6 +32,7 @@ internal class IsoDepTimeoutException(cause: Throwable? = null) : IOException(ca
 internal class IsoDepCardChannel(
     private val transport: IsoDepTransport,
     private val worker: ExecutorService,
+    private val onClosed: (IsoDepCardChannel) -> Unit = {},
 ) : CardChannel {
     private val closed = AtomicBoolean(false)
 
@@ -72,6 +73,7 @@ internal class IsoDepCardChannel(
         if (closed.compareAndSet(false, true)) {
             // IsoDep.close is deliberately outside the serialized worker so it can interrupt a blocked transceive.
             runCatching { transport.close() }
+            runCatching { onClosed(this) }
         }
     }
 

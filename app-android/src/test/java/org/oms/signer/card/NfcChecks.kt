@@ -108,7 +108,11 @@ fun main() {
     platform.discover(TestTag())
     check(unsupportedController.awaitStatus(NfcReaderStatus.UNSUPPORTED_TAG))
     check(unsupportedPinCancellations == 1) { "an unsupported tag must discard its staged PIN" }
-    check(platform.enables >= 2) { "reader mode should resume after an unsupported tag" }
+    check(platform.enables == 1 && platform.disables == 0) { "inspecting a tag must not toggle reader mode" }
+    unsupportedController.stop()
+    check(unsupportedController.state.value.status == NfcReaderStatus.UNSUPPORTED_TAG) {
+        "tearing down the wait must keep the tap failure visible"
+    }
     unsupportedController.destroy()
 
     val waitingPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
@@ -136,8 +140,54 @@ fun main() {
     failedPlatform.discover(TestTag())
     check(failedController.awaitStatus(NfcReaderStatus.CONNECTION_FAILED))
     check(failedPinCancellations == 1) { "a connection failure must discard its staged PIN" }
+    check(failedPlatform.disables == 0) { "a failed connection must not toggle reader mode" }
     failedController.stop()
+    check(failedController.state.value.status == NfcReaderStatus.CONNECTION_FAILED) {
+        "tearing down the wait must keep the connection failure visible"
+    }
+    failedController.onForeground()
+    failedController.start { error("no tag is presented on retry") }
+    check(failedController.state.value.status == NfcReaderStatus.SCANNING) { "a new tap wait must replace the old failure" }
     failedController.destroy()
+
+    val focusPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val focusController = NfcReaderController(
+        focusPlatform, IsoDepTransportFactory { null },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    focusController.onForeground()
+    focusController.onBackground()
+    focusController.start { error("background must not deliver a channel") }
+    check(focusPlatform.enables == 0) { "a backgrounded reader must not enable reader mode" }
+    focusController.onForeground()
+    check(focusPlatform.enables == 1 && focusController.state.value.status == NfcReaderStatus.SCANNING) {
+        "returning to the foreground must resume a pending tap wait"
+    }
+    focusController.destroy()
+
+    val togglePlatform = TestNfcPlatform(NfcAvailability.DISABLED)
+    val toggleController = NfcReaderController(
+        togglePlatform, IsoDepTransportFactory { null },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    var togglePinCancellations = 0
+    toggleController.setOnPinAttemptCancelled { togglePinCancellations++ }
+    toggleController.onForeground()
+    check(toggleController.state.value.availability == NfcAvailability.DISABLED)
+    togglePlatform.current = NfcAvailability.ENABLED
+    toggleController.onAvailabilityChanged()
+    check(toggleController.state.value.availability == NfcAvailability.ENABLED) {
+        "turning NFC on must update availability without an Activity resume"
+    }
+    toggleController.start { error("no tag is presented") }
+    check(toggleController.state.value.status == NfcReaderStatus.SCANNING)
+    togglePlatform.current = NfcAvailability.DISABLED
+    toggleController.onAvailabilityChanged()
+    check(togglePlatform.disables == 1 && togglePinCancellations == 1) {
+        "turning NFC off must end the tap wait and discard its staged PIN"
+    }
+    check(toggleController.state.value.availability == NfcAvailability.DISABLED)
+    toggleController.destroy()
 
     val links = Collections.synchronizedList(mutableListOf<TestIsoDep>())
     val connectedPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
@@ -157,6 +207,7 @@ fun main() {
     check(channels.size == 1 && links.size == 1) { "duplicate tag callbacks must create one connection" }
     check(links.single().connectThread !== Thread.currentThread()) { "connect ran on the caller thread" }
     check(connectionController.state.value.status == NfcReaderStatus.CONNECTED)
+    check(connectedPlatform.disables == 0) { "reader mode must stay enabled while the tag is connected" }
 
     val firstChannel = channels.single()
     val link = links.single()
@@ -175,7 +226,7 @@ fun main() {
     check(link.commands.size == 1) { "oversized APDU was sent or split" }
 
     connectionController.onBackground()
-    check(connectedPlatform.disables >= 1) { "reader mode must be disabled after a tag is found and on background" }
+    check(connectedPlatform.disables == 1) { "reader mode must be disabled on background" }
     check(link.closeCount.get() == 1 && !firstChannel.isConnected())
     check(connectionController.state.value.status == NfcReaderStatus.IDLE)
 
@@ -210,11 +261,38 @@ fun main() {
     check(transferredLink.closeCount.get() == 0 && rustOwnedChannel.isConnected()) {
         "stopping reader mode must leave a Rust-owned authorized tap open"
     }
+    check(transferredPlatform.disables == 0) { "reader mode must stay enabled while Rust uses the tap" }
     check(rustOwnedChannel.transmit(byteArrayOf(0x00)).takeLast(2).toByteArray()
         .contentEquals(byteArrayOf(0x90.toByte(), 0x00)))
     rustOwnedChannel.close()
+    check(transferredPlatform.disables == 1) { "closing the Rust-owned tap must release reader mode" }
     transferredController.destroy()
     check(transferredLink.closeCount.get() == 1) { "the transferred owner must close the transport" }
+
+    val heldLinks = Collections.synchronizedList(mutableListOf<TestIsoDep>())
+    val heldPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val heldController = NfcReaderController(
+        heldPlatform, IsoDepTransportFactory { TestIsoDep().also(heldLinks::add) },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    heldController.onForeground()
+    val heldLatch = CountDownLatch(1)
+    heldController.start { channel -> check(heldController.transferChannel(channel)); heldLatch.countDown() }
+    heldPlatform.discover(TestTag())
+    check(heldLatch.await(2, TimeUnit.SECONDS))
+    heldController.stop()
+    val retapLatch = CountDownLatch(1)
+    heldController.start { channel -> check(heldController.transferChannel(channel)); retapLatch.countDown() }
+    check(heldLinks.first().closeCount.get() == 1) { "a new tap wait must close the previous Rust-owned tap" }
+    check(heldPlatform.disables == 1 && heldPlatform.enables == 2) {
+        "a new tap wait must restart discovery so a card left in place is found again"
+    }
+    heldPlatform.discover(TestTag())
+    check(retapLatch.await(2, TimeUnit.SECONDS))
+    heldController.onBackground()
+    check(heldLinks.last().closeCount.get() == 1) { "background must close a Rust-owned tap" }
+    check(heldPlatform.disables == 2)
+    heldController.destroy()
 
     val serialActive = AtomicInteger()
     val serialMaximum = AtomicInteger()
