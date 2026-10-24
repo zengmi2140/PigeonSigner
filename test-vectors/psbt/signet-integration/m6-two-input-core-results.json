@@ -1,0 +1,124 @@
+{
+  "tool": "/Satoshi:31.1.0/",
+  "network": "regtest",
+  "networkactive": false,
+  "connections": 0,
+  "purpose": "offline M6 signature exercise; synthetic regtest outpoints are not broadcastable",
+  "account": {
+    "fingerprint": "64d6b690",
+    "path": "m/84h/1h/0h",
+    "xpub": "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S"
+  },
+  "addresses": {
+    "receive": [
+      {
+        "index": 0,
+        "signet": "tb1q4re68tprhwfen98m3y775c77zpd8h4d24zvwpl",
+        "regtest_script_address": "bcrt1q4re68tprhwfen98m3y775c77zpd8h4d2ht4rkk"
+      },
+      {
+        "index": 1,
+        "signet": "tb1qkdh2amg77gs6jypvtrufea7khgjk722mcdk8lr",
+        "regtest_script_address": "bcrt1qkdh2amg77gs6jypvtrufea7khgjk722m6y02g2"
+      },
+      {
+        "index": 2,
+        "signet": "tb1qfzeshstxr3aw08rh8jyhnlr55kcevc2tj0k4ch",
+        "regtest_script_address": "bcrt1qfzeshstxr3aw08rh8jyhnlr55kcevc2tsx0c07"
+      }
+    ],
+    "change": [
+      {
+        "index": 0,
+        "signet": "tb1qfh7sythmdqmrg3ugkqllr66mgnuxfp5aaa5jja",
+        "regtest_script_address": "bcrt1qfh7sythmdqmrg3ugkqllr66mgnuxfp5al5dl95"
+      }
+    ]
+  },
+  "unsigned_txid": "2341eae16c9604dd5c896ba6a369d055723df62a53e94527e56d4285fbdfd6e0",
+  "inputs": [
+    {
+      "txid": "439d972fd96bde5d02af7d5f47135109462b3c321c70372801053f1ab80473b5",
+      "vout": 0,
+      "amount_sat": 100000,
+      "path": "m/84h/1h/0h/0/0",
+      "signet_address": "tb1q4re68tprhwfen98m3y775c77zpd8h4d24zvwpl"
+    },
+    {
+      "txid": "1061bfb70ed3fc99467b3e1b747aa707d06f7ec911fb2da27608e67ab08d1229",
+      "vout": 1,
+      "amount_sat": 200000,
+      "path": "m/84h/1h/0h/0/1",
+      "signet_address": "tb1qkdh2amg77gs6jypvtrufea7khgjk722mcdk8lr"
+    }
+  ],
+  "outputs": [
+    {
+      "value": 0.001,
+      "n": 0,
+      "scriptPubKey": {
+        "asm": "0 48b30bc1661c7ae79c773c8979fc74a5b196614b",
+        "desc": "addr(bcrt1qfzeshstxr3aw08rh8jyhnlr55kcevc2tsx0c07)#nnfegnmu",
+        "hex": "001448b30bc1661c7ae79c773c8979fc74a5b196614b",
+        "address": "bcrt1qfzeshstxr3aw08rh8jyhnlr55kcevc2tsx0c07",
+        "type": "witness_v0_keyhash"
+      }
+    },
+    {
+      "value": 0.00199582,
+      "n": 1,
+      "scriptPubKey": {
+        "asm": "0 4dfd022efb6836344788b03ff1eb5b44f864869d",
+        "desc": "addr(bcrt1qfh7sythmdqmrg3ugkqllr66mgnuxfp5al5dl95)#68ekuekm",
+        "hex": "00144dfd022efb6836344788b03ff1eb5b44f864869d",
+        "address": "bcrt1qfh7sythmdqmrg3ugkqllr66mgnuxfp5al5dl95",
+        "type": "witness_v0_keyhash"
+      }
+    }
+  ],
+  "fee_sat": 418,
+  "analysis": {
+    "inputs": [
+      {
+        "has_utxo": true,
+        "is_final": false,
+        "next": "signer",
+        "missing": {
+          "signatures": [
+            "a8f3a3ac23bb939994fb893dea63de105a7bd5aa"
+          ]
+        }
+      },
+      {
+        "has_utxo": true,
+        "is_final": false,
+        "next": "signer",
+        "missing": {
+          "signatures": [
+            "b36eaeed1ef221a9102c58f89cf7d6ba256f295b"
+          ]
+        }
+      }
+    ],
+    "estimated_vsize": 208,
+    "estimated_feerate": 2.009e-05,
+    "fee": 4.18e-06,
+    "next": "signer"
+  },
+  "unsigned_finalize_complete": false,
+  "unsigned_psbt_sha256": "d0ee6266c7c82157f6c30cf25294c168b8d84e55987246f7cb96d308847ab462",
+  "source_evidence": {
+    "account_snapshot": {
+      "tool": "Sparrow 2.5.2",
+      "path": "docs/reports/evidence/stage3-acceptance-prep/sparrow-observer.json",
+      "sha256": "38bc31f83d12da27d5b1f288d9dd5ac94917ce7006df2d9008c5e6afa849e2dd"
+    },
+    "prior_core_account_export": {
+      "tool": "Bitcoin Core 31.1",
+      "path": "test-vectors/psbt/signet-integration/core-results.json",
+      "sha256": "4bc61953d52d42b1f37cb3273c01fd81a50f05d2db4a23dd97e0866b2c408b3f"
+    },
+    "generator": "test-vectors/psbt/signet-integration/generate-m6-multi.py",
+    "creation": "Bitcoin Core 31.1, temporary regtest, networkactive=false, connections=0"
+  }
+}
