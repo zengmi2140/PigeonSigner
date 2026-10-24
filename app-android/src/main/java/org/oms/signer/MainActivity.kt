@@ -26,12 +26,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
+import org.oms.signer.card.AndroidIsoDepTransportFactory
+import org.oms.signer.card.AndroidNfcReaderPlatform
+import org.oms.signer.card.NfcReaderController
 import org.oms.signer.ui.CameraPermission
 import org.oms.signer.ui.SignerApp
 
 class MainActivity : ComponentActivity() {
     lateinit var session: SessionController
         private set
+    private lateinit var nfcReader: NfcReaderController
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
     private var airplaneMode by mutableStateOf(false)
@@ -51,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        nfcReader = NfcReaderController(AndroidNfcReaderPlatform(this), AndroidIsoDepTransportFactory())
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         val wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
@@ -99,6 +104,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshForeground()
+        nfcReader.onForeground()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -106,6 +112,7 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) refreshForeground() else {
             contentVisible = false
             session.pauseDisplay()
+            nfcReader.onBackground()
         }
     }
     private fun refreshForeground() {
@@ -124,6 +131,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         contentVisible = false
         session.pauseDisplay()
+        nfcReader.onBackground()
         super.onPause()
     }
     override fun onStop() {
@@ -132,6 +140,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onDestroy() {
         unregisterReceiver(screenOff)
+        nfcReader.destroy()
         super.onDestroy()
     }
 }

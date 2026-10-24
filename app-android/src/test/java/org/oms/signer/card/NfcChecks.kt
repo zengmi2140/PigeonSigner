@@ -1,0 +1,262 @@
+package org.oms.signer.card
+
+import org.oms.signer.bindings.CardChannelException
+import java.io.IOException
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+private class TestTag : NfcTagHandle
+
+private class TestNfcPlatform(var current: NfcAvailability) : NfcReaderPlatform {
+    private var callback: ((NfcTagHandle) -> Unit)? = null
+    var enables = 0
+    var disables = 0
+
+    override fun availability(): NfcAvailability = current
+    override fun enableReaderMode(onTag: (NfcTagHandle) -> Unit) {
+        enables++
+        callback = onTag
+    }
+    override fun disableReaderMode() {
+        disables++
+        callback = null
+    }
+    fun discover(tag: NfcTagHandle) { callback?.invoke(tag) }
+}
+
+private class TestIsoDep(
+    override val maxTransceiveLength: Int = 32,
+    private val connectBlock: () -> Unit = {},
+    private val transceiveBlock: (ByteArray) -> ByteArray = { it + byteArrayOf(0x90.toByte(), 0x00) },
+) : IsoDepTransport {
+    @Volatile var connected = false
+    @Volatile var closed = false
+    var timeoutMs = 0
+    var connectThread: Thread? = null
+    var transceiveThread: Thread? = null
+    var commands = Collections.synchronizedList(mutableListOf<ByteArray>())
+    var closeCount = AtomicInteger()
+
+    override val isConnected: Boolean get() = connected && !closed
+    override fun connect() {
+        connectThread = Thread.currentThread()
+        connectBlock()
+        connected = true
+    }
+    override fun transceive(command: ByteArray): ByteArray {
+        transceiveThread = Thread.currentThread()
+        commands.add(command.copyOf())
+        return transceiveBlock(command)
+    }
+    override fun setTimeout(timeoutMs: Int) { this.timeoutMs = timeoutMs }
+    override fun close() {
+        closeCount.incrementAndGet()
+        closed = true
+        connected = false
+    }
+}
+
+private val standaloneWorkers = mutableListOf<java.util.concurrent.ExecutorService>()
+
+private fun channelFor(link: TestIsoDep): IsoDepCardChannel {
+    val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "test-iso-dep").apply { isDaemon = true }
+    }
+    standaloneWorkers += worker
+    worker.submit { link.connect() }.get(2, TimeUnit.SECONDS)
+    return IsoDepCardChannel(link, worker)
+}
+
+fun main() {
+    val unavailable = TestNfcPlatform(NfcAvailability.NO_HARDWARE)
+    val unavailableController = NfcReaderController(
+        unavailable, IsoDepTransportFactory { null },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    unavailableController.onForeground()
+    unavailableController.start { error("a missing NFC adapter cannot produce a channel") }
+    check(unavailableController.state.value.status == NfcReaderStatus.UNAVAILABLE)
+    check(unavailable.enables == 0)
+    unavailableController.destroy()
+
+    val disabled = TestNfcPlatform(NfcAvailability.DISABLED)
+    val disabledController = NfcReaderController(
+        disabled, IsoDepTransportFactory { null },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    disabledController.onForeground()
+    disabledController.start { error("disabled NFC cannot produce a channel") }
+    check(disabledController.state.value.status == NfcReaderStatus.NFC_DISABLED)
+    check(disabled.enables == 0)
+    disabledController.destroy()
+
+    val platform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val unsupportedController = NfcReaderController(
+        platform, IsoDepTransportFactory { null },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    unsupportedController.onForeground()
+    unsupportedController.start { error("a non-ISO-DEP tag cannot produce a channel") }
+    platform.discover(TestTag())
+    check(unsupportedController.awaitStatus(NfcReaderStatus.UNSUPPORTED_TAG))
+    check(platform.enables >= 2) { "reader mode should resume after an unsupported tag" }
+    unsupportedController.destroy()
+
+    val links = Collections.synchronizedList(mutableListOf<TestIsoDep>())
+    val connectedPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val connectionController = NfcReaderController(
+        connectedPlatform,
+        IsoDepTransportFactory { TestIsoDep().also(links::add) },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    connectionController.onForeground()
+    val delivered = CountDownLatch(1)
+    val channels = Collections.synchronizedList(mutableListOf<IsoDepCardChannel>())
+    connectionController.start { channel -> channels += channel as IsoDepCardChannel; delivered.countDown() }
+    val tag = TestTag()
+    connectedPlatform.discover(tag)
+    connectedPlatform.discover(tag)
+    check(delivered.await(2, TimeUnit.SECONDS))
+    check(channels.size == 1 && links.size == 1) { "duplicate tag callbacks must create one connection" }
+    check(links.single().connectThread !== Thread.currentThread()) { "connect ran on the caller thread" }
+    check(connectionController.state.value.status == NfcReaderStatus.CONNECTED)
+
+    val firstChannel = channels.single()
+    val link = links.single()
+    firstChannel.setTimeout(750u)
+    check(link.timeoutMs == 750) { "timeout must be applied to IsoDep" }
+    val request = byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00)
+    val expectedCommand = request.copyOf()
+    val expectedResponse = request.copyOf() + byteArrayOf(0x90.toByte(), 0x00)
+    check(firstChannel.transmit(request).contentEquals(expectedResponse))
+    check(link.transceiveThread !== Thread.currentThread()) { "transceive ran on the caller thread" }
+    check(link.commands.single().contentEquals(expectedCommand))
+    val tooLong = ByteArray(link.maxTransceiveLength + 1)
+    val oversized = runCatching { firstChannel.transmit(tooLong) }.exceptionOrNull()
+    check(oversized is CardChannelException.Transport)
+    check(tooLong.all { it == 0.toByte() }) { "rejected command bytes must still be erased" }
+    check(link.commands.size == 1) { "oversized APDU was sent or split" }
+
+    connectionController.onBackground()
+    check(connectedPlatform.disables >= 1) { "reader mode must be disabled after a tag is found and on background" }
+    check(link.closeCount.get() == 1 && !firstChannel.isConnected())
+    check(connectionController.state.value.status == NfcReaderStatus.IDLE)
+
+    val retryLatch = CountDownLatch(1)
+    connectionController.onForeground()
+    connectionController.start { channel -> channels += channel as IsoDepCardChannel; retryLatch.countDown() }
+    connectedPlatform.discover(TestTag())
+    check(retryLatch.await(2, TimeUnit.SECONDS))
+    check(links.size == 2 && channels.last() !== firstChannel) { "re-tap must create a fresh channel generation" }
+    connectionController.destroy()
+    check(links.last().closeCount.get() == 1) { "Activity destruction must close the current channel" }
+
+    val serialActive = AtomicInteger()
+    val serialMaximum = AtomicInteger()
+    val serialLink = TestIsoDep(transceiveBlock = { command ->
+        val active = serialActive.incrementAndGet()
+        serialMaximum.updateAndGet { maxOf(it, active) }
+        Thread.sleep(30)
+        serialActive.decrementAndGet()
+        command + byteArrayOf(0x90.toByte(), 0x00)
+    })
+    val serialChannel = channelFor(serialLink)
+    val releaseConcurrent = CountDownLatch(1)
+    val sends = (0..1).map { index ->
+        thread(start = true) {
+            releaseConcurrent.await()
+            serialChannel.transmit(byteArrayOf(index.toByte()))
+        }
+    }
+    releaseConcurrent.countDown()
+    sends.forEach { it.join(1_000); check(!it.isAlive) }
+    check(serialMaximum.get() == 1) { "APDUs must never overlap on one ISO-DEP channel" }
+    serialChannel.close()
+
+    val connectEntered = CountDownLatch(1)
+    val finishConnect = CountDownLatch(1)
+    val staleLink = TestIsoDep(connectBlock = {
+        connectEntered.countDown()
+        finishConnect.await(2, TimeUnit.SECONDS)
+    })
+    val stalePlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val staleController = NfcReaderController(
+        stalePlatform, IsoDepTransportFactory { staleLink },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    val staleDelivered = java.util.concurrent.atomic.AtomicBoolean(false)
+    staleController.onForeground()
+    staleController.start { staleDelivered.set(true) }
+    stalePlatform.discover(TestTag())
+    check(connectEntered.await(1, TimeUnit.SECONDS))
+    staleController.onBackground()
+    check(staleLink.closeCount.get() == 1) { "background must close an in-flight connection" }
+    finishConnect.countDown()
+    check(staleController.awaitStatus(NfcReaderStatus.IDLE))
+    staleController.destroy()
+    check(!staleDelivered.get()) { "a late connection must not revive a closed generation" }
+
+    val lostLink = TestIsoDep(transceiveBlock = { throw IsoDepLinkLostException() })
+    val lostChannel = channelFor(lostLink)
+    val lost = runCatching { lostChannel.transmit(byteArrayOf(0x00)) }.exceptionOrNull()
+    check(lost is CardChannelException.Disconnected)
+    check(lostLink.closeCount.get() == 1 && !lostChannel.isConnected())
+
+    val ioFailureLink = TestIsoDep(transceiveBlock = { throw IOException("generic transport error") })
+    val ioFailureChannel = channelFor(ioFailureLink)
+    val ioFailure = runCatching { ioFailureChannel.transmit(byteArrayOf(0x00)) }.exceptionOrNull()
+    check(ioFailure is CardChannelException.Transport) { "generic I/O must not be called a timeout" }
+    check(ioFailureLink.closeCount.get() == 1)
+
+    val timeoutEntered = CountDownLatch(1)
+    val timeoutLink = TestIsoDep(transceiveBlock = {
+        timeoutEntered.countDown()
+        Thread.sleep(500)
+        byteArrayOf(0x90.toByte(), 0x00)
+    })
+    val timeoutChannel = channelFor(timeoutLink)
+    timeoutChannel.setTimeout(25u)
+    val timeout = runCatching { timeoutChannel.transmit(byteArrayOf(0x00)) }.exceptionOrNull()
+    check(timeoutEntered.await(1, TimeUnit.SECONDS))
+    check(timeout is CardChannelException.Timeout)
+    check(timeoutLink.closeCount.get() == 1)
+
+    val inFlightEntered = CountDownLatch(1)
+    val releaseInFlight = CountDownLatch(1)
+    val inFlightLinkClosed = java.util.concurrent.atomic.AtomicBoolean(false)
+    val inFlightLink = TestIsoDep(transceiveBlock = {
+        inFlightEntered.countDown()
+        releaseInFlight.await(2, TimeUnit.SECONDS)
+        if (inFlightLinkClosed.get()) throw IsoDepLinkLostException()
+        byteArrayOf(0x90.toByte(), 0x00)
+    })
+    val inFlightChannel = channelFor(inFlightLink)
+    val send = thread(start = true) { runCatching { inFlightChannel.transmit(byteArrayOf(0x00)) } }
+    check(inFlightEntered.await(1, TimeUnit.SECONDS))
+    val closeStarted = System.nanoTime()
+    inFlightChannel.close()
+    check(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - closeStarted) < 100) {
+        "close must not wait on the in-flight transceive worker"
+    }
+    inFlightLinkClosed.set(true)
+    releaseInFlight.countDown()
+    send.join(1_000)
+    check(!send.isAlive && inFlightLink.closeCount.get() == 1)
+    standaloneWorkers.forEach { it.shutdownNow() }
+
+    println("PASS: NFC availability, reader lifecycle, ISO-DEP transport, error mapping, limits, generations and concurrent close")
+}
+
+private fun NfcReaderController.awaitStatus(status: NfcReaderStatus): Boolean {
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+    while (System.nanoTime() < deadline) {
+        if (state.value.status == status) return true
+        Thread.sleep(5)
+    }
+    return false
+}

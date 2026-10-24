@@ -40,14 +40,17 @@ def main():
                 raise AssertionError("Violation accepted: " + label)
 
         sdk = Path(os.environ["ANDROID_HOME"])
-        for label, permission, backup, expected in [
-            ("internet", '<uses-permission android:name="android.permission.INTERNET"/>', "false", "Unexpected release permissions"),
-            ("backup", "", "true", "Backup must explicitly be disabled"),
+        for label, permission, backup, nfc_required, expected in [
+            ("internet", '<uses-permission android:name="android.permission.INTERNET"/>', "false", "false", "Unexpected release permissions"),
+            ("backup", "", "true", "false", "Backup must explicitly be disabled"),
+            ("required-nfc", "", "false", "true", "NFC feature must be declared optional"),
         ]:
             manifest = work / "AndroidManifest.xml"
             manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.oms.signer">'
                                 '<uses-permission android:name="android.permission.CAMERA"/>'
+                                '<uses-permission android:name="android.permission.NFC"/>'
                                 '<uses-permission android:name="org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
+                                '<uses-feature android:name="android.hardware.nfc" android:required="' + nfc_required + '"/>'
                                 + permission + '<application android:allowBackup="' + backup + '" android:fullBackupContent="false"/></manifest>')
             compiled = work / (label + "-manifest.apk")
             subprocess.run([str(sdk / "build-tools/35.0.0/aapt2"), "link", "-I", str(sdk / "platforms/android-36/android.jar"),

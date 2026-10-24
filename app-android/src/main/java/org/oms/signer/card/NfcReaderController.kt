@@ -1,0 +1,263 @@
+package org.oms.signer.card
+
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.oms.signer.bindings.CardChannel
+import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal enum class NfcAvailability { NO_HARDWARE, DISABLED, ENABLED }
+
+internal enum class NfcReaderStatus {
+    IDLE,
+    UNAVAILABLE,
+    NFC_DISABLED,
+    SCANNING,
+    CONNECTING,
+    CONNECTED,
+    UNSUPPORTED_TAG,
+    CONNECTION_FAILED,
+}
+
+internal data class NfcReaderState(
+    val availability: NfcAvailability,
+    val status: NfcReaderStatus,
+    val generation: Long,
+)
+
+internal interface NfcTagHandle
+
+internal interface NfcReaderPlatform {
+    fun availability(): NfcAvailability
+    fun enableReaderMode(onTag: (NfcTagHandle) -> Unit)
+    fun disableReaderMode()
+}
+
+/** Activity-scoped owner. It deliberately never stores an Activity in the session ViewModel. */
+internal class NfcReaderController(
+    private val platform: NfcReaderPlatform,
+    private val transportFactory: IsoDepTransportFactory,
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "oms-iso-dep").apply { isDaemon = true }
+    },
+    private val mainExecutor: Executor = AndroidMainExecutor,
+) {
+    private val mutableState = MutableStateFlow(
+        NfcReaderState(platform.availability(), NfcReaderStatus.IDLE, 0),
+    )
+    val state = mutableState.asStateFlow()
+
+    @Volatile private var requested = false
+    @Volatile private var foreground = false
+    @Volatile private var destroyed = false
+    @Volatile private var generation = 0L
+    private var readerEnabled = false
+    private var connecting = false
+    private var activeChannel: IsoDepCardChannel? = null
+    private var onConnected: ((CardChannel) -> Unit)? = null
+    private val pendingLock = Any()
+    private var pendingTransport: CloseOnceIsoDepTransport? = null
+
+    fun onForeground() {
+        if (destroyed) return
+        foreground = true
+        refreshAndEnable()
+    }
+
+    /** Backgrounding is terminal for this tap attempt; returning requires a fresh user action. */
+    fun onBackground() {
+        foreground = false
+        stop()
+    }
+
+    fun start(onChannel: (CardChannel) -> Unit) {
+        if (destroyed || requested) return
+        requested = true
+        onConnected = onChannel
+        refreshAndEnable()
+    }
+
+    fun stop() {
+        requested = false
+        connecting = false
+        generation += 1
+        onConnected = null
+        disableReaderMode()
+        val channel = activeChannel
+        activeChannel = null
+        channel?.close()
+        val pending = synchronized(pendingLock) {
+            pendingTransport.also { pendingTransport = null }
+        }
+        pending?.close()
+        val availability = currentAvailability()
+        mutableState.value = NfcReaderState(availability, NfcReaderStatus.IDLE, generation)
+    }
+
+    fun destroy() {
+        if (destroyed) return
+        stop()
+        destroyed = true
+        worker.shutdownNow()
+    }
+
+    private fun refreshAndEnable() {
+        val availability = currentAvailability()
+        if (!requested || !foreground) {
+            mutableState.value = NfcReaderState(availability, NfcReaderStatus.IDLE, generation)
+            return
+        }
+        when (availability) {
+            NfcAvailability.NO_HARDWARE -> {
+                disableReaderMode()
+                mutableState.value = NfcReaderState(availability, NfcReaderStatus.UNAVAILABLE, generation)
+            }
+            NfcAvailability.DISABLED -> {
+                disableReaderMode()
+                mutableState.value = NfcReaderState(availability, NfcReaderStatus.NFC_DISABLED, generation)
+            }
+            NfcAvailability.ENABLED -> enableReaderMode()
+        }
+    }
+
+    private fun enableReaderMode() {
+        if (!requested || !foreground || destroyed || readerEnabled || connecting || activeChannel != null) return
+        val token = generation
+        try {
+            platform.enableReaderMode { tag ->
+                mainExecutor.execute { acceptTag(tag, token) }
+            }
+            readerEnabled = true
+            mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.SCANNING, generation)
+        } catch (_: RuntimeException) {
+            readerEnabled = false
+            mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
+        }
+    }
+
+    private fun acceptTag(tag: NfcTagHandle, token: Long) {
+        if (destroyed || !requested || !foreground || generation != token || !readerEnabled || connecting || activeChannel != null) return
+        connecting = true
+        disableReaderMode()
+        mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTING, generation)
+        try {
+            worker.execute { connectTag(tag, token) }
+        } catch (_: RejectedExecutionException) {
+            connecting = false
+            mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
+        }
+    }
+
+    private fun connectTag(tag: NfcTagHandle, token: Long) {
+        val rawTransport = try {
+            transportFactory.open(tag)
+        } catch (_: Exception) {
+            postFailure(token)
+            return
+        }
+        if (rawTransport == null) {
+            mainExecutor.execute {
+                if (isCurrent(token)) {
+                    connecting = false
+                    enableReaderMode()
+                    mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.UNSUPPORTED_TAG, generation)
+                }
+            }
+            return
+        }
+        val transport = CloseOnceIsoDepTransport(rawTransport)
+        val accepted = synchronized(pendingLock) {
+            if (!isCurrent(token)) false
+            else {
+                pendingTransport = transport
+                true
+            }
+        }
+        if (!accepted) {
+            transport.close()
+            return
+        }
+        try {
+            transport.connect()
+            val channel = IsoDepCardChannel(transport, worker)
+            mainExecutor.execute {
+                if (isCurrent(token)) {
+                    synchronized(pendingLock) {
+                        if (pendingTransport === transport) pendingTransport = null
+                    }
+                    connecting = false
+                    activeChannel = channel
+                    mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTED, generation)
+                    try {
+                        onConnected?.invoke(channel)
+                    } catch (_: RuntimeException) {
+                        activeChannel = null
+                        channel.close()
+                        mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
+                    }
+                } else {
+                    channel.close()
+                }
+            }
+        } catch (_: Exception) {
+            transport.close()
+            synchronized(pendingLock) {
+                if (pendingTransport === transport) pendingTransport = null
+            }
+            postFailure(token)
+        }
+    }
+
+    private fun postFailure(token: Long) {
+        mainExecutor.execute {
+            if (isCurrent(token)) {
+                connecting = false
+                enableReaderMode()
+                mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
+            }
+        }
+    }
+
+    private fun isCurrent(token: Long): Boolean =
+        !destroyed && requested && foreground && generation == token
+
+    private fun currentAvailability(): NfcAvailability =
+        runCatching { platform.availability() }.getOrDefault(NfcAvailability.NO_HARDWARE)
+
+    private fun disableReaderMode() {
+        if (!readerEnabled) return
+        readerEnabled = false
+        runCatching { platform.disableReaderMode() }
+    }
+}
+
+private object AndroidMainExecutor : Executor {
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    override fun execute(command: Runnable) {
+        if (Looper.myLooper() == handler.looper) command.run() else handler.post(command)
+    }
+}
+
+/** Guards against duplicate closes when cancellation races a completed connection. */
+private class CloseOnceIsoDepTransport(private val delegate: IsoDepTransport) : IsoDepTransport {
+    private val closed = AtomicBoolean(false)
+    override val maxTransceiveLength: Int get() = delegate.maxTransceiveLength
+    override val isConnected: Boolean get() = !closed.get() && delegate.isConnected
+    override fun connect() = delegate.connect()
+    override fun transceive(command: ByteArray): ByteArray {
+        if (closed.get()) throw IsoDepLinkLostException()
+        return delegate.transceive(command)
+    }
+    override fun setTimeout(timeoutMs: Int) {
+        if (closed.get()) throw IsoDepLinkLostException()
+        delegate.setTimeout(timeoutMs)
+    }
+    override fun close() {
+        if (closed.compareAndSet(false, true)) runCatching { delegate.close() }
+    }
+}

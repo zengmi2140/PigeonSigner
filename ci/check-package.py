@@ -30,8 +30,15 @@ def check(apk):
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
     permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
-    require(set(permissions) == {"android.permission.CAMERA", "org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
+    require(set(permissions) == {"android.permission.CAMERA", "android.permission.NFC", "org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
             "Unexpected release permissions: " + repr(permissions))
+    nfc_features = []
+    for block in re.findall(r"(?m)^\s*E: uses-feature[^\n]*\n((?:\s+A: [^\n]*\n)*)", manifest):
+        if '"android.hardware.nfc"' in block:
+            nfc_features.append(block)
+    require(len(nfc_features) == 1 and
+            re.search(r"android:required[^\n]*\(type 0x12\)0x0", nfc_features[0]),
+            "NFC feature must be declared optional")
     application = re.search(r"(?m)^( *)E: application[^\n]*\n((?:\1  A:[^\n]*\n)*)", manifest)
     require(application is not None, "Missing application in merged Manifest")
     attributes = application.group(2)

@@ -203,3 +203,10 @@ val cardChannelChecks by tasks.registering(JavaExec::class) {
     classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
     systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
 }
+
+val nfcChecks by tasks.registering(JavaExec::class) {
+    dependsOn("compileDebugUnitTestKotlin", buildRust)
+    mainClass.set("org.oms.signer.card.NfcChecksKt")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
+}
