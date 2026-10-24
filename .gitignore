@@ -5,3 +5,5 @@
 **/build/
 **/local.properties
 **/src/main/jniLibs/
+# Local test-card credentials authorized by the owner; never publish.
+/docs/local/stage4-test-card.md
