@@ -15,6 +15,7 @@ unwrap_used = "deny"
 [workspace.dependencies]
 oms-core = { path = "crates/oms-core" }
 oms-pcsc = { path = "crates/oms-pcsc" }
+oms-signer-satochip = { path = "crates/oms-signer-satochip" }
 oms-signer-api = { path = "crates/oms-signer-api" }
 oms-signer-seed = { path = "crates/oms-signer-seed" }
 oms-signer-seed-testing = { path = "crates/oms-signer-seed-testing" }
@@ -22,11 +23,17 @@ oms-signer-seed-testing = { path = "crates/oms-signer-seed-testing" }
 # Versions and features are recorded in docs/reports/审批记录.md; do not bump without a new entry.
 bip39 = { version = "=2.2.2", features = ["zeroize"] }
 bitcoin = { version = "=0.32.11", default-features = false, features = ["std", "base64"] }
+aes = "=0.9.3"
+cbc = { version = "=0.2.1", features = ["block-padding", "zeroize"] }
 clap = { version = "=4.6.7", default-features = false, features = ["std", "help", "usage", "error-context"] }
+getrandom = "=0.4.3"
+hmac = "=0.13.0"
 hex = "=0.4.3"
 miniscript = { version = "=12.3.7", default-features = false, features = ["std"] }
 pcsc = "=2.9.0"
 rxing = { version = "=0.9.3", default-features = false, features = ["qrcode", "decoders", "multi_barcode_readers", "encoding_rs"] }
+sha1 = "=0.11.0"
+sha2 = "=0.11.1"
 serde_json = "=1.0.154"
 thiserror = "=2.0.21"
 uniffi = "=0.31.2"

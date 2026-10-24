@@ -1,0 +1,60 @@
+{
+  "schema": "oms-satochip-crypto-vectors-v1",
+  "source_index": "sources.json",
+  "card_profile": {
+    "protocol_version": "0.12",
+    "applet_version": "0.5"
+  },
+  "purpose": "Synthetic public test values only; never use these values for a real secure channel.",
+  "independent_generators": {
+    "ecdsa_and_aes": "OpenSSL 3.6.3",
+    "hmac_and_sha1_kdf": "CPython 3 standard-library hashlib and hmac",
+    "secp256k1_key_agreement": "OpenSSL 3.6.3 secp256k1 ECDH"
+  },
+  "handshake": {
+    "client_ephemeral_private_scalar_test_only": "0000000000000000000000000000000000000000000000000000000000000001",
+    "client_ephemeral_public_key_uncompressed": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+    "card_ephemeral_private_scalar_test_only": "0000000000000000000000000000000000000000000000000000000000000002",
+    "card_ephemeral_public_key_x": "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+    "self_signature_message": "0020c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+    "self_signature_der_high_s": "304502206197a41cd5540784259dd6d5b73655b7a794ea640f4113bcc7bae759ecc6b5bf0221008b3950e86065ef35e553540f563ef4751a239e887b51517f0c032501e9b536ba",
+    "authentikey_public_key_uncompressed": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+    "authentikey_signed_message": "0020c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50047304502206197a41cd5540784259dd6d5b73655b7a794ea640f4113bcc7bae759ecc6b5bf0221008b3950e86065ef35e553540f563ef4751a239e887b51517f0c032501e9b536ba",
+    "authentikey_signature_der": "3045022100815db1b771f55d200efaf9675dac3f7457c942ccedccf7c7f88023bd3fd5e1b902201d3fd5adcccd40cd4a9ddc5a70d8dc862285dafbeb7128f0f95db2a5cc8db552",
+    "response_payload": "0020c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee50047304502206197a41cd5540784259dd6d5b73655b7a794ea640f4113bcc7bae759ecc6b5bf0221008b3950e86065ef35e553540f563ef4751a239e887b51517f0c032501e9b536ba00473045022100815db1b771f55d200efaf9675dac3f7457c942ccedccf7c7f88023bd3fd5e1b902201d3fd5adcccd40cd4a9ddc5a70d8dc862285dafbeb7128f0f95db2a5cc8db552"
+  },
+  "key_agreement_and_kdf": {
+    "raw_ecdh_point_x": "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+    "session_key_hmac_sha1_data_ascii": "sc_key",
+    "session_key": "a7926bf68267dd50380f750a99aded99",
+    "mac_key_hmac_sha1_data_ascii": "sc_mac",
+    "mac_key": "3800a43e0f7e746de2d4e51baf8c4b142dedc4b8"
+  },
+  "request": {
+    "inner_command_apdu": "b0730000",
+    "iv": "000102030405060708090a0b00000001",
+    "ciphertext_aes_128_cbc_pkcs7": "04be6a11775d661ce8ef8d43a17d4d4b",
+    "request_mac_hmac_sha1": "72ae4d181e644ffbcd3a2880b14eaa09e918b592",
+    "process_secure_channel_apdu": "b082000038000102030405060708090a0b00000001001004be6a11775d661ce8ef8d43a17d4d4b001472ae4d181e644ffbcd3a2880b14eaa09e918b592"
+  },
+  "bootstrap_pin_request": {
+    "purpose": "Synthetic PIN bytes and synthetic key material for the bootstrap state-machine test only.",
+    "inner_command_apdu": "b042000003010203",
+    "iv": "000102030405060708090a0b00000001",
+    "ciphertext_aes_128_cbc_pkcs7": "420b082c3decdbc0ddf32be607966f44",
+    "request_mac_hmac_sha1": "51413cc9a601e1ded3731f5b21643289876409bf",
+    "process_apdu": "b082000038000102030405060708090a0b000000010010420b082c3decdbc0ddf32be607966f44001451413cc9a601e1ded3731f5b21643289876409bf"
+  },
+  "bootstrap_authentikey": {
+    "purpose": "Synthetic encrypted payload used to verify the bootstrap session closes after the Authentikey command.",
+    "response_iv_counter_four": "b0b1b2b3b4b5b6b7b8b9bab300000004",
+    "response_ciphertext": "ac4a7347de119bef50a44aa163d97986"
+  },
+  "response": {
+    "plaintext_synthetic": "900002",
+    "iv_even_response_counter": "a0a1a2a3a4a5a6a7a8a9aaab00000002",
+    "ciphertext_aes_128_cbc_pkcs7": "811ce67542e54bc1744dfb6a23844d13",
+    "envelope_without_mac": "a0a1a2a3a4a5a6a7a8a9aaab000000020010811ce67542e54bc1744dfb6a23844d13",
+    "response_mac": null
+  }
+}

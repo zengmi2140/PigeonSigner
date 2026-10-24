@@ -1,0 +1,119 @@
+//! Secret buffers owned by this crate. Upstream `secp256k1::SecretKey` copies
+//! are erased best-effort; this does not claim to clear compiler or library copies.
+
+use std::fmt;
+
+use bitcoin::secp256k1::SecretKey;
+use zeroize::{Zeroize, Zeroizing};
+
+pub(crate) struct SecretArray<const N: usize>(Zeroizing<[u8; N]>);
+
+impl<const N: usize> SecretArray<N> {
+    pub(crate) fn new(bytes: [u8; N]) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    pub(crate) fn as_array(&self) -> &[u8; N] {
+        &self.0
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.zeroize();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_zeroized(&self) -> bool {
+        self.0.iter().all(|byte| *byte == 0)
+    }
+}
+
+impl<const N: usize> fmt::Debug for SecretArray<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+pub(crate) struct SecretBuffer(Zeroizing<Vec<u8>>);
+
+impl SecretBuffer {
+    pub(crate) fn new(bytes: Vec<u8>) -> Self {
+        Self(Zeroizing::new(bytes))
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        &self.0
+    }
+
+    pub(crate) fn as_mut_vec(&mut self) -> &mut Vec<u8> {
+        &mut self.0
+    }
+}
+
+impl fmt::Debug for SecretBuffer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// A short-lived upstream key wrapper. `non_secure_erase` is best-effort only.
+pub(crate) struct UpstreamSecretKey(SecretKey);
+
+impl UpstreamSecretKey {
+    pub(crate) fn from_bytes(bytes: &[u8; 32]) -> Option<Self> {
+        SecretKey::from_slice(bytes).ok().map(Self)
+    }
+
+    pub(crate) fn get(&self) -> &SecretKey {
+        &self.0
+    }
+}
+
+impl Drop for UpstreamSecretKey {
+    fn drop(&mut self) {
+        self.0.non_secure_erase();
+    }
+}
+
+impl fmt::Debug for UpstreamSecretKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use zeroize::Zeroize;
+
+    struct WipeProbe<'a>(&'a Cell<bool>);
+
+    impl Zeroize for WipeProbe<'_> {
+        fn zeroize(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    impl Drop for WipeProbe<'_> {
+        fn drop(&mut self) {
+            assert!(self.0.get(), "inner value dropped before wipe");
+        }
+    }
+
+    #[test]
+    fn zeroizing_storage_wipes_before_drop_and_debug_is_redacted() {
+        let wiped = Cell::new(false);
+        drop(Zeroizing::new(WipeProbe(&wiped)));
+        assert!(wiped.get());
+
+        let secret = SecretArray::new([7; 32]);
+        assert_eq!(format!("{secret:?}"), "<redacted>");
+        let buffer = SecretBuffer::new(vec![1, 2, 3]);
+        assert_eq!(format!("{buffer:?}"), "<redacted>");
+        let key = UpstreamSecretKey::from_bytes(&[1; 32]);
+        assert_eq!(
+            format!("{:?}", key.as_ref().expect("valid synthetic key")),
+            "<redacted>"
+        );
+    }
+}

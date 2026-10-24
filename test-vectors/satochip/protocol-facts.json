@@ -25,6 +25,16 @@
       }
     },
     {
+      "id": "initial_authentikey_requires_pin",
+      "source_files": ["SatochipApplet:CardEdge.java"],
+      "expected": {
+        "verify_pin": "INS 0x42, P1 0x00, P2 0x00, PIN bytes as data, inside PROCESS_SECURE_CHANNEL",
+        "successful_verify_pin_response": "outer status 0x9000 with no response data",
+        "get_authentikey": "INS 0x73 requires PIN[0] validated",
+        "bootstrap_security": "without a previously confirmed Authentikey, the first PIN exchange has no authenticated peer identity"
+      }
+    },
+    {
       "id": "invalid_request_mac_status",
       "source_files": ["SatochipApplet:CardEdge.java"],
       "expected_status_word": "9C23"
@@ -60,6 +70,9 @@
     {"id": "request_length_mismatch", "fact": "secure_request_envelope", "mutation": "declared_ciphertext_length_exceeds_remaining_bytes", "expect": "reject"},
     {"id": "request_wrong_mac_length", "fact": "secure_request_envelope", "mutation": "mac_length_not_20", "expect": "reject"},
     {"id": "response_valid_shape_no_mac", "fact": "secure_response_envelope", "expect": "accept_shape_only_not_authenticated"},
+    {"id": "bootstrap_pin_response_empty", "fact": "initial_authentikey_requires_pin", "expect": "accept_empty_body_only_for_successful_verify_pin"},
+    {"id": "bootstrap_pin_response_unexpected_data", "fact": "initial_authentikey_requires_pin", "mutation": "append_any_response_data_to_successful_verify_pin", "expect": "reject"},
+    {"id": "bootstrap_identity_order", "fact": "initial_authentikey_requires_pin", "expect": "verify_pin_then_get_authentikey_then_close"},
     {"id": "response_truncated_iv", "fact": "secure_response_envelope", "mutation": "remove_one_iv_byte", "expect": "reject"},
     {"id": "response_zero_or_non_block_ciphertext", "fact": "secure_response_envelope", "mutation": "ciphertext_length_zero_or_not_multiple_of_16", "expect": "reject"},
     {"id": "response_length_mismatch", "fact": "secure_response_envelope", "mutation": "declared_ciphertext_length_differs_from_remaining_bytes", "expect": "reject"},
@@ -80,6 +93,7 @@
   ],
   "limitations": [
     "This file fixes source-backed format facts and parser case contracts, not cryptographic key or signature values.",
+    "The initial PIN exchange before the Authentikey is user-confirmed has no authenticated peer identity; its PIN exposure risk must be disclosed.",
     "A response that passes shape and padding checks is still unauthenticated unless a protocol signature covers the relevant data.",
     "Errors exposed to callers must not distinguish CBC padding details; malformed response ends the secure channel without retry."
   ]
