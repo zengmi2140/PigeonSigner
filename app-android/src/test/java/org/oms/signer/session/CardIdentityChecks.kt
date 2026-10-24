@@ -1,0 +1,67 @@
+package org.oms.signer.session
+
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.ContinuationInterceptor
+import org.oms.signer.bindings.CardChannel
+
+private class StaleCardChannel : CardChannel {
+    var calls = 0
+    var closes = 0
+
+    override fun transmit(apdu: ByteArray): ByteArray {
+        calls++
+        return byteArrayOf(0x90.toByte(), 0x00)
+    }
+
+    override fun isConnected(): Boolean = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closes++ }
+}
+
+fun main() = runBlocking {
+    val generator = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    val decoded = parseAuthentikeyHex(generator) ?: error("valid compressed reference rejected")
+    check(decoded.size == 33 && authentikeyHex(decoded) == generator)
+    decoded.fill(0)
+    check(parseAuthentikeyHex(generator.dropLast(2)) == null)
+    check(parseAuthentikeyHex("gg$generator".dropLast(2)) == null)
+    check(parseAuthentikeyHex("Ｆ${generator.drop(1)}") == null) { "non-ASCII hex must be rejected" }
+    check(parseAuthentikeyHex("04${generator.drop(2)}")?.get(0) == 4.toByte())
+
+    val attempts = CardAttemptGate()
+    val first = attempts.begin()
+    check(attempts.accepts(first))
+    attempts.invalidate()
+    check(!attempts.accepts(first)) { "cancelled bootstrap result must be stale" }
+    val second = attempts.begin()
+    check(second != first && attempts.accepts(second))
+    attempts.begin()
+    check(!attempts.accepts(second)) { "a newer identity attempt must reject late callbacks" }
+
+    val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    var exits = 0
+    val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    suspend fun idle() = withTimeout(5000) {
+        while (controller.state.value.busy) delay(1)
+    }
+    controller.showCardIdentity()
+    controller.startCardIdentity(generator, bootstrapFirst = true)
+    idle()
+    check(controller.state.value.page == HostPage.CARD_BOOTSTRAP)
+    val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    check(controller.submitCardPin(submittedPin))
+    check(submittedPin.all { it == 0.toByte() })
+    val staleToken = controller.state.value.cardAttemptToken
+    controller.cancelCardIdentityFlow()
+    val staleChannel = StaleCardChannel()
+    controller.bootstrapCardIdentity(staleChannel, staleToken)
+    check(staleChannel.calls == 0 && staleChannel.closes == 1) {
+        "a late bootstrap callback must close its channel without sending an APDU"
+    }
+    controller.endSession()
+    withTimeout(5000) { while (exits == 0) delay(1) }
+    println("PASS: compressed Authentikey reference, one-time confirmation, and stale bootstrap callback rejection")
+}

@@ -138,38 +138,23 @@ impl TransactionObserver for NoEvents {
 
 #[test]
 fn card_wallet_rejects_untrusted_identity_before_any_apdu() {
-    let invalid_identity_state = Arc::new(ProbeState::default());
-    let invalid_identity_channel =
-        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&invalid_identity_state))));
-    let invalid_identity_pin = pin_request(b"1234".to_vec());
-    let result = WalletSession::new_card(
-        invalid_identity_channel,
-        Arc::clone(&invalid_identity_pin),
-        vec![0; 33],
-        vec![0x75, 0x1e, 0x76, 0xe8],
-        AppNetwork::Signet,
-        0,
+    let invalid_identity = crate::TrustedCardIdentity::from_reference(vec![0; 33]);
+    assert_eq!(
+        invalid_identity.err(),
+        Some(crate::SessionError::InvalidCardIdentity)
     );
-    assert_eq!(result.err(), Some(crate::SessionError::InvalidCardIdentity));
-    assert!(
-        invalid_identity_pin
-            .pin
-            .lock()
-            .expect("PIN mutex")
-            .is_none()
-    );
-    assert_eq!(invalid_identity_state.transmits.load(Ordering::SeqCst), 0);
-    assert!(invalid_identity_state.closed.load(Ordering::SeqCst));
 
     let cancelled_state = Arc::new(ProbeState::default());
     let cancelled_channel =
         CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&cancelled_state))));
     let cancelled_pin = pin_request(b"1234".to_vec());
     cancelled_pin.cancel();
+    let trusted_identity = crate::TrustedCardIdentity::from_reference(TEST_AUTHENTIKEY.to_vec())
+        .expect("valid independent compressed Authentikey");
     let result = WalletSession::new_card(
         cancelled_channel,
         cancelled_pin,
-        TEST_AUTHENTIKEY.to_vec(),
+        trusted_identity,
         vec![0x75, 0x1e, 0x76, 0xe8],
         AppNetwork::Signet,
         0,
@@ -211,6 +196,59 @@ fn pending_card_pin_rejects_wrong_length_and_non_ascii_digits() {
         Err(crate::SessionError::InvalidPin)
     ));
     assert!(PendingCardPin::new(vec![b'0'; 16]).is_ok());
+}
+
+#[test]
+fn trusted_card_identity_requires_a_valid_compressed_reference() {
+    assert!(crate::TrustedCardIdentity::from_reference(TEST_AUTHENTIKEY.to_vec()).is_ok());
+    assert_eq!(
+        crate::TrustedCardIdentity::from_reference(vec![0; 32]).err(),
+        Some(crate::SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(
+        crate::TrustedCardIdentity::from_reference(vec![0; 33]).err(),
+        Some(crate::SessionError::InvalidCardIdentity)
+    );
+    let mut uncompressed_prefix = TEST_AUTHENTIKEY.to_vec();
+    uncompressed_prefix[0] = 4;
+    assert_eq!(
+        crate::TrustedCardIdentity::from_reference(uncompressed_prefix).err(),
+        Some(crate::SessionError::InvalidCardIdentity)
+    );
+}
+
+#[test]
+fn bootstrap_identity_requires_an_exact_reference_and_can_only_be_confirmed_once() {
+    let reference = crate::TrustedCardIdentity::from_reference(TEST_AUTHENTIKEY.to_vec())
+        .expect("valid independent compressed Authentikey");
+    let mut other_key = TEST_AUTHENTIKEY;
+    other_key[0] = if other_key[0] == 2 { 3 } else { 2 };
+
+    let mismatch =
+        crate::CardIdentityBootstrap::from_verified_authentikey_for_test(TEST_AUTHENTIKEY);
+    let wrong_reference = crate::TrustedCardIdentity::from_reference(other_key.to_vec())
+        .expect("alternate valid compressed Authentikey");
+    assert_eq!(
+        mismatch.confirm_reference(wrong_reference).err(),
+        Some(crate::SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(
+        mismatch.confirm_reference(Arc::clone(&reference)).err(),
+        Some(crate::SessionError::InvalidState),
+        "a failed identity confirmation must consume the bootstrap result"
+    );
+
+    let matching =
+        crate::CardIdentityBootstrap::from_verified_authentikey_for_test(TEST_AUTHENTIKEY);
+    let confirmed = matching
+        .confirm_reference(Arc::clone(&reference))
+        .expect("independent reference matches the card response");
+    assert_eq!(confirmed.authentikey(), TEST_AUTHENTIKEY.to_vec());
+    assert_eq!(
+        matching.confirm_reference(reference).err(),
+        Some(crate::SessionError::InvalidState),
+        "a successful identity confirmation must also be single use"
+    );
 }
 
 fn pin_request(bytes: Vec<u8>) -> Arc<PendingCardPin> {

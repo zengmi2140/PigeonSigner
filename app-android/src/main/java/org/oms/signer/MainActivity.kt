@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
             }
         })[SessionController::class.java]
-        nfcReader.setOnPinAttemptCancelled(session::cancelPendingCardPin)
+        nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(screenOff, filter)
@@ -77,6 +77,8 @@ class MainActivity : ComponentActivity() {
                 when (state.page) {
                     HostPage.CAMERA_CHECK -> session.showGuide()
                     HostPage.HOME, HostPage.GUIDE -> session.endSession()
+                    HostPage.CARD_IDENTITY, HostPage.CARD_BOOTSTRAP, HostPage.CARD_IDENTITY_MATCH,
+                    HostPage.CARD_REAUTHORIZE, HostPage.CARD_AUTHORIZED -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()
@@ -89,7 +91,7 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
-            SignerApp(state, session, contentVisible, permission, airplaneMode, wordList,
+            SignerApp(state, session, nfcReader, contentVisible, permission, airplaneMode, wordList,
                 requestCamera = { cameraRequest.launch(Manifest.permission.CAMERA) },
                 openSettings = {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))

@@ -4,8 +4,8 @@ use crate::backend::{
 };
 use crate::secret::{WalletOperation, WalletState};
 use crate::{
-    AddressChain, AddressResult, AppNetwork, ImportStep, PendingCardPin, SeedEntry, SessionError,
-    WalletSession, WalletSnapshot,
+    AddressChain, AddressResult, AppNetwork, CardTapAuthorization, ImportStep, PendingCardPin,
+    SeedEntry, SessionError, TrustedCardIdentity, WalletSession, WalletSnapshot,
 };
 use oms_core::{AddressCheck, CurrentWallet};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
@@ -126,30 +126,33 @@ impl WalletSession {
     pub fn new_card(
         channel: Arc<crate::CardChannelAdapter>,
         pin: Arc<PendingCardPin>,
-        trusted_authentikey: Vec<u8>,
+        identity: Arc<TrustedCardIdentity>,
         fingerprint: Vec<u8>,
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<Self>, SessionError> {
-        let pin = match pin.take() {
-            Ok(pin) => pin,
-            Err(error) => {
-                oms_signer_api::CardChannel::close(channel.as_ref());
-                return Err(error);
-            }
-        };
-        let (authentikey, identity) = match card_identity(&trusted_authentikey) {
-            Ok(identity) => identity,
-            Err(error) => {
-                oms_signer_api::CardChannel::close(channel.as_ref());
-                return Err(error);
-            }
-        };
-        let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
+        if <[u8; 4]>::try_from(fingerprint.as_slice()).is_err() {
+            pin.cancel();
             oms_signer_api::CardChannel::close(channel.as_ref());
             return Err(SessionError::FingerprintMismatch);
+        }
+        let authorization = identity.authorize(channel, pin)?;
+        Self::new_card_from_authorization(authorization, fingerprint, network, account)
+    }
+
+    /// Creates the wallet from a fresh tap already authorized against its confirmed identity.
+    #[uniffi::constructor]
+    pub fn new_card_from_authorization(
+        authorization: Arc<CardTapAuthorization>,
+        fingerprint: Vec<u8>,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<Self>, SessionError> {
+        let (authorization, authentikey) = authorization.take()?;
+        let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
+            authorization.close(true);
+            return Err(SessionError::FingerprintMismatch);
         };
-        let authorization = authorize_card(Arc::clone(&channel), pin, identity)?;
         let wallet = match establish_card_wallet(
             authorization.as_ref(),
             fingerprint,

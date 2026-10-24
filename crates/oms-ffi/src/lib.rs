@@ -4,11 +4,13 @@ uniffi::setup_scaffolding!();
 
 mod backend;
 mod card;
+mod identity;
 mod review;
 mod secret;
 mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
+pub use identity::{CardIdentityBootstrap, CardTapAuthorization, TrustedCardIdentity};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{PendingCardPin, SeedEntry, Transaction, WalletSession};
 pub use types::{
