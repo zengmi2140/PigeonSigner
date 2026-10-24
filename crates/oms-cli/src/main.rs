@@ -1,15 +1,23 @@
 //! Desktop verification tool. Development use only; never shipped.
 #![forbid(unsafe_code)]
 
-use std::process::ExitCode;
+use std::io::{self, IsTerminal, Read, Write};
+use std::process::{Child, ChildStdin, Command as ProcessCommand, ExitCode, Stdio};
+use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use oms_core::{
     Chain, CurrentWallet, Destination, Flow, FlowState, Network, TransactionReview,
     bip84_account_path, format_btc, read_master_fingerprint, to_base64,
 };
-use oms_signer_api::{CancellationToken, ChildNumber, DerivationPath, InterruptReason, Signer};
+use oms_pcsc::{PcscChannel, list_readers};
+use oms_signer_api::{
+    AccountInfo, CancellationToken, Capabilities, CardChannel, ChildNumber, DerivationPath,
+    InterruptReason, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
+};
+use oms_signer_satochip::{ConfirmedCardIdentity, SatochipSigner, SecretPin};
 use oms_signer_seed_testing::{Faults, INTEGRATION_WORD_INDICES, TestSeedSigner};
+use zeroize::Zeroizing;
 
 const RECEIVE_COUNT: u32 = 3;
 const CHANGE_COUNT: u32 = 1;
@@ -18,7 +26,7 @@ fn cli() -> Command {
     Command::new("oms-cli")
         .about("Open Mobile Signer desktop verification tool (test wallets only)")
         .subcommand_required(true)
-        .subcommand(
+        .subcommand(add_backend_arguments(
             Command::new("account")
                 .about("Print the BIP84 account descriptor and its first addresses")
                 .arg(
@@ -32,24 +40,11 @@ fn cli() -> Command {
                         .long("path")
                         .required(true)
                         .help("BIP84 account path, for example m/84h/1h/0h"),
-                )
-                .arg(
-                    Arg::new("test-seed")
-                        .long("test-seed")
-                        .action(ArgAction::SetTrue)
-                        .help("Use the public BIP39 test mnemonic"),
-                )
-                .arg(
-                    Arg::new("integration-test-seed")
-                        .long("integration-test-seed")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("test-seed")
-                        .help("Use the public OMS Signet Integration fixture (test coins only)"),
                 ),
-        )
-        .subcommand(
+        ))
+        .subcommand(add_backend_arguments(
             Command::new("sign")
-                .about("Review a PSBT and sign the current wallet's inputs with the test seed")
+                .about("Review a PSBT and sign the current wallet's inputs")
                 .arg(
                     Arg::new("psbt")
                         .long("psbt")
@@ -76,30 +71,67 @@ fn cli() -> Command {
                         .help("BIP84 account number"),
                 )
                 .arg(
-                    Arg::new("test-seed")
-                        .long("test-seed")
-                        .action(ArgAction::SetTrue)
-                        .help("Use the public BIP39 test mnemonic"),
-                )
-                .arg(
-                    Arg::new("integration-test-seed")
-                        .long("integration-test-seed")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("test-seed")
-                        .help("Use the public OMS Signet Integration fixture (test coins only)"),
-                )
-                .arg(
                     Arg::new("fail-at")
                         .long("fail-at")
                         .value_parser(clap::value_parser!(usize))
-                        .help("Interrupt the backend before the plan item at this 0-based position"),
+                        .conflicts_with("card")
+                        .help(
+                            "Interrupt the backend before the plan item at this 0-based position",
+                        ),
                 )
                 .arg(
                     Arg::new("resume")
                         .long("resume")
                         .action(ArgAction::SetTrue)
-                        .requires("fail-at")
-                        .help("After the interruption, re-authorize in the same process and sign the rest"),
+                        .help("After interruption, re-authorize in this process and sign the rest"),
+                ),
+        ))
+}
+
+fn add_backend_arguments(command: Command) -> Command {
+    command
+        .arg(
+            Arg::new("test-seed")
+                .long("test-seed")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("card")
+                .help("Use the public BIP39 test mnemonic"),
+        )
+        .arg(
+            Arg::new("integration-test-seed")
+                .long("integration-test-seed")
+                .action(ArgAction::SetTrue)
+                .conflicts_with_all(["test-seed", "card"])
+                .help("Use the public OMS Signet Integration fixture (test coins only)"),
+        )
+        .arg(
+            Arg::new("card")
+                .long("card")
+                .action(ArgAction::SetTrue)
+                .conflicts_with_all(["test-seed", "integration-test-seed"])
+                .requires_all(["authentikey", "master-fingerprint"])
+                .help("Use the Satochip card; PIN is requested through hidden terminal input"),
+        )
+        .arg(
+            Arg::new("reader")
+                .long("reader")
+                .requires("card")
+                .help("Exact PC/SC reader name; auto-selects a unique reader when omitted"),
+        )
+        .arg(
+            Arg::new("authentikey")
+                .long("authentikey")
+                .requires("card")
+                .help(
+                    "Trusted compressed Authentikey (33-byte SEC1 hex from an independent source)",
+                ),
+        )
+        .arg(
+            Arg::new("master-fingerprint")
+                .long("master-fingerprint")
+                .requires("card")
+                .help(
+                    "Expected BIP32 master fingerprint (8 hex characters from the trusted wallet)",
                 ),
         )
 }
@@ -148,13 +180,321 @@ fn parse_account_number(path: &DerivationPath, network: Network) -> Result<u32, 
     Ok(account)
 }
 
-fn test_signer(args: &ArgMatches) -> Result<TestSeedSigner, String> {
+enum BackendConfig {
+    TestSeed {
+        integration: bool,
+    },
+    Card {
+        reader: Option<String>,
+        authentikey: [u8; 33],
+        master_fingerprint: [u8; 4],
+    },
+}
+
+impl BackendConfig {
+    fn is_card(&self) -> bool {
+        matches!(self, Self::Card { .. })
+    }
+
+    fn expected_master_fingerprint(&self) -> Option<[u8; 4]> {
+        match self {
+            Self::TestSeed { .. } => None,
+            Self::Card {
+                master_fingerprint, ..
+            } => Some(*master_fingerprint),
+        }
+    }
+
+    fn open(&self) -> Result<CliSigner, String> {
+        match self {
+            Self::TestSeed { integration: true } => {
+                let signer = TestSeedSigner::from_word_indices(&INTEGRATION_WORD_INDICES, b"")
+                    .map_err(|_| "cannot initialize public integration test signer".to_owned())?;
+                Ok(CliSigner::TestSeed(signer))
+            }
+            Self::TestSeed { integration: false } => Ok(CliSigner::TestSeed(TestSeedSigner::new())),
+            Self::Card {
+                reader,
+                authentikey,
+                ..
+            } => {
+                let reader_name = resolve_reader(reader.as_deref())?;
+                let channel: Arc<dyn CardChannel> = Arc::new(
+                    PcscChannel::connect(&reader_name)
+                        .map_err(|error| format!("cannot connect to PC/SC reader: {error}"))?,
+                );
+                let pin = prompt_pin()?;
+                let identity = ConfirmedCardIdentity::from_trusted_authentikey(authentikey)
+                    .map_err(|error| format!("invalid trusted Authentikey: {error}"))?;
+                let signer = SatochipSigner::authorize(channel, pin, identity)
+                    .map_err(|error| format!("Satochip authorization failed: {error}"))?;
+                Ok(CliSigner::Card(signer))
+            }
+        }
+    }
+}
+
+enum CliSigner {
+    TestSeed(TestSeedSigner),
+    Card(SatochipSigner),
+}
+
+impl Signer for CliSigner {
+    fn capabilities(&self) -> Capabilities {
+        match self {
+            Self::TestSeed(signer) => signer.capabilities(),
+            Self::Card(signer) => signer.capabilities(),
+        }
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        match self {
+            Self::TestSeed(signer) => signer.get_account(path),
+            Self::Card(signer) => signer.get_account(path),
+        }
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        match self {
+            Self::TestSeed(signer) => signer.sign(plan, listener, cancel),
+            Self::Card(signer) => signer.sign(plan, listener, cancel),
+        }
+    }
+}
+
+fn backend_config(args: &ArgMatches) -> Result<BackendConfig, String> {
+    if args.get_flag("card") {
+        let authentikey = parse_hex_array::<33>(
+            args.get_one::<String>("authentikey")
+                .ok_or("missing --authentikey")?,
+            "--authentikey",
+        )?;
+        ConfirmedCardIdentity::from_trusted_authentikey(&authentikey).map_err(|_| {
+            "--authentikey must be a valid compressed secp256k1 public key".to_owned()
+        })?;
+        let master_fingerprint = parse_hex_array::<4>(
+            args.get_one::<String>("master-fingerprint")
+                .ok_or("missing --master-fingerprint")?,
+            "--master-fingerprint",
+        )?;
+        let reader = args.get_one::<String>("reader").cloned();
+        if reader.as_ref().is_some_and(String::is_empty) {
+            return Err("--reader must contain the full PC/SC reader name".to_owned());
+        }
+        return Ok(BackendConfig::Card {
+            reader,
+            authentikey,
+            master_fingerprint,
+        });
+    }
+
     if args.get_flag("integration-test-seed") {
-        TestSeedSigner::from_word_indices(&INTEGRATION_WORD_INDICES, b"").map_err(|e| e.to_string())
+        Ok(BackendConfig::TestSeed { integration: true })
     } else if args.get_flag("test-seed") {
-        Ok(TestSeedSigner::new())
+        Ok(BackendConfig::TestSeed { integration: false })
     } else {
-        Err("no backend selected; pass --test-seed or --integration-test-seed".to_owned())
+        Err("no backend selected; pass a test-seed option or --card".to_owned())
+    }
+}
+
+fn parse_hex_array<const N: usize>(input: &str, option: &str) -> Result<[u8; N], String> {
+    let bytes = hex::decode(input).map_err(|_| {
+        format!(
+            "{option} must contain exactly {} hexadecimal characters",
+            N * 2
+        )
+    })?;
+    bytes.try_into().map_err(|_| {
+        format!(
+            "{option} must contain exactly {} hexadecimal characters",
+            N * 2
+        )
+    })
+}
+
+fn resolve_reader(requested: Option<&str>) -> Result<String, String> {
+    let readers = list_readers().map_err(|error| format!("PC/SC reader lookup failed: {error}"))?;
+    select_reader_name(&readers, requested)
+}
+
+fn select_reader_name(readers: &[String], requested: Option<&str>) -> Result<String, String> {
+    if let Some(requested) = requested {
+        return readers
+            .iter()
+            .find(|name| name.as_str() == requested)
+            .cloned()
+            .ok_or_else(|| "requested PC/SC reader was not found".to_owned());
+    }
+    if readers.len() == 1 {
+        return Ok(readers[0].clone());
+    }
+    let acr39u: Vec<&String> = readers
+        .iter()
+        .filter(|name| name.contains("ACR39U"))
+        .collect();
+    match acr39u.as_slice() {
+        [reader] => Ok((*reader).clone()),
+        [] if readers.is_empty() => Err("no PC/SC readers were found".to_owned()),
+        _ => {
+            Err("multiple PC/SC readers found; pass --reader with the full reader name".to_owned())
+        }
+    }
+}
+
+fn read_pin_from_reader<R: Read>(interactive: bool, reader: &mut R) -> Result<SecretPin, String> {
+    if !interactive {
+        return Err("PIN input requires an interactive terminal".to_owned());
+    }
+    let mut bytes = Zeroizing::new([0u8; 17]);
+    let mut length = 0usize;
+    let mut too_long = false;
+    loop {
+        let mut byte = Zeroizing::new([0u8; 1]);
+        let read = reader
+            .read(&mut byte[..])
+            .map_err(|_| "failed to read PIN input".to_owned())?;
+        if read == 0 {
+            return Err("PIN input ended before the line was complete".to_owned());
+        }
+        if byte[0] == b'\n' {
+            break;
+        }
+        if length < bytes.len() {
+            bytes[length] = byte[0];
+            length += 1;
+        } else {
+            too_long = true;
+        }
+    }
+    if length > 0 && bytes[length - 1] == b'\r' {
+        length -= 1;
+    }
+    if too_long || !(4..=16).contains(&length) {
+        return Err("PIN must contain between 4 and 16 digits".to_owned());
+    }
+    if bytes[..length].iter().any(|byte| !byte.is_ascii_digit()) {
+        return Err("PIN must contain only ASCII digits".to_owned());
+    }
+    SecretPin::new(bytes[..length].to_vec())
+        .map_err(|_| "PIN must contain between 4 and 16 digits".to_owned())
+}
+
+struct TerminalEchoGuard {
+    child: Child,
+    control: Option<ChildStdin>,
+}
+
+impl TerminalEchoGuard {
+    fn disable() -> Result<Self, String> {
+        const ECHO_HELPER: &str = "trap 'stty echo </dev/tty' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; stty -echo </dev/tty || exit 1; printf 'READY\\n'; IFS= read -r done || exit 0";
+        let mut child = ProcessCommand::new("/bin/sh")
+            .args(["-c", ECHO_HELPER])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "cannot start terminal echo guard for PIN input".to_owned())?;
+        let mut ready = [0u8; 6];
+        let ready_result = child
+            .stdout
+            .as_mut()
+            .ok_or_else(|| "cannot start terminal echo guard for PIN input".to_owned())?
+            .read_exact(&mut ready);
+        if ready_result.is_err() || ready != *b"READY\n" {
+            drop(child.stdin.take());
+            let _ = child.wait();
+            return Err("cannot disable terminal echo for PIN input".to_owned());
+        }
+        let control = child
+            .stdin
+            .take()
+            .ok_or_else(|| "cannot start terminal echo guard for PIN input".to_owned())?;
+        Ok(Self {
+            child,
+            control: Some(control),
+        })
+    }
+
+    fn restore(&mut self) -> Result<(), String> {
+        let write_succeeded = self
+            .control
+            .as_mut()
+            .is_some_and(|control| control.write_all(b"END\n").is_ok());
+        drop(self.control.take());
+        let wait_succeeded = self.child.wait().is_ok_and(|status| status.success());
+        if write_succeeded && wait_succeeded {
+            Ok(())
+        } else {
+            Err("failed to restore terminal echo after PIN input".to_owned())
+        }
+    }
+}
+
+impl Drop for TerminalEchoGuard {
+    fn drop(&mut self) {
+        if self.control.take().is_some() {
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn prompt_pin() -> Result<SecretPin, String> {
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err("PIN input requires an interactive terminal".to_owned());
+    }
+    let mut echo = TerminalEchoGuard::disable()?;
+    eprint!("PIN (input hidden): ");
+    io::stderr()
+        .flush()
+        .map_err(|_| "failed to display PIN prompt".to_owned())?;
+    let result = read_pin_from_reader(true, &mut io::stdin().lock());
+    let restore_result = echo.restore();
+    eprintln!();
+    restore_result?;
+    result
+}
+
+fn wait_for_card_reauthorization() -> Result<(), String> {
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Err("card reauthorization requires an interactive terminal".to_owned());
+    }
+    eprint!("Place the same card in the reader, then press Enter to reauthorize: ");
+    io::stderr()
+        .flush()
+        .map_err(|_| "failed to display reauthorization prompt".to_owned())?;
+    let mut input = io::stdin().lock();
+    loop {
+        let mut byte = [0u8; 1];
+        let read = input
+            .read(&mut byte)
+            .map_err(|_| "failed to read reauthorization prompt".to_owned())?;
+        if read == 0 {
+            return Err("reauthorization input ended before confirmation".to_owned());
+        }
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn confirmed_master_fingerprint(
+    backend: &BackendConfig,
+    signer: &dyn Signer,
+) -> Result<[u8; 4], String> {
+    let actual = read_master_fingerprint(signer).map_err(|error| error.to_string())?;
+    if let Some(expected) = backend.expected_master_fingerprint() {
+        if actual != expected {
+            return Err("card wallet does not match --master-fingerprint".to_owned());
+        }
+        Ok(expected)
+    } else {
+        Ok(actual)
     }
 }
 
@@ -170,11 +510,10 @@ fn account(args: &ArgMatches) -> Result<(), String> {
         .map_err(|e| format!("invalid --path: {e}"))?;
     let account_number = parse_account_number(&path, network)?;
 
-    let signer = test_signer(args)?;
-    let signer: &dyn Signer = &signer;
-    // The test mnemonic is public, so its fingerprint is confirmed without a prompt.
-    let fingerprint = read_master_fingerprint(signer).map_err(|e| e.to_string())?;
-    let wallet = CurrentWallet::establish(signer, fingerprint, network, account_number)
+    let backend = backend_config(args)?;
+    let signer = backend.open()?;
+    let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
+    let wallet = CurrentWallet::establish(&signer, fingerprint, network, account_number)
         .map_err(|e| e.to_string())?;
 
     println!("network: {network_name}");
@@ -211,10 +550,14 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     let account = *args.get_one::<u32>("account").ok_or("missing --account")?;
     let fail_at = args.get_one::<usize>("fail-at").copied();
     let resume = args.get_flag("resume");
+    if resume && fail_at.is_none() && !args.get_flag("card") {
+        return Err("--resume requires --fail-at for a test-seed run or --card".to_owned());
+    }
     let data = std::fs::read(input).map_err(|e| format!("cannot read {input}: {e}"))?;
 
-    let signer = test_signer(args)?;
-    let fingerprint = read_master_fingerprint(&signer).map_err(|e| e.to_string())?;
+    let backend = backend_config(args)?;
+    let mut signer = backend.open()?;
+    let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
     let wallet = CurrentWallet::establish(&signer, fingerprint, network, account)
         .map_err(|e| e.to_string())?;
     println!(
@@ -234,10 +577,13 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     // The user confirms by running the command; the review above is what was confirmed.
     flow.confirm().map_err(|e| e.to_string())?;
     if let Some(position) = fail_at {
-        signer.set_faults(Faults {
-            interrupt_at: Some((position, InterruptReason::Disconnected)),
-            ..Faults::default()
-        });
+        match &signer {
+            CliSigner::TestSeed(test_signer) => test_signer.set_faults(Faults {
+                interrupt_at: Some((position, InterruptReason::Disconnected)),
+                ..Faults::default()
+            }),
+            CliSigner::Card(_) => return Err("--fail-at cannot be used with --card".to_owned()),
+        }
     }
     let cancel = CancellationToken::new();
     flow.authorize(&signer).map_err(|e| e.to_string())?;
@@ -251,9 +597,18 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
             return Err("signing interrupted; nothing written (use --resume)".to_owned());
         }
         flow.resume().map_err(|e| e.to_string())?;
+        if backend.is_card() {
+            wait_for_card_reauthorization()?;
+        }
+        signer = backend.open()?;
+        confirmed_master_fingerprint(&backend, &signer)?;
         flow.authorize(&signer).map_err(|e| e.to_string())?;
         flow.sign(&signer, &cancel).map_err(|e| e.to_string())?;
-        println!("resumed in the same session");
+        if backend.is_card() {
+            println!("reauthorized and resumed in the same process");
+        } else {
+            println!("resumed in the same session");
+        }
     }
     match flow.state() {
         FlowState::Export => {}
@@ -363,7 +718,8 @@ mod tests {
             ])
             .expect("integration fixture option");
         let (_, args) = matches.subcommand().expect("account");
-        let signer = test_signer(args).expect("fixture");
+        let backend = backend_config(args).expect("fixture backend");
+        let signer = backend.open().expect("fixture signer");
         let fingerprint = read_master_fingerprint(&signer).expect("fingerprint");
         assert_eq!(hex::encode(fingerprint), "64d6b690");
         let wallet =
@@ -381,10 +737,156 @@ mod tests {
                 ])
                 .is_err()
         );
+        assert!(
+            cli()
+                .try_get_matches_from([
+                    "oms-cli",
+                    "account",
+                    "--path",
+                    "m/84h/1h/0h",
+                    "--card",
+                    "--authentikey",
+                    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+                    "--master-fingerprint",
+                    "12345678",
+                    "--pin-file",
+                    "local.pin",
+                ])
+                .is_err()
+        );
+        let malformed_identity = cli()
+            .try_get_matches_from([
+                "oms-cli",
+                "account",
+                "--path",
+                "m/84h/1h/0h",
+                "--card",
+                "--authentikey",
+                "02",
+                "--master-fingerprint",
+                "12345678",
+            ])
+            .expect("argument structure is valid");
+        let (_, args) = malformed_identity.subcommand().expect("account");
+        assert!(backend_config(args).is_err());
     }
 
     #[test]
     fn command_line_is_well_formed() {
         cli().debug_assert();
+    }
+
+    #[test]
+    fn card_backend_requires_explicit_public_trust_values_and_conflicts_with_test_seeds() {
+        let valid = cli()
+            .try_get_matches_from([
+                "oms-cli",
+                "account",
+                "--path",
+                "m/84h/1h/0h",
+                "--card",
+                "--authentikey",
+                "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+                "--master-fingerprint",
+                "12345678",
+            ])
+            .expect("explicit card trust values");
+        let (_, args) = valid.subcommand().expect("account subcommand");
+        let backend = backend_config(args).expect("valid public card configuration");
+        assert!(backend.expected_master_fingerprint().is_some());
+
+        assert!(
+            cli()
+                .try_get_matches_from([
+                    "oms-cli",
+                    "account",
+                    "--path",
+                    "m/84h/1h/0h",
+                    "--card",
+                    "--test-seed",
+                    "--authentikey",
+                    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+                    "--master-fingerprint",
+                    "12345678",
+                ])
+                .is_err()
+        );
+        assert!(
+            cli()
+                .try_get_matches_from([
+                    "oms-cli",
+                    "account",
+                    "--path",
+                    "m/84h/1h/0h",
+                    "--card",
+                    "--master-fingerprint",
+                    "12345678",
+                ])
+                .is_err()
+        );
+        assert!(
+            cli()
+                .try_get_matches_from([
+                    "oms-cli",
+                    "account",
+                    "--path",
+                    "m/84h/1h/0h",
+                    "--card",
+                    "--authentikey",
+                    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+                    "--master-fingerprint",
+                    "12345678",
+                    "--pin",
+                    "123456",
+                ])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn hidden_pin_reader_accepts_only_bounded_ascii_digits_on_a_tty() {
+        let pin = read_pin_from_reader(true, &mut std::io::Cursor::new(b"1234\r\n"))
+            .expect("synthetic PIN bytes");
+        assert_eq!(format!("{pin:?}"), "<redacted>");
+
+        let max_pin =
+            read_pin_from_reader(true, &mut std::io::Cursor::new(b"1234567890123456\r\n"))
+                .expect("maximum PIN length");
+        assert_eq!(format!("{max_pin:?}"), "<redacted>");
+
+        for input in [
+            &b"123\n"[..],
+            &b"12345678901234567\n"[..],
+            &b"12a4\n"[..],
+            &b"1234"[..],
+        ] {
+            let error = read_pin_from_reader(true, &mut std::io::Cursor::new(input))
+                .expect_err("invalid PIN input");
+            assert!(!error.contains("123"), "error does not reveal PIN bytes");
+        }
+        assert_eq!(
+            read_pin_from_reader(false, &mut std::io::Cursor::new(b"123456\n"))
+                .expect_err("non-interactive input is refused"),
+            "PIN input requires an interactive terminal"
+        );
+    }
+
+    #[test]
+    fn reader_selection_is_exact_or_unambiguous() {
+        let readers = vec![
+            "Generic reader 0".to_owned(),
+            "ACS ACR39U ICC Reader 00 00".to_owned(),
+        ];
+        assert_eq!(
+            select_reader_name(&readers, Some("Generic reader 0")),
+            Ok("Generic reader 0".to_owned())
+        );
+        assert_eq!(
+            select_reader_name(&readers, None),
+            Ok("ACS ACR39U ICC Reader 00 00".to_owned())
+        );
+        assert!(select_reader_name(&readers, Some("ACR39U")).is_err());
+        assert!(select_reader_name(&[], None).is_err());
+        assert!(select_reader_name(&["reader A".to_owned(), "reader B".to_owned()], None).is_err());
     }
 }

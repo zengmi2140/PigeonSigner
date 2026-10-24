@@ -772,6 +772,17 @@ fn signer_bootstrap_closes_after_one_pin_and_authentikey_read() {
 }
 
 #[test]
+fn trusted_authentikey_constructor_rejects_invalid_compressed_keys() {
+    let trusted = signer_vector_bytes(&["identity", "authentikey_public_key_compressed"]);
+    let trusted: [u8; 33] = trusted.try_into().expect("compressed Authentikey");
+    assert!(crate::ConfirmedCardIdentity::from_trusted_authentikey(&trusted).is_ok());
+    assert!(matches!(
+        crate::ConfirmedCardIdentity::from_trusted_authentikey(&[0; 33]),
+        Err(crate::SatochipError::InvalidAuthentikey)
+    ));
+}
+
+#[test]
 fn signer_rejects_bad_pin_once_and_profile_before_pin() {
     let mut wrong_pin_responses = vec![
         Ok(with_status(Vec::new(), 0x9000)),

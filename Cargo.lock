@@ -806,9 +806,12 @@ dependencies = [
  "clap",
  "hex",
  "oms-core",
+ "oms-pcsc",
  "oms-signer-api",
+ "oms-signer-satochip",
  "oms-signer-seed",
  "oms-signer-seed-testing",
+ "zeroize",
 ]
 
 [[package]]

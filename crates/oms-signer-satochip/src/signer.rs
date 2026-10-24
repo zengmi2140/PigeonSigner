@@ -42,14 +42,11 @@ impl CardIdentity {
         &self,
         trusted_authentikey: &[u8; 33],
     ) -> Result<ConfirmedCardIdentity, SatochipError> {
-        let trusted = PublicKey::from_slice(trusted_authentikey)
-            .map_err(|_| SatochipError::InvalidAuthentikey)?;
-        if trusted != self.authentikey {
+        let trusted = ConfirmedCardIdentity::from_trusted_authentikey(trusted_authentikey)?;
+        if trusted.authentikey != self.authentikey {
             return Err(SatochipError::IdentityMismatch);
         }
-        Ok(ConfirmedCardIdentity {
-            authentikey: trusted,
-        })
+        Ok(trusted)
     }
 }
 
@@ -62,6 +59,16 @@ impl fmt::Debug for CardIdentity {
 /// Authentikey identity that a caller has compared with an independent source.
 pub struct ConfirmedCardIdentity {
     authentikey: PublicKey,
+}
+
+impl ConfirmedCardIdentity {
+    /// Wraps an Authentikey obtained from an independent trusted source.
+    /// Callers must not use an unverified card response as that source.
+    pub fn from_trusted_authentikey(trusted_authentikey: &[u8; 33]) -> Result<Self, SatochipError> {
+        let authentikey = PublicKey::from_slice(trusted_authentikey)
+            .map_err(|_| SatochipError::InvalidAuthentikey)?;
+        Ok(Self { authentikey })
+    }
 }
 
 impl fmt::Debug for ConfirmedCardIdentity {
