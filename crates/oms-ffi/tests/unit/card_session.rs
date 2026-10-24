@@ -1,7 +1,7 @@
 use crate::backend::{CardAuthorization, CardBackend, SessionBackend};
 use crate::secret::WalletState;
 use crate::{
-    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, SignProgress,
+    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, PendingCardPin, SignProgress,
     TransactionObserver, WalletSession,
 };
 use oms_core::{CurrentWallet, Network, bip84_account_path};
@@ -137,36 +137,84 @@ impl TransactionObserver for NoEvents {
 }
 
 #[test]
-fn card_wallet_rejects_untrusted_identity_and_invalid_pin_before_any_apdu() {
+fn card_wallet_rejects_untrusted_identity_before_any_apdu() {
     let invalid_identity_state = Arc::new(ProbeState::default());
     let invalid_identity_channel =
         CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&invalid_identity_state))));
+    let invalid_identity_pin = pin_request(b"1234".to_vec());
     let result = WalletSession::new_card(
         invalid_identity_channel,
-        vec![1, 2, 3, 4],
+        Arc::clone(&invalid_identity_pin),
         vec![0; 33],
         vec![0x75, 0x1e, 0x76, 0xe8],
         AppNetwork::Signet,
         0,
     );
     assert_eq!(result.err(), Some(crate::SessionError::InvalidCardIdentity));
+    assert!(
+        invalid_identity_pin
+            .pin
+            .lock()
+            .expect("PIN mutex")
+            .is_none()
+    );
     assert_eq!(invalid_identity_state.transmits.load(Ordering::SeqCst), 0);
     assert!(invalid_identity_state.closed.load(Ordering::SeqCst));
 
-    let invalid_pin_state = Arc::new(ProbeState::default());
-    let invalid_pin_channel =
-        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&invalid_pin_state))));
+    let cancelled_state = Arc::new(ProbeState::default());
+    let cancelled_channel =
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&cancelled_state))));
+    let cancelled_pin = pin_request(b"1234".to_vec());
+    cancelled_pin.cancel();
     let result = WalletSession::new_card(
-        invalid_pin_channel,
-        vec![1, 2, 3],
+        cancelled_channel,
+        cancelled_pin,
         TEST_AUTHENTIKEY.to_vec(),
         vec![0x75, 0x1e, 0x76, 0xe8],
         AppNetwork::Signet,
         0,
     );
-    assert_eq!(result.err(), Some(crate::SessionError::InvalidPin));
-    assert_eq!(invalid_pin_state.transmits.load(Ordering::SeqCst), 0);
-    assert!(invalid_pin_state.closed.load(Ordering::SeqCst));
+    assert_eq!(result.err(), Some(crate::SessionError::InvalidState));
+    assert_eq!(cancelled_state.transmits.load(Ordering::SeqCst), 0);
+    assert!(cancelled_state.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn pending_card_pin_is_redacted_single_use_and_cancelable() {
+    let cancelled = pin_request(b"1234".to_vec());
+    assert_eq!(format!("{cancelled:?}"), "<redacted>");
+    assert!(cancelled.pin.lock().expect("PIN mutex").is_some());
+    cancelled.cancel();
+    assert!(cancelled.pin.lock().expect("PIN mutex").is_none());
+    assert!(matches!(
+        cancelled.take(),
+        Err(crate::SessionError::InvalidState)
+    ));
+
+    let consumed = pin_request(b"9876".to_vec());
+    let secret = consumed.take().expect("one-time PIN take");
+    assert_eq!(format!("{secret:?}"), "<redacted>");
+    assert!(matches!(
+        consumed.take(),
+        Err(crate::SessionError::InvalidState)
+    ));
+}
+
+#[test]
+fn pending_card_pin_rejects_wrong_length_and_non_ascii_digits() {
+    assert!(matches!(
+        PendingCardPin::new(vec![1, 2, 3]),
+        Err(crate::SessionError::InvalidPin)
+    ));
+    assert!(matches!(
+        PendingCardPin::new(vec![b'1', b'2', b'3', b'a']),
+        Err(crate::SessionError::InvalidPin)
+    ));
+    assert!(PendingCardPin::new(vec![b'0'; 16]).is_ok());
+}
+
+fn pin_request(bytes: Vec<u8>) -> Arc<PendingCardPin> {
+    PendingCardPin::new(bytes).expect("valid test PIN")
 }
 
 struct IgnoreEvents;
@@ -389,7 +437,7 @@ fn closing_a_busy_card_authorization_unblocks_transport_and_drops_late_results()
     let attempted_channel_closed = Arc::clone(&attempted_channel);
     let rejected_channel = CardChannelAdapter::new(Box::new(FlagChannel(attempted_channel_closed)));
     assert_eq!(
-        wallet.install_card_authorization(rejected_channel, vec![1, 2, 3, 4]),
+        wallet.install_card_authorization(rejected_channel, pin_request(b"1234".to_vec())),
         Err(crate::SessionError::Busy)
     );
     assert!(*attempted_channel.lock().expect("channel flag"));
@@ -516,7 +564,7 @@ fn failed_replacement_closes_pending_channel_and_leaves_old_authorization_revoke
         CardChannelAdapter::new(Box::new(ForwardingPendingChannel(Arc::clone(&pending))));
     let worker_wallet = Arc::clone(&wallet);
     let worker = std::thread::spawn(move || {
-        worker_wallet.install_card_authorization(pending_adapter, vec![1, 2, 3, 4])
+        worker_wallet.install_card_authorization(pending_adapter, pin_request(b"1234".to_vec()))
     });
     started_rx
         .recv_timeout(Duration::from_secs(5))

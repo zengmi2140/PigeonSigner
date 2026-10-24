@@ -16,6 +16,18 @@ fun main() = runBlocking {
         while (controller.state.value.busy) delay(1)
     }
     check(controller.state.value.page == HostPage.HOME)
+    val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    check(controller.stagePendingCardPin(submittedPin))
+    check(submittedPin.all { it == 0.toByte() })
+    val detachedPin = controller.takePendingCardPin()
+    check(detachedPin != null)
+    detachedPin.cancel()
+    val cancelledPin = byteArrayOf(0x35, 0x36, 0x37, 0x38)
+    check(controller.stagePendingCardPin(cancelledPin))
+    check(cancelledPin.all { it == 0.toByte() })
+    controller.pauseDisplay()
+    check(controller.takePendingCardPin() == null) { "rotation/background must erase a PIN awaiting the card" }
+    controller.foreground()
     controller.beginImport()
     idle()
     check(controller.state.value.page == HostPage.IMPORT)
@@ -113,5 +125,15 @@ fun main() = runBlocking {
     wrongThread.start()
     wrongThread.join()
     check(wrongThreadBytes.all { it == 0.toByte() })
+    val wrongThreadPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    val wrongThreadPinAction = Thread {
+        try {
+            interrupted.stagePendingCardPin(wrongThreadPin)
+            error("wrong-thread PIN action accepted")
+        } catch (_: IllegalStateException) { }
+    }
+    wrongThreadPinAction.start()
+    wrongThreadPinAction.join()
+    check(wrongThreadPin.all { it == 0.toByte() })
     println("PASS: native host session, explicit passphrase, input wiping, deadline boundary, no extension, idempotent shutdown fresh state, busy rejection and shutdown during JNI")
 }

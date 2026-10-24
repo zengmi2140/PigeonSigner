@@ -31,6 +31,7 @@ import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.bindings.SignProgress
 import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.TransactionObserver
+import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
@@ -101,6 +102,7 @@ class SessionController(
     private var closing = false
     private var prefix: WordPrefix? = null
     private var typedPassphrase: SecretPassphrase? = null
+    private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     private var unicodeScalar = 0
     private var unicodeLength = 0
 
@@ -408,6 +410,7 @@ class SessionController(
     private fun clearInputBuffers() {
         prefix?.close(); prefix = null
         typedPassphrase?.close(); typedPassphrase = null
+        clearPendingCardPin()
         resetUnicode()
     }
     fun showCameraCheck() = navigate(HostPage.CAMERA_CHECK, HostPage.GUIDE)
@@ -543,8 +546,42 @@ class SessionController(
         if (!closing) update { it.copy(endConfirmation = false) }
     }
 
+    /** Transfers PIN bytes to a one-use Rust handle before starting the NFC wait. */
+    fun stagePendingCardPin(bytes: ByteArray): Boolean {
+        try {
+            checkOwner()
+            if (!available()) return false
+            clearPendingCardPin()
+            pendingCardPin = pendingCardPinClearing(bytes)
+            return true
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    /** Detaches the handle for exactly one WalletSession authorization call. */
+    fun takePendingCardPin(): PendingCardPin? {
+        checkOwner()
+        if (!available()) {
+            clearPendingCardPin()
+            return null
+        }
+        return pendingCardPin.also { pendingCardPin = null }
+    }
+
+    fun cancelPendingCardPin() {
+        checkOwner()
+        clearPendingCardPin()
+    }
+
+    private fun clearPendingCardPin() {
+        pendingCardPin?.cancel()
+        pendingCardPin = null
+    }
+
     fun pauseDisplay() {
         checkOwner()
+        clearPendingCardPin()
         if (!closing && state.value.foreground) {
             update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,scanCameraRunning=false,scanPercent=0,scanRevision=it.scanRevision+1) }
         }
@@ -553,6 +590,7 @@ class SessionController(
     fun background() {
         checkOwner()
         if (closing) return
+        clearPendingCardPin()
         pauseDisplay()
         update {it.copy(reviewConfirmed=false)}
         if(state.value.page==HostPage.SIGNING || state.value.page==HostPage.INTERRUPTED) {

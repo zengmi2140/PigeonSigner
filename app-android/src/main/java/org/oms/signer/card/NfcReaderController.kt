@@ -60,6 +60,7 @@ internal class NfcReaderController(
     private var connecting = false
     private var activeChannel: IsoDepCardChannel? = null
     private var onConnected: ((CardChannel) -> Unit)? = null
+    private var onPinAttemptCancelled: () -> Unit = {}
     private val pendingLock = Any()
     private var pendingTransport: CloseOnceIsoDepTransport? = null
 
@@ -67,6 +68,10 @@ internal class NfcReaderController(
         if (destroyed) return
         foreground = true
         refreshAndEnable()
+    }
+
+    fun setOnPinAttemptCancelled(callback: () -> Unit) {
+        onPinAttemptCancelled = callback
     }
 
     /** Backgrounding is terminal for this tap attempt; returning requires a fresh user action. */
@@ -83,6 +88,7 @@ internal class NfcReaderController(
     }
 
     fun stop() {
+        val wasRequested = requested
         requested = false
         connecting = false
         generation += 1
@@ -95,6 +101,7 @@ internal class NfcReaderController(
             pendingTransport.also { pendingTransport = null }
         }
         pending?.close()
+        if (wasRequested) onPinAttemptCancelled()
         val availability = currentAvailability()
         mutableState.value = NfcReaderState(availability, NfcReaderStatus.IDLE, generation)
     }
@@ -115,10 +122,12 @@ internal class NfcReaderController(
         when (availability) {
             NfcAvailability.NO_HARDWARE -> {
                 disableReaderMode()
+                onPinAttemptCancelled()
                 mutableState.value = NfcReaderState(availability, NfcReaderStatus.UNAVAILABLE, generation)
             }
             NfcAvailability.DISABLED -> {
                 disableReaderMode()
+                onPinAttemptCancelled()
                 mutableState.value = NfcReaderState(availability, NfcReaderStatus.NFC_DISABLED, generation)
             }
             NfcAvailability.ENABLED -> enableReaderMode()
@@ -136,6 +145,7 @@ internal class NfcReaderController(
             mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.SCANNING, generation)
         } catch (_: RuntimeException) {
             readerEnabled = false
+            onPinAttemptCancelled()
             mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
         }
     }
@@ -149,6 +159,7 @@ internal class NfcReaderController(
             worker.execute { connectTag(tag, token) }
         } catch (_: RejectedExecutionException) {
             connecting = false
+            onPinAttemptCancelled()
             mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
         }
     }
@@ -164,6 +175,7 @@ internal class NfcReaderController(
             mainExecutor.execute {
                 if (isCurrent(token)) {
                     connecting = false
+                    onPinAttemptCancelled()
                     enableReaderMode()
                     mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.UNSUPPORTED_TAG, generation)
                 }
@@ -198,6 +210,7 @@ internal class NfcReaderController(
                     } catch (_: RuntimeException) {
                         activeChannel = null
                         channel.close()
+                        onPinAttemptCancelled()
                         mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
                     }
                 } else {
@@ -217,6 +230,7 @@ internal class NfcReaderController(
         mainExecutor.execute {
             if (isCurrent(token)) {
                 connecting = false
+                onPinAttemptCancelled()
                 enableReaderMode()
                 mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTION_FAILED, generation)
             }

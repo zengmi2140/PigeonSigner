@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
             }
         })[SessionController::class.java]
+        nfcReader.setOnPinAttemptCancelled(session::cancelPendingCardPin)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(screenOff, filter)

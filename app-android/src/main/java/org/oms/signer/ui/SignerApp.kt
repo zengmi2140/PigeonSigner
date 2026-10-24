@@ -30,10 +30,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,6 +62,7 @@ import org.oms.signer.session.HostError
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.PinInputBuffer
 
 private val Ink = Color(0xff222222)
 private val Muted = Color(0xff666666)
@@ -403,6 +406,64 @@ fun SignerApp(
         Text(label, fontSize = 15.sp)
     }
 }
+
+/** PIN-only keypad. It never creates a text field, String value, or saveable secret state. */
+@Composable internal fun CardPinKeyboard(onSubmit: (ByteArray) -> Boolean, onCancel: () -> Unit) {
+    val input = remember { PinInputBuffer() }
+    var length by remember { mutableStateOf(0) }
+    var submitted by remember { mutableStateOf(false) }
+    val latestCancel by rememberUpdatedState(onCancel)
+    DisposableEffect(input) {
+        onDispose {
+            input.close()
+            latestCancel()
+        }
+    }
+
+    Kicker("卡片 PIN")
+    Heading("输入 PIN 后贴卡")
+    Body("PIN 只通过本页数字键盘输入。确认后交给 Rust 临时保管；每次授权失败都要重新输入。")
+    Text(if (length == 0) "未输入" else "●".repeat(length),
+        Modifier.semantics { contentDescription = "PIN 长度 $length 位" },
+        fontFamily = FontFamily.Monospace, fontSize = 22.sp)
+    if (submitted) Body("PIN 已交给 Rust 临时保管。请贴卡继续；取消或切到后台会清除，失败后需重新输入。")
+    for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (digit in row) Key(Modifier.weight(1f), digit.toString(), "数字键 $digit",
+                !submitted && length < 16) {
+                if (input.appendDigit(digit)) length = input.length
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Key(Modifier.weight(1f), "清空", "清空 PIN", !submitted && length > 0) {
+            input.clear()
+            length = input.length
+        }
+        Key(Modifier.weight(1f), "0", "数字键 0", !submitted && length < 16) {
+            if (input.appendDigit(0)) length = input.length
+        }
+        Key(Modifier.weight(1f), "退格", "删除 PIN 末位", !submitted && length > 0) {
+            input.backspace()
+            length = input.length
+        }
+    }
+    Action("确认 PIN 并等待贴卡", enabled = !submitted && length in 4..16) {
+        val bytes = input.takeValidatedBytes() ?: return@Action
+        length = input.length
+        try {
+            submitted = onSubmit(bytes)
+        } finally {
+            bytes.fill(0)
+        }
+    }
+    Action("取消授权", primary = false, onClick = {
+        input.close()
+        length = 0
+        onCancel()
+    })
+}
+
 @Composable private fun Kicker(text: String) { Text(text, fontSize = 12.sp, color = Muted, fontWeight = FontWeight.Bold) }
 @Composable internal fun Heading(text: String) { Text(text, fontSize = 28.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold) }
 @Composable internal fun Body(text: String) { Text(text, fontSize = 16.sp, lineHeight = 25.sp, color = Muted) }

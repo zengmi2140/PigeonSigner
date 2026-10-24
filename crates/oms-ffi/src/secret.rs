@@ -1,6 +1,7 @@
 //! Secret-bearing handles. No secret content is readable or printable through FFI.
 use crate::backend::SessionBackend;
 use oms_core::CurrentWallet;
+use oms_signer_satochip::SecretPin;
 use oms_signer_seed::SeedImport;
 use std::{
     fmt,
@@ -24,6 +25,12 @@ pub struct WalletSession {
     pub(crate) state: Mutex<Option<WalletState>>,
     pub(crate) revision: std::sync::atomic::AtomicU64,
     pub(crate) id: u64,
+}
+
+/// One user-authorized PIN submission. The PIN is consumed once or erased on cancellation/drop.
+#[derive(uniffi::Object)]
+pub struct PendingCardPin {
+    pub(crate) pin: Mutex<Option<SecretPin>>,
 }
 
 pub(crate) struct WalletOperation<'a>(&'a WalletSession);
@@ -68,6 +75,11 @@ impl fmt::Debug for WalletSession {
         f.write_str("<redacted>")
     }
 }
+impl fmt::Debug for PendingCardPin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
 impl fmt::Debug for WalletState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
@@ -81,6 +93,11 @@ impl Drop for SeedEntry {
 impl Drop for WalletSession {
     fn drop(&mut self) {
         self.end_session();
+    }
+}
+impl Drop for PendingCardPin {
+    fn drop(&mut self) {
+        self.pin.get_mut().unwrap_or_else(|e| e.into_inner()).take();
     }
 }
 

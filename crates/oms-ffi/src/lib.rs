@@ -10,7 +10,7 @@ mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
-pub use secret::{SeedEntry, Transaction, WalletSession};
+pub use secret::{PendingCardPin, SeedEntry, Transaction, WalletSession};
 pub use types::{
     AccountExportView, AddressChain, AddressResult, AppNetwork, ImportStep, SessionError,
     WalletSnapshot,

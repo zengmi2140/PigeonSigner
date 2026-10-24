@@ -4,8 +4,8 @@ use crate::backend::{
 };
 use crate::secret::{WalletOperation, WalletState};
 use crate::{
-    AddressChain, AddressResult, AppNetwork, ImportStep, SeedEntry, SessionError, WalletSession,
-    WalletSnapshot,
+    AddressChain, AddressResult, AppNetwork, ImportStep, PendingCardPin, SeedEntry, SessionError,
+    WalletSession, WalletSnapshot,
 };
 use oms_core::{AddressCheck, CurrentWallet};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
@@ -88,19 +88,56 @@ impl SeedEntry {
 }
 
 #[uniffi::export]
+impl PendingCardPin {
+    #[uniffi::constructor]
+    pub fn new(pin: Vec<u8>) -> Result<Arc<Self>, SessionError> {
+        let mut pin = Zeroizing::new(pin);
+        if !(4..=16).contains(&pin.len()) || !pin.iter().all(u8::is_ascii_digit) {
+            return Err(SessionError::InvalidPin);
+        }
+        let secret = oms_signer_satochip::SecretPin::new(std::mem::take(&mut *pin))
+            .map_err(|_| SessionError::InvalidPin)?;
+        Ok(Arc::new(Self {
+            pin: Mutex::new(Some(secret)),
+        }))
+    }
+
+    /// Erases a PIN that is waiting for the user to present a card.
+    pub fn cancel(&self) {
+        self.pin.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+impl PendingCardPin {
+    pub(crate) fn take(&self) -> Result<oms_signer_satochip::SecretPin, SessionError> {
+        self.pin
+            .lock()
+            .map_err(|_| SessionError::Internal)?
+            .take()
+            .ok_or(SessionError::InvalidState)
+    }
+}
+
+#[uniffi::export]
 impl WalletSession {
     /// Creates a card wallet from an independently confirmed Authentikey and wallet fingerprint.
     /// The PIN is used for this authorization only and is never retained by the session.
     #[uniffi::constructor]
     pub fn new_card(
         channel: Arc<crate::CardChannelAdapter>,
-        pin: Vec<u8>,
+        pin: Arc<PendingCardPin>,
         trusted_authentikey: Vec<u8>,
         fingerprint: Vec<u8>,
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<Self>, SessionError> {
-        let mut pin = Zeroizing::new(pin);
+        let pin = match pin.take() {
+            Ok(pin) => pin,
+            Err(error) => {
+                oms_signer_api::CardChannel::close(channel.as_ref());
+                return Err(error);
+            }
+        };
         let (authentikey, identity) = match card_identity(&trusted_authentikey) {
             Ok(identity) => identity,
             Err(error) => {
@@ -112,8 +149,7 @@ impl WalletSession {
             oms_signer_api::CardChannel::close(channel.as_ref());
             return Err(SessionError::FingerprintMismatch);
         };
-        let authorization =
-            authorize_card(Arc::clone(&channel), std::mem::take(&mut *pin), identity)?;
+        let authorization = authorize_card(Arc::clone(&channel), pin, identity)?;
         let wallet = match establish_card_wallet(
             authorization.as_ref(),
             fingerprint,
@@ -152,9 +188,15 @@ impl WalletSession {
     pub fn install_card_authorization(
         &self,
         channel: Arc<crate::CardChannelAdapter>,
-        pin: Vec<u8>,
+        pin: Arc<PendingCardPin>,
     ) -> Result<(), SessionError> {
-        let mut pin = Zeroizing::new(pin);
+        let pin = match pin.take() {
+            Ok(pin) => pin,
+            Err(error) => {
+                oms_signer_api::CardChannel::close(channel.as_ref());
+                return Err(error);
+            }
+        };
         let setup = (|| {
             let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
@@ -188,8 +230,7 @@ impl WalletSession {
         let mut pending_authorization: Option<Arc<CardAuthorization>> = None;
         let result = (|| {
             let (_, identity) = card_identity(&backend.trusted_authentikey)?;
-            let authorization =
-                authorize_card(Arc::clone(&channel), std::mem::take(&mut *pin), identity)?;
+            let authorization = authorize_card(Arc::clone(&channel), pin, identity)?;
             pending_authorization = Some(Arc::clone(&authorization));
             wallet.verify_backend(authorization.signer.as_ref())?;
 

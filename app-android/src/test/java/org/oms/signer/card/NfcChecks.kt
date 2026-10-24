@@ -100,12 +100,43 @@ fun main() {
         platform, IsoDepTransportFactory { null },
         Executors.newSingleThreadExecutor(), Executor { it.run() },
     )
+    var unsupportedPinCancellations = 0
+    unsupportedController.setOnPinAttemptCancelled { unsupportedPinCancellations++ }
     unsupportedController.onForeground()
     unsupportedController.start { error("a non-ISO-DEP tag cannot produce a channel") }
     platform.discover(TestTag())
     check(unsupportedController.awaitStatus(NfcReaderStatus.UNSUPPORTED_TAG))
+    check(unsupportedPinCancellations == 1) { "an unsupported tag must discard its staged PIN" }
     check(platform.enables >= 2) { "reader mode should resume after an unsupported tag" }
     unsupportedController.destroy()
+
+    val waitingPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val waitingController = NfcReaderController(
+        waitingPlatform, IsoDepTransportFactory { null },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    var waitingPinCancellations = 0
+    waitingController.setOnPinAttemptCancelled { waitingPinCancellations++ }
+    waitingController.onForeground()
+    waitingController.start { error("a cancelled wait cannot produce a channel") }
+    waitingController.stop()
+    check(waitingPinCancellations == 1) { "cancelling the tap wait must discard its staged PIN" }
+    waitingController.destroy()
+
+    val failedPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val failedController = NfcReaderController(
+        failedPlatform, IsoDepTransportFactory { throw IOException("synthetic connection failure") },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    var failedPinCancellations = 0
+    failedController.setOnPinAttemptCancelled { failedPinCancellations++ }
+    failedController.onForeground()
+    failedController.start { error("a failed connection cannot produce a channel") }
+    failedPlatform.discover(TestTag())
+    check(failedController.awaitStatus(NfcReaderStatus.CONNECTION_FAILED))
+    check(failedPinCancellations == 1) { "a connection failure must discard its staged PIN" }
+    failedController.stop()
+    failedController.destroy()
 
     val links = Collections.synchronizedList(mutableListOf<TestIsoDep>())
     val connectedPlatform = TestNfcPlatform(NfcAvailability.ENABLED)

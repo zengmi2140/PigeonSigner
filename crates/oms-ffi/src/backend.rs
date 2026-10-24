@@ -13,7 +13,6 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
-use zeroize::Zeroizing;
 
 pub(crate) enum SessionBackend {
     Seed(Arc<SeedSigner>),
@@ -305,23 +304,11 @@ impl SignProgressListener for GenerationBoundListener<'_> {
 
 pub(crate) fn authorize_card(
     channel: Arc<CardChannelAdapter>,
-    pin: Vec<u8>,
+    pin: SecretPin,
     identity: ConfirmedCardIdentity,
 ) -> Result<Arc<CardAuthorization>, SessionError> {
-    let mut pin = Zeroizing::new(pin);
-    let secret_pin = match SecretPin::new(std::mem::take(&mut *pin)) {
-        Ok(pin) => pin,
-        Err(SatochipError::InvalidPinLength) => {
-            channel.close();
-            return Err(SessionError::InvalidPin);
-        }
-        Err(_) => {
-            channel.close();
-            return Err(SessionError::CardAuthorizationFailed);
-        }
-    };
     let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let signer = match SatochipSigner::authorize(signer_channel, secret_pin, identity) {
+    let signer = match SatochipSigner::authorize(signer_channel, pin, identity) {
         Ok(signer) => Arc::new(signer),
         Err(error) => {
             channel.close();
