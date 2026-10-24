@@ -165,15 +165,10 @@ impl WalletSession {
                 return Err(error);
             }
         };
+        // The setup tap proves the current account but is not retained for a
+        // later transaction; each signing attempt requires a fresh tap/PIN.
+        authorization.close(true);
         let backend = CardBackend::new(authentikey);
-        let (generation, previous) = backend.begin_authorization()?;
-        previous.close(true);
-        if let Err(authorization) =
-            backend.install_authorization(generation, Arc::clone(&authorization))
-        {
-            authorization.close(true);
-            return Err(SessionError::InvalidState);
-        }
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
@@ -355,6 +350,21 @@ impl WalletSession {
     }
 }
 impl WalletSession {
+    /// Revokes a card tap after its signer call has returned, when it is safe to
+    /// close the transport and release the signer synchronously.
+    pub(crate) fn close_card_authorization_after_operation(&self) {
+        let backend = {
+            let guard = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            guard.as_ref().and_then(|state| match &state.backend {
+                crate::backend::SessionBackend::Card(backend) => Some(Arc::clone(backend)),
+                crate::backend::SessionBackend::Seed(_) => None,
+            })
+        };
+        if let Some(backend) = backend {
+            backend.close_authorization(true);
+        }
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, Option<WalletState>>, SessionError> {
         self.state.lock().map_err(|_| SessionError::Internal)
     }

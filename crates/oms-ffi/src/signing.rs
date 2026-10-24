@@ -265,6 +265,9 @@ impl Transaction {
         let authorization_lost_while_authorizing = lease.is_card()
             && !lease.is_current()
             && matches!(flow.state(), FlowState::Authorizing);
+        if lease.is_card() {
+            self.owner.close_card_authorization_after_operation();
+        }
         if !authorization_lost_while_authorizing
             && (result.is_err()
                 || self.cancel.is_cancelled()

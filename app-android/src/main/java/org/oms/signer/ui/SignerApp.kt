@@ -545,6 +545,8 @@ internal fun SignerApp(
         if (state.cardMode && state.cardTargetNetwork != null && state.cardTargetAccount != null) {
             Body("本次操作会将当前钱包更改为 ${if (state.cardTargetNetwork == AppNetwork.SIGNET) "signet" else "比特币主网"}、账户 ${state.cardTargetAccount}。旧交易已清除；授权成功且账户读取通过后才会切换钱包。")
             Body("卡片钱包更改网络或账户前必须重新贴卡并重新输入 PIN。")
+        } else if (state.cardMode) {
+            Body("本次新授权会由 core 再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡、输入 PIN，并明确选择续签。")
         }
         if (state.cardIdentityResult != null) Body("首次引导通道已关闭。请重新贴卡并再次输入 PIN。")
     }

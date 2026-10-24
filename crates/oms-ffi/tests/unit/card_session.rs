@@ -44,24 +44,6 @@ fn fixture() -> (Vec<u16>, Vec<u8>) {
     (indices, psbt)
 }
 
-struct IdleChannel;
-
-impl CardChannel for IdleChannel {
-    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
-        Ok(vec![0x90, 0x00])
-    }
-
-    fn is_connected(&self) -> bool {
-        true
-    }
-
-    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
-        Ok(())
-    }
-
-    fn close(&self) {}
-}
-
 #[derive(Default)]
 struct ProbeState {
     transmits: std::sync::atomic::AtomicU64,
@@ -122,13 +104,21 @@ fn wallet_with_card_backend(
     seed: &TestSeedSigner,
     backend: Arc<CardBackend>,
 ) -> Arc<WalletSession> {
-    let account_path = bip84_account_path(Network::Signet, 0).expect("account path");
+    wallet_with_card_backend_on_network(seed, backend, Network::Signet)
+}
+
+fn wallet_with_card_backend_on_network(
+    seed: &TestSeedSigner,
+    backend: Arc<CardBackend>,
+    network: Network,
+) -> Arc<WalletSession> {
+    let account_path = bip84_account_path(network, 0).expect("account path");
     let fingerprint = seed
         .get_account(&account_path)
         .expect("account data")
         .master_fingerprint;
-    let wallet = CurrentWallet::establish(seed, fingerprint, Network::Signet, 0)
-        .expect("wallet matches backend");
+    let wallet =
+        CurrentWallet::establish(seed, fingerprint, network, 0).expect("wallet matches backend");
     Arc::new(WalletSession {
         state: Mutex::new(Some(WalletState {
             backend: SessionBackend::Card(backend),
@@ -139,6 +129,28 @@ fn wallet_with_card_backend(
         revision: std::sync::atomic::AtomicU64::new(0),
         id: crate::signing::next_session_id().expect("session id"),
     })
+}
+
+fn three_input_fixture() -> Vec<u8> {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/psbt/shieldsigner.json"
+    ))
+    .expect("external PSBT vectors");
+    let case = vectors["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|case| case["id"] == "NORMAL-4_multi_input")
+        .expect("external three-input vector");
+    assert_eq!(
+        case["expected"]["signed_inputs"],
+        serde_json::json!([0, 1, 2])
+    );
+    case["psbt_base64"]
+        .as_str()
+        .expect("PSBT")
+        .as_bytes()
+        .to_vec()
 }
 
 struct NoEvents;
@@ -252,6 +264,7 @@ fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vect
     let snapshot = wallet.snapshot().expect("wallet snapshot");
     assert_eq!(snapshot.fingerprint, expected_fingerprint);
     assert_eq!(snapshot.path, "m/84h/1h/0h");
+    assert!(wallet_state.closed.load(Ordering::SeqCst));
 
     let exported = wallet.export_account().expect("account export");
     let hex = |bytes: &[u8]| {
@@ -282,9 +295,50 @@ fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vect
             .expect("change address"),
         change[0].as_str().expect("change address")
     );
-    assert!(!wallet_state.closed.load(Ordering::SeqCst));
+    assert!(wallet_state.closed.load(Ordering::SeqCst));
     wallet.end_session();
     assert!(wallet_state.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn card_wallet_construction_requires_a_fresh_tap_before_signing() {
+    let (indices, psbt) = fixture();
+    let signer = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("test signer"));
+    let path = bip84_account_path(Network::Signet, 0).expect("account path");
+    let fingerprint = signer
+        .get_account(&path)
+        .expect("account data")
+        .master_fingerprint;
+    let channel_state = Arc::new(ProbeState::default());
+    let authorization =
+        fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&channel_state));
+    assert_eq!(
+        authorization
+            .read_master_fingerprint(AppNetwork::Signet, 0)
+            .expect("preview fingerprint"),
+        fingerprint
+    );
+    let wallet = WalletSession::new_card_from_authorization(
+        authorization,
+        fingerprint.to_vec(),
+        AppNetwork::Signet,
+        0,
+    )
+    .expect("confirmed card wallet");
+    assert!(channel_state.closed.load(Ordering::SeqCst));
+
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("public wallet remains usable after setup tap closes");
+    let review = transaction.review().expect("transaction review");
+    assert_eq!(
+        transaction.sign(review.transaction_id, Box::new(IgnoreEvents)),
+        Err(crate::SessionError::CardAuthorizationRequired),
+        "a card signing operation must require a fresh authorization"
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 0);
+    assert!(transaction.signed_psbt().is_err());
 }
 
 #[test]
@@ -396,10 +450,11 @@ fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
             }),
     );
     let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    let first_channel = Arc::new(ProbeState::default());
     install_fake_authorization(
         &backend,
         first.clone(),
-        CardChannelAdapter::new(Box::new(IdleChannel)),
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&first_channel)))),
         || {},
     );
     let wallet = wallet_with_card_backend(&first, backend.clone());
@@ -412,15 +467,16 @@ fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
     transaction
         .sign(review.transaction_id, Box::new(IgnoreEvents))
         .expect("first signing attempt");
+    assert!(
+        first_channel.closed.load(Ordering::SeqCst),
+        "every card signing attempt must revoke and close its one-tap authorization"
+    );
     assert_eq!(transaction.status().unwrap().progress.completed, 1);
     assert_eq!(
         transaction.status().unwrap().state,
         crate::SignState::Interrupted
     );
 
-    wallet
-        .close_card_authorization()
-        .expect("close first tap authorization");
     assert_eq!(
         transaction.review().unwrap().transaction_id,
         review.transaction_id
@@ -432,10 +488,11 @@ fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
     );
 
     let second = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("new signer"));
+    let second_channel = Arc::new(ProbeState::default());
     install_fake_authorization(
         &backend,
         second,
-        CardChannelAdapter::new(Box::new(IdleChannel)),
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&second_channel)))),
         || {},
     );
     transaction
@@ -447,6 +504,182 @@ fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
     );
     assert_eq!(transaction.status().unwrap().progress.completed, 2);
     assert!(!transaction.signed_psbt().unwrap().is_empty());
+    assert!(
+        second_channel.closed.load(Ordering::SeqCst),
+        "a resumed signing attempt must also close its authorization"
+    );
+
+    let (_, psbt) = fixture();
+    let rejected = wallet
+        .clone()
+        .import_transaction(psbt)
+        .expect("second transaction review");
+    let rejected_review = rejected.review().expect("second review");
+    let bad_signer = Arc::new(
+        TestSeedSigner::from_word_indices(&indices, b"")
+            .expect("fault-injected test signer")
+            .with_faults(Faults {
+                fail_at: Some((0, oms_signer_api::ItemFailure::PublicKeyMismatch)),
+                ..Faults::default()
+            }),
+    );
+    let failed_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        bad_signer,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&failed_channel)))),
+        || {},
+    );
+    rejected
+        .sign(rejected_review.transaction_id, Box::new(IgnoreEvents))
+        .expect("core records backend refusal in transaction state");
+    assert_eq!(rejected.status().unwrap().state, crate::SignState::Rejected);
+    assert_eq!(rejected.status().unwrap().progress.completed, 0);
+    assert!(rejected.signed_psbt().is_err());
+    assert!(failed_channel.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_progress() {
+    let psbt = three_input_fixture();
+    let first = Arc::new(TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    }));
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    let first_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        first.clone(),
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&first_channel)))),
+        || {},
+    );
+    let wallet = wallet_with_card_backend_on_network(&first, backend.clone(), Network::Bitcoin);
+    let transaction = wallet
+        .clone()
+        .import_transaction(psbt.clone())
+        .expect("three-input vector review");
+    let review = transaction.review().expect("review");
+    assert_eq!(review.input_count, 3);
+
+    transaction
+        .sign(review.transaction_id, Box::new(IgnoreEvents))
+        .expect("first tap signs one verified input, then disconnects");
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Interrupted
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 1);
+    assert_eq!(transaction.status().unwrap().progress.total, 3);
+    assert!(transaction.signed_psbt().is_err());
+    assert!(first_channel.closed.load(Ordering::SeqCst));
+    assert_eq!(
+        transaction.resume(review.transaction_id, Box::new(IgnoreEvents)),
+        Err(crate::SessionError::CardAuthorizationRequired)
+    );
+
+    let second = Arc::new(TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Timeout)),
+        ..Faults::default()
+    }));
+    let second_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        second,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&second_channel)))),
+        || {},
+    );
+    transaction
+        .resume(review.transaction_id, Box::new(IgnoreEvents))
+        .expect("second tap resumes only the two unfinished inputs");
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Interrupted
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 2);
+    assert_eq!(transaction.status().unwrap().progress.total, 3);
+    assert!(second_channel.closed.load(Ordering::SeqCst));
+
+    let third = Arc::new(TestSeedSigner::new());
+    let third_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        third,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&third_channel)))),
+        || {},
+    );
+    transaction
+        .resume(review.transaction_id, Box::new(IgnoreEvents))
+        .expect("third tap resumes the same flow and finishes the last input");
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Export
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 3);
+    assert_eq!(transaction.status().unwrap().progress.total, 3);
+    assert!(!transaction.signed_psbt().unwrap().is_empty());
+    assert!(third_channel.closed.load(Ordering::SeqCst));
+
+    let before_first = wallet
+        .clone()
+        .import_transaction(psbt.clone())
+        .expect("second review");
+    let before_first_review = before_first.review().expect("second review");
+    let fourth = Arc::new(TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((0, InterruptReason::Disconnected)),
+        ..Faults::default()
+    }));
+    let fourth_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        fourth,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&fourth_channel)))),
+        || {},
+    );
+    before_first
+        .sign(before_first_review.transaction_id, Box::new(IgnoreEvents))
+        .expect("interruption before the first input");
+    assert_eq!(before_first.status().unwrap().progress.completed, 0);
+    assert!(fourth_channel.closed.load(Ordering::SeqCst));
+
+    let near_final = Arc::new(TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((2, InterruptReason::Disconnected)),
+        ..Faults::default()
+    }));
+    let fifth_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        near_final,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&fifth_channel)))),
+        || {},
+    );
+    before_first
+        .resume(before_first_review.transaction_id, Box::new(IgnoreEvents))
+        .expect("two inputs verify before the last tap is interrupted");
+    assert_eq!(
+        before_first.status().unwrap().state,
+        crate::SignState::Interrupted
+    );
+    assert_eq!(before_first.status().unwrap().progress.completed, 2);
+    assert!(fifth_channel.closed.load(Ordering::SeqCst));
+
+    let sixth = Arc::new(TestSeedSigner::new());
+    let sixth_channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        sixth,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&sixth_channel)))),
+        || {},
+    );
+    before_first
+        .resume(before_first_review.transaction_id, Box::new(IgnoreEvents))
+        .expect("last tap resumes the same transaction");
+    assert_eq!(
+        before_first.status().unwrap().state,
+        crate::SignState::Export
+    );
+    assert_eq!(before_first.status().unwrap().progress.completed, 3);
+    assert!(sixth_channel.closed.load(Ordering::SeqCst));
 }
 
 #[derive(Default)]

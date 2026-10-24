@@ -34,6 +34,7 @@ import org.oms.signer.bindings.WalletSnapshot
 import org.oms.signer.bindings.Transaction
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.bindings.SignProgress
+import org.oms.signer.bindings.SignSnapshot
 import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
@@ -42,6 +43,12 @@ import org.oms.signer.bindings.PendingCardPin
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTITY, CARD_BOOTSTRAP, CARD_IDENTITY_MATCH, CARD_REAUTHORIZE, CARD_AUTHORIZED, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 enum class HostError { INVALID_WORD, INVALID_CHECKSUM, INVALID_PASSPHRASE, INVALID_CODEPOINT, INVALID_ACCOUNT, INVALID_CARD_IDENTITY, CARD_AUTHORIZATION, SESSION_ENDED, INTERNAL }
 data class RejectionView(val code: String, val reason: String)
+private data class PendingCardSigning(
+    val sessionId: ULong,
+    val transactionId: ULong,
+    val resume: Boolean,
+    val returnPage: HostPage,
+)
 
 data class HostState(
     val page: HostPage,
@@ -123,6 +130,7 @@ class SessionController(
     private var cardIdentity: TrustedCardIdentity? = null
     private var cardTapAuthorization: CardTapAuthorization? = null
     private var pendingCardAccount: Pair<AppNetwork, UInt>? = null
+    private var pendingCardSigning: PendingCardSigning? = null
     private var cardReturnPage: HostPage? = null
     private var unicodeScalar = 0
     private var unicodeLength = 0
@@ -268,33 +276,108 @@ class SessionController(
             state.value.page!=(if(resume)HostPage.INTERRUPTED else HostPage.REVIEW) ||
             (!resume && !state.value.reviewConfirmed))return
         val current=transaction ?: return
+        if (state.value.cardMode) {
+            beginCardSigning(shown, resume)
+            return
+        }
         val started=generation
-        val observer=object:TransactionObserver {
-            override fun onProgress(progress: SignProgress) {
-                scope.launch {
-                    val active=state.value.review
-                    if(!closing && generation==started && state.value.page==HostPage.SIGNING &&
-                        active?.sessionId==shown.sessionId && active.transactionId==shown.transactionId &&
-                        progress.sessionId==shown.sessionId && progress.transactionId==shown.transactionId) {
-                        update {it.copy(signProgress=progress)}
-                    }
+        val observer=transactionObserver(shown, started)
+        update {it.copy(page=HostPage.SIGNING,signProgress=null,signReason=null,signedPsbt=null)}
+        submit(work={
+            runTransactionSigning(current, transactionId, resume, observer)
+        }) { result -> applyTransactionSigningResult(result) }
+    }
+
+    private fun beginCardSigning(review: ReviewSnapshot, resume: Boolean) {
+        val currentWallet = wallet ?: return
+        val returnPage = if (resume) HostPage.INTERRUPTED else HostPage.REVIEW
+        val request = PendingCardSigning(
+            review.sessionId,
+            review.transactionId,
+            resume,
+            returnPage,
+        )
+        pendingCardSigning = request
+        cardReturnPage = returnPage
+        val token = cardAttemptGate.begin()
+        submit(work = { currentWallet.closeCardAuthorization() }) {
+            if (pendingCardSigning != request) return@submit
+            update { it.copy(
+                page = HostPage.CARD_REAUTHORIZE,
+                cardIdentityReference = it.cardAuthentikey,
+                cardTargetNetwork = null,
+                cardTargetAccount = null,
+                cardWaitingForTap = false,
+                cardAttemptToken = token,
+                cardPinRevision = it.cardPinRevision + 1,
+                cardMessage = if (resume) {
+                    "交易已中断。请重新贴卡并输入 PIN；确认新授权后只会继续签未完成的输入。"
+                } else {
+                    "交易审核已确认。请重新贴卡并输入 PIN 以签名。"
+                },
+                reviewConfirmed = false,
+                signReason = null,
+                signedPsbt = null,
+            ) }
+        }
+    }
+
+    private fun transactionObserver(review: ReviewSnapshot, started: Long) = object : TransactionObserver {
+        override fun onProgress(progress: SignProgress) {
+            scope.launch {
+                val active = state.value.review
+                if (!closing && generation == started && state.value.page == HostPage.SIGNING &&
+                    active?.sessionId == review.sessionId && active.transactionId == review.transactionId &&
+                    progress.sessionId == review.sessionId && progress.transactionId == review.transactionId) {
+                    update { it.copy(signProgress = progress) }
                 }
             }
         }
-        update {it.copy(page=HostPage.SIGNING,signProgress=null,signReason=null,signedPsbt=null)}
-        submit(work={
-            if(resume)current.resume(transactionId,observer) else current.sign(transactionId,observer)
-            val status=current.status()
-            Pair(status,if(status.state==SignState.EXPORT)current.signedPsbt() else null)
-        }) {result ->
-            val status=result.first
-            when(status.state) {
-                SignState.EXPORT -> update {it.copy(page=HostPage.SIGNED_QR,signProgress=status.progress,signedPsbt=result.second)}
-                SignState.INTERRUPTED -> update {it.copy(page=HostPage.INTERRUPTED,signProgress=status.progress,signReason=status.reason,reviewConfirmed=false)}
-                SignState.REJECTED -> update {it.copy(page=HostPage.REJECTED,review=null,reviewConfirmed=false,
-                    rejection=RejectionView("signing_rejected",status.reason ?: "签名未通过 core 核验"))}
-                else -> endSession()
-            }
+    }
+
+    private fun runTransactionSigning(
+        current: Transaction,
+        transactionId: ULong,
+        resume: Boolean,
+        observer: TransactionObserver,
+    ): Pair<SignSnapshot, ByteArray?> {
+        var failure: Exception? = null
+        try {
+            if (resume) current.resume(transactionId, observer) else current.sign(transactionId, observer)
+        } catch (caught: Exception) {
+            failure = caught
+        }
+        val status = current.status()
+        if (failure != null && status.state !in setOf(SignState.EXPORT, SignState.INTERRUPTED, SignState.REJECTED)) {
+            throw failure
+        }
+        val signed = if (status.state == SignState.EXPORT) current.signedPsbt() else null
+        return status to signed
+    }
+
+    private fun applyTransactionSigningResult(result: Pair<SignSnapshot, ByteArray?>) {
+        val (status, signedPsbt) = result
+        when (status.state) {
+            SignState.EXPORT -> update { it.copy(
+                page = HostPage.SIGNED_QR,
+                signProgress = status.progress,
+                signedPsbt = signedPsbt,
+                cardMessage = null,
+            ) }
+            SignState.INTERRUPTED -> update { it.copy(
+                page = HostPage.INTERRUPTED,
+                signProgress = status.progress,
+                signReason = status.reason,
+                reviewConfirmed = false,
+                cardMessage = null,
+            ) }
+            SignState.REJECTED -> update { it.copy(
+                page = HostPage.REJECTED,
+                review = null,
+                reviewConfirmed = false,
+                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过 core 核验"),
+            ) }
+            else -> endSession()
         }
     }
     fun finishTransaction() {
@@ -742,7 +825,8 @@ class SessionController(
         try {
             checkOwner()
             val identityReady = if (state.value.cardMode) {
-                pendingCardAccount != null && state.value.cardAuthentikey != null
+                (pendingCardAccount != null || pendingCardSigning != null) &&
+                    state.value.cardAuthentikey != null
             } else cardIdentity != null
             if (!available() || state.value.page !in cardTapPages || !identityReady) return false
             clearPendingCardPin()
@@ -847,6 +931,56 @@ class SessionController(
             }
             return
         }
+        val signing = pendingCardSigning
+        val review = state.value.review
+        val currentTransaction = transaction
+        if (state.value.cardMode && signing != null && currentWallet != null) {
+            if (pin == null || currentTransaction == null || review == null ||
+                review.sessionId != signing.sessionId || review.transactionId != signing.transactionId) {
+                pin?.cancel()
+                channel.close()
+                cancelCardTapAttempt()
+                return
+            }
+            val started = generation
+            val observer = transactionObserver(review, started)
+            update { it.copy(page = HostPage.SIGNING, cardWaitingForTap = false,
+                signProgress = null, signReason = null, signedPsbt = null, error = null) }
+            submitCardFlow(
+                attemptToken,
+                cleanup = { pin.cancel() },
+                discard = { currentWallet.closeCardAuthorization() },
+                onFailure = { _ ->
+                    val status = runCatching { currentTransaction.status() }.getOrNull()
+                    if (status?.state == SignState.REJECTED) {
+                        pendingCardSigning = null
+                        cardReturnPage = null
+                        update { it.copy(page = HostPage.REJECTED, review = null,
+                            reviewConfirmed = false,
+                            rejection = RejectionView("signing_rejected",
+                                status.reason ?: "签名未通过 core 核验")) }
+                    } else {
+                        update { it.copy(page = HostPage.CARD_REAUTHORIZE,
+                            cardWaitingForTap = false,
+                            cardMessage = "本次授权或签名未完成。请核对卡片后重新输入 PIN。") }
+                    }
+                },
+                work = {
+                    try {
+                        currentWallet.installCardAuthorization(CardChannelAdapter(channel), pin)
+                        runTransactionSigning(currentTransaction, signing.transactionId,
+                            signing.resume, observer)
+                    } finally {
+                        currentWallet.closeCardAuthorization()
+                    }
+                },
+            ) { result ->
+                pendingCardSigning = null
+                cardReturnPage = null
+                applyTransactionSigningResult(result)
+            }
+            return
+        }
         val identity = cardIdentity
         if (pin == null || identity == null) {
             pin?.cancel()
@@ -869,9 +1003,11 @@ class SessionController(
         if (state.value.page !in cardPages) return
         clearCardIdentityFlow()
         val cardWalletActive = state.value.cardMode && wallet != null
+        val cardSignCancelled = pendingCardSigning != null
         if (cardWalletActive) wallet?.closeCardAuthorization()
         val returnPage = if (cardWalletActive) cardReturnPage ?: HostPage.WALLET else HostPage.HOME
         pendingCardAccount = null
+        pendingCardSigning = null
         cardReturnPage = null
         if (!cardWalletActive) nativeSessionStarted = false
         update { it.copy(page = returnPage, cardIdentityReference = null,
@@ -880,6 +1016,7 @@ class SessionController(
             cardTargetNetwork = null,
             cardTargetAccount = null,
             cardAuthentikey = if (cardWalletActive) it.cardAuthentikey else null,
+            reviewConfirmed = if (cardSignCancelled) false else it.reviewConfirmed,
             cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
             error = null, busy = false) }
     }
@@ -960,9 +1097,11 @@ class SessionController(
         if (state.value.page in cardPages) {
             clearCardIdentityFlow()
             val cardWalletActive = state.value.cardMode && wallet != null
+            val cardSignCancelled = pendingCardSigning != null
             if (cardWalletActive) wallet?.closeCardAuthorization()
             val returnPage = if (cardWalletActive) cardReturnPage ?: HostPage.WALLET else HostPage.HOME
             pendingCardAccount = null
+            pendingCardSigning = null
             cardReturnPage = null
             if (!cardWalletActive) nativeSessionStarted = false
             update { it.copy(page = returnPage, cardIdentityReference = null,
@@ -971,6 +1110,7 @@ class SessionController(
                 cardTargetNetwork = null,
                 cardTargetAccount = null,
                 cardAuthentikey = if (cardWalletActive) it.cardAuthentikey else null,
+                reviewConfirmed = if (cardSignCancelled) false else it.reviewConfirmed,
                 cardAttemptToken = cardAttemptGate.invalidate(),
                 cardPinRevision = it.cardPinRevision + 1, busy = false) }
         }
@@ -1015,6 +1155,9 @@ class SessionController(
         checkOwner()
         if (closing) return
         closing = true
+        pendingCardAccount = null
+        pendingCardSigning = null
+        cardReturnPage = null
         clearInputBuffers()
         generation++
         backgroundAt = null
@@ -1091,6 +1234,7 @@ class SessionController(
         token: Long,
         cleanup: () -> Unit = {},
         discard: (T) -> Unit = {},
+        onFailure: (Exception) -> Unit = {},
         work: () -> T,
         success: (T) -> Unit,
     ) {
@@ -1105,6 +1249,7 @@ class SessionController(
                 else discard(result)
             } catch (failure: Exception) {
                 if (!closing && generation == started && cardAttemptGate.accepts(token)) {
+                    onFailure(failure)
                     update { it.copy(error = errorFor(failure), cardWaitingForTap = false,
                         cardPinRevision = it.cardPinRevision + 1) }
                 }
