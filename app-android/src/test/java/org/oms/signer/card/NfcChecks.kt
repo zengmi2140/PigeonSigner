@@ -1,6 +1,7 @@
 package org.oms.signer.card
 
 import org.oms.signer.bindings.CardChannelException
+import org.oms.signer.bindings.CardChannel
 import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -186,6 +187,34 @@ fun main() {
     check(links.size == 2 && channels.last() !== firstChannel) { "re-tap must create a fresh channel generation" }
     connectionController.destroy()
     check(links.last().closeCount.get() == 1) { "Activity destruction must close the current channel" }
+
+    val transferredPlatform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val transferredLink = TestIsoDep()
+    val transferredController = NfcReaderController(
+        transferredPlatform,
+        IsoDepTransportFactory { transferredLink },
+        Executors.newSingleThreadExecutor(), Executor { it.run() },
+    )
+    transferredController.onForeground()
+    val transferredLatch = CountDownLatch(1)
+    var transferredChannel: CardChannel? = null
+    transferredController.start { channel ->
+        check(transferredController.transferChannel(channel))
+        transferredChannel = channel
+        transferredLatch.countDown()
+    }
+    transferredPlatform.discover(TestTag())
+    check(transferredLatch.await(2, TimeUnit.SECONDS))
+    transferredController.stop()
+    val rustOwnedChannel = checkNotNull(transferredChannel)
+    check(transferredLink.closeCount.get() == 0 && rustOwnedChannel.isConnected()) {
+        "stopping reader mode must leave a Rust-owned authorized tap open"
+    }
+    check(rustOwnedChannel.transmit(byteArrayOf(0x00)).takeLast(2).toByteArray()
+        .contentEquals(byteArrayOf(0x90.toByte(), 0x00)))
+    rustOwnedChannel.close()
+    transferredController.destroy()
+    check(transferredLink.closeCount.get() == 1) { "the transferred owner must close the transport" }
 
     val serialActive = AtomicInteger()
     val serialMaximum = AtomicInteger()

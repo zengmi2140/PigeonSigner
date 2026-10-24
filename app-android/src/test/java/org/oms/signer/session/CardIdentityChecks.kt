@@ -29,7 +29,14 @@ fun main() = runBlocking {
     check(parseAuthentikeyHex(generator.dropLast(2)) == null)
     check(parseAuthentikeyHex("gg$generator".dropLast(2)) == null)
     check(parseAuthentikeyHex("Ｆ${generator.drop(1)}") == null) { "non-ASCII hex must be rejected" }
+    check(!isAuthentikeyHex("Ｆ${generator.drop(1)}")) { "the UI must not accept Unicode hex digits" }
     check(parseAuthentikeyHex("04${generator.drop(2)}")?.get(0) == 4.toByte())
+    val fingerprint = parseFingerprintHex("73c5da0a") ?: error("valid fingerprint rejected")
+    check(fingerprint.contentEquals(byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
+    check(fingerprintHex(fingerprint) == "73c5da0a")
+    fingerprint.fill(0)
+    check(parseFingerprintHex("73c5da0") == null)
+    check(parseFingerprintHex("７３c5da0a") == null) { "non-ASCII fingerprint must be rejected" }
 
     val attempts = CardAttemptGate()
     val first = attempts.begin()

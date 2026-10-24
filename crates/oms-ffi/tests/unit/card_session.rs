@@ -105,6 +105,19 @@ fn install_fake_authorization(
     );
 }
 
+fn fake_card_tap_authorization(
+    signer: Arc<TestSeedSigner>,
+    channel_state: Arc<ProbeState>,
+) -> Arc<crate::CardTapAuthorization> {
+    let signer: Arc<dyn Signer> = signer;
+    let authorization = CardAuthorization::new(
+        signer,
+        CardChannelAdapter::new(Box::new(ProbeChannel(channel_state))),
+        || {},
+    );
+    crate::CardTapAuthorization::from_authorization_for_test(authorization, TEST_AUTHENTIKEY)
+}
+
 fn wallet_with_card_backend(
     seed: &TestSeedSigner,
     backend: Arc<CardBackend>,
@@ -162,6 +175,116 @@ fn card_wallet_rejects_untrusted_identity_before_any_apdu() {
     assert_eq!(result.err(), Some(crate::SessionError::InvalidState));
     assert_eq!(cancelled_state.transmits.load(Ordering::SeqCst), 0);
     assert!(cancelled_state.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vectors() {
+    let indices = [vec![0; 11], vec![3]].concat();
+    let signer = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("test signer"));
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/qr/native-accounts.json"
+    ))
+    .expect("independent account vectors");
+    let expected = vectors["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|case| case["network"] == "signet" && case["account"] == 0)
+        .expect("Signet account zero vector");
+    let expected_fingerprint: Vec<u8> = expected["fingerprint"]
+        .as_str()
+        .expect("fingerprint")
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|byte| {
+            u8::from_str_radix(std::str::from_utf8(byte).expect("hex"), 16).expect("hex byte")
+        })
+        .collect();
+
+    let preview_state = Arc::new(ProbeState::default());
+    let preview = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&preview_state));
+    assert_eq!(
+        preview
+            .read_master_fingerprint(AppNetwork::Signet, 0)
+            .expect("read fingerprint"),
+        expected_fingerprint,
+        "the card account fingerprint comes from its authenticated get_account response"
+    );
+    assert_eq!(
+        preview.read_master_fingerprint(AppNetwork::Signet, 1 << 31),
+        Err(crate::SessionError::InvalidAccount)
+    );
+
+    let rejected_state = Arc::new(ProbeState::default());
+    let rejected = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&rejected_state));
+    let mut wrong_fingerprint = expected_fingerprint.clone();
+    wrong_fingerprint[0] ^= 1;
+    assert_eq!(
+        WalletSession::new_card_from_authorization(
+            rejected,
+            wrong_fingerprint,
+            AppNetwork::Signet,
+            0,
+        )
+        .err(),
+        Some(crate::SessionError::FingerprintMismatch),
+        "wallet construction must reject an unconfirmed or changed fingerprint"
+    );
+    assert!(rejected_state.closed.load(Ordering::SeqCst));
+
+    let wallet_state = Arc::new(ProbeState::default());
+    let authorization = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&wallet_state));
+    assert_eq!(
+        authorization
+            .read_master_fingerprint(AppNetwork::Signet, 0)
+            .expect("preview fingerprint"),
+        expected_fingerprint
+    );
+    let wallet = WalletSession::new_card_from_authorization(
+        authorization,
+        expected_fingerprint.clone(),
+        AppNetwork::Signet,
+        0,
+    )
+    .expect("confirmed fingerprint establishes wallet");
+    let snapshot = wallet.snapshot().expect("wallet snapshot");
+    assert_eq!(snapshot.fingerprint, expected_fingerprint);
+    assert_eq!(snapshot.path, "m/84h/1h/0h");
+
+    let exported = wallet.export_account().expect("account export");
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    assert_eq!(hex(&exported.public_key), expected["public_key"]);
+    assert_eq!(hex(&exported.chain_code), expected["chain_code"]);
+    assert_eq!(
+        hex(&exported.parent_fingerprint),
+        expected["parent_fingerprint"]
+    );
+    let receive = expected["receive"].as_array().expect("receive addresses");
+    let change = expected["change"].as_array().expect("change addresses");
+    for index in 0..3 {
+        assert_eq!(
+            wallet
+                .address(crate::AddressChain::Receive, index)
+                .expect("receive address"),
+            receive[index as usize].as_str().expect("address")
+        );
+    }
+    assert_eq!(
+        wallet
+            .address(crate::AddressChain::Change, 0)
+            .expect("change address"),
+        change[0].as_str().expect("change address")
+    );
+    assert!(!wallet_state.closed.load(Ordering::SeqCst));
+    wallet.end_session();
+    assert!(wallet_state.closed.load(Ordering::SeqCst));
 }
 
 #[test]

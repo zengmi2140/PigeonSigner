@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                     HostPage.CAMERA_CHECK -> session.showGuide()
                     HostPage.HOME, HostPage.GUIDE -> session.endSession()
                     HostPage.CARD_IDENTITY, HostPage.CARD_BOOTSTRAP, HostPage.CARD_IDENTITY_MATCH,
-                    HostPage.CARD_REAUTHORIZE, HostPage.CARD_AUTHORIZED -> session.cancelCardIdentityFlow()
+                    HostPage.CARD_REAUTHORIZE, HostPage.CARD_AUTHORIZED, HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()

@@ -1,7 +1,8 @@
 //! Session-only Satochip identity proof and tap authorization handles.
 
 use crate::backend::{CardAuthorization, authorize_card, map_card_error};
-use crate::{CardChannelAdapter, PendingCardPin, SessionError};
+use crate::{AppNetwork, CardChannelAdapter, PendingCardPin, SessionError};
+use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as _;
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipSigner};
 use std::fmt;
@@ -29,6 +30,7 @@ pub struct CardIdentityBootstrap {
 #[derive(uniffi::Object)]
 pub struct CardTapAuthorization {
     authorization: Mutex<Option<Arc<CardAuthorization>>>,
+    operation: Mutex<()>,
     authentikey: [u8; 33],
 }
 
@@ -70,6 +72,7 @@ impl TrustedCardIdentity {
         let authorization = authorize_card(channel, pin, identity)?;
         Ok(Arc::new(CardTapAuthorization {
             authorization: Mutex::new(Some(authorization)),
+            operation: Mutex::new(()),
             authentikey: self.authentikey,
         }))
     }
@@ -130,8 +133,44 @@ impl CardIdentityBootstrap {
     }
 }
 
+#[uniffi::export]
+impl CardTapAuthorization {
+    /// Reads the account's BIP32 master fingerprint for confirmation. This is
+    /// preview data only; wallet construction later re-reads and verifies it
+    /// through `CurrentWallet::establish`.
+    pub fn read_master_fingerprint(
+        &self,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Vec<u8>, SessionError> {
+        let path = bip84_account_path(network.into(), account).map_err(SessionError::from)?;
+        let _operation = self.operation.lock().map_err(|_| SessionError::Internal)?;
+        let authorization = self
+            .authorization
+            .lock()
+            .map_err(|_| SessionError::Internal)?
+            .as_ref()
+            .cloned()
+            .ok_or(SessionError::InvalidState)?;
+        match authorization.signer.get_account(&path) {
+            Ok(account_info) if account_info.path == path => {
+                Ok(account_info.master_fingerprint.to_vec())
+            }
+            Ok(_) => {
+                self.close_after_failed_preview()?;
+                Err(SessionError::Internal)
+            }
+            Err(_) => {
+                self.close_after_failed_preview()?;
+                Err(SessionError::CardAuthorizationFailed)
+            }
+        }
+    }
+}
+
 impl CardTapAuthorization {
     pub(crate) fn take(&self) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
+        let _operation = self.operation.lock().map_err(|_| SessionError::Internal)?;
         let authorization = self
             .authorization
             .lock()
@@ -139,6 +178,30 @@ impl CardTapAuthorization {
             .take()
             .ok_or(SessionError::InvalidState)?;
         Ok((authorization, self.authentikey))
+    }
+
+    fn close_after_failed_preview(&self) -> Result<(), SessionError> {
+        let authorization = self
+            .authorization
+            .lock()
+            .map_err(|_| SessionError::Internal)?
+            .take();
+        if let Some(authorization) = authorization {
+            authorization.close(true);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_authorization_for_test(
+        authorization: Arc<CardAuthorization>,
+        authentikey: [u8; 33],
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            authorization: Mutex::new(Some(authorization)),
+            operation: Mutex::new(()),
+            authentikey,
+        })
     }
 }
 

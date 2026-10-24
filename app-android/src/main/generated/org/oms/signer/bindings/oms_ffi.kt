@@ -758,6 +758,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_cardidentitybootstrap_confirm_reference(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardtapauthorization_read_master_fingerprint(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_trustedcardidentity_authentikey(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_trustedcardidentity_authorize(
@@ -909,6 +911,8 @@ external fun uniffi_oms_ffi_fn_clone_cardtapauthorization(`handle`: Long,uniffi_
 ): Long
 external fun uniffi_oms_ffi_fn_free_cardtapauthorization(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_cardtapauthorization_read_master_fingerprint(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_trustedcardidentity(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_free_trustedcardidentity(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1156,6 +1160,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardidentitybootstrap_confirm_reference() != 57671) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardtapauthorization_read_master_fingerprint() != 49059) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_trustedcardidentity_authentikey() != 35770) {
@@ -2324,6 +2331,13 @@ public object FfiConverterTypeCardIdentityBootstrap: FfiConverter<CardIdentityBo
  */
 public interface CardTapAuthorizationInterface {
 
+    /**
+     * Reads the account's BIP32 master fingerprint for confirmation. This is
+     * preview data only; wallet construction later re-reads and verifies it
+     * through `CurrentWallet::establish`.
+     */
+    fun `readMasterFingerprint`(`network`: AppNetwork, `account`: kotlin.UInt): kotlin.ByteArray
+
     companion object
 }
 
@@ -2425,6 +2439,25 @@ open class CardTapAuthorization: Disposable, AutoCloseable, CardTapAuthorization
             UniffiLib.uniffi_oms_ffi_fn_clone_cardtapauthorization(handle, status)
         }
     }
+
+
+    /**
+     * Reads the account's BIP32 master fingerprint for confirmation. This is
+     * preview data only; wallet construction later re-reads and verifies it
+     * through `CurrentWallet::establish`.
+     */
+    @Throws(SessionException::class)override fun `readMasterFingerprint`(`network`: AppNetwork, `account`: kotlin.UInt): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardtapauthorization_read_master_fingerprint(
+        it,
+        FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    }
+    )
+    }
+
 
 
 

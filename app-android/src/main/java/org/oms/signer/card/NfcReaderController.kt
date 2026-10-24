@@ -106,6 +106,19 @@ internal class NfcReaderController(
         mutableState.value = NfcReaderState(availability, NfcReaderStatus.IDLE, generation)
     }
 
+    /** Transfers a connected tap to Rust authorization without closing its transport. */
+    fun transferChannel(channel: CardChannel): Boolean {
+        if (destroyed || activeChannel !== channel) return false
+        activeChannel = null
+        requested = false
+        connecting = false
+        generation += 1
+        onConnected = null
+        disableReaderMode()
+        mutableState.value = NfcReaderState(currentAvailability(), NfcReaderStatus.IDLE, generation)
+        return true
+    }
+
     fun destroy() {
         if (destroyed) return
         stop()
