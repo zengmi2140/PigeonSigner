@@ -57,17 +57,17 @@ internal data class CardErrorAction(val label: String, val kind: CardErrorAction
 
 internal val cardTrustDisclosure = listOf(
     "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。卡片身份必须与独立保管的 Authentikey 参考核对。",
+    "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。每个会话第一次贴卡时卡片身份未经认证，之后本会话只接受同一张卡。",
 )
 
 internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) {
     HostError.CARD_PIN_BLOCKED -> CardErrorAction("停止尝试并结束会话", CardErrorActionKind.END_SESSION)
-    HostError.CARD_SECURITY_FAILURE -> CardErrorAction("结束会话并退出", CardErrorActionKind.END_SESSION)
+    HostError.CARD_SECURITY_FAILURE,
+    HostError.INVALID_CARD_IDENTITY -> CardErrorAction("结束会话并退出", CardErrorActionKind.END_SESSION)
     HostError.CARD_APPLET_UNAVAILABLE,
     HostError.CARD_UNINITIALIZED,
     HostError.CARD_UNSUPPORTED_PROFILE,
     HostError.CARD_TWO_FACTOR,
-    HostError.INVALID_CARD_IDENTITY,
     HostError.CARD_WALLET_MISMATCH -> CardErrorAction("关闭卡片流程", CardErrorActionKind.CLOSE_FLOW)
     HostError.INVALID_PIN -> CardErrorAction("返回卡片流程", CardErrorActionKind.RETURN_TO_FLOW)
     HostError.CARD_PIN_REJECTED -> CardErrorAction("核对后重新输入 PIN", CardErrorActionKind.RETURN_TO_FLOW)
@@ -83,7 +83,7 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
     HostError.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
-    HostError.INVALID_CARD_IDENTITY -> "卡片身份与独立保管的 Authentikey 参考不匹配或格式无效。请核对独立记录；不要把卡片自报值当作新参考。"
+    HostError.INVALID_CARD_IDENTITY -> "卡片身份校验失败：与本会话锁定的卡片不一致，或卡片返回的身份与本次握手不符，可能存在中间人。通道已关闭，不会接受新的卡片身份。若发生在会话首次贴卡，本次 PIN 可能已暴露。如需换卡，请结束会话后重新开始。"
     HostError.INVALID_PIN -> "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
     HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
     HostError.CARD_APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet。本次通道已关闭，尚未发送 PIN；请确认卡片型号与 Applet。"
@@ -96,7 +96,7 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.CARD_CHANNEL_FAILED -> "卡片掉线或通信超时，本次通道已关闭。确认卡片与 NFC 状态后，再明确重新输入 PIN。"
     HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验失败，通道已关闭。为避免暴露协议细节，不显示底层错误或 APDU；请结束会话并核查卡片。"
     HostError.CARD_WALLET_MISMATCH -> "卡片派生的钱包账户与已确认的钱包指纹不匹配，钱包没有建立或切换。请核对独立钱包记录。"
-    HostError.CARD_AUTHORIZATION -> "卡片授权未通过，通道已关闭。请核对卡片身份与独立参考；不会自动重试。"
+    HostError.CARD_AUTHORIZATION -> "卡片授权未通过，通道已关闭，不会自动重试。请确认使用的是本会话的同一张卡。"
     HostError.SESSION_ENDED -> "当前会话已经结束，请重新打开应用并重新开始。"
     HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束当前会话后重新开始。"
 }
@@ -113,7 +113,7 @@ internal fun cardNfcMessage(status: NfcReaderStatus): String = when (status) {
     NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭。开启 NFC 后重新输入 PIN 再贴卡。"
     NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部。PIN 只会用于本次操作一次。"
     NfcReaderStatus.CONNECTING -> "已发现卡片，正在建立本次 NFC 通道。"
-    NfcReaderStatus.CONNECTED -> "卡片已连接，正在执行一次身份引导或新通道授权。"
+    NfcReaderStatus.CONNECTED -> "卡片已连接，正在执行本次授权。"
     NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的 ISO-DEP 卡。通道已关闭；请更换兼容卡后再重新输入 PIN。"
     NfcReaderStatus.CONNECTION_FAILED -> "卡片连接失败。本次 PIN 已清除；确认卡片与 NFC 后，如继续必须重新输入。"
 }

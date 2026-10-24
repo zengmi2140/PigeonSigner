@@ -1,29 +1,22 @@
-//! Session-only Satochip identity proof and tap authorization handles.
+//! Session-only Satochip identity and tap authorization handles.
 
-use crate::backend::{CardAuthorization, authorize_card, map_card_error, map_card_signer_error};
+use crate::backend::{
+    CardAuthorization, authorize_card, authorize_card_first_use, map_card_error,
+    map_card_signer_error,
+};
 use crate::{AppNetwork, CardChannelAdapter, PendingCardPin, SessionError};
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as _;
-use oms_signer_satochip::{ConfirmedCardIdentity, SatochipSigner};
+use oms_signer_satochip::ConfirmedCardIdentity;
 use std::fmt;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, Mutex};
 
-/// A compressed Authentikey obtained from a user-held independent reference.
-/// The bytes are public and remain in memory only for the current session.
+/// The Authentikey bound on this session's first-use tap. Platform code cannot
+/// construct it from bytes; it only comes from `CardTapAuthorization::first_use`
+/// and lives for the current session.
 #[derive(uniffi::Object)]
-pub struct TrustedCardIdentity {
+pub struct CardSessionIdentity {
     authentikey: [u8; 33],
-}
-
-/// Result of the restricted first-use bootstrap. It cannot authorize a signer;
-/// callers must consume it by matching an independently entered reference.
-#[derive(uniffi::Object)]
-pub struct CardIdentityBootstrap {
-    authentikey: [u8; 33],
-    confirmed: AtomicBool,
 }
 
 /// An identity-verified, freshly authorized tap, ready for account setup.
@@ -35,21 +28,14 @@ pub struct CardTapAuthorization {
 }
 
 #[uniffi::export]
-impl TrustedCardIdentity {
-    /// Constructs a trusted identity from a separately stored compressed SEC1 key.
-    #[uniffi::constructor]
-    pub fn from_reference(reference: Vec<u8>) -> Result<Arc<Self>, SessionError> {
-        let authentikey =
-            <[u8; 33]>::try_from(reference).map_err(|_| SessionError::InvalidCardIdentity)?;
-        ConfirmedCardIdentity::from_trusted_authentikey(&authentikey).map_err(map_card_error)?;
-        Ok(Arc::new(Self { authentikey }))
-    }
-
+impl CardSessionIdentity {
+    /// Compressed SEC1 Authentikey, public and shown only for this session.
     pub fn authentikey(&self) -> Vec<u8> {
         self.authentikey.to_vec()
     }
 
-    /// Opens a fresh identity-verified channel. The handshake is checked before PIN is sent.
+    /// Opens a fresh channel that must be signed by this session's locked
+    /// Authentikey; the handshake is checked before the PIN is sent.
     pub fn authorize(
         &self,
         channel: Arc<CardChannelAdapter>,
@@ -79,10 +65,12 @@ impl TrustedCardIdentity {
 }
 
 #[uniffi::export]
-impl CardIdentityBootstrap {
-    /// Performs one unverified PIN exchange and one Authentikey read, then closes the channel.
+impl CardTapAuthorization {
+    /// Session first use: one tap, one PIN. The Authentikey read after the PIN
+    /// must have signed this channel's handshake and is then locked for the
+    /// session. This cannot detect a relay that is present on the first tap.
     #[uniffi::constructor]
-    pub fn new(
+    pub fn first_use(
         channel: Arc<CardChannelAdapter>,
         pin: Arc<PendingCardPin>,
     ) -> Result<Arc<Self>, SessionError> {
@@ -93,48 +81,21 @@ impl CardIdentityBootstrap {
                 return Err(error);
             }
         };
-        let result = SatochipSigner::bootstrap_identity(channel.as_ref(), pin);
-        channel.close();
-        let authentikey = result.map_err(map_card_error)?.authentikey();
+        let (authorization, authentikey) = authorize_card_first_use(channel, pin)?;
         Ok(Arc::new(Self {
+            authorization: Mutex::new(Some(authorization)),
+            operation: Mutex::new(()),
             authentikey,
-            confirmed: AtomicBool::new(false),
         }))
     }
 
-    pub fn authentikey(&self) -> Vec<u8> {
-        self.authentikey.to_vec()
-    }
-
-    /// A bootstrap result is consumed even on mismatch; repeated confirmation always fails.
-    pub fn confirm_reference(
-        &self,
-        reference: Arc<TrustedCardIdentity>,
-    ) -> Result<Arc<TrustedCardIdentity>, SessionError> {
-        if self.confirmed.swap(true, Ordering::AcqRel) {
-            return Err(SessionError::InvalidState);
-        }
-        if self.authentikey != reference.authentikey {
-            return Err(SessionError::InvalidCardIdentity);
-        }
-        Ok(Arc::new(TrustedCardIdentity {
-            authentikey: reference.authentikey,
-        }))
-    }
-}
-
-impl CardIdentityBootstrap {
-    #[cfg(test)]
-    pub(crate) fn from_verified_authentikey_for_test(authentikey: [u8; 33]) -> Arc<Self> {
-        Arc::new(Self {
-            authentikey,
-            confirmed: AtomicBool::new(false),
+    /// The session identity this tap is bound to, for later taps in the same session.
+    pub fn identity(&self) -> Arc<CardSessionIdentity> {
+        Arc::new(CardSessionIdentity {
+            authentikey: self.authentikey,
         })
     }
-}
 
-#[uniffi::export]
-impl CardTapAuthorization {
     /// Reads the account's BIP32 master fingerprint for confirmation. This is
     /// preview data only; wallet construction later re-reads and verifies it
     /// through `CurrentWallet::establish`.
@@ -205,15 +166,9 @@ impl CardTapAuthorization {
     }
 }
 
-impl fmt::Debug for TrustedCardIdentity {
+impl fmt::Debug for CardSessionIdentity {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("TrustedCardIdentity(<public key>)")
-    }
-}
-
-impl fmt::Debug for CardIdentityBootstrap {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("CardIdentityBootstrap(<public key>)")
+        f.write_str("CardSessionIdentity(<public key>)")
     }
 }
 

@@ -5,7 +5,7 @@ use crate::backend::{
 use crate::secret::{WalletOperation, WalletState};
 use crate::{
     AddressChain, AddressResult, AppNetwork, CardTapAuthorization, ImportStep, PendingCardPin,
-    SeedEntry, SessionError, TrustedCardIdentity, WalletSession, WalletSnapshot,
+    SeedEntry, SessionError, WalletSession, WalletSnapshot,
 };
 use oms_core::{AddressCheck, CurrentWallet};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
@@ -120,27 +120,8 @@ impl PendingCardPin {
 
 #[uniffi::export]
 impl WalletSession {
-    /// Creates a card wallet from an independently confirmed Authentikey and wallet fingerprint.
-    /// The PIN is used for this authorization only and is never retained by the session.
-    #[uniffi::constructor]
-    pub fn new_card(
-        channel: Arc<crate::CardChannelAdapter>,
-        pin: Arc<PendingCardPin>,
-        identity: Arc<TrustedCardIdentity>,
-        fingerprint: Vec<u8>,
-        network: AppNetwork,
-        account: u32,
-    ) -> Result<Arc<Self>, SessionError> {
-        if <[u8; 4]>::try_from(fingerprint.as_slice()).is_err() {
-            pin.cancel();
-            oms_signer_api::CardChannel::close(channel.as_ref());
-            return Err(SessionError::FingerprintMismatch);
-        }
-        let authorization = identity.authorize(channel, pin)?;
-        Self::new_card_from_authorization(authorization, fingerprint, network, account)
-    }
-
-    /// Creates the wallet from a fresh tap already authorized against its confirmed identity.
+    /// Creates the wallet from a fresh tap already authorized against the
+    /// session's card identity, which the wallet then keeps locked.
     #[uniffi::constructor]
     pub fn new_card_from_authorization(
         authorization: Arc<CardTapAuthorization>,
@@ -181,7 +162,7 @@ impl WalletSession {
         }))
     }
 
-    /// Starts a new tap authorization for this session's previously confirmed card identity.
+    /// Starts a new tap authorization for this session's locked card identity.
     /// Any old authorization is invalidated and closed before the new PIN is checked.
     pub fn install_card_authorization(
         &self,

@@ -1,20 +1,5 @@
 package org.oms.signer.session
 
-/** Converts only the public, independently stored compressed Authentikey reference. */
-internal fun parseAuthentikeyHex(value: String): ByteArray? {
-    if (!isAuthentikeyHex(value)) return null
-    val bytes = ByteArray(AUTHENTIKEY_LENGTH)
-    for (index in bytes.indices) {
-        val high = hexNibble(value[index * 2])
-        val low = hexNibble(value[index * 2 + 1])
-        bytes[index] = ((high shl 4) or low).toByte()
-    }
-    return bytes
-}
-
-internal fun isAuthentikeyHex(value: String): Boolean =
-    value.length == AUTHENTIKEY_HEX_LENGTH && value.all { hexNibble(it) >= 0 }
-
 private fun hexNibble(value: Char): Int = when (value) {
     in '0'..'9' -> value - '0'
     in 'a'..'f' -> value - 'a' + 10
@@ -22,6 +7,7 @@ private fun hexNibble(value: Char): Int = when (value) {
     else -> -1
 }
 
+/** Formats the public, session-locked compressed Authentikey for display. */
 internal fun authentikeyHex(bytes: ByteArray): String {
     require(bytes.size == AUTHENTIKEY_LENGTH)
     return buildString(AUTHENTIKEY_HEX_LENGTH) {

@@ -251,11 +251,8 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation) {
     val host = activity.session
     try {
         check(host.state.value.page == HostPage.HOME)
-        test.runOnMainSync {
-            host.showCardIdentity()
-            host.startCardIdentity("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798", bootstrapFirst = true)
-        }
-        ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_BOOTSTRAP }
+        test.runOnMainSync { host.showCardFirstTap() }
+        ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_FIRST_TAP }
         val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
         test.runOnMainSync { check(host.submitCardPin(pin)) }
         check(pin.all { it == 0.toByte() })
@@ -278,7 +275,7 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation) {
         check(host.state.value.page == HostPage.HOME)
         check(!host.state.value.cardWaitingForTap && host.state.value.cardPinRevision > oldPinRevision)
         val late = LateLifecycleCardChannel()
-        test.runOnMainSync { host.bootstrapCardIdentity(late, oldAttempt) }
+        test.runOnMainSync { host.authorizeCardFirstUse(late, oldAttempt) }
         check(late.transmits == 0 && late.closes == 1) {
             "rotation must erase the staged PIN and reject the old tap callback before APDU"
         }

@@ -1,13 +1,10 @@
 package org.oms.signer
 
-import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
-import org.oms.signer.bindings.CardIdentityBootstrap
+import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.SessionException
-import org.oms.signer.bindings.TrustedCardIdentity
-import org.oms.signer.bindings.WalletSession
 import org.oms.signer.session.CardErrorActionKind
 import org.oms.signer.session.HostError
 import org.oms.signer.session.cardErrorAction
@@ -63,67 +60,39 @@ fun checkCardDeviceFfi() {
         java.util.Arrays.fill(shortPin, 0.toByte())
     }
 
-    val generator = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-    val publicReference = ByteArray(generator.length / 2) { index ->
-        Integer.parseInt(generator.substring(index * 2, index * 2 + 2), 16).toByte()
-    }
-    val trusted = TrustedCardIdentity.fromReference(publicReference)
+    val channel = AppletRejectingChannel()
+    val adapter = CardChannelAdapter(channel)
+    val pin = PendingCardPin(validPinBytes)
     try {
-        check(java.util.Arrays.equals(trusted.authentikey(), publicReference))
-        val badReference = publicReference.clone()
-        badReference[0] = 0x04
-        try {
-            TrustedCardIdentity.fromReference(badReference)
-            error("invalid compressed identity reference was accepted")
-        } catch (_: SessionException.InvalidCardIdentity) {
-            // A card-reported key can never create its own trust reference.
-        } finally {
-            java.util.Arrays.fill(badReference, 0.toByte())
-        }
-
-        val channel = AppletRejectingChannel()
-        val adapter = CardChannelAdapter(channel)
-        val pin = PendingCardPin(validPinBytes)
-        try {
-            CardIdentityBootstrap(adapter, pin)
-            error("applet rejection was accepted as an identity")
-        } catch (_: SessionException.CardAppletUnavailable) {
-            check(channel.commands.size == 1) { "bootstrap sent more than SELECT before rejecting the applet" }
-            val select = channel.commands[0]
-            check(select.size >= 5 && select[0] == 0.toByte() && select[1] == 0xa4.toByte())
-            check(channel.closes == 1) { "failed bootstrap did not close the card callback exactly once" }
-        } finally {
-            java.util.Arrays.fill(validPinBytes, 0.toByte())
-            pin.close()
-            adapter.close()
-        }
-
-        val mismatchChannel = AppletRejectingChannel()
-        val mismatchAdapter = CardChannelAdapter(mismatchChannel)
-        val mismatchPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-        val mismatchPin = PendingCardPin(mismatchPinBytes)
-        try {
-            WalletSession.newCard(
-                mismatchAdapter,
-                mismatchPin,
-                trusted,
-                byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte()),
-                AppNetwork.SIGNET,
-                0u,
-            )
-            error("card wallet accepted a malformed fingerprint")
-        } catch (_: SessionException.FingerprintMismatch) {
-            check(mismatchChannel.commands.isEmpty()) { "wallet mismatch sent an APDU" }
-            check(mismatchChannel.closes == 1) { "wallet mismatch did not close its card callback" }
-        } finally {
-            java.util.Arrays.fill(mismatchPinBytes, 0.toByte())
-            mismatchPin.close()
-            mismatchAdapter.close()
-        }
+        CardTapAuthorization.firstUse(adapter, pin)
+        error("applet rejection was accepted as a first-use authorization")
+    } catch (_: SessionException.CardAppletUnavailable) {
+        check(channel.commands.size == 1) { "first use sent more than SELECT before rejecting the applet" }
+        val select = channel.commands[0]
+        check(select.size >= 5 && select[0] == 0.toByte() && select[1] == 0xa4.toByte())
+        check(channel.closes == 1) { "failed first use did not close the card callback exactly once" }
     } finally {
-        trusted.close()
-        java.util.Arrays.fill(publicReference, 0.toByte())
+        java.util.Arrays.fill(validPinBytes, 0.toByte())
+        pin.close()
+        adapter.close()
     }
 
-    println("PASS: card FFI error mapping, PIN bounds, trusted identity, SELECT-only rejection, wallet mismatch closure")
+    val consumedChannel = AppletRejectingChannel()
+    val consumedAdapter = CardChannelAdapter(consumedChannel)
+    val consumedPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    val consumedPin = PendingCardPin(consumedPinBytes)
+    try {
+        consumedPin.cancel()
+        CardTapAuthorization.firstUse(consumedAdapter, consumedPin)
+        error("a cancelled PIN handle authorized a card")
+    } catch (_: SessionException.InvalidState) {
+        check(consumedChannel.commands.isEmpty()) { "a cancelled PIN reached the card" }
+        check(consumedChannel.closes == 1) { "a cancelled PIN did not close its card callback" }
+    } finally {
+        java.util.Arrays.fill(consumedPinBytes, 0.toByte())
+        consumedPin.close()
+        consumedAdapter.close()
+    }
+
+    println("PASS: card FFI error mapping, PIN bounds, first-use SELECT-only rejection, cancelled PIN closure")
 }

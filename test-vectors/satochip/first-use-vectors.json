@@ -1,0 +1,33 @@
+{
+  "schema": "oms-satochip-first-use-v1",
+  "source": {
+    "generator": "test-vectors/satochip/generate-first-use-vectors.py using OpenSSL 3.6.3 enc/ecparam/dgst",
+    "reproduction_check": "Before emitting new values, the generator re-encrypts the approved root, Authentikey, input-key and signature responses and requires byte equality with signer-vectors.json.",
+    "scope": "Synthetic responses for the session first-use channel after VERIFY_PIN (counter 1) and BIP32_GET_AUTHENTIKEY (counter 3/4). Not a BIP32 derivation or real-card oracle.",
+    "negative_authentikey": "Fresh OpenSSL secp256k1 key; the private key was discarded after signing its X-only Authentikey response."
+  },
+  "counter_layout": [
+    "VERIFY_PIN request 1, no encrypted response",
+    "BIP32_GET_AUTHENTIKEY request 3, response 4 (signer-vectors identity)",
+    "root extended key request 5, response 6",
+    "account extended key request 7, response 8",
+    "parent extended key request 9, response 10",
+    "signing input key request 11, response 12",
+    "SIGN_TRANSACTION_HASH request 13, response 14"
+  ],
+  "account_read": {
+    "root_encrypted_response_counter_6": "a0a1a2a3a4a5a6a7a8a9aaab0000000600e0eb5f9d0430d57cca03d370cadef1a3e9d311d475ce5ab7d7a0f0aca8bd2d2efdf52d74a9e6f341220a7182011a4fee06bd1242c0281bf5bf074a55068a19fb4071e1e478e303a22aff7097124f7d90dd10dd0bf65e6b28fe5dfa09dea72b64b8a890be40f54d3cf016eb72181d52aa07ceabfbeb182ca2b6a0fdfb66a5c02cced0545dfce2ac9f1b8abcd07f22ab6ee58a36bb4a4bc23bf1bc060859bde6aac937457740cdaf16ccf4e33c63f45afb286ba6b2a3d3d1e2d31b5262dd959cc7a6a7f2f9f8dd845b8d44da01d1425c587f1b73e610586a7e9289141d8b42071289",
+    "account_encrypted_response_counter_8": "a0a1a2a3a4a5a6a7a8a9aaab0000000800e051e20c97cd714fed0806da98dc06b7889987ab7618b04e10cf9e77be2e208661718a10d4067183cd2c4e978e756213d6236ac4f1f715c6607fe497f063240f781a53974b43fe671b7afaf05c12d6ea76e46aca2ce80e63907886c683ed5ea68735fa20ee0837b32f15be07836c918bd1f29b08d9110c08331614de067edbe5b24522ea280d733f15d98cd7569753052f8259d1033f9a083e214e60b1e67177278daf2cc848402b7f33fe8d250cfbf01864b793b297b45accc762315554d835b81c1b2701c8f7a0dd6cc9876abf7a04050cfd1fb95973850ef42ee8779b8f53bb",
+    "parent_encrypted_response_counter_10": "a0a1a2a3a4a5a6a7a8a9aaab0000000a00e0162168b57e5a78d713ca79cc27dbb9f1dd12cb67900a311094b4fd0b86d2bf457d34c97da0e4a8fecc9f3d30d059559bd70e7a339c146cb4d9bc386a8044d6d23ef2b4244ec1551a97cc5dc134e21461be5483fbc615d74c4b488b9a306e3fcda898e331a357836574ad4c9928fbfb4287a9093c942b806f9823fd9baf13e84177c148eafe05a90d3bed9d824ea151479a661b443d5e21257ad7d3bcc0928bd5535cbb35864234693779900e669a82ba417cef8a1d645da62c6214ebb4eb267e4ae7103b4c4ce65adf18e2dd557602783d763baa4c436a337412a42102b108c1"
+  },
+  "signing": {
+    "input_key_encrypted_response_counter_12": "a0a1a2a3a4a5a6a7a8a9aaab0000000c00e0729f33ed0a762042f36603b1cfd3ec207176278063b11a9e1eacadac8d7749783f4a279c8899a5e4ecf594068eeedf1602a8122be4edc15108a2c03684f2e8aa8ce30ec7c08aaabb546cfa98664d966f086e046cf2ee4784795ee23c3b40260bbcf59e1739b4b67b8ef51a57099d43c65b6b8b86239fc1926a4e9abda6c319969dcb32c4fa79bd408b7d7b433fcf5e1fcdd40b4d5d7037c99d1902a0605b7e719df0155adf3da71c99f647a6235fd1ec0bffbe70a151a3bcc33146e0089294ac54058c51b729fe9ef5112e8cdc52c6720cfb4b42ec64c8557711156d157a033c",
+    "signature_encrypted_response_counter_14": "a0a1a2a3a4a5a6a7a8a9aaab0000000e005015a88edb3a1144ea5f0ed3cd68d0f3389376ea55e3471856e29efbb184be448c3ca4daa4d5e022b73f33bae63d9c65f4791d05ff73caf0a11b56c3f26820988758c871d1d9f59638615d4c1cc83a61c6"
+  },
+  "mismatched_identity": {
+    "purpose": "A validly self-signed Authentikey that did not sign the handshake in crypto-vectors.json; first-use binding must reject it and close.",
+    "authentikey_public_key_compressed": "0381ffda9b6bdc7ee2b71e7a02cbf1ea4ef009abc43d717bdf9a62a603279de435",
+    "authentikey_response_plaintext": "002081ffda9b6bdc7ee2b71e7a02cbf1ea4ef009abc43d717bdf9a62a603279de4350047304502203068afdd6884271afdf28266f58d422bb972f9394992fd853aea419ea847e329022100c1a0df967193059e10fe60e708a59280b71fb92000db7daa068558698cb23a91",
+    "encrypted_authentikey_response_counter_4": "a0a1a2a3a4a5a6a7a8a9aaab0000000400701a9e325ff5e071533ed983e84e1194a6f2ff6d38b9caef5e18940f7d994c820df6d4bfade68a71cf53f7e65e55b84b0fadb44252677dadfbb3a5da9eb0876840f70baa33e812ec63c661589c052b2e6197b877f6b390a3aaa77fdef7f8271656a0a9a5a80b35d9baabfb369768d97970"
+  }
+}

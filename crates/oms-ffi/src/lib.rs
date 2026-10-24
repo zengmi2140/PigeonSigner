@@ -10,7 +10,7 @@ mod secret;
 mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
-pub use identity::{CardIdentityBootstrap, CardTapAuthorization, TrustedCardIdentity};
+pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{PendingCardPin, SeedEntry, Transaction, WalletSession};
 pub use types::{

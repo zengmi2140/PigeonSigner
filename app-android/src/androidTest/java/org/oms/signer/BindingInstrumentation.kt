@@ -61,7 +61,7 @@ class BindingInstrumentation : HostInstrumentation() {
             }
             if (cardSuite) {
                 checkCardDeviceFfi()
-                result.putString("result", "PASS: card FFI error mapping, PIN, identity reference, account gate and channel close")
+                result.putString("result", "PASS: card FFI error mapping, PIN, first-use rejection and channel close")
                 finish(Activity.RESULT_OK,result);return
             }
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }

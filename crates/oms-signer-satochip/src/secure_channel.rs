@@ -52,6 +52,7 @@ pub(crate) struct SecureChannel {
     keys: SessionKeys,
     next_request_counter: u32,
     identity_state: IdentityState,
+    pending_binding: Option<HandshakeProof>,
     active: bool,
 }
 
@@ -60,12 +61,21 @@ enum IdentityState {
     Verified,
     NeedPin,
     NeedAuthentikey,
+    NeedBinding,
     Closed,
+}
+
+/// The handshake bytes signed by the card's Authentikey, retained so a
+/// first-use channel can later bind the Authentikey it reads after the PIN.
+struct HandshakeProof {
+    signed_message: Vec<u8>,
+    authentikey_signature: Vec<u8>,
 }
 
 pub(crate) struct Handshake {
     peer_ephemeral_key: PublicKey,
     authentikey_signature_verified: bool,
+    proof: Option<HandshakeProof>,
 }
 
 impl Handshake {
@@ -78,9 +88,10 @@ impl Handshake {
 }
 
 impl SecureChannel {
-    /// Opens a channel. Without a previously user-confirmed Authentikey, the
-    /// session can only verify the PIN and then retrieve the Authentikey. This
-    /// bootstrap cannot authenticate the card before the PIN is sent.
+    /// Opens a channel. Without a previously trusted Authentikey, the session
+    /// can only verify the PIN, retrieve the Authentikey, and then must bind
+    /// that key to this handshake before any other command. This first-use
+    /// path cannot authenticate the card before the PIN is sent.
     #[allow(dead_code)] // Consumed by the 4.5 Signer implementation in this crate.
     pub(crate) fn open(
         channel: &dyn CardChannel,
@@ -137,20 +148,23 @@ fn establish_inner(
         return Err(ProtocolError::StatusWord(response.status_word));
     }
 
-    let handshake = parse_handshake(response.data, expected_authentikey)?;
+    let mut handshake = parse_handshake(response.data, expected_authentikey)?;
     let keys = derive_keys(&handshake.peer_ephemeral_key, secret_key.get())?;
     drop(secret_key);
     drop(ephemeral_secret);
 
+    let verified = handshake.authentikey_signature_verified;
+    let pending_binding = handshake.proof.take();
     Ok((
         SecureChannel {
             keys,
             next_request_counter: 1,
-            identity_state: if handshake.authentikey_signature_verified {
+            identity_state: if verified {
                 IdentityState::Verified
             } else {
                 IdentityState::NeedPin
             },
+            pending_binding,
             active: true,
         },
         handshake,
@@ -177,8 +191,40 @@ impl SecureChannel {
         result
     }
 
+    /// Binds the Authentikey read after the PIN on a first-use channel. The key
+    /// must have signed this channel's handshake; otherwise the peer is not the
+    /// card that owns that Authentikey and the channel is closed.
+    pub(crate) fn bind_identity(
+        &mut self,
+        channel: &dyn CardChannel,
+        authentikey: &PublicKey,
+    ) -> Result<(), ProtocolError> {
+        if !self.active {
+            return Err(ProtocolError::Closed);
+        }
+        let result = match (self.identity_state, self.pending_binding.take()) {
+            (IdentityState::NeedBinding, Some(proof)) => verify_signature(
+                &proof.signed_message,
+                &proof.authentikey_signature,
+                authentikey,
+            ),
+            _ => Err(ProtocolError::UnverifiedIdentity),
+        };
+        match result {
+            Ok(()) => {
+                self.identity_state = IdentityState::Verified;
+                Ok(())
+            }
+            Err(error) => {
+                self.close(channel);
+                Err(error)
+            }
+        }
+    }
+
     pub(crate) fn close(&mut self, channel: &dyn CardChannel) {
         self.keys.clear();
+        self.pending_binding = None;
         if self.active {
             self.active = false;
             self.identity_state = IdentityState::Closed;
@@ -207,7 +253,7 @@ impl SecureChannel {
                     && command.p2 == 0
                     && command.data.is_empty()
             }
-            IdentityState::Closed => false,
+            IdentityState::NeedBinding | IdentityState::Closed => false,
         };
         if !allowed {
             return Err(ProtocolError::UnverifiedIdentity);
@@ -243,10 +289,8 @@ impl SecureChannel {
         };
         match self.identity_state {
             IdentityState::NeedPin => self.identity_state = IdentityState::NeedAuthentikey,
-            IdentityState::NeedAuthentikey => {
-                self.close(channel);
-            }
-            IdentityState::Verified | IdentityState::Closed => {}
+            IdentityState::NeedAuthentikey => self.identity_state = IdentityState::NeedBinding,
+            IdentityState::Verified | IdentityState::NeedBinding | IdentityState::Closed => {}
         }
         Ok(plaintext)
     }
@@ -429,6 +473,10 @@ fn parse_handshake(
     Ok(Handshake {
         peer_ephemeral_key: ephemeral_key,
         authentikey_signature_verified,
+        proof: (!authentikey_signature_verified).then(|| HandshakeProof {
+            signed_message: response[..self_signature_end].to_vec(),
+            authentikey_signature: authentikey_signature.to_vec(),
+        }),
     })
 }
 

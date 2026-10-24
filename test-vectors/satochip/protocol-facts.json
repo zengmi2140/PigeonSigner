@@ -31,7 +31,8 @@
         "verify_pin": "INS 0x42, P1 0x00, P2 0x00, PIN bytes as data, inside PROCESS_SECURE_CHANNEL",
         "successful_verify_pin_response": "outer status 0x9000 with no response data",
         "get_authentikey": "INS 0x73 requires PIN[0] validated",
-        "bootstrap_security": "without a previously confirmed Authentikey, the first PIN exchange has no authenticated peer identity"
+        "bootstrap_security": "without a previously confirmed Authentikey, the first PIN exchange has no authenticated peer identity",
+        "first_use_binding": "the INIT_SECURE_CHANNEL response carries an Authentikey signature over its ephemeral-key fields; after reading the Authentikey the client can verify that signature on the same channel"
       }
     },
     {
@@ -97,6 +98,9 @@
     {"id": "bootstrap_pin_response_empty", "fact": "initial_authentikey_requires_pin", "expect": "accept_empty_body_only_for_successful_verify_pin"},
     {"id": "bootstrap_pin_response_unexpected_data", "fact": "initial_authentikey_requires_pin", "mutation": "append_any_response_data_to_successful_verify_pin", "expect": "reject"},
     {"id": "bootstrap_identity_order", "fact": "initial_authentikey_requires_pin", "expect": "verify_pin_then_get_authentikey_then_close"},
+    {"id": "first_use_binding_order", "fact": "initial_authentikey_requires_pin", "expect": "verify_pin_then_get_authentikey_then_verify_handshake_signature_then_allow_derivation"},
+    {"id": "first_use_binding_wrong_authentikey", "fact": "initial_authentikey_requires_pin", "mutation": "authentikey_response_from_key_that_did_not_sign_handshake", "expect": "reject_and_close"},
+    {"id": "first_use_command_before_binding", "fact": "initial_authentikey_requires_pin", "mutation": "derive_or_sign_after_pin_before_binding", "expect": "reject_and_close"},
     {"id": "authentikey_response_x_only", "fact": "authentikey_response_x_only", "expect": "accept_32_byte_x_and_recover_key"},
     {"id": "authentikey_response_wrong_coordinate_length", "fact": "authentikey_response_x_only", "mutation": "coordinate_length_not_32", "expect": "reject"},
     {"id": "authentikey_response_invalid_self_signature", "fact": "authentikey_response_x_only", "mutation": "signature_does_not_verify_for_recovered_key", "expect": "reject"},
@@ -124,7 +128,7 @@
   ],
   "limitations": [
     "This file fixes source-backed format facts and parser case contracts, not cryptographic key or signature values.",
-    "The initial PIN exchange before the Authentikey is user-confirmed has no authenticated peer identity; its PIN exposure risk must be disclosed.",
+    "The initial PIN exchange before the Authentikey is known has no authenticated peer identity; its PIN exposure risk must be disclosed. Binding the handshake afterwards only proves channel consistency with the reported Authentikey, not card authenticity.",
     "A response that passes shape and padding checks is still unauthenticated unless a protocol signature covers the relevant data.",
     "Errors exposed to callers must not distinguish CBC padding details; malformed response ends the secure channel without retry."
   ]

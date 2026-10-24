@@ -23,14 +23,8 @@ private class StaleCardChannel : CardChannel {
 
 fun main() = runBlocking {
     val generator = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-    val decoded = parseAuthentikeyHex(generator) ?: error("valid compressed reference rejected")
-    check(decoded.size == 33 && authentikeyHex(decoded) == generator)
-    decoded.fill(0)
-    check(parseAuthentikeyHex(generator.dropLast(2)) == null)
-    check(parseAuthentikeyHex("gg$generator".dropLast(2)) == null)
-    check(parseAuthentikeyHex("Ｆ${generator.drop(1)}") == null) { "non-ASCII hex must be rejected" }
-    check(!isAuthentikeyHex("Ｆ${generator.drop(1)}")) { "the UI must not accept Unicode hex digits" }
-    check(parseAuthentikeyHex("04${generator.drop(2)}")?.get(0) == 4.toByte())
+    val generatorBytes = ByteArray(33) { index -> generator.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
+    check(authentikeyHex(generatorBytes) == generator)
     val fingerprint = parseFingerprintHex("73c5da0a") ?: error("valid fingerprint rejected")
     check(fingerprint.contentEquals(byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
     check(fingerprintHex(fingerprint) == "73c5da0a")
@@ -42,7 +36,7 @@ fun main() = runBlocking {
     val first = attempts.begin()
     check(attempts.accepts(first))
     attempts.invalidate()
-    check(!attempts.accepts(first)) { "cancelled bootstrap result must be stale" }
+    check(!attempts.accepts(first)) { "cancelled first-tap result must be stale" }
     val second = attempts.begin()
     check(second != first && attempts.accepts(second))
     attempts.begin()
@@ -54,18 +48,15 @@ fun main() = runBlocking {
     suspend fun idle() = withTimeout(5000) {
         while (controller.state.value.busy) delay(1)
     }
-    controller.showCardIdentity()
-    controller.startCardIdentity(generator, bootstrapFirst = true)
-    idle()
-    check(controller.state.value.page == HostPage.CARD_BOOTSTRAP)
+    controller.showCardFirstTap()
+    check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
+    check(controller.state.value.cardAuthentikey == null && !controller.state.value.cardMode)
     val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(submittedPin))
     check(submittedPin.all { it == 0.toByte() })
     val staleToken = controller.state.value.cardAttemptToken
     controller.cancelCardIdentityFlow()
     check(controller.state.value.page == HostPage.HOME)
-    check(controller.state.value.cardIdentityReference == null)
-    check(controller.state.value.cardIdentityResult == null)
     check(controller.state.value.cardAuthentikey == null)
     check(controller.state.value.cardFingerprintPreview == null)
     check(controller.state.value.review == null && controller.state.value.signProgress == null)
@@ -74,20 +65,33 @@ fun main() = runBlocking {
     idle()
     check(controller.state.value.page == HostPage.IMPORT)
     check(!controller.state.value.cardMode && controller.state.value.fingerprint == null)
-    check(controller.state.value.cardIdentityReference == null && controller.state.value.cardAuthentikey == null)
+    check(controller.state.value.cardAuthentikey == null)
     check(controller.state.value.review == null && controller.state.value.signProgress == null)
     check(controller.state.value.signedPsbt == null && controller.state.value.accountExport == null)
     controller.cancelEmptyImport()
     idle()
     val staleChannel = StaleCardChannel()
-    controller.bootstrapCardIdentity(staleChannel, staleToken)
+    controller.authorizeCardFirstUse(staleChannel, staleToken)
     check(staleChannel.calls == 0 && staleChannel.closes == 1) {
-        "a late bootstrap callback must close its channel without sending an APDU"
+        "a late first-tap callback must close its channel without sending an APDU"
     }
 
-    controller.showCardIdentity()
-    controller.startCardIdentity(generator, bootstrapFirst = true)
+    controller.showCardFirstTap()
+    val rejectedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    check(controller.submitCardPin(rejectedPin))
+    val rejectingChannel = StaleCardChannel()
+    controller.authorizeCardFirstUse(rejectingChannel, controller.state.value.cardAttemptToken)
     idle()
+    check(rejectingChannel.calls == 2 && rejectingChannel.closes >= 1) {
+        "first use must stop after SELECT and GET_STATUS when the status is malformed"
+    }
+    check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE)
+    check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardAuthentikey == null)
+    check(!controller.state.value.cardWaitingForTap)
+    controller.dismissError()
+    controller.cancelCardIdentityFlow()
+
+    controller.showCardFirstTap()
     val backgroundPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(backgroundPin))
     check(backgroundPin.all { it == 0.toByte() })
@@ -98,14 +102,12 @@ fun main() = runBlocking {
     check(!controller.state.value.cardWaitingForTap && controller.state.value.cardPinRevision > pinRevision)
     controller.foreground()
     val lateBackgroundChannel = StaleCardChannel()
-    controller.bootstrapCardIdentity(lateBackgroundChannel, backgroundToken)
+    controller.authorizeCardFirstUse(lateBackgroundChannel, backgroundToken)
     check(lateBackgroundChannel.calls == 0 && lateBackgroundChannel.closes == 1) {
         "background must erase the staged PIN and reject the old card callback after foreground"
     }
 
-    controller.showCardIdentity()
-    controller.startCardIdentity(generator, bootstrapFirst = true)
-    idle()
+    controller.showCardFirstTap()
     val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(endingPin))
     check(endingPin.all { it == 0.toByte() })
@@ -113,9 +115,9 @@ fun main() = runBlocking {
     controller.endSession()
     withTimeout(5000) { while (exits == 0) delay(1) }
     val lateEndChannel = StaleCardChannel()
-    controller.bootstrapCardIdentity(lateEndChannel, endingToken)
+    controller.authorizeCardFirstUse(lateEndChannel, endingToken)
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {
-        "session end must reject a late card identity callback before APDU transmission"
+        "session end must reject a late first-tap callback before APDU transmission"
     }
-    println("PASS: compressed Authentikey reference, one-time confirmation, cancel/background/end PIN wiping, and late callback rejection")
+    println("PASS: session first-tap entry, malformed-status rejection before PIN, cancel/background/end PIN wiping, and late callback rejection")
 }

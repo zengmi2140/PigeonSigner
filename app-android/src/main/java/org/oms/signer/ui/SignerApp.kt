@@ -63,7 +63,6 @@ import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.PinInputBuffer
-import org.oms.signer.session.isAuthentikeyHex
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
@@ -99,7 +98,7 @@ internal fun SignerApp(
     val pageScroll = rememberScrollState()
     val nfcState by nfcReader.state.collectAsStateWithLifecycle()
     val readCard = visible && state.foreground && state.cardWaitingForTap &&
-        state.page in listOf(HostPage.CARD_BOOTSTRAP, HostPage.CARD_REAUTHORIZE)
+        state.page in listOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
     DisposableEffect(nfcReader, readCard, state.page, state.cardAttemptToken) {
         if (readCard) {
             val page = state.page
@@ -109,7 +108,7 @@ internal fun SignerApp(
                     channel.close()
                     return@start
                 }
-                if (page == HostPage.CARD_BOOTSTRAP) session.bootstrapCardIdentity(channel, attempt)
+                if (page == HostPage.CARD_FIRST_TAP) session.authorizeCardFirstUse(channel, attempt)
                 else session.authorizeCardIdentity(channel, attempt)
             }
         }
@@ -197,18 +196,15 @@ internal fun SignerApp(
                     HostPage.HOME -> {
                         Kicker("开始一个会话")
                         Heading("你的备份，\n你的签名器")
-                        Body("选择种子或 Satochip 卡片模式。应用不保存钱包；重新打开后需重新导入种子或核验卡片身份。")
+                        Body("选择种子或 Satochip 卡片模式。应用不保存钱包；重新打开后需重新导入种子或重新贴卡。")
                         Action("种子模式", enabled = !state.busy, onClick = session::beginImport)
                         Action("Satochip 卡片模式", enabled = !state.busy && nfcState.availability == NfcAvailability.ENABLED,
-                            onClick = session::showCardIdentity)
+                            onClick = session::showCardFirstTap)
                         cardEntryMessage(nfcState.availability)?.let { Body(it) }
                         Body("没有保存的钱包。独立安全审计完成前，请勿用于真实资产。")
                     }
-                    HostPage.CARD_IDENTITY -> CardIdentityStartScreen(state, session)
-                    HostPage.CARD_BOOTSTRAP -> CardTapScreen(state, session, nfcState, bootstrap = true)
-                    HostPage.CARD_IDENTITY_MATCH -> CardIdentityMatchScreen(state, session)
-                    HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, bootstrap = false)
-                    HostPage.CARD_AUTHORIZED -> CardAuthorizedScreen(state, session)
+                    HostPage.CARD_FIRST_TAP -> CardTapScreen(state, session, nfcState, firstUse = true)
+                    HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                     HostPage.CARD_FINGERPRINT -> CardFingerprintConfirmScreen(state, session)
                     HostPage.IMPORT -> {
                         Kicker("导入种子")
@@ -533,45 +529,22 @@ internal fun SignerApp(
     })
 }
 
-@Composable private fun CardIdentityStartScreen(state: HostState, session: SessionController) {
-    var reference by remember { mutableStateOf("") }
-    Kicker("Satochip 身份核对")
-    Heading("输入独立保管的\nAuthentikey")
-    Body("请输入完整压缩公钥：33 字节、66 位十六进制。它必须来自你此前独立记录的卡片身份。")
-    Body("Authentikey 是卡片身份；BIP32 主密钥指纹是钱包账户身份。二者用途不同，后者不能替代这里的卡片身份核对。")
-    CardTrustNotice()
-    OutlinedTextField(
-        value = reference,
-        onValueChange = { if (it.length <= 66) reference = it },
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text("压缩 Authentikey · 66 位十六进制") },
-        singleLine = true,
-    )
-    state.cardMessage?.let { Body(it) }
-    val complete = isAuthentikeyHex(reference)
-    Action("首次引导：先 PIN，再核对身份", enabled = complete && !state.busy) {
-        session.startCardIdentity(reference, bootstrapFirst = true)
-    }
-    Action("已有可信记录：直接验证卡片", enabled = complete && !state.busy, primary = false) {
-        session.startCardIdentity(reference, bootstrapFirst = false)
-    }
-    Action("返回首页", primary = false, onClick = session::cancelCardIdentityFlow)
-}
-
 @Composable private fun CardTapScreen(
     state: HostState,
     session: SessionController,
     nfcState: NfcReaderState,
-    bootstrap: Boolean,
+    firstUse: Boolean,
 ) {
-    Kicker(if (bootstrap) "一次性身份引导" else "新通道授权")
-    Heading(if (bootstrap) "先了解首次 PIN 风险" else "重新贴卡并授权")
-    if (bootstrap) {
-        Body("此时卡片身份尚未认证。Applet 必须先校验 PIN 才能读取 Authentikey；主动中间人可能读取或篡改这一次 PIN。首次引导只发送一次 PIN、读取一次 Authentikey，然后关闭通道。")
-        Body("引导结果只与刚才输入的独立可信参考做精确比较。无参考、不匹配或你拒绝继续都会停止；匹配后必须重新贴卡并重新输入 PIN。")
+    Kicker(if (firstUse) "本会话首次贴卡" else "新通道授权")
+    Heading(if (firstUse) "先了解首次 PIN 风险" else "重新贴卡并授权")
+    if (firstUse) {
+        Body("本次卡片身份未经认证。Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以这次 PIN 会在尚未确认对端的通道里发送。")
+        Body("如果附近有人用中继设备冒充卡片，可能读到这次 PIN，并在你贴卡期间让真卡签署交易。请只在可信环境中贴卡。")
+        Body("PIN 通过后，Rust 会用卡片身份补验本次握手并锁定这张卡；同一贴卡继续读取钱包主密钥指纹。之后本会话只接受同一张卡，换卡需要结束会话。")
+        CardTrustNotice()
     } else {
-        Body("即将用独立参考中的 Authentikey 验证新握手。握手身份不匹配时，Rust 会在发送 PIN 前拒绝并关闭通道。")
-        Body("独立 Authentikey：${state.cardIdentityReference ?: state.cardAuthentikey ?: "未设置"}")
+        Body("即将用本会话首次贴卡时锁定的卡片身份验证新握手。身份不一致时，Rust 会在发送 PIN 前拒绝并关闭通道。")
+        state.cardAuthentikey?.let { Body("本会话锁定的 Authentikey：$it") }
         Body("这不是 BIP32 主密钥指纹；账户指纹要在账户读取后单独核对。")
         if (state.cardMode && state.cardTargetNetwork != null && state.cardTargetAccount != null) {
             Body("本次操作会将当前钱包更改为 ${if (state.cardTargetNetwork == AppNetwork.SIGNET) "signet" else "比特币主网"}、账户 ${state.cardTargetAccount}。旧交易已清除；授权成功且账户读取通过后才会切换钱包。")
@@ -579,7 +552,6 @@ internal fun SignerApp(
         } else if (state.cardMode) {
             Body("本次新授权会由 core 再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡、输入 PIN，并明确选择续签。")
         }
-        if (state.cardIdentityResult != null) Body("首次引导通道已关闭。请重新贴卡并再次输入 PIN。")
     }
     state.cardMessage?.let { Body(it) }
     key(state.cardPinRevision) {
@@ -596,35 +568,13 @@ internal fun SignerApp(
             NfcReaderStatus.UNSUPPORTED_TAG,
             NfcReaderStatus.CONNECTION_FAILED,
         )) Body(cardNfcMessage(nfcState.status))
-    Action("取消卡片身份验证", enabled = !state.busy, primary = false, onClick = session::cancelCardIdentityFlow)
-}
-
-@Composable private fun CardIdentityMatchScreen(state: HostState, session: SessionController) {
-    Kicker("身份已匹配")
-    Heading("确认独立核对结果")
-    Body("标签：独立保管的压缩 Authentikey")
-    Text(state.cardIdentityReference ?: "", fontFamily = FontFamily.Monospace, fontSize = 14.sp)
-    Body("标签：卡片引导返回的压缩 Authentikey")
-    Text(state.cardIdentityResult ?: "", fontFamily = FontFamily.Monospace, fontSize = 14.sp)
-    Body("Rust 已验证两者是同一个合法压缩公钥。下一步会关闭引导结果并建立全新握手；请重新输入 PIN。BIP32 主密钥指纹仍需在账户阶段单独核对。")
-    Action("确认匹配，重新贴卡并输入 PIN", onClick = session::confirmCardIdentityMatch)
-    Action("不继续，清除本次身份", primary = false, onClick = session::cancelCardIdentityFlow)
-}
-
-@Composable private fun CardAuthorizedScreen(state: HostState, session: SessionController) {
-    Kicker("卡片身份已验证")
-    Heading("新通道授权完成")
-    Body("卡片 Authentikey：${state.cardAuthentikey ?: state.cardIdentityReference ?: "未设置"}")
-    Body("全新握手已按独立 Authentikey 验证，PIN 已在该通道内重新输入。引导通道没有用于派生或签名。")
-    Body("钱包尚未建立。读取默认 Signet、账户 0 的 BIP84 主密钥指纹后，会再要求你与现有钱包记录核对并明确确认。")
-    Action("读取账户并查看主密钥指纹", enabled = !state.busy, onClick = session::previewCardWallet)
-    Action("返回首页并关闭卡片通道", primary = false, onClick = session::cancelCardIdentityFlow)
+    Action("取消卡片授权", enabled = !state.busy, primary = false, onClick = session::cancelCardIdentityFlow)
 }
 
 @Composable private fun CardFingerprintConfirmScreen(state: HostState, session: SessionController) {
     Kicker("当前钱包确认")
     Heading("核对钱包主密钥指纹")
-    Body("卡片身份 Authentikey（身份核验）")
+    Body("本会话锁定的卡片身份 Authentikey（首次贴卡时未经认证）")
     Text(state.cardAuthentikey ?: "未设置", fontFamily = FontFamily.Monospace, fontSize = 14.sp)
     Body("BIP32 主密钥指纹（账户归属）· ${if (state.cardTargetNetwork == AppNetwork.SIGNET) "signet" else "比特币主网"} · 账户 ${state.cardTargetAccount ?: 0u}")
     Text(state.cardFingerprintPreview ?: "", fontFamily = FontFamily.Monospace, fontSize = 30.sp, fontWeight = FontWeight.Bold)
@@ -635,7 +585,7 @@ internal fun SignerApp(
 }
 
 @Composable private fun CardWalletIdentity(state: HostState) {
-    Body("卡片身份 Authentikey")
+    Body("本会话锁定的卡片身份 Authentikey")
     Text(state.cardAuthentikey ?: "未设置", fontFamily = FontFamily.Monospace, fontSize = 12.sp)
     Body("这是卡片身份；上方钱包主密钥指纹来自当前 BIP84 账户。两者不可互相替代。")
     CardTrustNotice()

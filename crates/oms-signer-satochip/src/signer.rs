@@ -25,7 +25,8 @@ const MAX_CARD_PATH_DEPTH: usize = 10;
 const MAX_DER_SIGNATURE_LEN: usize = 72;
 
 /// Public identity returned by the one-shot, unverified PIN bootstrap.
-/// Callers must compare it with an independent trusted Authentikey before use.
+/// Callers must compare it with an independent trusted Authentikey before use;
+/// `SatochipSigner::authorize_first_use` is the session-only alternative.
 pub struct CardIdentity {
     authentikey: PublicKey,
 }
@@ -56,12 +57,18 @@ impl fmt::Debug for CardIdentity {
     }
 }
 
-/// Authentikey identity that a caller has compared with an independent source.
+/// Authentikey identity trusted for a session: compared with an independent
+/// source, or bound to the handshake of a first-use channel.
 pub struct ConfirmedCardIdentity {
     authentikey: PublicKey,
 }
 
 impl ConfirmedCardIdentity {
+    /// Compressed SEC1 Authentikey.
+    pub fn authentikey(&self) -> [u8; 33] {
+        self.authentikey.serialize()
+    }
+
     /// Wraps an Authentikey obtained from an independent trusted source.
     /// Callers must not use an unverified card response as that source.
     pub fn from_trusted_authentikey(trusted_authentikey: &[u8; 33]) -> Result<Self, SatochipError> {
@@ -115,6 +122,18 @@ impl SatochipSigner {
         Self::bootstrap_identity_with_random(channel, pin, &mut random)
     }
 
+    /// Session first-use authorization on one tap with one PIN: SELECT, status
+    /// rejection checks, one PIN verification, one Authentikey read, then the
+    /// Authentikey must have signed this channel's handshake. The returned
+    /// identity is trusted only for the current session.
+    pub fn authorize_first_use(
+        channel: Arc<dyn oms_signer_api::CardChannel>,
+        pin: SecretPin,
+    ) -> Result<(Self, ConfirmedCardIdentity), SatochipError> {
+        let mut random = SystemRandom;
+        Self::authorize_first_use_with_random(channel, pin, &mut random)
+    }
+
     /// Opens a fresh, identity-verified secure channel and explicitly verifies
     /// the PIN. The PIN is discarded before the signer is returned.
     pub fn authorize(
@@ -137,51 +156,35 @@ impl SatochipSigner {
         pin: SecretPin,
         random: &mut dyn RandomSource,
     ) -> Result<CardIdentity, SatochipError> {
-        if let Err(error) = select_and_validate(channel) {
-            channel.close();
-            return Err(error);
-        }
-
-        let (mut secure_channel, handshake) =
-            match SecureChannel::open_with_random(channel, random, None) {
-                Ok(opened) => opened,
-                Err(error) => return Err(SatochipError::from_protocol(error)),
-            };
-        if handshake.authentikey_signature_verified() {
-            secure_channel.close(channel);
-            return Err(SatochipError::InvalidAuthentikey);
-        }
-
-        let pin_command = CommandApdu::new(
-            apdu::CLA_SATOCHIP,
-            apdu::INS_VERIFY_PIN,
-            0,
-            0,
-            pin.as_slice(),
-        );
-        let pin_result = secure_channel.transact(channel, &pin_command);
-        drop(pin);
-        match pin_result {
-            Ok(response) if response.as_slice().is_empty() => {}
-            Ok(_) => {
-                secure_channel.close(channel);
-                return Err(SatochipError::InvalidResponse);
-            }
-            Err(error) => return Err(SatochipError::from_protocol(error)),
-        }
-
-        let command = CommandApdu::new(
-            apdu::CLA_SATOCHIP,
-            apdu::INS_BIP32_GET_AUTHENTIKEY,
-            0,
-            0,
-            &[],
-        );
-        let response = secure_channel
-            .transact(channel, &command)
-            .map_err(SatochipError::from_protocol)?;
-        let authentikey = parse_authentikey_response(response.as_slice())?;
+        let (mut secure_channel, authentikey) = read_unbound_identity(channel, pin, random)?;
+        secure_channel.close(channel);
         Ok(CardIdentity { authentikey })
+    }
+
+    pub(crate) fn authorize_first_use_with_random(
+        channel: Arc<dyn oms_signer_api::CardChannel>,
+        pin: SecretPin,
+        random: &mut dyn RandomSource,
+    ) -> Result<(Self, ConfirmedCardIdentity), SatochipError> {
+        let (mut secure_channel, authentikey) =
+            read_unbound_identity(channel.as_ref(), pin, random)?;
+        secure_channel
+            .bind_identity(channel.as_ref(), &authentikey)
+            .map_err(|error| match error {
+                ProtocolError::Signature => SatochipError::IdentityMismatch,
+                other => SatochipError::from_protocol(other),
+            })?;
+        Ok((
+            Self {
+                channel,
+                authentikey,
+                session: Mutex::new(SessionState {
+                    secure_channel,
+                    ended: false,
+                }),
+            },
+            ConfirmedCardIdentity { authentikey },
+        ))
     }
 
     pub(crate) fn authorize_with_random(
@@ -457,6 +460,64 @@ impl Signer for SatochipSigner {
             }
         }
         Ok(SignOutcome::Completed)
+    }
+}
+
+/// Runs SELECT, status checks, one PIN and one Authentikey read on a channel
+/// opened without a trusted Authentikey. On success the channel is still open
+/// but accepts no further command until the returned key is bound; every
+/// failure closes the channel.
+fn read_unbound_identity(
+    channel: &dyn oms_signer_api::CardChannel,
+    pin: SecretPin,
+    random: &mut dyn RandomSource,
+) -> Result<(SecureChannel, PublicKey), SatochipError> {
+    if let Err(error) = select_and_validate(channel) {
+        channel.close();
+        return Err(error);
+    }
+
+    let (mut secure_channel, handshake) = SecureChannel::open_with_random(channel, random, None)
+        .map_err(SatochipError::from_protocol)?;
+    if handshake.authentikey_signature_verified() {
+        secure_channel.close(channel);
+        return Err(SatochipError::InvalidAuthentikey);
+    }
+
+    let pin_command = CommandApdu::new(
+        apdu::CLA_SATOCHIP,
+        apdu::INS_VERIFY_PIN,
+        0,
+        0,
+        pin.as_slice(),
+    );
+    let pin_result = secure_channel.transact(channel, &pin_command);
+    drop(pin);
+    match pin_result {
+        Ok(response) if response.as_slice().is_empty() => {}
+        Ok(_) => {
+            secure_channel.close(channel);
+            return Err(SatochipError::InvalidResponse);
+        }
+        Err(error) => return Err(SatochipError::from_protocol(error)),
+    }
+
+    let command = CommandApdu::new(
+        apdu::CLA_SATOCHIP,
+        apdu::INS_BIP32_GET_AUTHENTIKEY,
+        0,
+        0,
+        &[],
+    );
+    let response = secure_channel
+        .transact(channel, &command)
+        .map_err(SatochipError::from_protocol)?;
+    match parse_authentikey_response(response.as_slice()) {
+        Ok(authentikey) => Ok((secure_channel, authentikey)),
+        Err(error) => {
+            secure_channel.close(channel);
+            Err(error)
+        }
     }
 }
 

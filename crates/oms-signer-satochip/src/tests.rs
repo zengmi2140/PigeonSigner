@@ -19,6 +19,8 @@ use crate::{
 
 const CRYPTO_VECTORS: &str = include_str!("../../../test-vectors/satochip/crypto-vectors.json");
 const SIGNER_VECTORS: &str = include_str!("../../../test-vectors/satochip/signer-vectors.json");
+const FIRST_USE_VECTORS: &str =
+    include_str!("../../../test-vectors/satochip/first-use-vectors.json");
 
 struct FakeChannel {
     responses: Mutex<VecDeque<Result<Vec<u8>, ChannelError>>>,
@@ -200,7 +202,7 @@ fn unverified_identity_cannot_derive_keys_or_sign() {
 }
 
 #[test]
-fn bootstrap_verifies_pin_then_reads_authentikey_and_closes() {
+fn first_use_channel_reads_authentikey_then_blocks_until_binding() {
     let pin_response = with_status(Vec::new(), 0x9000);
     let authentikey_response = response_envelope(
         &vector_bytes(&["bootstrap_authentikey", "response_iv_counter_four"]),
@@ -244,17 +246,18 @@ fn bootstrap_verifies_pin_then_reads_authentikey_and_closes() {
         authentikey_result.as_slice(),
         vector_bytes(&["response", "plaintext_synthetic"])
     );
-    assert!(!card.is_connected());
-    assert_eq!(card.close_count(), 1);
-    assert!(session.keys_are_zeroized());
+    assert!(card.is_connected(), "channel waits for identity binding");
     assert!(matches!(
         session.transact_with_random(
             &card,
             &mut random,
             &command(apdu::INS_BIP32_GET_AUTHENTIKEY, &[]),
         ),
-        Err(ProtocolError::Closed)
+        Err(ProtocolError::UnverifiedIdentity)
     ));
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+    assert!(session.keys_are_zeroized());
 
     let commands = card.commands();
     assert_eq!(commands.len(), 3);
@@ -263,6 +266,141 @@ fn bootstrap_verifies_pin_then_reads_authentikey_and_closes() {
         vector_bytes(&["bootstrap_pin_request", "process_apdu"])
     );
     assert_eq!(commands[2][1], apdu::INS_PROCESS_SECURE_CHANNEL);
+}
+
+fn open_first_use_channel_through_authentikey(card: &FakeChannel) -> SecureChannel {
+    let mut random = FixedRandom::new(vec![
+        vector_bytes(&["handshake", "client_ephemeral_private_scalar_test_only"]),
+        vector_bytes(&["bootstrap_pin_request", "iv"])[..12].to_vec(),
+        vector_bytes(&["request", "iv"])[..12].to_vec(),
+    ]);
+    let (mut session, _) =
+        SecureChannel::open_with_random(card, &mut random, None).expect("first-use handshake");
+    session
+        .transact_with_random(
+            card,
+            &mut random,
+            &command(apdu::INS_VERIFY_PIN, &[1, 2, 3]),
+        )
+        .expect("PIN success");
+    session
+        .transact_with_random(
+            card,
+            &mut random,
+            &command(apdu::INS_BIP32_GET_AUTHENTIKEY, &[]),
+        )
+        .expect("Authentikey response");
+    session
+}
+
+fn first_use_channel_responses(
+    mut extra: Vec<Result<Vec<u8>, ChannelError>>,
+) -> Vec<Result<Vec<u8>, ChannelError>> {
+    let mut responses = vec![
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            response_envelope(
+                &vector_bytes(&["bootstrap_authentikey", "response_iv_counter_four"]),
+                &vector_bytes(&["bootstrap_authentikey", "response_ciphertext"]),
+            ),
+            0x9000,
+        )),
+    ];
+    responses.append(&mut extra);
+    responses
+}
+
+#[test]
+fn binding_the_handshake_signer_upgrades_the_first_use_channel() {
+    let card = FakeChannel::new(first_use_channel_responses(vec![Ok(with_status(
+        Vec::new(),
+        0x9C23,
+    ))]));
+    let mut session = open_first_use_channel_through_authentikey(&card);
+    session
+        .bind_identity(&card, &authentikey())
+        .expect("handshake was signed by this Authentikey");
+    assert!(card.is_connected());
+
+    let mut random = FixedRandom::new(vec![vector_bytes(&["request", "iv"])[..12].to_vec()]);
+    assert!(
+        matches!(
+            session.transact_with_random(&card, &mut random, &command(0x6D, &[])),
+            Err(ProtocolError::StatusWord(0x9C23))
+        ),
+        "a verified channel sends derivation commands to the card"
+    );
+    assert_eq!(card.commands().len(), 4);
+    assert!(matches!(
+        session.bind_identity(&card, &authentikey()),
+        Err(ProtocolError::Closed)
+    ));
+}
+
+#[test]
+fn binding_an_authentikey_that_did_not_sign_the_handshake_closes() {
+    let card = FakeChannel::new(first_use_channel_responses(Vec::new()));
+    let mut session = open_first_use_channel_through_authentikey(&card);
+    let other_key = PublicKey::from_slice(&first_use_vector_bytes(&[
+        "mismatched_identity",
+        "authentikey_public_key_compressed",
+    ]))
+    .expect("alternate Authentikey");
+    assert!(matches!(
+        session.bind_identity(&card, &other_key),
+        Err(ProtocolError::Signature)
+    ));
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+    assert!(session.keys_are_zeroized());
+    assert_eq!(card.commands().len(), 3);
+}
+
+#[test]
+fn binding_is_refused_before_the_authentikey_read_or_on_a_verified_channel() {
+    let card = FakeChannel::new(vec![
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x9000)),
+    ]);
+    let mut random = FixedRandom::new(vec![
+        vector_bytes(&["handshake", "client_ephemeral_private_scalar_test_only"]),
+        vector_bytes(&["bootstrap_pin_request", "iv"])[..12].to_vec(),
+    ]);
+    let (mut session, _) =
+        SecureChannel::open_with_random(&card, &mut random, None).expect("first-use handshake");
+    session
+        .transact_with_random(
+            &card,
+            &mut random,
+            &command(apdu::INS_VERIFY_PIN, &[1, 2, 3]),
+        )
+        .expect("PIN success");
+    assert!(matches!(
+        session.bind_identity(&card, &authentikey()),
+        Err(ProtocolError::UnverifiedIdentity)
+    ));
+    assert!(!card.is_connected());
+
+    let card = FakeChannel::new(vec![Ok(with_status(
+        vector_bytes(&["handshake", "response_payload"]),
+        0x9000,
+    ))]);
+    let mut random = test_handshake_random();
+    let auth_key = authentikey();
+    let (mut session, _) = SecureChannel::open_with_random(&card, &mut random, Some(&auth_key))
+        .expect("verified handshake");
+    assert!(matches!(
+        session.bind_identity(&card, &auth_key),
+        Err(ProtocolError::UnverifiedIdentity)
+    ));
+    assert!(!card.is_connected());
 }
 
 #[test]
@@ -785,6 +923,180 @@ fn signer_bootstrap_closes_after_one_pin_and_authentikey_read() {
 }
 
 #[test]
+fn first_use_authorizes_with_one_pin_and_reads_the_account_on_the_same_tap() {
+    use oms_signer_api::Signer;
+
+    let card = Arc::new(FakeChannel::new(first_use_responses(vec![
+        first_use_vector_response(&["account_read", "root_encrypted_response_counter_6"]),
+        first_use_vector_response(&["account_read", "account_encrypted_response_counter_8"]),
+        first_use_vector_response(&["account_read", "parent_encrypted_response_counter_10"]),
+    ])));
+    let channel: Arc<dyn CardChannel> = card.clone();
+    let mut random = test_handshake_random();
+    let (signer, identity) = crate::SatochipSigner::authorize_first_use_with_random(
+        channel,
+        synthetic_pin(),
+        &mut random,
+    )
+    .expect("first-use authorization");
+    assert_eq!(
+        identity.authentikey().as_slice(),
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+    );
+    assert!(card.is_connected());
+    assert_eq!(card.close_count(), 0);
+
+    let path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    let account = signer.get_account(&path).expect("account data");
+    let expected_master_fingerprint: [u8; 4] =
+        signer_vector_bytes(&["accounts", "root", "master_fingerprint"])
+            .try_into()
+            .expect("fingerprint");
+    let expected_public_key: [u8; 33] =
+        signer_vector_bytes(&["accounts", "account", "public_key_compressed"])
+            .try_into()
+            .expect("compressed public key");
+    assert_eq!(account.master_fingerprint, expected_master_fingerprint);
+    assert_eq!(account.public_key, expected_public_key);
+
+    let commands = card.commands();
+    assert_eq!(commands.len(), 8);
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|apdu| apdu[1] == apdu::INS_INIT_SECURE_CHANNEL)
+            .count(),
+        1,
+        "one tap opens one secure channel"
+    );
+    assert_eq!(card.remaining_responses(), 0);
+    signer.end_session();
+    assert!(signer.session_is_closed_and_zeroized());
+    assert_eq!(card.close_count(), 1);
+}
+
+#[test]
+fn first_use_session_signs_and_verifies_on_the_same_channel() {
+    use oms_signer_api::Signer;
+
+    let card = Arc::new(FakeChannel::new(first_use_responses(vec![
+        first_use_vector_response(&["account_read", "root_encrypted_response_counter_6"]),
+        first_use_vector_response(&["account_read", "account_encrypted_response_counter_8"]),
+        first_use_vector_response(&["account_read", "parent_encrypted_response_counter_10"]),
+        first_use_vector_response(&["signing", "input_key_encrypted_response_counter_12"]),
+        first_use_vector_response(&["signing", "signature_encrypted_response_counter_14"]),
+    ])));
+    let channel: Arc<dyn CardChannel> = card.clone();
+    let mut random = test_handshake_random();
+    let (signer, _) = crate::SatochipSigner::authorize_first_use_with_random(
+        channel,
+        synthetic_pin(),
+        &mut random,
+    )
+    .expect("first-use authorization");
+    let path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    signer.get_account(&path).expect("account data");
+
+    let item = signer_vector_item(0);
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![item.clone()]).expect("plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    let results = listener.results();
+    let signature = results[0].outcome.as_ref().expect("signature accepted");
+    let parsed = EcdsaSignature::from_der(&signature.bytes).expect("DER signature");
+    let key = PublicKey::from_slice(&item.expected_public_key).expect("expected key");
+    Secp256k1::verification_only()
+        .verify_ecdsa(&Message::from_digest(item.sighash), &parsed, &key)
+        .expect("signature matches the precomputed sighash");
+    assert_eq!(card.remaining_responses(), 0);
+}
+
+#[test]
+fn first_use_rejects_an_authentikey_that_did_not_sign_the_handshake() {
+    let mut responses = first_use_responses(Vec::new());
+    *responses.last_mut().expect("Authentikey response") = first_use_vector_response(&[
+        "mismatched_identity",
+        "encrypted_authentikey_response_counter_4",
+    ]);
+    let card = Arc::new(FakeChannel::new(responses));
+    let channel: Arc<dyn CardChannel> = card.clone();
+    let mut random = test_handshake_random();
+    assert!(matches!(
+        crate::SatochipSigner::authorize_first_use_with_random(
+            channel,
+            synthetic_pin(),
+            &mut random,
+        ),
+        Err(crate::SatochipError::IdentityMismatch)
+    ));
+    assert_eq!(
+        card.commands().len(),
+        5,
+        "nothing is derived after mismatch"
+    );
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+}
+
+#[test]
+fn first_use_wrong_pin_is_not_retried_and_never_reads_authentikey() {
+    let card = Arc::new(FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x63C2)),
+    ]));
+    let channel: Arc<dyn CardChannel> = card.clone();
+    let mut random = test_handshake_random();
+    assert!(matches!(
+        crate::SatochipSigner::authorize_first_use_with_random(
+            channel,
+            synthetic_pin(),
+            &mut random,
+        ),
+        Err(crate::SatochipError::WrongPin)
+    ));
+    assert_eq!(card.commands().len(), 4, "PIN is never retried");
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+}
+
+#[test]
+fn first_use_rejects_a_tampered_authentikey_response_and_closes() {
+    let mut responses = first_use_responses(Vec::new());
+    let mut tampered =
+        signer_vector_bytes(&["identity", "encrypted_authentikey_response_counter_4"]);
+    let last_ciphertext_byte = tampered.len() - 1;
+    tampered[last_ciphertext_byte] ^= 1;
+    *responses.last_mut().expect("Authentikey response") = Ok(with_status(tampered, 0x9000));
+    let card = Arc::new(FakeChannel::new(responses));
+    let channel: Arc<dyn CardChannel> = card.clone();
+    let mut random = test_handshake_random();
+    assert!(
+        crate::SatochipSigner::authorize_first_use_with_random(
+            channel,
+            synthetic_pin(),
+            &mut random,
+        )
+        .is_err()
+    );
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+}
+
+#[test]
 fn trusted_authentikey_constructor_rejects_invalid_compressed_keys() {
     let trusted = signer_vector_bytes(&["identity", "authentikey_public_key_compressed"]);
     let trusted: [u8; 33] = trusted.try_into().expect("compressed Authentikey");
@@ -1155,6 +1467,29 @@ fn bootstrap_responses() -> Vec<Result<Vec<u8>, ChannelError>> {
         Ok(with_status(Vec::new(), 0x9000)),
         signer_vector_response(&["identity", "encrypted_authentikey_response_counter_4"]),
     ]
+}
+
+fn first_use_responses(
+    mut responses: Vec<Result<Vec<u8>, ChannelError>>,
+) -> Vec<Result<Vec<u8>, ChannelError>> {
+    let mut prefix = bootstrap_responses();
+    prefix.append(&mut responses);
+    prefix
+}
+
+fn first_use_vector_response(path: &[&str]) -> Result<Vec<u8>, ChannelError> {
+    Ok(with_status(first_use_vector_bytes(path), 0x9000))
+}
+
+fn first_use_vector_bytes(path: &[&str]) -> Vec<u8> {
+    let vectors: Value = serde_json::from_str(FIRST_USE_VECTORS).expect("valid first-use vectors");
+    let mut value = &vectors;
+    for segment in path {
+        value = value
+            .get(*segment)
+            .expect("required first-use vector field");
+    }
+    hex_bytes(value.as_str().expect("first-use vector field is a string"))
 }
 
 fn authorized_signer(

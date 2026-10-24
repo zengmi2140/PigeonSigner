@@ -105,10 +105,9 @@
 }
 # Release card lifecycle instrumentation calls these production owner boundaries directly.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
-    public void showCardIdentity();
-    public void startCardIdentity(java.lang.String, boolean);
+    public void showCardFirstTap();
     public boolean submitCardPin(byte[]);
-    public void bootstrapCardIdentity(org.oms.signer.bindings.CardChannel, long);
+    public void authorizeCardFirstUse(org.oms.signer.bindings.CardChannel, long);
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
     public boolean getCardWaitingForTap();

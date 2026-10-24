@@ -48,7 +48,10 @@ fun main() {
     check(cardTrustDisclosure[0].contains("审核交易"))
     check(cardTrustDisclosure[1].contains("响应没有 MAC"))
     check(cardTrustDisclosure[1].contains("不能据此声称双向认证"))
-    check(cardTrustDisclosure[1].contains("独立保管的 Authentikey"))
+    check(cardTrustDisclosure[1].contains("第一次贴卡时卡片身份未经认证"))
+    check(cardTrustDisclosure.none { it.contains("已认证") || it.contains("独立保管") })
+    check(cardErrorAction(HostError.INVALID_CARD_IDENTITY)?.kind == CardErrorActionKind.END_SESSION)
+    check(hostErrorMessage(HostError.INVALID_CARD_IDENTITY).contains("不会接受新的卡片身份"))
     check(cardTrustDisclosure.none { it.contains("真实资产安全") || it.contains("资金安全") })
 
     check(hostErrorFor(SessionException.InvalidPassphrase(), cardContext = false) == HostError.INVALID_PASSPHRASE)

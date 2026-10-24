@@ -24,11 +24,10 @@ import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
-import org.oms.signer.bindings.CardIdentityBootstrap
+import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
-import org.oms.signer.bindings.TrustedCardIdentity
 import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
 import org.oms.signer.bindings.Transaction
@@ -40,7 +39,7 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTITY, CARD_BOOTSTRAP, CARD_IDENTITY_MATCH, CARD_REAUTHORIZE, CARD_AUTHORIZED, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 data class RejectionView(val code: String, val reason: String)
 private data class PendingCardSigning(
     val sessionId: ULong,
@@ -48,6 +47,18 @@ private data class PendingCardSigning(
     val resume: Boolean,
     val returnPage: HostPage,
 )
+private class CardTapResult(
+    val authorization: CardTapAuthorization?,
+    val identity: CardSessionIdentity?,
+    val authentikey: String?,
+    val fingerprint: String?,
+    val failure: Exception?,
+) {
+    fun close() {
+        authorization?.close()
+        identity?.close()
+    }
+}
 
 data class HostState(
     val page: HostPage,
@@ -74,8 +85,6 @@ data class HostState(
     val selectedAddress: String? = null,
     val addressResult: AddressResult? = null,
     val addressError: String? = null,
-    val cardIdentityReference: String? = null,
-    val cardIdentityResult: String? = null,
     val cardAuthentikey: String? = null,
     val cardFingerprintPreview: String? = null,
     val cardTargetNetwork: AppNetwork? = null,
@@ -126,7 +135,7 @@ class SessionController(
     private var typedPassphrase: SecretPassphrase? = null
     private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     private val cardAttemptGate = CardAttemptGate()
-    private var cardIdentity: TrustedCardIdentity? = null
+    private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
     private var cardTapAuthorization: CardTapAuthorization? = null
     private var pendingCardAccount: Pair<AppNetwork, UInt>? = null
     private var pendingCardSigning: PendingCardSigning? = null
@@ -303,7 +312,6 @@ class SessionController(
             if (pendingCardSigning != request) return@submit
             update { it.copy(
                 page = HostPage.CARD_REAUTHORIZE,
-                cardIdentityReference = it.cardAuthentikey,
                 cardTargetNetwork = null,
                 cardTargetAccount = null,
                 cardWaitingForTap = false,
@@ -591,11 +599,8 @@ class SessionController(
                 currentWallet.closeCardAuthorization()
             }) {
                 val token = cardAttemptGate.begin()
-                cardIdentity = null
                 update { it.copy(
                     page = HostPage.CARD_REAUTHORIZE,
-                    cardIdentityReference = state.value.cardAuthentikey,
-                    cardIdentityResult = null,
                     cardTargetNetwork = network,
                     cardTargetAccount = account,
                     cardMessage = null,
@@ -627,29 +632,6 @@ class SessionController(
         }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
     }
 
-    /** Reads a candidate wallet fingerprint from the already identity-verified tap. */
-    fun previewCardWallet() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_AUTHORIZED || state.value.cardMode) return
-        val authorization = cardTapAuthorization ?: return
-        val token = cardAttemptGate.begin()
-        submitCardFlow(token, work = {
-            authorization.readMasterFingerprint(AppNetwork.SIGNET, 0u)
-        }) { bytes ->
-            val preview = try {
-                check(bytes.size == 4) { "card fingerprint must contain four bytes" }
-                fingerprintHex(bytes)
-            } finally {
-                bytes.fill(0)
-            }
-            update { it.copy(page = HostPage.CARD_FINGERPRINT,
-                cardFingerprintPreview = preview,
-                cardTargetNetwork = AppNetwork.SIGNET,
-                cardTargetAccount = 0u,
-                cardMessage = null) }
-        }
-    }
-
     /** Core establishes the wallet only after the user confirms the previewed fingerprint. */
     fun confirmCardWalletFingerprint() {
         checkOwner()
@@ -673,6 +655,8 @@ class SessionController(
                 }
             }) { result ->
             wallet = result.first
+            // The wallet's Rust card backend now holds the locked identity.
+            cardIdentity?.close()
             cardIdentity = null
             fingerprint = preview.copyOf()
             val displayedFingerprint = state.value.cardFingerprintPreview
@@ -682,8 +666,6 @@ class SessionController(
                 fingerprint = displayedFingerprint,
                 cardMode = true,
                 cardAuthentikey = identityText,
-                cardIdentityReference = null,
-                cardIdentityResult = null,
                 cardFingerprintPreview = null,
                 cardTargetNetwork = null,
                 cardTargetAccount = null,
@@ -695,7 +677,8 @@ class SessionController(
 
     fun retryCardWalletAuthorization() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_FINGERPRINT || state.value.cardMode) return
+        if (!available() || state.value.page != HostPage.CARD_FINGERPRINT || state.value.cardMode ||
+            cardIdentity == null) return
         cardTapAuthorization?.close()
         cardTapAuthorization = null
         val token = cardAttemptGate.begin()
@@ -772,61 +755,27 @@ class SessionController(
         }
     }
 
-    fun showCardIdentity() {
+    /** Starts a card session; its first tap will lock the card identity for this session. */
+    fun showCardFirstTap() {
         checkOwner()
         if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null) return
         clearCardIdentityFlow()
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
-        update { it.copy(page = HostPage.CARD_IDENTITY, cardIdentityReference = null,
-            cardIdentityResult = null, cardMessage = null, cardWaitingForTap = false,
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, cardAuthentikey = null,
+            cardFingerprintPreview = null, cardTargetNetwork = null, cardTargetAccount = null,
+            cardMode = false, cardMessage = null, cardWaitingForTap = false,
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }
     }
 
-    /** Stores only an opaque, Rust-validated public identity reference for this session. */
-    fun startCardIdentity(referenceHex: String, bootstrapFirst: Boolean) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_IDENTITY) return
-        val reference = parseAuthentikeyHex(referenceHex)
-        if (reference == null) {
-            update { it.copy(cardMessage = "请输入完整的 66 位十六进制压缩 Authentikey。") }
-            return
-        }
-        val token = cardAttemptGate.begin()
-        nativeSessionStarted = true
-        submitCardFlow(token, cleanup = { reference.fill(0) }, work = {
-            val trusted = TrustedCardIdentity.fromReference(reference)
-            val key = trusted.authentikey()
-            try { trusted to authentikeyHex(key) } finally { key.fill(0) }
-        }) { prepared ->
-            cardIdentity = prepared.first
-            cardTapAuthorization?.close()
-            cardTapAuthorization = null
-            update { it.copy(
-                page = if (bootstrapFirst) HostPage.CARD_BOOTSTRAP else HostPage.CARD_REAUTHORIZE,
-                cardIdentityReference = prepared.second,
-                cardAuthentikey = prepared.second,
-                cardIdentityResult = null,
-                cardFingerprintPreview = null,
-                cardTargetNetwork = null,
-                cardTargetAccount = null,
-                cardMode = false,
-                cardMessage = null,
-                cardWaitingForTap = false,
-                cardAttemptToken = token,
-                cardPinRevision = it.cardPinRevision + 1,
-            ) }
-        }
-    }
-
-    /** The first-use and known-identity paths share the PIN buffer, then use separate FFI calls. */
+    /** The first-use and locked-identity paths share the PIN buffer, then use separate FFI calls. */
     fun submitCardPin(bytes: ByteArray): Boolean {
         try {
             checkOwner()
             val identityReady = if (state.value.cardMode) {
                 (pendingCardAccount != null || pendingCardSigning != null) &&
                     state.value.cardAuthentikey != null
-            } else cardIdentity != null
+            } else state.value.page == HostPage.CARD_FIRST_TAP || cardIdentity != null
             if (!available() || state.value.page !in cardTapPages || !identityReady) return false
             clearPendingCardPin()
             pendingCardPin = pendingCardPinClearing(bytes)
@@ -839,43 +788,81 @@ class SessionController(
         }
     }
 
-    fun bootstrapCardIdentity(channel: CardChannel, attemptToken: Long) {
+    /** One tap and one PIN: Rust binds the card identity, then the same tap reads the fingerprint. */
+    fun authorizeCardFirstUse(channel: CardChannel, attemptToken: Long) {
         checkOwner()
-        if (state.value.page != HostPage.CARD_BOOTSTRAP || !state.value.cardWaitingForTap ||
-            !cardAttemptGate.accepts(attemptToken)) {
+        if (state.value.page != HostPage.CARD_FIRST_TAP || !state.value.cardWaitingForTap ||
+            cardIdentity != null || !cardAttemptGate.accepts(attemptToken)) {
             channel.close()
             return
         }
         val pin = takePendingCardPin()
-        val reference = cardIdentity
-        if (pin == null || reference == null) {
-            pin?.cancel()
+        if (pin == null) {
             channel.close()
             cancelCardTapAttempt()
             return
         }
-        submitCardFlow(attemptToken, cleanup = { pin.cancel() }, work = {
-            val bootstrap = CardIdentityBootstrap(CardChannelAdapter(channel), pin)
-            val cardKey = bootstrap.authentikey()
+        submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.close() }, work = {
+            val authorization = CardTapAuthorization.firstUse(CardChannelAdapter(channel), pin)
+            val identity = authorization.identity()
             try {
-                val confirmed = bootstrap.confirmReference(reference)
-                confirmed to authentikeyHex(cardKey)
-            } finally {
-                cardKey.fill(0)
+                readCardTap(authorization, identity)
+            } catch (failure: Exception) {
+                identity.close()
+                throw failure
             }
-        }) { match ->
-            cardIdentity = match.first
-            update { it.copy(page = HostPage.CARD_IDENTITY_MATCH,
-                cardIdentityResult = match.second, cardWaitingForTap = false,
-                cardMessage = null, cardPinRevision = it.cardPinRevision + 1) }
+        }) { result -> applyCardTapResult(result) }
+    }
+
+    /** Owns the authorization: it is either returned open with a fingerprint or closed. */
+    private fun readCardTap(authorization: CardTapAuthorization, identity: CardSessionIdentity): CardTapResult {
+        try {
+            val key = identity.authentikey()
+            val authentikey = try { authentikeyHex(key) } finally { key.fill(0) }
+            val bytes = try {
+                authorization.readMasterFingerprint(AppNetwork.SIGNET, 0u)
+            } catch (failure: SessionException) {
+                authorization.close()
+                return CardTapResult(null, identity, authentikey, null, failure)
+            }
+            val preview = try {
+                check(bytes.size == 4) { "card fingerprint must contain four bytes" }
+                fingerprintHex(bytes)
+            } finally {
+                bytes.fill(0)
+            }
+            return CardTapResult(authorization, identity, authentikey, preview, null)
+        } catch (failure: Exception) {
+            authorization.close()
+            throw failure
         }
     }
 
-    fun confirmCardIdentityMatch() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_IDENTITY_MATCH || cardIdentity == null) return
-        update { it.copy(page = HostPage.CARD_REAUTHORIZE, cardWaitingForTap = false,
-            cardPinRevision = it.cardPinRevision + 1, cardMessage = null) }
+    private fun applyCardTapResult(result: CardTapResult) {
+        if (cardIdentity !== result.identity) cardIdentity?.close()
+        cardIdentity = result.identity
+        cardTapAuthorization?.close()
+        cardTapAuthorization = result.authorization
+        val failure = result.failure
+        if (failure != null) {
+            update { it.copy(page = HostPage.CARD_REAUTHORIZE,
+                cardAuthentikey = result.authentikey,
+                cardTargetNetwork = AppNetwork.SIGNET,
+                cardTargetAccount = 0u,
+                cardWaitingForTap = false,
+                cardPinRevision = it.cardPinRevision + 1,
+                cardMessage = "账户读取未完成；请重新贴卡并输入 PIN。",
+                error = errorFor(failure)) }
+            return
+        }
+        update { it.copy(page = HostPage.CARD_FINGERPRINT,
+            cardAuthentikey = result.authentikey,
+            cardFingerprintPreview = result.fingerprint,
+            cardTargetNetwork = AppNetwork.SIGNET,
+            cardTargetAccount = 0u,
+            cardWaitingForTap = false,
+            cardMessage = null,
+            cardPinRevision = it.cardPinRevision + 1) }
     }
 
     fun authorizeCardIdentity(channel: CardChannel, attemptToken: Long) {
@@ -907,8 +894,6 @@ class SessionController(
                     wallet = result.first,
                     receiveAddress = result.second,
                     fingerprint = result.first.fingerprint.joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 255) },
-                    cardIdentityReference = null,
-                    cardIdentityResult = null,
                     cardTargetNetwork = null,
                     cardTargetAccount = null,
                     cardMessage = null,
@@ -987,14 +972,9 @@ class SessionController(
             cancelCardTapAttempt()
             return
         }
-        submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.close() }, work = {
-            identity.authorize(CardChannelAdapter(channel), pin)
-        }) { authorization ->
-            cardTapAuthorization?.close()
-            cardTapAuthorization = authorization
-            update { it.copy(page = HostPage.CARD_AUTHORIZED, cardWaitingForTap = false,
-                cardMessage = null, cardPinRevision = it.cardPinRevision + 1) }
-        }
+        submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.authorization?.close() }, work = {
+            readCardTap(identity.authorize(CardChannelAdapter(channel), pin), identity)
+        }) { result -> applyCardTapResult(result) }
     }
 
     fun cancelCardIdentityFlow() {
@@ -1009,8 +989,7 @@ class SessionController(
         pendingCardSigning = null
         cardReturnPage = null
         if (!cardWalletActive) nativeSessionStarted = false
-        update { it.copy(page = returnPage, cardIdentityReference = null,
-            cardIdentityResult = null, cardMessage = null, cardWaitingForTap = false,
+        update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
             cardFingerprintPreview = null,
             cardTargetNetwork = null,
             cardTargetAccount = null,
@@ -1042,6 +1021,7 @@ class SessionController(
         cardAttemptGate.invalidate()
         cardTapAuthorization?.close()
         cardTapAuthorization = null
+        cardIdentity?.close()
         cardIdentity = null
         clearPendingCardPin()
     }
@@ -1103,8 +1083,7 @@ class SessionController(
             pendingCardSigning = null
             cardReturnPage = null
             if (!cardWalletActive) nativeSessionStarted = false
-            update { it.copy(page = returnPage, cardIdentityReference = null,
-                cardIdentityResult = null, cardMessage = null, cardWaitingForTap = false,
+            update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
                 cardFingerprintPreview = null,
                 cardTargetNetwork = null,
                 cardTargetAccount = null,
@@ -1263,14 +1242,13 @@ class SessionController(
     private fun errorFor(failure: Exception): HostError = hostErrorFor(
         failure,
         cardContext = state.value.cardMode || state.value.cardAuthentikey != null ||
-            state.value.cardIdentityReference != null || state.value.page in cardPages,
+            state.value.page in cardPages,
     )
     companion object {
         const val BACKGROUND_LIMIT_MS = 30_000L
         private val cardPages = setOf(
-            HostPage.CARD_IDENTITY, HostPage.CARD_BOOTSTRAP, HostPage.CARD_IDENTITY_MATCH,
-            HostPage.CARD_REAUTHORIZE, HostPage.CARD_AUTHORIZED, HostPage.CARD_FINGERPRINT,
+            HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )
-        private val cardTapPages = setOf(HostPage.CARD_BOOTSTRAP, HostPage.CARD_REAUTHORIZE)
+        private val cardTapPages = setOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
     }
 }

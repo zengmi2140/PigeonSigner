@@ -3,7 +3,9 @@
 //! These tests are ignored by default because they access a physical card.
 //! The initial Authentikey bootstrap is a one-time, owner-authorized exception
 //! for this test card; it is not an independent identity verification or a
-//! product fallback. Subsequent tests require the locally recorded key.
+//! product fallback. Subsequent tests require the locally recorded key. The
+//! session first-use test exercises the Android product flow and compares its
+//! bound identity with that recorded key.
 
 use std::error::Error;
 use std::fs::{self, OpenOptions};
@@ -272,6 +274,47 @@ fn satochip_fresh_channels_account_and_digest_signature() -> Result<(), Box<dyn 
 
     println!("3 fresh Rust secure channels matched Sparrow account data");
     println!("Rust Satochip signature verified for the shared public digest");
+    Ok(())
+}
+
+#[test]
+#[ignore = "session first-use flow; requires the dedicated test card and sends one PIN before identity binding"]
+fn satochip_session_first_use_binds_identity_on_one_tap() -> Result<(), Box<dyn Error>> {
+    let document = Zeroizing::new(fs::read(local_card_file())?);
+    let pin = read_local_pin(&document)?;
+    let recorded_authentikey = parse_hex_value::<33>(&document, AUTHENTIKEY_LABEL)?;
+    let expected_fingerprint = parse_hex_value::<4>(&document, MASTER_FINGERPRINT_LABEL)?;
+    let expected_xpub = bitcoin::bip32::Xpub::from_str(text_value(&document, ACCOUNT_XPUB_LABEL)?)?;
+    let account_path: DerivationPath = "m/84h/1h/0h".parse()?;
+
+    let (signer, identity) = SatochipSigner::authorize_first_use(
+        std::sync::Arc::new(PcscChannel::connect(&dedicated_reader()?)?),
+        SecretPin::new(pin.to_vec())?,
+    )?;
+    if identity.authentikey() != recorded_authentikey {
+        return Err("first-use identity differs from the recorded test-card Authentikey".into());
+    }
+    let account = signer.get_account(&account_path)?;
+    if account.master_fingerprint != expected_fingerprint
+        || account.public_key != expected_xpub.public_key.serialize()
+        || account.chain_code != expected_xpub.chain_code.to_bytes()
+    {
+        return Err("first-use account does not match Sparrow".into());
+    }
+    drop(signer);
+
+    let locked = SatochipSigner::authorize(
+        std::sync::Arc::new(PcscChannel::connect(&dedicated_reader()?)?),
+        SecretPin::new(pin.to_vec())?,
+        identity,
+    )?;
+    if locked.get_account(&account_path)?.public_key != account.public_key {
+        return Err("locked-identity channel returned a different account".into());
+    }
+    drop(locked);
+
+    println!("first-use tap bound the recorded Authentikey and read the Sparrow account");
+    println!("a second channel verified the locked identity before its PIN");
     Ok(())
 }
 

@@ -322,6 +322,28 @@ pub(crate) fn authorize_card(
     }))
 }
 
+pub(crate) fn authorize_card_first_use(
+    channel: Arc<CardChannelAdapter>,
+    pin: SecretPin,
+) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
+    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
+    let (signer, identity) = match SatochipSigner::authorize_first_use(signer_channel, pin) {
+        Ok((signer, identity)) => (Arc::new(signer), identity),
+        Err(error) => {
+            channel.close();
+            return Err(map_card_error(error));
+        }
+    };
+    let signer_for_close = Arc::clone(&signer);
+    let signer: Arc<dyn Signer> = signer;
+    Ok((
+        CardAuthorization::new(signer, channel, move || {
+            signer_for_close.end_session();
+        }),
+        identity.authentikey(),
+    ))
+}
+
 pub(crate) fn card_identity(
     trusted_authentikey: &[u8],
 ) -> Result<([u8; 33], ConfirmedCardIdentity), SessionError> {
