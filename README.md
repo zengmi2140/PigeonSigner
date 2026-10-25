@@ -29,10 +29,10 @@ cargo test --workspace --locked
 | --- | --- |
 | [crates/](crates/) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面验证工具 |
 | [app-android/](app-android/) | Android 页面、生命周期、相机、二维码与 NFC 适配 |
-| [test-vectors/](test-vectors/) | 公开测试合同、固定来源与预期结果 |
+| [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源与预期结果 |
 | [ci/](ci/) / [scripts/](scripts/) | 本地检查、构建及特定版本验收工具 |
-| [docs/reports/](docs/reports/) | 阶段报告、审批与原始证据 |
-| [spikes/](spikes/) | 早期独立实验；现行产品从 crates/ 与 app-android/ 开发 |
+| [docs/reports/](docs/reports/README.md) | 阶段报告、审批与原始证据 |
+| [spikes/](spikes/README.md) | 早期独立实验；现行产品从 crates/ 与 app-android/ 开发 |
 
 目前仓库提供本地检查脚本，没有配置 GitHub Actions 工作流或声明远端分支保护已强制执行这些检查。
 
