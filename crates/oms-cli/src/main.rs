@@ -24,7 +24,7 @@ const CHANGE_COUNT: u32 = 1;
 
 fn cli() -> Command {
     Command::new("oms-cli")
-        .about("Open Mobile Signer desktop verification tool (test wallets only)")
+        .about("Pigeon Signer desktop verification tool (test wallets only)")
         .subcommand_required(true)
         .subcommand(add_backend_arguments(
             Command::new("account")

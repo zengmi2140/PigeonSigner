@@ -1,4 +1,4 @@
-# AGENTS.md：Open Mobile Signer
+# AGENTS.md：Pigeon Signer
 
 每次开工前必读。这里只保留硬规则与任务导航；新人从 [README](README.md) 和[开发快速开始](docs/development/快速开始.md)进入，按需阅读[文档地图](docs/README.md)。
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open Mobile Signer · 界面优化原型</title>
+<title>Pigeon Signer · 界面优化原型</title>
 <style>
   :root{
     --ink:#222; --mid:#666; --faint:#999; --line:#bbb; --hair:#e6e6e6; --soft:#f3f3f3; --bg:#e9e9e9;
@@ -352,7 +352,7 @@ function go(id){S.screen=id;S.qr=null;S.risk=false;draw()}
 function draw(){
   const sc=screens.find(s=>s.id===S.screen),r=sc.render();
   let bar="";
-  if(sc.bar==="brand")bar=`<div class="brand">OPEN MOBILE SIGNER</div><span class="chip">离线</span>`;
+  if(sc.bar==="brand")bar=`<div class="brand">Pigeon Signer</div><span class="chip">离线</span>`;
   else if(sc.bar==="back")bar=`<button class="back" onclick="go('${backOf(sc.id)}')">‹</button><div class="ttl">${sc.title||""}</div><span class="chip">signet</span>`;
   else bar=`<div class="brand">${S.mode==="card"?"卡片会话":"种子会话"}</div><span class="chip">signet</span><button class="endbtn" onclick="go('end')">结束</button>`;
   document.getElementById("phone").innerHTML=`<div class="status"><span>12:00</span><span class="ic">✈ ⊘ ⊘</span></div><div class="bar">${bar}</div>

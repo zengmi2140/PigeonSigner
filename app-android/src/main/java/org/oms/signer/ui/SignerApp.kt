@@ -208,7 +208,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
             }
         }
         if (title != null) Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 1)
-        else Text(sessionLabel ?: "OPEN MOBILE SIGNER", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+        else Text(sessionLabel ?: "Pigeon Signer", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
             letterSpacing = 1.5.sp, color = Ink, maxLines = 1)
         Text(chip, Modifier.border(1.dp, Ink, RoundedCornerShape(20.dp)).padding(horizontal = 9.dp, vertical = 2.dp),
             fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Ink)

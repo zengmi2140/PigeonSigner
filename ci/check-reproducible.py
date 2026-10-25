@@ -24,7 +24,7 @@ def main():
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
     subprocess.run(["python3", "ci/check-android-toolchain.py"], cwd=ROOT, check=True)
-    candidate = ROOT / "app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk"
+    candidate = ROOT / "app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk"
     assert candidate.is_file(), "Run check-android.sh first to produce the unsigned candidate"
     candidate_sha = digest(candidate)
     records = []
@@ -46,7 +46,7 @@ def main():
                 subprocess.run([gradle, "-p", "app-android", "--offline", "--no-build-cache", "--console=plain",
                                 "assembleRelease", "runtimeInventory"], cwd=folder, env=env,
                                stdout=log, stderr=subprocess.STDOUT, check=True)
-                apk = folder / "app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk"
+                apk = folder / "app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk"
                 subprocess.run(["python3", "ci/check-package.py", str(apk)], cwd=folder, env=env,
                                stdout=log, stderr=subprocess.STDOUT, check=True)
             with zipfile.ZipFile(apk) as bundle:

@@ -11,7 +11,7 @@ sh scripts/build-android.sh --check-bindings
 "$gradle" -p app-android --offline --console=plain \
     sessionChecks inputChecks qrChecks cameraChecks accountChecks reviewChecks signingChecks lifecycleChecks cardChannelChecks nfcChecks pinChecks cardIdentityChecks cardErrorChecks \
     assembleDebug assembleRelease lint runtimeInventory
-python3 ci/check-package.py app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk \
+python3 ci/check-package.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk \
     --out app-android/build/reports/package.json
-python3 ci/test-package-guards.py app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk
+python3 ci/test-package-guards.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk
 printf '\nAndroid build/package checks passed. Device and optical acceptance remain separate.\n'

@@ -44,7 +44,7 @@ def main():
     report = {"device": serial, "model": subprocess.check_output(adb + ["shell", "getprop", "ro.product.model"], text=True).strip(),
               "android": subprocess.check_output(adb + ["shell", "getprop", "ro.build.version.release"], text=True).strip(),
               "git": git_evidence(), "variants": {}}
-    unsigned = ROOT / "app-android/build/outputs/apk/release/OpenMobileSigner-release-unsigned.apk"
+    unsigned = ROOT / "app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk"
     assert unsigned.is_file(), "Run check-android.sh first to produce the unsigned candidate"
     candidate_payload = payload(unsigned)
     report["unsigned_apk_sha256"] = sha(unsigned)
@@ -63,8 +63,8 @@ def main():
                 command.append("-Poms.releaseTest=true")
                 run(command + ["clean"], variant + "-clean")
             run(command + ["assemble" + title, "assemble" + title + "AndroidTest"], variant + "-build")
-            apk = ROOT / ("app-android/build/outputs/apk/" + variant + "/OpenMobileSigner-" + variant + ".apk")
-            test_apk = ROOT / ("app-android/build/outputs/apk/androidTest/" + variant + "/OpenMobileSigner-" + variant + "-androidTest.apk")
+            apk = ROOT / ("app-android/build/outputs/apk/" + variant + "/PigeonSigner-" + variant + ".apk")
+            test_apk = ROOT / ("app-android/build/outputs/apk/androidTest/" + variant + "/PigeonSigner-" + variant + "-androidTest.apk")
             if variant == "release":
                 assert payload(apk) == candidate_payload, "Signed device release differs from unsigned candidate payload"
             run(adb + ["install", "-r", str(apk)], variant + "-install")

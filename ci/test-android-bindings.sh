@@ -10,8 +10,8 @@ for variant in debug release; do
     else
         "$gradle" -p app-android assembleDebug assembleDebugAndroidTest --console=plain
     fi
-    adb -d install -r "app-android/build/outputs/apk/$variant/OpenMobileSigner-$variant.apk"
-    adb -d install -r "app-android/build/outputs/apk/androidTest/$variant/OpenMobileSigner-$variant-androidTest.apk"
+    adb -d install -r "app-android/build/outputs/apk/$variant/PigeonSigner-$variant.apk"
+    adb -d install -r "app-android/build/outputs/apk/androidTest/$variant/PigeonSigner-$variant-androidTest.apk"
     result=$(adb -d shell am instrument -w org.oms.signer.test/org.oms.signer.BindingInstrumentation)
     printf '%s\n' "$result"
     printf '%s\n' "$result" | rg -q 'INSTRUMENTATION_RESULT: result=PASS: native binding version 0.1.0'
