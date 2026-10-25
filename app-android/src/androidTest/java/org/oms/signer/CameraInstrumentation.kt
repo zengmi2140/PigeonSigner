@@ -101,9 +101,9 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("跳过 passphrase")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
     check(activity.session.state.value.fingerprint?.length==8)
-    click("确认指纹，开始会话")
+    click("一致，开始会话")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT}
-    click("使用此账户")
+    click("应用")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
     click("扫描交易")
     await {activity.session.state.value.page==HostPage.PSBT_SCAN && node("相机已开启")!=null}
@@ -127,7 +127,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         putInt("pid",android.os.Process.myPid());putString("ready",if(accountSuite) "account" else "camera")
     })
     test.runOnMainSync {activity.session.requestEnd()}
-    click("结束会话并退出")
+    click("结束并退出")
     SystemClock.sleep(15000)
     error("camera session process survived explicit shutdown")
 }

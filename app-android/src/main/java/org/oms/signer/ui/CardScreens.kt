@@ -1,0 +1,251 @@
+package org.oms.signer.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.card.NfcAvailability
+import org.oms.signer.card.NfcReaderState
+import org.oms.signer.card.NfcReaderStatus
+import org.oms.signer.session.HostState
+import org.oms.signer.session.PinInputBuffer
+import org.oms.signer.session.SessionController
+import org.oms.signer.session.cardEntryMessage
+import org.oms.signer.session.cardNfcMessage
+import org.oms.signer.session.cardTrustDisclosure
+
+/**
+ * PIN-only keypad. It never creates a text field, String value, or saveable secret state. After
+ * submission the same composable shows the tap view, so the pending PIN is not cancelled by disposal.
+ */
+@Composable internal fun CardPinKeyboard(
+    onSubmit: (ByteArray) -> Boolean,
+    onCancel: () -> Unit,
+    onDisposeCancel: () -> Unit = onCancel,
+    submitEnabled: Boolean = true,
+    notice: @Composable ColumnScope.() -> Unit = {},
+    waiting: @Composable ColumnScope.() -> Unit = {},
+) {
+    val input = remember { PinInputBuffer() }
+    var length by remember { mutableStateOf(0) }
+    var submitted by remember { mutableStateOf(false) }
+    val latestDisposeCancel by rememberUpdatedState(onDisposeCancel)
+    DisposableEffect(input) {
+        onDispose {
+            input.close()
+            latestDisposeCancel()
+        }
+    }
+    LaunchedEffect(submitEnabled) {
+        if (!submitEnabled) {
+            input.clear()
+            length = 0
+            submitted = false
+        }
+    }
+    if (submitted) {
+        Page(foot = {
+            Ghost("取消") {
+                input.close()
+                length = 0
+                onCancel()
+            }
+        }, body = waiting)
+        return
+    }
+    Page(foot = {
+        Primary("确认并贴卡", enabled = submitEnabled && length in 4..16) {
+            val bytes = input.takeValidatedBytes() ?: return@Primary
+            length = input.length
+            try {
+                submitted = onSubmit(bytes)
+            } finally {
+                bytes.fill(0)
+            }
+        }
+        notice()
+    }) {
+        Title("输入 PIN 码")
+        Row(Modifier.fillMaxWidth().padding(vertical = 18.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+            repeat(maxOf(length, 6)) { index ->
+                Box(Modifier.size(14.dp).clip(CircleShape).background(if (index < length) Ink else Color.White)
+                    .border(1.5.dp, Ink, CircleShape))
+            }
+        }
+        val digitsEnabled = submitEnabled && length < 16
+        for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (digit in row) PinKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
+                    if (input.appendDigit(digit)) length = input.length
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PinKey(Modifier.weight(1f), "清空", "清空 PIN", submitEnabled && length > 0, function = true) {
+                input.clear()
+                length = input.length
+            }
+            PinKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) {
+                if (input.appendDigit(0)) length = input.length
+            }
+            PinKey(Modifier.weight(1f), "⌫", "删除 PIN 末位", submitEnabled && length > 0, function = true) {
+                input.backspace()
+                length = input.length
+            }
+        }
+    }
+}
+
+@Composable private fun PinKey(modifier: Modifier, label: String, description: String, enabled: Boolean,
+    function: Boolean = false, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = enabled,
+        modifier = modifier.heightIn(min = 56.dp).semantics { contentDescription = description },
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = if (function) Color.White else Soft, contentColor = if (function) Mid else Ink,
+            disabledContainerColor = if (function) Color.White else Soft, disabledContentColor = Line)) {
+        Text(label, fontSize = if (function) 14.sp else 22.sp)
+    }
+}
+
+@Composable private fun ColumnScope.TapWaiting(message: String) {
+    Title("贴卡")
+    Sub("将卡片贴在手机背面，保持不动。")
+    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(170.dp).clip(CircleShape).border(1.5.dp, Hair, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(126.dp).clip(CircleShape).border(1.5.dp, Color(0xffd4d4d4), CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(78.dp).clip(CircleShape).background(Soft), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(7.dp)).background(Ink))
+                }
+            }
+        }
+    }
+    Text(message, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Mid, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+}
+
+private fun shortKey(key: String?): String = when {
+    key == null -> "未设置"
+    key.length <= 12 -> key
+    else -> key.take(4) + "…" + key.takeLast(4)
+}
+
+private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
+
+@Composable internal fun CardTapScreen(
+    state: HostState,
+    session: SessionController,
+    nfcState: NfcReaderState,
+    firstUse: Boolean,
+) {
+    val nfcReady = nfcState.availability == NfcAvailability.ENABLED
+    val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability) ?: "" else cardNfcMessage(nfcState.status)
+    val accountChange = state.cardMode && state.cardTargetNetwork != null && state.cardTargetAccount != null
+    val details = if (firstUse) listOf(
+        "本会话首次贴卡时，Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以 PIN 会在尚未确认对端身份的通道中发送。",
+        "附近如有中继设备冒充卡片，可能读到这次 PIN，并在贴卡期间让真卡签署交易。请只在可信环境中贴卡。",
+        "PIN 通过后，Rust 用卡片身份补验本次握手并锁定这张卡，同一贴卡继续读取钱包主密钥指纹。之后本会话只接受同一张卡，换卡需要结束会话。",
+    ) + cardTrustDisclosure else listOfNotNull(
+        "将用本会话首次贴卡时锁定的卡片身份验证新握手。身份不一致时，Rust 会在发送 PIN 前拒绝并关闭通道。",
+        state.cardAuthentikey?.let { "本会话锁定的 Authentikey：$it（不是 BIP32 主密钥指纹）" },
+        if (accountChange) "旧交易已清除；授权成功且账户读取通过后才会切换钱包。"
+        else if (state.cardMode) "core 会再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡并明确选择续签。" else null,
+    )
+    val summary = if (firstUse) "首次贴卡时卡片身份尚未认证，请在可信环境中操作" else "新的贴卡会先核对本会话锁定的卡片身份"
+    @Composable fun ColumnScope.Context() {
+        if (accountChange) Sub("切换到 ${networkName(state.cardTargetNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
+        state.cardMessage?.let { Sub(it) }
+        if (!nfcReady) cardEntryMessage(nfcState.availability)?.let { Sub(it) }
+        else if (nfcState.status in setOf(NfcReaderStatus.UNSUPPORTED_TAG, NfcReaderStatus.CONNECTION_FAILED)) Sub(cardNfcMessage(nfcState.status))
+    }
+    if (!firstUse && state.cardMode && state.cardSessionPin) {
+        if (state.cardWaitingForTap) {
+            Page(foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) { TapWaiting(tapMessage) }
+        } else {
+            Page(foot = {
+                Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
+                Disclosure(summary, details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。")
+            }) {
+                Title("贴卡继续")
+                Sub("本会话已验证过 PIN，无需重新输入。")
+                Context()
+            }
+        }
+        return
+    }
+    key(state.cardPinRevision) {
+        CardPinKeyboard(
+            onSubmit = session::submitCardPin,
+            onCancel = session::cancelCardIdentityFlow,
+            onDisposeCancel = session::cancelPendingCardPin,
+            submitEnabled = nfcReady,
+            notice = {
+                Context()
+                Disclosure(summary, details)
+            },
+            waiting = { TapWaiting(tapMessage) },
+        )
+    }
+}
+
+@Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
+    Page(foot = {
+        Primary("一致，建立钱包", enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
+        Quiet("读取失败，重新贴卡授权", enabled = !state.busy, onClick = session::retryCardWalletAuthorization)
+        Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+    }) {
+        Title("核对钱包指纹")
+        Sub("与这张卡的钱包记录或桌面钱包一致才确认。")
+        Spacer(Modifier.height(24.dp))
+        Fingerprint(state.cardFingerprintPreview ?: "")
+        Tiny("主密钥指纹 · ${networkName(state.cardTargetNetwork)} · 账户 ${state.cardTargetAccount ?: 0u}")
+        Spacer(Modifier.height(16.dp))
+        Column {
+            KeyValue("卡片身份", shortKey(state.cardAuthentikey))
+        }
+        Disclosure("卡片身份不能替代钱包指纹", listOf(
+            "卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}（首次贴卡时未经认证）。",
+            "确认后 core 会再次读取账户并验证指纹，再创建当前钱包。",
+        ))
+    }
+}
+
+@Composable internal fun CardWalletIdentity(state: HostState) {
+    Column {
+        KeyValue("卡片身份", shortKey(state.cardAuthentikey))
+    }
+    Disclosure("卡片身份不能替代钱包指纹", listOf(
+        "本会话锁定的卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}。上方主密钥指纹来自当前 BIP84 账户，两者不可互相替代。",
+    ) + cardTrustDisclosure)
+}

@@ -15,10 +15,18 @@ impl From<AppNetwork> for Network {
     }
 }
 
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum AddressChain {
     Receive,
     Change,
+}
+impl From<Chain> for AddressChain {
+    fn from(value: Chain) -> Self {
+        match value {
+            Chain::Receive => Self::Receive,
+            Chain::Change => Self::Change,
+        }
+    }
 }
 impl From<AddressChain> for Chain {
     fn from(value: AddressChain) -> Self {
@@ -74,6 +82,14 @@ impl From<oms_core::AccountExport> for AccountExportView {
 pub struct AddressResult {
     pub matches: bool,
     pub expected: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AddressMatch {
+    pub chain: AddressChain,
+    pub index: u32,
+    pub path: String,
+    pub address: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]

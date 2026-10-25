@@ -20,7 +20,7 @@ fun checkReviewUi(test: Instrumentation) {
     val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(candidate)}
     ui.click("跳过 passphrase");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("确认指纹，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+    ui.click("一致，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     test.runOnMainSync{host.changeAccount(AppNetwork.BITCOIN,0u)};ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val wanted=java.util.HashSet<String>()
     wanted.add("NORMAL-4_multi_input");wanted.add("TX-17");wanted.add("XTRAS.MIXED_INPUT_TYPES")
@@ -38,12 +38,12 @@ fun checkReviewUi(test: Instrumentation) {
                 test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
                 ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
                 val review=checkNotNull(host.state.value.review)
-                ui.seek("审核这笔交易");ui.seek("输入 ${review.inputCount} 个 · 输出 ${review.outputCount} 个")
-                ui.seek("手续费 ${review.feeSat} sat");ui.seek("估算费率 ${review.feeRate} sat/vB")
-                if(review.lockTime!=0u)ui.seek("nLockTime ${review.lockTime}")
+                ui.seek("审核交易");ui.seek("${review.inputCount} / ${review.outputCount}")
+                ui.seek("${review.feeSat} sat");ui.seek("${review.feeRate} sat/vB")
+                if(review.lockTime!=0u){ui.seek("nLockTime");ui.seek(review.lockTime.toString())}
                 for(warning in review.warnings)ui.seek(warning.message)
                 for(payment in review.payments) {
-                    ui.seek("付款输出 ${payment.output} · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
+                    ui.seek("付款 · 输出 ${payment.output} · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
                     when(val destination=payment.destination) {
                         is PaymentDestination.Address -> {
                             ui.seek(destination.address)
@@ -57,9 +57,8 @@ fun checkReviewUi(test: Instrumentation) {
                     }
                 }
                 for(change in review.change){ui.seek(change.address);ui.seek("${change.amountBtc} BTC");ui.seek("已由本钱包描述符验证")}
-                ui.click("确认以上交易");ui.await{host.state.value.reviewConfirmed && !host.state.value.busy}
-                ui.seek("已确认当前交易")
-                ui.click("放弃交易，返回钱包");ui.await{host.state.value.page==HostPage.WALLET}
+                check(ui.seek("确认并签名").let{it.isEnabled || it.parent?.isEnabled==true})
+                ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}
                 check(host.state.value.review==null && !host.state.value.reviewConfirmed)
                 tested++
                 test.sendStatus(1,Bundle().apply{putString("review_case",name)})
@@ -70,10 +69,10 @@ fun checkReviewUi(test: Instrumentation) {
     test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(byteArrayOf(0,1,2)))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.REJECTED}
     ui.seek(checkNotNull(host.state.value.rejection).reason)
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"确认以上交易")==null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"确认并签名")==null)
     ui.click("返回钱包");ui.await{host.state.value.page==HostPage.WALLET}
     test.sendStatus(1,Bundle().apply {
-        putString("review_checks","PASS: real review UI; external multiple outputs, all warnings, OP_RETURN, lock time, long address character detail, confirmation binding, rejection")
+        putString("review_checks","PASS: real review UI; external multiple outputs, all warnings, OP_RETURN, lock time, long address character detail, one-step confirm control, rejection")
         putInt("pid",android.os.Process.myPid());putString("ready","review")
     })
     test.runOnMainSync{host.endSession()}

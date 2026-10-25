@@ -7,10 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
@@ -25,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.card.AndroidIsoDepTransportFactory
@@ -39,7 +43,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var nfcReader: NfcReaderController
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
-    private var airplaneMode by mutableStateOf(false)
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permission = CameraPermission(granted, !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
     }
@@ -59,6 +62,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val connectivityChanged = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (::session.isInitialized) session.updateConnectivity(readConnectivity())
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -73,6 +82,10 @@ class MainActivity : ComponentActivity() {
             }
         })[SessionController::class.java]
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
+        session.updateConnectivity(readConnectivity())
+        for (name in listOf(Settings.Global.AIRPLANE_MODE_ON, Settings.Global.WIFI_ON, Settings.Global.BLUETOOTH_ON)) {
+            contentResolver.registerContentObserver(Settings.Global.getUriFor(name), false, connectivityChanged)
+        }
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
         val nfcFilter = IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) {
@@ -94,9 +107,11 @@ class MainActivity : ComponentActivity() {
                     HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()
+                    HostPage.ADDRESS_RESULT -> session.returnToAddressList()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()
                     HostPage.ADDRESS_DETAIL -> session.returnToReview()
-                    HostPage.ACCOUNT_QR,HostPage.ADDRESS -> session.returnToWallet()
+                    HostPage.ADDRESS -> if (state.addressQr != null) session.hideAddressQr() else session.returnToWallet()
+                    HostPage.ACCOUNT_QR -> session.returnToWallet()
                     HostPage.ACCOUNT -> if (state.editingAccount) session.keepAccount() else session.requestEnd()
                     else -> session.requestEnd()
                 }
@@ -104,13 +119,15 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
-            SignerApp(state, session, nfcReader, contentVisible, permission, airplaneMode, wordList,
+            SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
                 requestCamera = { cameraRequest.launch(Manifest.permission.CAMERA) },
                 openSettings = {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
                 },
+                openSystemSettings = { startActivity(Intent(Settings.ACTION_SETTINGS)) },
+                back = { onBackPressedDispatcher.onBackPressed() },
                 completeGuide = {
-                    if (contentVisible && permission.granted && airplaneMode && state.page == HostPage.CAMERA_CHECK) {
+                    if (contentVisible && permission.granted && state.connectivity.offline && state.page == HostPage.CAMERA_CHECK) {
                         session.completeGuide()
                         preferences.edit { putBoolean("deployment_camera_checked", true) }
                     }
@@ -133,7 +150,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun refreshForeground() {
         permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
-        airplaneMode = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        session.updateConnectivity(readConnectivity())
         val unlocked = !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val interactive = getSystemService(PowerManager::class.java).isInteractive
         if (unlocked && interactive) {
@@ -145,6 +162,21 @@ class MainActivity : ComponentActivity() {
             contentVisible = false
             session.background()
         }
+    }
+    /**
+     * Reads the persisted radio settings without new permissions. Wi-Fi/Bluetooth store 1 or 2 when
+     * on (2 = kept on in airplane mode); a missing value counts as on unless the hardware is absent.
+     */
+    private fun readConnectivity(): Connectivity {
+        fun radioOn(name: String, feature: String): Boolean {
+            if (!packageManager.hasSystemFeature(feature)) return false
+            return Settings.Global.getInt(contentResolver, name, 1) in 1..2
+        }
+        return Connectivity(
+            airplane = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1,
+            wifi = radioOn(Settings.Global.WIFI_ON, PackageManager.FEATURE_WIFI),
+            bluetooth = radioOn(Settings.Global.BLUETOOTH_ON, PackageManager.FEATURE_BLUETOOTH),
+        )
     }
     override fun onPause() {
         contentVisible = false
@@ -159,6 +191,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         unregisterReceiver(screenOff)
         unregisterReceiver(nfcStateChanged)
+        contentResolver.unregisterContentObserver(connectivityChanged)
         nfcReader.destroy()
         super.onDestroy()
     }

@@ -57,6 +57,12 @@ fun main()=runBlocking {
         }
         host.finishTransaction();idle();check(host.state.value.page==HostPage.WALLET)
         check(host.state.value.signedPsbt==null && host.state.value.signProgress==null)
+        scan();val combined=checkNotNull(host.state.value.review)
+        host.confirmAndSign(combined.sessionId,combined.transactionId+1u);idle()
+        check(host.state.value.page==HostPage.REVIEW && !host.state.value.reviewConfirmed) {"stale one-step approval accepted"}
+        host.confirmAndSign(combined.sessionId,combined.transactionId);idle()
+        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.signProgress?.let{it.completed==it.total}==true)
+        host.finishTransaction();idle();check(host.state.value.page==HostPage.WALLET)
         scan();val next=checkNotNull(host.state.value.review)
         check(next.transactionId!=first.transactionId)
         host.startSigning(first.sessionId,first.transactionId)
@@ -67,5 +73,5 @@ fun main()=runBlocking {
         withTimeout(10000){while(exits==0)delay(1)}
         check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.signedPsbt==null)
     }
-    println("PASS: one/multiple verified signatures, explicit current confirmation, 3 fountain densities beyond first cycle, consecutive transactions, cancel/background drains without export")
+    println("PASS: one/multiple verified signatures, explicit current confirmation, one-step confirm-and-sign binding, 3 fountain densities beyond first cycle, consecutive transactions, cancel/background drains without export")
 }

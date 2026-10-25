@@ -133,3 +133,31 @@ fn malformed_confirmation_and_invalid_initial_account_end_import() {
         assert_eq!(entry.push_word(3), Err(SessionError::InvalidState));
     }
 }
+
+#[test]
+fn finds_scanned_address_path_in_the_current_account() {
+    let entry = entry();
+    entry.finish_words().unwrap();
+    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let session = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
+    let change = session.address(AddressChain::Change, 150).unwrap();
+    let found = session
+        .find_address(format!("bitcoin:{}?amount=1", change.to_uppercase()))
+        .unwrap()
+        .expect("own change address");
+    assert_eq!(found.chain, AddressChain::Change);
+    assert_eq!(found.index, 150);
+    assert_eq!(found.path, "m/84h/1h/0h/1/150");
+    assert_eq!(found.address, change);
+    let outside = session.address(AddressChain::Receive, 200).unwrap();
+    assert_eq!(session.find_address(outside), Ok(None));
+    assert_eq!(
+        session.find_address("not an address".into()),
+        Err(SessionError::InvalidAddress)
+    );
+    session.end_session();
+    assert_eq!(
+        session.find_address(change),
+        Err(SessionError::SessionEnded)
+    );
+}

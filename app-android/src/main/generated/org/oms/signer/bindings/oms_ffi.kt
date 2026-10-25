@@ -824,6 +824,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_walletsession_find_address(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin(
@@ -1004,6 +1006,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(`pt
 external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_export_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_walletsession_find_address(`ptr`: Long,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_forget_card_session_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1255,6 +1259,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_export_account() != 22551) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_find_address() != 59792) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin() != 28659) {
@@ -4009,6 +4016,11 @@ public interface WalletSessionInterface {
     fun `exportAccount`(): AccountExportView
 
     /**
+     * Core searches both chains of the current account (docs/04 section 3 item 6).
+     */
+    fun `findAddress`(`scanned`: kotlin.String): AddressMatch?
+
+    /**
      * Erases the session PIN, e.g. when the app leaves the foreground.
      */
     fun `forgetCardSessionPin`()
@@ -4209,6 +4221,23 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_export_account(
         it,
         _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Core searches both chains of the current account (docs/04 section 3 item 6).
+     */
+    @Throws(SessionException::class)override fun `findAddress`(`scanned`: kotlin.String): AddressMatch? {
+            return FfiConverterOptionalTypeAddressMatch.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_find_address(
+        it,
+        FfiConverterString.lower(`scanned`),_status)
 }
     }
     )
@@ -4420,6 +4449,54 @@ public object FfiConverterTypeAccountExportView: FfiConverterRustBuffer<AccountE
             FfiConverterUInt.write(value.`coinType`, buf)
             FfiConverterUInt.write(value.`account`, buf)
             FfiConverterString.write(value.`text`, buf)
+    }
+}
+
+
+
+data class AddressMatch (
+    var `chain`: AddressChain
+    ,
+    var `index`: kotlin.UInt
+    ,
+    var `path`: kotlin.String
+    ,
+    var `address`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAddressMatch: FfiConverterRustBuffer<AddressMatch> {
+    override fun read(buf: ByteBuffer): AddressMatch {
+        return AddressMatch(
+            FfiConverterTypeAddressChain.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AddressMatch) = (
+            FfiConverterTypeAddressChain.allocationSize(value.`chain`) +
+            FfiConverterUInt.allocationSize(value.`index`) +
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterString.allocationSize(value.`address`)
+    )
+
+    override fun write(value: AddressMatch, buf: ByteBuffer) {
+            FfiConverterTypeAddressChain.write(value.`chain`, buf)
+            FfiConverterUInt.write(value.`index`, buf)
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterString.write(value.`address`, buf)
     }
 }
 
@@ -6414,6 +6491,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
         } else {
             buf.put(1)
             FfiConverterString.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAddressMatch: FfiConverterRustBuffer<AddressMatch?> {
+    override fun read(buf: ByteBuffer): AddressMatch? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAddressMatch.read(buf)
+    }
+
+    override fun allocationSize(value: AddressMatch?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAddressMatch.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AddressMatch?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAddressMatch.write(value, buf)
         }
     }
 }

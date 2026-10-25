@@ -4,10 +4,10 @@ use crate::backend::{
 };
 use crate::secret::{SessionPin, WalletOperation, WalletState};
 use crate::{
-    AddressChain, AddressResult, AppNetwork, CardTapAuthorization, ImportStep, PendingCardPin,
-    SeedEntry, SessionError, WalletSession, WalletSnapshot,
+    AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization, ImportStep,
+    PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
 };
-use oms_core::{AddressCheck, CurrentWallet};
+use oms_core::{AddressCheck, AddressLookup, CurrentWallet};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
 use std::sync::{Arc, Mutex, MutexGuard, atomic::Ordering};
 use zeroize::Zeroizing;
@@ -399,6 +399,20 @@ impl WalletSession {
                 matches: false,
                 expected,
             },
+        })
+    }
+    /// Core searches both chains of the current account (docs/04 section 3 item 6).
+    pub fn find_address(&self, scanned: String) -> Result<Option<AddressMatch>, SessionError> {
+        let guard = self.lock()?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        Ok(match state.wallet.find_address(&scanned)? {
+            AddressLookup::Found { chain, index } => Some(AddressMatch {
+                chain: chain.into(),
+                index,
+                path: state.wallet.key_path(chain, index)?.to_string(),
+                address: state.wallet.address(chain, index)?.to_string(),
+            }),
+            AddressLookup::NotFound => None,
         })
     }
     pub fn end_session(&self) {

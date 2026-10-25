@@ -17,8 +17,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.AccountExportView
-import org.oms.signer.bindings.AddressResult
 import org.oms.signer.bindings.AddressChain
+import org.oms.signer.bindings.AddressMatch
 import org.oms.signer.input.WordPrefix
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
@@ -39,8 +39,14 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 data class RejectionView(val code: String, val reason: String)
+/** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
+data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
+    val offline: Boolean get() = airplane && !wifi && !bluetooth
+}
+/** Public scan text plus the core lookup outcome; `invalid` means the text is not an address. */
+data class AddressLookupView(val scanned: String, val match: AddressMatch?, val invalid: Boolean)
 private data class PendingCardSigning(
     val sessionId: ULong,
     val transactionId: ULong,
@@ -70,6 +76,8 @@ data class HostState(
     val wallet: WalletSnapshot? = null,
     val error: HostError? = null,
     val timedOut: Boolean = false,
+    val externalConnection: Boolean = false,
+    val connectivity: Connectivity = Connectivity(airplane = true, wifi = false, bluetooth = false),
     val endConfirmation: Boolean = false,
     val editingAccount: Boolean = false,
     val targetWords: Int = 12,
@@ -81,10 +89,10 @@ data class HostState(
     val receiveAddress: String? = null,
     val accountExport: AccountExportView? = null,
     val addressChain: AddressChain = AddressChain.RECEIVE,
-    val addressIndex: UInt = 0u,
-    val selectedAddress: String? = null,
-    val addressResult: AddressResult? = null,
-    val addressError: String? = null,
+    val addressPage: Int = 0,
+    val addressRows: List<String> = emptyList(),
+    val addressQr: UInt? = null,
+    val addressLookup: AddressLookupView? = null,
     val cardAuthentikey: String? = null,
     val cardFingerprintPreview: String? = null,
     val cardTargetNetwork: AppNetwork? = null,
@@ -147,7 +155,7 @@ class SessionController(
 
     fun beginImport() {
         checkOwner()
-        if (!available() || state.value.wallet != null) return
+        if (!available() || state.value.wallet != null || !state.value.connectivity.offline) return
         clearInputBuffers()
         fingerprint = null
         nativeSessionStarted = true
@@ -214,7 +222,7 @@ class SessionController(
         if (!available()) return
         if(state.value.page==HostPage.ADDRESS_SCAN) {
             when(result) {
-                is org.oms.signer.camera.PublicScanResult.Address -> verifyScannedAddress(result.text)
+                is org.oms.signer.camera.PublicScanResult.Address -> lookupScannedAddress(result.text)
                 is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
                 else -> Unit
             }
@@ -277,6 +285,20 @@ class SessionController(
         }) {update {it.copy(page=HostPage.WALLET,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0,signProgress=null,signReason=null,signedPsbt=null)}}
     }
 
+    /** One user action: re-read the bound review, then start signing exactly that transaction. */
+    fun confirmAndSign(sessionId: ULong, transactionId: ULong) {
+        checkOwner()
+        val shown=state.value.review ?: return
+        if(!available() || state.value.page!=HostPage.REVIEW ||
+            shown.sessionId!=sessionId || shown.transactionId!=transactionId)return
+        val visibleGeneration=state.value.visibilityGeneration
+        submit(work={requireNotNull(transaction).review()},then={
+            if(state.value.reviewConfirmed)startSigning(sessionId,transactionId)
+        }) { current ->
+            if(state.value.foreground && state.value.visibilityGeneration==visibleGeneration &&
+                current.sessionId==shown.sessionId && current.transactionId==shown.transactionId)update {it.copy(reviewConfirmed=true)}
+        }
+    }
     fun startSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId,transactionId,false)
     fun resumeSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId,transactionId,true)
     private fun signTransaction(sessionId: ULong, transactionId: ULong, resume: Boolean) {
@@ -620,9 +642,9 @@ class SessionController(
                     signReason = null,
                     signedPsbt = null,
                     accountExport = null,
-                    selectedAddress = null,
-                    addressResult = null,
-                    addressError = null,
+                    addressRows = emptyList(),
+                    addressQr = null,
+                    addressLookup = null,
                     scanError = null,
                     scanRevision = it.scanRevision + 1,
                 ) }
@@ -633,7 +655,7 @@ class SessionController(
             transaction?.close(); transaction=null
             requireNotNull(wallet).changeAccount(network, account)
             Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-        }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1) } }
+        }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1) } }
     }
 
     /** Core establishes the wallet only after the user confirms the previewed fingerprint. */
@@ -705,48 +727,57 @@ class SessionController(
     }
     fun returnToWallet() {
         checkOwner()
-        if(available() && state.value.page in listOf(HostPage.ACCOUNT_QR,HostPage.ADDRESS,HostPage.ADDRESS_SCAN)) {
-            update {it.copy(page=HostPage.WALLET,accountExport=null,selectedAddress=null,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1)}
+        if(available() && state.value.page in listOf(HostPage.ACCOUNT_QR,HostPage.ADDRESS,HostPage.ADDRESS_SCAN,HostPage.ADDRESS_RESULT)) {
+            update {it.copy(page=HostPage.WALLET,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1)}
         }
     }
     fun showAddress() {
         checkOwner()
-        if(state.value.page!=HostPage.WALLET)return
-        submit(work={requireNotNull(wallet).address(AddressChain.RECEIVE,0u)}) {address ->
-            update {it.copy(page=HostPage.ADDRESS,addressChain=AddressChain.RECEIVE,addressIndex=0u,selectedAddress=address,addressResult=null,addressError=null)}
+        if(state.value.page==HostPage.WALLET)loadAddressPage(AddressChain.RECEIVE,0)
+    }
+    fun showAddressPage(chain:AddressChain,page:Int) {
+        checkOwner()
+        if(state.value.page==HostPage.ADDRESS && page in 0 until ADDRESS_PAGES)loadAddressPage(chain,page)
+    }
+    private fun loadAddressPage(chain:AddressChain,page:Int) {
+        submit(work={
+            val current=requireNotNull(wallet)
+            List(ADDRESS_PAGE_SIZE) {current.address(chain,(page*ADDRESS_PAGE_SIZE+it).toUInt())}
+        }) {rows ->
+            update {it.copy(page=HostPage.ADDRESS,addressChain=chain,addressPage=page,addressRows=rows,addressQr=null,addressLookup=null)}
         }
     }
-    fun selectAddress(chain:AddressChain,index:UInt) {
+    fun showAddressQr(index:UInt) {
         checkOwner()
-        if(state.value.page!=HostPage.ADDRESS || !available())return
-        update {it.copy(selectedAddress=null,addressResult=null,addressError=null)}
-        submit(work={
-            try {Pair(requireNotNull(wallet).address(chain,index),false)}
-            catch(failure:SessionException) {
-                if(failure !is SessionException.InvalidAccount)throw failure
-                Pair<String?,Boolean>(null,true)
-            }
-        }) {result ->
-            if(result.second)update {it.copy(addressError="地址索引超出范围，请使用小于 2147483648 的索引")}
-            else update {it.copy(addressChain=chain,addressIndex=index,selectedAddress=result.first)}
+        val first=(state.value.addressPage*ADDRESS_PAGE_SIZE).toUInt()
+        if(available() && state.value.page==HostPage.ADDRESS && index>=first && index<first+state.value.addressRows.size.toUInt()) {
+            update {it.copy(addressQr=index)}
         }
+    }
+    fun hideAddressQr() {
+        checkOwner()
+        update {it.copy(addressQr=null)}
     }
     fun showAddressScanner() {
         checkOwner()
-        if(available() && state.value.page==HostPage.ADDRESS && state.value.selectedAddress!=null) {
-            update {it.copy(page=HostPage.ADDRESS_SCAN,addressResult=null,addressError=null,scanError=null,scanRevision=it.scanRevision+1)}
+        if(available() && state.value.page in listOf(HostPage.ADDRESS,HostPage.ADDRESS_RESULT)) {
+            update {it.copy(page=HostPage.ADDRESS_SCAN,addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1)}
         }
     }
-    private fun verifyScannedAddress(text:String) {
-        val chain=state.value.addressChain;val index=state.value.addressIndex
-        update {it.copy(page=HostPage.ADDRESS,addressResult=null,addressError=null)}
+    fun returnToAddressList() {
+        checkOwner()
+        if(available() && state.value.page==HostPage.ADDRESS_RESULT)update {it.copy(page=HostPage.ADDRESS,addressLookup=null)}
+    }
+    /** Core searches the bounded range (docs/04 section 3 item 6); the shell only shows the outcome. */
+    private fun lookupScannedAddress(text:String) {
+        update {it.copy(page=HostPage.ADDRESS_RESULT,addressLookup=null)}
         submit(work={
-            try { Pair(requireNotNull(wallet).verifyAddress(chain,index,text),false) }
+            try { AddressLookupView(text,requireNotNull(wallet).findAddress(text),false) }
             catch(failure:SessionException) {
                 if(failure !is SessionException.InvalidAddress)throw failure
-                Pair<AddressResult?,Boolean>(null,true)
+                AddressLookupView(text,null,true)
             }
-        }) {result ->update {it.copy(addressResult=result.first,addressError=if(result.second) "不是有效的比特币地址或 bitcoin: URI" else null)}}
+        }) {result ->update {it.copy(addressLookup=result)}}
     }
 
     fun showAccountSettings() {
@@ -763,7 +794,8 @@ class SessionController(
     /** Starts a card session; its first tap will lock the card identity for this session. */
     fun showCardFirstTap() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null) return
+        if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null ||
+            !state.value.connectivity.offline) return
         clearCardIdentityFlow()
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
@@ -915,9 +947,9 @@ class SessionController(
                     signReason = null,
                     signedPsbt = null,
                     accountExport = null,
-                    selectedAddress = null,
-                    addressResult = null,
-                    addressError = null,
+                    addressRows = emptyList(),
+                    addressQr = null,
+                    addressLookup = null,
                     scanError = null,
                     scanRevision = it.scanRevision + 1) }
             }
@@ -1062,6 +1094,13 @@ class SessionController(
     }
 
     fun dismissError() { checkOwner(); update { it.copy(error = null) } }
+    /** Entry pages hold no wallet; anywhere else a lost offline condition ends the session. */
+    fun updateConnectivity(value: Connectivity) {
+        checkOwner()
+        if (closing) return
+        update { it.copy(connectivity = value) }
+        if (!value.offline && (state.value.page !in offlineEntryPages || state.value.busy)) endSession(externalConnection = true)
+    }
     fun requestEnd() {
         checkOwner()
         if (closing || !nativeSessionStarted) return
@@ -1172,7 +1211,7 @@ class SessionController(
         update { it.copy(foreground = true) }
     }
 
-    fun endSession(timedOut: Boolean = false) {
+    fun endSession(timedOut: Boolean = false, externalConnection: Boolean = false) {
         checkOwner()
         if (closing) return
         closing = true
@@ -1185,7 +1224,8 @@ class SessionController(
         expiryJob?.cancel()
         expiryJob = null
         fingerprint = null
-        update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut) }
+        update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut,
+            externalConnection = externalConnection, connectivity = it.connectivity) }
         // Revoke independently of the serialized worker, then drain it before destroying handles.
         val drains=cameraDrains.toList()
         cameraDrains.clear()
@@ -1234,20 +1274,25 @@ class SessionController(
         checkOwner()
         if (available() && state.value.page == from) update { it.copy(page = page) }
     }
-    private fun <T> submit(cleanup: () -> Unit = {}, work: () -> T, success: (T) -> Unit) {
+    /** `then` runs after busy is cleared, so it may start the next serialized operation. */
+    private fun <T> submit(cleanup: () -> Unit = {}, work: () -> T, then: (() -> Unit)? = null, success: (T) -> Unit) {
         try { checkOwner() } catch (failure: Exception) { cleanup(); throw failure }
         if (!available()) { cleanup(); return }
         val started = generation
         update { it.copy(busy = true, error = null) }
         scope.launch {
+            var next: (() -> Unit)? = null
             try {
                 val result = operations.withLock { withContext(Dispatchers.Default) { work() } }
-                if (!closing && generation == started) success(result)
+                if (!closing && generation == started) { success(result); next = then }
             } catch (failure: Exception) {
                 if (!closing && generation == started) update { it.copy(error = errorFor(failure)) }
             } finally {
                 cleanup()
-                if (!closing && generation == started) update { it.copy(busy = false) }
+                if (!closing && generation == started) {
+                    update { it.copy(busy = false) }
+                    next?.invoke()
+                }
             }
         }
     }
@@ -1289,6 +1334,10 @@ class SessionController(
     )
     companion object {
         const val BACKGROUND_LIMIT_MS = 30_000L
+        const val ADDRESS_PAGE_SIZE = 10
+        /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
+        const val ADDRESS_PAGES = 20
+        private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
         private val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )

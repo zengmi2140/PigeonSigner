@@ -86,8 +86,8 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
         entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
         ui.click("跳过 passphrase");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-        ui.click("确认指纹，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-        ui.click("使用此账户");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+        ui.click("一致，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+        ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         val source=test.context.assets.open("review.psbt");val bytes=ByteArray(source.available())
         try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
         test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes))}
@@ -224,7 +224,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         try {
             ui.click("结束会话")
             ui.await{host.state.value.endConfirmation}
-            ui.seek("结束会话并退出")
+            ui.seek("结束并退出")
         } catch(failure:Exception) {
             test.sendStatus(1,Bundle().apply{putString("end_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; endConfirmation=${host.state.value.endConfirmation}; focused=${current.get().hasWindowFocus()}; sameOwner=${current.get().session===host}; paused=${ui.find(test.uiAutomation.rootInActiveWindow,"会话已暂停")!=null}")})
             throw failure
@@ -232,7 +232,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         application.unregisterActivityLifecycleCallbacks(callbacks)
         test.targetContext.unregisterReceiver(screenEvents)
         ready()
-        ui.click("结束会话并退出")
+        ui.click("结束并退出")
     }
     SystemClock.sleep(if(operation=="timeout")45000 else 15000)
     error("lifecycle process survived expected shutdown")

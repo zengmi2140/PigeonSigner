@@ -25,8 +25,8 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
     entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
     ui.click("跳过 passphrase");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("确认指纹，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-    ui.click("使用此账户");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+    ui.click("一致，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+    ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val source=test.context.assets.open("$name.psbt")
     val payload=ByteArray(source.available())
     try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
@@ -36,8 +36,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
         val review=checkNotNull(host.state.value.review)
         check(review.transactionId.toLong()>previousId);previousId=review.transactionId.toLong()
-        ui.click("确认以上交易");ui.await{host.state.value.reviewConfirmed && !host.state.value.busy}
-        ui.click("开始签名");ui.await{host.state.value.page==HostPage.SIGNED_QR && !host.state.value.busy}
+        ui.click("确认并签名");ui.await{host.state.value.page==HostPage.SIGNED_QR && !host.state.value.busy}
         val progress=checkNotNull(host.state.value.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(multi)2 else 1)
         ui.seek("已验证 ${progress.completed} / ${progress.total} 条签名")
@@ -94,7 +93,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
             for(label in arrayOf("低密度","中密度","高密度"))ui.click(label)
             ui.click("200 ms");ui.seek("500 ms");ui.click("500 ms");ui.seek("200 ms")
         }
-        ui.click("完成，返回钱包");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+        ui.click("完成");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         check(host.state.value.signedPsbt==null && host.state.value.review==null)
     }
     test.sendStatus(1,Bundle().apply {

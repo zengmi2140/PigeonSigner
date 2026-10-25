@@ -135,5 +135,16 @@ fun main() = runBlocking {
     wrongThreadPinAction.start()
     wrongThreadPinAction.join()
     check(wrongThreadPin.all { it == 0.toByte() })
-    println("PASS: native host session, explicit passphrase, input wiping, deadline boundary, no extension, idempotent shutdown fresh state, busy rejection and shutdown during JNI")
+    val gated = SessionController(true, { now }, dispatcher, { exits++ })
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false))
+    check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
+    gated.beginImport(); gated.showCardFirstTap(); delay(10)
+    check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) { "online entry must be refused" }
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    gated.beginImport(); withTimeout(5000) { while (gated.state.value.busy) delay(1) }
+    check(gated.state.value.page == HostPage.IMPORT)
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true))
+    check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
+    withTimeout(5000) { while (exits != 3) delay(1) }
+    println("PASS: native host session, explicit passphrase, input wiping, deadline boundary, no extension, idempotent shutdown fresh state, busy rejection and shutdown during JNI, offline gate and mid-session connection end")
 }

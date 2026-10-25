@@ -16,6 +16,7 @@
 -keepclassmembers,allowobfuscation class kotlin.UShort { public static short constructor-impl(short); }
 -keepclassmembers,allowobfuscation class kotlin.UInt { public static int constructor-impl(int); }
 -keepclassmembers,allowobfuscation class kotlin.ULong { public static long constructor-impl(long); }
+-keepclassmembers,allowobfuscation class kotlin.UInt { public final int unbox-impl(); }
 -dontwarn java.awt.**
 # Stable public observation/action ABI for the independently compiled host test APK.
 -keepclassmembers,allowobfuscation class org.oms.signer.MainActivity {
@@ -64,11 +65,13 @@
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
     public org.oms.signer.bindings.AccountExportView getAccountExport();
-    public java.lang.String getSelectedAddress();
-    public org.oms.signer.bindings.AddressResult getAddressResult();
-    public java.lang.String getAddressError();
-    public int getAddressIndex-**();
+    public org.oms.signer.bindings.AddressChain getAddressChain();
+    public int getAddressPage();
+    public java.util.List getAddressRows();
+    public *** getAddressQr*();
+    public org.oms.signer.session.AddressLookupView getAddressLookup();
 }
+-keep class org.oms.signer.session.AddressLookupView { *; }
 -keep class org.oms.signer.qr.AccountQrKt {
     public static byte[] accountCbor(org.oms.signer.bindings.AccountExportView);
 }
@@ -76,8 +79,8 @@
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void showPsbtScanner();
     public void showSeedScanner();
-    public void endSession(boolean);
-    public static void endSession$default(org.oms.signer.session.SessionController, boolean, int, java.lang.Object);
+    public void endSession(boolean, boolean);
+    public static void endSession$default(org.oms.signer.session.SessionController, boolean, boolean, int, java.lang.Object);
     public void changeAccount-**(...);
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {

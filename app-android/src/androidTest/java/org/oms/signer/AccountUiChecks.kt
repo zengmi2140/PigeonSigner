@@ -37,24 +37,8 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
         return find(test.uiAutomation.rootInActiveWindow) {java.util.regex.Pattern.matches("UR crypto-account · 已显示第 [0-9]+ 帧",it.text?.toString() ?: "")}?.text?.toString()
     }
-    fun setIndex(value:String) {
-        test.waitForIdleSync()
-        await {
-            test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-            if(find(test.uiAutomation.rootInActiveWindow){it.isEditable}!=null)true else {
-                find(test.uiAutomation.rootInActiveWindow){it.isScrollable}?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                SystemClock.sleep(250)
-                false
-            }
-        }
-        val field=checkNotNull(find(test.uiAutomation.rootInActiveWindow){it.isEditable})
-        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value)
-        }))
-        test.waitForIdleSync()
-    }
     val expected=golden("signet",0)
-    click("导出账户二维码")
+    click("导出账户")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT_QR}
     check(activity.session.state.value.accountExport?.text==expected.text)
     test.sendStatus(1,Bundle().apply {putString("account_stage","native fountain")})
@@ -81,54 +65,63 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
     click("继续播放")
     click("低密度");click("高密度");click("中密度");click("200 ms");click("500 ms")
-    click("切换为文本账户码")
+    click("文本")
     val bitmap=QrImage.encode(checkNotNull(activity.session.state.value.accountExport).text)
     try {
         val decoded=zxingcpp.BarcodeReader().read(bitmap)
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
-    click("切换为 UR 账户码")
-    click("返回钱包")
+    click("UR 动态码")
+    click("完成")
     check(activity.session.state.value.accountExport==null)
-    click("收款地址核验")
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ADDRESS}
-    check(activity.session.state.value.selectedAddress==expected.receive[0])
-    click("找零链")
-    await {!activity.session.state.value.busy && activity.session.state.value.selectedAddress==expected.change[0]}
-    click("扫描桌面钱包地址")
-    await {activity.session.state.value.page==HostPage.ADDRESS_SCAN}
-    test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address("bitcoin:"+expected.change[0]+"?amount=0.01"))}
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ADDRESS}
-    check(activity.session.state.value.addressResult?.matches==true)
-    click("扫描桌面钱包地址")
-    await {activity.session.state.value.page==HostPage.ADDRESS_SCAN}
-    test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address(expected.receive[1]))}
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ADDRESS}
-    check(activity.session.state.value.addressResult?.matches==false)
-    check(activity.session.state.value.addressResult?.expected==expected.change[0])
-    // Public index editing uses the actual field and commit control.
-    setIndex("1");click("使用索引")
-    await {!activity.session.state.value.busy && activity.session.state.value.addressIndex==1u}
-    click("收款链")
-    await {!activity.session.state.value.busy && activity.session.state.value.selectedAddress==expected.receive[1]}
-    click("返回钱包");click("更改网络或账户")
-    setIndex("1");click("使用此账户")
-    await {val state=activity.session.state.value;val wallet=state.wallet;!state.busy && wallet!=null && wallet.account.toInt()==1}
-    check(activity.session.state.value.accountExport==null && activity.session.state.value.addressResult==null)
-    click("导出账户二维码")
-    await {!activity.session.state.value.busy && activity.session.state.value.accountExport!=null}
-    check(activity.session.state.value.accountExport?.text==golden("signet",1).text)
-    click("返回钱包");click("更改网络或账户");click("比特币主网")
-    setIndex("0");click("使用此账户")
-    await {!activity.session.state.value.busy && activity.session.state.value.wallet?.network==AppNetwork.BITCOIN}
-    click("导出账户二维码")
-    await {!activity.session.state.value.busy && activity.session.state.value.accountExport!=null}
-    check(activity.session.state.value.accountExport?.text==golden("bitcoin",0).text)
+    val state={activity.session.state.value}
+    click("收款地址")
+    await {!state().busy && state().page==HostPage.ADDRESS}
+    // Plain java.util.List calls: the release test APK cannot link to the app's shrunk Kotlin stdlib.
+    check(state().addressRows.subList(0,3)==java.util.Arrays.asList(*expected.receive))
+    click("找零地址")
+    await {!state().busy && state().addressChain==AddressChain.CHANGE && state().addressRows.let{!it.isEmpty() && it[0]==expected.change[0]}}
+    check(state().addressRows.subList(0,3)==java.util.Arrays.asList(*expected.change))
+    click("下一页")
+    await {!state().busy && state().addressPage==1 && state().addressRows.size==10}
+    click("上一页")
+    await {!state().busy && state().addressPage==0}
+    click("显示地址 1 二维码")
+    await {state().addressQr==1u}
+    click("关闭")
+    await {state().addressQr==null}
+    click("扫描核验地址")
+    await {state().page==HostPage.ADDRESS_SCAN}
+    test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address("bitcoin:"+expected.change[2]+"?amount=0.01"))}
+    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressLookup!=null}
+    val found=checkNotNull(state().addressLookup?.match)
+    check(found.chain==AddressChain.CHANGE && found.index==2u && found.address==expected.change[2])
+    click("再扫一个")
+    await {state().page==HostPage.ADDRESS_SCAN}
+    // A mainnet address of the same seed is outside the signet wallet and must not be reported as ours.
+    test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address(golden("bitcoin",0).receive[0]))}
+    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressLookup!=null}
+    check(state().addressLookup?.match==null && state().addressLookup?.invalid==false)
+    click("返回地址列表")
+    await {state().page==HostPage.ADDRESS}
+    click("返回")
+    await {state().page==HostPage.WALLET}
+    click("网络与账户");click("账户编号加一");click("应用")
+    await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}
+    check(state().accountExport==null && state().addressLookup==null)
+    click("导出账户")
+    await {!state().busy && state().accountExport!=null}
+    check(state().accountExport?.text==golden("signet",1).text)
+    click("完成");click("网络与账户");click("比特币主网");click("账户编号减一");click("应用")
+    await {!state().busy && state().wallet?.network==AppNetwork.BITCOIN && state().wallet?.account?.toInt()==0}
+    click("导出账户")
+    await {!state().busy && state().accountExport!=null}
+    check(state().accountExport?.text==golden("bitcoin",0).text)
     val now=java.util.concurrent.atomic.AtomicLong(0)
     val expired=org.oms.signer.camera.PublicQrScanner(true,{now.get()})
     try {
         now.set(60000)
         check(expired.receive(expected.receive[0].toByteArray(java.nio.charset.StandardCharsets.US_ASCII)) is PublicScanResult.Error)
     } finally {expired.close();expired.close()}
-    test.sendStatus(1,Bundle().apply {putString("account_checks","PASS: external account goldens; UR/text switch and pause; native address/URI/index mismatch; account/network invalidation; optical untested")})
+    test.sendStatus(1,Bundle().apply {putString("account_checks","PASS: external account goldens; UR/text switch and pause; paged address list, QR sheet, bounded scan lookup found/not-found; account/network invalidation; optical untested")})
 }

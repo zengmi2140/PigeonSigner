@@ -33,9 +33,10 @@ fun main()=runBlocking {
                 if(change>=0)check(view.change.size==change){name}
                 if(lock>=0)check(view.lockTime.toLong()==lock){name}
                 check(view.warnings.map{it.code}==warnings){name}
-                val summary=org.oms.signer.ui.transaction.reviewSummary(view)
-                for(warning in view.warnings)check(summary.contains(warning.message)){name}
-                check(summary.contains("手续费 ${view.feeSat} sat"))
+                val facts=org.oms.signer.ui.transaction.reviewFacts(view)
+                check(facts.contains("手续费" to "${view.feeSat} sat")){name}
+                check(facts.contains("输入 / 输出" to "${view.inputCount} / ${view.outputCount}")){name}
+                if(view.lockTime!=0u)check(facts.contains("nLockTime" to view.lockTime.toString())){name}
                 for(payment in view.payments)check(Regex("[0-9]+\\.[0-9]{8}").matches(payment.amountBtc))
             } else {
                 try{tx.review();error("rejected external case accepted: $name")}

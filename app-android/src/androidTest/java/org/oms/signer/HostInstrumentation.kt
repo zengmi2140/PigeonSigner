@@ -120,7 +120,7 @@ open class HostInstrumentation : Instrumentation() {
             // minutes and must not race the launcher transition, so it keeps a steady foreground.
             if (mode != "typed" && mode != "matrix") {
                 runOnMainSync { check(current.session === controller.get()); current.session.requestEnd() }
-                click("继续当前会话")
+                click("继续使用")
                 await { current.session.state.value.page == HostPage.IMPORT }
                 uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
                 await { !current.session.state.value.foreground }
@@ -151,7 +151,7 @@ open class HostInstrumentation : Instrumentation() {
             if (mode == "typed" || mode == "matrix") {
                 if (mode == "typed") {
                 // Manual seed import through the production keyboard UI only; no test-only seed entry points.
-                typedClick(current, "输入 12 词助记词")
+                typedClick(current, "输入 12 词")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS }
                 runOnMainSync {
                     val s = current.session.state.value
@@ -175,7 +175,7 @@ open class HostInstrumentation : Instrumentation() {
                 result.putString("checksum_rejected", "12 identical words rejected with re-entry offered")
                 typedClick(current, "重新输入助记词")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.IMPORT }
-                typedClick(current, "输入 12 词助记词")
+                typedClick(current, "输入 12 词")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS }
                 // Corrections through the real keyboard: letter delete, word undo, then the valid checksum.
                 for (letter in "aba") typedClick(current, "字母 $letter")
@@ -231,16 +231,16 @@ open class HostInstrumentation : Instrumentation() {
                 await { hasText("未使用 passphrase") }
                 }
                 val expectedAddress = typedMatrix(current)
-                typedClick(current, "确认指纹，开始会话")
+                typedClick(current, "一致，开始会话")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.ACCOUNT }
                 val receiveAddress = current.session.state.value.receiveAddress
                 checkNotNull(receiveAddress)
                 typedClick(current, "比特币主网")
-                await { hasText(receiveAddress) }
-                typedClick(current, "使用此账户")
+                await { hasText("比特币主网") }
+                typedClick(current, "应用")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WALLET }
                 check(current.session.state.value.receiveAddress == expectedAddress) { "external wallet address mismatch" }
-                await { hasText(expectedAddress) }
+                await { hasText(current.session.state.value.fingerprint ?: "missing") }
                 result.putString("typed", "7 external 12/24-word and NFKD vectors; manual 12-word entry, checksum rejection, re-entry, keyboard tabs, " +
                     "invalid codepoint recovery, fingerprint 73c5da0a, signet account and derived address")
                 sendStatus(1, Bundle().apply {
@@ -249,7 +249,7 @@ open class HostInstrumentation : Instrumentation() {
                 })
                 typedClick(current, "结束会话")
                 await { current.session.state.value.endConfirmation }
-                typedClick(current, "结束会话并退出")
+                typedClick(current, "结束并退出")
                 // The real controller must terminate this process, including instrumentation.
                 SystemClock.sleep(40000)
                 error("session process survived termination deadline")
@@ -261,7 +261,7 @@ open class HostInstrumentation : Instrumentation() {
                 })
                 if (mode == "exit") {
                     runOnMainSync { current.session.requestEnd() }
-                    click("结束会话并退出")
+                    click("结束并退出")
                 } else {
                     uiAutomation.injectInputEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HOME), true)
                     uiAutomation.injectInputEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HOME), true)
@@ -309,7 +309,7 @@ open class HostInstrumentation : Instrumentation() {
                 sendStatus(1, Bundle().apply { putString("matrix_start", id) })
                 runOnMainSync { current.session.beginImport() }
                 await { !current.session.state.value.busy && current.session.state.value.page == HostPage.IMPORT }
-                typedClick(current, "输入 $count 词助记词")
+                typedClick(current, "输入 $count 词")
                 repeat(count) { position ->
                     val word = words[indices[position]]
                     for (letter in word.substring(0, if (word == words[0]) 2 else Math.min(4, word.length)).toCharArray()) typedClick(current, "字母 $letter")

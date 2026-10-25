@@ -122,6 +122,20 @@ pub enum AddressCheck {
     },
 }
 
+/// Indexes searched on each chain by [`CurrentWallet::find_address`].
+pub const ADDRESS_LOOKUP_LIMIT: u32 = 200;
+
+/// Result of looking a scanned address up in the current account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressLookup {
+    Found {
+        chain: Chain,
+        index: u32,
+    },
+    /// Not on either chain within the lookup range; ownership is not disproved.
+    NotFound,
+}
+
 /// The one wallet of this session. Public data only; never persisted.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CurrentWallet {
@@ -274,14 +288,7 @@ impl CurrentWallet {
         scanned: &str,
     ) -> Result<AddressCheck, WalletError> {
         let expected = self.address(chain, index)?;
-        let text = scanned.trim();
-        let text = match text.get(..8) {
-            Some(scheme) if scheme.eq_ignore_ascii_case("bitcoin:") => &text[8..],
-            _ => text,
-        };
-        let text = text.split('?').next().unwrap_or_default();
-        let parsed = Address::from_str(text).map_err(|_| WalletError::InvalidAddress)?;
-        let matches = parsed
+        let matches = parse_scanned(scanned)?
             .require_network(self.network.to_bitcoin())
             .is_ok_and(|address| address == expected);
         Ok(if matches {
@@ -293,6 +300,29 @@ impl CurrentWallet {
         })
     }
 
+    /// Looks a scanned address up on both chains of this account, indexes
+    /// `0..ADDRESS_LOOKUP_LIMIT` (docs/04 section 3 item 6). An address of
+    /// another network or account is reported as not found, never as owned.
+    pub fn find_address(&self, scanned: &str) -> Result<AddressLookup, WalletError> {
+        let Ok(address) = parse_scanned(scanned)?.require_network(self.network.to_bitcoin()) else {
+            return Ok(AddressLookup::NotFound);
+        };
+        let script = address.script_pubkey();
+        for chain in [Chain::Receive, Chain::Change] {
+            let single = self.single(chain)?;
+            for index in 0..ADDRESS_LOOKUP_LIMIT {
+                let derived = single
+                    .at_derivation_index(index)
+                    .map_err(|_| WalletError::IndexOutOfRange)?
+                    .script_pubkey();
+                if derived == script {
+                    return Ok(AddressLookup::Found { chain, index });
+                }
+            }
+        }
+        Ok(AddressLookup::NotFound)
+    }
+
     fn single(&self, chain: Chain) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
         self.descriptor
             .clone()
@@ -302,6 +332,19 @@ impl CurrentWallet {
             .nth(chain.index() as usize)
             .ok_or_else(|| WalletError::Descriptor("missing chain".into()))
     }
+}
+
+/// Accepts a bare address or a `bitcoin:` URI; the network is checked by the caller.
+fn parse_scanned(
+    scanned: &str,
+) -> Result<Address<bitcoin::address::NetworkUnchecked>, WalletError> {
+    let text = scanned.trim();
+    let text = match text.get(..8) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("bitcoin:") => &text[8..],
+        _ => text,
+    };
+    let text = text.split('?').next().unwrap_or_default();
+    Address::from_str(text).map_err(|_| WalletError::InvalidAddress)
 }
 
 impl fmt::Debug for CurrentWallet {

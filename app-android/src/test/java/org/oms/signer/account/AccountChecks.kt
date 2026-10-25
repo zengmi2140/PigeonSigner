@@ -69,38 +69,45 @@ fun main()=runBlocking {
             check(key.origin.path=="84'/${if(case.network==AppNetwork.BITCOIN) 0 else 1}'/${case.account}'")
         }
         host.returnToWallet();host.showAddress();idle()
-        for(chain in listOf(AddressChain.RECEIVE,AddressChain.CHANGE))for(index in 0..2) {
-            host.selectAddress(chain,index.toUInt());idle()
-            check(host.state.value.selectedAddress==(if(chain==AddressChain.RECEIVE)case.receive else case.change)[index])
+        for(chain in listOf(AddressChain.RECEIVE,AddressChain.CHANGE)) {
+            host.showAddressPage(chain,0);idle()
+            check(host.state.value.addressRows.size==10)
+            check(host.state.value.addressRows.take(3)==(if(chain==AddressChain.RECEIVE)case.receive else case.change))
         }
     }
     host.returnToWallet();host.showAccountSettings();host.changeAccount(AppNetwork.SIGNET,0u);idle()
     host.returnToWallet()
     check(host.state.value.accountExport==null)
     host.showAddress();idle()
-    host.selectAddress(AddressChain.RECEIVE,0x80000000u);idle()
-    check(host.state.value.addressError!=null && host.state.value.selectedAddress==null)
-    host.selectAddress(AddressChain.RECEIVE,0u);idle()
+    check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressRows.take(3)==expectedNative.receive)
+    // Paging stops at the core lookup range: pages 0..19 cover indices 0..199.
+    host.showAddressPage(AddressChain.CHANGE,19);idle()
+    check(host.state.value.addressPage==19 && host.state.value.addressRows.size==10 && host.state.value.addressChain==AddressChain.CHANGE)
+    host.showAddressPage(AddressChain.CHANGE,20);host.showAddressPage(AddressChain.CHANGE,-1);idle()
+    check(host.state.value.addressPage==19)
+    host.showAddressQr(5u);check(host.state.value.addressQr==null)
+    host.showAddressQr(195u);check(host.state.value.addressQr==195u)
+    host.hideAddressQr();check(host.state.value.addressQr==null)
+    host.showAddressPage(AddressChain.RECEIVE,0);idle()
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address(receive[0]));idle()
-    check(host.state.value.addressResult?.matches==false && host.state.value.addressResult?.expected==expectedNative.receive[0])
+    check(host.state.value.page==HostPage.ADDRESS_RESULT)
+    check(host.state.value.addressLookup?.match==null && host.state.value.addressLookup?.invalid==false)
     for(chain in listOf(AddressChain.RECEIVE,AddressChain.CHANGE))for(index in 0..2) {
         val expectedAddress=(if(chain==AddressChain.RECEIVE)expectedNative.receive else expectedNative.change)[index]
-        host.selectAddress(chain,index.toUInt());idle()
-        check(host.state.value.selectedAddress==expectedAddress)
         host.showAddressScanner()
         host.publicScanResult(PublicScanResult.Address("bitcoin:$expectedAddress?amount=0.001&label=OMS"));idle()
-        check(host.state.value.addressResult?.matches==true)
-        host.showAddressScanner()
-        host.publicScanResult(PublicScanResult.Address(if(index==0)expectedNative.receive[1] else expectedNative.receive[0]));idle()
-        check(host.state.value.addressResult?.matches==false)
-        check(host.state.value.addressResult?.expected==expectedAddress)
+        val match=checkNotNull(host.state.value.addressLookup?.match)
+        check(match.chain==chain && match.index==index.toUInt() && match.address==expectedAddress)
+        check(match.path.endsWith("/${if(chain==AddressChain.RECEIVE) 0 else 1}/$index")) {match.path}
     }
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"));idle()
-    check(host.state.value.addressResult?.matches==false)
+    check(host.state.value.addressLookup?.match==null && host.state.value.addressLookup?.invalid==false)
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address("invalid"));idle()
-    check(host.state.value.addressError!=null && host.state.value.selectedAddress==expectedNative.change[2])
+    check(host.state.value.addressLookup?.invalid==true)
+    host.returnToAddressList();check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressLookup==null)
+    host.showAddressScanner();host.publicScanResult(PublicScanResult.Address(expectedNative.change[1]));idle()
     host.returnToWallet();host.showAccountSettings();host.changeAccount(AppNetwork.BITCOIN,0u);idle()
-    check(host.state.value.accountExport==null && host.state.value.addressResult==null)
+    check(host.state.value.accountExport==null && host.state.value.addressLookup==null && host.state.value.addressRows.isEmpty())
     host.showAccountQr();idle()
     val main=checkNotNull(host.state.value.accountExport)
     check(main.coinType==0u && main.text!=text)
@@ -110,5 +117,5 @@ fun main()=runBlocking {
     check(mainKey.useInfo==null || mainKey.useInfo.network==CryptoCoinInfo.Network.MAINNET)
     host.endSession();withTimeout(5000){while(exits==0)delay(1)}
     check(host.state.value.accountExport==null)
-    println("PASS: four external account exports and Sparrow-accepted registry mapping; 24 independent addresses; URI/network/index mismatch; account invalidation and session close")
+    println("PASS: four external account exports and Sparrow-accepted registry mapping; 24 independent addresses; paged lists; bounded scan lookup with URI/network/invalid cases; account invalidation and session close")
 }

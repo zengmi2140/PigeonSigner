@@ -1,7 +1,10 @@
 //! Current wallet rules of docs/04 section 3.3, positive and negative.
 
 use bitcoin::base58;
-use oms_core::{AddressCheck, Chain, CurrentWallet, Network, WalletError, read_master_fingerprint};
+use oms_core::{
+    ADDRESS_LOOKUP_LIMIT, AddressCheck, AddressLookup, Chain, CurrentWallet, Network, WalletError,
+    read_master_fingerprint,
+};
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, SignOutcome,
     SignProgressListener, Signer, SignerError, SigningPlan,
@@ -322,5 +325,48 @@ fn exported_account_and_addresses_match_external_offline_accounts() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn finds_scanned_addresses_within_the_lookup_range_only() {
+    let fixtures: Value =
+        serde_json::from_str(include_str!("../../../test-vectors/qr/address-lookup.json"))
+            .expect("lookup vectors");
+    let signer = TestSeedSigner::new();
+    let current = wallet(&signer, Network::Signet, 0);
+    assert_eq!(fixtures["range"]["last"], ADDRESS_LOOKUP_LIMIT - 1);
+    for case in fixtures["found"].as_array().expect("found") {
+        let chain = if case["chain"] == "receive" {
+            Chain::Receive
+        } else {
+            Chain::Change
+        };
+        let index = case["index"].as_u64().expect("index") as u32;
+        let scanned = case["scanned"].as_str().expect("scanned");
+        assert_eq!(
+            current.find_address(scanned),
+            Ok(AddressLookup::Found { chain, index }),
+            "{scanned}"
+        );
+        assert_eq!(
+            current.key_path(chain, index).expect("path").to_string(),
+            case["path"].as_str().expect("path")
+        );
+    }
+    for case in fixtures["not_found"].as_array().expect("not found") {
+        let scanned = case["scanned"].as_str().expect("scanned");
+        assert_eq!(
+            current.find_address(scanned),
+            Ok(AddressLookup::NotFound),
+            "{}",
+            case["reason"]
+        );
+    }
+    for scanned in fixtures["invalid"].as_array().expect("invalid") {
+        assert_eq!(
+            current.find_address(scanned.as_str().expect("text")),
+            Err(WalletError::InvalidAddress)
+        );
     }
 }

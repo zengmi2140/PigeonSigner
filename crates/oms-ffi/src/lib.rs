@@ -14,8 +14,8 @@ pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{PendingCardPin, SeedEntry, Transaction, WalletSession};
 pub use types::{
-    AccountExportView, AddressChain, AddressResult, AppNetwork, ImportStep, SessionError,
-    WalletSnapshot,
+    AccountExportView, AddressChain, AddressMatch, AddressResult, AppNetwork, ImportStep,
+    SessionError, WalletSnapshot,
 };
 
 use zeroizing_alloc::ZeroAlloc;
