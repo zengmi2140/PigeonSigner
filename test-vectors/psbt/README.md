@@ -18,7 +18,7 @@
 ## 重新生成
 
 ```bash
-R=~/.local/share/oms-dev/references
+R="${OMS_DEV_TOOLS:-$HOME/.local/share/oms-dev}/references"
 /usr/bin/python3 test-vectors/psbt/extract.py $R/bips $R/seedsigner $R/shieldsigner
 ```
 

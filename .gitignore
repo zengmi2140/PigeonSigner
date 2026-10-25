@@ -7,3 +7,15 @@
 **/src/main/jniLibs/
 # Local test-card credentials authorized by the owner; never publish.
 /docs/local/
+
+# Local editor, tool and secret-bearing files; none belong in the repository.
+.idea/
+*.iml
+.vscode/
+__pycache__/
+*.pyc
+.env
+*.jks
+*.keystore
+*.apk
+*.aab
