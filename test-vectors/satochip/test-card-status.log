@@ -1,0 +1,4 @@
+Reader: ACS ACR39U ICC Reader
+Satochip SELECT SW: 9000
+GET STATUS SW: 9000; data length: 12
+Protocol: 0.12; Applet: 0.5; 2FA: off; seeded: yes; setup: yes

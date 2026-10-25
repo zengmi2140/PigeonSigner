@@ -4,7 +4,7 @@
   "card_profile": {
     "protocol_version": "0.12",
     "applet_version": "0.5",
-    "status_evidence": "docs/reports/evidence/stage4/4.1/status.log"
+    "status_evidence": "test-vectors/satochip/test-card-status.log"
   },
   "facts": [
     {

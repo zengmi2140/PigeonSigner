@@ -110,7 +110,7 @@
   "source_evidence": {
     "account_snapshot": {
       "tool": "Sparrow 2.5.2",
-      "path": "docs/reports/evidence/stage3-acceptance-prep/sparrow-observer.json",
+      "path": "test-vectors/psbt/signet-integration/sparrow-observer.json",
       "sha256": "38bc31f83d12da27d5b1f288d9dd5ac94917ce7006df2d9008c5e6afa849e2dd"
     },
     "prior_core_account_export": {

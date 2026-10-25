@@ -10,7 +10,7 @@
 | 开始开发 | [快速开始](development/快速开始.md) → [贡献指南](../CONTRIBUTING.md) → [代码导航](development/代码导航.md) |
 | 修改模块或处理秘密/交易 | [AGENTS.md](../AGENTS.md) → 下表对应规范 → [当前阶段](06-实施计划.md#1-进度状态) → 相关向量与测试 |
 | 跑测试、构建或交付候选包 | [测试与验收](development/测试与验收.md) → [验收原则](05-开发方法与验收原则.md) → 对应阶段要求 |
-| 追溯决定或验收 | [实施计划](06-实施计划.md) → [报告索引](reports/README.md) → [审批记录](reports/审批记录.md)及原始 evidence/ |
+| 追溯决定或验收 | [实施计划](06-实施计划.md) → [报告索引](reports/README.md) → [审批记录](reports/审批记录.md) → [证据索引](reports/archive/证据索引.md) |
 | 报告安全问题 | [SECURITY.md](../SECURITY.md) |
 
 ## 现行规则各自维护什么
@@ -32,6 +32,6 @@
 
 [设计入口](design/README.md)区分双模式页面流程、当前视觉参考与早期低保真演示。
 
-reports/ 中的“待测”描述保留其编写时事实。当前状态看 06 和最新阶段报告，M6 负责人结项不代表新增 AI 独立工具证据。已结束阶段的报告在 reports/archive/ 按阶段归档，逐文件去向见[迁移清单](reports/归档清单.md)。审批与原始证据中的旧路径通过清单追溯；第 4 批已将现役许可证数据与历史快照分离。
+reports/ 中的“待测”描述保留其编写时事实。当前状态看 06 和最新阶段报告，M6 负责人结项不代表新增 AI 独立工具证据。已结束阶段的报告在 reports/archive/ 按阶段归档；原始证据与早期实验在 `archive` 分支，目录摘要见[证据索引](reports/archive/证据索引.md)。审批记录里的旧路径按[第 3 批归档清单](reports/archive/cleanup/第3批-归档清单.md)追溯。
 
 Agent 的任务管理见 [Issue 约定](agents/issue-tracker.md)、[标签映射](agents/triage-labels.md)与[领域文档读取规则](agents/domain.md)。CONTEXT.md 和 docs/adr/ 尚未建立时正常按现有规范工作。

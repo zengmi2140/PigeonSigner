@@ -1,5 +1,5 @@
 {
-  "scope": "Satochip Applet protocol 0.12 / applet 0.5, matching the dedicated test card read-only status in docs/reports/evidence/stage4/4.1/status.log",
+  "scope": "Satochip Applet protocol 0.12 / applet 0.5, matching the dedicated test card read-only status in test-vectors/satochip/test-card-status.log",
   "sources": [
     {
       "project": "SatochipApplet",

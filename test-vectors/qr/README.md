@@ -26,4 +26,4 @@
 
 向量索引本身只证明来源可复查。格式测试、真机相机与 Sparrow/Core 结果须在对应任务实际运行后登记；当前未据此宣布产品通过。
 
-账户预期的使用边界见审批 A-025/A-026 与 `docs/reports/evidence/stage3-account/README.md`：旧观察钱包指纹标注不能替代实际种子的派生预期。独立公开账户向量可用 `generate-native-accounts.py` 重生，用 `check-native-core.py` 在隔离禁网 Core 中交叉核对；运行前加载本地工具链环境。
+账户预期的使用边界见审批 A-025/A-026 与 archive 分支的 stage3-account 证据说明：旧观察钱包指纹标注不能替代实际种子的派生预期。独立公开账户向量可用 `generate-native-accounts.py` 重生，用 `check-native-core.py` 在隔离禁网 Core 中交叉核对；运行前加载本地工具链环境。

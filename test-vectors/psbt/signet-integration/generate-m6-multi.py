@@ -15,7 +15,7 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURES = Path(__file__).resolve().parent
 CORE_RESULTS = FIXTURES / "core-results.json"
-SPARROW_ACCOUNT = ROOT / "docs/reports/evidence/stage3-acceptance-prep/sparrow-observer.json"
+SPARROW_ACCOUNT = FIXTURES / "sparrow-observer.json"
 
 
 class RpcError(Exception):

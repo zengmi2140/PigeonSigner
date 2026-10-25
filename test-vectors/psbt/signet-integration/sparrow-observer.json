@@ -1,0 +1,22 @@
+{
+  "observed_at": "2026-10-23 Asia/Shanghai",
+  "tool": "cua_repl native Sparrow AX; read-only Settings, Transactions and Addresses views",
+  "wallet": "OMS Signet Signature Observer",
+  "network": "signet",
+  "type": "Watch Only Wallet",
+  "script": "Native Segwit (P2WPKH)",
+  "fingerprint": "64d6b690",
+  "path": "m/84'/1'/0'",
+  "xpub": "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S",
+  "receive": [
+    "tb1q4re68tprhwfen98m3y775c77zpd8h4d24zvwpl",
+    "tb1qkdh2amg77gs6jypvtrufea7khgjk722mcdk8lr",
+    "tb1qfzeshstxr3aw08rh8jyhnlr55kcevc2tj0k4ch"
+  ],
+  "change": [
+    "tb1qfh7sythmdqmrg3ugkqllr66mgnuxfp5aaa5jja"
+  ],
+  "displayed_balance_sat": 1000,
+  "displayed_mempool_sat": 0,
+  "scope": "UI snapshot only; no database read, seed access, wallet edit, transaction creation or broadcast; recheck balance and UTXO at acceptance"
+}

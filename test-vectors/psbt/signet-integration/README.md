@@ -29,21 +29,21 @@ cargo run --locked -p oms-cli -- sign --psbt test-vectors/psbt/signet-integratio
 
 ## M6 双输入人工联调夹具
 
-`m6-two-input-unsigned.psbt` 是 2026-10-24 用 Bitcoin Core 31.1 在独立 regtest 临时数据目录构造的公开两输入 PSBT；账户来源是上方已由 Sparrow 观察的 `64d6b690`、`m/84h/1h/0h` tpub。Sparrow 账户快照为 `docs/reports/evidence/stage3-acceptance-prep/sparrow-observer.json`（SHA-256 `38bc31f83d12da27d5b1f288d9dd5ac94917ce7006df2d9008c5e6afa849e2dd`）。生成脚本为 `generate-m6-multi.py`，完整地址、路径、金额、输入、来源摘要和 Core 预分析记录在 `m6-two-input-core-results.json`。本次 PSBT 的 SHA-256 为 `d0ee6266c7c82157f6c30cf25294c168b8d84e55987246f7cb96d308847ab462`。
+`m6-two-input-unsigned.psbt` 是 2026-10-24 用 Bitcoin Core 31.1 在独立 regtest 临时数据目录构造的公开两输入 PSBT；账户来源是上方已由 Sparrow 观察的 `64d6b690`、`m/84h/1h/0h` tpub。Sparrow 账户快照为本目录的 `sparrow-observer.json`（原位于阶段 3 验收准备证据，SHA-256 `38bc31f83d12da27d5b1f288d9dd5ac94917ce7006df2d9008c5e6afa849e2dd`）。生成脚本为 `generate-m6-multi.py`，完整地址、路径、金额、输入、来源摘要和 Core 预分析记录在 `m6-two-input-core-results.json`。本次 PSBT 的 SHA-256 为 `d0ee6266c7c82157f6c30cf25294c168b8d84e55987246f7cb96d308847ab462`。
 
 两笔输入分别为 receive/0 的 100000 sat 与 receive/1 的 200000 sat；输出为 receive/2 的 100000 sat、change/0 的 199582 sat，手续费 418 sat，费率约 2 sat/vB。未签名 PSBT 的 unsigned txid 为 `2341eae16c9604dd5c896ba6a369d055723df62a53e94527e56d4285fbdfd6e0`。输入 outpoint 来自一次性本地 regtest 挖矿交易，不属于 Signet；节点 `networkactive=false` 且连接数为 0。**不要广播该交易，也不要将这些输入描述成链上资金。**临时节点与挖矿钱包已在脚本退出时删除。
 
 脚本的再生成方式：先载入既有开发环境，然后运行 `python3 test-vectors/psbt/signet-integration/generate-m6-multi.py --out /tmp/oms-m6`。它依赖已安装的 `bitcoind` / `bitcoin-cli`，使用 Core 内置功能，不添加项目依赖；新生成的 outpoint 与摘要会变化，应将新输出及其 Core JSON 一并审阅后再替换已归档向量。
 
-`m6-two-input-cli-signed.psbt` 是同一公开交易由现有 CLI 集成测试后端签名的对照文件（SHA-256 `417148d0d2de76ff6d4cb9897d2955e191f42eac22222520c84fe0745360c74d`），仅作软件/裁判预检，不代表卡片签名。Bitcoin Core 31.1 离线合并与最终化记录为 `docs/reports/evidence/stage5/m6/m6-two-input-core-finalize.json`。
+`m6-two-input-cli-signed.psbt` 是同一公开交易由现有 CLI 集成测试后端签名的对照文件（SHA-256 `417148d0d2de76ff6d4cb9897d2955e191f42eac22222520c84fe0745360c74d`），仅作软件/裁判预检，不代表卡片签名。Bitcoin Core 31.1 离线合并与最终化记录为 archive 分支的 m6-two-input-core-finalize.json。
 
 用于 M6 时，在 Sparrow 中通过 **File → Open Transaction** 打开此 PSBT，检查接收索引 2、找零索引 0 与金额，使用 Sparrow 的 PSBT UR/BBQr 播放给手机；手机签名完成后，用 Sparrow 扫描手机返回的 `crypto-psbt` 并另存结果文件。该夹具只测试账户归属、双路径签名、二维码传输和 Core 最终化；Sparrow/Core 均不得广播或查询网络。保存 Sparrow 返回文件后，以本地 Bitcoin Core 31.1 的禁网裁判脚本比较交易主体并最终化：
 
 ```sh
 python3 test-vectors/psbt/signet-integration/judge-m6-result.py \
   --unsigned test-vectors/psbt/signet-integration/m6-two-input-unsigned.psbt \
-  --signed docs/reports/evidence/stage5/m6-results/card-multi-1.psbt \
-  --out docs/reports/evidence/stage5/m6-results/card-multi-1-core.json
+  --signed /path/to/card-multi-1.psbt \
+  --out /path/to/card-multi-1-core.json
 ```
 
 脚本仅使用 Bitcoin Core，不联网、不执行 mempool 检查或广播；要求 Core 31.1 比较原/签交易主体相同、逐输入存在部分或最终签名、`finalizepsbt` 成功且 txid 保持 `2341eae16c9604dd5c896ba6a369d055723df62a53e94527e56d4285fbdfd6e0`。实际手机扫描及 Sparrow 显示仍待 M6，不由夹具生成结果替代。
