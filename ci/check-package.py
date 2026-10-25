@@ -98,7 +98,7 @@ def check(apk):
         expected_notices = {"assets/licenses/index.json", "assets/licenses/bip39-wordlist.txt"}
         for package in index["rust"] + index["maven"]:
             expected_notices.update("assets/licenses/" + notice for notice in package["notices"])
-        provenance = json.loads((ROOT / "docs/reports/evidence/stage3-package/license-sources.json").read_text())
+        provenance = json.loads((ROOT / "ci/data/licenses/license-sources.json").read_text())
         for source in provenance:
             name = "assets/" + source["file"].split("/assets/", 1)[1]
             expected_notices.add(name)

@@ -66,7 +66,7 @@ def main():
                      "license": package["license"] or "MIT OR Apache-2.0",
                      "source": package["repository"],
                      "notices": sorted({store(p.read_bytes()) for p in files})})
-    maven = json.loads((ROOT / "docs/reports/evidence/stage3-dependencies/runtime-licenses.json").read_text())
+    maven = json.loads((ROOT / "ci/data/licenses/runtime-licenses.json").read_text())
     cache = Path.home() / ".gradle/caches/modules-2/files-2.1"
     for artifact in maven:
         if not any("apache" in license_name.lower() for license_name in artifact["licenses"]):

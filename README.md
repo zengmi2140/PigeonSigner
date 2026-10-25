@@ -30,7 +30,7 @@ cargo test --workspace --locked
 | [crates/](crates/) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面验证工具 |
 | [app-android/](app-android/) | Android 页面、生命周期、相机、二维码与 NFC 适配 |
 | [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源与预期结果 |
-| [ci/](ci/) / [scripts/](scripts/) | 本地检查、构建及特定版本验收工具 |
+| [ci/、scripts/、tools/](docs/development/工具索引.md) | 本地检查、构建及特定版本验收工具 |
 | [docs/reports/](docs/reports/README.md) | 阶段报告、审批与原始证据 |
 | [spikes/](spikes/README.md) | 早期独立实验；现行产品从 crates/ 与 app-android/ 开发 |
 

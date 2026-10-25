@@ -11,7 +11,7 @@ val prepareLicenseAssets by tasks.registering(Exec::class) {
     inputs.file(rootDir.parentFile.resolve("Cargo.lock"))
     inputs.dir(rootDir.parentFile.resolve("crates"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-licenses.py"))
-    inputs.file(rootDir.parentFile.resolve("docs/reports/evidence/stage3-dependencies/runtime-licenses.json"))
+    inputs.file(rootDir.parentFile.resolve("ci/data/licenses/runtime-licenses.json"))
     inputs.dir("src/main/assets/licenses/upstream")
     outputs.dir(layout.buildDirectory.dir("generated/license-assets"))
 }

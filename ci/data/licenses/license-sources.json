@@ -1,0 +1,37 @@
+[
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/Apache-2.0.txt",
+    "source": "LICENSE-APACHE",
+    "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
+  },
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/CC0-1.0.txt",
+    "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+    "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+  },
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/JNA.txt",
+    "source": "https://raw.githubusercontent.com/java-native-access/jna/5.19.1/LICENSE",
+    "sha256": "07c938b23950ab7d47a24ef35f9f5da3a05ae164278dc959ad6994135ed59ff1"
+  },
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/MITNFA.txt",
+    "source": "https://raw.githubusercontent.com/spdx/license-list-data/main/text/MITNFA.txt",
+    "sha256": "d436716f7a05466f52443893079761c8a88f4967d0ef490fabc0a1c9ef1c3a1d"
+  },
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/MPL-2.0.txt",
+    "source": "https://raw.githubusercontent.com/mozilla/uniffi-rs/v0.31.2/LICENSE",
+    "sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5"
+  },
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/OMS-MIT.txt",
+    "source": "LICENSE-MIT",
+    "sha256": "2c00e363044d0bfebf435afbed585817e07db117a34049b768da854f61b9e9a0"
+  },
+  {
+    "file": "app-android/src/main/assets/licenses/upstream/libffi.txt",
+    "source": "https://raw.githubusercontent.com/java-native-access/jna/5.19.1/native/libffi/LICENSE",
+    "sha256": "2c9c2acb9743e6b007b91350475308aee44691d96aa20eacef8e199988c8c388"
+  }
+]
