@@ -1,5 +1,7 @@
 # Open Mobile Signer
 
+Android 应用显示名为 **Pigeon**。
+
 运行在专用离线 Android 手机上的比特币 PSBT 签名器。手机通过二维码与 Sparrow 观察钱包交换交易，在本地审核后使用种子或 Satochip 智能卡签名。
 
 当前内部候选版包含两种模式，支持 PSBT v0、BIP84/P2WPKH 单签输入、账户导出及地址核验。核心逻辑用 Rust 实现，Android 使用 Kotlin 与 Jetpack Compose；iOS、多签和 Taproot 输入签名属于[后续路线图](docs/01-项目定位与路线图.md#8-路线图)。
