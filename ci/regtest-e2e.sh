@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 for tool in bitcoind bitcoin-cli python3; do
     command -v "$tool" >/dev/null 2>&1 || {
-        printf 'FAIL: %s not found in PATH (see docs/reports/本地开发环境准备.md)\n' "$tool" >&2
+        printf 'FAIL: %s not found in PATH (see docs/development/快速开始.md)\n' "$tool" >&2
         exit 1
     }
 done

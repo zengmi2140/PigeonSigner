@@ -6,8 +6,8 @@
     {"id": "signer-and-platform-contract", "path": "docs/04-接口与规范.md#1-2"},
     {"id": "wallet-and-session-contract", "path": "docs/04-接口与规范.md#3.3"},
     {"id": "satochip-protocol-contract", "path": "docs/04-接口与规范.md#5"},
-    {"id": "m5-stage-boundary", "path": "docs/06-实施计划.md#阶段-5手机卡片后端与内部候选版m5"},
-    {"id": "m4-card-lifecycle", "path": "docs/reports/阶段4-卡片交互与桌面协议层.md#48-全套回归与-m5-交接"}
+    {"id": "m5-stage-boundary", "path": "docs/reports/archive/planning/06-实施计划-历史.md#阶段-5手机卡片后端与内部候选版m5"},
+    {"id": "m4-card-lifecycle", "path": "docs/reports/archive/stage4/阶段4-卡片交互与桌面协议层.md#48-全套回归与-m5-交接"}
   ],
   "cases": [
     {"id": "no_nfc_keeps_seed_mode", "source": "m5-stage-boundary", "trigger": "Open the app on a device without NFC hardware.", "expect": "The card entry is unavailable with a clear explanation; the seed mode remains usable."},

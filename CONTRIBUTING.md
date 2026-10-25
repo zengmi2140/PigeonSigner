@@ -2,19 +2,39 @@
 
 > **读者**：协作者、代码审查者与执行任务的 Agent。
 
-先完成[快速开始](docs/development/快速开始.md)，阅读 [AGENTS.md](AGENTS.md) 和[当前阶段](docs/06-实施计划.md#1-进度状态)。当前是内部维护，不因开始协作而启动 M7、公开分发或真实资产使用。
+先完成[快速开始](docs/development/快速开始.md)，阅读 [AGENTS.md](AGENTS.md) 和[开发计划](docs/06-开发计划.md)。当前是内部维护，不因开始协作而启动 M7、公开分发或真实资产使用。
 
 ## 1. 领取任务
 
-任务使用本仓库 [GitHub Issues](https://github.com/zengmi2140/PigeonSigner/issues)。先阅读正文、评论、前置任务与验收条件，确认依赖已完成，按负责人已派发的范围执行；范围不明时才澄清。被分配的批次只完成本批。
+任务使用本仓库 [GitHub Issues](https://github.com/zengmi2140/PigeonSigner/issues)，用 `gh` CLI 操作；在其他工作目录操作时显式加 `--repo`，多行正文通过 `--body-file` 传入以保留换行：
 
-领取时将 Issue 分配给实际执行者；`ready-for-agent` 表示条件明确，`ready-for-human` 表示需要人工操作。其余标签含义见[标签映射](docs/agents/triage-labels.md)。既有约定中，外部 PR 不进入需求分诊队列；协作者的改动应关联已明确范围的 Issue。
+```bash
+gh issue list --state open
+gh issue view <编号> --comments
+gh issue create --title "标题" --body-file issue.md
+gh issue edit <编号> --body-file issue.md --add-label <标签> --remove-label <标签>
+gh issue comment <编号> --body-file comment.md
+gh issue close <编号>   # 或 reopen
+```
 
-在仓库内运行命令前检查 `git status`，保留他人的未提交修改。Agent 新建分支默认使用 `codex/` 前缀；多人同时修改同一文档时先协调负责人，避免覆盖。
+先阅读正文、评论、前置任务与验收条件，确认依赖已完成，按负责人已派发的范围执行；范围不明时才澄清。被分配的批次只完成本批。较大的任务用一个总览 Issue 加若干子任务 Issue：优先用 GitHub 子任务与阻塞依赖关系；不可用时在总览正文维护任务列表，子任务正文注明 `Part of #<编号>` 与 `Blocked by: #<编号>`。Issue 只记录具体任务的范围、验收条件与执行状态，项目规范与当前状态仍以仓库文档为准。
 
+领取时将 Issue 分配给实际执行者。状态标签与 bug、enhancement、documentation 等分类标签并存：
+
+| 标签 | 含义 |
+| --- | --- |
+| needs-triage | 待负责人评估 |
+| needs-info | 等待提出者补充信息 |
+| ready-for-agent | 需求与验收条件明确，Agent 可独立执行 |
+| ready-for-human | 需要人工实施（设备、真卡、光学等物理操作） |
+| wontfix | 不予处理 |
+
+外部 PR 不进入需求分诊队列；协作者的改动应关联已明确范围的 Issue。
+
+在仓库内运行命令前检查 `git status`，保留他人的未提交修改。新建分支以任务内容命名；多人同时修改同一文档时先协调负责人，避免覆盖。
 ## 2. 实现与审批
 
-小步修改，先读相关测试向量，再按仓库要求红绿验证。交易安全策略只放 core；秘密处理、取消和迟到回调等约束以 AGENTS、02/04 为准。代码标识符与注释用英文，文档与交付报告用中文。
+小步修改，先读相关测试向量，再按仓库要求红绿验证。交易安全策略只放 core；秘密处理、取消和迟到回调等约束以 AGENTS、02/04 为准。领域术语沿用 `03`/`04` 既有名称；发现任务与规范或既有决定冲突时报告，不自行覆盖。代码标识符与注释用英文，文档与交付报告用中文。
 
 依赖、版本、特性及测试向量按 [05 第 2.1 节](docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批并记入既有审批记录。白名单、安全决策、阶段范围和护栏的变动仍由负责人裁定。公开来源向量与真实秘密分开，测试后端不能进入手机发布依赖图。
 

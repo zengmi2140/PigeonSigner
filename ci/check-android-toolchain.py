@@ -14,7 +14,7 @@ def output(*command):
 
 
 def main():
-    pinned = json.loads((ROOT / "ci/android-toolchain.json").read_text())
+    pinned = json.loads((ROOT / "ci/toolchain.json").read_text())
     gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev/gradle-8.13/bin/gradle"))
     bindgen = os.environ.get("OMS_BINDGEN", str(Path.home() / ".local/share/oms-dev/uniffi-0.31.2/bin/uniffi-bindgen"))
     actual = {"rust": output("rustc", "--version").split()[1],

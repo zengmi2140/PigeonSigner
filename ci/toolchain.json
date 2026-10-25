@@ -7,5 +7,12 @@
   "ndk": "30.0.16248370",
   "build_tools": "35.0.0",
   "compile_sdk": "36",
-  "uniffi_bindgen": "0.31.2"
+  "uniffi_bindgen": "0.31.2",
+  "cargo_ndk": "4.1.2",
+  "cargo_deny": "0.20.2",
+  "judges": {
+    "bitcoin_core": "31.1",
+    "sparrow": "2.5.2",
+    "ian_coleman_bip39": "0.5.6"
+  }
 }
