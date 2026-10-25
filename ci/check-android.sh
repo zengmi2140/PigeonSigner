@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-8.13/bin/gradle}"
+[ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
 python3 ci/check-android-toolchain.py
 sh scripts/build-android.sh --check-bindings
 # Release evidence must not inherit stale incremental Kotlin/R8 outputs.

@@ -17,6 +17,8 @@ def main():
     pinned = json.loads((ROOT / "ci/toolchain.json").read_text())
     gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev/gradle-8.13/bin/gradle"))
     bindgen = os.environ.get("OMS_BINDGEN", str(Path.home() / ".local/share/oms-dev/uniffi-0.31.2/bin/uniffi-bindgen"))
+    for name, path, env in (("Gradle", gradle, "OMS_GRADLE"), ("uniffi-bindgen", bindgen, "OMS_BINDGEN")):
+        assert os.access(path, os.X_OK), "%s not found at %s; set %s (see docs/development/快速开始.md)" % (name, path, env)
     actual = {"rust": output("rustc", "--version").split()[1],
               "java": re.search(r'version "([^"]+)"', output("java", "-version")).group(1),
               "gradle": re.search(r"^Gradle ([^\s]+)", output(gradle, "--version"), re.M).group(1),

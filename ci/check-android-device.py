@@ -40,6 +40,7 @@ def main():
     assert subprocess.check_output(adb + ["get-state"], text=True).strip() == "device", "An authorized USB device is required"
     serial = subprocess.check_output(adb + ["get-serialno"], text=True).strip()
     gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev/gradle-8.13/bin/gradle"))
+    assert os.access(gradle, os.X_OK), "Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)" % gradle
     report = {"device": serial, "model": subprocess.check_output(adb + ["shell", "getprop", "ro.product.model"], text=True).strip(),
               "android": subprocess.check_output(adb + ["shell", "getprop", "ro.build.version.release"], text=True).strip(),
               "git": git_evidence(), "variants": {}}

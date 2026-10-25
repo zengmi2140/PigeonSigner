@@ -130,104 +130,32 @@ dependencies {
     implementation(libs.zxingcpp)
 }
 
-// Plain assertions avoid adding a test framework to the approved dependency set.
-val sessionChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.session.SessionChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
-
-val inputChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.input.InputChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
-
-val qrChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust, prepareQrFixtures)
-    mainClass.set("org.oms.signer.qr.QrChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-    workingDir(projectDir)
-}
 // AGP's legacy asset source set does not retain the FileCollection producer.
 tasks.matching { it.name.contains("AndroidTest") }.configureEach {
-    dependsOn(prepareQrFixtures,prepareBindingFixtures)
+    dependsOn(prepareQrFixtures, prepareBindingFixtures)
 }
 
-val cameraChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin",buildRust)
-    mainClass.set("org.oms.signer.camera.CameraChecksKt")
-    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
-    workingDir(projectDir)
-}
+// Plain assertions avoid adding a test framework to the approved dependency set.
+// Each check is a JVM main in src/test run against the host Rust library in target/debug.
+fun registerJvmChecks(name: String, main: String, vararg fixtures: Any, inProjectDir: Boolean = false) =
+    tasks.register<JavaExec>(name) {
+        dependsOn("compileDebugUnitTestKotlin", buildRust, *fixtures)
+        mainClass.set(main)
+        classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+        systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
+        if (inProjectDir) workingDir(projectDir)
+    }
 
-val accountChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareQrFixtures)
-    mainClass.set("org.oms.signer.account.AccountChecksKt")
-    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
-    workingDir(projectDir)
-}
-
-val reviewChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareBindingFixtures)
-    mainClass.set("org.oms.signer.transaction.ReviewChecksKt")
-    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
-    workingDir(projectDir)
-}
-
-val signingChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareBindingFixtures)
-    mainClass.set("org.oms.signer.transaction.SigningChecksKt")
-    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
-    workingDir(projectDir)
-}
-
-val lifecycleChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin",buildRust,prepareBindingFixtures)
-    mainClass.set("org.oms.signer.transaction.LifecycleChecksKt")
-    classpath=tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path",rootDir.parentFile.resolve("target/debug").absolutePath)
-    workingDir(projectDir)
-}
-
-val cardChannelChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.card.CardChannelChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
-
-val nfcChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.card.NfcChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
-
-val pinChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.session.PinChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
-
-val cardIdentityChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.session.CardIdentityChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
-
-val cardErrorChecks by tasks.registering(JavaExec::class) {
-    dependsOn("compileDebugUnitTestKotlin", buildRust)
-    mainClass.set("org.oms.signer.session.CardErrorChecksKt")
-    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
-    systemProperty("jna.library.path", rootDir.parentFile.resolve("target/debug").absolutePath)
-}
+registerJvmChecks("sessionChecks", "org.oms.signer.session.SessionChecksKt")
+registerJvmChecks("inputChecks", "org.oms.signer.input.InputChecksKt")
+registerJvmChecks("qrChecks", "org.oms.signer.qr.QrChecksKt", prepareQrFixtures, inProjectDir = true)
+registerJvmChecks("cameraChecks", "org.oms.signer.camera.CameraChecksKt", inProjectDir = true)
+registerJvmChecks("accountChecks", "org.oms.signer.account.AccountChecksKt", prepareQrFixtures, inProjectDir = true)
+registerJvmChecks("reviewChecks", "org.oms.signer.transaction.ReviewChecksKt", prepareBindingFixtures, inProjectDir = true)
+registerJvmChecks("signingChecks", "org.oms.signer.transaction.SigningChecksKt", prepareBindingFixtures, inProjectDir = true)
+registerJvmChecks("lifecycleChecks", "org.oms.signer.transaction.LifecycleChecksKt", prepareBindingFixtures, inProjectDir = true)
+registerJvmChecks("cardChannelChecks", "org.oms.signer.card.CardChannelChecksKt")
+registerJvmChecks("nfcChecks", "org.oms.signer.card.NfcChecksKt")
+registerJvmChecks("pinChecks", "org.oms.signer.session.PinChecksKt")
+registerJvmChecks("cardIdentityChecks", "org.oms.signer.session.CardIdentityChecksKt")
+registerJvmChecks("cardErrorChecks", "org.oms.signer.session.CardErrorChecksKt")

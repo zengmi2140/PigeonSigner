@@ -1,3 +1,6 @@
+//! Satochip card signing backend (docs/04 section 5): APDU framing, secure channel,
+//! PIN verification, BIP32 derivation and digest signing over an injected `CardChannel`.
+//! The card never sees the transaction; `oms-core` verifies every returned signature.
 #![forbid(unsafe_code)]
 
 mod apdu;

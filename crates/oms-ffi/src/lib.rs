@@ -33,6 +33,8 @@ pub fn binding_version() -> String {
 mod signing;
 pub use signing::{SignProgress, SignSnapshot, SignState, TransactionObserver};
 
+// These unit tests need crate-private access but use fault injection, which
+// ci/check-source.sh forbids anywhere under src/; keep them outside src/.
 #[cfg(test)]
 #[path = "../tests/unit/signing.rs"]
 mod signing_tests;

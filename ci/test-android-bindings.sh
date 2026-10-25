@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-8.13/bin/gradle}"
+[ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
 for variant in debug release; do
     if [ "$variant" = release ]; then
         "$gradle" -p app-android -Poms.releaseTest=true assembleRelease assembleReleaseAndroidTest --console=plain

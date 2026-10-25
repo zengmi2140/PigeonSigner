@@ -7,6 +7,7 @@ case "${1:-}" in
     ""|--native-only|--check-bindings) ;;
     *) printf 'Usage: %s [--native-only|--check-bindings]\n' "$0" >&2; exit 2 ;;
 esac
+[ -x "$bindgen" ] || { printf 'FAIL: uniffi-bindgen not found at %s; set OMS_BINDGEN (see docs/development/快速开始.md)\n' "$bindgen" >&2; exit 1; }
 cargo build --locked -p oms-ffi
 binding_out=app-android/src/main/generated
 if [ "${1:-}" = --check-bindings ]; then
@@ -30,5 +31,6 @@ test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")"
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/oms --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
     cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release --locked -p oms-ffi
 if [ "${1:-}" != --native-only ]; then
+    [ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
     "$gradle" -p app-android assembleDebug assembleRelease lint --console=plain
 fi

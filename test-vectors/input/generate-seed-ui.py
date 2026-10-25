@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate public goldens using pinned external implementations, never OMS."""
-import hashlib,json,subprocess,sys
+import hashlib,json,os,subprocess,sys
 from pathlib import Path
 root=Path(__file__).resolve().parents[2]
-refs=Path.home()/'.local/share/oms-dev'
+refs=Path(os.environ.get('OMS_DEV_TOOLS',Path.home()/'.local/share/oms-dev'))
 source=refs/'references/python-mnemonic'
 assert subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()=='b57a5ad77a981e743f4167ab2f7927a55c1e82a8'
 sys.path.insert(0,str(source/'src'))

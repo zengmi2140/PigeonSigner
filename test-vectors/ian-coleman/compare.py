@@ -12,13 +12,14 @@ to oms-cli-signet-84h-1h-0h.txt. Exit status 0 only if every field matches.
 
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
 
 from playwright.sync_api import sync_playwright
 
-TOOL = pathlib.Path.home() / ".local/share/oms-dev/bip39-0.5.6/bip39-standalone.html"
+TOOL = pathlib.Path(os.environ.get("OMS_DEV_TOOLS", pathlib.Path.home() / ".local/share/oms-dev")) / "bip39-0.5.6/bip39-standalone.html"
 TOOL_SHA256 = "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a"
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent

@@ -1,3 +1,6 @@
+//! PC/SC implementation of `CardChannel` for desktop development with a USB reader
+//! (docs/03 section 4). Used by `oms-cli` and hardware tests only; never part of the
+//! phone release dependency graph.
 #![forbid(unsafe_code)]
 
 use std::ffi::{CStr, CString};
