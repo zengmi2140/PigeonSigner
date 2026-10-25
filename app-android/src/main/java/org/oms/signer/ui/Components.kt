@@ -49,8 +49,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -69,7 +72,6 @@ internal val Faint = Color(0xff999999)
 internal val Hair = Color(0xffe6e6e6)
 internal val Soft = Color(0xfff3f3f3)
 private val Disabled = Color(0xffd6d6d6)
-private val Stripe = Color(0xffe8e8e8)
 
 internal val LocalPageScroll = staticCompositionLocalOf<ScrollState> { error("page scroll missing") }
 /** Height available to the current page, used to keep QR codes fully on screen. */
@@ -177,17 +179,22 @@ private fun Modifier.describe(description: String?): Modifier =
     }
 }
 
-/** Address in 4-character groups with alternating shading; semantics keep the exact address. */
+/**
+ * Address in space-separated 4-character groups counted from the start, with exactly the first and
+ * last 8 characters bold; semantics expose the exact address without the display spaces.
+ */
 @Composable internal fun GroupedAddress(address: String, modifier: Modifier = Modifier, size: TextUnit = 14.sp, center: Boolean = false) {
     val text = remember(address) {
         buildAnnotatedString {
-            address.chunked(4).forEachIndexed { index, group ->
-                if (index % 2 == 1) withStyle(SpanStyle(background = Stripe)) { append(group) } else append(group)
+            address.forEachIndexed { index, char ->
+                if (index > 0 && index % 4 == 0) append(' ')
+                if (index < 8 || index >= address.length - 8) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(char) }
+                else append(char)
             }
         }
     }
-    Text(text, modifier, fontFamily = FontFamily.Monospace, fontSize = size, lineHeight = size * 1.75f, color = Ink,
-        textAlign = if (center) TextAlign.Center else null)
+    Text(text, modifier.clearAndSetSemantics { this.text = AnnotatedString(address) }, fontFamily = FontFamily.Monospace,
+        fontSize = size, lineHeight = size * 1.6f, color = Ink, textAlign = if (center) TextAlign.Center else null)
 }
 
 @Composable internal fun KeyValue(label: String, value: String, mono: Boolean = true) {
