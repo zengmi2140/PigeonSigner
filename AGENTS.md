@@ -1,6 +1,6 @@
 # AGENTS.md：Open Mobile Signer
 
-每次开工前必读。这里只有文档索引和硬规则，理由在 `docs/`。
+每次开工前必读。这里只保留硬规则与任务导航；新人从 [README](README.md) 和[开发快速开始](docs/development/快速开始.md)进入，按需阅读[文档地图](docs/README.md)。
 
 ## 1. 项目一句话
 
@@ -10,6 +10,7 @@
 
 | 文档 | 内容 | 什么时候读 |
 | --- | --- | --- |
+| `docs/development/` | 快速开始、测试入口、代码导航 | 配环境、找调用链或验证改动时 |
 | `docs/01-项目定位与路线图.md` | 定位、两个版本、路线图 | 向负责人解释设计决定时 |
 | `docs/02-威胁模型与安全边界.md` | 威胁模型、防护范围、后端安全附录、安全要求清单 | 接触秘密、交易验证或任何后端之前 |
 | `docs/03-架构设计.md` | crate 划分、依赖方向、技术栈、**依赖白名单**、代码复用与许可证 | 新增依赖或 crate、改模块边界之前 |
@@ -84,28 +85,17 @@
 ## 9. 常用命令
 
 ```bash
-# 全部护栏（提交前必跑）
-cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && \
-cargo test --workspace && cargo deny check && ./ci/check-all.sh
+# 全部护栏（包含第 6 节四个 Cargo 检查，提交前必跑）
+./ci/check-all.sh
 
 # 桌面裁判
 cargo run -p oms-cli -- account --network signet --path "m/84h/1h/0h" --test-seed
 cargo run -p oms-cli -- sign --psbt in.psbt --out out.psbt --test-seed [--fail-at 2]
 
 # Android 产物
-cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release -p oms-ffi
+sh scripts/build-android.sh
 ```
 
-## Agent skills
+## 协作约定
 
-### Issue tracker
-
-任务使用 GitHub Issues，通过 `gh` CLI 操作；外部 PR 不纳入分诊。见 `docs/agents/issue-tracker.md`。
-
-### Triage labels
-
-使用五个默认任务状态标签。角色映射见 `docs/agents/triage-labels.md`。
-
-### Domain docs
-
-采用单一上下文（single-context），共享项目术语与架构决策。读取规则见 `docs/agents/domain.md`。
+任务、领取和状态标签见 [Issue 约定](docs/agents/issue-tracker.md)与[标签映射](docs/agents/triage-labels.md)；领域材料按[读取规则](docs/agents/domain.md)按需加载。协作者的提交与审查流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告入口见 [SECURITY.md](SECURITY.md)。
