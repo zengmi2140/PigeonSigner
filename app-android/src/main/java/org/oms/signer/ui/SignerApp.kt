@@ -127,8 +127,14 @@ internal fun SignerApp(
             Box(Modifier.weight(1f)) {
                 when {
                     paused -> Page {
-                        Title("会话已暂停")
-                        Sub("回到前台后才能继续。后台超过 30 秒，会话自动结束。")
+                        Title("请在前台单窗口使用")
+                        Sub("秘密输入或钱包会话离开前台即结束，清理后退出。")
+                    }
+                    state.page == HostPage.HOME && !cameraPermission.granted -> Page {
+                        Title("先准备相机权限")
+                        Sub("导入前允许相机用于二维码。离开应用或打开系统设置会结束已开始的秘密会话。")
+                        Primary(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
+                            onClick = if (cameraPermission.blocked) openSettings else requestCamera)
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings)
                     state.error != null && state.page != HostPage.SEED_ERROR -> ErrorPage(state, session)
@@ -379,7 +385,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             QrScanPreview(Modifier.fillMaxWidth().height(minOf(320.dp, LocalViewport.current - 200.dp).coerceAtLeast(200.dp))
                 .clip(RoundedCornerShape(22.dp)),
                 if (seed) CameraScanMode.SEED else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
-                session::acceptScannedSeed, session::publicScanResult, session::scanFailed, session::scanCameraRunning, session::trackCameraDrain)
+                session::acceptScannedSeed, session::publicScanResult, session::scanFailed, session::scanCameraRunning, session::trackCameraDrain, session::registerSecretCleanup)
         }
         if (state.scanCameraRunning) Tiny("相机已开启")
         if (!seed && !address) {

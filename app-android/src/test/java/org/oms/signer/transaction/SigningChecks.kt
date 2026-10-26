@@ -18,7 +18,7 @@ fun main()=runBlocking {
     val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     for(name in listOf("review","multi")) {
         var exits=0
-        val host=SessionController(true,{100L},dispatcher,{exits++})
+        val host=SessionController(true,dispatcher,{exits++})
         suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
         host.beginImport();idle()
         val words=DataInputStream(File("build/generated/binding-fixtures/$name-words.bin").inputStream())

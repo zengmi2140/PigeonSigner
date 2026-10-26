@@ -25,7 +25,7 @@ fun main()=runBlocking {
     val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     for(phase in listOf("import","scan","review","export")) {
         var now=100L;var exits=0
-        val host=SessionController(true,{now},dispatcher,{exits++})
+        val host=SessionController(true,dispatcher,{exits++})
         suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
         host.beginImport();idle()
         if(phase!="import") {
@@ -36,10 +36,6 @@ fun main()=runBlocking {
             if(phase!="scan") {
                 host.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes()));idle()
                 val review=checkNotNull(host.state.value.review)
-                // Acknowledgment delivered after loss of foreground must not restore approval.
-                host.confirmReview(review.sessionId,review.transactionId)
-                host.background();idle();host.foreground()
-                check(!host.state.value.reviewConfirmed){"late confirmation survived background"}
                 if(phase=="export") {
                     host.confirmReview(review.sessionId,review.transactionId);idle()
                     host.startSigning(review.sessionId,review.transactionId);idle()
@@ -47,16 +43,15 @@ fun main()=runBlocking {
                 }
             }
         }
-        val page=host.state.value.page
-        val reviewId=host.state.value.review?.transactionId
-        host.pauseDisplay();now+=60000;host.foreground()
-        check(exits==0 && host.state.value.page==page && host.state.value.review?.transactionId==reviewId)
-        host.background();now+=29999;host.foreground()
-        check(exits==0 && host.state.value.page==page && !host.state.value.reviewConfirmed)
-        host.background();now+=30000;host.foreground()
+        val review=host.state.value.review
+        host.pauseDisplay()
+        check(host.state.value.page==HostPage.ENDED) { "focus loss must immediately invalidate the session" }
+        host.foreground();host.background();host.pauseDisplay()
+        if(review!=null)host.confirmReview(review.sessionId,review.transactionId)
+        host.publicScanResult(PublicScanResult.Progress(99))
         withTimeout(10000){while(exits==0)delay(1)}
         check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.wallet==null && host.state.value.review==null && host.state.value.signedPsbt==null)
         check(FfiConverterTypeTransactionObserver.handleMap.size==observers){"native signing observer retained after shutdown"}
     }
-    println("PASS: 100 QR callback/encoder close cycles and signing observer registry return to baseline; import/scan/review/export retain only live state through rotation; no late approval after background; exact 30s expiry drops native owners and exports")
+    println("PASS: QR/observer release; import/scan/review/export focus loss irreversibly ends, late approval discarded")
 }

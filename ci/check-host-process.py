@@ -6,7 +6,7 @@ import sys
 import time
 
 mode = sys.argv[1]
-assert mode in ('exit', 'timeout', 'typed', 'matrix', 'camera', 'account', 'review', 'signing')
+assert mode in ('exit', 'background', 'typed', 'matrix', 'camera', 'account', 'review', 'signing')
 adb = ['adb', '-d']
 start_case = sys.argv[2] if len(sys.argv) > 2 else '0'
 assert start_case in tuple(str(i) for i in range(7))
@@ -34,8 +34,5 @@ assert not check.stdout.strip(), 'app process survived or restarted: ' + check.s
 crash = subprocess.run(adb + ['logcat', '-d', '-b', 'crash', '--pid=' + str(pid)], capture_output=True, text=True, check=True)
 assert 'FATAL EXCEPTION' not in crash.stdout and 'Fatal signal' not in crash.stdout, 'app crashed during termination'
 elapsed = time.monotonic() - ready
-if mode == 'timeout':
-    assert 29 <= elapsed < 45, f'background expiration took {elapsed:.2f}s'
-else:
-    assert elapsed < 10, f'explicit shutdown took {elapsed:.2f}s'
+assert elapsed < 10, f'shutdown took {elapsed:.2f}s'
 print(f'PASS: mode={mode}; pid={pid} absent; no restart/crash; elapsed_after_ready={elapsed:.2f}s; adb_exit={code}; total={time.monotonic()-started:.2f}s')

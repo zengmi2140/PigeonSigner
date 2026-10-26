@@ -79,9 +79,10 @@ def main():
             logs = []
             for suite, case in (("camera", "0"), ("account", "0"), ("review", "0"), ("signing", "0"), ("signing", "1")):
                 logs.append(run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case, 180))
-            cases = [(phase, "retain") for phase in range(5)] + [(phase, "timeout") for phase in (0, 1, 2, 4)]
+            cases = [(phase, "retain") for phase in range(5)] + [(phase, event) for phase in (0, 1, 2, 4, 5, 6) for event in ("home", "shade", "recents", "screen-off", "recreate")]
             cases += [(phase, "kill") for phase in range(5)] + [(3, "sign-cancel"), (3, "sign-background")]
-            cases += [(0, "card-pending")]
+            cases += [(0, "card-pending"), (0, "entry"), (0, "permissions")] + [(phase, "quick-return") for phase in (0, 1, 2, 4, 5)]
+            cases.sort(key=lambda case: case[1] == "screen-off")
             for phase, operation in cases:
                 run(["python3", "ci/check-product-lifecycle.py", "--phase", str(phase), "--operation", operation],
                     variant + "-lifecycle-" + str(phase) + "-" + operation, 200)

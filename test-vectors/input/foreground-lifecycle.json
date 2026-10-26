@@ -1,0 +1,35 @@
+{
+  "approval": "A-060",
+  "source": "负责人确认的触发矩阵；docs/02 第 4 节",
+  "protected_phases": [
+    "words-partial",
+    "passphrase-partial",
+    "pin-partial",
+    "seed-scan",
+    "seed-wallet",
+    "card-wallet",
+    "review",
+    "signing",
+    "export"
+  ],
+  "end_events": [
+    "home",
+    "recents",
+    "pause",
+    "focus-loss",
+    "screen-off",
+    "locked",
+    "multi-window",
+    "recreate",
+    "permission-revoked"
+  ],
+  "retain_events": [
+    "internal-navigation",
+    "builtin-keyboard",
+    "internal-confirmation",
+    "physical-rotation-portrait",
+    "banner-with-focus"
+  ],
+  "empty_entry": "loss and return allowed; no secret input without permission and foreground eligibility",
+  "shutdown": "irreversible, late results discarded, repeated events idempotent; drain before process exit"
+}

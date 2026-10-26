@@ -16,7 +16,7 @@ fun checkTypedSession() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     val words = File("src/main/assets/bip39-english.txt").readLines()
     var exited = false
-    var session = SessionController(true, { 0L }, dispatcher, { exited = true })
+    var session = SessionController(true, dispatcher, { exited = true })
     suspend fun idle() = withTimeout(5000) { while (session.state.value.busy) delay(1) }
 
     // A: a 24-word entry with a bad checksum is rejected and offers re-entry.
@@ -109,7 +109,7 @@ fun checkTypedSession() = runBlocking {
     repeat(vectors.readInt()) {
         session.endSession()
         withTimeout(5000) { while (session.state.value.busy) delay(1) }
-        session = SessionController(true, { 0L }, dispatcher, { exited = true })
+        session = SessionController(true, dispatcher, { exited = true })
         session.beginImport(); idle()
         val count = vectors.readInt()
         session.startWords(count, words)
@@ -137,7 +137,7 @@ fun checkTypedSession() = runBlocking {
         return@repeat
     }
     vectors.close()
-    session = SessionController(true, { 0L }, dispatcher, { exited = true })
+    session = SessionController(true, dispatcher, { exited = true })
     session.beginImport(); idle(); session.startWords(12, words); session.typeLetter('a')
     val abandonedPrefix = privateBuffer(session, "prefix")
     session.beginImport(); idle()
@@ -149,7 +149,7 @@ fun checkTypedSession() = runBlocking {
     exited = false; session.endSession()
     check(ended.all { it == 0.toByte() })
     withTimeout(5000) { while (!exited) delay(1) }
-    session = SessionController(true, { 0L }, dispatcher, { exited = true })
+    session = SessionController(true, dispatcher, { exited = true })
     session.beginImport(); idle(); session.startWords(12, words)
     repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle()
     session.showPassphraseEntry(); session.typeScalar(65)

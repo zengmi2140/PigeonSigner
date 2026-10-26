@@ -1,15 +1,12 @@
 package org.oms.signer.session
 
 import android.os.Process
-import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -121,7 +118,6 @@ data class HostState(
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
 class SessionController(
     guideComplete: Boolean,
-    private val clock: () -> Long = SystemClock::elapsedRealtime,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
 ) : ViewModel() {
@@ -137,8 +133,7 @@ class SessionController(
     @Volatile private var wallet: WalletSession? = null
     private var fingerprint: ByteArray? = null // Public identifier, never seed material.
     private var nativeSessionStarted = false
-    private var backgroundAt: Long? = null
-    private var expiryJob: Job? = null
+    private var cameraPermissionGranted = true
     private var generation = 0L
     private var closing = false
     private var prefix: WordPrefix? = null
@@ -150,12 +145,20 @@ class SessionController(
     private var pendingCardAccount: Pair<AppNetwork, UInt>? = null
     private var pendingCardSigning: PendingCardSigning? = null
     private var cardReturnPage: HostPage? = null
+    private val secretCleanups = mutableSetOf<() -> Unit>()
+
+    fun registerSecretCleanup(cleanup: () -> Unit): () -> Unit {
+        checkOwner()
+        if (closing) cleanup() else secretCleanups.add(cleanup)
+        return { checkOwner(); secretCleanups.remove(cleanup) }
+    }
+
     private var unicodeScalar = 0
     private var unicodeLength = 0
 
     fun beginImport() {
         checkOwner()
-        if (!available() || state.value.wallet != null || !state.value.connectivity.offline) return
+        if (!available() || !cameraPermissionGranted || state.value.wallet != null || !state.value.connectivity.offline) return
         clearInputBuffers()
         fingerprint = null
         nativeSessionStarted = true
@@ -543,6 +546,7 @@ class SessionController(
     }
     private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
     private fun clearInputBuffers() {
+        secretCleanups.toList().forEach { runCatching { it() } }
         prefix?.close(); prefix = null
         typedPassphrase?.close(); typedPassphrase = null
         clearCardIdentityFlow()
@@ -794,7 +798,7 @@ class SessionController(
     /** Starts a card session; its first tap will lock the card identity for this session. */
     fun showCardFirstTap() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null ||
+        if (!available() || !cameraPermissionGranted || state.value.page != HostPage.HOME || state.value.wallet != null ||
             !state.value.connectivity.offline) return
         clearCardIdentityFlow()
         nativeSessionStarted = true
@@ -814,6 +818,7 @@ class SessionController(
                     state.value.cardAuthentikey != null
             } else state.value.page == HostPage.CARD_FIRST_TAP || cardIdentity != null
             if (!available() || state.value.page !in cardTapPages || !identityReady) return false
+            nativeSessionStarted = true
             clearPendingCardPin()
             pendingCardPin = pendingCardPinClearing(bytes)
             val token = cardAttemptGate.begin()
@@ -1116,6 +1121,7 @@ class SessionController(
         try {
             checkOwner()
             if (!available()) return false
+            nativeSessionStarted = true
             clearPendingCardPin()
             pendingCardPin = pendingCardPinClearing(bytes)
             return true
@@ -1144,71 +1150,37 @@ class SessionController(
         pendingCardPin = null
     }
 
-    fun pauseDisplay() {
-        checkOwner()
-        clearPendingCardPin()
-        if (state.value.page in cardPages) {
-            clearCardIdentityFlow()
-            val cardWalletActive = state.value.cardMode && wallet != null
-            val cardSignCancelled = pendingCardSigning != null
-            if (cardWalletActive) wallet?.closeCardAuthorization()
-            val returnPage = if (cardWalletActive) cardReturnPage ?: HostPage.WALLET else HostPage.HOME
-            pendingCardAccount = null
-            pendingCardSigning = null
-            cardReturnPage = null
-            if (!cardWalletActive) nativeSessionStarted = false
-            update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
-                cardFingerprintPreview = null,
-                cardTargetNetwork = null,
-                cardTargetAccount = null,
-                cardAuthentikey = if (cardWalletActive) it.cardAuthentikey else null,
-                reviewConfirmed = if (cardSignCancelled) false else it.reviewConfirmed,
-                cardAttemptToken = cardAttemptGate.invalidate(),
-                cardPinRevision = it.cardPinRevision + 1, busy = false) }
-        }
-        if (!closing && state.value.foreground) {
-            update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,scanCameraRunning=false,scanPercent=0,scanRevision=it.scanRevision+1) }
-        }
-    }
+    /** Only entry pages may survive loss of the host's foreground conditions. */
+    fun pauseDisplay() = background()
 
     fun background() {
         checkOwner()
         if (closing) return
-        clearPendingCardPin()
-        pauseDisplay()
-        update {it.copy(reviewConfirmed=false, cardSessionPin=false)}
-        wallet?.let { backgrounded ->
-            // Serialized after any in-flight card work so a late success cannot re-store the PIN.
-            scope.launch {
-                operations.withLock {
-                    withContext(Dispatchers.Default) { runCatching { backgrounded.forgetCardSessionPin() } }
-                }
-            }
-        }
-        if(state.value.page==HostPage.SIGNING || state.value.page==HostPage.INTERRUPTED) {
-            endSession();return
-        }
-        if (nativeSessionStarted && backgroundAt == null) {
-            val started = clock()
-            backgroundAt = started
-            expiryJob = scope.launch {
-                delay(BACKGROUND_LIMIT_MS)
-                if (!closing && backgroundAt == started && expired()) endSession(timedOut = true)
-            }
-        }
+        update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,
+            scanCameraRunning = false, reviewConfirmed = false) }
+        if (nativeSessionStarted) endSession()
     }
 
     fun foreground() {
         checkOwner()
-        if (closing) return
-        if (expired()) {
-            endSession(timedOut = true)
-            return
+        if (!closing) update { it.copy(foreground = true) }
+    }
+
+    fun updateCameraPermission(granted: Boolean) {
+        checkOwner()
+        cameraPermissionGranted = granted
+        if (!granted && nativeSessionStarted) endSession()
+    }
+
+    /** Settings and permission dialogs are never exempted during a secret session. */
+    fun prepareExternalUi(): Boolean {
+        checkOwner()
+        if (closing) return false
+        if (nativeSessionStarted) {
+            endSession()
+            return false
         }
-        backgroundAt = null
-        expiryJob?.cancel()
-        expiryJob = null
-        update { it.copy(foreground = true) }
+        return true
     }
 
     fun endSession(timedOut: Boolean = false, externalConnection: Boolean = false) {
@@ -1220,9 +1192,6 @@ class SessionController(
         cardReturnPage = null
         clearInputBuffers()
         generation++
-        backgroundAt = null
-        expiryJob?.cancel()
-        expiryJob = null
         fingerprint = null
         update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut,
             externalConnection = externalConnection, connectivity = it.connectivity) }
@@ -1262,10 +1231,6 @@ class SessionController(
 
     override fun onCleared() { endSession() }
 
-    private fun expired(): Boolean = backgroundAt?.let {
-        val elapsed = clock() - it
-        elapsed < 0 || elapsed >= BACKGROUND_LIMIT_MS
-    } ?: false
     private fun checkOwner() = check(Thread.currentThread() === ownerThread) { "Session actions require the owner thread" }
     private fun requireEntry() = requireNotNull(entry) { "No active seed entry" }
     private fun available() = !closing && state.value.foreground && !state.value.busy
@@ -1333,7 +1298,6 @@ class SessionController(
             state.value.page in cardPages,
     )
     companion object {
-        const val BACKGROUND_LIMIT_MS = 30_000L
         const val ADDRESS_PAGE_SIZE = 10
         /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
         const val ADDRESS_PAGES = 20

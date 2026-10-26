@@ -51,6 +51,7 @@ import org.oms.signer.session.cardTrustDisclosure
  * submission the same composable shows the tap view, so the pending PIN is not cancelled by disposal.
  */
 @Composable internal fun CardPinKeyboard(
+    registerCleanup: (() -> Unit) -> (() -> Unit),
     onSubmit: (ByteArray) -> Boolean,
     onCancel: () -> Unit,
     onDisposeCancel: () -> Unit = onCancel,
@@ -63,7 +64,9 @@ import org.oms.signer.session.cardTrustDisclosure
     var submitted by remember { mutableStateOf(false) }
     val latestDisposeCancel by rememberUpdatedState(onDisposeCancel)
     DisposableEffect(input) {
+        val unregister = registerCleanup { input.clear() }
         onDispose {
+            unregister()
             input.close()
             latestDisposeCancel()
         }
@@ -206,6 +209,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     key(state.cardPinRevision) {
         CardPinKeyboard(
+            registerCleanup = session::registerSecretCleanup,
             onSubmit = session::submitCardPin,
             onCancel = session::cancelCardIdentityFlow,
             onDisposeCancel = session::cancelPendingCardPin,

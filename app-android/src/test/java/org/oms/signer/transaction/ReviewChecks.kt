@@ -47,7 +47,7 @@ fun main()=runBlocking {
     matrix.close()
     val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits=0
-    val host=SessionController(true,{100L},dispatcher,{exits++})
+    val host=SessionController(true,dispatcher,{exits++})
     suspend fun idle()=withTimeout(5000){while(host.state.value.busy)delay(1)}
     val input=DataInputStream(FileInputStream("build/generated/binding-fixtures/review-words.bin"))
     val words=try{List(12){input.readUnsignedShort()}}finally{input.close()}

@@ -34,7 +34,7 @@ fun main()=runBlocking {
     val expectedNative=native.single {it.network==AppNetwork.SIGNET && it.account==0u}
     val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits=0
-    val host=SessionController(true,{100L},dispatcher,{exits++})
+    val host=SessionController(true,dispatcher,{exits++})
     suspend fun idle()=withTimeout(5000) {while(host.state.value.busy)delay(1)}
     host.beginImport();idle();host.showSeedScanner()
     val candidate=SeedEntry()

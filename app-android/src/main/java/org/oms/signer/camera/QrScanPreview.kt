@@ -34,6 +34,7 @@ fun QrScanPreview(
     onSeed:(SeedEntry)->Unit,onPublic:(PublicScanResult)->Unit,onFailure:(String)->Unit,
     onRunning:(Boolean)->Unit={},
     onDrain:(java.util.concurrent.CompletableFuture<Unit>)->Boolean,
+    registerCleanup: ((() -> Unit) -> (() -> Unit))? = null,
 ) {
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current
@@ -108,11 +109,13 @@ fun QrScanPreview(
                 }
             }
         }
+        val unregister = registerCleanup?.invoke(::release)
         val lifecycleObserver=LifecycleEventObserver {_,event ->
             if(event==Lifecycle.Event.ON_PAUSE || event==Lifecycle.Event.ON_STOP || event==Lifecycle.Event.ON_DESTROY)release()
         }
         lifecycle.lifecycle.addObserver(lifecycleObserver)
         onDispose {
+            unregister?.invoke()
             lifecycle.lifecycle.removeObserver(lifecycleObserver)
             release()
         }

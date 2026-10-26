@@ -41,17 +41,20 @@ class MainActivity : ComponentActivity() {
     lateinit var session: SessionController
         private set
     private lateinit var nfcReader: NfcReaderController
+    private var resumed = false
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         permission = CameraPermission(granted, !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
+        session.updateCameraPermission(granted)
     }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            // Screen broadcasts can arrive after wake; current power state is authoritative.
-            if (intent?.action == Intent.ACTION_SCREEN_OFF && !getSystemService(PowerManager::class.java).isInteractive) {
+            // A late screen-off event must still invalidate the old session.
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 contentVisible = false
                 session.background()
+                nfcReader.onBackground()
             }
         }
     }
@@ -81,6 +84,8 @@ class MainActivity : ComponentActivity() {
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
             }
         })[SessionController::class.java]
+        session.background()
+        session.updateCameraPermission(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
         session.updateConnectivity(readConnectivity())
         for (name in listOf(Settings.Global.AIRPLANE_MODE_ON, Settings.Global.WIFI_ON, Settings.Global.BLUETOOTH_ON)) {
@@ -120,11 +125,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
             SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
-                requestCamera = { cameraRequest.launch(Manifest.permission.CAMERA) },
+                requestCamera = { if (session.prepareExternalUi()) cameraRequest.launch(Manifest.permission.CAMERA) },
                 openSettings = {
-                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                    if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
                 },
-                openSystemSettings = { startActivity(Intent(Settings.ACTION_SETTINGS)) },
+                openSystemSettings = { if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_SETTINGS)) },
                 back = { onBackPressedDispatcher.onBackPressed() },
                 completeGuide = {
                     if (contentVisible && permission.granted && state.connectivity.offline && state.page == HostPage.CAMERA_CHECK) {
@@ -136,8 +141,8 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
+        resumed = true
         refreshForeground()
-        nfcReader.onForeground()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -150,10 +155,11 @@ class MainActivity : ComponentActivity() {
     }
     private fun refreshForeground() {
         permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+        session.updateCameraPermission(permission.granted)
         session.updateConnectivity(readConnectivity())
         val unlocked = !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val interactive = getSystemService(PowerManager::class.java).isInteractive
-        if (unlocked && interactive) {
+        if (resumed && hasWindowFocus() && unlocked && interactive && !isInMultiWindowMode) {
             session.foreground()
             contentVisible = true
             // Focus can return without onResume (notification shade, quick settings); the reader must leave background too.
@@ -161,6 +167,7 @@ class MainActivity : ComponentActivity() {
         } else {
             contentVisible = false
             session.background()
+            nfcReader.onBackground()
         }
     }
     /**
@@ -179,16 +186,22 @@ class MainActivity : ComponentActivity() {
         )
     }
     override fun onPause() {
+        resumed = false
         contentVisible = false
         session.pauseDisplay()
         nfcReader.onBackground()
         super.onPause()
     }
     override fun onStop() {
-        if (!isChangingConfigurations) session.background()
+        session.background()
         super.onStop()
     }
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        refreshForeground()
+    }
     override fun onDestroy() {
+        session.background()
         unregisterReceiver(screenOff)
         unregisterReceiver(nfcStateChanged)
         contentResolver.unregisterContentObserver(connectivityChanged)

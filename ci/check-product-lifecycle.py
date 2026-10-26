@@ -7,12 +7,15 @@ import threading
 import time
 
 parser=argparse.ArgumentParser()
-parser.add_argument('--phase',type=int,choices=range(5),required=True)
-parser.add_argument('--operation',choices=['retain','timeout','kill','sign-cancel','sign-background','card-pending'],required=True)
+parser.add_argument('--phase',type=int,choices=range(7),required=True)
+parser.add_argument('--operation',choices=['retain','permissions','entry','quick-return','home','shade','recents','screen-off','recreate','kill','sign-cancel','sign-background','card-pending'],required=True)
 args=parser.parse_args()
-assert not (args.phase==3 and args.operation=="timeout"), "active signing expires immediately via sign-background"
 adb=['adb','-d']
+subprocess.run(adb+['shell','cmd','statusbar','collapse'],check=True)
 subprocess.run(adb+['shell','am','force-stop','org.oms.signer'],check=True)
+if args.operation == 'permissions':
+    subprocess.run(adb+['shell','pm','revoke','org.oms.signer','android.permission.CAMERA'],check=True)
+    subprocess.run(adb+['shell','pm','clear-permission-flags','org.oms.signer','android.permission.CAMERA','user-set','user-fixed'],check=True)
 process=subprocess.Popen(adb+['shell','am','instrument','-w','-e','suite','lifecycle','-e','phase',str(args.phase),
     '-e','operation',args.operation,'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
 timer=threading.Timer(180,process.kill)
@@ -34,15 +37,28 @@ try:
     crash=subprocess.check_output(adb+['logcat','-d','-b','crash','--pid='+str(pid)],text=True)
     assert 'FATAL EXCEPTION' not in crash and 'Fatal signal' not in crash,'target crashed'
     elapsed=time.monotonic()-ready
-    if args.operation=='timeout':assert 29<=elapsed<45,f'wrong background expiry: {elapsed:.2f}'
-    else:assert elapsed<10,f'shutdown exceeded bound: {elapsed:.2f}'
+    assert elapsed<10,f'shutdown exceeded bound: {elapsed:.2f}'
     if args.operation=='retain':assert any('lifecycle_checks=PASS' in line for line in lines)
+    subprocess.run(adb+['shell','input','keyevent','KEYCODE_WAKEUP'],check=True)
+    subprocess.run(adb+['shell','wm','dismiss-keyguard'],check=True)
+    subprocess.run(adb+['shell','cmd','statusbar','collapse'],check=True)
+    if args.operation == 'screen-off':
+        deadline = time.monotonic() + 180
+        announced = False
+        while 'mIsShowing=true' in subprocess.check_output(adb+['shell','dumpsys','window','policy'],text=True):
+            if not announced:
+                print('ACTION_REQUIRED: unlock the phone to verify the fresh empty process',flush=True)
+                announced = True
+            assert time.monotonic() < deadline, 'owner unlock required; process exit passed, cold state unverified'
+            time.sleep(1)
     cold=subprocess.run(adb+['shell','am','instrument','-w','-e','suite','cold',
         'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],capture_output=True,text=True,check=True,timeout=30)
     print(cold.stdout,flush=True)
     assert 'result=PASS: fresh process' in cold.stdout and 'result=FAIL' not in cold.stdout,'cold state survived restart'
     print(f'PASS: phase={args.phase}; operation={args.operation}; pid={pid} absent without crash/restart; elapsed={elapsed:.2f}s; cold state empty')
 finally:
+    if args.operation == 'permissions':
+        subprocess.run(adb+['shell','pm','grant','org.oms.signer','android.permission.CAMERA'],check=True)
     timer.cancel()
     if process.poll() is None:process.kill();process.wait(timeout=5)
     subprocess.run(adb+['shell','am','force-stop','org.oms.signer'],check=True)

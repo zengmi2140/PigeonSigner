@@ -44,7 +44,7 @@ fun main() = runBlocking {
 
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits = 0
-    val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    var controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     suspend fun idle() = withTimeout(5000) {
         while (controller.state.value.busy) delay(1)
     }
@@ -96,10 +96,9 @@ fun main() = runBlocking {
     check(controller.submitCardPin(backgroundPin))
     check(backgroundPin.all { it == 0.toByte() })
     val backgroundToken = controller.state.value.cardAttemptToken
-    val pinRevision = controller.state.value.cardPinRevision
     controller.background()
-    check(!controller.state.value.foreground && controller.state.value.page == HostPage.HOME)
-    check(!controller.state.value.cardWaitingForTap && controller.state.value.cardPinRevision > pinRevision)
+    check(!controller.state.value.foreground && controller.state.value.page == HostPage.ENDED)
+    check(!controller.state.value.cardWaitingForTap)
     controller.foreground()
     val lateBackgroundChannel = StaleCardChannel()
     controller.authorizeCardFirstUse(lateBackgroundChannel, backgroundToken)
@@ -107,6 +106,8 @@ fun main() = runBlocking {
         "background must erase the staged PIN and reject the old card callback after foreground"
     }
 
+    withTimeout(5000) { while (exits == 0) delay(1) }
+    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(endingPin))
@@ -114,6 +115,7 @@ fun main() = runBlocking {
     val endingToken = controller.state.value.cardAttemptToken
     controller.endSession()
     withTimeout(5000) { while (exits == 0) delay(1) }
+    withTimeout(5000) { while (exits != 2) delay(1) }
     val lateEndChannel = StaleCardChannel()
     controller.authorizeCardFirstUse(lateEndChannel, endingToken)
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {

@@ -104,6 +104,10 @@ open class HostInstrumentation : Instrumentation() {
                     uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                     await { hasText("打开应用设置") }
                     result.putString("camera", "runtime refusals=" + refusals + "; permanent refusal and settings round trip")
+                    runOnMainSync { current.session.beginImport(); current.session.showCardFirstTap() }
+                    check(current.session.state.value.page == HostPage.CAMERA_CHECK)
+                    result.putString("result", "PASS: permission refusal blocks secret entry; settings return retains empty state")
+                    finished.set(true); finish(Activity.RESULT_OK, result); return
                 }
             }
             val active = activity
@@ -116,38 +120,10 @@ open class HostInstrumentation : Instrumentation() {
             runOnMainSync { check(rotated.session === controller.get()); check(rotated.session.state.value.page == HostPage.IMPORT) }
             activity = rotate(rotated, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
             val current = activity
-            // The HOME round trip is validated by the other suites; the typed keyboard flow runs for
-            // minutes and must not race the launcher transition, so it keeps a steady foreground.
-            if (mode != "typed" && mode != "matrix") {
-                runOnMainSync { check(current.session === controller.get()); current.session.requestEnd() }
-                click("继续使用")
-                await { current.session.state.value.page == HostPage.IMPORT }
-                uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-                await { !current.session.state.value.foreground }
-                // Wait for the launcher to actually take the active window: a relaunch issued while the
-                // HOME transition is still running gets focused briefly and is then buried by the
-                // finishing transition, leaving the suite clicking the home screen.
-                await { uiAutomation.rootInActiveWindow?.packageName?.toString() != "org.oms.signer" }
-                SystemClock.sleep(700)
-                runOnMainSync {
-                    targetContext.startActivity(Intent(targetContext, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-                }
-                await { current.hasWindowFocus() && current.session.state.value.foreground }
-                returnToFront(current)
-                runOnMainSync { check(current.session === controller.get()); check(current.session.state.value.page == HostPage.IMPORT) }
-            }
-            if (mode == "lock") {
-                val keyguard = targetContext.getSystemService(android.app.KeyguardManager::class.java)
-                check(!keyguard.isDeviceSecure) { "secure lock requires owner-assisted unlock; not attempted" }
-                shellKey(KeyEvent.KEYCODE_SLEEP)
-                await { !current.session.state.value.foreground }
-                shellKey(KeyEvent.KEYCODE_WAKEUP)
-                runOnMainSync { keyguard.requestDismissKeyguard(current, null) }
-                await { current.hasWindowFocus() && current.session.state.value.foreground }
-                runOnMainSync { check(current.session === controller.get()); check(current.session.state.value.page == HostPage.IMPORT) }
-                result.putString("lock", "screen off/on; nonsecure keyguard dismissed by system; same session")
-            }
+            // External interruptions are process-ending cases in LifecycleUiChecks.
+            runOnMainSync { current.session.requestEnd() }
+            click("继续使用")
+            await { current.session.state.value.page == HostPage.IMPORT }
             if (mode == "typed" || mode == "matrix") {
                 if (mode == "typed") {
                 // Manual seed import through the production keyboard UI only; no test-only seed entry points.
@@ -254,7 +230,7 @@ open class HostInstrumentation : Instrumentation() {
                 SystemClock.sleep(40000)
                 error("session process survived termination deadline")
             }
-            if (mode == "exit" || mode == "timeout") {
+            if (mode == "exit" || mode == "background") {
                 sendStatus(1, Bundle().apply {
                     putString("ready", mode)
                     putInt("pid", android.os.Process.myPid())
@@ -407,13 +383,15 @@ open class HostInstrumentation : Instrumentation() {
         })
     }
     private fun rotate(activity: MainActivity, orientation: Int): MainActivity {
-        val monitor = addMonitor(MainActivity::class.java.name, null, false)
         try {
-            runOnMainSync { activity.requestedOrientation = orientation }
-            val next = monitor.waitForActivityWithTimeout(10000) as? MainActivity ?: error("rotation did not recreate Activity")
-            await { next.hasWindowFocus() }
-            return next
-        } finally { removeMonitor(monitor) }
+            uiAutomation.setRotation(if(orientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE)
+                android.app.UiAutomation.ROTATION_FREEZE_90 else android.app.UiAutomation.ROTATION_FREEZE_0)
+            SystemClock.sleep(500)
+            check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            check(activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
+            check(!activity.isDestroyed && activity.hasWindowFocus())
+            return activity
+        } finally { uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
     }
     private fun containsText(value: CharSequence?, text: String): Boolean =
         value != null && java.util.regex.Pattern.compile(text, java.util.regex.Pattern.LITERAL).matcher(value).find()

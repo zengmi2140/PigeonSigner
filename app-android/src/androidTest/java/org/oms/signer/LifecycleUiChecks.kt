@@ -24,8 +24,16 @@ private class LateLifecycleCardChannel : CardChannel {
 
 /** Platform lifecycle uses real Activity recreation and system events; no seed screenshots. */
 fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) {
-    if (operation == "card-pending") {
-        checkCardPendingTapLifecycle(test)
+    if(operation == "permissions") {
+        checkPermissionEntry(test)
+        return
+    }
+    if(operation == "entry") {
+        checkEmptyEntryLifecycle(test)
+        return
+    }
+    if (phase == 6 || operation == "card-pending") {
+        checkCardPendingTapLifecycle(test, operation)
         return
     }
     val ui=UiActions(test)
@@ -80,6 +88,12 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     } else if(phase==1) {
         test.runOnMainSync{host.showSeedScanner()}
         ui.await{host.state.value.scanCameraRunning}
+    } else if(phase==5) {
+        test.runOnMainSync { host.startWords(12, test.targetContext.assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }) }
+        repeat(11) { test.runOnMainSync { host.pushWord(0u) }; ui.await { !host.state.value.busy } }
+        test.runOnMainSync { host.pushWord(3u) }; ui.await { !host.state.value.busy }
+        test.runOnMainSync { host.finishWords() }; ui.await { !host.state.value.busy }
+        test.runOnMainSync { host.showPassphraseEntry(); host.typeScalar(65) }
     } else {
         test.runOnMainSync{host.showSeedScanner()}
         val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("review-words.bin"))
@@ -116,7 +130,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.runOnMainSync {
             host.startSigning(review.sessionId,review.transactionId)
             check(host.state.value.page==HostPage.SIGNING)
-            if(operation=="sign-background")host.background() else host.endSession()
+            if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) else host.endSession()
             check(host.state.value.signedPsbt==null)
         }
     } else if(operation=="kill") {
@@ -124,9 +138,27 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             val review=checkNotNull(host.state.value.review)
             test.runOnMainSync{host.startSigning(review.sessionId,review.transactionId);check(host.state.value.page==HostPage.SIGNING);ready()}
         } else ready() // The independent host kills this PID, then verifies a fresh process.
-    } else if(operation=="timeout") {
+    } else if(operation == "quick-return") {
+        val drain = java.util.concurrent.CompletableFuture<Unit>()
+        test.runOnMainSync { check(host.trackCameraDrain(drain)) }
         test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-        ui.await{!host.state.value.foreground};ready()
+        ui.await { host.state.value.page == HostPage.ENDED }
+        test.runOnMainSync { test.targetContext.startActivity(Intent(test.targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+        ui.await { current.get().hasWindowFocus() }
+        check(current.get().session === host)
+        check(host.state.value.page == HostPage.ENDED && host.state.value.wallet == null && host.state.value.wordCount == 0 && !host.state.value.reviewConfirmed)
+        ready()
+        drain.complete(Unit)
+    } else if(operation in listOf("home", "shade", "recents", "screen-off", "recreate")) {
+        ready()
+        when(operation) {
+            "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+            "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+            "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
+            "screen-off" -> shell("input keyevent 223")
+            "recreate" -> test.runOnMainSync { activity.recreate() }
+        }
     } else {
         check(operation=="retain")
         fun verifyPublicQr() {
@@ -152,53 +184,20 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             } finally {image.recycle()}
             ui.click("继续播放")
         }
-        val initiallyLandscape=activity.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
-        fun rotate(orientation: Int, start: Boolean) {
-            val monitor=test.addMonitor(MainActivity::class.java.name,null,false)
-            try {
-                test.runOnMainSync {
-                    if(start && phase==3) {
-                        val review=checkNotNull(host.state.value.review)
-                        host.startSigning(review.sessionId,review.transactionId)
-                        check(host.state.value.page==HostPage.SIGNING)
-                    }
-                    activity.requestedOrientation=orientation
-                }
-                val next=checkNotNull(monitor.waitForActivityWithTimeout(15000)) as MainActivity
-                ui.await{next.hasWindowFocus() && host.state.value.foreground && !host.state.value.busy}
-                check(next.session===host);activity=next
-            } finally {test.removeMonitor(monitor)}
+        check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+        if(phase==3) {
+            val review=checkNotNull(host.state.value.review)
+            test.runOnMainSync { host.startSigning(review.sessionId,review.transactionId) }
+            ui.await { !host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR }
         }
-        rotate(if(initiallyLandscape)ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,true)
-        if(phase==3)check(host.state.value.page==HostPage.SIGNED_QR)
-        if(phase==4)verifyPublicQr()
-        rotate(if(initiallyLandscape)ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,false)
-        if(phase==4)verifyPublicQr()
-        val page=host.state.value.page
-        test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-        ui.await{!host.state.value.foreground}
-        if(phase==1)ui.await{available[checkNotNull(backId)]==true}
-        SystemClock.sleep(700)
-        test.runOnMainSync{test.targetContext.startActivity(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))}
-        ui.await{host.state.value.foreground && current.get().hasWindowFocus()}
-        check(host.state.value.page==page && !host.state.value.reviewConfirmed)
-        val power=test.targetContext.getSystemService(android.os.PowerManager::class.java)
-        val keyguard=test.targetContext.getSystemService(android.app.KeyguardManager::class.java)
-        check(!keyguard.isDeviceSecure){"secure lock needs owner unlock"}
-        shell("input keyevent 223")
-        ui.await{!host.state.value.foreground && !power.isInteractive}
-        if(phase==1)ui.await{available[checkNotNull(backId)]==true}
-        shell("input keyevent 224")
-        ui.await{power.isInteractive}
-        test.runOnMainSync{keyguard.requestDismissKeyguard(current.get(),null)}
-        try {ui.await{host.state.value.foreground && current.get().hasWindowFocus()}}
-        catch(failure:Exception) {
-            test.sendStatus(1,Bundle().apply{putString("wake_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; focused=${current.get().hasWindowFocus()}; interactive=${power.isInteractive}; locked=${keyguard.isKeyguardLocked}; root=${test.uiAutomation.rootInActiveWindow?.packageName}")})
-            throw failure
-        }
-        check(host.state.value.page==page)
-        if(phase==0)check(host.state.value.prefixLength==1)
-        if(originalId>=0)check(checkNotNull(host.state.value.review).transactionId.toLong()==originalId)
+        // Rotate the device display, not the Activity's declared orientation policy.
+        try {
+            test.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+            SystemClock.sleep(700)
+            check(current.get() === activity && activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
+            check(host.state.value.foreground && host.state.value.page != HostPage.ENDED)
+            if(phase==4)verifyPublicQr()
+        } finally { test.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
         if(phase==1) {
             ui.await{host.state.value.scanCameraRunning}
             var middleThreads=0;var middleFds=0;var threads=0;var fds=0
@@ -219,7 +218,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             test.sendStatus(1,Bundle().apply{putString("resources","threads=$middleThreads->$threads; fd=$middleFds->$fds")})
             check(threads<=middleThreads+2 && fds<=middleFds+3){"camera resources grow after warmup"}
         }
-        test.sendStatus(1,Bundle().apply{putString("lifecycle_checks","PASS: phase=$phase; real rotation, short background, lock/unlock, live identity; camera plateau where applicable")})
+        test.sendStatus(1,Bundle().apply{putString("lifecycle_checks","PASS: phase=$phase; portrait rotation retained; internal navigation and camera plateau where applicable")})
         if(phase==1)cameras.unregisterAvailabilityCallback(availability)
         try {
             ui.click("结束会话")
@@ -231,65 +230,72 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         }
         application.unregisterActivityLifecycleCallbacks(callbacks)
         test.targetContext.unregisterReceiver(screenEvents)
+        ui.click("继续使用")
+        ui.await { !host.state.value.endConfirmation }
+        check(host.state.value.page != HostPage.ENDED && host.state.value.foreground)
         ready()
-        ui.click("结束并退出")
+        test.runOnMainSync { host.endSession() }
     }
-    SystemClock.sleep(if(operation=="timeout")45000 else 15000)
+    SystemClock.sleep(15000)
     error("lifecycle process survived expected shutdown")
 }
 
-/** Real Activity rotation while the product is holding a one-use card PIN handle. */
-private fun checkCardPendingTapLifecycle(test: Instrumentation) {
-    val context = test.targetContext
-    val preferences = context.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
-    val previousGuideComplete = preferences.getBoolean("deployment_camera_checked", false)
-    check(preferences.edit().putBoolean("deployment_camera_checked", true).commit())
-    var activity = test.startActivitySync(Intent(context, MainActivity::class.java)
+/** PIN input and staged PIN use real platform interruption; process death is checked by the host. */
+private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: String) {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
-    try {
-        check(host.state.value.page == HostPage.HOME)
-        test.runOnMainSync { host.showCardFirstTap() }
-        ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_FIRST_TAP }
+    test.runOnMainSync { host.showCardFirstTap() }
+    ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP }
+    if(operation == "card-pending") {
         val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
         test.runOnMainSync { check(host.submitCardPin(pin)) }
         check(pin.all { it == 0.toByte() })
-        ui.await { host.state.value.cardWaitingForTap }
-        val oldAttempt = host.state.value.cardAttemptToken
-        val oldPinRevision = host.state.value.cardPinRevision
-        val initialOrientation = activity.resources.configuration.orientation
-        val targetOrientation = if (initialOrientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        val monitor = test.addMonitor(MainActivity::class.java.name, null, false)
-        try {
-            test.runOnMainSync { activity.requestedOrientation = targetOrientation }
-            val rotated = checkNotNull(monitor.waitForActivityWithTimeout(15000)) as MainActivity
-            ui.await { rotated.hasWindowFocus() && host.state.value.foreground && !host.state.value.busy }
-            check(rotated.session === host) { "rotation must retain the live session owner" }
-            activity = rotated
-        } finally {
-            test.removeMonitor(monitor)
-        }
-        check(host.state.value.page == HostPage.HOME)
-        check(!host.state.value.cardWaitingForTap && host.state.value.cardPinRevision > oldPinRevision)
-        val late = LateLifecycleCardChannel()
-        test.runOnMainSync { host.authorizeCardFirstUse(late, oldAttempt) }
-        check(late.transmits == 0 && late.closes == 1) {
-            "rotation must erase the staged PIN and reject the old tap callback before APDU"
-        }
-        test.sendStatus(1, Bundle().apply {
-            putInt("pid", android.os.Process.myPid())
-            putString("ready", "lifecycle")
-            putString("lifecycle_checks", "PASS: card PIN erased on real Activity rotation; stale tap callback closed before APDU; retained session owner")
-        })
-    } finally {
-        preferences.edit().putBoolean("deployment_camera_checked", previousGuideComplete).commit()
+    } else {
+        ui.click("数字键 1"); ui.click("数字键 2")
     }
-    test.runOnMainSync { host.endSession() }
+    test.sendStatus(1, Bundle().apply {
+        putInt("pid", android.os.Process.myPid()); putString("ready", "lifecycle")
+        putString("lifecycle_case", "card PIN; operation=$operation")
+    })
+    when(operation) {
+        "card-pending", "recreate" -> test.runOnMainSync { activity.recreate() }
+        "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+        "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
+        "screen-off" -> android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("input keyevent 223")).use { while(it.read()!=-1) Unit }
+        else -> error("unsupported card lifecycle operation")
+    }
     SystemClock.sleep(15000)
     error("card lifecycle process survived expected shutdown")
+}
+
+private fun checkEmptyEntryLifecycle(test: Instrumentation) {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    val host = activity.session
+    ui.await { activity.hasWindowFocus() }
+    check(host.state.value.page in listOf(HostPage.HOME, HostPage.GUIDE))
+    test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+    ui.await { !host.state.value.foreground }
+    test.runOnMainSync { test.targetContext.startActivity(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
+    ui.await { activity.hasWindowFocus() && host.state.value.foreground }
+    check(activity.session === host && host.state.value.wallet == null && host.state.value.page != HostPage.ENDED)
+    test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+    ui.await { !host.state.value.foreground }
+    test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+    ui.await { activity.hasWindowFocus() && host.state.value.foreground }
+    test.sendStatus(1, Bundle().apply {
+        putInt("pid", android.os.Process.myPid());putString("ready", "lifecycle")
+        putString("lifecycle_checks", "PASS: empty entry survives Home and notification shade")
+    })
+    test.runOnMainSync { host.endSession() }
+    SystemClock.sleep(15000)
+    error("empty entry explicit shutdown did not exit")
 }
 
 fun checkColdProduct(test: Instrumentation): String {

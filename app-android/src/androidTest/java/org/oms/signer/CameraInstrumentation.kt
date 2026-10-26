@@ -75,11 +75,9 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     }
     click("扫描种子二维码")
     await {activity.session.state.value.page==HostPage.SEED_SCAN && node("相机已开启")!=null}
-    test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-    await {!activity.session.state.value.foreground}
-    await {test.uiAutomation.rootInActiveWindow?.packageName?.toString()!="org.oms.signer"}
-    SystemClock.sleep(700)
-    test.runOnMainSync {test.targetContext.startActivity(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))}
+    // External Home/resume now terminates the process and is covered by LifecycleUiChecks.
+    test.runOnMainSync { activity.session.requestEnd() }
+    click("继续使用")
     await {activity.session.state.value.foreground && node("相机已开启")!=null}
     if(accountSuite) {
         val candidate=org.oms.signer.bindings.SeedEntry()
@@ -123,7 +121,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     } finally {cases.close();publicScanner.close()}
     if(accountSuite)checkAccountUi(test,activity,::click,::await)
     test.sendStatus(1,Bundle().apply {
-        putString("camera_checks","PASS: native candidate discard/transfer; real camera repeated reopen and HOME/resume; explicit passphrase/fingerprint; public camera restart and native transport; optical untested")
+        putString("camera_checks","PASS: native candidate discard/transfer; real camera repeated reopen and internal confirmation; explicit passphrase/fingerprint; public camera restart and native transport; optical untested")
         putInt("pid",android.os.Process.myPid());putString("ready",if(accountSuite) "account" else "camera")
     })
     test.runOnMainSync {activity.session.requestEnd()}

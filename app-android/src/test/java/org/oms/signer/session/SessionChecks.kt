@@ -11,23 +11,17 @@ fun main() = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var now = 100L
     var exits = 0
-    val controller = SessionController(true, { now }, dispatcher, { exits++ })
+    val controller = SessionController(true, dispatcher, { exits++ })
     suspend fun idle() = withTimeout(5000) {
         while (controller.state.value.busy) delay(1)
     }
     check(controller.state.value.page == HostPage.HOME)
-    val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-    check(controller.stagePendingCardPin(submittedPin))
-    check(submittedPin.all { it == 0.toByte() })
-    val detachedPin = controller.takePendingCardPin()
-    check(detachedPin != null)
-    detachedPin.cancel()
-    val cancelledPin = byteArrayOf(0x35, 0x36, 0x37, 0x38)
-    check(controller.stagePendingCardPin(cancelledPin))
-    check(cancelledPin.all { it == 0.toByte() })
-    controller.pauseDisplay()
-    check(controller.takePendingCardPin() == null) { "rotation/background must erase a PIN awaiting the card" }
-    controller.foreground()
+    controller.pauseDisplay(); controller.foreground()
+    check(controller.state.value.page == HostPage.HOME && exits == 0)
+    controller.updateCameraPermission(false)
+    controller.beginImport(); controller.showCardFirstTap()
+    check(controller.state.value.page == HostPage.HOME)
+    controller.updateCameraPermission(true)
     controller.beginImport()
     idle()
     check(controller.state.value.page == HostPage.IMPORT)
@@ -59,22 +53,11 @@ fun main() = runBlocking {
     controller.keepAccount()
     check(controller.state.value.page == HostPage.WALLET)
     check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
-    controller.pauseDisplay()
-    now += 60000
-    controller.foreground()
-    check(exits == 0 && controller.state.value.foreground)
-    controller.background()
-    check(!controller.state.value.foreground)
-    now += 29999
-    controller.foreground()
-    check(exits == 0 && controller.state.value.foreground)
     val pendingCamera=java.util.concurrent.CompletableFuture<Unit>()
     check(controller.trackCameraDrain(pendingCamera))
-    controller.background()
-    now += 15000
-    controller.background()
-    now += 15000
-    controller.foreground()
+    controller.pauseDisplay()
+    check(controller.state.value.page == HostPage.ENDED && !controller.state.value.foreground)
+    controller.foreground(); controller.background(); controller.foreground()
     delay(50)
     check(exits==0) {"shutdown did not drain camera work"}
     pendingCamera.complete(Unit)
@@ -88,14 +71,14 @@ fun main() = runBlocking {
     controller.endSession()
     delay(10)
     check(exits == 1)
-    val fresh = SessionController(false, { now }, dispatcher, { exits++ })
+    val fresh = SessionController(false, dispatcher, { exits++ })
     check(fresh.state.value.page == HostPage.GUIDE)
     check(fresh.state.value.wallet == null && fresh.state.value.wordCount == 0)
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
     var pending = ByteArray(0)
     var pendingExited = false
-    val interrupted = SessionController(true, { now }, dispatcher, {
+    val interrupted = SessionController(true, dispatcher, {
         check(pending.all { it == 0.toByte() })
         pendingExited = true
     })
@@ -135,7 +118,7 @@ fun main() = runBlocking {
     wrongThreadPinAction.start()
     wrongThreadPinAction.join()
     check(wrongThreadPin.all { it == 0.toByte() })
-    val gated = SessionController(true, { now }, dispatcher, { exits++ })
+    val gated = SessionController(true, dispatcher, { exits++ })
     gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false))
     check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
     gated.beginImport(); gated.showCardFirstTap(); delay(10)
@@ -146,5 +129,26 @@ fun main() = runBlocking {
     gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true))
     check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
     withTimeout(5000) { while (exits != 3) delay(1) }
-    println("PASS: native host session, explicit passphrase, input wiping, deadline boundary, no extension, idempotent shutdown fresh state, busy rejection and shutdown during JNI, offline gate and mid-session connection end")
+    for (event in listOf("focus", "permission", "settings")) {
+        var finished = 0
+        val partial = SessionController(true, dispatcher, { finished++ })
+        partial.beginImport()
+        withTimeout(5000) { while(partial.state.value.busy) delay(1) }
+        partial.pushWord(0u)
+        withTimeout(5000) { while(partial.state.value.busy) delay(1) }
+        val pinBuffer = byteArrayOf(1, 2)
+        val unregister = partial.registerSecretCleanup { pinBuffer.fill(0) }
+        when(event) {
+            "focus" -> partial.pauseDisplay()
+            "permission" -> partial.updateCameraPermission(false)
+            "settings" -> check(!partial.prepareExternalUi())
+        }
+        check(pinBuffer.all { it == 0.toByte() })
+        check(partial.state.value.page == HostPage.ENDED && partial.state.value.wordCount == 0)
+        partial.foreground();partial.beginImport();partial.endSession()
+        withTimeout(5000) { while(finished == 0) delay(1) }
+        check(finished == 1)
+        unregister()
+    }
+    println("PASS: native host session, explicit passphrase, input wiping, immediate focus-loss invalidation, no revival, idempotent shutdown fresh state, busy rejection and shutdown during JNI, offline gate and mid-session connection end")
 }
