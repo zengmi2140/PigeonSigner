@@ -6,7 +6,8 @@ use oms_signer_api::DerivationPath;
 use serde_json::Value;
 
 use crate::{
-    CardInitializationMaterial, GeneratedMnemonic, GenerationError, Passphrase, WordIndices,
+    CardInitializationMaterial, GeneratedMnemonic, GenerationError, ImportError, ImportStage,
+    Passphrase, SeedImport, WordIndices,
 };
 
 const VECTORS: &str = include_str!("../../../test-vectors/bip/m7-bip39.json");
@@ -334,4 +335,63 @@ fn existing_backup_matches_external_account() {
             .as_str()
             .expect("child")
     );
+}
+
+#[test]
+fn seed_import_can_finish_for_card_initialization_only_after_words() {
+    let vector: Value = serde_json::from_str(ACCOUNT).expect("account vector");
+    let path = DerivationPath::from_str("m/84h/1h/0h").expect("path");
+    let mut import = SeedImport::new();
+    assert!(matches!(
+        import.finish_card_initialization(Passphrase::none(), Network::Signet, &path),
+        Err(ImportError::InvalidState)
+    ));
+    for index in vector["input_word_indices"].as_array().expect("indices") {
+        import
+            .push_word(index.as_u64().expect("integer") as u16)
+            .expect("word");
+    }
+    import.finish_words().expect("checksum");
+    let material = import
+        .finish_card_initialization(Passphrase::none(), Network::Signet, &path)
+        .expect("material");
+    assert_eq!(import.stage(), ImportStage::Ended);
+    assert!(import.words.storage_is_zero());
+    assert!(import.signer.is_none());
+    let account = material.account();
+    assert_eq!(
+        hex::encode(account.master_fingerprint),
+        vector["coleman_result"]["master_fingerprint"]
+            .as_str()
+            .expect("fingerprint")
+    );
+    assert_eq!(
+        account.account_xpub_text().expect("xpub text"),
+        vector["coleman_result"]["account_tpub"]
+            .as_str()
+            .expect("tpub")
+    );
+    assert!(matches!(
+        import.finish_card_initialization(Passphrase::none(), Network::Signet, &path),
+        Err(ImportError::InvalidState)
+    ));
+}
+
+#[test]
+fn seed_import_card_initialization_failure_still_ends_the_import() {
+    let vector: Value = serde_json::from_str(ACCOUNT).expect("account vector");
+    let mut import = SeedImport::new();
+    for index in vector["input_word_indices"].as_array().expect("indices") {
+        import
+            .push_word(index.as_u64().expect("integer") as u16)
+            .expect("word");
+    }
+    import.finish_words().expect("checksum");
+    let too_deep = DerivationPath::from_str(&format!("m{}", "/0".repeat(254))).expect("path");
+    assert!(matches!(
+        import.finish_card_initialization(Passphrase::none(), Network::Signet, &too_deep),
+        Err(ImportError::Seed(crate::SeedError::Internal))
+    ));
+    assert_eq!(import.stage(), ImportStage::Ended);
+    assert!(import.words.storage_is_zero());
 }

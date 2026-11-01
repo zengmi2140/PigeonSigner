@@ -10,12 +10,17 @@ workspace = true
 
 [dependencies]
 oms-core.workspace = true
+oms-ffi.workspace = true
 oms-pcsc.workspace = true
 oms-signer-satochip.workspace = true
 oms-signer-api.workspace = true
 oms-signer-seed.workspace = true
 oms-signer-seed-testing.workspace = true
+bip39.workspace = true
 bitcoin.workspace = true
 clap.workspace = true
 hex.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -78,6 +78,9 @@ def main():
         shutil.copytree(root / "crates", isolated / "crates")
         manifest = isolated / "crates/oms-ffi/Cargo.toml"
         original_manifest = manifest.read_text()
+        cli_manifest = isolated / "crates/oms-cli/Cargo.toml"
+        original_cli_manifest = cli_manifest.read_text()
+        assert "oms-ffi.workspace = true\n" in original_cli_manifest
         guard.ROOT = isolated
         try:
             for label, dependency in [
@@ -86,6 +89,9 @@ def main():
                 ("cli", 'oms-cli = { path = "../oms-cli" }'),
             ]:
                 manifest.write_text(original_manifest.replace("[dependencies]", "[dependencies]\n" + dependency, 1))
+                # oms-cli may depend on oms-ffi (A-072); drop that edge so the reverse injection is not a cycle.
+                cli_manifest.write_text(original_cli_manifest.replace("oms-ffi.workspace = true\n", "", 1)
+                                        if label == "cli" else original_cli_manifest)
                 subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=isolated, check=True)
                 reject(label, {}, "Forbidden crate in normal release graph")
         finally:

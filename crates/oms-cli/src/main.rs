@@ -1,6 +1,9 @@
 //! Desktop verification tool. Development use only; never shipped.
 #![forbid(unsafe_code)]
 
+mod card_init;
+mod simulator;
+
 use std::io::{self, IsTerminal, Read, Write};
 use std::process::{Child, ChildStdin, Command as ProcessCommand, ExitCode, Stdio};
 use std::sync::Arc;
@@ -86,6 +89,51 @@ fn cli() -> Command {
                         .help("After interruption, re-authorize in this process and sign the rest"),
                 ),
         ))
+        .subcommand(
+            Command::new("card-init")
+                .about(
+                    "Initialize a Satochip card from an existing backup (test wallets only); words, passphrase and PIN use hidden input",
+                )
+                .arg(
+                    Arg::new("network")
+                        .long("network")
+                        .value_parser(["bitcoin", "signet"])
+                        .default_value("signet"),
+                )
+                .arg(
+                    Arg::new("path")
+                        .long("path")
+                        .required(true)
+                        .help("BIP84 account path, for example m/84h/1h/0h"),
+                )
+                .arg(
+                    Arg::new("words")
+                        .long("words")
+                        .value_parser(["12", "24"])
+                        .default_value("12")
+                        .help("Number of backup words"),
+                )
+                .arg(
+                    Arg::new("passphrase")
+                        .long("passphrase")
+                        .action(ArgAction::SetTrue)
+                        .help("Prompt for the backup's BIP39 passphrase (hidden input)"),
+                )
+                .arg(
+                    Arg::new("reader")
+                        .long("reader")
+                        .conflicts_with("simulator")
+                        .help("Exact PC/SC reader name; auto-selects a unique reader when omitted"),
+                )
+                .arg(
+                    Arg::new("simulator")
+                        .long("simulator")
+                        .action(ArgAction::SetTrue)
+                        .help(
+                            "Use the opt-in jCardSim Satochip simulator from OMS_SATOCHIP_SIM_CLASSPATH (development only)",
+                        ),
+                ),
+        )
 }
 
 fn add_backend_arguments(command: Command) -> Command {
@@ -141,6 +189,7 @@ fn main() -> ExitCode {
     let result = match matches.subcommand() {
         Some(("account", args)) => account(args),
         Some(("sign", args)) => sign(args),
+        Some(("card-init", args)) => card_init_command(args),
         _ => Err("unknown command".to_owned()),
     };
     match result {
@@ -623,6 +672,57 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
         flow.verified_signatures().len()
     );
     flow.close();
+    Ok(())
+}
+
+fn card_init_command(args: &ArgMatches) -> Result<(), String> {
+    let network_name = args
+        .get_one::<String>("network")
+        .ok_or("missing --network")?;
+    let (network, app_network) = match network_name.as_str() {
+        "bitcoin" => (Network::Bitcoin, oms_ffi::AppNetwork::Bitcoin),
+        "signet" => (Network::Signet, oms_ffi::AppNetwork::Signet),
+        other => return Err(format!("unsupported network {other}")),
+    };
+    let path: DerivationPath = args
+        .get_one::<String>("path")
+        .ok_or("missing --path")?
+        .parse()
+        .map_err(|e| format!("invalid --path: {e}"))?;
+    let account = parse_account_number(&path, network)?;
+    let word_count = args
+        .get_one::<String>("words")
+        .ok_or("missing --words")?
+        .parse::<usize>()
+        .map_err(|_| "--words must be 12 or 24".to_owned())?;
+    let options = card_init::Options {
+        network: app_network,
+        account,
+        word_count,
+        passphrase: args.get_flag("passphrase"),
+    };
+    let mut console = card_init::TerminalConsole::new()?;
+    let result = if args.get_flag("simulator") {
+        let mut cards = card_init::SimulatorCards(simulator::Simulator::from_environment()?);
+        eprintln!("Using the jCardSim simulator; this is not real-card evidence.");
+        card_init::run(&mut console, &mut cards, &options)
+    } else {
+        let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
+        card_init::run(&mut console, &mut card_init::PcscCards { reader }, &options)
+    }?;
+    println!("card initialized: readback matched the backup account");
+    println!("network: {network_name}");
+    println!(
+        "master fingerprint: {}",
+        hex::encode(&result.master_fingerprint)
+    );
+    println!("account path: {}", result.path);
+    println!("account xpub: {}", result.account_xpub);
+    println!(
+        "child 0/0 public key: {}",
+        hex::encode(&result.child_0_0_public_key)
+    );
+    println!("next: export the account in card mode and check its addresses in Sparrow before use");
     Ok(())
 }
 

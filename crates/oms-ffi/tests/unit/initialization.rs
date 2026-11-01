@@ -1,0 +1,540 @@
+use crate::initialization::InitializationCard;
+use crate::{
+    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitBackupEntry,
+    CardInitError, CardInitGeneration, CardInitMaterial, CardInitOutcome, CardInitPinKind,
+    CardInitStep, ImportStep, PendingCardPin, inspect_initialization_card,
+};
+use oms_signer_api::CardChannel as SignerCardChannel;
+use oms_signer_satochip::{
+    ExpectedCardAccount, InitializationError, InitializationPinKind, InitializationProgress,
+    InitializationTermination, SatochipError, SecretPin,
+};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
+use zeroize::Zeroizing;
+
+const ACCOUNT: &str = include_str!("../../../../test-vectors/ian-coleman/m7-account.json");
+
+fn vector() -> serde_json::Value {
+    serde_json::from_str(ACCOUNT).expect("A-014 account vector")
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn pin(bytes: &[u8]) -> Arc<PendingCardPin> {
+    PendingCardPin::new(bytes.to_vec()).expect("valid test PIN")
+}
+
+#[derive(Default)]
+struct Record {
+    seed_nonzero: bool,
+    kind: Option<InitializationPinKind>,
+    expected: Option<ExpectedCardAccount>,
+    connects: u32,
+    writes: u32,
+    cancels: u32,
+}
+
+/// Scripted card session that follows the documented step order.
+struct FakeCard {
+    record: Arc<Mutex<Record>>,
+    progress: Mutex<InitializationProgress>,
+}
+
+impl FakeCard {
+    fn advance(
+        &self,
+        from: InitializationProgress,
+        to: InitializationProgress,
+    ) -> Result<InitializationProgress, InitializationError> {
+        let mut progress = self.progress.lock().expect("progress");
+        if *progress == InitializationProgress::Ended {
+            return Err(InitializationError::Ended);
+        }
+        if *progress != from {
+            return Err(InitializationError::NotReady);
+        }
+        *progress = to;
+        Ok(to)
+    }
+}
+
+impl InitializationCard for FakeCard {
+    fn progress(&self) -> Result<InitializationProgress, InitializationError> {
+        Ok(*self.progress.lock().expect("progress"))
+    }
+    fn connect(
+        &self,
+        channel: Arc<dyn SignerCardChannel>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        self.record.lock().expect("record").connects += 1;
+        if !channel.is_connected() {
+            return Err(SatochipError::Channel(oms_signer_api::ChannelError::NotConnected).into());
+        }
+        self.advance(
+            InitializationProgress::AwaitingCard,
+            InitializationProgress::AwaitingIdentity,
+        )
+    }
+    fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
+        self.advance(
+            InitializationProgress::AwaitingIdentity,
+            InitializationProgress::AwaitingRiskConfirmation,
+        )
+    }
+    fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
+        if !accepted {
+            self.advance(
+                InitializationProgress::AwaitingRiskConfirmation,
+                InitializationProgress::Ended,
+            )?;
+            return Err(InitializationError::RiskDeclined);
+        }
+        self.advance(
+            InitializationProgress::AwaitingRiskConfirmation,
+            InitializationProgress::ReadyToWrite,
+        )
+        .map(drop)
+    }
+    fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError> {
+        let result = self.advance(
+            InitializationProgress::ReadyToWrite,
+            InitializationProgress::Completed,
+        );
+        if result.is_ok() {
+            self.record.lock().expect("record").writes += 1;
+        }
+        result
+    }
+    fn cancel(&self) -> InitializationTermination {
+        self.record.lock().expect("record").cancels += 1;
+        *self.progress.lock().expect("progress") = InitializationProgress::Ended;
+        self.termination()
+    }
+    fn termination(&self) -> InitializationTermination {
+        if self.record.lock().expect("record").writes > 0 {
+            InitializationTermination::ReadbackMatched
+        } else {
+            InitializationTermination::SeedNotSent
+        }
+    }
+}
+
+fn begin_fake(
+    material: &CardInitMaterial,
+    pin: Arc<PendingCardPin>,
+    confirmation: Option<Arc<PendingCardPin>>,
+    kind: CardInitPinKind,
+) -> (
+    Result<Arc<crate::CardInitSession>, CardInitError>,
+    Arc<Mutex<Record>>,
+) {
+    let record = Arc::new(Mutex::new(Record::default()));
+    let factory_record = Arc::clone(&record);
+    let session = material.begin_using(
+        pin,
+        confirmation,
+        kind,
+        &move |seed: Zeroizing<[u8; 64]>,
+               pin: SecretPin,
+               kind: InitializationPinKind,
+               expected: ExpectedCardAccount| {
+            assert_eq!(format!("{pin:?}"), "<redacted>");
+            let mut record = factory_record.lock().expect("record");
+            record.seed_nonzero = seed.iter().any(|byte| *byte != 0);
+            record.kind = Some(kind);
+            record.expected = Some(expected);
+            Ok(Box::new(FakeCard {
+                record: Arc::clone(&factory_record),
+                progress: Mutex::new(InitializationProgress::AwaitingCard),
+            }) as Box<dyn InitializationCard>)
+        },
+    );
+    (session, record)
+}
+
+#[derive(Default)]
+struct ProbeState {
+    transmits: AtomicU64,
+    closed: AtomicBool,
+}
+
+struct ProbeChannel(Arc<ProbeState>);
+
+impl CardChannel for ProbeChannel {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        self.0.transmits.fetch_add(1, Ordering::SeqCst);
+        Ok(vec![0x90, 0x00])
+    }
+    fn is_connected(&self) -> bool {
+        !self.0.closed.load(Ordering::SeqCst)
+    }
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+    fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+fn probe() -> (Arc<ProbeState>, Arc<CardChannelAdapter>) {
+    let state = Arc::new(ProbeState::default());
+    let adapter = CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&state))));
+    (state, adapter)
+}
+
+fn backup_material() -> Arc<CardInitMaterial> {
+    let entry = CardInitBackupEntry::new();
+    for index in vector()["input_word_indices"].as_array().expect("indices") {
+        entry
+            .push_word(index.as_u64().expect("index") as u16)
+            .expect("word");
+    }
+    entry.finish_words().expect("checksum");
+    assert!(matches!(entry.step(), Ok(ImportStep::Passphrase)));
+    let material = entry
+        .choose_passphrase(Vec::new(), AppNetwork::Signet, 0)
+        .expect("material");
+    assert!(matches!(entry.step(), Ok(ImportStep::Ended)));
+    assert_eq!(entry.push_word(0), Err(CardInitError::InvalidState));
+    material
+}
+
+fn run_to_completion(session: &crate::CardInitSession) {
+    let (_, channel) = probe();
+    assert_eq!(session.progress(), Ok(CardInitStep::AwaitingCard));
+    assert_eq!(session.connect(channel), Ok(CardInitStep::AwaitingIdentity));
+    assert_eq!(
+        session.verify_identity(),
+        Ok(CardInitStep::AwaitingRiskConfirmation)
+    );
+    assert_eq!(session.confirm_risk(true), Ok(CardInitStep::ReadyToWrite));
+    assert_eq!(session.write_and_verify(), Ok(CardInitStep::Completed));
+    assert_eq!(session.outcome(), CardInitOutcome::ReadbackMatched);
+}
+
+#[test]
+fn backup_entry_completes_with_the_external_expected_account() {
+    let vector = vector();
+    let material = backup_material();
+    let account = material.account();
+    assert_eq!(account.network, AppNetwork::Signet);
+    assert_eq!(account.path, "m/84h/1h/0h");
+    assert_eq!(
+        hex(&account.master_fingerprint),
+        vector["coleman_result"]["master_fingerprint"]
+    );
+    assert_eq!(
+        account.account_xpub,
+        vector["coleman_result"]["account_tpub"]
+    );
+    assert_eq!(
+        hex(&account.child_0_0_public_key),
+        vector["coleman_result"]["child_0_0_public_key"]
+    );
+
+    let (session, record) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    let session = session.expect("session");
+    {
+        let record = record.lock().expect("record");
+        assert!(record.seed_nonzero, "the seed moved into the card session");
+        assert_eq!(record.kind, Some(InitializationPinKind::Existing));
+        let expected = record.expected.as_ref().expect("expected account");
+        assert_eq!(expected.path.to_string(), "m/84h/1h/0h");
+        assert_eq!(
+            hex(&expected.child_0_0_public_key),
+            vector["coleman_result"]["child_0_0_public_key"]
+        );
+    }
+    assert_eq!(session.account(), account);
+    run_to_completion(&session);
+    assert_eq!(record.lock().expect("record").writes, 1);
+    assert_eq!(
+        begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing)
+            .0
+            .err(),
+        Some(CardInitError::InvalidState),
+        "the seed can move into only one card session"
+    );
+}
+
+#[test]
+fn generated_entry_requires_full_reentry_and_a_confirmed_new_pin() {
+    let generation = CardInitGeneration::new(12).expect("generation");
+    assert_eq!(generation.word_count(), Ok(12));
+    assert_eq!(
+        generation
+            .finish(Vec::new(), Vec::new(), AppNetwork::Signet, 0)
+            .err(),
+        Some(CardInitError::BackupNotVerified)
+    );
+    let words: Vec<u16> = (0..12)
+        .map(|position| generation.word_at(position).expect("word"))
+        .collect();
+    assert_eq!(generation.word_at(12), Err(CardInitError::InvalidPosition));
+    for (position, word) in words.iter().enumerate() {
+        let entered = if position == 4 {
+            (word + 1) % 2048
+        } else {
+            *word
+        };
+        generation
+            .set_verification_word(position as u32, entered)
+            .expect("reentry");
+    }
+    assert_eq!(
+        generation.verify_backup(),
+        Err(CardInitError::BackupMismatch { position: 4 })
+    );
+    generation
+        .set_verification_word(0, words[0])
+        .expect("restart reentry");
+    for (position, word) in words.iter().enumerate().skip(1) {
+        generation
+            .set_verification_word(position as u32, *word)
+            .expect("reentry");
+    }
+    generation.verify_backup().expect("verified");
+    assert_eq!(
+        generation
+            .finish(b"a".to_vec(), b"b".to_vec(), AppNetwork::Signet, 0)
+            .err(),
+        Some(CardInitError::PassphraseMismatch)
+    );
+    let material = generation
+        .finish(Vec::new(), Vec::new(), AppNetwork::Signet, 0)
+        .expect("material");
+    assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
+    assert_eq!(material.account().path, "m/84h/1h/0h");
+    assert!(material.account().account_xpub.starts_with("tpub"));
+
+    let (mismatch, _) = begin_fake(
+        &material,
+        pin(b"1234"),
+        Some(pin(b"4321")),
+        CardInitPinKind::New,
+    );
+    assert_eq!(mismatch.err(), Some(CardInitError::PinMismatch));
+    let (missing, _) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::New);
+    assert_eq!(missing.err(), Some(CardInitError::PinMismatch));
+    let consumed = pin(b"1234");
+    consumed.cancel();
+    assert_eq!(
+        begin_fake(&material, consumed, None, CardInitPinKind::Existing)
+            .0
+            .err(),
+        Some(CardInitError::InvalidPin)
+    );
+
+    let (session, record) = begin_fake(
+        &material,
+        pin(b"1234"),
+        Some(pin(b"1234")),
+        CardInitPinKind::New,
+    );
+    let session = session.expect("material survives PIN entry mistakes");
+    assert_eq!(
+        record.lock().expect("record").kind,
+        Some(InitializationPinKind::New)
+    );
+    run_to_completion(&session);
+}
+
+#[test]
+fn declining_or_skipping_the_risk_prompt_never_writes_the_seed() {
+    let material = backup_material();
+    let (session, record) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    let session = session.expect("session");
+    let (_, channel) = probe();
+    session.connect(channel).expect("tap");
+    assert_eq!(session.write_and_verify(), Err(CardInitError::NotReady));
+    session.verify_identity().expect("identity");
+    assert_eq!(
+        session.write_and_verify(),
+        Err(CardInitError::NotReady),
+        "an unanswered risk prompt does not allow writing"
+    );
+    assert_eq!(
+        session.confirm_risk(false),
+        Err(CardInitError::RiskDeclined)
+    );
+    assert_eq!(session.progress(), Ok(CardInitStep::Ended));
+    assert_eq!(session.write_and_verify(), Err(CardInitError::Ended));
+    assert_eq!(session.outcome(), CardInitOutcome::SeedNotSent);
+    assert_eq!(record.lock().expect("record").writes, 0);
+    drop(session);
+    assert_eq!(record.lock().expect("record").cancels, 1, "drop cancels");
+}
+
+#[test]
+fn existing_pin_rejects_a_confirmation_and_failed_taps_close_the_channel() {
+    let material = backup_material();
+    assert_eq!(
+        begin_fake(
+            &material,
+            pin(b"1234"),
+            Some(pin(b"1234")),
+            CardInitPinKind::Existing,
+        )
+        .0
+        .err(),
+        Some(CardInitError::InvalidState)
+    );
+    let (session, _) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    let session = session.expect("session");
+    let (state, channel) = probe();
+    SignerCardChannel::close(channel.as_ref());
+    assert_eq!(
+        session.connect(Arc::clone(&channel)),
+        Err(CardInitError::CardChannelFailed)
+    );
+    assert!(state.closed.load(Ordering::SeqCst));
+    assert_eq!(session.cancel(), CardInitOutcome::SeedNotSent);
+}
+
+#[test]
+fn production_session_rejects_a_bad_card_before_any_pin_and_closes_it() {
+    let (state, channel) = probe();
+    assert_eq!(
+        inspect_initialization_card(channel),
+        Err(CardInitError::CardSecurityFailure),
+        "an empty GET_STATUS response is rejected"
+    );
+    assert_eq!(state.transmits.load(Ordering::SeqCst), 2);
+    assert!(state.closed.load(Ordering::SeqCst));
+
+    let material = backup_material();
+    let session = material
+        .begin(pin(b"1234"), None, CardInitPinKind::Existing)
+        .expect("production session");
+    assert_eq!(session.progress(), Ok(CardInitStep::AwaitingCard));
+    let (state, channel) = probe();
+    assert_eq!(
+        session.connect(channel),
+        Err(CardInitError::CardSecurityFailure)
+    );
+    assert_eq!(state.transmits.load(Ordering::SeqCst), 2, "no PIN sent");
+    assert!(state.closed.load(Ordering::SeqCst));
+    assert_eq!(session.progress(), Ok(CardInitStep::Ended));
+    assert_eq!(session.outcome(), CardInitOutcome::SeedNotSent);
+}
+
+#[test]
+fn initialization_handles_are_redacted_and_cancel_erases() {
+    let generation = CardInitGeneration::new(24).expect("generation");
+    assert_eq!(format!("{generation:?}"), "<redacted>");
+    generation.cancel();
+    assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
+
+    let entry = CardInitBackupEntry::new();
+    assert_eq!(format!("{entry:?}"), "<redacted>");
+    entry.push_word(1).expect("word");
+    entry.cancel();
+    assert_eq!(entry.word_count(), Ok(0));
+    assert!(matches!(entry.step(), Ok(ImportStep::Ended)));
+
+    let material = backup_material();
+    assert_eq!(format!("{material:?}"), "<redacted>");
+    material.cancel();
+    assert!(material.material.lock().expect("material").is_none());
+    assert_eq!(
+        material
+            .begin(pin(b"1234"), None, CardInitPinKind::Existing)
+            .err(),
+        Some(CardInitError::InvalidState)
+    );
+
+    let material = backup_material();
+    let (session, _) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    assert_eq!(format!("{:?}", session.expect("session")), "<redacted>");
+}
+
+#[test]
+fn entries_reject_invalid_counts_accounts_and_checksums() {
+    assert_eq!(
+        CardInitGeneration::new(18).err(),
+        Some(CardInitError::InvalidWordCount)
+    );
+    let entry = CardInitBackupEntry::new();
+    for _ in 0..12 {
+        entry.push_word(0).expect("word");
+    }
+    assert_eq!(entry.finish_words(), Err(CardInitError::InvalidChecksum));
+    let entry = CardInitBackupEntry::new();
+    for index in vector()["input_word_indices"].as_array().expect("indices") {
+        entry
+            .push_word(index.as_u64().expect("index") as u16)
+            .expect("word");
+    }
+    entry.finish_words().expect("checksum");
+    assert_eq!(
+        entry
+            .choose_passphrase(Vec::new(), AppNetwork::Signet, 1 << 31)
+            .err(),
+        Some(CardInitError::InvalidAccount)
+    );
+    assert!(
+        matches!(entry.step(), Ok(ImportStep::Ended)),
+        "a rejected account still ends the entry"
+    );
+}
+
+#[test]
+fn initialization_failures_keep_specific_categories() {
+    for (error, expected) in [
+        (
+            InitializationError::WrongPin { remaining: 2 },
+            CardInitError::WrongPin { remaining: 2 },
+        ),
+        (
+            InitializationError::AlreadySeeded,
+            CardInitError::AlreadySeeded,
+        ),
+        (
+            InitializationError::PartialSetup,
+            CardInitError::PartialSetup,
+        ),
+        (
+            InitializationError::CardStateChanged,
+            CardInitError::CardStateChanged,
+        ),
+        (
+            InitializationError::ReadbackMismatch,
+            CardInitError::ReadbackMismatch,
+        ),
+        (
+            InitializationError::RiskDeclined,
+            CardInitError::RiskDeclined,
+        ),
+        (
+            InitializationError::InvalidResponse,
+            CardInitError::CardSecurityFailure,
+        ),
+        (
+            SatochipError::IdentityMismatch.into(),
+            CardInitError::InvalidCardIdentity,
+        ),
+        (
+            SatochipError::TwoFactorEnabled.into(),
+            CardInitError::CardTwoFactorEnabled,
+        ),
+        (
+            SatochipError::UnsupportedApplet.into(),
+            CardInitError::CardUnsupportedProfile,
+        ),
+        (
+            SatochipError::Channel(oms_signer_api::ChannelError::Timeout).into(),
+            CardInitError::CardChannelFailed,
+        ),
+        (
+            SatochipError::CardRejected(0x9c17).into(),
+            CardInitError::CardSecurityFailure,
+        ),
+    ] {
+        assert_eq!(CardInitError::from(error), expected);
+    }
+}

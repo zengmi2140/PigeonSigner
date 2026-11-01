@@ -1,0 +1,401 @@
+use super::*;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+const ACCOUNT: &str = include_str!("../../../../test-vectors/ian-coleman/m7-account.json");
+
+fn vector() -> serde_json::Value {
+    serde_json::from_str(ACCOUNT).expect("A-014 account vector")
+}
+
+fn fixture_words() -> Vec<&'static str> {
+    let list = Language::English.word_list();
+    oms_signer_seed_testing::INTEGRATION_WORD_INDICES
+        .iter()
+        .map(|index| list[usize::from(*index)])
+        .collect()
+}
+
+#[derive(Default)]
+struct ScriptedConsole {
+    hidden: VecDeque<Vec<u8>>,
+    lines: VecDeque<String>,
+    shown: Vec<String>,
+    prompts: Vec<String>,
+    /// Set when the risk prompt is answered, for tests that interrupt the write.
+    on_risk_answer: Option<Arc<AtomicBool>>,
+}
+
+impl ScriptedConsole {
+    fn new(hidden: &[&[u8]], lines: &[&str]) -> Self {
+        Self {
+            hidden: hidden.iter().map(|bytes| bytes.to_vec()).collect(),
+            lines: lines.iter().map(|line| format!("{line}\n")).collect(),
+            ..Self::default()
+        }
+    }
+
+    fn with_backup(mut self) -> Self {
+        for word in fixture_words().into_iter().rev() {
+            self.hidden.push_front(word.as_bytes().to_vec());
+        }
+        self
+    }
+}
+
+impl Console for ScriptedConsole {
+    fn hidden(&mut self, prompt: &str, max_len: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+        self.prompts.push(prompt.to_owned());
+        let mut bytes = self.hidden.pop_front().ok_or("script ended")?;
+        bytes.push(b'\n');
+        read_hidden_line(&mut bytes.as_slice(), max_len)
+    }
+
+    fn line(&mut self, prompt: &str) -> Result<String, String> {
+        self.prompts.push(prompt.to_owned());
+        if prompt.starts_with("Type yes")
+            && let Some(flag) = &self.on_risk_answer
+        {
+            flag.store(true, Ordering::SeqCst);
+        }
+        self.lines
+            .pop_front()
+            .ok_or_else(|| "script ended".to_owned())
+    }
+
+    fn show(&mut self, text: &str) {
+        self.shown.push(text.to_owned());
+    }
+}
+
+struct NoCard(u32);
+
+impl CardSource for NoCard {
+    fn present(&mut self) -> Result<Arc<CardChannelAdapter>, String> {
+        self.0 += 1;
+        Err("no card".to_owned())
+    }
+}
+
+struct EmptyCard;
+
+impl CardChannel for EmptyCard {
+    fn transmit(&self, _: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        Ok(vec![0x90, 0x00])
+    }
+    fn is_connected(&self) -> bool {
+        true
+    }
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+    fn close(&self) {}
+}
+
+struct EmptyCards;
+
+impl CardSource for EmptyCards {
+    fn present(&mut self) -> Result<Arc<CardChannelAdapter>, String> {
+        Ok(CardChannelAdapter::new(Box::new(EmptyCard)))
+    }
+}
+
+fn signet_options() -> Options {
+    Options {
+        network: AppNetwork::Signet,
+        account: 0,
+        word_count: 12,
+        passphrase: false,
+    }
+}
+
+#[test]
+fn only_an_explicit_yes_confirms_the_risk_prompt() {
+    assert!(is_yes("yes\n"));
+    assert!(is_yes("  yes  "));
+    for answer in ["", "\n", "y", "YES", "yes please", "no"] {
+        assert!(!is_yes(answer), "{answer:?}");
+    }
+    assert!(RISK_PROMPT.starts_with("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试"));
+}
+
+#[test]
+fn words_are_looked_up_in_place() {
+    let mut word = Zeroizing::new(b" Zoo \r".to_vec());
+    assert_eq!(word_index(&mut word), Some(2047));
+    let mut word = Zeroizing::new(b"about".to_vec());
+    assert_eq!(word_index(&mut word), Some(3));
+    let mut word = Zeroizing::new(b"bitcoinz".to_vec());
+    assert_eq!(word_index(&mut word), None);
+    let mut word = Zeroizing::new(vec![0xff, 0xfe]);
+    assert_eq!(word_index(&mut word), None);
+}
+
+#[test]
+fn hidden_lines_are_bounded() {
+    assert_eq!(
+        read_hidden_line(&mut &b"1234\r\n"[..], 16)
+            .expect("line")
+            .as_slice(),
+        b"1234"
+    );
+    assert!(read_hidden_line(&mut &b"12345678901234567\n"[..], 16).is_err());
+    assert!(read_hidden_line(&mut &b"1234"[..], 16).is_err());
+}
+
+#[test]
+fn invalid_backups_stop_before_any_card_is_presented() {
+    let mut console = ScriptedConsole::new(&[], &[]);
+    for _ in 0..12 {
+        console.hidden.push_back(b"abandon".to_vec());
+    }
+    let mut cards = NoCard(0);
+    let error = run(&mut console, &mut cards, &signet_options()).expect_err("bad checksum");
+    assert!(error.contains("checksum"), "{error}");
+    assert_eq!(cards.0, 0);
+
+    let mut console = ScriptedConsole::new(&[b"notaword"], &[""]).with_backup();
+    console.hidden.rotate_right(1);
+    let account = {
+        let mut cards = NoCard(0);
+        let error = run(&mut console, &mut cards, &signet_options()).expect_err("no card");
+        assert_eq!(cards.0, 1);
+        error
+    };
+    assert_eq!(account, "no card");
+    assert!(
+        console
+            .shown
+            .iter()
+            .any(|line| line.contains("not a BIP39 English word")),
+        "an unknown word is asked again without echoing it"
+    );
+    assert!(
+        console
+            .shown
+            .iter()
+            .any(|line| line.contains("64d6b690") && line.contains("m/84h/1h/0h")),
+        "the public backup account is shown before the card step"
+    );
+}
+
+#[test]
+fn a_card_that_fails_identification_gets_no_pin_or_seed() {
+    let mut console = ScriptedConsole::new(&[], &[""]).with_backup();
+    let error = run(&mut console, &mut EmptyCards, &signet_options()).expect_err("bad card");
+    assert!(error.contains("no seed was sent"), "{error}");
+    assert!(
+        !console.prompts.iter().any(|prompt| prompt.contains("PIN")),
+        "no PIN is requested before the card is identified"
+    );
+}
+
+// The remaining tests drive the jCardSim-hosted SatochipApplet (task 7.7).
+// Opt-in: run ci/satochip-sim/build.sh, export OMS_SATOCHIP_SIM_CLASSPATH and
+// pass --ignored. Simulator results are not real-card evidence.
+
+fn simulator() -> Arc<crate::simulator::Simulator> {
+    crate::simulator::Simulator::from_environment().expect("simulator; see ci/satochip-sim")
+}
+
+fn assert_matches_vector(account: &CardInitAccount) {
+    let vector = vector();
+    assert_eq!(
+        hex::encode(&account.master_fingerprint),
+        vector["coleman_result"]["master_fingerprint"]
+    );
+    assert_eq!(account.path, "m/84h/1h/0h");
+    assert_eq!(
+        account.account_xpub,
+        vector["coleman_result"]["account_tpub"]
+    );
+    assert_eq!(
+        hex::encode(&account.child_0_0_public_key),
+        vector["coleman_result"]["child_0_0_public_key"]
+    );
+}
+
+/// Independent readback through the signing path, not the initialization session.
+fn assert_card_exports_vector(simulator: &Arc<crate::simulator::Simulator>, pin: &[u8]) {
+    use bitcoin::bip32::Xpub;
+    use oms_signer_api::Signer;
+    let channel: Arc<dyn oms_signer_api::CardChannel> =
+        CardChannelAdapter::new(Box::new(simulator.tap().expect("tap")));
+    let (signer, _) = oms_signer_satochip::SatochipSigner::authorize_first_use(
+        channel,
+        oms_signer_satochip::SecretPin::new(pin.to_vec()).expect("pin"),
+    )
+    .expect("card authorizes with the new PIN");
+    let path: oms_signer_api::DerivationPath = "m/84h/1h/0h".parse().expect("path");
+    let account = signer.get_account(&path).expect("card account");
+    let expected: Xpub = vector()["coleman_result"]["account_tpub"]
+        .as_str()
+        .expect("tpub")
+        .parse()
+        .expect("tpub");
+    assert_eq!(hex::encode(account.master_fingerprint), "64d6b690");
+    assert_eq!(account.public_key, expected.public_key.serialize());
+    assert_eq!(account.chain_code, expected.chain_code.to_bytes());
+    assert_eq!(
+        account.parent_fingerprint,
+        expected.parent_fingerprint.to_bytes()
+    );
+    signer.end_session();
+}
+
+fn inspect(simulator: &Arc<crate::simulator::Simulator>) -> CardInitCardState {
+    inspect_initialization_card(CardChannelAdapter::new(Box::new(
+        simulator.tap().expect("tap"),
+    )))
+    .expect("inspect")
+}
+
+#[test]
+#[ignore = "requires the opt-in jCardSim simulator (ci/satochip-sim/build.sh)"]
+fn simulator_initializes_a_blank_card_from_backup_and_reads_back() {
+    let simulator = simulator();
+    assert_eq!(inspect(&simulator), CardInitCardState::NeedsSetup);
+    let mut console = ScriptedConsole::new(&[b"123456", b"123456"], &["", "yes"]).with_backup();
+    let account = run(
+        &mut console,
+        &mut SimulatorCards(Arc::clone(&simulator)),
+        &signet_options(),
+    )
+    .expect("initialized");
+    assert_matches_vector(&account);
+    assert!(console.shown.iter().any(|line| line == RISK_PROMPT));
+    assert_eq!(inspect(&simulator), CardInitCardState::Seeded);
+    assert_card_exports_vector(&simulator, b"123456");
+
+    let mut again = ScriptedConsole::new(&[], &[""]).with_backup();
+    let error = run(
+        &mut again,
+        &mut SimulatorCards(Arc::clone(&simulator)),
+        &signet_options(),
+    )
+    .expect_err("seeded cards are refused");
+    assert!(error.contains("already contains a seed"), "{error}");
+}
+
+#[test]
+#[ignore = "requires the opt-in jCardSim simulator (ci/satochip-sim/build.sh)"]
+fn simulator_declined_risk_sends_no_seed_and_existing_pin_path_completes() {
+    let simulator = simulator();
+    let mut declined = ScriptedConsole::new(&[b"123456", b"123456"], &["", "no"]).with_backup();
+    let error = run(
+        &mut declined,
+        &mut SimulatorCards(Arc::clone(&simulator)),
+        &signet_options(),
+    )
+    .expect_err("declined");
+    assert!(error.contains("No seed was sent"), "{error}");
+    assert_eq!(
+        inspect(&simulator),
+        CardInitCardState::NeedsSeed,
+        "SETUP happened, the seed did not"
+    );
+
+    let mut wrong = ScriptedConsole::new(&[b"999999"], &[""]).with_backup();
+    let error = run(
+        &mut wrong,
+        &mut SimulatorCards(Arc::clone(&simulator)),
+        &signet_options(),
+    )
+    .expect_err("wrong PIN");
+    assert!(error.contains("4 attempt(s) remain"), "{error}");
+    assert!(error.contains("No seed was sent"), "{error}");
+
+    let mut existing = ScriptedConsole::new(&[b"123456"], &["", "yes"]).with_backup();
+    let account = run(
+        &mut existing,
+        &mut SimulatorCards(Arc::clone(&simulator)),
+        &signet_options(),
+    )
+    .expect("existing PIN path");
+    assert_matches_vector(&account);
+    assert_card_exports_vector(&simulator, b"123456");
+}
+
+/// Forwards the first command after `armed` is set, then loses its response.
+struct LossyTap {
+    inner: crate::simulator::SimulatorTap,
+    armed: Arc<AtomicBool>,
+    lost: Arc<AtomicU64>,
+    closed: AtomicBool,
+}
+
+impl CardChannel for LossyTap {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(CardChannelError::NotConnected);
+        }
+        let response = self.inner.transmit(apdu);
+        if self.armed.swap(false, Ordering::SeqCst) {
+            self.lost.fetch_add(1, Ordering::SeqCst);
+            self.closed.store(true, Ordering::SeqCst);
+            return Err(CardChannelError::Disconnected);
+        }
+        response
+    }
+    fn is_connected(&self) -> bool {
+        !self.closed.load(Ordering::SeqCst) && self.inner.is_connected()
+    }
+    fn set_timeout(&self, timeout_ms: u32) -> Result<(), CardChannelError> {
+        self.inner.set_timeout(timeout_ms)
+    }
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.inner.close();
+    }
+}
+
+struct LossyCards {
+    simulator: Arc<crate::simulator::Simulator>,
+    armed: Arc<AtomicBool>,
+    lost: Arc<AtomicU64>,
+}
+
+impl CardSource for LossyCards {
+    fn present(&mut self) -> Result<Arc<CardChannelAdapter>, String> {
+        Ok(CardChannelAdapter::new(Box::new(LossyTap {
+            inner: self.simulator.tap()?,
+            armed: Arc::clone(&self.armed),
+            lost: Arc::clone(&self.lost),
+            closed: AtomicBool::new(false),
+        })))
+    }
+}
+
+#[test]
+#[ignore = "requires the opt-in jCardSim simulator (ci/satochip-sim/build.sh)"]
+fn simulator_lost_import_response_is_resolved_by_readback_after_reconnect() {
+    let simulator = simulator();
+    let armed = Arc::new(AtomicBool::new(false));
+    let lost = Arc::new(AtomicU64::new(0));
+    let mut console = ScriptedConsole::new(&[b"123456", b"123456"], &["", "yes", ""]).with_backup();
+    console.on_risk_answer = Some(Arc::clone(&armed));
+    let account = run(
+        &mut console,
+        &mut LossyCards {
+            simulator: Arc::clone(&simulator),
+            armed,
+            lost: Arc::clone(&lost),
+        },
+        &signet_options(),
+    )
+    .expect("reconnect resolves the unknown IMPORT result");
+    assert_eq!(
+        lost.load(Ordering::SeqCst),
+        1,
+        "the IMPORT response was lost"
+    );
+    assert!(
+        console
+            .prompts
+            .iter()
+            .any(|prompt| prompt.starts_with("Card connection lost")),
+        "the user is asked to present the same card"
+    );
+    assert_matches_vector(&account);
+    assert_card_exports_vector(&simulator, b"123456");
+}

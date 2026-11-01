@@ -2,7 +2,7 @@
 use crate::backend::SessionBackend;
 use oms_core::CurrentWallet;
 use oms_signer_satochip::SecretPin;
-use oms_signer_seed::SeedImport;
+use oms_signer_seed::{CardInitializationMaterial, GeneratedMnemonic, SeedImport};
 use std::{
     fmt,
     sync::{Arc, Mutex},
@@ -47,6 +47,36 @@ impl SessionPin {
         let mut copy = Zeroizing::new(self.0.to_vec());
         SecretPin::new(std::mem::take(&mut *copy)).map_err(|_| crate::SessionError::InvalidPin)
     }
+
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        self.0.as_slice() == other.0.as_slice()
+    }
+}
+
+/// A freshly generated mnemonic for card initialization; only word indices leave it.
+#[derive(uniffi::Object)]
+pub struct CardInitGeneration {
+    pub(crate) mnemonic: Mutex<GeneratedMnemonic>,
+}
+
+/// Existing-backup entry (keyboard or SeedQR) for card initialization.
+#[derive(uniffi::Object)]
+pub struct CardInitBackupEntry {
+    pub(crate) entry: Mutex<SeedImport>,
+}
+
+/// Seed and independently derived public account, waiting for a card PIN.
+#[derive(uniffi::Object)]
+pub struct CardInitMaterial {
+    pub(crate) material: Mutex<Option<CardInitializationMaterial>>,
+    pub(crate) account: crate::CardInitAccount,
+}
+
+/// One card initialization session; separate from every signing session.
+#[derive(uniffi::Object)]
+pub struct CardInitSession {
+    pub(crate) card: Box<dyn crate::initialization::InitializationCard>,
+    pub(crate) account: crate::CardInitAccount,
 }
 
 pub(crate) struct WalletOperation<'a>(&'a WalletSession);
@@ -104,6 +134,55 @@ impl fmt::Debug for SessionPin {
 impl fmt::Debug for WalletState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for CardInitGeneration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for CardInitBackupEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for CardInitMaterial {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for CardInitSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl Drop for CardInitGeneration {
+    fn drop(&mut self) {
+        self.mnemonic
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel();
+    }
+}
+impl Drop for CardInitBackupEntry {
+    fn drop(&mut self) {
+        self.entry
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .close();
+    }
+}
+impl Drop for CardInitMaterial {
+    fn drop(&mut self) {
+        self.material
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+}
+impl Drop for CardInitSession {
+    fn drop(&mut self) {
+        self.card.cancel();
     }
 }
 impl Drop for SeedEntry {

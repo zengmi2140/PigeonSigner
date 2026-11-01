@@ -3,7 +3,10 @@
 use oms_signer_api::{DerivationPath, Signer, SignerError};
 
 use crate::worker::on_secret_thread;
-use crate::{Passphrase, SeedError, SeedImport, SeedQrScan, SeedSigner, WordIndices};
+use crate::{
+    CardInitializationMaterial, GenerationError, Passphrase, SeedError, SeedImport, SeedQrScan,
+    SeedSigner, WordIndices,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportStage {
@@ -103,6 +106,25 @@ impl SeedImport {
         self.signer = Some(signer);
         self.stage = ImportStage::AwaitingFingerprint;
         Ok(fingerprint)
+    }
+
+    /// Consumes the entered backup for card initialization instead of seed signing.
+    /// The import ends whether or not derivation succeeds.
+    pub fn finish_card_initialization(
+        &mut self,
+        passphrase: Passphrase,
+        network: bitcoin::Network,
+        path: &DerivationPath,
+    ) -> Result<CardInitializationMaterial, ImportError> {
+        self.require(ImportStage::AwaitingPassphrase)?;
+        let words = std::mem::take(&mut self.words);
+        self.close();
+        CardInitializationMaterial::from_backup(words, passphrase, network, path).map_err(|error| {
+            match error {
+                GenerationError::Seed(error) => ImportError::Seed(error),
+                _ => ImportError::Seed(SeedError::Internal),
+            }
+        })
     }
 
     pub fn confirm_fingerprint(&mut self, expected: [u8; 4]) -> Result<SeedSigner, ImportError> {

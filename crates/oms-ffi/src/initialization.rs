@@ -1,0 +1,596 @@
+//! Card initialization assembly: seed entry, public expectations and the Satochip
+//! write session. Platform code only sees word indices, progress and public results.
+
+use crate::secret::SessionPin;
+use crate::{
+    AppNetwork, CardChannelAdapter, CardInitBackupEntry, CardInitGeneration, CardInitMaterial,
+    CardInitSession, ImportStep, PendingCardPin,
+};
+use oms_core::bip84_account_path;
+use oms_signer_api::CardChannel as SignerCardChannel;
+use oms_signer_satochip::{
+    ExpectedCardAccount, InitializationCardState, InitializationError, InitializationPinKind,
+    InitializationProgress, InitializationSession, InitializationTermination, SatochipError,
+    SecretPin,
+};
+use oms_signer_seed::{
+    CardInitializationMaterial, ExpectedInitializationAccount, GeneratedMnemonic, GenerationError,
+    ImportError, ImportStage, Passphrase, SeedError, SeedImport,
+};
+use std::sync::{Arc, Mutex, MutexGuard};
+use zeroize::Zeroizing;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardInitCardState {
+    NeedsSetup,
+    NeedsSeed,
+    Seeded,
+}
+
+/// `New` sets the PIN during SETUP; `Existing` is the PIN of an already set-up card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardInitPinKind {
+    New,
+    Existing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardInitStep {
+    AwaitingCard,
+    AwaitingIdentity,
+    AwaitingRiskConfirmation,
+    ReadyToWrite,
+    Completed,
+    Ended,
+}
+
+/// What the user may conclude when the session stops; cancelling never rolls back the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardInitOutcome {
+    SeedNotSent,
+    ResultUnknownKeepBackup,
+    ReadbackMatched,
+}
+
+/// Public account derived from the backup before any card is touched.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CardInitAccount {
+    pub network: AppNetwork,
+    pub account: u32,
+    pub path: String,
+    pub master_fingerprint: Vec<u8>,
+    pub account_xpub: String,
+    pub child_0_0_public_key: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Error)]
+pub enum CardInitError {
+    InvalidState,
+    Busy,
+    Ended,
+    NotReady,
+    InvalidWordCount,
+    WordOutOfRange,
+    TooManyWords,
+    InvalidChecksum,
+    InvalidPassphrase,
+    PassphraseMismatch,
+    InvalidFrame,
+    MultipleCodes,
+    NotSeedQr,
+    DecoderFailure,
+    RandomUnavailable,
+    InvalidPosition,
+    BackupIncomplete,
+    BackupOutOfOrder,
+    BackupMismatch { position: u32 },
+    BackupNotVerified,
+    InvalidAccount,
+    InvalidPin,
+    PinMismatch,
+    AlreadySeeded,
+    PartialSetup,
+    CardStateChanged,
+    ReadbackMismatch,
+    WrongPin { remaining: u8 },
+    RiskDeclined,
+    CardAppletUnavailable,
+    CardUnsupportedProfile,
+    CardTwoFactorEnabled,
+    CardPinRejected,
+    CardPinBlocked,
+    CardChannelFailed,
+    CardSecurityFailure,
+    InvalidCardIdentity,
+    Internal,
+}
+
+impl std::fmt::Display for CardInitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for CardInitError {}
+
+impl From<SeedError> for CardInitError {
+    fn from(error: SeedError) -> Self {
+        match error {
+            SeedError::InvalidWordCount => Self::InvalidWordCount,
+            SeedError::TooManyWords => Self::TooManyWords,
+            SeedError::WordIndexOutOfRange => Self::WordOutOfRange,
+            SeedError::InvalidChecksum => Self::InvalidChecksum,
+            SeedError::PassphraseNotUtf8 => Self::InvalidPassphrase,
+            SeedError::InvalidFrame => Self::InvalidFrame,
+            SeedError::MultipleCodes => Self::MultipleCodes,
+            SeedError::NotASeedQr => Self::NotSeedQr,
+            SeedError::DecoderFailure => Self::DecoderFailure,
+            SeedError::Internal => Self::Internal,
+        }
+    }
+}
+
+impl From<ImportError> for CardInitError {
+    fn from(error: ImportError) -> Self {
+        match error {
+            ImportError::InvalidState => Self::InvalidState,
+            ImportError::Seed(error) => error.into(),
+            ImportError::FingerprintMismatch | ImportError::Backend(_) => Self::Internal,
+        }
+    }
+}
+
+impl From<GenerationError> for CardInitError {
+    fn from(error: GenerationError) -> Self {
+        match error {
+            GenerationError::InvalidWordCount => Self::InvalidWordCount,
+            GenerationError::RandomUnavailable => Self::RandomUnavailable,
+            GenerationError::InvalidPosition => Self::InvalidPosition,
+            GenerationError::InvalidWordIndex => Self::WordOutOfRange,
+            GenerationError::BackupIncomplete => Self::BackupIncomplete,
+            GenerationError::BackupOutOfOrder => Self::BackupOutOfOrder,
+            GenerationError::BackupMismatch { position } => Self::BackupMismatch {
+                position: u32::try_from(position).unwrap_or(u32::MAX),
+            },
+            GenerationError::BackupNotVerified => Self::BackupNotVerified,
+            GenerationError::PassphraseMismatch => Self::PassphraseMismatch,
+            GenerationError::Ended => Self::Ended,
+            GenerationError::Seed(error) => error.into(),
+            GenerationError::InvalidEntropyLength | GenerationError::DerivationFailed => {
+                Self::Internal
+            }
+        }
+    }
+}
+
+impl From<InitializationError> for CardInitError {
+    fn from(error: InitializationError) -> Self {
+        match error {
+            InitializationError::Backend(error) => map_satochip_error(error),
+            InitializationError::InvalidResponse => Self::CardSecurityFailure,
+            InitializationError::AlreadySeeded => Self::AlreadySeeded,
+            InitializationError::PartialSetup => Self::PartialSetup,
+            InitializationError::CardStateChanged => Self::CardStateChanged,
+            InitializationError::InvalidExpectedAccount => Self::InvalidAccount,
+            InitializationError::ReadbackMismatch => Self::ReadbackMismatch,
+            InitializationError::WrongPin { remaining } => Self::WrongPin { remaining },
+            InitializationError::Busy => Self::Busy,
+            InitializationError::Ended => Self::Ended,
+            InitializationError::NotReady => Self::NotReady,
+            InitializationError::RiskDeclined => Self::RiskDeclined,
+        }
+    }
+}
+
+fn map_satochip_error(error: SatochipError) -> CardInitError {
+    match error {
+        SatochipError::InvalidPinLength => CardInitError::InvalidPin,
+        SatochipError::AppletUnavailable => CardInitError::CardAppletUnavailable,
+        SatochipError::UnsupportedApplet
+        | SatochipError::UnsupportedProtocol
+        | SatochipError::SecureChannelNotRequired => CardInitError::CardUnsupportedProfile,
+        SatochipError::TwoFactorEnabled => CardInitError::CardTwoFactorEnabled,
+        SatochipError::WrongPin => CardInitError::CardPinRejected,
+        SatochipError::PinBlocked => CardInitError::CardPinBlocked,
+        SatochipError::InvalidAuthentikey | SatochipError::IdentityMismatch => {
+            CardInitError::InvalidCardIdentity
+        }
+        SatochipError::Channel(_) => CardInitError::CardChannelFailed,
+        SatochipError::SessionEnded => CardInitError::Ended,
+        _ => CardInitError::CardSecurityFailure,
+    }
+}
+
+impl From<InitializationProgress> for CardInitStep {
+    fn from(progress: InitializationProgress) -> Self {
+        match progress {
+            InitializationProgress::AwaitingCard => Self::AwaitingCard,
+            InitializationProgress::AwaitingIdentity => Self::AwaitingIdentity,
+            InitializationProgress::AwaitingRiskConfirmation => Self::AwaitingRiskConfirmation,
+            InitializationProgress::ReadyToWrite => Self::ReadyToWrite,
+            InitializationProgress::Completed => Self::Completed,
+            InitializationProgress::Ended => Self::Ended,
+        }
+    }
+}
+
+impl From<InitializationTermination> for CardInitOutcome {
+    fn from(termination: InitializationTermination) -> Self {
+        match termination {
+            InitializationTermination::SeedNotSent => Self::SeedNotSent,
+            InitializationTermination::ResultUnknownKeepBackup => Self::ResultUnknownKeepBackup,
+            InitializationTermination::ReadbackMatched => Self::ReadbackMatched,
+        }
+    }
+}
+
+/// The card-side write session. Production uses `InitializationSession`; the
+/// seam keeps the FFI assembly testable without a card.
+pub(crate) trait InitializationCard: Send + Sync {
+    fn progress(&self) -> Result<InitializationProgress, InitializationError>;
+    fn connect(
+        &self,
+        channel: Arc<dyn SignerCardChannel>,
+    ) -> Result<InitializationProgress, InitializationError>;
+    fn verify_identity(&self) -> Result<InitializationProgress, InitializationError>;
+    fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError>;
+    fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError>;
+    fn cancel(&self) -> InitializationTermination;
+    fn termination(&self) -> InitializationTermination;
+}
+
+impl InitializationCard for InitializationSession {
+    fn progress(&self) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::progress(self)
+    }
+    fn connect(
+        &self,
+        channel: Arc<dyn SignerCardChannel>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::connect(self, channel)
+    }
+    fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::verify_identity(self)
+    }
+    fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
+        InitializationSession::confirm_risk(self, accepted)
+    }
+    fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::write_and_verify(self)
+    }
+    fn cancel(&self) -> InitializationTermination {
+        InitializationSession::cancel(self)
+    }
+    fn termination(&self) -> InitializationTermination {
+        InitializationSession::termination(self)
+    }
+}
+
+pub(crate) type CardFactory = dyn Fn(
+    Zeroizing<[u8; 64]>,
+    SecretPin,
+    InitializationPinKind,
+    ExpectedCardAccount,
+) -> Result<Box<dyn InitializationCard>, InitializationError>;
+
+/// Read-only card identification (SELECT, GET_STATUS) that picks the PIN page.
+/// No PIN is sent and the channel is closed afterwards.
+#[uniffi::export]
+pub fn inspect_initialization_card(
+    channel: Arc<CardChannelAdapter>,
+) -> Result<CardInitCardState, CardInitError> {
+    let result = InitializationSession::inspect(channel.as_ref());
+    SignerCardChannel::close(channel.as_ref());
+    Ok(match result? {
+        InitializationCardState::NeedsSetup => CardInitCardState::NeedsSetup,
+        InitializationCardState::NeedsSeed => CardInitCardState::NeedsSeed,
+        InitializationCardState::Seeded => CardInitCardState::Seeded,
+    })
+}
+
+fn account_path(
+    network: AppNetwork,
+    account: u32,
+) -> Result<oms_signer_api::DerivationPath, CardInitError> {
+    bip84_account_path(network.into(), account).map_err(|_| CardInitError::InvalidAccount)
+}
+
+fn material_handle(
+    material: CardInitializationMaterial,
+    network: AppNetwork,
+    account: u32,
+) -> Result<Arc<CardInitMaterial>, CardInitError> {
+    let view = account_view(material.account(), network, account)?;
+    Ok(Arc::new(CardInitMaterial {
+        material: Mutex::new(Some(material)),
+        account: view,
+    }))
+}
+
+fn account_view(
+    expected: &ExpectedInitializationAccount,
+    network: AppNetwork,
+    account: u32,
+) -> Result<CardInitAccount, CardInitError> {
+    Ok(CardInitAccount {
+        network,
+        account,
+        path: expected.path.to_string(),
+        master_fingerprint: expected.master_fingerprint.to_vec(),
+        account_xpub: expected.account_xpub_text()?,
+        child_0_0_public_key: expected.child_0_0_public_key.to_vec(),
+    })
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, CardInitError> {
+    mutex.lock().map_err(|_| CardInitError::Internal)
+}
+
+#[uniffi::export]
+impl CardInitGeneration {
+    /// Generates a new 12- or 24-word mnemonic from the operating system CSPRNG.
+    #[uniffi::constructor]
+    pub fn new(word_count: u32) -> Result<Arc<Self>, CardInitError> {
+        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
+        Ok(Arc::new(Self {
+            mnemonic: Mutex::new(GeneratedMnemonic::generate(count)?),
+        }))
+    }
+
+    /// Erases the current words and any reentry, then generates again.
+    pub fn regenerate(&self, word_count: u32) -> Result<(), CardInitError> {
+        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
+        Ok(lock(&self.mnemonic)?.regenerate(count)?)
+    }
+
+    pub fn word_count(&self) -> Result<u32, CardInitError> {
+        Ok(lock(&self.mnemonic)?.word_count() as u32)
+    }
+
+    /// One BIP39 word index for the zero-based position, for controlled drawing.
+    pub fn word_at(&self, position: u32) -> Result<u16, CardInitError> {
+        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
+        Ok(lock(&self.mnemonic)?.word_at(position)?)
+    }
+
+    pub fn set_verification_word(&self, position: u32, index: u16) -> Result<(), CardInitError> {
+        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
+        Ok(lock(&self.mnemonic)?.set_verification_word(position, index)?)
+    }
+
+    pub fn verify_backup(&self) -> Result<(), CardInitError> {
+        Ok(lock(&self.mnemonic)?.verify_backup()?)
+    }
+
+    /// An empty passphrase and confirmation is the explicit no-passphrase choice.
+    pub fn finish(
+        &self,
+        passphrase: Vec<u8>,
+        confirmation: Vec<u8>,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let passphrase = Passphrase::from_bytes(passphrase);
+        let confirmation = Passphrase::from_bytes(confirmation);
+        let path = account_path(network, account)?;
+        let core_network: oms_core::Network = network.into();
+        let material = lock(&self.mnemonic)?.finish(
+            passphrase,
+            confirmation,
+            core_network.to_bitcoin(),
+            &path,
+        )?;
+        material_handle(material, network, account)
+    }
+
+    pub fn cancel(&self) {
+        self.mnemonic
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cancel();
+    }
+}
+
+#[uniffi::export]
+impl CardInitBackupEntry {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            entry: Mutex::new(SeedImport::new()),
+        })
+    }
+
+    pub fn step(&self) -> Result<ImportStep, CardInitError> {
+        Ok(match lock(&self.entry)?.stage() {
+            ImportStage::EnteringWords => ImportStep::Words,
+            ImportStage::AwaitingPassphrase => ImportStep::Passphrase,
+            ImportStage::AwaitingFingerprint | ImportStage::Ended => ImportStep::Ended,
+        })
+    }
+
+    pub fn word_count(&self) -> Result<u32, CardInitError> {
+        Ok(lock(&self.entry)?.word_count() as u32)
+    }
+
+    pub fn push_word(&self, index: u16) -> Result<(), CardInitError> {
+        Ok(lock(&self.entry)?.push_word(index)?)
+    }
+
+    pub fn pop_word(&self) -> Result<(), CardInitError> {
+        Ok(lock(&self.entry)?.pop_word()?)
+    }
+
+    pub fn clear_words(&self) -> Result<(), CardInitError> {
+        Ok(lock(&self.entry)?.clear_words()?)
+    }
+
+    pub fn finish_words(&self) -> Result<(), CardInitError> {
+        Ok(lock(&self.entry)?.finish_words()?)
+    }
+
+    pub fn scan_frame(
+        &self,
+        luma: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> Result<bool, CardInitError> {
+        let mut luma = Zeroizing::new(luma);
+        Ok(lock(&self.entry)?.scan_frame(std::mem::take(&mut *luma), width, height)?)
+    }
+
+    /// Ends the entry and derives the public account the card must read back.
+    pub fn choose_passphrase(
+        &self,
+        passphrase: Vec<u8>,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let passphrase = Passphrase::from_bytes(passphrase);
+        let mut entry = lock(&self.entry)?;
+        let path = match account_path(network, account) {
+            Ok(path) => path,
+            Err(error) => {
+                entry.close();
+                return Err(error);
+            }
+        };
+        let core_network: oms_core::Network = network.into();
+        let material =
+            entry.finish_card_initialization(passphrase, core_network.to_bitcoin(), &path)?;
+        material_handle(material, network, account)
+    }
+
+    pub fn cancel(&self) {
+        self.entry.lock().unwrap_or_else(|e| e.into_inner()).close();
+    }
+}
+
+#[uniffi::export]
+impl CardInitMaterial {
+    pub fn account(&self) -> CardInitAccount {
+        self.account.clone()
+    }
+
+    /// Moves the seed into a card session. A new PIN needs a matching
+    /// confirmation; an existing PIN takes none. Both PIN handles are consumed.
+    /// A PIN mismatch keeps this material so the user can enter the PIN again.
+    pub fn begin(
+        &self,
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+    ) -> Result<Arc<CardInitSession>, CardInitError> {
+        self.begin_using(pin, confirmation, pin_kind, &|seed, pin, kind, expected| {
+            InitializationSession::new(seed, pin, kind, expected)
+                .map(|session| Box::new(session) as Box<dyn InitializationCard>)
+        })
+    }
+
+    pub fn cancel(&self) {
+        self.material
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+}
+
+impl CardInitMaterial {
+    pub(crate) fn begin_using(
+        &self,
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+        factory: &CardFactory,
+    ) -> Result<Arc<CardInitSession>, CardInitError> {
+        let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
+        let confirmation = confirmation
+            .map(|confirmation| confirmation.take().map_err(|_| CardInitError::InvalidPin))
+            .transpose()?;
+        let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
+        drop(confirmation);
+        let secret = pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?;
+        drop(pin);
+        let material = lock(&self.material)?
+            .take()
+            .ok_or(CardInitError::InvalidState)?;
+        let account = material.account();
+        let expected = ExpectedCardAccount {
+            path: account.path.clone(),
+            account_xpub: account.account_xpub,
+            child_0_0_public_key: account.child_0_0_public_key,
+        };
+        let card = factory(
+            material.into_card_initialization_seed(),
+            secret,
+            kind,
+            expected,
+        )?;
+        Ok(Arc::new(CardInitSession {
+            card,
+            account: self.account.clone(),
+        }))
+    }
+}
+
+fn checked_pin_kind(
+    pin: &SessionPin,
+    confirmation: Option<&SessionPin>,
+    pin_kind: CardInitPinKind,
+) -> Result<InitializationPinKind, CardInitError> {
+    match (pin_kind, confirmation) {
+        (CardInitPinKind::New, Some(confirmation)) if pin.matches(confirmation) => {
+            Ok(InitializationPinKind::New)
+        }
+        (CardInitPinKind::New, _) => Err(CardInitError::PinMismatch),
+        (CardInitPinKind::Existing, None) => Ok(InitializationPinKind::Existing),
+        (CardInitPinKind::Existing, Some(_)) => Err(CardInitError::InvalidState),
+    }
+}
+
+#[uniffi::export]
+impl CardInitSession {
+    pub fn progress(&self) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.progress()?.into())
+    }
+
+    /// Expected public account; on `Completed` the card read it back byte for byte.
+    pub fn account(&self) -> CardInitAccount {
+        self.account.clone()
+    }
+
+    /// One tap. The first tap sends the PIN and stops for identity verification;
+    /// a reconnect verifies the locked identity before any PIN.
+    pub fn connect(&self, channel: Arc<CardChannelAdapter>) -> Result<CardInitStep, CardInitError> {
+        let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
+        match self.card.connect(signer_channel) {
+            Ok(progress) => Ok(progress.into()),
+            Err(error) => {
+                SignerCardChannel::close(channel.as_ref());
+                Err(error.into())
+            }
+        }
+    }
+
+    pub fn verify_identity(&self) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.verify_identity()?.into())
+    }
+
+    /// The unified risk prompt answer; declining ends the session without sending the seed.
+    pub fn confirm_risk(&self, accepted: bool) -> Result<CardInitStep, CardInitError> {
+        self.card.confirm_risk(accepted)?;
+        Ok(self.card.progress()?.into())
+    }
+
+    pub fn write_and_verify(&self) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.write_and_verify()?.into())
+    }
+
+    pub fn outcome(&self) -> CardInitOutcome {
+        self.card.termination().into()
+    }
+
+    /// Ends the phone session and erases its secrets; it does not undo card commands.
+    pub fn cancel(&self) -> CardInitOutcome {
+        self.card.cancel().into()
+    }
+}

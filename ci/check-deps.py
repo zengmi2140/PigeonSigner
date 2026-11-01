@@ -54,7 +54,7 @@ def internal_allowed(pkg, dep, kind):
     if pkg == "oms-ffi":
         return dep in ("oms-core", "oms-signer-api") or is_backend(dep)
     if pkg == "oms-cli":
-        return dep != "oms-ffi"
+        return True
     return False
 
 

@@ -53,6 +53,15 @@ pub struct ExpectedInitializationAccount {
     pub child_0_0_public_key: [u8; 33],
 }
 
+impl ExpectedInitializationAccount {
+    /// Base58 account extended public key (xpub or tpub) for display.
+    pub fn account_xpub_text(&self) -> Result<String, GenerationError> {
+        Xpub::decode(&self.account_xpub)
+            .map(|xpub| xpub.to_string())
+            .map_err(|_| GenerationError::DerivationFailed)
+    }
+}
+
 impl GeneratedMnemonic {
     /// Generate a new 12- or 24-word backup from the operating system CSPRNG.
     pub fn generate(word_count: usize) -> Result<Self, GenerationError> {

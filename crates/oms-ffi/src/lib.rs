@@ -5,14 +5,22 @@ uniffi::setup_scaffolding!();
 mod backend;
 mod card;
 mod identity;
+mod initialization;
 mod review;
 mod secret;
 mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
+pub use initialization::{
+    CardInitAccount, CardInitCardState, CardInitError, CardInitOutcome, CardInitPinKind,
+    CardInitStep, inspect_initialization_card,
+};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
-pub use secret::{PendingCardPin, SeedEntry, Transaction, WalletSession};
+pub use secret::{
+    CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession, PendingCardPin,
+    SeedEntry, Transaction, WalletSession,
+};
 pub use types::{
     AccountExportView, AddressChain, AddressMatch, AddressResult, AppNetwork, ImportStep,
     SessionError, WalletSnapshot,
@@ -42,6 +50,10 @@ mod signing_tests;
 #[cfg(test)]
 #[path = "../tests/unit/card_session.rs"]
 mod card_session_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/initialization.rs"]
+mod initialization_tests;
 
 mod qr;
 pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};
