@@ -1,0 +1,18 @@
+{
+  "tool": "Ian Coleman BIP39 0.5.6",
+  "tool_sha256": "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a",
+  "operated_by": "AI, installed Playwright Chromium headless, offline context, all non-file requests aborted",
+  "browser_version": "145.0.7632.6",
+  "input_fixture": "A-014 public word indices",
+  "network": "BTC - Bitcoin Testnet (signet encoding)",
+  "path": "m/84h/1h/0h",
+  "passphrase": "",
+  "blocked_non_file_requests": [],
+  "output": {
+    "account_vpub": "vpub5YHsxazwYQBgWWmjQ3gpB25xWbZDtTGeUEviqkq9WnZestJNqGuCkocueZtRuHddHHiGWf2HKQTQTRdjAP7uMGE9yUSAdYynFureFarjtZu",
+    "path": "m/84'/1'/0'/0/0",
+    "child_0_0_public_key": "03c3e80ee1f78b7fe4a202020814a48626ed555ac38562ce1bad4bc461e2cd013f",
+    "child_0_0_address": "tb1q4re68tprhwfen98m3y775c77zpd8h4d24zvwpl",
+    "master_tpub": "tpubD6NzVbkrYhZ4Xhg65J345tV4WwLRhd7eUzvunKrKgo31DjARYViHyXmBp78GuvtRwTTX7V2mqtJPQw8NT85ipoabZF7DcmakUqAkrpqn3ND"
+  }
+}
