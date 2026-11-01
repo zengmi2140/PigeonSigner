@@ -1,0 +1,37 @@
+{
+  "source": {
+    "url": "https://github.com/Toporin/SatochipApplet/blob/c3baeb6b1b84f5bdd05b47bbf2dd9cf8631c11ef/src/org/satochip/applet/CardEdge.java",
+    "sha256": "469d752a475deb046acf440103b0bae86ab21ed7f5e1ee076d2d544c2d6e8d5b",
+    "approval": "A-078",
+    "scope": "Public protocol facts; confirmation, target comparison and strict sequence are A-077 client policy"
+  },
+  "select_hex": "00a40400085361746f43686970",
+  "status_hex": "b03c0000",
+  "reset_hex": "b0ff0000",
+  "round_responses": ["ff04", "ff03", "ff02", "ff01", "ff00"],
+  "reject_responses": ["", "ff", "9000", "ffff", "ff05", "ff03", "00ff04", "6d00"],
+  "states": {
+    "seeded": "000c00050501010100010101",
+    "unseeded": "000c00050501010100000101",
+    "locked": "000c00050001010100010101",
+    "blank": "000c00050000000000000001",
+    "two_factor": "000c00050501010101010101",
+    "unsupported": "001000010501010100010101"
+  },
+  "applet_behaviors": {
+    "power_cycle_between_rounds": true,
+    "duplicate_reset_without_power_cycle": "ffff",
+    "status_between_rounds_restarts_countdown": true,
+    "select_does_not_restart_countdown": true,
+    "pin_required": false,
+    "empty_response_data": true
+  },
+  "client_policy": {
+    "confirm_before_first_reset": true,
+    "target_id_nonempty_max_bytes": 32,
+    "different_target_sends_no_apdu": true,
+    "unknown_result_read_only": true,
+    "cancel_discards_late_results": true,
+    "state_never_persisted": true
+  }
+}

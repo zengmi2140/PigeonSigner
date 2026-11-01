@@ -5,6 +5,8 @@ import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.nfc.TagLostException
 import android.nfc.tech.IsoDep
+import android.os.Handler
+import android.os.Looper
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.lang.ref.WeakReference
@@ -36,9 +38,16 @@ internal class AndroidNfcReaderPlatform(activity: Activity) : NfcReaderPlatform 
         val owner = activity.get() ?: return
         adapter?.disableReaderMode(owner)
     }
+
+    override fun waitForRemoval(tag: NfcTagHandle, onRemoved: () -> Unit): Boolean {
+        val handle = tag as? AndroidNfcTagHandle ?: return false
+        return adapter?.ignore(handle.tag, 1000, { onRemoved() }, Handler(Looper.getMainLooper())) == true
+    }
 }
 
-private class AndroidNfcTagHandle(val tag: Tag) : NfcTagHandle
+private class AndroidNfcTagHandle(val tag: Tag) : NfcTagHandle {
+    override val identifier: ByteArray get() = tag.id.copyOf()
+}
 
 internal class AndroidIsoDepTransportFactory : IsoDepTransportFactory {
     override fun open(tag: NfcTagHandle): IsoDepTransport? {

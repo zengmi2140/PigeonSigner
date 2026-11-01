@@ -29,3 +29,5 @@ python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固�
 ```bash
 python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 ```
+
+`factory-reset.json`（A-078）固定恢复出厂公开协议及 A-077 客户端合同；来源沿用 sources.json 的 Applet c3baeb6b，真实 Applet 的模拟验证单独记报告，不能替代物理 NFC/真卡。

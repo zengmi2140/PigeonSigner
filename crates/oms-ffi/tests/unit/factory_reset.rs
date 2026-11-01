@@ -1,0 +1,127 @@
+use crate::{
+    CardChannel, CardChannelAdapter, CardChannelError, CardResetError, CardResetOutcome,
+    CardResetSession, CardResetStep,
+};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Calls {
+    commands: Vec<Vec<u8>>,
+    closes: u32,
+}
+struct Channel {
+    calls: Arc<Mutex<Calls>>,
+    replies: Mutex<VecDeque<Vec<u8>>>,
+}
+impl CardChannel for Channel {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        self.calls.lock().unwrap().commands.push(apdu);
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or(CardChannelError::Timeout)
+    }
+    fn is_connected(&self) -> bool {
+        self.calls.lock().unwrap().closes == 0
+    }
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+    fn close(&self) {
+        self.calls.lock().unwrap().closes += 1;
+    }
+}
+fn channel(replies: Vec<Vec<u8>>) -> (Arc<CardChannelAdapter>, Arc<Mutex<Calls>>) {
+    let calls = Arc::new(Mutex::new(Calls::default()));
+    (
+        CardChannelAdapter::new(Box::new(Channel {
+            calls: calls.clone(),
+            replies: Mutex::new(replies.into()),
+        })),
+        calls,
+    )
+}
+fn inspect(session: &CardResetSession) {
+    let (channel, _) = channel(vec![
+        vec![0x90, 0],
+        vec![0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90, 0],
+    ]);
+    assert_eq!(
+        session.inspect(channel, vec![1, 2, 3, 4]).unwrap().step,
+        CardResetStep::AwaitingConfirmation
+    );
+}
+
+#[test]
+fn reset_ffi_rejects_missing_and_changed_target_before_any_apdu() {
+    for id in [vec![], vec![0; 33]] {
+        let session = CardResetSession::new();
+        let (channel, calls) = channel(vec![]);
+        assert_eq!(
+            session.inspect(channel, id),
+            Err(CardResetError::TargetUnavailable)
+        );
+        assert!(calls.lock().unwrap().commands.is_empty());
+        assert_eq!(calls.lock().unwrap().closes, 1);
+    }
+    let session = CardResetSession::new();
+    inspect(&session);
+    session.confirm(true).unwrap();
+    let (channel, calls) = channel(vec![]);
+    assert_eq!(
+        session.reset_tap(channel, vec![4, 3, 2, 1]),
+        Err(CardResetError::TargetChanged)
+    );
+    assert!(calls.lock().unwrap().commands.is_empty());
+    assert_eq!(session.progress().unwrap().step, CardResetStep::Ended);
+}
+
+#[test]
+fn reset_ffi_confirmation_and_final_readback_follow_the_backend() {
+    let session = CardResetSession::new();
+    inspect(&session);
+    session.confirm(true).unwrap();
+    for remaining in (0..5).rev() {
+        let (channel, calls) = channel(vec![vec![0x90, 0], vec![0xff, remaining]]);
+        let progress = session.reset_tap(channel, vec![1, 2, 3, 4]).unwrap();
+        assert_eq!(progress.completed_rounds, 5 - remaining);
+        assert_eq!(calls.lock().unwrap().closes, 1);
+    }
+    assert_eq!(
+        session.progress().unwrap().outcome,
+        CardResetOutcome::ResetReported
+    );
+    let (channel, _) = channel(vec![
+        vec![0x90, 0],
+        vec![0, 12, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0x90, 0],
+    ]);
+    let result = session.verify(channel, vec![1, 2, 3, 4]).unwrap();
+    assert_eq!(result.step, CardResetStep::Completed);
+    assert_eq!(result.outcome, CardResetOutcome::VerifiedBlank);
+    session.cancel();
+    assert_eq!(session.progress().unwrap().step, CardResetStep::Ended);
+    assert_eq!(session.outcome(), CardResetOutcome::VerifiedBlank);
+}
+
+#[test]
+fn reset_ffi_decline_and_transport_failure_never_rearm_reset() {
+    let session = CardResetSession::new();
+    inspect(&session);
+    assert_eq!(session.confirm(false), Err(CardResetError::Declined));
+    assert_eq!(session.outcome(), CardResetOutcome::NotSent);
+    let session = CardResetSession::new();
+    inspect(&session);
+    session.confirm(true).unwrap();
+    let (channel, _) = channel(vec![vec![0x90, 0]]);
+    assert_eq!(
+        session.reset_tap(channel, vec![1, 2, 3, 4]),
+        Err(CardResetError::ChannelFailed)
+    );
+    assert_eq!(
+        session.progress().unwrap().step,
+        CardResetStep::AwaitingVerification
+    );
+    assert_eq!(session.outcome(), CardResetOutcome::ResultUnknown);
+}

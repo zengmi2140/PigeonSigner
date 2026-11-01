@@ -4,6 +4,7 @@ uniffi::setup_scaffolding!();
 
 mod backend;
 mod card;
+mod factory_reset;
 mod identity;
 mod initialization;
 mod review;
@@ -11,6 +12,9 @@ mod secret;
 mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
+pub use factory_reset::{
+    CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
+};
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{
     CardInitAccount, CardInitCardState, CardInitError, CardInitOutcome, CardInitPinKind,
@@ -54,6 +58,10 @@ mod card_session_tests;
 #[cfg(test)]
 #[path = "../tests/unit/initialization.rs"]
 mod initialization_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/factory_reset.rs"]
+mod factory_reset_tests;
 
 mod qr;
 pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};

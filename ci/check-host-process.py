@@ -6,7 +6,7 @@ import sys
 import time
 
 mode = sys.argv[1]
-suites = ('camera', 'account', 'review', 'signing', 'cardinit')
+suites = ('camera', 'account', 'review', 'signing', 'cardinit', 'cardreset')
 assert mode in ('exit', 'background', 'typed', 'matrix') + suites
 adb = ['adb', '-d']
 start_case = sys.argv[2] if len(sys.argv) > 2 else '0'

@@ -5,6 +5,7 @@
 
 mod apdu;
 mod error;
+mod factory_reset;
 mod initialization;
 mod random;
 mod secret;
@@ -12,6 +13,9 @@ mod secure_channel;
 mod signer;
 
 pub use error::SatochipError;
+pub use factory_reset::{
+    FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
+};
 pub use initialization::{
     ExpectedCardAccount, InitializationCardState, InitializationError, InitializationPinKind,
     InitializationProgress, InitializationSession, InitializationTermination,
@@ -28,3 +32,6 @@ mod tests;
 
 #[cfg(test)]
 mod initialization_tests;
+
+#[cfg(test)]
+mod factory_reset_tests;

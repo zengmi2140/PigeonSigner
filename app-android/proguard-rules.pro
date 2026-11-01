@@ -135,6 +135,30 @@
 -keep interface org.oms.signer.session.CardInitPorts { *; }
 -keep interface org.oms.signer.session.CardSetupPort { *; }
 -keep class org.oms.signer.session.FfiCardInitPorts { *; }
+# Reset acceptance uses only public flow actions and scripted channels in the test APK.
+-keep class org.oms.signer.session.CardResetFlow { public *; }
+-keep class org.oms.signer.session.CardResetView { public *; }
+-keep enum org.oms.signer.session.CardResetStage { *; }
+-keepclassmembers class org.oms.signer.session.SessionController {
+    public org.oms.signer.session.CardResetFlow getCardReset();
+}
+-keepclassmembers class org.oms.signer.session.HostState {
+    public org.oms.signer.session.CardResetView getCardReset();
+}
+# Only the test APK replaces these private platform fields to isolate physical NFC.
+-keepclassmembers class org.oms.signer.MainActivity {
+    private org.oms.signer.card.NfcReaderController nfcReader;
+}
+-keep class org.oms.signer.card.NfcReaderController {
+    public *;
+    private final org.oms.signer.card.NfcReaderPlatform platform;
+    private final org.oms.signer.card.IsoDepTransportFactory transportFactory;
+}
+-keep interface org.oms.signer.card.NfcReaderPlatform { *; }
+-keep interface org.oms.signer.card.NfcTagHandle { *; }
+-keep interface org.oms.signer.card.IsoDepTransportFactory { *; }
+-keep interface org.oms.signer.card.IsoDepTransport { *; }
+-keep enum org.oms.signer.card.NfcAvailability { *; }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitView {
     public org.oms.signer.session.CardInitStage getStage();
     public int getPosition();

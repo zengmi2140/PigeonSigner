@@ -1,0 +1,163 @@
+package org.oms.signer
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardChannelException
+import org.oms.signer.bindings.CardResetOutcome
+import org.oms.signer.session.CardResetStage
+import org.oms.signer.session.HostPage
+import org.oms.signer.session.SessionController
+import org.oms.signer.card.IsoDepTransport
+import org.oms.signer.card.IsoDepTransportFactory
+import org.oms.signer.card.NfcAvailability
+import org.oms.signer.card.NfcReaderController
+import org.oms.signer.card.NfcReaderPlatform
+import org.oms.signer.card.NfcTagHandle
+
+/** Scripted public responses live only in the independent test APK; no physical card is used. */
+private class ResetUiChannel(private val remaining: Int? = null, private val blank: Boolean = false, private val loseReply: Boolean = false) : CardChannel {
+    val instructions = mutableListOf<Int>()
+    var closed = false
+    override fun transmit(apdu: ByteArray): ByteArray {
+        val ins = apdu[1].toInt() and 0xff
+        instructions += ins
+        return when (ins) {
+            0xa4 -> byteArrayOf(0x90.toByte(), 0)
+            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, if (blank) 0 else 1, if (blank) 0 else 1, 1, 0x90.toByte(), 0)
+            0xff -> {
+                if (loseReply) throw CardChannelException.Timeout()
+                byteArrayOf(0xff.toByte(), checkNotNull(remaining).toByte())
+            }
+            else -> error("unexpected reset UI instruction")
+        }
+    }
+    override fun isConnected() = !closed
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closed = true }
+}
+
+private class ResetTestTag(val channel: ResetUiChannel) : NfcTagHandle {
+    override val identifier get() = byteArrayOf(1, 2, 3, 4)
+}
+
+/** No RF callbacks or hardware transports can reach the product during automated erase tests. */
+private class ResetTestPlatform : NfcReaderPlatform {
+    var discover: ((NfcTagHandle) -> Unit)? = null
+    var removed: (() -> Unit)? = null
+    override fun availability() = NfcAvailability.ENABLED
+    override fun enableReaderMode(onTag: (NfcTagHandle) -> Unit) { discover = onTag }
+    override fun disableReaderMode() { discover = null }
+    override fun waitForRemoval(tag: NfcTagHandle, onRemoved: () -> Unit): Boolean { removed = onRemoved; return true }
+}
+
+private fun isolateResetNfc(test: Instrumentation, activity: MainActivity): ResetTestPlatform {
+    val platform = ResetTestPlatform()
+    test.runOnMainSync {
+        val readerField = MainActivity::class.java.getDeclaredField("nfcReader").apply { isAccessible = true }
+        val reader = readerField.get(activity) as NfcReaderController
+        reader.onBackground()
+        NfcReaderController::class.java.getDeclaredField("platform").apply { isAccessible = true }.set(reader, platform)
+        NfcReaderController::class.java.getDeclaredField("transportFactory").apply { isAccessible = true }.set(reader,
+            IsoDepTransportFactory { tag ->
+                val scripted = (tag as? ResetTestTag)?.channel ?: return@IsoDepTransportFactory null
+                object : IsoDepTransport {
+                    override val maxTransceiveLength = 261
+                    override val isConnected get() = scripted.isConnected()
+                    override fun connect() = Unit
+                    override fun transceive(command: ByteArray) = scripted.transmit(command)
+                    override fun setTimeout(timeoutMs: Int) = Unit
+                    override fun close() = scripted.close()
+                }
+            })
+        reader.onForeground()
+    }
+    return platform
+}
+
+private lateinit var resetPlatform: ResetTestPlatform
+
+fun checkCardResetUi(test: Instrumentation, scenario: Int) {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    ui.await { activity.hasWindowFocus() }
+    val host = activity.session
+    check(host.state.value.page == HostPage.HOME)
+    resetPlatform = isolateResetNfc(test, activity)
+    ui.click("重置卡片 · 恢复出厂")
+    ui.await { host.state.value.page == HostPage.CARD_RESET }
+    ui.click("贴卡识别")
+    tapReset(test, ui, host, ResetUiChannel())
+    ui.await { host.state.value.cardReset?.stage == CardResetStage.CONFIRM }
+    test.runOnMainSync { host.cardReset.confirm() }
+    check(host.state.value.cardReset?.stage == CardResetStage.CONFIRM) { "backup must be acknowledged before confirmation" }
+    ui.click("我已备份助记词及使用过的 passphrase")
+    ui.click("开始恢复出厂")
+    ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }
+    if (scenario == 2) {
+        readyReset(test, "PASS: reset session prepared; background must terminate it")
+        test.runOnMainSync { host.background() }
+        SystemClock.sleep(15000)
+        error("reset session survived background")
+    }
+    for (round in 1..5) {
+        ui.click("继续第 $round / 5 次")
+        val channel = ResetUiChannel(remaining = 5 - round, loseReply = scenario == 1 && round == 5)
+        val duplicate = ResetUiChannel(remaining = 5 - round)
+        tapReset(test, ui, host, channel, duplicate)
+        check(channel.instructions.size == 2 && channel.instructions[0] == 0xa4 && channel.instructions[1] == 0xff) { "countdown must not insert status, PIN or channel setup" }
+        check(duplicate.instructions.isEmpty() && duplicate.closed)
+    }
+    ui.await { host.state.value.cardReset?.stage == CardResetStage.VERIFY }
+    if (scenario == 1) {
+        check(host.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
+        ui.click("贴卡检查结果")
+        val unverified = ResetUiChannel()
+        tapReset(test, ui, host, unverified)
+        check(unverified.instructions.size == 2 && unverified.instructions[0] == 0xa4 && unverified.instructions[1] == 0x3c)
+        check(host.state.value.cardReset?.stage == CardResetStage.VERIFY)
+    }
+    ui.click("贴卡检查结果")
+    val verified = ResetUiChannel(blank = true)
+    tapReset(test, ui, host, verified)
+    check(verified.instructions.size == 2 && verified.instructions[0] == 0xa4 && verified.instructions[1] == 0x3c)
+    ui.await { host.state.value.cardReset?.stage == CardResetStage.RESULT }
+    ui.seek("恢复出厂完成")
+    ui.click("初始化这张卡")
+    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardReset == null }
+    readyReset(test, "PASS: reset confirmation, five rounds, duplicate tap, read-only verification and initialization routing; scenario=$scenario")
+    ui.click("结束会话")
+    ui.await { host.state.value.endConfirmation }
+    ui.click("结束并退出")
+    SystemClock.sleep(15000)
+    error("reset UI process survived shutdown")
+}
+
+private fun tapReset(test: Instrumentation, ui: UiActions, host: SessionController, channel: ResetUiChannel, duplicate: ResetUiChannel? = null) {
+    ui.await { host.state.value.cardReset?.waitingForTap == true }
+    val token = checkNotNull(host.state.value.cardReset).tapToken
+    ui.await { resetPlatform.discover != null }
+    test.runOnMainSync {
+        checkNotNull(resetPlatform.discover).invoke(ResetTestTag(channel))
+    }
+    ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
+    duplicate?.let { test.runOnMainSync { host.cardReset.onChannel(it, byteArrayOf(1, 2, 3, 4), token) } }
+    ui.await { resetPlatform.removed != null }
+    test.runOnMainSync {
+        val callback = checkNotNull(resetPlatform.removed)
+        resetPlatform.removed = null
+        callback()
+    }
+    ui.await { host.state.value.cardReset?.removed == true }
+}
+
+private fun readyReset(test: Instrumentation, summary: String) {
+    test.sendStatus(1, Bundle().apply {
+        putString("cardreset_checks", summary)
+        putInt("pid", android.os.Process.myPid())
+        putString("ready", "cardreset")
+    })
+}

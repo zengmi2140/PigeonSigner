@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
                     HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
                     HostPage.CARD_INIT -> if (!session.cardInit.back()) session.requestEnd()
+                    HostPage.CARD_RESET -> session.requestEnd()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()
                     HostPage.ADDRESS_RESULT -> session.returnToAddressList()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()

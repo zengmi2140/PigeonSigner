@@ -262,6 +262,75 @@ fn inspect(simulator: &Arc<crate::simulator::Simulator>) -> CardInitCardState {
 }
 
 #[test]
+#[ignore = "requires the opt-in jCardSim simulator; never operates on physical cards"]
+fn simulator_factory_reset_clears_the_wallet_and_allows_reinitialization() {
+    use oms_ffi::{CardResetOutcome, CardResetSession, CardResetStep};
+    let simulator = simulator();
+    let mut console =
+        ScriptedConsole::new(&[], &["", "yes", "", "yes"]).with_setup_and_backup(b"123456", true);
+    let account = run(
+        &mut console,
+        &mut SimulatorCards(simulator.clone()),
+        &signet_options(),
+    )
+    .unwrap();
+    let reset = CardResetSession::new();
+    let id = vec![1, 2, 3, 4];
+    let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
+    assert_eq!(
+        reset.inspect(tap(), id.clone()).unwrap().step,
+        CardResetStep::AwaitingConfirmation
+    );
+    reset.confirm(true).unwrap();
+    for round in 1..=5 {
+        let progress = reset.reset_tap(tap(), id.clone()).unwrap();
+        assert_eq!(progress.completed_rounds, round);
+    }
+    assert_eq!(
+        reset.verify(tap(), id).unwrap().outcome,
+        CardResetOutcome::VerifiedBlank
+    );
+    assert_eq!(inspect(&simulator), CardInitCardState::NeedsSetup);
+    let mut console =
+        ScriptedConsole::new(&[], &["", "yes", "", "yes"]).with_setup_and_backup(b"654321", true);
+    let restored = run(
+        &mut console,
+        &mut SimulatorCards(simulator.clone()),
+        &signet_options(),
+    )
+    .unwrap();
+    assert_eq!(restored, account);
+}
+
+#[test]
+#[ignore = "requires the opt-in jCardSim simulator; never operates on physical cards"]
+fn simulator_factory_reset_obeys_power_cycles_and_status_interruptions() {
+    use oms_ffi::CardChannel;
+    let simulator = simulator();
+    let reset = vec![0xb0, 0xff, 0, 0];
+    let select = vec![
+        0, 0xa4, 4, 0, 8, 0x53, 0x61, 0x74, 0x6f, 0x43, 0x68, 0x69, 0x70,
+    ];
+    let tap = simulator.tap().unwrap();
+    assert_eq!(tap.transmit(select.clone()).unwrap(), [0x90, 0]);
+    assert_eq!(tap.transmit(reset.clone()).unwrap(), [0xff, 4]);
+    assert_eq!(tap.transmit(reset.clone()).unwrap(), [0xff, 0xff]);
+    let tap = simulator.tap().unwrap();
+    assert_eq!(tap.transmit(select.clone()).unwrap(), [0x90, 0]);
+    assert_eq!(tap.transmit(reset.clone()).unwrap(), [0xff, 4]);
+    let tap = simulator.tap().unwrap();
+    tap.transmit(select.clone()).unwrap();
+    tap.transmit(vec![0xb0, 0x3c, 0, 0]).unwrap();
+    assert_eq!(tap.transmit(reset.clone()).unwrap(), [0xff, 0xff]);
+    for remaining in (0..5).rev() {
+        let tap = simulator.tap().unwrap();
+        assert_eq!(tap.transmit(select.clone()).unwrap(), [0x90, 0]);
+        assert_eq!(tap.transmit(reset.clone()).unwrap(), [0xff, remaining]);
+    }
+    assert_eq!(inspect(&simulator), CardInitCardState::NeedsSetup);
+}
+
+#[test]
 #[ignore = "requires the opt-in jCardSim simulator (ci/satochip-sim/build.sh)"]
 fn simulator_initializes_a_blank_card_from_backup_and_reads_back() {
     let simulator = simulator();

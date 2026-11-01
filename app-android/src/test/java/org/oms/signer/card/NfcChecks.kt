@@ -11,12 +11,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
-private class TestTag : NfcTagHandle
+private class TestTag(override val identifier: ByteArray = byteArrayOf(1, 2, 3, 4)) : NfcTagHandle
 
 private class TestNfcPlatform(var current: NfcAvailability) : NfcReaderPlatform {
     private var callback: ((NfcTagHandle) -> Unit)? = null
     var enables = 0
     var disables = 0
+    var removalAccepted = true
+    var removal: (() -> Unit)? = null
 
     override fun availability(): NfcAvailability = current
     override fun enableReaderMode(onTag: (NfcTagHandle) -> Unit) {
@@ -28,6 +30,10 @@ private class TestNfcPlatform(var current: NfcAvailability) : NfcReaderPlatform 
         callback = null
     }
     fun discover(tag: NfcTagHandle) { callback?.invoke(tag) }
+    override fun waitForRemoval(tag: NfcTagHandle, onRemoved: () -> Unit): Boolean {
+        removal = onRemoved
+        return removalAccepted
+    }
 }
 
 private class TestIsoDep(
@@ -387,7 +393,67 @@ fun main() {
     check(!send.isAlive && inFlightLink.closeCount.get() == 1)
     standaloneWorkers.forEach { it.shutdownNow() }
 
+    resetRemovalChecks()
+
     println("PASS: NFC availability, reader lifecycle, ISO-DEP transport, error mapping, limits, generations and concurrent close")
+}
+
+private fun resetRemovalChecks() {
+    for (accepted in listOf(true, false)) {
+        val platform = TestNfcPlatform(NfcAvailability.ENABLED).also { it.removalAccepted = accepted }
+        val link = TestIsoDep()
+        val controller = NfcReaderController(platform, IsoDepTransportFactory { link },
+            Executors.newSingleThreadExecutor(), Executor { it.run() })
+        val delivered = CountDownLatch(1)
+        val removals = mutableListOf<Boolean>()
+        var held: CardChannel? = null
+        controller.onForeground()
+        controller.startReset(onChannel = { channel, id ->
+            check(id.contentEquals(byteArrayOf(1, 2, 3, 4)))
+            check(controller.transferChannel(channel))
+            held = channel
+            delivered.countDown()
+        }, onRemoved = { removals += it })
+        platform.discover(TestTag())
+        check(delivered.await(2, TimeUnit.SECONDS))
+        platform.discover(TestTag())
+        held!!.close()
+        if (accepted) {
+            controller.stop()
+            check(platform.disables == 0) { "closing a reset tap must keep discovery until removal is reported" }
+            check(removals.isEmpty()) { "channel close is not evidence that the card left the field" }
+            val callback = platform.removal!!
+            callback(); callback()
+            check(removals == listOf(true)) { "removal must only be delivered once" }
+        } else check(removals == listOf(false))
+        check(link.closeCount.get() == 1)
+        controller.destroy()
+    }
+
+    for (disableNfc in listOf(false, true)) {
+        val platform = TestNfcPlatform(NfcAvailability.ENABLED)
+        val controller = NfcReaderController(platform, IsoDepTransportFactory { TestIsoDep() },
+            Executors.newSingleThreadExecutor(), Executor { it.run() })
+        val delivered = CountDownLatch(1)
+        var lateRemoval = 0
+        var cancelled = 0
+        controller.setOnPinAttemptCancelled { cancelled++ }
+        controller.onForeground()
+        controller.startReset(onChannel = { channel, _ ->
+            controller.transferChannel(channel); channel.close(); delivered.countDown()
+        }, onRemoved = { lateRemoval++ })
+        platform.discover(TestTag())
+        check(delivered.await(2, TimeUnit.SECONDS))
+        val callback = platform.removal!!
+        if (disableNfc) {
+            platform.current = NfcAvailability.DISABLED
+            controller.onAvailabilityChanged()
+            check(cancelled == 1) { "NFC-off must stop a reset that is waiting for removal" }
+        } else controller.onBackground()
+        callback()
+        check(lateRemoval == 0) { "ending discovery must discard the pending removal callback" }
+        controller.destroy()
+    }
 }
 
 private fun NfcReaderController.awaitStatus(status: NfcReaderStatus): Boolean {

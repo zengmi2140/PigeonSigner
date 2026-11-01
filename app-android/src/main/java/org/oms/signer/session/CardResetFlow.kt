@@ -1,0 +1,194 @@
+package org.oms.signer.session
+
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardResetException
+import org.oms.signer.bindings.CardResetOutcome
+import org.oms.signer.bindings.CardResetProgress
+import org.oms.signer.bindings.CardResetSession
+import org.oms.signer.bindings.CardResetStep
+
+internal interface CardResetPort : AutoCloseable {
+    fun inspect(channel: CardChannel, tagId: ByteArray): CardResetProgress
+    fun confirm(backupConfirmed: Boolean): CardResetProgress
+    fun resetTap(channel: CardChannel, tagId: ByteArray): CardResetProgress
+    fun verify(channel: CardChannel, tagId: ByteArray): CardResetProgress
+    fun progress(): CardResetProgress
+    fun outcome(): CardResetOutcome
+    fun cancel(): CardResetOutcome
+}
+
+internal class FfiCardResetPort : CardResetPort {
+    private val session = CardResetSession()
+    override fun inspect(channel: CardChannel, tagId: ByteArray) = session.inspect(CardChannelAdapter(channel), tagId)
+    override fun confirm(backupConfirmed: Boolean) = session.confirm(backupConfirmed)
+    override fun resetTap(channel: CardChannel, tagId: ByteArray) = session.resetTap(CardChannelAdapter(channel), tagId)
+    override fun verify(channel: CardChannel, tagId: ByteArray) = session.verify(CardChannelAdapter(channel), tagId)
+    override fun progress() = session.progress()
+    override fun outcome() = session.outcome()
+    override fun cancel() = session.cancel()
+    override fun close() = session.close()
+}
+
+internal interface CardResetHost {
+    fun checkOwner()
+    fun available(): Boolean
+    fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
+    fun publish(view: CardResetView)
+}
+
+enum class CardResetStage { IDENTIFY, CONFIRM, ROUNDS, VERIFY, RESULT, STOPPED }
+
+data class CardResetView(
+    val stage: CardResetStage = CardResetStage.IDENTIFY,
+    val rounds: Int = 0,
+    val backupConfirmed: Boolean = false,
+    val waitingForTap: Boolean = false,
+    val removed: Boolean = false,
+    val tapToken: Long = 0,
+    val outcome: CardResetOutcome = CardResetOutcome.NOT_SENT,
+    val alreadyBlank: Boolean = false,
+    val notice: String? = null,
+)
+
+/** Navigation only: Rust owns countdown, confirmation and target comparison. */
+class CardResetFlow internal constructor(
+    private val create: () -> CardResetPort,
+    private val host: CardResetHost,
+) {
+    var view = CardResetView()
+        private set
+    private var session: CardResetPort? = null
+    private var epoch = 0L
+    private var taps = 0L
+    private var inFlight = false
+    private var closed = true
+
+    fun start() {
+        host.checkOwner()
+        if (!closed) return
+        session = create()
+        closed = false
+        epoch++
+        publish(CardResetView())
+    }
+
+    fun setBackupConfirmed(confirmed: Boolean) {
+        if (ready() && view.stage == CardResetStage.CONFIRM) publish(view.copy(backupConfirmed = confirmed))
+    }
+
+    fun confirm() {
+        if (!ready() || view.stage != CardResetStage.CONFIRM || !view.backupConfirmed) return
+        val current = session ?: return
+        launch { current.confirm(true) }
+    }
+
+    fun waitForTap() {
+        if (!ready() || view.waitingForTap) return
+        if (view.stage != CardResetStage.IDENTIFY &&
+            !(view.removed && view.stage in listOf(CardResetStage.ROUNDS, CardResetStage.VERIFY))) return
+        taps++
+        publish(view.copy(waitingForTap = true, removed = false, tapToken = taps, notice = null))
+    }
+
+    fun onChannel(channel: CardChannel, tagId: ByteArray, token: Long) {
+        host.checkOwner()
+        if (!ready() || !view.waitingForTap || token != view.tapToken) { channel.close(); return }
+        val current = session ?: run { channel.close(); return }
+        val stage = view.stage
+        publish(view.copy(waitingForTap = false))
+        launch {
+            when (stage) {
+                CardResetStage.IDENTIFY -> current.inspect(channel, tagId)
+                CardResetStage.ROUNDS -> current.resetTap(channel, tagId)
+                CardResetStage.VERIFY -> current.verify(channel, tagId)
+                else -> { channel.close(); error("no reset tap expected") }
+            }
+        }
+    }
+
+    fun onRemoved(accepted: Boolean, token: Long) {
+        host.checkOwner()
+        if (closed || token != view.tapToken) return
+        if (accepted) {
+            publish(view.copy(removed = true))
+        } else {
+            epoch++
+            inFlight = false
+            val outcome = session?.cancel() ?: view.outcome
+            publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
+                notice = "未能可靠确认卡片已移开，本次操作已停止。请移开卡片后结束会话；不会自动重发。"))
+        }
+    }
+
+    fun onTapCancelled() {
+        host.checkOwner()
+        if (closed || view.stage == CardResetStage.STOPPED || !(view.waitingForTap || inFlight || !view.removed)) return
+        epoch++
+        inFlight = false
+        val outcome = session?.cancel() ?: view.outcome
+        publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
+            notice = "NFC 等待或连接已停止。请移开卡片并结束会话，不会自动继续重置。"))
+    }
+
+    /** Revocation is separate from destruction so it can interrupt a blocked native call. */
+    internal fun close(): CardResetPort? {
+        host.checkOwner()
+        closed = true
+        epoch++
+        inFlight = false
+        view = CardResetView()
+        return session.also { session = null }
+    }
+
+    private fun launch(work: () -> CardResetProgress) {
+        val started = epoch
+        inFlight = true
+        host.run(work) { result ->
+            if (closed || started != epoch) return@run
+            inFlight = false
+            result.onSuccess(::accept).onFailure { failure ->
+                val current = session
+                val progress = runCatching { current?.progress() }.getOrNull()
+                val outcome = current?.outcome() ?: view.outcome
+                if (progress?.step == CardResetStep.AWAITING_VERIFICATION) {
+                    publish(view.copy(stage = CardResetStage.VERIFY, outcome = outcome, notice = resetErrorMessage(failure)))
+                } else {
+                    current?.cancel()
+                    publish(view.copy(stage = CardResetStage.STOPPED, outcome = outcome, notice = resetErrorMessage(failure)))
+                }
+            }
+        }
+    }
+
+    private fun accept(progress: CardResetProgress) {
+        val stage = when (progress.step) {
+            CardResetStep.AWAITING_INSPECTION -> CardResetStage.IDENTIFY
+            CardResetStep.AWAITING_CONFIRMATION -> CardResetStage.CONFIRM
+            CardResetStep.AWAITING_RESET -> CardResetStage.ROUNDS
+            CardResetStep.AWAITING_VERIFICATION, CardResetStep.NOT_BLANK -> CardResetStage.VERIFY
+            CardResetStep.ALREADY_BLANK, CardResetStep.COMPLETED -> CardResetStage.RESULT
+            CardResetStep.ENDED -> CardResetStage.STOPPED
+        }
+        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), outcome = progress.outcome,
+            alreadyBlank = progress.step == CardResetStep.ALREADY_BLANK,
+            notice = if (progress.step == CardResetStep.NOT_BLANK) "卡片仍已设置，尚未核实恢复出厂。可再次只读检查，或结束后重新识别；不会自动续擦。" else null))
+    }
+
+    private fun ready(): Boolean {
+        host.checkOwner()
+        return !closed && !inFlight && host.available()
+    }
+    private fun publish(next: CardResetView) { view = next; host.publish(next) }
+}
+
+internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
+    is CardResetException.TargetUnavailable -> "卡片没有可用的固定标签标识，无法在本机恢复出厂。没有发送重置命令。"
+    is CardResetException.TargetChanged -> "卡片标签标识已变化，本次操作已停止；没有向这个标签发送重置命令。请勿换卡。"
+    is CardResetException.AppletUnavailable -> "未找到兼容的 Satochip Applet。"
+    is CardResetException.UnsupportedProfile -> "此卡版本或配置不受支持，未开始重置。"
+    is CardResetException.TwoFactorEnabled -> "此卡开启了 2FA，当前恢复出厂功能不支持。"
+    is CardResetException.InvalidResponse -> "卡片响应或重置计数不符合预期，本次操作已停止；不会自动重发。"
+    is CardResetException.ChannelFailed -> "卡片连接中断或超时，操作结果可能未知；请先检查卡片状态，不要重复擦卡。"
+    else -> "本次操作未成功，已停止。请检查卡片状态或结束会话。"
+}

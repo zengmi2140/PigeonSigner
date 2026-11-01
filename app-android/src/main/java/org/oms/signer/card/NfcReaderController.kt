@@ -30,12 +30,15 @@ internal data class NfcReaderState(
     val generation: Long,
 )
 
-internal interface NfcTagHandle
+internal interface NfcTagHandle {
+    val identifier: ByteArray get() = byteArrayOf()
+}
 
 internal interface NfcReaderPlatform {
     fun availability(): NfcAvailability
     fun enableReaderMode(onTag: (NfcTagHandle) -> Unit)
     fun disableReaderMode()
+    fun waitForRemoval(tag: NfcTagHandle, onRemoved: () -> Unit): Boolean = false
 }
 
 /** Activity-scoped owner. It deliberately never stores an Activity in the session ViewModel. */
@@ -60,7 +63,12 @@ internal class NfcReaderController(
     private var connecting = false
     private var activeChannel: IsoDepCardChannel? = null
     private var heldChannel: IsoDepCardChannel? = null
-    private var onConnected: ((CardChannel) -> Unit)? = null
+    private var activeTag: NfcTagHandle? = null
+    private var heldTag: NfcTagHandle? = null
+    private var onConnected: ((CardChannel, NfcTagHandle) -> Unit)? = null
+    private var removalOnClose: ((Boolean) -> Unit)? = null
+    private var waitingRemoval = false
+    private var removalGeneration = 0L
     private var onPinAttemptCancelled: () -> Unit = {}
     private val pendingLock = Any()
     private var pendingTransport: CloseOnceIsoDepTransport? = null
@@ -88,17 +96,29 @@ internal class NfcReaderController(
         if (currentAvailability() == NfcAvailability.ENABLED) {
             refreshAndEnable()
         } else {
+            val resetActive = removalOnClose != null || waitingRemoval
             stop()
             releaseHeldChannel()
+            if (resetActive) onPinAttemptCancelled()
         }
     }
 
     fun start(onChannel: (CardChannel) -> Unit) {
+        startWithTag({ channel, _ -> onChannel(channel) }, null)
+    }
+
+    /** Reset taps retain discovery until Android reports that the tag has left the field. */
+    fun startReset(onChannel: (CardChannel, ByteArray) -> Unit, onRemoved: (Boolean) -> Unit) {
+        startWithTag({ channel, tag -> onChannel(channel, tag.identifier.copyOf()) }, onRemoved)
+    }
+
+    private fun startWithTag(onChannel: (CardChannel, NfcTagHandle) -> Unit, onRemoved: ((Boolean) -> Unit)?) {
         if (destroyed || requested) return
         requested = true
-        onConnected = onChannel
         // A previous tap may still hold reader mode; restarting discovery lets a card that stayed in place be found again.
         releaseHeldChannel()
+        onConnected = onChannel
+        removalOnClose = onRemoved
         refreshAndEnable()
     }
 
@@ -109,9 +129,10 @@ internal class NfcReaderController(
         connecting = false
         generation += 1
         onConnected = null
-        if (heldChannel == null) disableReaderMode()
+        if (heldChannel == null && !waitingRemoval) disableReaderMode()
         val channel = activeChannel
         activeChannel = null
+        activeTag = null
         channel?.close()
         val pending = synchronized(pendingLock) {
             pendingTransport.also { pendingTransport = null }
@@ -128,7 +149,9 @@ internal class NfcReaderController(
     fun transferChannel(channel: CardChannel): Boolean {
         if (destroyed || activeChannel !== channel) return false
         heldChannel = activeChannel
+        heldTag = activeTag
         activeChannel = null
+        activeTag = null
         requested = false
         connecting = false
         generation += 1
@@ -147,15 +170,46 @@ internal class NfcReaderController(
     }
 
     private fun releaseHeldChannel() {
-        val held = heldChannel ?: return
+        removalGeneration++
+        waitingRemoval = false
+        removalOnClose = null
+        heldTag = null
+        val held = heldChannel
         heldChannel = null
-        held.close()
+        held?.close()
         disableReaderMode()
     }
 
     private fun onChannelClosed(channel: IsoDepCardChannel) {
         if (heldChannel !== channel) return
         heldChannel = null
+        val tag = heldTag
+        heldTag = null
+        val callback = removalOnClose
+        removalOnClose = null
+        if (callback != null && tag != null && foreground && !destroyed) {
+            waitingRemoval = true
+            val token = ++removalGeneration
+            val accepted = runCatching {
+                platform.waitForRemoval(tag) {
+                    mainExecutor.execute {
+                        if (waitingRemoval && token == removalGeneration && foreground && !destroyed) {
+                            waitingRemoval = false
+                            removalGeneration++
+                            if (!requested && !connecting) disableReaderMode()
+                            callback(true)
+                        }
+                    }
+                }
+            }.getOrDefault(false)
+            if (!accepted && token == removalGeneration) {
+                waitingRemoval = false
+                removalGeneration++
+                if (!requested && !connecting) disableReaderMode()
+                callback(false)
+            }
+            return
+        }
         if (!requested && !connecting) disableReaderMode()
     }
 
@@ -251,9 +305,10 @@ internal class NfcReaderController(
                     }
                     connecting = false
                     activeChannel = channel
+                    activeTag = tag
                     mutableState.value = NfcReaderState(NfcAvailability.ENABLED, NfcReaderStatus.CONNECTED, generation)
                     try {
-                        onConnected?.invoke(channel)
+                        onConnected?.invoke(channel, tag)
                     } catch (_: RuntimeException) {
                         activeChannel = null
                         channel.close()

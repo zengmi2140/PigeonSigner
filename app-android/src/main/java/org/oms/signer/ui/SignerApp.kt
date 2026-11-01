@@ -111,6 +111,18 @@ internal fun SignerApp(
         onDispose { if (readCard) nfcReader.stop() }
     }
     val initView = state.cardInit
+    val resetView = state.cardReset
+    val readResetCard = visible && state.foreground && state.page == HostPage.CARD_RESET && resetView?.waitingForTap == true
+    DisposableEffect(nfcReader, readResetCard, resetView?.tapToken) {
+        if (readResetCard) {
+            val token = resetView.tapToken
+            nfcReader.startReset(onChannel = { channel, tagId ->
+                if (!nfcReader.transferChannel(channel)) channel.close()
+                else session.cardReset.onChannel(channel, tagId, token)
+            }, onRemoved = { accepted -> session.cardReset.onRemoved(accepted, token) })
+        }
+        onDispose { if (readResetCard) nfcReader.stop() }
+    }
     val readInitCard = visible && state.foreground && state.page == HostPage.CARD_INIT && initView?.waitingForTap == true
     DisposableEffect(nfcReader, readInitCard, initView?.tapToken) {
         if (readInitCard) {
@@ -140,7 +152,8 @@ internal fun SignerApp(
                     !(state.page == HostPage.ACCOUNT && !state.editingAccount),
                 chip = state.wallet?.let { if (it.network == AppNetwork.SIGNET) "signet" else "主网" } ?: if (state.connectivity.offline) "离线" else "未断网",
                 sessionLabel = if (state.wallet != null) (if (state.cardMode) "卡片会话" else "种子会话")
-                    else if (state.page == HostPage.CARD_INIT) "初始化会话" else null,
+                    else if (state.page == HostPage.CARD_INIT) "初始化会话"
+                    else if (state.page == HostPage.CARD_RESET) "重置会话" else null,
                 showEnd = inSession && !paused,
                 busy = state.busy,
                 onBack = back,
@@ -166,6 +179,7 @@ internal fun SignerApp(
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings, completeGuide)
                         HostPage.HOME -> HomePage(state, session, nfcState.availability, wordList)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
+                        HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> CardTapScreen(state, session, nfcState, firstUse = true)
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                         HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
@@ -195,7 +209,7 @@ internal fun SignerApp(
                     Box(Modifier.fillMaxSize().background(Color.White))
                     Sheet(onDismiss = session::keepSession) {
                         Title("结束会话？")
-                        Sub("钱包与交易会从内存中销毁，应用随后退出。")
+                        Sub(if (state.page == HostPage.CARD_RESET) "将停止恢复出厂并退出；已发送的卡片命令无法撤销，结果未知时请先检查卡片。" else "钱包与交易会从内存中销毁，应用随后退出。")
                         Primary("结束并退出") { session.endSession() }
                         Quiet("继续使用", onClick = session::keepSession)
                     }
@@ -222,6 +236,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.ADDRESS_DETAIL -> "逐字核对"
     HostPage.REJECTED -> "交易被拒绝"
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
+    HostPage.CARD_RESET -> "恢复出厂"
     else -> null
 }
 
@@ -375,6 +390,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             enabled = !state.busy && nfc == NfcAvailability.ENABLED, onClick = session::showCardFirstTap)
         ModeCard("初始化卡片", cardEntryMessage(nfc) ?: "为空白 Satochip 写入种子，仅用于无资金测试",
             enabled = !state.busy && nfc == NfcAvailability.ENABLED) { session.beginCardInit(wordList) }
+        Quiet("重置卡片 · 恢复出厂", enabled = !state.busy && nfc == NfcAvailability.ENABLED, onClick = session::beginCardReset)
     }
 }
 

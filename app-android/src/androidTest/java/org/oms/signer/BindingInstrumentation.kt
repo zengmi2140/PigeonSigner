@@ -30,6 +30,8 @@ class BindingInstrumentation : HostInstrumentation() {
     private var accountSuite = false
     private var cardInitSuite = false
     private var cardInitBackup = false
+    private var cardResetSuite = false
+    private var cardResetScenario = 0
     override fun onCreate(arguments: Bundle?) {
         if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
@@ -45,6 +47,8 @@ class BindingInstrumentation : HostInstrumentation() {
         cardSuite = arguments?.getString("suite") == "card"
         cardInitSuite = arguments?.getString("suite") == "cardinit"
         cardInitBackup = arguments?.getString("start_case") == "1"
+        cardResetSuite = arguments?.getString("suite") == "cardreset"
+        cardResetScenario = Integer.parseInt(arguments?.getString("start_case") ?: "0")
         hostSuite = arguments?.getString("suite") == "host"
         super.onCreate(arguments)
     }
@@ -59,6 +63,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
             if (cardInitSuite) {checkCardInitUi(this,cardInitBackup);return}
+            if (cardResetSuite) {checkCardResetUi(this,cardResetScenario);return}
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))
