@@ -99,7 +99,7 @@ struct State {
 /// In-flight buffers are dropped when transmit returns; close latency is
 /// platform-defined (PC/SC may wait for its in-flight call).
 pub struct InitializationSession {
-    expected: ExpectedCardAccount,
+    expected: Option<ExpectedCardAccount>,
     pin_kind: InitializationPinKind,
     state: Mutex<State>,
     secrets: Mutex<Option<InitializationSecrets>>,
@@ -115,7 +115,21 @@ impl InitializationSession {
         expected: ExpectedCardAccount,
     ) -> Result<Self, InitializationError> {
         validate_expected(&expected)?;
-        Ok(Self {
+        Ok(Self::create(pin, pin_kind, Some(seed), Some(expected)))
+    }
+
+    /// Prepare a card without generating or holding seed material.
+    pub fn new_setup(pin: SecretPin, pin_kind: InitializationPinKind) -> Self {
+        Self::create(pin, pin_kind, None, None)
+    }
+
+    fn create(
+        pin: SecretPin,
+        pin_kind: InitializationPinKind,
+        seed: Option<Zeroizing<[u8; 64]>>,
+        expected: Option<ExpectedCardAccount>,
+    ) -> Self {
+        Self {
             expected,
             pin_kind,
             state: Mutex::new(State {
@@ -128,7 +142,7 @@ impl InitializationSession {
             secrets: Mutex::new(Some(InitializationSecrets { seed, pin })),
             active: Mutex::new(None),
             lifecycle: Lifecycle::new(),
-        })
+        }
     }
 
     /// Read-only selection for choosing new-PIN versus existing-PIN input.
@@ -165,6 +179,9 @@ impl InitializationSession {
         let mut state = self.lock_state()?;
         self.require_active()?;
         if state.progress != InitializationProgress::AwaitingCard {
+            return Err(InitializationError::NotReady);
+        }
+        if self.expected.is_none() && !state.risk_confirmed {
             return Err(InitializationError::NotReady);
         }
         let channel = Arc::new(Connection {
@@ -334,12 +351,51 @@ impl InitializationSession {
         Ok(())
     }
 
+    /// Authorize a setup-only session before any card commands are sent.
+    pub fn confirm_setup_risk(&self, accepted: bool) -> Result<(), InitializationError> {
+        let mut state = self.lock_state()?;
+        self.require_active()?;
+        if self.expected.is_some() || state.progress != InitializationProgress::AwaitingCard {
+            return Err(InitializationError::NotReady);
+        }
+        if !accepted {
+            self.end_locked(&mut state);
+            return Err(InitializationError::RiskDeclined);
+        }
+        state.risk_confirmed = true;
+        Ok(())
+    }
+
+    /// Finish the setup-only session after the card identity was verified.
+    pub fn finish_setup(&self) -> Result<InitializationProgress, InitializationError> {
+        let mut state = self.lock_state()?;
+        self.require_active()?;
+        if self.expected.is_some()
+            || state.progress != InitializationProgress::AwaitingRiskConfirmation
+            || state.identity.is_none()
+        {
+            return Err(InitializationError::NotReady);
+        }
+        self.close_tap(&mut state);
+        lock(&self.secrets).take();
+        state.progress = InitializationProgress::Completed;
+        Ok(state.progress)
+    }
+
+    /// Whether a SETUP command was dispatched, including an unknown result.
+    pub fn setup_sent(&self) -> bool {
+        self.lifecycle.has(SETUP_SENT)
+    }
+
     /// Sends IMPORT at most once per tap, then independently compares account
     /// public key, chain code, parent fingerprint and the /0/0 child public key.
     pub fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError> {
         let mut state = self.lock_state()?;
         self.require_active()?;
-        if state.progress != InitializationProgress::ReadyToWrite || !state.risk_confirmed {
+        if self.expected.is_none()
+            || state.progress != InitializationProgress::ReadyToWrite
+            || !state.risk_confirmed
+        {
             return Err(InitializationError::NotReady);
         }
         let channel = lock(&self.active)
@@ -364,7 +420,14 @@ impl InitializationSession {
         if !state.seeded {
             let seed = {
                 let secrets = lock(&self.secrets);
-                Zeroizing::new(*secrets.as_ref().ok_or(InitializationError::Ended)?.seed)
+                Zeroizing::new(
+                    **secrets
+                        .as_ref()
+                        .ok_or(InitializationError::Ended)?
+                        .seed
+                        .as_ref()
+                        .ok_or(InitializationError::NotReady)?,
+                )
             };
             let import_tap = Tap {
                 sent: Some(IMPORT_SENT),
@@ -383,17 +446,22 @@ impl InitializationSession {
             }
             state.seeded = true;
         }
-        let expected = Xpub::decode(&self.expected.account_xpub)
+        let expected_account = self
+            .expected
+            .as_ref()
+            .ok_or(InitializationError::NotReady)?;
+        let expected = Xpub::decode(&expected_account.account_xpub)
             .map_err(|_| InitializationError::InvalidExpectedAccount)?;
-        let account = derive(secure, tap, &self.expected.path, &identity)?;
+        let account = derive(secure, tap, &expected_account.path, &identity)?;
         if account.public_key != expected.public_key
             || account.chain_code != expected.chain_code.to_bytes()
         {
             return Err(InitializationError::ReadbackMismatch);
         }
-        if !self.expected.path.children().is_empty() {
+        if !expected_account.path.children().is_empty() {
             let path = DerivationPath::new(
-                self.expected.path.children()[..self.expected.path.children().len() - 1].to_vec(),
+                expected_account.path.children()[..expected_account.path.children().len() - 1]
+                    .to_vec(),
             )
             .map_err(|_| InitializationError::InvalidExpectedAccount)?;
             let parent = derive(secure, tap, &path, &identity)?;
@@ -402,7 +470,7 @@ impl InitializationSession {
                 return Err(InitializationError::ReadbackMismatch);
             }
         }
-        let mut children = self.expected.path.children().to_vec();
+        let mut children = expected_account.path.children().to_vec();
         for _ in 0..2 {
             children.push(
                 oms_signer_api::ChildNumber::normal(0)
@@ -412,7 +480,7 @@ impl InitializationSession {
         let path = DerivationPath::new(children)
             .map_err(|_| InitializationError::InvalidExpectedAccount)?;
         let child = derive(secure, tap, &path, &identity)?;
-        if child.public_key.serialize() != self.expected.child_0_0_public_key {
+        if child.public_key.serialize() != expected_account.child_0_0_public_key {
             return Err(InitializationError::ReadbackMismatch);
         }
         if !self.lifecycle.mark(MATCHED) {

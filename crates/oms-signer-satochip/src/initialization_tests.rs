@@ -53,6 +53,19 @@ fn json(path: &str) -> serde_json::Value {
     })
     .unwrap()
 }
+fn two_stage_case(id: &str) -> serde_json::Value {
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/m7-two-stage.json"
+    ))
+    .unwrap();
+    contract["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["id"] == id)
+        .unwrap()
+        .clone()
+}
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len())
         .step_by(2)
@@ -327,6 +340,111 @@ fn ready(session: &InitializationSession, card: Arc<ScriptCard>) {
     );
     bind_fixture(session);
     session.confirm_risk(true).unwrap();
+}
+
+#[test]
+fn card_setup_completes_without_a_seed_and_cannot_import() {
+    let session = InitializationSession::new_setup(
+        SecretPin::new(b"1234".to_vec()).unwrap(),
+        InitializationPinKind::New,
+    );
+    let card = Arc::new(ScriptCard::new(first_steps(true)));
+    let error = session
+        .connect_with_random(card.clone(), &mut FixtureRandom)
+        .unwrap_err();
+    assert_eq!(
+        format!("{error:?}"),
+        two_stage_case("setup_without_risk")["expected_error"]
+    );
+    assert_eq!(
+        session.setup_sent(),
+        two_stage_case("setup_without_risk")["setup_sent"]
+    );
+    assert!(card.commands().is_empty());
+    session.confirm_setup_risk(true).unwrap();
+    assert_eq!(
+        session.connect_with_random(card.clone(), &mut FixtureRandom),
+        Ok(InitializationProgress::AwaitingIdentity)
+    );
+    assert_eq!(
+        format!("{:?}", session.finish_setup().unwrap_err()),
+        two_stage_case("setup_without_identity")["expected_error"]
+    );
+    bind_fixture(&session);
+    assert_eq!(
+        format!("{:?}", session.write_and_verify().unwrap_err()),
+        two_stage_case("setup_cannot_import")["expected_error"]
+    );
+    assert_eq!(
+        format!("{:?}", session.finish_setup().unwrap()),
+        two_stage_case("verified_setup")["expected_progress"]
+    );
+    assert_eq!(
+        session.termination(),
+        InitializationTermination::SeedNotSent
+    );
+    assert_eq!(
+        session.termination() != InitializationTermination::SeedNotSent,
+        two_stage_case("verified_setup")["seed_sent"]
+    );
+    card.assert_finished();
+}
+
+#[test]
+fn setup_only_rejects_seeded_cards_before_pin_or_setup() {
+    let session = InitializationSession::new_setup(
+        SecretPin::new(b"1234".to_vec()).unwrap(),
+        InitializationPinKind::Existing,
+    );
+    session.confirm_setup_risk(true).unwrap();
+    let card = Arc::new(ScriptCard::new(vec![
+        Step::empty(0xA4),
+        Step::ok(0x3C, status("setup_seeded")),
+    ]));
+    assert_eq!(
+        format!(
+            "{:?}",
+            session
+                .connect_with_random(card.clone(), &mut FixtureRandom)
+                .unwrap_err()
+        ),
+        two_stage_case("seeded_card")["expected_error"]
+    );
+    assert_eq!(
+        session.setup_sent(),
+        two_stage_case("seeded_card")["setup_sent"]
+    );
+    card.assert_finished();
+}
+
+#[test]
+fn setup_only_marks_lost_setup_response_as_possibly_written() {
+    let session = InitializationSession::new_setup(
+        SecretPin::new(b"1234".to_vec()).unwrap(),
+        InitializationPinKind::New,
+    );
+    session.confirm_setup_risk(true).unwrap();
+    let mut steps = prefix("not_setup");
+    steps.push(Step::lost(0x2A));
+    let card = Arc::new(ScriptCard::new(steps));
+    assert!(
+        session
+            .connect_with_random(card.clone(), &mut FixtureRandom)
+            .is_err()
+    );
+    assert_eq!(
+        session.setup_sent(),
+        two_stage_case("lost_setup_response")["setup_sent"]
+    );
+    assert_eq!(
+        session.termination(),
+        InitializationTermination::SeedNotSent
+    );
+    assert_eq!(
+        session.termination() != InitializationTermination::SeedNotSent,
+        two_stage_case("lost_setup_response")["seed_sent"]
+    );
+    card.assert_finished();
 }
 
 #[test]

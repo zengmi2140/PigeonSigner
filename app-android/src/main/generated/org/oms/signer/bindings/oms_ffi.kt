@@ -832,6 +832,20 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_method_cardinitsession_write_and_verify(
     ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_cancel(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_risk(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_connect(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_progress(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_setup_sent(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_verify_identity(
+    ): Int
     external fun uniffi_oms_ffi_checksum_method_pendingcardpin_cancel(
     ): Int
     external fun uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase(
@@ -903,6 +917,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new(
+    ): Int
+    external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new(
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new(
     ): Int
@@ -1070,6 +1086,26 @@ external fun uniffi_oms_ffi_fn_method_cardinitsession_progress(`ptr`: Long,uniff
 external fun uniffi_oms_ffi_fn_method_cardinitsession_verify_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardinitsession_write_and_verify(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_clone_cardsetupsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_cardsetupsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_constructor_cardsetupsession_new(`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_confirm_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_connect(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_setup_sent(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_verify_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_pendingcardpin(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -1409,6 +1445,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitsession_write_and_verify() != 49427) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_cancel() != 31543) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_risk() != 354) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_connect() != 48985) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup() != 20430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_progress() != 55055) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_setup_sent() != 4275) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_verify_identity() != 45903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_pendingcardpin_cancel() != 42847) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1515,6 +1572,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new() != 36457) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new() != 62353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_pendingcardpin_new() != 25364) {
@@ -3920,6 +3980,363 @@ public object FfiConverterTypeCardSessionIdentity: FfiConverter<CardSessionIdent
     override fun allocationSize(value: CardSessionIdentity) = 8UL
 
     override fun write(value: CardSessionIdentity, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Card-only setup session; it never holds a seed or expected wallet.
+ */
+public interface CardSetupSessionInterface {
+
+    fun `cancel`()
+
+    fun `confirmRisk`(`accepted`: kotlin.Boolean)
+
+    fun `connect`(`channel`: CardChannelAdapter): CardInitStep
+
+    fun `finishSetup`(): CardInitStep
+
+    fun `progress`(): CardInitStep
+
+    fun `setupSent`(): kotlin.Boolean
+
+    fun `verifyIdentity`(): CardInitStep
+
+    companion object
+}
+
+/**
+ * Card-only setup session; it never holds a seed or expected wallet.
+ */
+open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    constructor(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind) :
+        this(UniffiWithHandle,
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardsetupsession_new(
+
+        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_cardsetupsession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_cardsetupsession(handle, status)
+        }
+    }
+
+    override fun `cancel`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_cancel(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    @Throws(CardInitException::class)override fun `confirmRisk`(`accepted`: kotlin.Boolean)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_confirm_risk(
+        it,
+        FfiConverterBoolean.lower(`accepted`),_status)
+}
+    }
+
+
+
+
+    @Throws(CardInitException::class)override fun `connect`(`channel`: CardChannelAdapter): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_connect(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `finishSetup`(): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `progress`(): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_progress(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `setupSent`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_setup_sent(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `verifyIdentity`(): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_verify_identity(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardSetupSession: FfiConverter<CardSetupSession, Long> {
+    override fun lower(value: CardSetupSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CardSetupSession {
+        return CardSetupSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CardSetupSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CardSetupSession) = 8UL
+
+    override fun write(value: CardSetupSession, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }

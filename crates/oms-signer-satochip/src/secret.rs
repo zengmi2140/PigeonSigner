@@ -149,7 +149,7 @@ mod tests {
 
 /// Secrets retained only for one initialization session and its reconnects.
 pub(crate) struct InitializationSecrets {
-    pub(crate) seed: Zeroizing<[u8; 64]>,
+    pub(crate) seed: Option<Zeroizing<[u8; 64]>>,
     pub(crate) pin: SecretPin,
 }
 
@@ -165,7 +165,7 @@ impl Drop for InitializationSecrets {
         self.pin.0.zeroize();
         #[cfg(test)]
         {
-            assert!(self.seed.iter().all(|byte| *byte == 0));
+            assert!(self.seed.is_none());
             assert!(self.pin.0.iter().all(|byte| *byte == 0));
         }
     }
@@ -178,7 +178,7 @@ mod initialization_secret_tests {
     #[test]
     fn initialization_secrets_redact_and_wipe_in_drop() {
         let secrets = InitializationSecrets {
-            seed: Zeroizing::new([7; 64]),
+            seed: Some(Zeroizing::new([7; 64])),
             pin: SecretPin::new(vec![1, 2, 3, 4]).unwrap(),
         };
         assert_eq!(format!("{secrets:?}"), "<redacted>");

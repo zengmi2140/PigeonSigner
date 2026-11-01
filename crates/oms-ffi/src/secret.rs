@@ -82,6 +82,12 @@ pub struct CardInitSession {
     pub(crate) retained: Mutex<Option<Arc<CardInitMaterial>>>,
 }
 
+/// Card-only setup session; it never holds a seed or expected wallet.
+#[derive(uniffi::Object)]
+pub struct CardSetupSession {
+    pub(crate) card: oms_signer_satochip::InitializationSession,
+}
+
 pub(crate) struct WalletOperation<'a>(&'a WalletSession);
 
 impl<'a> WalletOperation<'a> {
@@ -155,6 +161,11 @@ impl fmt::Debug for CardInitMaterial {
     }
 }
 impl fmt::Debug for CardInitSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for CardSetupSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
     }

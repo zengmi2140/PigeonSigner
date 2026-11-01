@@ -18,8 +18,8 @@ pub use initialization::{
 };
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
-    CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession, PendingCardPin,
-    SeedEntry, Transaction, WalletSession,
+    CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession, CardSetupSession,
+    PendingCardPin, SeedEntry, Transaction, WalletSession,
 };
 pub use types::{
     AccountExportView, AddressChain, AddressMatch, AddressResult, AppNetwork, ImportStep,

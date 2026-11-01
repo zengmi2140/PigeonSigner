@@ -18,6 +18,17 @@ internal interface CardInitPorts {
     fun backupEntry(): CardInitBackupPort
     /** SELECT and GET_STATUS only; no PIN is sent and the channel is closed afterwards. */
     fun inspect(channel: CardChannel): CardInitCardState
+    fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort
+}
+
+internal interface CardSetupPort : AutoCloseable {
+    fun confirmRisk(accepted: Boolean)
+    fun progress(): CardInitStep
+    fun connect(channel: CardChannel): CardInitStep
+    fun verifyIdentity(): CardInitStep
+    fun finishSetup(): CardInitStep
+    fun setupSent(): Boolean
+    fun cancel()
 }
 
 internal interface CardInitGenerationPort : AutoCloseable {
@@ -69,7 +80,7 @@ internal interface CardInitHost {
 enum class CardInitSource { GENERATE, BACKUP }
 
 enum class CardInitStage {
-    SOURCE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
+    SOURCE, SETUP_DONE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
     BACKUP_ENTRY, BACKUP_WORDS, BACKUP_SCAN,
     PASSPHRASE_CHOICE, PASSPHRASE, PASSPHRASE_REPEAT, FINGERPRINT,
     IDENTIFY, SEEDED, PIN, CONFIRM, WRITE, RESULT, STOPPED,
@@ -80,7 +91,7 @@ enum class CardInitProblem {
     INVALID_PASSPHRASE, PASSPHRASE_MISMATCH, INVALID_PIN, PIN_MISMATCH, WRONG_PIN, PIN_BLOCKED,
     CARD_STATE_CHANGED, CHANNEL_LOST, ALREADY_SEEDED, PARTIAL_SETUP, READBACK_MISMATCH,
     IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_PROFILE, TWO_FACTOR, SECURITY_FAILURE,
-    RISK_DECLINED, INTERNAL,
+    RISK_DECLINED, SETUP_RESULT_UNKNOWN, INTERNAL,
 }
 
 /** [detail] is a public count, such as remaining PIN tries. */
@@ -90,6 +101,7 @@ data class CardInitNotice(val problem: CardInitProblem, val detail: Int = 0)
 data class CardInitView(
     val stage: CardInitStage = CardInitStage.SOURCE,
     val source: CardInitSource? = null,
+    val setupComplete: Boolean = false,
     val wordCount: Int = 12,
     val position: Int = 0,
     val wordRevision: Long = 0,
@@ -136,6 +148,7 @@ class CardInitFlow internal constructor(
     private var backup: CardInitBackupPort? = null
     private var material: CardInitMaterialPort? = null
     private var session: CardInitSessionPort? = null
+    private var setupSession: CardSetupPort? = null
     private var prefix: WordPrefix? = null
     private var draft: SecretPassphrase? = null
     private var repeatDraft: SecretPassphrase? = null
@@ -159,7 +172,7 @@ class CardInitFlow internal constructor(
         closed = false
         epoch++
         inFlight = false
-        publish(CardInitView())
+        publish(CardInitView(stage = CardInitStage.IDENTIFY))
     }
 
     /** The canvas reads one index at a time; no indices are exposed outside the display page. */
@@ -171,18 +184,22 @@ class CardInitFlow internal constructor(
 
     // Source choice.
     fun chooseGenerate() {
-        if (!ready(CardInitStage.SOURCE)) return
+        if (!ready(CardInitStage.SOURCE) || !view.setupComplete) return
         publish(view.copy(stage = CardInitStage.WORD_COUNT, source = CardInitSource.GENERATE, notice = null))
     }
 
     fun chooseBackup() {
-        if (!ready(CardInitStage.SOURCE)) return
+        if (!ready(CardInitStage.SOURCE) || !view.setupComplete) return
         launch(work = { ports.backupEntry() }, discard = ::dispose) { result ->
             result.onSuccess {
                 backup = it
                 publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, source = CardInitSource.BACKUP, notice = null))
             }.onFailure(::stop)
         }
+    }
+
+    fun continueToSeed() {
+        if (ready(CardInitStage.SETUP_DONE)) publish(view.copy(stage = CardInitStage.SOURCE, notice = null))
     }
 
     // Generation and backup check.
@@ -577,7 +594,8 @@ class CardInitFlow internal constructor(
 
     // Card taps.
     fun waitForTap() {
-        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE)) || view.waitingForTap || session == null && view.stage == CardInitStage.WRITE) return
+        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE)) || view.waitingForTap ||
+            session == null && setupSession == null && view.stage == CardInitStage.WRITE) return
         tapCounter++
         publish(view.copy(waitingForTap = true, tapToken = tapCounter))
     }
@@ -601,7 +619,8 @@ class CardInitFlow internal constructor(
             return
         }
         tapCounter++
-        if (view.stage == CardInitStage.IDENTIFY) identify(channel) else write(channel)
+        if (view.stage == CardInitStage.IDENTIFY) identify(channel)
+        else if (setupSession != null) setupCard(channel) else write(channel)
     }
 
     private fun identify(channel: CardChannel) {
@@ -610,7 +629,9 @@ class CardInitFlow internal constructor(
             result.onSuccess { state ->
                 when (state) {
                     CardInitCardState.SEEDED -> publish(view.copy(stage = CardInitStage.SEEDED, cardState = state))
-                    CardInitCardState.NEEDS_SETUP -> showPin(CardInitPinKind.NEW, state, null)
+                    CardInitCardState.NEEDS_SETUP -> if (view.setupComplete) {
+                        publish(view.copy(cardState = state, notice = CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)))
+                    } else showPin(CardInitPinKind.NEW, state, null)
                     CardInitCardState.NEEDS_SEED -> showPin(CardInitPinKind.EXISTING, state, null)
                 }
             }.onFailure { publish(view.copy(notice = noticeFor(it))) }
@@ -651,13 +672,29 @@ class CardInitFlow internal constructor(
             val confirmation = if (kind == CardInitPinKind.NEW) pin else null
             firstPin = null
             val handle = material
-            if (primary == null || handle == null) {
+            if (primary == null || (view.setupComplete && handle == null)) {
                 pin.cancel()
                 showPin(kind, null, CardInitNotice(CardInitProblem.PIN_MISMATCH))
                 return false
             }
             publish(view.copy(pinRevision = view.pinRevision + 1))
-            launch(work = { handle.begin(primary, confirmation, kind) },
+            if (!view.setupComplete) {
+                launch(work = { ports.setup(primary, confirmation, kind) },
+                    cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
+                    result.onSuccess {
+                        setupSession = it
+                        publish(view.copy(stage = CardInitStage.CONFIRM, pinConfirming = false, notice = null))
+                    }.onFailure { failure ->
+                        when (failure) {
+                            is CardInitException.PinMismatch -> showPin(kind, null, CardInitNotice(CardInitProblem.PIN_MISMATCH))
+                            is CardInitException.InvalidPin -> showPin(kind, null, CardInitNotice(CardInitProblem.INVALID_PIN))
+                            else -> stop(failure)
+                        }
+                    }
+                }
+                return false
+            }
+            launch(work = { requireNotNull(handle).begin(primary, confirmation, kind) },
                 cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
                 result.onSuccess {
                     session = it
@@ -679,13 +716,31 @@ class CardInitFlow internal constructor(
 
     /** The unified risk prompt was accepted on the confirmation page; the next tap may write. */
     fun acceptRisk() {
-        if (!ready(CardInitStage.CONFIRM) || session == null) return
+        if (!ready(CardInitStage.CONFIRM)) return
+        val setup = setupSession
+        if (setup != null) {
+            launch(work = { setup.confirmRisk(true) }) { result ->
+                result.onSuccess {
+                    tapCounter++
+                    publish(view.copy(stage = CardInitStage.WRITE, waitingForTap = true, tapToken = tapCounter, notice = null))
+                }.onFailure(::stop)
+            }
+            return
+        }
+        if (session == null) return
         tapCounter++
         publish(view.copy(stage = CardInitStage.WRITE, waitingForTap = true, tapToken = tapCounter, notice = null))
     }
 
     fun declineRisk() {
         if (!ready(CardInitStage.CONFIRM)) return
+        setupSession?.let { setup ->
+            setupSession = null
+            dispose(setup)
+            publish(view.copy(stage = CardInitStage.STOPPED, notice = CardInitNotice(CardInitProblem.RISK_DECLINED),
+                outcome = CardInitOutcome.SEED_NOT_SENT))
+            return
+        }
         val current = session ?: return
         session = null
         launch(work = { current.cancel() }, discard = {}) { result ->
@@ -693,6 +748,29 @@ class CardInitFlow internal constructor(
             discardMaterial()
             publish(view.copy(stage = CardInitStage.STOPPED, notice = CardInitNotice(CardInitProblem.RISK_DECLINED),
                 outcome = result.getOrNull() ?: CardInitOutcome.SEED_NOT_SENT))
+        }
+    }
+
+    private fun setupCard(channel: CardChannel) {
+        val current = setupSession ?: run { channel.close(); return }
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true, notice = null))
+        launch(work = {
+            var step = current.connect(channel)
+            if (step == CardInitStep.AWAITING_IDENTITY) step = current.verifyIdentity()
+            if (step == CardInitStep.AWAITING_RISK_CONFIRMATION) step = current.finishSetup()
+            check(step == CardInitStep.COMPLETED)
+        }, refused = { channel.close() }) { result ->
+            setupSession = null
+            val sent = current.setupSent()
+            dispose(current)
+            result.onSuccess {
+                publish(view.copy(stage = CardInitStage.SETUP_DONE, setupComplete = true, writing = false,
+                    cardState = CardInitCardState.NEEDS_SEED, pinKind = null, notice = null))
+            }.onFailure {
+                publish(view.copy(stage = CardInitStage.STOPPED, writing = false,
+                    notice = if (sent) CardInitNotice(CardInitProblem.SETUP_RESULT_UNKNOWN) else noticeFor(it),
+                    outcome = CardInitOutcome.SEED_NOT_SENT))
+            }
         }
     }
 
@@ -808,8 +886,8 @@ class CardInitFlow internal constructor(
         closeDrafts()
         clearFirstPin()
         clearShownWords()
-        val handles = listOfNotNull<AutoCloseable>(session, material, backup, generation)
-        session = null; material = null; backup = null; generation = null
+        val handles = listOfNotNull<AutoCloseable>(session, setupSession, material, backup, generation)
+        session = null; setupSession = null; material = null; backup = null; generation = null
         view = CardInitView()
         return handles
     }
@@ -839,6 +917,8 @@ class CardInitFlow internal constructor(
         generated?.let(::dispose); entered?.let(::dispose)
         discardMaterial()
         val active = session; session = null
+        val setup = setupSession; setupSession = null
+        setup?.let(::dispose)
         val ended = active?.let { runCatching { it.cancel() }.getOrNull().also { _ -> dispose(it) } }
         publish(view.copy(stage = CardInitStage.STOPPED, writing = false, waitingForTap = false,
             notice = noticeFor(failure), outcome = ended ?: outcome))
@@ -886,6 +966,7 @@ class CardInitFlow internal constructor(
             runCatching {
                 when (handle) {
                     is CardInitSessionPort -> handle.cancel()
+                    is CardSetupPort -> handle.cancel()
                     is CardInitMaterialPort -> handle.cancel()
                     is CardInitBackupPort -> handle.cancel()
                     is CardInitGenerationPort -> handle.cancel()
@@ -952,6 +1033,7 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notic
     CardInitProblem.TWO_FACTOR -> "卡片启用了 2FA，本应用不支持，没有发送 PIN。"
     CardInitProblem.SECURITY_FAILURE -> "卡片响应或安全通道校验失败，通道已关闭。"
     CardInitProblem.RISK_DECLINED -> "没有确认风险提示，没有写入种子。"
+    CardInitProblem.SETUP_RESULT_UNKNOWN -> "卡片设置命令已发送，结果未知，卡片可能已被修改。请停止操作并使用外部工具诊断；没有发送种子。"
     CardInitProblem.INTERNAL -> "当前操作未成功。请结束会话后重新开始。"
 }
 

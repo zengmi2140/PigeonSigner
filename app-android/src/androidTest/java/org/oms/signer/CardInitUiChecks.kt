@@ -6,9 +6,38 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardInitPinKind
+import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.session.CardInitPorts
+import org.oms.signer.session.CardSetupPort
+import org.oms.signer.session.FfiCardInitPorts
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
+
+/** Only the setup tap is substituted in the test APK; production generation and seed entry use Rust. */
+private class SetupTestPort : CardSetupPort {
+    private var confirmed = false
+    private var sent = false
+    override fun confirmRisk(accepted: Boolean) { check(accepted); confirmed = true }
+    override fun progress() = CardInitStep.AWAITING_CARD
+    override fun connect(channel: CardChannel): CardInitStep {
+        check(confirmed)
+        sent = true
+        channel.close()
+        return CardInitStep.AWAITING_IDENTITY
+    }
+    override fun verifyIdentity() = CardInitStep.AWAITING_RISK_CONFIRMATION
+    override fun finishSetup() = CardInitStep.COMPLETED
+    override fun setupSent() = sent
+    override fun cancel() = Unit
+    override fun close() = Unit
+}
+
+private class TestPorts : CardInitPorts by FfiCardInitPorts {
+    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
+}
 
 /** Answers SELECT and GET_STATUS only; every other instruction is refused and recorded. */
 private class StatusOnlyChannel(private val seeded: Int, private val setup: Int) : CardChannel {
@@ -88,8 +117,25 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     check(host.state.value.page == HostPage.HOME) { "card init UI checks start from the home page" }
+    val ports = host.cardInit.javaClass.getDeclaredField("ports")
+    ports.isAccessible = true
+    ports.set(host.cardInit, TestPorts())
     ui.click("初始化卡片，为空白 Satochip 写入种子，仅用于无资金测试")
-    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
+    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
+    ui.click("贴卡识别")
+    tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
+    ui.await { stage(host) == CardInitStage.PIN }
+    for (digit in 1..4) ui.click("数字键 $digit")
+    ui.click("下一步")
+    ui.await { host.state.value.cardInit?.pinConfirming == true }
+    for (digit in 1..4) ui.click("数字键 $digit")
+    ui.click("确认 PIN")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
+    ui.click("我已了解，贴卡设置")
+    tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
+    ui.await { stage(host) == CardInitStage.SETUP_DONE }
+    ui.click("继续准备种子")
+    ui.await { stage(host) == CardInitStage.SOURCE }
     return activity
 }
 
@@ -162,15 +208,11 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
 
     ui.click("贴卡识别")
-    val identify = StatusOnlyChannel(seeded = 0, setup = 0)
+    val identify = StatusOnlyChannel(seeded = 0, setup = 1)
     tap(test, ui, host, identify)
     ui.await { stage(host) == CardInitStage.PIN }
     check(identify.instructions.size == 2 && identify.instructions[0] == 0xa4 && identify.instructions[1] == 0x3c && identify.closes == 1)
-    ui.seek("设置新 PIN")
-    for (digit in 1..4) ui.click("数字键 $digit")
-    ui.click("下一步")
-    ui.await { host.state.value.cardInit?.pinConfirming == true }
-    ui.seek("再次输入新 PIN")
+    ui.seek("输入这张卡已有的 PIN")
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
@@ -189,8 +231,8 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     val tokenBefore = checkNotNull(host.state.value.cardInit).tapToken
 
     // The card now reports a different state; the duplicate callback must be closed unused.
-    val changed = StatusOnlyChannel(seeded = 0, setup = 1)
-    val duplicate = StatusOnlyChannel(seeded = 0, setup = 1)
+    val changed = StatusOnlyChannel(seeded = 0, setup = 0)
+    val duplicate = StatusOnlyChannel(seeded = 0, setup = 0)
     tap(test, ui, host, changed, duplicate)
     check(duplicate.instructions.isEmpty() && duplicate.closes == 1) { "duplicate tap reached the card" }
     for (ins in changed.instructions) check(ins == 0xa4 || ins == 0x3c) { "a PIN or write command was sent to a changed card" }

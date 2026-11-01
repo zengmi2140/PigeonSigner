@@ -2,7 +2,7 @@ use crate::initialization::InitializationCard;
 use crate::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitBackupEntry,
     CardInitError, CardInitGeneration, CardInitMaterial, CardInitOutcome, CardInitPinKind,
-    CardInitStep, ImportStep, PendingCardPin, inspect_initialization_card,
+    CardInitStep, CardSetupSession, ImportStep, PendingCardPin, inspect_initialization_card,
 };
 use oms_signer_api::CardChannel as SignerCardChannel;
 use oms_signer_satochip::{
@@ -27,6 +27,22 @@ fn hex(bytes: &[u8]) -> String {
 
 fn pin(bytes: &[u8]) -> Arc<PendingCardPin> {
     PendingCardPin::new(bytes.to_vec()).expect("valid test PIN")
+}
+
+#[test]
+fn setup_session_requires_matching_pin_and_explicit_risk_confirmation() {
+    assert!(matches!(
+        CardSetupSession::new(pin(b"1234"), Some(pin(b"4321")), CardInitPinKind::New),
+        Err(CardInitError::PinMismatch)
+    ));
+    let session =
+        CardSetupSession::new(pin(b"1234"), Some(pin(b"1234")), CardInitPinKind::New).unwrap();
+    assert_eq!(format!("{session:?}"), "<redacted>");
+    assert_eq!(
+        session.confirm_risk(false),
+        Err(CardInitError::RiskDeclined)
+    );
+    assert_eq!(session.progress(), Ok(CardInitStep::Ended));
 }
 
 #[derive(Default)]
@@ -320,6 +336,21 @@ fn generated_entry_requires_full_reentry_and_a_confirmed_new_pin() {
     assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
     assert_eq!(material.account().path, "m/84h/1h/0h");
     assert!(material.account().account_xpub.starts_with("tpub"));
+
+    let contract: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/m7-two-stage.json"
+    ))
+    .unwrap();
+    let expected = contract["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["id"] == "seed_with_new_pin")
+        .unwrap();
+    let error = Arc::clone(&material)
+        .begin(pin(b"1234"), Some(pin(b"1234")), CardInitPinKind::New)
+        .unwrap_err();
+    assert_eq!(format!("{error:?}"), expected["expected_error"]);
 
     let (mismatch, _) = begin_fake(
         &material,

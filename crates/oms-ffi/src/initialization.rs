@@ -4,7 +4,7 @@
 use crate::secret::SessionPin;
 use crate::{
     AppNetwork, CardChannelAdapter, CardInitBackupEntry, CardInitGeneration, CardInitMaterial,
-    CardInitSession, ImportStep, PendingCardPin,
+    CardInitSession, CardSetupSession, ImportStep, PendingCardPin,
 };
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as SignerCardChannel;
@@ -489,6 +489,13 @@ impl CardInitMaterial {
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
+        if pin_kind != CardInitPinKind::Existing {
+            pin.cancel();
+            if let Some(confirmation) = confirmation {
+                confirmation.cancel();
+            }
+            return Err(CardInitError::CardStateChanged);
+        }
         self.begin_using(pin, confirmation, pin_kind, &|seed, pin, kind, expected| {
             InitializationSession::new(seed, pin, kind, expected)
                 .map(|session| Box::new(session) as Box<dyn InitializationCard>)
@@ -596,6 +603,61 @@ fn checked_pin_kind(
         (CardInitPinKind::New, _) => Err(CardInitError::PinMismatch),
         (CardInitPinKind::Existing, None) => Ok(InitializationPinKind::Existing),
         (CardInitPinKind::Existing, Some(_)) => Err(CardInitError::InvalidState),
+    }
+}
+
+#[uniffi::export]
+impl CardSetupSession {
+    #[uniffi::constructor]
+    pub fn new(
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+    ) -> Result<Arc<Self>, CardInitError> {
+        let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
+        let confirmation = confirmation
+            .map(|value| value.take().map_err(|_| CardInitError::InvalidPin))
+            .transpose()?;
+        let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
+        let secret = pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?;
+        Ok(Arc::new(Self {
+            card: InitializationSession::new_setup(secret, kind),
+        }))
+    }
+
+    pub fn confirm_risk(&self, accepted: bool) -> Result<(), CardInitError> {
+        Ok(self.card.confirm_setup_risk(accepted)?)
+    }
+
+    pub fn progress(&self) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.progress()?.into())
+    }
+
+    pub fn connect(&self, channel: Arc<CardChannelAdapter>) -> Result<CardInitStep, CardInitError> {
+        let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
+        self.card
+            .connect(signer_channel)
+            .map(Into::into)
+            .map_err(|error| {
+                SignerCardChannel::close(channel.as_ref());
+                error.into()
+            })
+    }
+
+    pub fn verify_identity(&self) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.verify_identity()?.into())
+    }
+
+    pub fn finish_setup(&self) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.finish_setup()?.into())
+    }
+
+    pub fn setup_sent(&self) -> bool {
+        self.card.setup_sent()
+    }
+
+    pub fn cancel(&self) {
+        self.card.cancel();
     }
 }
 

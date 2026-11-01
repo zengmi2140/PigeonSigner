@@ -41,6 +41,16 @@ impl ScriptedConsole {
         }
         self
     }
+
+    fn with_setup_and_backup(mut self, pin: &[u8], new_pin: bool) -> Self {
+        self = self.with_backup();
+        if new_pin {
+            self.hidden.push_front(pin.to_vec());
+        }
+        self.hidden.push_front(pin.to_vec());
+        self.hidden.push_back(pin.to_vec());
+        self
+    }
 }
 
 impl Console for ScriptedConsole {
@@ -53,7 +63,7 @@ impl Console for ScriptedConsole {
 
     fn line(&mut self, prompt: &str) -> Result<String, String> {
         self.prompts.push(prompt.to_owned());
-        if prompt.starts_with("Type yes")
+        if prompt.starts_with("Type yes to write the seed")
             && let Some(flag) = &self.on_risk_answer
         {
             flag.store(true, Ordering::SeqCst);
@@ -144,25 +154,19 @@ fn hidden_lines_are_bounded() {
 }
 
 #[test]
-fn invalid_backups_stop_before_any_card_is_presented() {
+fn invalid_backups_stop_before_seed_injection_and_card_is_checked_first() {
     let mut console = ScriptedConsole::new(&[], &[]);
     for _ in 0..12 {
         console.hidden.push_back(b"abandon".to_vec());
     }
-    let mut cards = NoCard(0);
-    let error = run(&mut console, &mut cards, &signet_options()).expect_err("bad checksum");
+    let error = enter_backup(&mut console, &signet_options()).expect_err("bad checksum");
     assert!(error.contains("checksum"), "{error}");
-    assert_eq!(cards.0, 0);
 
     let mut console = ScriptedConsole::new(&[b"notaword"], &[""]).with_backup();
     console.hidden.rotate_right(1);
-    let account = {
-        let mut cards = NoCard(0);
-        let error = run(&mut console, &mut cards, &signet_options()).expect_err("no card");
-        assert_eq!(cards.0, 1);
-        error
-    };
-    assert_eq!(account, "no card");
+    let account = enter_backup(&mut console, &signet_options())
+        .expect("backup after correction")
+        .account();
     assert!(
         console
             .shown
@@ -170,12 +174,19 @@ fn invalid_backups_stop_before_any_card_is_presented() {
             .any(|line| line.contains("not a BIP39 English word")),
         "an unknown word is asked again without echoing it"
     );
+    assert_eq!(hex::encode(account.master_fingerprint), "64d6b690");
+    let mut console = ScriptedConsole::new(&[], &[""]);
+    let mut cards = NoCard(0);
+    assert_eq!(
+        run(&mut console, &mut cards, &signet_options()).expect_err("no card"),
+        "no card"
+    );
+    assert_eq!(cards.0, 1);
     assert!(
-        console
-            .shown
+        !console
+            .prompts
             .iter()
-            .any(|line| line.contains("64d6b690") && line.contains("m/84h/1h/0h")),
-        "the public backup account is shown before the card step"
+            .any(|prompt| prompt.starts_with("Word "))
     );
 }
 
@@ -255,7 +266,8 @@ fn inspect(simulator: &Arc<crate::simulator::Simulator>) -> CardInitCardState {
 fn simulator_initializes_a_blank_card_from_backup_and_reads_back() {
     let simulator = simulator();
     assert_eq!(inspect(&simulator), CardInitCardState::NeedsSetup);
-    let mut console = ScriptedConsole::new(&[b"123456", b"123456"], &["", "yes"]).with_backup();
+    let mut console =
+        ScriptedConsole::new(&[], &["", "yes", "", "yes"]).with_setup_and_backup(b"123456", true);
     let account = run(
         &mut console,
         &mut SimulatorCards(Arc::clone(&simulator)),
@@ -281,7 +293,8 @@ fn simulator_initializes_a_blank_card_from_backup_and_reads_back() {
 #[ignore = "requires the opt-in jCardSim simulator (ci/satochip-sim/build.sh)"]
 fn simulator_declined_risk_sends_no_seed_and_existing_pin_path_completes() {
     let simulator = simulator();
-    let mut declined = ScriptedConsole::new(&[b"123456", b"123456"], &["", "no"]).with_backup();
+    let mut declined =
+        ScriptedConsole::new(&[], &["", "yes", "", "no"]).with_setup_and_backup(b"123456", true);
     let error = run(
         &mut declined,
         &mut SimulatorCards(Arc::clone(&simulator)),
@@ -295,7 +308,7 @@ fn simulator_declined_risk_sends_no_seed_and_existing_pin_path_completes() {
         "SETUP happened, the seed did not"
     );
 
-    let mut wrong = ScriptedConsole::new(&[b"999999"], &[""]).with_backup();
+    let mut wrong = ScriptedConsole::new(&[b"999999"], &["", "yes"]);
     let error = run(
         &mut wrong,
         &mut SimulatorCards(Arc::clone(&simulator)),
@@ -303,9 +316,10 @@ fn simulator_declined_risk_sends_no_seed_and_existing_pin_path_completes() {
     )
     .expect_err("wrong PIN");
     assert!(error.contains("4 attempt(s) remain"), "{error}");
-    assert!(error.contains("No seed was sent"), "{error}");
+    assert!(error.contains("no seed was sent"), "{error}");
 
-    let mut existing = ScriptedConsole::new(&[b"123456"], &["", "yes"]).with_backup();
+    let mut existing =
+        ScriptedConsole::new(&[], &["", "yes", "", "yes"]).with_setup_and_backup(b"123456", false);
     let account = run(
         &mut existing,
         &mut SimulatorCards(Arc::clone(&simulator)),
@@ -372,7 +386,8 @@ fn simulator_lost_import_response_is_resolved_by_readback_after_reconnect() {
     let simulator = simulator();
     let armed = Arc::new(AtomicBool::new(false));
     let lost = Arc::new(AtomicU64::new(0));
-    let mut console = ScriptedConsole::new(&[b"123456", b"123456"], &["", "yes", ""]).with_backup();
+    let mut console = ScriptedConsole::new(&[], &["", "yes", "", "yes", ""])
+        .with_setup_and_backup(b"123456", true);
     console.on_risk_answer = Some(Arc::clone(&armed));
     let account = run(
         &mut console,

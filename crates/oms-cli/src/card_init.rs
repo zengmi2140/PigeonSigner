@@ -8,12 +8,13 @@ use bip39::Language;
 use oms_ffi::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitAccount,
     CardInitBackupEntry, CardInitCardState, CardInitError, CardInitMaterial, CardInitOutcome,
-    CardInitPinKind, CardInitSession, CardInitStep, PendingCardPin, inspect_initialization_card,
+    CardInitPinKind, CardInitSession, CardInitStep, CardSetupSession, PendingCardPin,
+    inspect_initialization_card,
 };
 use oms_signer_api::ChannelError;
 use zeroize::Zeroizing;
 
-/// docs/02 section 5.1: the same prompt for every card, shown after identity verification.
+/// docs/02 section 5.1: the same prompt before setup and before seed import.
 pub(crate) const RISK_PROMPT: &str = "本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试\n\
      This app does not verify where the card came from (genuine or self-flashed); use it only for tests without funds.";
 
@@ -45,15 +46,7 @@ pub(crate) fn run(
     cards: &mut dyn CardSource,
     options: &Options,
 ) -> Result<CardInitAccount, String> {
-    let material = enter_backup(console, options)?;
-    let account = material.account();
-    console.show(&format!(
-        "Backup account: master fingerprint {}, path {}, {}",
-        hex::encode(&account.master_fingerprint),
-        account.path,
-        account.account_xpub
-    ));
-    console.line("Insert the card to initialize, then press Enter")?;
+    console.line("Insert the card to set up, then press Enter")?;
     let state = inspect_initialization_card(cards.present()?)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     let (pin, confirmation, kind) = match state {
@@ -79,8 +72,65 @@ pub(crate) fn run(
             )
         }
     };
+    let setup = CardSetupSession::new(pin, confirmation, kind)
+        .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
+    console.show(RISK_PROMPT);
+    let answer = console.line("Type yes to set up or verify this card: ")?;
+    setup
+        .confirm_risk(is_yes(&answer))
+        .map_err(|error| describe(&error))?;
+    let setup_result = (|| {
+        let step = setup
+            .connect(cards.present()?)
+            .map_err(|error| describe(&error))?;
+        if step != CardInitStep::AwaitingIdentity {
+            return Err("unexpected setup step".to_owned());
+        }
+        let step = setup.verify_identity().map_err(|error| describe(&error))?;
+        if step != CardInitStep::AwaitingRiskConfirmation {
+            return Err("unexpected setup identity step".to_owned());
+        }
+        let step = setup.finish_setup().map_err(|error| describe(&error))?;
+        if step != CardInitStep::Completed {
+            return Err("unexpected setup completion step".to_owned());
+        }
+        Ok(())
+    })();
+    if let Err(error) = setup_result {
+        let sent = setup.setup_sent();
+        setup.cancel();
+        return Err(if sent {
+            format!(
+                "{error}; SETUP was sent and may have modified the card; no seed was sent; diagnose externally"
+            )
+        } else {
+            format!("{error}; no seed was sent")
+        });
+    }
+    setup.cancel();
+    console
+        .show("Card PIN is set and identity checked; no seed was sent. Prepare the backup next.");
+    let material = enter_backup(console, options)?;
+    let account = material.account();
+    console.show(&format!(
+        "Backup account: master fingerprint {}, path {}, {}",
+        hex::encode(&account.master_fingerprint),
+        account.path,
+        account.account_xpub
+    ));
+    console.line("Insert the same set-up card to write the seed, then press Enter")?;
+    match inspect_initialization_card(cards.present()?).map_err(|error| describe(&error))? {
+        CardInitCardState::NeedsSeed => {}
+        CardInitCardState::NeedsSetup => {
+            return Err("the card is not set up; no seed was sent".to_owned());
+        }
+        CardInitCardState::Seeded => {
+            return Err("the card already contains a seed; nothing was written".to_owned());
+        }
+    }
+    let pin = read_pin(console, "Card PIN (input hidden): ")?;
     let session = material
-        .begin(pin, confirmation, kind)
+        .begin(pin, None, CardInitPinKind::Existing)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     match drive(console, cards, &session) {
         Ok(()) => Ok(session.account()),

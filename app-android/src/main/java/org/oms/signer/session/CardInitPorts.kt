@@ -12,6 +12,7 @@ import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitSession
 import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.inspectInitializationCard
 
@@ -20,6 +21,19 @@ internal object FfiCardInitPorts : CardInitPorts {
     override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()))
     override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry())
     override fun inspect(channel: CardChannel): CardInitCardState = inspectInitializationCard(CardChannelAdapter(channel))
+    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort =
+        FfiSetup(CardSetupSession(pin, confirmation, kind))
+}
+
+private class FfiSetup(private val inner: CardSetupSession) : CardSetupPort {
+    override fun confirmRisk(accepted: Boolean) = inner.confirmRisk(accepted)
+    override fun progress(): CardInitStep = inner.progress()
+    override fun connect(channel: CardChannel): CardInitStep = inner.connect(CardChannelAdapter(channel))
+    override fun verifyIdentity(): CardInitStep = inner.verifyIdentity()
+    override fun finishSetup(): CardInitStep = inner.finishSetup()
+    override fun setupSent(): Boolean = inner.setupSent()
+    override fun cancel() = inner.cancel()
+    override fun close() = inner.close()
 }
 
 private class FfiGeneration(private val inner: CardInitGeneration) : CardInitGenerationPort {

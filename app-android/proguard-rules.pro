@@ -128,6 +128,13 @@
     public int displayedWord(int);
     public void onChannel(org.oms.signer.bindings.CardChannel, long);
 }
+# The independent test APK substitutes only its scripted setup channel.
+-keepclassmembers class org.oms.signer.session.CardInitFlow {
+    private final org.oms.signer.session.CardInitPorts ports;
+}
+-keep interface org.oms.signer.session.CardInitPorts { *; }
+-keep interface org.oms.signer.session.CardSetupPort { *; }
+-keep class org.oms.signer.session.FfiCardInitPorts { *; }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitView {
     public org.oms.signer.session.CardInitStage getStage();
     public int getPosition();

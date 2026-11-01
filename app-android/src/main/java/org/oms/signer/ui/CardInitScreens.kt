@@ -37,7 +37,7 @@ import org.oms.signer.session.cardNfcMessage
 /** Shown on the source page and before writing; docs/02 section 5.1. */
 internal const val CARD_INIT_RISK = "本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试"
 private val riskDetails = listOf(
-    "识别卡片只读取公开状态（SELECT 与 GET_STATUS），不发送 PIN。写入时 Rust 先核验卡片身份，再发送 PIN、写入种子并读回账户比对。",
+    "识别卡片只读取公开状态（SELECT 与 GET_STATUS），不发送 PIN。首次连接先发送 PIN，核验卡片身份后才写入种子并读回账户比对。",
     "卡片身份核验只证明本会话一直在与同一张卡通信，不能证明这张卡来自可信来源，也不能排除被改过的 Applet。",
     "本流程生成或输入的助记词只在本次会话的 Rust 内存中使用，写入后即擦除；手机不保存任何备份。",
     "PIN 无法找回，本应用不设置也不使用 PUK。PIN 次数用完卡片锁定，只能按卡片自身规则重置。",
@@ -73,13 +73,21 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     when (view.stage) {
         CardInitStage.SOURCE -> Page(foot = { Disclosure(CARD_INIT_RISK, riskDetails) }) {
-            Title("初始化卡片")
-            Sub("为一张空白 Satochip 写入种子。请在无人窥视的环境中操作，并准备纸笔。")
+            Title("准备种子")
+            Sub("卡片已设置 PIN。请选择生成新助记词，或使用已有备份。")
             Column {
                 Divider()
                 ListRow(IconKind.LIST, "生成新助记词", "由本机随机生成，抄写后核对", enabled = enabled, onClick = flow::chooseGenerate)
                 ListRow(IconKind.SCAN, "使用已有备份", "扫描 SeedQR 或用内置键盘输入", enabled = enabled, onClick = flow::chooseBackup)
             }
+        }
+        CardInitStage.SETUP_DONE -> Page(foot = {
+            Primary("继续准备种子", enabled = enabled, onClick = flow::continueToSeed)
+        }) {
+            Title("卡片 PIN 已设置")
+            Sub("卡片已设置 PIN，目前没有种子。接下来可以生成或导入助记词。")
+            Sub("写入种子时需要再次贴卡并输入这张卡的 PIN。")
+            Tiny("现在结束也不会撤销卡片上已完成的设置；下次可继续使用已有 PIN。")
         }
         CardInitStage.WORD_COUNT -> Page {
             Title("选择词数")
@@ -191,7 +199,9 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.IDENTIFY -> TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别",
             "识别卡片") {
-            Sub("只读取卡片的公开状态，不发送 PIN，不写入任何内容。")
+            Sub(if (view.setupComplete) "请重新贴卡，确认它已设置 PIN 且没有种子。识别时不发送 PIN。"
+                else "先识别卡片，设置或验证 PIN；之后再准备种子。识别时不发送 PIN，也不写入任何内容。")
+            if (!view.setupComplete) Tiny("如果上次设置卡片时中断，请先用外部工具检查卡片状态，不要反复尝试设置。")
             view.account?.let { Tiny("将写入的主密钥指纹 ${fingerprintHex(it)}") }
         }
         CardInitStage.SEEDED -> Page(foot = {
@@ -229,28 +239,32 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             )
         }
         CardInitStage.CONFIRM -> Page(foot = {
-            Primary("我已了解，贴卡写入", enabled = enabled, onClick = flow::acceptRisk)
-            Quiet("不写入", enabled = enabled, onClick = flow::declineRisk)
+            Primary(if (view.setupComplete) "我已了解，贴卡写入" else "我已了解，贴卡设置", enabled = enabled, onClick = flow::acceptRisk)
+            Quiet("取消", enabled = enabled, onClick = flow::declineRisk)
             Disclosure(CARD_INIT_RISK, riskDetails)
         }) {
-            Title("写入前确认")
+            Title(if (view.setupComplete) "写入前确认" else "设置卡片前确认")
             Column {
                 KeyValue("主密钥指纹", fingerprintHex(view.account))
                 KeyValue("卡片状态", if (view.cardState == CardInitCardState.NEEDS_SETUP) "未设置，将设置新 PIN" else "已设置 PIN，未写种子", mono = false)
                 KeyValue("Passphrase", if (view.passphraseUsed) "已并入种子，不能更改" else "未使用", mono = false)
             }
             Sub("PIN 无法找回，本应用不提供 PUK。")
-            Sub("已有种子的卡会被拒绝写入。写入后读回账户与备份核对。")
+            Sub(if (view.setupComplete) "已有种子的卡会被拒绝写入。写入后读回账户与备份核对。"
+                else "将设置或验证 PIN 并核验卡片身份。本步骤不生成或写入种子。")
             Tiny(CARD_INIT_CANCEL_NOTE)
         }
         CardInitStage.WRITE -> if (view.writing) Page {
-            Title("正在写入")
+            Title(if (view.setupComplete) "正在写入" else "正在设置卡片")
             Sub("请保持卡片贴在手机背面，不要移动。")
             LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
-            Tiny("依次核验卡片身份、验证 PIN、写入种子并读回账户。")
+            Tiny(if (view.setupComplete) "依次核验卡片身份、验证 PIN、写入种子并读回账户。"
+                else "设置或验证 PIN 后核验卡片身份，不会写入种子。")
             Tiny(CARD_INIT_CANCEL_NOTE)
-        } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡写入", "写入种子") {
-            Sub("贴同一张卡开始写入。写入只进行一次；连接中断时会先核对卡片身份再继续。")
+        } else TapStage(view, nfcState, flow, enabled, nfcReady,
+            if (view.setupComplete) "贴卡写入" else "贴卡设置", if (view.setupComplete) "写入种子" else "设置卡片") {
+            Sub(if (view.setupComplete) "贴同一张卡开始写入。写入只进行一次；连接中断时会先核对卡片身份再继续。"
+                else "请贴刚才识别的卡片，完成设置并核验身份。")
             Tiny(CARD_INIT_CANCEL_NOTE)
         }
         CardInitStage.RESULT -> Page(foot = {
