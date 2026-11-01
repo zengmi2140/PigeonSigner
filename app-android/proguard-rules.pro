@@ -125,7 +125,7 @@
     public org.oms.signer.session.CardInitView getCardInit();
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitFlow {
-    public int displayedWord();
+    public int displayedWord(int);
     public void onChannel(org.oms.signer.bindings.CardChannel, long);
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitView {

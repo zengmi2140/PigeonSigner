@@ -83,7 +83,7 @@ enum class CardInitProblem {
     RISK_DECLINED, INTERNAL,
 }
 
-/** [detail] is a public count: remaining PIN tries or a one-based word position. */
+/** [detail] is a public count, such as remaining PIN tries. */
 data class CardInitNotice(val problem: CardInitProblem, val detail: Int = 0)
 
 /** Public navigation state only. Word indices, PIN and passphrase bytes never appear here. */
@@ -140,7 +140,7 @@ class CardInitFlow internal constructor(
     private var draft: SecretPassphrase? = null
     private var repeatDraft: SecretPassphrase? = null
     private var firstPin: PendingCardPin? = null
-    private var shownWord = -1
+    private var shownWords: ByteArray? = null
     private var inFlight = false
     private var epoch = 0L
     private var tapCounter = 0L
@@ -162,8 +162,12 @@ class CardInitFlow internal constructor(
         publish(CardInitView())
     }
 
-    /** The canvas reads this while drawing; it is -1 on every page except the word display. */
-    fun displayedWord(): Int = if (!closed && view.stage == CardInitStage.SHOW_WORD) shownWord else -1
+    /** The canvas reads one index at a time; no indices are exposed outside the display page. */
+    fun displayedWord(position: Int): Int {
+        val bytes = shownWords ?: return -1
+        if (closed || view.stage != CardInitStage.SHOW_WORD || position !in 0 until bytes.size / 2) return -1
+        return (bytes[position * 2].toInt() and 0xff) or ((bytes[position * 2 + 1].toInt() and 0xff) shl 8)
+    }
 
     // Source choice.
     fun chooseGenerate() {
@@ -210,38 +214,47 @@ class CardInitFlow internal constructor(
     }
 
     fun startDisplay() {
-        if (ready(CardInitStage.COPY_GUIDE) || ready(CardInitStage.REENTER)) showWord(0)
-    }
-
-    fun nextWord() {
-        if (!ready(CardInitStage.SHOW_WORD)) return
-        if (view.position + 1 < view.wordCount) showWord(view.position + 1) else startReentry()
-    }
-
-    fun previousWord() {
-        if (!ready(CardInitStage.SHOW_WORD)) return
-        if (view.position > 0) showWord(view.position - 1)
-        else {
-            shownWord = -1
-            publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0))
-        }
-    }
-
-    private fun showWord(position: Int) {
+        if (!ready(CardInitStage.COPY_GUIDE) && !ready(CardInitStage.REENTER)) return
         val current = generation ?: return
-        shownWord = -1
-        launch(work = { current.wordAt(position) }) { result ->
-            result.onSuccess { index ->
-                shownWord = index
+        val count = view.wordCount
+        clearShownWords()
+        launch(work = {
+            val bytes = ByteArray(count * 2)
+            try {
+                for (position in 0 until count) {
+                    val index = current.wordAt(position)
+                    require(index in 0..2047)
+                    bytes[position * 2] = index.toByte()
+                    bytes[position * 2 + 1] = (index shr 8).toByte()
+                }
+                bytes
+            } catch (failure: Throwable) {
+                bytes.fill(0)
+                throw failure
+            }
+        }, discard = { it.fill(0) }) { result ->
+            result.onSuccess {
+                shownWords = it
                 closePrefix()
-                publish(view.copy(stage = CardInitStage.SHOW_WORD, position = position,
+                publish(view.copy(stage = CardInitStage.SHOW_WORD, position = 0,
                     wordRevision = view.wordRevision + 1, notice = null))
             }.onFailure(::stop)
         }
     }
 
+    fun nextWord() {
+        if (!ready(CardInitStage.SHOW_WORD)) return
+        startReentry()
+    }
+
+    fun previousWord() {
+        if (!ready(CardInitStage.SHOW_WORD)) return
+        clearShownWords()
+        publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0))
+    }
+
     private fun startReentry(notice: CardInitNotice? = null) {
-        shownWord = -1
+        clearShownWords()
         closePrefix()
         prefix = WordPrefix(dictionary)
         publish(view.copy(stage = CardInitStage.REENTER, position = 0, prefixLength = 0,
@@ -294,7 +307,7 @@ class CardInitFlow internal constructor(
                 } else publish(view.copy(position = position + 1, notice = null))
             }.onFailure { failure ->
                 if (failure is CardInitException.BackupMismatch) {
-                    startReentry(CardInitNotice(CardInitProblem.BACKUP_MISMATCH, failure.position.toInt() + 1))
+                    startReentry(CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
                 } else stop(failure)
             }
         }
@@ -765,7 +778,7 @@ class CardInitFlow internal constructor(
             CardInitStage.WORD_COUNT -> publish(view.copy(stage = if (generation == null) CardInitStage.SOURCE else CardInitStage.COPY_GUIDE,
                 source = if (generation == null) null else view.source))
             CardInitStage.SHOW_WORD -> previousWord()
-            CardInitStage.REENTER -> showWord(0)
+            CardInitStage.REENTER -> startDisplay()
             CardInitStage.BACKUP_WORDS -> {
                 val current = backup ?: return true
                 closePrefix()
@@ -794,7 +807,7 @@ class CardInitFlow internal constructor(
         closePrefix()
         closeDrafts()
         clearFirstPin()
-        shownWord = -1
+        clearShownWords()
         val handles = listOfNotNull<AutoCloseable>(session, material, backup, generation)
         session = null; material = null; backup = null; generation = null
         view = CardInitView()
@@ -808,6 +821,7 @@ class CardInitFlow internal constructor(
     }
 
     private fun closePrefix() { prefix?.close(); prefix = null }
+    private fun clearShownWords() { shownWords?.fill(0); shownWords = null }
     private fun closeDrafts() {
         draft?.close(); draft = null
         repeatDraft?.close(); repeatDraft = null
@@ -819,7 +833,7 @@ class CardInitFlow internal constructor(
     private fun stop(failure: Throwable) {
         val outcome = if (session != null) null else view.outcome
         closePrefix(); closeDrafts(); clearFirstPin()
-        shownWord = -1
+        clearShownWords()
         val generated = generation; generation = null
         val entered = backup; backup = null
         generated?.let(::dispose); entered?.let(::dispose)
@@ -889,7 +903,7 @@ class CardInitFlow internal constructor(
 
 internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
     is CardInitException.RandomUnavailable -> CardInitNotice(CardInitProblem.RANDOM_UNAVAILABLE)
-    is CardInitException.BackupMismatch -> CardInitNotice(CardInitProblem.BACKUP_MISMATCH, failure.position.toInt() + 1)
+    is CardInitException.BackupMismatch -> CardInitNotice(CardInitProblem.BACKUP_MISMATCH)
     is CardInitException.InvalidChecksum, is CardInitException.InvalidWordCount -> CardInitNotice(CardInitProblem.INVALID_CHECKSUM)
     is CardInitException.WordOutOfRange, is CardInitException.TooManyWords -> CardInitNotice(CardInitProblem.INVALID_WORD)
     is CardInitException.InvalidPassphrase -> CardInitNotice(CardInitProblem.INVALID_PASSPHRASE)
@@ -916,7 +930,7 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
 
 internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notice.problem) {
     CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请结束会话后重试。"
-    CardInitProblem.BACKUP_MISMATCH -> "第 ${notice.detail} 个词与生成的助记词不一致。请核对抄写的备份，从第 1 个词重新完整输入。"
+    CardInitProblem.BACKUP_MISMATCH -> "输入的助记词不一致。请核对抄写的备份，然后重新完整输入。"
     CardInitProblem.INVALID_CHECKSUM -> "词数或校验和不正确，已清除已输入的词。请核对备份后重新输入。"
     CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
     CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"

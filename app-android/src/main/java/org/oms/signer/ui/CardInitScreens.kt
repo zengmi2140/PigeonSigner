@@ -48,7 +48,7 @@ internal fun fingerprintHex(account: CardInitAccount?): String =
     account?.masterFingerprint?.joinToString("") { "%02x".format(it) } ?: ""
 
 internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
-    CardInitStage.SHOW_WORD -> "第 ${view.position + 1} / ${view.wordCount} 词"
+    CardInitStage.SHOW_WORD -> "抄写助记词"
     CardInitStage.REENTER -> "核对第 ${view.position + 1} / ${view.wordCount} 词"
     CardInitStage.BACKUP_WORDS -> "第 ${view.enteredWords + 1} / ${view.wordCount} 词"
     CardInitStage.BACKUP_SCAN -> "扫描备份"
@@ -77,7 +77,7 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Sub("为一张空白 Satochip 写入种子。请在无人窥视的环境中操作，并准备纸笔。")
             Column {
                 Divider()
-                ListRow(IconKind.LIST, "生成新助记词", "由本机随机生成，逐词抄写后核对", enabled = enabled, onClick = flow::chooseGenerate)
+                ListRow(IconKind.LIST, "生成新助记词", "由本机随机生成，抄写后核对", enabled = enabled, onClick = flow::chooseGenerate)
                 ListRow(IconKind.SCAN, "使用已有备份", "扫描 SeedQR 或用内置键盘输入", enabled = enabled, onClick = flow::chooseBackup)
             }
         }
@@ -91,24 +91,21 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             }
         }
         CardInitStage.COPY_GUIDE -> Page(foot = {
-            Primary("开始逐词显示", enabled = enabled, onClick = flow::startDisplay)
+            Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
             Ghost("换一组助记词", enabled = enabled, onClick = flow::regenerate)
             Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
         }) {
             Title("准备抄写 ${view.wordCount} 个词")
-            Sub("接下来每页只显示一个词。请按顺序抄在纸上，不要拍照、截图或存进任何设备。")
+            Sub("接下来会同时显示全部词。请按编号顺序抄在纸上，不要拍照、截图或存进任何设备。")
             Sub("抄完后需要按顺序把全部词重新输入一遍；任何一个不一致都要从头核对。")
             Tiny("本机不保存助记词。会话结束、离开前台或锁屏都会擦除它，之后无法再次显示。")
         }
         CardInitStage.SHOW_WORD -> Page(foot = {
-            Primary(if (view.position + 1 < view.wordCount) "已抄写，下一个" else "已全部抄写，开始核对", enabled = enabled, onClick = flow::nextWord)
-            Ghost(if (view.position == 0) "返回说明" else "上一个", enabled = enabled, onClick = flow::previousWord)
+            Primary("已全部抄写，开始核对", enabled = enabled, onClick = flow::nextWord)
+            Ghost("返回说明", enabled = enabled, onClick = flow::previousWord)
         }) {
-            Progress((view.position + 1).toFloat() / view.wordCount)
-            Spacer(Modifier.height(24.dp))
-            Tiny("第 ${view.position + 1} 个词", center = true)
-            key(view.wordRevision) { DisplayedWord(flow, words) }
-            Tiny("请确认抄写的拼写与顺序。", center = true)
+            Tiny("请按编号抄写并核对拼写，不要拍照。", center = true)
+            key(view.wordRevision) { DisplayedWords(flow, words, view.wordCount) }
         }
         CardInitStage.REENTER -> Page(foot = {
             Quiet("重新查看助记词", enabled = enabled, onClick = flow::startDisplay)
@@ -300,17 +297,30 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
 }
 
 /** Drawn on a canvas so no word text enters the semantics tree, saved state or a Kotlin String field. */
-@Composable private fun DisplayedWord(flow: CardInitFlow, words: List<String>) {
-    Canvas(Modifier.fillMaxWidth().height(72.dp)) {
-        val index = flow.displayedWord()
-        if (index !in words.indices) return@Canvas
+@Composable private fun DisplayedWords(flow: CardInitFlow, words: List<String>, count: Int) {
+    val rows = count / 2
+    Canvas(Modifier.fillMaxWidth().height((rows * 28).dp)) {
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(0x22, 0x22, 0x22)
-            textSize = 40.sp.toPx()
+            textSize = 16.sp.toPx()
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-            textAlign = android.graphics.Paint.Align.CENTER
+            textAlign = android.graphics.Paint.Align.LEFT
         }
-        drawContext.canvas.nativeCanvas.drawText(words[index], size.width / 2,
-            size.height / 2 - (paint.ascent() + paint.descent()) / 2, paint)
+        val rowHeight = size.height / rows
+        val columnWidth = size.width / 2
+        for (position in 0 until count) {
+            val index = flow.displayedWord(position)
+            if (index !in words.indices) continue
+            val x = (position / rows) * columnWidth
+            val y = (position % rows + 0.5f) * rowHeight - (paint.ascent() + paint.descent()) / 2
+            val canvas = drawContext.canvas.nativeCanvas
+            canvas.drawText("${position + 1}.", x, y, paint)
+            val wordX = x + 34.dp.toPx()
+            val available = columnWidth - 38.dp.toPx()
+            val width = paint.measureText(words[index])
+            if (width > available && available > 0) paint.textScaleX = available / width
+            canvas.drawText(words[index], wordX, y, paint)
+            paint.textScaleX = 1f
+        }
     }
 }

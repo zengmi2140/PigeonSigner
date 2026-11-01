@@ -195,11 +195,15 @@ private class Rig(val words: List<String>) {
         check(view.stage == CardInitStage.COPY_GUIDE)
         flow.startDisplay(); host.drain()
         for (position in 0 until count) {
-            check(view.stage == CardInitStage.SHOW_WORD && view.position == position)
-            check(flow.displayedWord() == generation().words[position])
-            flow.nextWord(); host.drain()
+            check(view.stage == CardInitStage.SHOW_WORD)
+            check(flow.displayedWord(position) == generation().words[position])
         }
-        check(view.stage == CardInitStage.REENTER && flow.displayedWord() == -1)
+        check(flow.displayedWord(-1) == -1 && flow.displayedWord(count) == -1)
+        val field = CardInitFlow::class.java.getDeclaredField("shownWords").apply { isAccessible = true }
+        val displayed = field.get(flow) as ByteArray
+        flow.nextWord(); host.drain()
+        check(displayed.all { it == 0.toByte() }) { "display buffer must be erased after leaving the page" }
+        check(view.stage == CardInitStage.REENTER && flow.displayedWord(0) == -1)
         for (index in generation().words) enterWord(index)
         check(view.stage == CardInitStage.PASSPHRASE_CHOICE) { "full ordered reentry must unlock the passphrase choice" }
     }
@@ -282,11 +286,12 @@ private fun reentryMismatchBlocks(words: List<String>) {
     rig.flow.chooseGenerate()
     rig.flow.chooseWordCount(12); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
-    repeat(12) { rig.flow.nextWord(); rig.host.drain() }
+    rig.flow.nextWord(); rig.host.drain()
     val expected = rig.generation().words
     for (position in 0 until 12) rig.enterWord(if (position == 3) (expected[3] + 1) % 2048 else expected[position])
     check(rig.view.stage == CardInitStage.REENTER && rig.view.position == 0)
-    check(rig.view.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH, 4))
+    check(rig.view.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
+    check(!cardInitNoticeMessage(checkNotNull(rig.view.notice)).contains("第 4"))
     rig.flow.skipPassphrase()
     check(rig.view.stage == CardInitStage.REENTER) { "mismatch must not continue" }
     // An unmatched candidate index is refused before reaching Rust.
@@ -314,7 +319,8 @@ private fun regenerationInvalidatesReentry(words: List<String>) {
     rig.flow.chooseWordCount(24); rig.host.drain()
     check(rig.generation().regenerations == 2 && rig.ports.generations.size == 1 && rig.view.wordCount == 24)
     rig.flow.startDisplay(); rig.host.drain()
-    repeat(24) { rig.flow.nextWord(); rig.host.drain() }
+    repeat(24) { check(rig.flow.displayedWord(it) == rig.generation().words[it]) }
+    rig.flow.nextWord(); rig.host.drain()
     for (position in 0 until 24) rig.enterWord(old[position % 12])
     check(rig.view.stage == CardInitStage.REENTER && rig.view.notice?.problem == CardInitProblem.BACKUP_MISMATCH)
 }
@@ -325,7 +331,7 @@ private fun randomFailureStops(words: List<String>) {
     rig.flow.chooseGenerate()
     rig.flow.chooseWordCount(12); rig.host.drain()
     check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.RANDOM_UNAVAILABLE)
-    check(rig.ports.generations.isEmpty() && rig.flow.displayedWord() == -1)
+    check(rig.ports.generations.isEmpty() && rig.flow.displayedWord(0) == -1)
 }
 
 private fun passphraseIsDoubleEnteredAndZeroed(words: List<String>) {
@@ -496,7 +502,7 @@ private fun lateResultsAreDiscarded(words: List<String>) {
     rig.flow.start(words)
     rig.host.drain()
     check(session.writes == 1 && rig.view.stage == CardInitStage.SOURCE && rig.view.outcome == null)
-    check(rig.flow.displayedWord() == -1)
+    check(rig.flow.displayedWord(0) == -1)
     // A late channel for the old session's token is closed and changes nothing.
     val late = FakeChannel()
     rig.flow.onChannel(late, 1L)
@@ -508,7 +514,7 @@ private fun foregroundLossIgnoresInput(words: List<String>) {
     rig.flow.chooseGenerate()
     rig.flow.chooseWordCount(12); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
-    check(rig.flow.displayedWord() >= 0)
+    check(rig.flow.displayedWord(0) >= 0)
     rig.host.isAvailable = false
     rig.flow.nextWord()
     check(rig.host.queue.isEmpty() && rig.view.position == 0)
@@ -517,7 +523,7 @@ private fun foregroundLossIgnoresInput(words: List<String>) {
     check(pin.all { it == 0.toByte() })
     val generation = rig.generation()
     rig.flow.close().forEach(CardInitFlow::dispose)
-    check(generation.erased && generation.closes == 1 && rig.flow.displayedWord() == -1)
+    check(generation.erased && generation.closes == 1 && rig.flow.displayedWord(0) == -1)
 }
 
 private fun backupEntryPaths(words: List<String>) {
@@ -578,13 +584,13 @@ private fun rustPorts(words: List<String>) {
     flow.startDisplay(); host.drain()
     val shown = IntArray(12)
     for (position in 0 until 12) {
-        shown[position] = flow.displayedWord()
+        shown[position] = flow.displayedWord(position)
         check(shown[position] in 0..2047)
-        flow.nextWord(); host.drain()
     }
+    flow.nextWord(); host.drain()
     shown[0] = (shown[0] + 1) % 2048
     for (index in shown) enter(index)
-    check(flow.current.stage == CardInitStage.REENTER && flow.current.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH, 1))
+    check(flow.current.stage == CardInitStage.REENTER && flow.current.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
     shown[0] = (shown[0] + 2047) % 2048
     for (index in shown) enter(index)
     shown.fill(0)
@@ -609,10 +615,10 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
     withTimeout(5000) { while (controller.state.value.busy) delay(1) }
     controller.cardInit.startDisplay()
     withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-    check(controller.cardInit.displayedWord() in 0..2047 && controller.state.value.cardInit?.stage == CardInitStage.SHOW_WORD)
+    check(controller.cardInit.displayedWord(0) in 0..2047 && controller.state.value.cardInit?.stage == CardInitStage.SHOW_WORD)
     controller.background()
     withTimeout(5000) { while (exits == 0) delay(1) }
-    check(controller.cardInit.displayedWord() == -1 && controller.state.value.page == HostPage.ENDED)
+    check(controller.cardInit.displayedWord(0) == -1 && controller.state.value.page == HostPage.ENDED)
 }
 
 fun main() {

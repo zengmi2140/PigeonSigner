@@ -125,19 +125,30 @@ fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
 private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
     ui.click("生成新助记词")
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
+    ui.click("24 个词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
+    ui.click("显示助记词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
+    val twentyFour = IntArray(24) { host.cardInit.displayedWord(it) }
+    check(twentyFour.all { it in 0..2047 } && host.cardInit.displayedWord(24) == -1)
+    assertNoWords(test, twentyFour.mapTo(java.util.HashSet()) { words[it] })
+    twentyFour.fill(0)
+    ui.click("返回说明")
+    ui.click("改选词数")
+    ui.await { stage(host) == CardInitStage.WORD_COUNT }
     ui.click("12 个词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
-    ui.click("开始逐词显示")
+    ui.click("显示助记词")
     val shown = IntArray(12)
     val secret = java.util.HashSet<String>()
     for (position in 0 until 12) {
-        ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD && host.state.value.cardInit?.position == position }
-        shown[position] = host.cardInit.displayedWord()
+        ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
+        shown[position] = host.cardInit.displayedWord(position)
         check(shown[position] in 0..2047)
         secret.add(words[shown[position]])
         assertNoWords(test, secret)
-        ui.click(if (position < 11) "已抄写，下一个" else "已全部抄写，开始核对")
     }
+    ui.click("已全部抄写，开始核对")
     for (position in 0 until 12) {
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
         assertNoWords(test, secret)
@@ -146,7 +157,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     java.util.Arrays.fill(shown, 0)
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
-    check(host.cardInit.displayedWord() == -1)
+    check(host.cardInit.displayedWord(0) == -1)
     ui.click("不使用 passphrase")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
 
@@ -237,9 +248,9 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
     ui.click("12 个词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
-    ui.click("开始逐词显示")
+    ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
-    check(host.cardInit.displayedWord() >= 0)
+    check(host.cardInit.displayedWord(0) >= 0)
     test.sendStatus(1, Bundle().apply {
         putInt("pid", android.os.Process.myPid()); putString("ready", "lifecycle")
         putString("lifecycle_case", "card init word display; operation=$operation")
