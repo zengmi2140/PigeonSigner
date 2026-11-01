@@ -46,3 +46,7 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("same filename in core rejected", {"crates/oms-core/src/entropy.rs": "use getrandom;\n"}, denied)
     check("seed tests rejected", {"crates/oms-signer-seed/tests/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("rand rejected even in entropy", {entropy: "use rand::random;\n"}, "unapproved random number source")
+    check("card seed transfer in ffi allowed", {"crates/oms-ffi/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"})
+    check("card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"}, "card initialization seed transfer outside oms-ffi")
+    check("qualified card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { T::into_card_initialization_seed(v); }\n"}, "card initialization seed transfer outside oms-ffi")
+    check("card seed transfer reference in seed rejected", {"crates/oms-signer-seed/src/seed_transfer_probe.rs": "let callback = T::into_card_initialization_seed;\n"}, "card initialization seed transfer outside oms-ffi")

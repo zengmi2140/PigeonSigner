@@ -1,9 +1,11 @@
 //! Seed-mode signing backend (docs/04 section 3, items 9 to 13).
 //!
-//! Secrets never leave this crate: callers pass word indices and passphrase
-//! bytes in and get public account data and signatures out.
+//! Seed signing stays in this crate; card initialization can transfer an owned
+//! zeroizing seed to the Rust FFI initialization session.
 #![forbid(unsafe_code)]
 
+mod entropy;
+mod generation;
 mod import;
 mod secret;
 mod seedqr;
@@ -21,8 +23,11 @@ use oms_signer_api::{
     SignerError, SigningItem, SigningPlan,
 };
 
+pub use generation::{ExpectedInitializationAccount, GenerationError};
 pub use import::{ImportError, ImportStage};
-pub use secret::{Passphrase, SeedImport, WordIndices};
+pub use secret::{
+    CardInitializationMaterial, GeneratedMnemonic, Passphrase, SeedImport, WordIndices,
+};
 pub use seedqr::{SeedQrScan, scan_seedqr_luma};
 
 use secret::Seed;
@@ -211,3 +216,6 @@ fn sign_item<C: Signing>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod generation_tests;

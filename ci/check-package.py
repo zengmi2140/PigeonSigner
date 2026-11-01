@@ -16,7 +16,8 @@ ABIS = {"arm64-v8a": 183, "x86_64": 62}
 LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
              "libandroidx.graphics.path.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
 FORBIDDEN = [b"abandon " * 11 + b"about", b"oms-signer-seed-testing", b"oms_signer_seed_testing",
-             b"FaultInjectingSigner", b"fail_at", b"BindingInstrumentation", b"LifecycleUiChecks"]
+             b"FaultInjectingSigner", b"fail_at", b"BindingInstrumentation", b"LifecycleUiChecks",
+             b"trezor-english-12", bytes.fromhex("9e885d952ad362caeb4efe34a8e91bd2")]
 FORBIDDEN_RELEASE_CRATES = {"oms-signer-seed-testing", "oms-pcsc", "oms-cli"}
 
 
@@ -67,7 +68,7 @@ def check(apk):
                         "Unapproved asset/fixture: " + name)
             if name.endswith((".dex", ".so")):
                 for marker in FORBIDDEN:
-                    require(marker not in data, "Forbidden test marker in " + name + ": " + marker.decode())
+                    require(marker not in data, "Forbidden test marker in " + name + ": " + repr(marker))
             if name.endswith(".so"):
                 parts = name.split("/")
                 require(len(parts) == 3 and parts[0] == "lib" and parts[1] in ABIS, "Unexpected native ABI: " + name)

@@ -61,6 +61,7 @@ def main():
         reject("fixture-in-license-folder", {"assets/licenses/reviews.bin": b"public test fixture"}, "Unapproved license asset")
         library = "lib/arm64-v8a/liboms_ffi.so"
         reject("native-test-seed", {library: original[library] + b"abandon " * 11 + b"about"}, "Forbidden test marker")
+        reject("native-test-entropy", {library: original[library] + bytes.fromhex("9e885d952ad362caeb4efe34a8e91bd2")}, "Forbidden test marker")
         reject("missing-jna", {"lib/x86_64/libjnidispatch.so": None}, "Native/JNA libraries differ")
         reject("missing-license", {"assets/licenses/upstream/libffi.txt": b""}, "Missing license notice")
         index_name = "assets/licenses/index.json"

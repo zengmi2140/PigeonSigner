@@ -83,6 +83,11 @@ impl WordIndices {
         &self.words[..self.len]
     }
 
+    #[cfg(test)]
+    pub(crate) fn storage_is_zero(&self) -> bool {
+        self.words.iter().all(|word| *word == 0)
+    }
+
     /// Validates word count and checksum; the returned `Mnemonic` zeroizes itself on drop.
     pub(crate) fn to_mnemonic(&self) -> Result<Mnemonic, SeedError> {
         if self.len != 12 && self.len != 24 {
@@ -139,6 +144,10 @@ impl Passphrase {
     pub(crate) fn as_str(&self) -> Result<&str, SeedError> {
         std::str::from_utf8(&self.0).map_err(|_| SeedError::PassphraseNotUtf8)
     }
+
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        self.0.as_slice() == other.0.as_slice()
+    }
 }
 
 impl fmt::Debug for Passphrase {
@@ -172,6 +181,65 @@ impl Seed {
 }
 
 impl fmt::Debug for Seed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// Fresh entropy is always owned by a zeroizing buffer.
+pub(crate) enum Entropy {
+    Twelve(Zeroizing<[u8; 16]>),
+    TwentyFour(Zeroizing<[u8; 32]>),
+}
+
+impl Entropy {
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Twelve(bytes) => bytes.as_slice(),
+            Self::TwentyFour(bytes) => bytes.as_slice(),
+        }
+    }
+}
+
+impl fmt::Debug for Entropy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for Entropy {
+    fn drop(&mut self) {
+        match self {
+            Self::Twelve(bytes) => bytes.zeroize(),
+            Self::TwentyFour(bytes) => bytes.zeroize(),
+        }
+        #[cfg(test)]
+        assert!(self.as_slice().iter().all(|byte| *byte == 0));
+    }
+}
+
+/// Generated words and the independently entered backup, kept only in Rust.
+pub struct GeneratedMnemonic {
+    pub(crate) words: WordIndices,
+    pub(crate) verification: Zeroizing<[u16; MAX_WORDS]>,
+    pub(crate) entered: u32,
+    pub(crate) verified: bool,
+    pub(crate) ended: bool,
+}
+
+impl fmt::Debug for GeneratedMnemonic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// Opaque Rust-only material for a card initialization session.
+pub struct CardInitializationMaterial {
+    pub(crate) _seed: Zeroizing<[u8; 64]>,
+    pub(crate) account: crate::ExpectedInitializationAccount,
+}
+
+impl fmt::Debug for CardInitializationMaterial {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
     }
@@ -244,6 +312,85 @@ mod tests {
         );
         assert_eq!(format!("{:?}", Seed::from_slice(&[7; 64])), "<redacted>");
         assert_eq!(format!("{:?}", SecretBytes::new(vec![9; 16])), "<redacted>");
+        assert_eq!(
+            format!("{:?}", Entropy::Twelve(Zeroizing::new([7; 16]))),
+            "<redacted>"
+        );
+        assert_eq!(
+            format!("{:?}", Entropy::TwentyFour(Zeroizing::new([7; 32]))),
+            "<redacted>"
+        );
+    }
+
+    #[test]
+    fn completed_generation_erases_word_and_reentry_buffers() {
+        use bitcoin::Network;
+        use oms_signer_api::DerivationPath;
+
+        let mut generated = GeneratedMnemonic::from_entropy_for_test(&[0x7f; 16]).expect("entropy");
+        for position in 0..generated.word_count() {
+            generated
+                .set_verification_word(position, generated.word_at(position).expect("word"))
+                .expect("entry");
+        }
+        generated.verify_backup().expect("backup");
+        let path = "m/84h/1h/0h".parse::<DerivationPath>().expect("path");
+        let material = generated
+            .finish(
+                Passphrase::none(),
+                Passphrase::none(),
+                Network::Signet,
+                &path,
+            )
+            .expect("material");
+        assert_eq!(format!("{generated:?}"), "<redacted>");
+        assert_eq!(format!("{material:?}"), "<redacted>");
+        assert!(generated.words.words.iter().all(|word| *word == 0));
+        assert!(generated.verification.iter().all(|word| *word == 0));
+        assert_eq!(generated.entered, 0);
+        assert!(generated.ended);
+    }
+
+    #[test]
+    fn initialization_secrets_are_redacted_and_wiped_during_drop() {
+        use bitcoin::Network;
+        use oms_signer_api::DerivationPath;
+
+        for entropy in [
+            Entropy::Twelve(Zeroizing::new([7; 16])),
+            Entropy::TwentyFour(Zeroizing::new([9; 32])),
+        ] {
+            assert!(entropy.as_slice().iter().any(|byte| *byte != 0));
+            assert_eq!(format!("{entropy:?}"), "<redacted>");
+            drop(entropy);
+        }
+        let mut draft = GeneratedMnemonic::from_entropy_for_test(&[0x7f; 16]).expect("entropy");
+        draft
+            .set_verification_word(0, draft.word_at(0).expect("word"))
+            .expect("entry");
+        assert!(draft.words.words.iter().any(|word| *word != 0));
+        assert_eq!(format!("{draft:?}"), "<redacted>");
+        drop(draft);
+
+        let mut draft = GeneratedMnemonic::from_entropy_for_test(&[0x7f; 16]).expect("entropy");
+        for position in 0..draft.word_count() {
+            draft
+                .set_verification_word(position, draft.word_at(position).expect("word"))
+                .expect("entry");
+        }
+        draft.verify_backup().expect("verified");
+        let path = "m/84h/1h/0h".parse::<DerivationPath>().expect("path");
+        let material = draft
+            .finish(
+                Passphrase::none(),
+                Passphrase::none(),
+                Network::Signet,
+                &path,
+            )
+            .expect("material");
+        assert!(material._seed.iter().any(|byte| *byte != 0));
+        assert_eq!(format!("{material:?}"), "<redacted>");
+        drop(material);
     }
 
     #[test]

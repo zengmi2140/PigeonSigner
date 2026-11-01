@@ -45,6 +45,13 @@ if found '\bgetrandom\b' --glob '!crates/oms-signer-seed/src/entropy.rs' $rand_d
     fail "getrandom outside oms-signer-satochip and the seed entropy entry point"
 fi
 
+# Card initialization seed bytes may pass only to the Rust FFI assembly layer.
+seed_transfer_dirs=$(ls -d crates/*/src | grep -v '^crates/oms-ffi/')
+# shellcheck disable=SC2086
+if found '\binto_card_initialization_seed\b' --glob '!crates/oms-signer-seed/src/generation.rs' $seed_transfer_dirs; then
+    fail "card initialization seed transfer outside oms-ffi"
+fi
+
 # 4. Secret types live in `secret` modules: no Clone, no derived Debug, no to_string.
 secret_files=$(find crates -path '*/src/*' \( -name 'secret.rs' -o -path '*/src/secret/*' \) -name '*.rs' | sort)
 for file in $secret_files; do
