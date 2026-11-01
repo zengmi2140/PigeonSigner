@@ -1,0 +1,258 @@
+package org.oms.signer
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.session.CardInitStage
+import org.oms.signer.session.HostPage
+import org.oms.signer.session.SessionController
+
+/** Answers SELECT and GET_STATUS only; every other instruction is refused and recorded. */
+private class StatusOnlyChannel(private val seeded: Int, private val setup: Int) : CardChannel {
+    val instructions = java.util.ArrayList<Int>()
+    var closes = 0
+    override fun transmit(apdu: ByteArray): ByteArray {
+        val ins = apdu[1].toInt() and 0xff
+        instructions.add(ins)
+        if (ins == 0xa4) return byteArrayOf(0x90.toByte(), 0x00)
+        if (ins == 0x3c) return byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, seeded.toByte(), setup.toByte(), 1, 0x90.toByte(), 0x00)
+        return byteArrayOf(0x6d, 0x00)
+    }
+    override fun isConnected() = closes == 0
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closes++ }
+}
+
+private fun dictionary(test: Instrumentation): java.util.ArrayList<String> {
+    val reader = java.io.BufferedReader(java.io.InputStreamReader(test.targetContext.assets.open("bip39-english.txt"), java.nio.charset.StandardCharsets.UTF_8))
+    val words = java.util.ArrayList<String>()
+    try { while (true) { val line = reader.readLine() ?: break; words.add(line) } } finally { reader.close() }
+    check(words.size == 2048)
+    return words
+}
+
+private fun hasPrefix(word: String, prefix: String): Boolean {
+    if (word.length < prefix.length) return false
+    for (i in 0 until prefix.length) if (word[i] != prefix[i]) return false
+    return true
+}
+
+/** Fails if any visible accessibility text or description contains one of [secret] as a whole latin token. */
+private fun assertNoWords(test: Instrumentation, secret: Collection<String>) {
+    test.waitForIdleSync()
+    test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
+    val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
+    test.uiAutomation.rootInActiveWindow?.let { pending.add(it) }
+    var nodes = 0
+    while (!pending.isEmpty()) {
+        val node = pending.removeFirst()
+        nodes++
+        for (value in arrayOf(node.text, node.contentDescription)) {
+            if (value == null) continue
+            val token = StringBuilder()
+            for (i in 0..value.length) {
+                val c = if (i < value.length) Character.toLowerCase(value[i]) else ' '
+                if (c in 'a'..'z') { token.append(c); continue }
+                if (token.length > 0) {
+                    check(!secret.contains(token.toString())) { "mnemonic word reached the semantics tree" }
+                    token.setLength(0)
+                }
+            }
+        }
+        for (i in 0 until node.childCount) node.getChild(i)?.let { pending.add(it) }
+    }
+    check(nodes > 5) { "semantics tree not captured" }
+}
+
+private fun typeWord(ui: UiActions, words: List<String>, index: Int, position: Int) {
+    val word = words[index]
+    val count = if (word.length < 4) word.length else 4
+    val prefix = word.substring(0, count)
+    for (i in 0 until count) ui.click("字母 " + prefix[i])
+    var ordinal = 0
+    for (candidate in words) {
+        if (hasPrefix(candidate, prefix)) ordinal++
+        if (candidate == word) break
+    }
+    check(ordinal in 1..6)
+    ui.click("选择候选 $ordinal · 第 ${position + 1} 词 · $count 个字母")
+}
+
+private fun openCardInit(test: Instrumentation): MainActivity {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    ui.await { activity.hasWindowFocus() }
+    val host = activity.session
+    check(host.state.value.page == HostPage.HOME) { "card init UI checks start from the home page" }
+    ui.click("初始化卡片，为空白 Satochip 写入种子，仅用于无资金测试")
+    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
+    return activity
+}
+
+private fun stage(host: SessionController): CardInitStage? = host.state.value.cardInit?.stage
+
+private fun tap(test: Instrumentation, ui: UiActions, host: SessionController, vararg channels: CardChannel) {
+    ui.await { host.state.value.cardInit?.waitingForTap == true }
+    val token = checkNotNull(host.state.value.cardInit).tapToken
+    test.runOnMainSync { for (channel in channels) host.cardInit.onChannel(channel, token) }
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
+}
+
+private fun finish(test: Instrumentation, ui: UiActions, host: SessionController, summary: String): Nothing {
+    ui.click("结束会话")
+    ui.await { host.state.value.endConfirmation }
+    test.sendStatus(1, Bundle().apply {
+        putString("cardinit_checks", summary)
+        putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit")
+    })
+    ui.click("结束并退出")
+    SystemClock.sleep(15000)
+    error("card init process survived shutdown")
+}
+
+/** Real Compose pages with real Rust; card taps are scripted status-only channels, so no seed reaches a card. */
+fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
+    val words = dictionary(test)
+    val host = openCardInit(test).session
+    val ui = UiActions(test)
+    if (backup) checkBackupRoute(test, ui, host, words) else checkGeneratedRoute(test, ui, host, words)
+}
+
+private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
+    ui.click("生成新助记词")
+    ui.await { stage(host) == CardInitStage.WORD_COUNT }
+    ui.click("12 个词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
+    ui.click("开始逐词显示")
+    val shown = IntArray(12)
+    val secret = java.util.HashSet<String>()
+    for (position in 0 until 12) {
+        ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD && host.state.value.cardInit?.position == position }
+        shown[position] = host.cardInit.displayedWord()
+        check(shown[position] in 0..2047)
+        secret.add(words[shown[position]])
+        assertNoWords(test, secret)
+        ui.click(if (position < 11) "已抄写，下一个" else "已全部抄写，开始核对")
+    }
+    for (position in 0 until 12) {
+        ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
+        assertNoWords(test, secret)
+        typeWord(ui, words, shown[position], position)
+    }
+    java.util.Arrays.fill(shown, 0)
+    secret.clear()
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
+    check(host.cardInit.displayedWord() == -1)
+    ui.click("不使用 passphrase")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
+
+    ui.click("贴卡识别")
+    val identify = StatusOnlyChannel(seeded = 0, setup = 0)
+    tap(test, ui, host, identify)
+    ui.await { stage(host) == CardInitStage.PIN }
+    check(identify.instructions.size == 2 && identify.instructions[0] == 0xa4 && identify.instructions[1] == 0x3c && identify.closes == 1)
+    ui.seek("设置新 PIN")
+    for (digit in 1..4) ui.click("数字键 $digit")
+    ui.click("下一步")
+    ui.await { host.state.value.cardInit?.pinConfirming == true }
+    ui.seek("再次输入新 PIN")
+    for (digit in 1..4) ui.click("数字键 $digit")
+    ui.click("确认 PIN")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
+    ui.seek("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试")
+    ui.seek("PIN 无法找回，本应用不提供 PUK。")
+
+    // Two clicks on the same node before recomposition: the second must not start anything.
+    var accept: AccessibilityNodeInfo? = ui.seek("我已了解，贴卡写入")
+    while (accept != null && !accept.isClickable) accept = accept.parent
+    val button = checkNotNull(accept)
+    test.runOnMainSync {
+        button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+    ui.await { stage(host) == CardInitStage.WRITE && host.state.value.cardInit?.waitingForTap == true }
+    val tokenBefore = checkNotNull(host.state.value.cardInit).tapToken
+
+    // The card now reports a different state; the duplicate callback must be closed unused.
+    val changed = StatusOnlyChannel(seeded = 0, setup = 1)
+    val duplicate = StatusOnlyChannel(seeded = 0, setup = 1)
+    tap(test, ui, host, changed, duplicate)
+    check(duplicate.instructions.isEmpty() && duplicate.closes == 1) { "duplicate tap reached the card" }
+    for (ins in changed.instructions) check(ins == 0xa4 || ins == 0x3c) { "a PIN or write command was sent to a changed card" }
+    check(changed.closes == 1)
+    ui.await { stage(host) == CardInitStage.IDENTIFY }
+    ui.seek("卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。")
+    val late = StatusOnlyChannel(seeded = 0, setup = 0)
+    test.runOnMainSync { host.cardInit.onChannel(late, tokenBefore) }
+    check(late.instructions.isEmpty() && late.closes == 1) { "stale tap reached the card" }
+    finish(test, ui, host, "PASS: generated route pages; no mnemonic in display/reentry semantics; status-only identify; double click and duplicate tap single attempt; state change returns to identify")
+}
+
+private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
+    ui.click("使用已有备份")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_ENTRY }
+    ui.click("输入 12 词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_WORDS }
+    val vector = intArrayOf(75, 1208, 900, 1383, 1207, 1086, 929, 714, 513, 370, 1602, 1788)
+    for (position in 0 until 12) {
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == position }
+        typeWord(ui, words, vector[position], position)
+    }
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
+    ui.click("不使用 passphrase")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
+    ui.seek("64d6b690")
+    ui.click("一致，继续")
+    ui.await { stage(host) == CardInitStage.IDENTIFY }
+    ui.click("贴卡识别")
+    ui.await { host.state.value.cardInit?.waitingForTap == true }
+    ui.click("取消")
+    ui.await { host.state.value.cardInit?.waitingForTap == false }
+    ui.click("贴卡识别")
+    val seeded = StatusOnlyChannel(seeded = 1, setup = 1)
+    tap(test, ui, host, seeded)
+    ui.await { stage(host) == CardInitStage.SEEDED }
+    check(seeded.instructions.size == 2 && seeded.closes == 1)
+    ui.seek("这张卡已有种子")
+    ui.click("换一张卡识别")
+    ui.await { stage(host) == CardInitStage.IDENTIFY }
+    ui.click("贴卡识别")
+    val existing = StatusOnlyChannel(seeded = 0, setup = 1)
+    tap(test, ui, host, existing)
+    ui.await { stage(host) == CardInitStage.PIN }
+    ui.seek("输入这张卡已有的 PIN")
+    finish(test, ui, host, "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel; seeded card refused; existing-PIN route")
+}
+
+/** Secret display page under real platform interruption; the host checks process death and a cold restart. */
+fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
+    val activity = openCardInit(test)
+    val host = activity.session
+    val ui = UiActions(test)
+    ui.click("生成新助记词")
+    ui.await { stage(host) == CardInitStage.WORD_COUNT }
+    ui.click("12 个词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
+    ui.click("开始逐词显示")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
+    check(host.cardInit.displayedWord() >= 0)
+    test.sendStatus(1, Bundle().apply {
+        putInt("pid", android.os.Process.myPid()); putString("ready", "lifecycle")
+        putString("lifecycle_case", "card init word display; operation=$operation")
+    })
+    when (operation) {
+        "kill" -> Unit
+        "recreate" -> test.runOnMainSync { activity.recreate() }
+        "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+        "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
+        "screen-off" -> android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("input keyevent 223")).use { while (it.read() != -1) Unit }
+        else -> error("unsupported card init lifecycle operation")
+    }
+    SystemClock.sleep(15000)
+    error("card init lifecycle process survived expected shutdown")
+}

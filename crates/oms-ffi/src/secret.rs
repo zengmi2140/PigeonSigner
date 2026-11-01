@@ -2,7 +2,7 @@
 use crate::backend::SessionBackend;
 use oms_core::CurrentWallet;
 use oms_signer_satochip::SecretPin;
-use oms_signer_seed::{CardInitializationMaterial, GeneratedMnemonic, SeedImport};
+use oms_signer_seed::{GeneratedMnemonic, SeedImport};
 use std::{
     fmt,
     sync::{Arc, Mutex},
@@ -68,7 +68,8 @@ pub struct CardInitBackupEntry {
 /// Seed and independently derived public account, waiting for a card PIN.
 #[derive(uniffi::Object)]
 pub struct CardInitMaterial {
-    pub(crate) material: Mutex<Option<CardInitializationMaterial>>,
+    pub(crate) seed: Mutex<Option<Zeroizing<[u8; 64]>>>,
+    pub(crate) expected: oms_signer_satochip::ExpectedCardAccount,
     pub(crate) account: crate::CardInitAccount,
 }
 
@@ -77,6 +78,8 @@ pub struct CardInitMaterial {
 pub struct CardInitSession {
     pub(crate) card: Box<dyn crate::initialization::InitializationCard>,
     pub(crate) account: crate::CardInitAccount,
+    /// Released once the first tap resolves; see `CardInitMaterial::begin`.
+    pub(crate) retained: Mutex<Option<Arc<CardInitMaterial>>>,
 }
 
 pub(crate) struct WalletOperation<'a>(&'a WalletSession);
@@ -174,7 +177,7 @@ impl Drop for CardInitBackupEntry {
 }
 impl Drop for CardInitMaterial {
     fn drop(&mut self) {
-        self.material
+        self.seed
             .get_mut()
             .unwrap_or_else(|e| e.into_inner())
             .take();
@@ -182,6 +185,7 @@ impl Drop for CardInitMaterial {
 }
 impl Drop for CardInitSession {
     fn drop(&mut self) {
+        self.release_material();
         self.card.cancel();
     }
 }

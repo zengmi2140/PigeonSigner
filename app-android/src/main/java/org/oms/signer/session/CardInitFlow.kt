@@ -1,0 +1,952 @@
+package org.oms.signer.session
+
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardInitAccount
+import org.oms.signer.bindings.CardInitCardState
+import org.oms.signer.bindings.CardInitException
+import org.oms.signer.bindings.CardInitOutcome
+import org.oms.signer.bindings.CardInitPinKind
+import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.input.SecretPassphrase
+import org.oms.signer.input.WordPrefix
+
+/** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
+internal interface CardInitPorts {
+    fun generate(wordCount: Int): CardInitGenerationPort
+    fun backupEntry(): CardInitBackupPort
+    /** SELECT and GET_STATUS only; no PIN is sent and the channel is closed afterwards. */
+    fun inspect(channel: CardChannel): CardInitCardState
+}
+
+internal interface CardInitGenerationPort : AutoCloseable {
+    fun regenerate(wordCount: Int)
+    fun wordAt(position: Int): Int
+    fun setVerificationWord(position: Int, index: Int)
+    fun verifyBackup()
+    fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun cancel()
+}
+
+internal interface CardInitBackupPort : AutoCloseable {
+    fun pushWord(index: Int)
+    fun popWord()
+    fun clearWords()
+    fun finishWords()
+    fun wordCount(): Int
+    fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun cancel()
+}
+
+internal interface CardInitMaterialPort : AutoCloseable {
+    fun account(): CardInitAccount
+    fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort
+    fun cancel()
+}
+
+internal interface CardInitSessionPort : AutoCloseable {
+    fun progress(): CardInitStep
+    fun connect(channel: CardChannel): CardInitStep
+    fun verifyIdentity(): CardInitStep
+    fun confirmRisk(accepted: Boolean): CardInitStep
+    fun writeAndVerify(): CardInitStep
+    fun outcome(): CardInitOutcome
+    fun cancel(): CardInitOutcome
+}
+
+/** Owner-thread services the flow borrows from the session controller. */
+internal interface CardInitHost {
+    fun checkOwner()
+    fun available(): Boolean
+    /** Runs [work] off the owner thread, one operation at a time; a stale result goes to [discard]. */
+    fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit)
+    fun publish(view: CardInitView)
+    fun leave()
+    fun end()
+}
+
+enum class CardInitSource { GENERATE, BACKUP }
+
+enum class CardInitStage {
+    SOURCE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
+    BACKUP_ENTRY, BACKUP_WORDS, BACKUP_SCAN,
+    PASSPHRASE_CHOICE, PASSPHRASE, PASSPHRASE_REPEAT, FINGERPRINT,
+    IDENTIFY, SEEDED, PIN, CONFIRM, WRITE, RESULT, STOPPED,
+}
+
+enum class CardInitProblem {
+    RANDOM_UNAVAILABLE, BACKUP_MISMATCH, INVALID_CHECKSUM, INVALID_WORD, INVALID_CODEPOINT,
+    INVALID_PASSPHRASE, PASSPHRASE_MISMATCH, INVALID_PIN, PIN_MISMATCH, WRONG_PIN, PIN_BLOCKED,
+    CARD_STATE_CHANGED, CHANNEL_LOST, ALREADY_SEEDED, PARTIAL_SETUP, READBACK_MISMATCH,
+    IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_PROFILE, TWO_FACTOR, SECURITY_FAILURE,
+    RISK_DECLINED, INTERNAL,
+}
+
+/** [detail] is a public count: remaining PIN tries or a one-based word position. */
+data class CardInitNotice(val problem: CardInitProblem, val detail: Int = 0)
+
+/** Public navigation state only. Word indices, PIN and passphrase bytes never appear here. */
+data class CardInitView(
+    val stage: CardInitStage = CardInitStage.SOURCE,
+    val source: CardInitSource? = null,
+    val wordCount: Int = 12,
+    val position: Int = 0,
+    val wordRevision: Long = 0,
+    val enteredWords: Int = 0,
+    val prefixLength: Int = 0,
+    val inputRevision: Long = 0,
+    val passphraseLength: Int = 0,
+    val unicodeDigits: Int = 0,
+    val passphraseUsed: Boolean = false,
+    val account: CardInitAccount? = null,
+    val cardState: CardInitCardState? = null,
+    val pinKind: CardInitPinKind? = null,
+    val pinConfirming: Boolean = false,
+    val pinRevision: Int = 0,
+    val waitingForTap: Boolean = false,
+    val tapToken: Long = 0,
+    val writing: Boolean = false,
+    val notice: CardInitNotice? = null,
+    val outcome: CardInitOutcome? = null,
+    val scanRevision: Long = 0,
+    val scanError: String? = null,
+)
+
+private class WriteReport(
+    val completed: Boolean,
+    val failure: Exception?,
+    val retryTap: Boolean,
+    val materialReturned: Boolean,
+    val connected: Boolean,
+    val outcome: CardInitOutcome?,
+)
+
+/**
+ * Card initialization navigation (docs/reports M7 plan 7.8). Rust owns every secret; this class
+ * holds only opaque handles, wipeable input buffers and public progress.
+ */
+class CardInitFlow internal constructor(
+    private val ports: CardInitPorts,
+    private val host: CardInitHost,
+) {
+    private var view = CardInitView()
+    private var dictionary: List<String> = emptyList()
+    private var generation: CardInitGenerationPort? = null
+    private var backup: CardInitBackupPort? = null
+    private var material: CardInitMaterialPort? = null
+    private var session: CardInitSessionPort? = null
+    private var prefix: WordPrefix? = null
+    private var draft: SecretPassphrase? = null
+    private var repeatDraft: SecretPassphrase? = null
+    private var firstPin: PendingCardPin? = null
+    private var shownWord = -1
+    private var inFlight = false
+    private var epoch = 0L
+    private var tapCounter = 0L
+    private var unicodeScalar = 0
+    private var unicodeLength = 0
+    private var closed = false
+    /** Rust erases the retained material on the session's first successful connect. */
+    private var sessionConnected = false
+
+    val current: CardInitView get() = view
+
+    internal fun start(words: List<String>) {
+        host.checkOwner()
+        require(words.size == 2048)
+        dictionary = words
+        closed = false
+        epoch++
+        inFlight = false
+        publish(CardInitView())
+    }
+
+    /** The canvas reads this while drawing; it is -1 on every page except the word display. */
+    fun displayedWord(): Int = if (!closed && view.stage == CardInitStage.SHOW_WORD) shownWord else -1
+
+    // Source choice.
+    fun chooseGenerate() {
+        if (!ready(CardInitStage.SOURCE)) return
+        publish(view.copy(stage = CardInitStage.WORD_COUNT, source = CardInitSource.GENERATE, notice = null))
+    }
+
+    fun chooseBackup() {
+        if (!ready(CardInitStage.SOURCE)) return
+        launch(work = { ports.backupEntry() }, discard = ::dispose) { result ->
+            result.onSuccess {
+                backup = it
+                publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, source = CardInitSource.BACKUP, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    // Generation and backup check.
+    fun chooseWordCount(count: Int) {
+        if (!ready(CardInitStage.WORD_COUNT) || (count != 12 && count != 24)) return
+        val existing = generation
+        launch(work = {
+            if (existing == null) ports.generate(count) else { existing.regenerate(count); existing }
+        }, discard = { if (it !== existing) dispose(it) }) { result ->
+            result.onSuccess {
+                generation = it
+                publish(view.copy(stage = CardInitStage.COPY_GUIDE, wordCount = count, position = 0, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    fun changeWordCount() {
+        if (ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
+    }
+
+    fun regenerate() {
+        if (!ready(CardInitStage.COPY_GUIDE)) return
+        val current = generation ?: return
+        val count = view.wordCount
+        launch(work = { current.regenerate(count) }) { result ->
+            result.onSuccess { publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0, notice = null)) }
+                .onFailure(::stop)
+        }
+    }
+
+    fun startDisplay() {
+        if (ready(CardInitStage.COPY_GUIDE) || ready(CardInitStage.REENTER)) showWord(0)
+    }
+
+    fun nextWord() {
+        if (!ready(CardInitStage.SHOW_WORD)) return
+        if (view.position + 1 < view.wordCount) showWord(view.position + 1) else startReentry()
+    }
+
+    fun previousWord() {
+        if (!ready(CardInitStage.SHOW_WORD)) return
+        if (view.position > 0) showWord(view.position - 1)
+        else {
+            shownWord = -1
+            publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0))
+        }
+    }
+
+    private fun showWord(position: Int) {
+        val current = generation ?: return
+        shownWord = -1
+        launch(work = { current.wordAt(position) }) { result ->
+            result.onSuccess { index ->
+                shownWord = index
+                closePrefix()
+                publish(view.copy(stage = CardInitStage.SHOW_WORD, position = position,
+                    wordRevision = view.wordRevision + 1, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    private fun startReentry(notice: CardInitNotice? = null) {
+        shownWord = -1
+        closePrefix()
+        prefix = WordPrefix(dictionary)
+        publish(view.copy(stage = CardInitStage.REENTER, position = 0, prefixLength = 0,
+            inputRevision = view.inputRevision + 1, wordRevision = view.wordRevision + 1, notice = notice))
+    }
+
+    fun canTypeLetter(letter: Char): Boolean = !closed && prefix?.canAppend(letter) == true
+    fun matchesWord(publicWord: String): Boolean = !closed && prefix?.matches(publicWord) == true
+
+    fun typeLetter(letter: Char) {
+        if (!wordInput()) return
+        if (prefix?.appendLetter(letter) == true) publishPrefix()
+    }
+
+    fun deleteLetter() {
+        if (!wordInput()) return
+        prefix?.deleteLast()
+        publishPrefix()
+    }
+
+    private fun publishPrefix() = publish(view.copy(prefixLength = prefix?.length ?: 0,
+        inputRevision = view.inputRevision + 1, notice = null))
+
+    private fun wordInput() = ready(CardInitStage.REENTER) || ready(CardInitStage.BACKUP_WORDS)
+
+    /** [revision] stops a delayed candidate callback from selecting for a newer prefix. */
+    fun selectWord(index: Int, revision: Long) {
+        if (!wordInput() || revision != view.inputRevision) return
+        if (index !in 0..2047 || prefix?.matchesIndex(index) != true) {
+            publish(view.copy(notice = CardInitNotice(CardInitProblem.INVALID_WORD)))
+            return
+        }
+        prefix?.clear()
+        publish(view.copy(prefixLength = 0, inputRevision = view.inputRevision + 1))
+        if (view.stage == CardInitStage.REENTER) selectReentry(index) else selectBackupWord(index)
+    }
+
+    private fun selectReentry(index: Int) {
+        val current = generation ?: return
+        val position = view.position
+        val last = position + 1 == view.wordCount
+        launch(work = {
+            current.setVerificationWord(position, index)
+            if (last) current.verifyBackup()
+        }) { result ->
+            result.onSuccess {
+                if (last) {
+                    closePrefix()
+                    publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, position = 0, notice = null))
+                } else publish(view.copy(position = position + 1, notice = null))
+            }.onFailure { failure ->
+                if (failure is CardInitException.BackupMismatch) {
+                    startReentry(CardInitNotice(CardInitProblem.BACKUP_MISMATCH, failure.position.toInt() + 1))
+                } else stop(failure)
+            }
+        }
+    }
+
+    fun undoWord() {
+        if (ready(CardInitStage.REENTER) && view.position > 0) {
+            prefix?.clear()
+            publish(view.copy(position = view.position - 1, prefixLength = 0, inputRevision = view.inputRevision + 1))
+            return
+        }
+        if (!ready(CardInitStage.BACKUP_WORDS) || view.enteredWords == 0) return
+        val current = backup ?: return
+        prefix?.clear()
+        launch(work = { current.popWord(); current.wordCount() }) { result ->
+            result.onSuccess { publish(view.copy(enteredWords = it, prefixLength = 0, inputRevision = view.inputRevision + 1)) }
+                .onFailure(::stop)
+        }
+    }
+
+    // Backup entry.
+    fun startBackupWords(count: Int) {
+        if (!ready(CardInitStage.BACKUP_ENTRY) || (count != 12 && count != 24)) return
+        val current = backup ?: return
+        launch(work = { current.clearWords() }) { result ->
+            result.onSuccess {
+                closePrefix()
+                prefix = WordPrefix(dictionary)
+                publish(view.copy(stage = CardInitStage.BACKUP_WORDS, wordCount = count, enteredWords = 0,
+                    prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    private fun selectBackupWord(index: Int) {
+        val current = backup ?: return
+        val total = view.wordCount
+        launch(work = {
+            try {
+                current.pushWord(index)
+                val count = current.wordCount()
+                if (count == total) current.finishWords()
+                count
+            } catch (failure: CardInitException) {
+                if (failure !is CardInitException.InvalidChecksum && failure !is CardInitException.InvalidWordCount) throw failure
+                current.clearWords()
+                -1
+            }
+        }) { result ->
+            result.onSuccess { count ->
+                when {
+                    count < 0 -> publish(view.copy(enteredWords = 0, notice = CardInitNotice(CardInitProblem.INVALID_CHECKSUM)))
+                    count == total -> {
+                        closePrefix()
+                        publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, enteredWords = count, notice = null))
+                    }
+                    else -> publish(view.copy(enteredWords = count, notice = null))
+                }
+            }.onFailure(::stop)
+        }
+    }
+
+    fun resetBackupWords() {
+        if (!ready(CardInitStage.BACKUP_WORDS)) return
+        val current = backup ?: return
+        prefix?.clear()
+        launch(work = { current.clearWords() }) { result ->
+            result.onSuccess { publish(view.copy(enteredWords = 0, prefixLength = 0, inputRevision = view.inputRevision + 1)) }
+                .onFailure(::stop)
+        }
+    }
+
+    fun showScanner() {
+        if (ready(CardInitStage.BACKUP_ENTRY)) {
+            publish(view.copy(stage = CardInitStage.BACKUP_SCAN, scanError = null, scanRevision = view.scanRevision + 1))
+        }
+    }
+
+    fun restartScanner() {
+        if (ready(CardInitStage.BACKUP_SCAN)) publish(view.copy(scanError = null, scanRevision = view.scanRevision + 1))
+    }
+
+    fun scanFailed(message: String) {
+        host.checkOwner()
+        if (!closed && view.stage == CardInitStage.BACKUP_SCAN) publish(view.copy(scanError = message))
+    }
+
+    /** Takes ownership of a scanner's entry; a stale one is erased. */
+    internal fun acceptScannedBackup(candidate: CardInitBackupPort) {
+        host.checkOwner()
+        if (!ready(CardInitStage.BACKUP_SCAN)) {
+            dispose(candidate)
+            return
+        }
+        val old = backup
+        backup = candidate
+        if (old != null) dispose(old)
+        publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, scanError = null, enteredWords = 0,
+            scanRevision = view.scanRevision + 1, notice = null))
+    }
+
+    // Passphrase.
+    fun skipPassphrase() {
+        if (!ready(CardInitStage.PASSPHRASE_CHOICE)) return
+        if (view.source == CardInitSource.GENERATE) finishGeneration(ByteArray(0), ByteArray(0))
+        else chooseBackupPassphrase(ByteArray(0))
+    }
+
+    fun enterPassphrase() {
+        if (!ready(CardInitStage.PASSPHRASE_CHOICE)) return
+        closeDrafts()
+        draft = SecretPassphrase()
+        publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0, notice = null))
+    }
+
+    private fun activeDraft(): SecretPassphrase? = when (view.stage) {
+        CardInitStage.PASSPHRASE -> draft
+        CardInitStage.PASSPHRASE_REPEAT -> repeatDraft
+        else -> null
+    }
+
+    private fun passphraseInput() = ready(CardInitStage.PASSPHRASE) || ready(CardInitStage.PASSPHRASE_REPEAT)
+
+    fun typeScalar(point: Int) {
+        if (!passphraseInput()) return
+        val input = activeDraft() ?: return
+        if (input.appendScalar(point)) publish(view.copy(passphraseLength = input.characterCount, notice = null))
+        else publish(view.copy(notice = CardInitNotice(CardInitProblem.INVALID_CODEPOINT)))
+    }
+
+    fun deleteScalar() {
+        if (!passphraseInput()) return
+        activeDraft()?.deleteLast()
+        publish(view.copy(passphraseLength = activeDraft()?.characterCount ?: 0))
+    }
+
+    fun typeUnicodeDigit(digit: Int) {
+        if (!passphraseInput() || digit !in 0..15 || unicodeLength == 6) return
+        unicodeScalar = (unicodeScalar shl 4) or digit
+        unicodeLength++
+        publish(view.copy(unicodeDigits = unicodeLength))
+    }
+
+    fun deleteUnicodeDigit() {
+        if (!passphraseInput() || unicodeLength == 0) return
+        unicodeScalar = unicodeScalar ushr 4
+        unicodeLength--
+        publish(view.copy(unicodeDigits = unicodeLength))
+    }
+
+    fun commitUnicode() {
+        if (!passphraseInput() || unicodeLength == 0) return
+        val point = unicodeScalar
+        resetUnicode()
+        publish(view.copy(unicodeDigits = 0))
+        typeScalar(point)
+    }
+
+    fun clearPassphrase() {
+        if (!passphraseInput()) return
+        activeDraft()?.clear()
+        resetUnicode()
+        publish(view.copy(passphraseLength = 0, unicodeDigits = 0))
+    }
+
+    fun submitPassphrase() {
+        if (!passphraseInput() || view.passphraseLength == 0 || unicodeLength != 0) return
+        if (view.stage == CardInitStage.PASSPHRASE && view.source == CardInitSource.GENERATE) {
+            repeatDraft?.close()
+            repeatDraft = SecretPassphrase()
+            publish(view.copy(stage = CardInitStage.PASSPHRASE_REPEAT, passphraseLength = 0, unicodeDigits = 0, notice = null))
+            return
+        }
+        if (view.stage == CardInitStage.PASSPHRASE_REPEAT) {
+            val first = requireNotNull(draft).takeBytes()
+            val second = try { requireNotNull(repeatDraft).takeBytes() } catch (failure: Exception) { first.fill(0); throw failure }
+            closeDrafts()
+            publish(view.copy(passphraseLength = 0))
+            finishGeneration(first, second)
+            return
+        }
+        val bytes = requireNotNull(draft).takeBytes()
+        closeDrafts()
+        publish(view.copy(passphraseLength = 0))
+        chooseBackupPassphrase(bytes)
+    }
+
+    /** Ownership of both arrays transfers on entry; they are zeroed on every path. */
+    private fun finishGeneration(passphrase: ByteArray, confirmation: ByteArray) {
+        val current = generation
+        if (current == null) { passphrase.fill(0); confirmation.fill(0); return }
+        val used = passphrase.isNotEmpty()
+        launch(work = { current.finish(passphrase, confirmation, NETWORK, ACCOUNT) },
+            cleanup = { passphrase.fill(0); confirmation.fill(0) }, discard = ::dispose) { result ->
+            result.onSuccess { handle ->
+                generation = null
+                dispose(current)
+                acceptMaterial(handle, used, CardInitStage.IDENTIFY)
+            }.onFailure { failure ->
+                when (failure) {
+                    is CardInitException.PassphraseMismatch -> reenterPassphrase(CardInitProblem.PASSPHRASE_MISMATCH)
+                    is CardInitException.InvalidPassphrase -> reenterPassphrase(CardInitProblem.INVALID_PASSPHRASE)
+                    else -> stop(failure)
+                }
+            }
+        }
+    }
+
+    private fun reenterPassphrase(problem: CardInitProblem) {
+        closeDrafts()
+        draft = SecretPassphrase()
+        publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0,
+            notice = CardInitNotice(problem)))
+    }
+
+    private fun chooseBackupPassphrase(passphrase: ByteArray) {
+        val current = backup
+        if (current == null) { passphrase.fill(0); return }
+        val used = passphrase.isNotEmpty()
+        launch(work = { current.choosePassphrase(passphrase, NETWORK, ACCOUNT) },
+            cleanup = { passphrase.fill(0) }, discard = ::dispose) { result ->
+            // Rust ends the entry whether or not derivation succeeds.
+            backup = null
+            dispose(current)
+            result.onSuccess { acceptMaterial(it, used, CardInitStage.FINGERPRINT) }.onFailure(::stop)
+        }
+    }
+
+    private fun acceptMaterial(handle: CardInitMaterialPort, used: Boolean, next: CardInitStage) {
+        material = handle
+        val account = handle.account()
+        publish(view.copy(stage = next, account = account, passphraseUsed = used, passphraseLength = 0,
+            unicodeDigits = 0, notice = null))
+    }
+
+    fun backFromPassphrase() {
+        when {
+            ready(CardInitStage.PASSPHRASE_REPEAT) -> {
+                closeDrafts()
+                draft = SecretPassphrase()
+                publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0))
+            }
+            ready(CardInitStage.PASSPHRASE) -> {
+                closeDrafts()
+                publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, passphraseLength = 0, unicodeDigits = 0))
+            }
+        }
+    }
+
+    fun confirmFingerprint() {
+        if (ready(CardInitStage.FINGERPRINT)) publish(view.copy(stage = CardInitStage.IDENTIFY, notice = null))
+    }
+
+    /** The user's records disagree: erase the derived material and enter the backup again. */
+    fun rejectFingerprint() {
+        if (!ready(CardInitStage.FINGERPRINT)) return
+        val old = material
+        material = null
+        if (old != null) dispose(old)
+        launch(work = { ports.backupEntry() }, discard = ::dispose) { result ->
+            result.onSuccess {
+                backup = it
+                publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, account = null, passphraseUsed = false, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    // Card taps.
+    fun waitForTap() {
+        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE)) || view.waitingForTap || session == null && view.stage == CardInitStage.WRITE) return
+        tapCounter++
+        publish(view.copy(waitingForTap = true, tapToken = tapCounter))
+    }
+
+    fun stopWaiting() {
+        host.checkOwner()
+        if (closed || !view.waitingForTap || inFlight) return
+        tapCounter++
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter))
+    }
+
+    /** NFC stop or failure: the wait ends and the user starts the next one explicitly. */
+    fun onTapCancelled() = stopWaiting()
+
+    /** At most one card operation is in flight; duplicate or stale taps are closed unused. */
+    fun onChannel(channel: CardChannel, token: Long) {
+        host.checkOwner()
+        if (closed || inFlight || !view.waitingForTap || token != view.tapToken || !host.available() ||
+            view.stage !in setOf(CardInitStage.IDENTIFY, CardInitStage.WRITE)) {
+            channel.close()
+            return
+        }
+        tapCounter++
+        if (view.stage == CardInitStage.IDENTIFY) identify(channel) else write(channel)
+    }
+
+    private fun identify(channel: CardChannel) {
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, notice = null))
+        launch(work = { ports.inspect(channel) }, refused = { channel.close() }) { result ->
+            result.onSuccess { state ->
+                when (state) {
+                    CardInitCardState.SEEDED -> publish(view.copy(stage = CardInitStage.SEEDED, cardState = state))
+                    CardInitCardState.NEEDS_SETUP -> showPin(CardInitPinKind.NEW, state, null)
+                    CardInitCardState.NEEDS_SEED -> showPin(CardInitPinKind.EXISTING, state, null)
+                }
+            }.onFailure { publish(view.copy(notice = noticeFor(it))) }
+        }
+    }
+
+    private fun showPin(kind: CardInitPinKind, state: CardInitCardState?, notice: CardInitNotice?) {
+        clearFirstPin()
+        publish(view.copy(stage = CardInitStage.PIN, pinKind = kind, cardState = state ?: view.cardState,
+            pinConfirming = false, pinRevision = view.pinRevision + 1, waitingForTap = false, notice = notice))
+    }
+
+    fun identifyAgain() {
+        if (ready(CardInitStage.SEEDED) || ready(CardInitStage.PIN)) {
+            clearFirstPin()
+            publish(view.copy(stage = CardInitStage.IDENTIFY, cardState = null, pinKind = null, pinConfirming = false,
+                pinRevision = view.pinRevision + 1, notice = null))
+        }
+    }
+
+    /** Ownership of [bytes] transfers on entry; Kotlin keeps no PIN bytes after this returns. */
+    fun submitPin(bytes: ByteArray): Boolean {
+        try {
+            host.checkOwner()
+            if (!ready(CardInitStage.PIN)) return false
+            val kind = view.pinKind ?: return false
+            val pin = try { pendingCardPinClearing(bytes) } catch (_: Exception) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardInitNotice(CardInitProblem.INVALID_PIN)))
+                return false
+            }
+            if (kind == CardInitPinKind.NEW && !view.pinConfirming) {
+                clearFirstPin()
+                firstPin = pin
+                publish(view.copy(pinConfirming = true, pinRevision = view.pinRevision + 1, notice = null))
+                return false
+            }
+            val primary = if (kind == CardInitPinKind.NEW) firstPin else pin
+            val confirmation = if (kind == CardInitPinKind.NEW) pin else null
+            firstPin = null
+            val handle = material
+            if (primary == null || handle == null) {
+                pin.cancel()
+                showPin(kind, null, CardInitNotice(CardInitProblem.PIN_MISMATCH))
+                return false
+            }
+            publish(view.copy(pinRevision = view.pinRevision + 1))
+            launch(work = { handle.begin(primary, confirmation, kind) },
+                cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
+                result.onSuccess {
+                    session = it
+                    sessionConnected = false
+                    publish(view.copy(stage = CardInitStage.CONFIRM, pinConfirming = false, notice = null))
+                }.onFailure { failure ->
+                    when (failure) {
+                        is CardInitException.PinMismatch -> showPin(kind, null, CardInitNotice(CardInitProblem.PIN_MISMATCH))
+                        is CardInitException.InvalidPin -> showPin(kind, null, CardInitNotice(CardInitProblem.INVALID_PIN))
+                        else -> stop(failure)
+                    }
+                }
+            }
+            return false
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    /** The unified risk prompt was accepted on the confirmation page; the next tap may write. */
+    fun acceptRisk() {
+        if (!ready(CardInitStage.CONFIRM) || session == null) return
+        tapCounter++
+        publish(view.copy(stage = CardInitStage.WRITE, waitingForTap = true, tapToken = tapCounter, notice = null))
+    }
+
+    fun declineRisk() {
+        if (!ready(CardInitStage.CONFIRM)) return
+        val current = session ?: return
+        session = null
+        launch(work = { current.cancel() }, discard = {}) { result ->
+            dispose(current)
+            discardMaterial()
+            publish(view.copy(stage = CardInitStage.STOPPED, notice = CardInitNotice(CardInitProblem.RISK_DECLINED),
+                outcome = result.getOrNull() ?: CardInitOutcome.SEED_NOT_SENT))
+        }
+    }
+
+    private fun write(channel: CardChannel) {
+        val current = session ?: run { channel.close(); return }
+        val connectedBefore = sessionConnected
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true, notice = null))
+        launch(work = { drive(current, channel, connectedBefore) }, refused = { channel.close() }) { result ->
+            val report = result.getOrElse { failure -> WriteReport(false, failure as? Exception, false, false, connectedBefore, runCatching { current.cancel() }.getOrNull()) }
+            applyWrite(current, report)
+        }
+    }
+
+    private fun drive(current: CardInitSessionPort, channel: CardChannel, connectedBefore: Boolean): WriteReport {
+        var connected = connectedBefore
+        return try {
+        var step = current.connect(channel)
+        connected = true
+        while (true) {
+            step = when (step) {
+                CardInitStep.AWAITING_IDENTITY -> current.verifyIdentity()
+                CardInitStep.AWAITING_RISK_CONFIRMATION -> current.confirmRisk(true)
+                CardInitStep.READY_TO_WRITE -> current.writeAndVerify()
+                else -> break
+            }
+        }
+        if (step == CardInitStep.COMPLETED) WriteReport(true, null, false, false, true, current.cancel())
+        else WriteReport(false, null, step == CardInitStep.AWAITING_CARD, false, true,
+            if (step == CardInitStep.AWAITING_CARD) null else current.cancel())
+    } catch (failure: Exception) {
+        // Only a first connect that never succeeded hands the backup material back to the flow.
+        val returned = !connected && (failure is CardInitException.CardStateChanged ||
+            (failure is CardInitException.WrongPin && failure.remaining.toInt() > 0))
+        val progress = runCatching { current.progress() }.getOrNull()
+        val retry = !returned && progress == CardInitStep.AWAITING_CARD
+        WriteReport(false, failure, retry, returned, connected, if (retry) null else current.cancel())
+    }
+    }
+
+    private fun applyWrite(current: CardInitSessionPort, report: WriteReport) {
+        val failure = report.failure
+        sessionConnected = report.connected
+        when {
+            report.completed -> {
+                session = null
+                dispose(current)
+                discardMaterial()
+                publish(view.copy(stage = CardInitStage.RESULT, writing = false, outcome = report.outcome, notice = null))
+            }
+            report.retryTap -> {
+                // Rust already erased its retained copy on the first successful connect.
+                if (report.connected) discardMaterial()
+                publish(view.copy(writing = false, waitingForTap = false, notice = CardInitNotice(CardInitProblem.CHANNEL_LOST)))
+            }
+            report.materialReturned -> {
+                session = null
+                dispose(current)
+                publish(view.copy(writing = false))
+                if (failure is CardInitException.WrongPin && view.pinKind == CardInitPinKind.EXISTING) {
+                    showPin(CardInitPinKind.EXISTING, null, noticeFor(failure))
+                } else {
+                    publish(view.copy(stage = CardInitStage.IDENTIFY, cardState = null, pinKind = null,
+                        pinConfirming = false, pinRevision = view.pinRevision + 1, notice = noticeFor(failure ?: IllegalStateException())))
+                }
+            }
+            else -> {
+                session = null
+                dispose(current)
+                discardMaterial()
+                publish(view.copy(stage = CardInitStage.STOPPED, writing = false,
+                    notice = noticeFor(failure ?: IllegalStateException()), outcome = report.outcome ?: CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP))
+            }
+        }
+    }
+
+    // Navigation.
+    /** Back navigation inside the flow. Pages past the point of no return ask to end the session. */
+    fun back(): Boolean {
+        host.checkOwner()
+        if (closed || inFlight || !host.available()) return true
+        when (view.stage) {
+            CardInitStage.SOURCE -> host.leave()
+            CardInitStage.WORD_COUNT -> publish(view.copy(stage = if (generation == null) CardInitStage.SOURCE else CardInitStage.COPY_GUIDE,
+                source = if (generation == null) null else view.source))
+            CardInitStage.SHOW_WORD -> previousWord()
+            CardInitStage.REENTER -> showWord(0)
+            CardInitStage.BACKUP_WORDS -> {
+                val current = backup ?: return true
+                closePrefix()
+                launch(work = { current.clearWords() }) { result ->
+                    result.onSuccess { publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, enteredWords = 0, prefixLength = 0)) }
+                        .onFailure(::stop)
+                }
+            }
+            CardInitStage.BACKUP_SCAN -> publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, scanError = null,
+                scanRevision = view.scanRevision + 1))
+            CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> backFromPassphrase()
+            CardInitStage.PASSPHRASE_CHOICE -> if (view.source == CardInitSource.GENERATE) startReentry() else return false
+            CardInitStage.PIN -> identifyAgain()
+            CardInitStage.IDENTIFY -> if (view.waitingForTap) stopWaiting() else return false
+            CardInitStage.WRITE -> if (view.waitingForTap) stopWaiting() else return false
+            else -> return false
+        }
+        return true
+    }
+
+    /** Owner-thread wipe of shell buffers; native handles are detached for the controller to revoke. */
+    internal fun close(): List<AutoCloseable> {
+        closed = true
+        epoch++
+        inFlight = false
+        closePrefix()
+        closeDrafts()
+        clearFirstPin()
+        shownWord = -1
+        val handles = listOfNotNull<AutoCloseable>(session, material, backup, generation)
+        session = null; material = null; backup = null; generation = null
+        view = CardInitView()
+        return handles
+    }
+
+    private fun discardMaterial() {
+        val old = material
+        material = null
+        if (old != null) dispose(old)
+    }
+
+    private fun closePrefix() { prefix?.close(); prefix = null }
+    private fun closeDrafts() {
+        draft?.close(); draft = null
+        repeatDraft?.close(); repeatDraft = null
+        resetUnicode()
+    }
+    private fun clearFirstPin() { firstPin?.cancel(); firstPin = null }
+    private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
+
+    private fun stop(failure: Throwable) {
+        val outcome = if (session != null) null else view.outcome
+        closePrefix(); closeDrafts(); clearFirstPin()
+        shownWord = -1
+        val generated = generation; generation = null
+        val entered = backup; backup = null
+        generated?.let(::dispose); entered?.let(::dispose)
+        discardMaterial()
+        val active = session; session = null
+        val ended = active?.let { runCatching { it.cancel() }.getOrNull().also { _ -> dispose(it) } }
+        publish(view.copy(stage = CardInitStage.STOPPED, writing = false, waitingForTap = false,
+            notice = noticeFor(failure), outcome = ended ?: outcome))
+    }
+
+    private fun ready(stage: CardInitStage): Boolean {
+        host.checkOwner()
+        return !closed && !inFlight && view.stage == stage && host.available()
+    }
+
+    private fun publish(next: CardInitView) {
+        view = next
+        host.publish(next)
+    }
+
+    private fun <T> launch(
+        work: () -> T,
+        cleanup: () -> Unit = {},
+        refused: () -> Unit = {},
+        discard: (T) -> Unit = {},
+        done: (Result<T>) -> Unit,
+    ) {
+        if (closed || inFlight || !host.available()) {
+            cleanup(); refused(); return
+        }
+        inFlight = true
+        val started = epoch
+        host.run(work = { try { work() } finally { cleanup() } }, discard = discard) { result ->
+            if (closed || epoch != started) {
+                result.onSuccess(discard)
+                return@run
+            }
+            inFlight = false
+            done(result)
+        }
+    }
+
+    companion object {
+        /** Initialization is for fund-free tests (docs/02 section 5.1); readback uses the signet account 0 path. */
+        val NETWORK = AppNetwork.SIGNET
+        const val ACCOUNT = 0u
+
+        /** Erases without freeing; safe while another call on the handle is still returning. */
+        internal fun revoke(handle: AutoCloseable) {
+            runCatching {
+                when (handle) {
+                    is CardInitSessionPort -> handle.cancel()
+                    is CardInitMaterialPort -> handle.cancel()
+                    is CardInitBackupPort -> handle.cancel()
+                    is CardInitGenerationPort -> handle.cancel()
+                }
+            }
+        }
+
+        internal fun dispose(handle: AutoCloseable) {
+            revoke(handle)
+            runCatching { handle.close() }
+        }
+
+    }
+}
+
+internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
+    is CardInitException.RandomUnavailable -> CardInitNotice(CardInitProblem.RANDOM_UNAVAILABLE)
+    is CardInitException.BackupMismatch -> CardInitNotice(CardInitProblem.BACKUP_MISMATCH, failure.position.toInt() + 1)
+    is CardInitException.InvalidChecksum, is CardInitException.InvalidWordCount -> CardInitNotice(CardInitProblem.INVALID_CHECKSUM)
+    is CardInitException.WordOutOfRange, is CardInitException.TooManyWords -> CardInitNotice(CardInitProblem.INVALID_WORD)
+    is CardInitException.InvalidPassphrase -> CardInitNotice(CardInitProblem.INVALID_PASSPHRASE)
+    is CardInitException.PassphraseMismatch -> CardInitNotice(CardInitProblem.PASSPHRASE_MISMATCH)
+    is CardInitException.InvalidPin -> CardInitNotice(CardInitProblem.INVALID_PIN)
+    is CardInitException.PinMismatch -> CardInitNotice(CardInitProblem.PIN_MISMATCH)
+    is CardInitException.WrongPin -> if (failure.remaining.toInt() == 0) CardInitNotice(CardInitProblem.PIN_BLOCKED)
+        else CardInitNotice(CardInitProblem.WRONG_PIN, failure.remaining.toInt())
+    is CardInitException.CardPinRejected -> CardInitNotice(CardInitProblem.WRONG_PIN, -1)
+    is CardInitException.CardPinBlocked -> CardInitNotice(CardInitProblem.PIN_BLOCKED)
+    is CardInitException.CardStateChanged -> CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)
+    is CardInitException.CardChannelFailed -> CardInitNotice(CardInitProblem.CHANNEL_LOST)
+    is CardInitException.AlreadySeeded -> CardInitNotice(CardInitProblem.ALREADY_SEEDED)
+    is CardInitException.PartialSetup -> CardInitNotice(CardInitProblem.PARTIAL_SETUP)
+    is CardInitException.ReadbackMismatch -> CardInitNotice(CardInitProblem.READBACK_MISMATCH)
+    is CardInitException.InvalidCardIdentity -> CardInitNotice(CardInitProblem.IDENTITY_FAILED)
+    is CardInitException.CardAppletUnavailable -> CardInitNotice(CardInitProblem.APPLET_UNAVAILABLE)
+    is CardInitException.CardUnsupportedProfile -> CardInitNotice(CardInitProblem.UNSUPPORTED_PROFILE)
+    is CardInitException.CardTwoFactorEnabled -> CardInitNotice(CardInitProblem.TWO_FACTOR)
+    is CardInitException.CardSecurityFailure -> CardInitNotice(CardInitProblem.SECURITY_FAILURE)
+    is CardInitException.RiskDeclined -> CardInitNotice(CardInitProblem.RISK_DECLINED)
+    else -> CardInitNotice(CardInitProblem.INTERNAL)
+}
+
+internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notice.problem) {
+    CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请结束会话后重试。"
+    CardInitProblem.BACKUP_MISMATCH -> "第 ${notice.detail} 个词与生成的助记词不一致。请核对抄写的备份，从第 1 个词重新完整输入。"
+    CardInitProblem.INVALID_CHECKSUM -> "词数或校验和不正确，已清除已输入的词。请核对备份后重新输入。"
+    CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
+    CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
+    CardInitProblem.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
+    CardInitProblem.PASSPHRASE_MISMATCH -> "两次输入的 passphrase 不一致，已清除。请重新输入两次。"
+    CardInitProblem.INVALID_PIN -> "PIN 必须是 4 到 16 位数字，请重新输入。"
+    CardInitProblem.PIN_MISMATCH -> "两次输入的新 PIN 不一致，已清除。请重新设置。"
+    CardInitProblem.WRONG_PIN -> if (notice.detail >= 0) "卡片拒绝了这个 PIN，没有自动重试。剩余 ${notice.detail} 次机会；次数用完卡片会锁定。"
+        else "卡片拒绝了这个 PIN，没有自动重试。"
+    CardInitProblem.PIN_BLOCKED -> "卡片报告 PIN 已锁定。请停止尝试；本应用不提供解锁。"
+    CardInitProblem.CARD_STATE_CHANGED -> "卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。"
+    CardInitProblem.CHANNEL_LOST -> "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片身份。"
+    CardInitProblem.ALREADY_SEEDED -> "卡片已有种子，拒绝写入。"
+    CardInitProblem.PARTIAL_SETUP -> "SETUP 结果不明且卡片仍显示未设置，已停止。不会重发 SETUP，也不会轮试 PIN；请用外部工具诊断这张卡。"
+    CardInitProblem.READBACK_MISMATCH -> "卡片读回的账户与备份派生的不一致。请不要使用这张卡。"
+    CardInitProblem.IDENTITY_FAILED -> "卡片身份核验失败，没有写入种子，通道已关闭。"
+    CardInitProblem.APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet，没有发送 PIN。"
+    CardInitProblem.UNSUPPORTED_PROFILE -> "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5），没有发送 PIN。"
+    CardInitProblem.TWO_FACTOR -> "卡片启用了 2FA，本应用不支持，没有发送 PIN。"
+    CardInitProblem.SECURITY_FAILURE -> "卡片响应或安全通道校验失败，通道已关闭。"
+    CardInitProblem.RISK_DECLINED -> "没有确认风险提示，没有写入种子。"
+    CardInitProblem.INTERNAL -> "当前操作未成功。请结束会话后重新开始。"
+}
+
+internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?): String = when (outcome) {
+    CardInitOutcome.SEED_NOT_SENT -> "可以确认本流程没有向卡片写入种子。卡片可能已停在“已设置、未写种子”状态，继续时需要本次设置的 PIN。"
+    CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP -> "种子写入命令已经发出，但没有完成读回，结果未知。必须保留助记词备份；重新打开后卡片若显示已有种子，请用卡片模式导出账户与备份核对。"
+    CardInitOutcome.READBACK_MATCHED -> "卡片读回的账户与备份派生的一致。"
+    null -> "还没有与卡片通信。"
+}
+
+/** Shown wherever the user can cancel: ending the phone session never undoes card commands. */
+internal const val CARD_INIT_CANCEL_NOTE = "取消或结束只结束手机上的会话，不会撤销卡片上已经执行的命令。"

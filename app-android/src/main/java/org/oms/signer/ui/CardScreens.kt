@@ -56,6 +56,8 @@ import org.oms.signer.session.cardTrustDisclosure
     onCancel: () -> Unit,
     onDisposeCancel: () -> Unit = onCancel,
     submitEnabled: Boolean = true,
+    title: String = "输入 PIN 码",
+    submitLabel: String = "确认并贴卡",
     notice: @Composable ColumnScope.() -> Unit = {},
     waiting: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -89,7 +91,7 @@ import org.oms.signer.session.cardTrustDisclosure
         return
     }
     Page(foot = {
-        Primary("确认并贴卡", enabled = submitEnabled && length in 4..16) {
+        Primary(submitLabel, enabled = submitEnabled && length in 4..16) {
             val bytes = input.takeValidatedBytes() ?: return@Primary
             length = input.length
             try {
@@ -100,7 +102,7 @@ import org.oms.signer.session.cardTrustDisclosure
         }
         notice()
     }) {
-        Title("输入 PIN 码")
+        Title(title)
         Row(Modifier.fillMaxWidth().padding(vertical = 18.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
             horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
             repeat(maxOf(length, 6)) { index ->
@@ -143,7 +145,7 @@ import org.oms.signer.session.cardTrustDisclosure
     }
 }
 
-@Composable private fun ColumnScope.TapWaiting(message: String) {
+@Composable internal fun ColumnScope.TapWaiting(message: String) {
     Title("贴卡")
     Sub("将卡片贴在手机背面，保持不动。")
     Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {

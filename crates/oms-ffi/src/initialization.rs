@@ -301,8 +301,14 @@ fn material_handle(
     account: u32,
 ) -> Result<Arc<CardInitMaterial>, CardInitError> {
     let view = account_view(material.account(), network, account)?;
+    let expected = ExpectedCardAccount {
+        path: material.account().path.clone(),
+        account_xpub: material.account().account_xpub,
+        child_0_0_public_key: material.account().child_0_0_public_key,
+    };
     Ok(Arc::new(CardInitMaterial {
-        material: Mutex::new(Some(material)),
+        seed: Mutex::new(Some(material.into_card_initialization_seed())),
+        expected,
         account: view,
     }))
 }
@@ -471,11 +477,14 @@ impl CardInitMaterial {
         self.account.clone()
     }
 
-    /// Moves the seed into a card session. A new PIN needs a matching
-    /// confirmation; an existing PIN takes none. Both PIN handles are consumed.
-    /// A PIN mismatch keeps this material so the user can enter the PIN again.
+    /// Starts a card session with a copy of the seed. A new PIN needs a
+    /// matching confirmation; an existing PIN takes none. Both PIN handles are
+    /// consumed. The material stays available until the session's first tap
+    /// resolves, so a PIN mismatch, a card whose state changed since
+    /// identification, or a rejected existing PIN lets the user start again
+    /// without re-entering the backup. Any other outcome erases it.
     pub fn begin(
-        &self,
+        self: Arc<Self>,
         pin: Arc<PendingCardPin>,
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
@@ -487,16 +496,13 @@ impl CardInitMaterial {
     }
 
     pub fn cancel(&self) {
-        self.material
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        self.seed.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
 }
 
 impl CardInitMaterial {
     pub(crate) fn begin_using(
-        &self,
+        self: &Arc<Self>,
         pin: Arc<PendingCardPin>,
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
@@ -510,25 +516,71 @@ impl CardInitMaterial {
         drop(confirmation);
         let secret = pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?;
         drop(pin);
-        let material = lock(&self.material)?
-            .take()
+        let seed = lock(&self.seed)?
+            .as_ref()
+            .map(|seed| Zeroizing::new(**seed))
             .ok_or(CardInitError::InvalidState)?;
-        let account = material.account();
-        let expected = ExpectedCardAccount {
-            path: account.path.clone(),
-            account_xpub: account.account_xpub,
-            child_0_0_public_key: account.child_0_0_public_key,
+        let card = match factory(seed, secret, kind, self.expected.clone()) {
+            Ok(card) => card,
+            Err(error) => {
+                self.cancel();
+                return Err(error.into());
+            }
         };
-        let card = factory(
-            material.into_card_initialization_seed(),
-            secret,
-            kind,
-            expected,
-        )?;
         Ok(Arc::new(CardInitSession {
             card,
             account: self.account.clone(),
+            retained: Mutex::new(Some(Arc::clone(self))),
         }))
+    }
+}
+
+enum Retention {
+    /// The session continues and may still release the material.
+    Keep,
+    /// The session ended before anything was written for this PIN choice; the
+    /// material goes back to its owner so the user can identify the card again.
+    Return,
+    Erase,
+}
+
+fn retention(error: &CardInitError, progress: Option<CardInitStep>) -> Retention {
+    match error {
+        CardInitError::CardStateChanged => Retention::Return,
+        CardInitError::WrongPin { remaining } if *remaining > 0 => Retention::Return,
+        _ if progress == Some(CardInitStep::AwaitingCard) => Retention::Keep,
+        _ => Retention::Erase,
+    }
+}
+
+impl CardInitSession {
+    pub(crate) fn release_material(&self) {
+        let retained = self
+            .retained
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(material) = retained {
+            material.cancel();
+        }
+    }
+
+    fn settle_material(&self, result: &Result<InitializationProgress, InitializationError>) {
+        let Err(error) = result else {
+            self.release_material();
+            return;
+        };
+        let progress = self.card.progress().ok().map(CardInitStep::from);
+        match retention(&CardInitError::from(error.clone()), progress) {
+            Retention::Keep => {}
+            Retention::Return => {
+                self.retained
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+            }
+            Retention::Erase => self.release_material(),
+        }
     }
 }
 
@@ -562,7 +614,9 @@ impl CardInitSession {
     /// a reconnect verifies the locked identity before any PIN.
     pub fn connect(&self, channel: Arc<CardChannelAdapter>) -> Result<CardInitStep, CardInitError> {
         let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-        match self.card.connect(signer_channel) {
+        let result = self.card.connect(signer_channel);
+        self.settle_material(&result);
+        match result {
             Ok(progress) => Ok(progress.into()),
             Err(error) => {
                 SignerCardChannel::close(channel.as_ref());
@@ -589,8 +643,10 @@ impl CardInitSession {
         self.card.termination().into()
     }
 
-    /// Ends the phone session and erases its secrets; it does not undo card commands.
+    /// Ends the phone session and erases its secrets, including the retained
+    /// material; it does not undo card commands.
     pub fn cancel(&self) -> CardInitOutcome {
+        self.release_material();
         self.card.cancel().into()
     }
 }

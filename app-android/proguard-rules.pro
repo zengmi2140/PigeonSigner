@@ -117,3 +117,23 @@
     public long getCardAttemptToken();
     public int getCardPinRevision();
 }
+# Card initialization pages are driven by the independent release test APK through public state.
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public org.oms.signer.session.CardInitFlow getCardInit();
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public org.oms.signer.session.CardInitView getCardInit();
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitFlow {
+    public int displayedWord();
+    public void onChannel(org.oms.signer.bindings.CardChannel, long);
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitView {
+    public org.oms.signer.session.CardInitStage getStage();
+    public int getPosition();
+    public int getEnteredWords();
+    public boolean getPinConfirming();
+    public boolean getWaitingForTap();
+    public long getTapToken();
+}
+-keep,allowobfuscation enum org.oms.signer.session.CardInitStage { *; }

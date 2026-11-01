@@ -7,7 +7,7 @@ import threading
 import time
 
 parser=argparse.ArgumentParser()
-parser.add_argument('--phase',type=int,choices=range(7),required=True)
+parser.add_argument('--phase',type=int,choices=range(8),required=True)
 parser.add_argument('--operation',choices=['retain','permissions','entry','quick-return','home','shade','recents','screen-off','recreate','kill','sign-cancel','sign-background','card-pending'],required=True)
 args=parser.parse_args()
 adb=['adb','-d']

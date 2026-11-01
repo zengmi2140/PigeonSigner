@@ -37,6 +37,7 @@ struct Record {
     connects: u32,
     writes: u32,
     cancels: u32,
+    connect_error: Option<InitializationError>,
 }
 
 /// Scripted card session that follows the documented step order.
@@ -71,7 +72,15 @@ impl InitializationCard for FakeCard {
         &self,
         channel: Arc<dyn SignerCardChannel>,
     ) -> Result<InitializationProgress, InitializationError> {
-        self.record.lock().expect("record").connects += 1;
+        let scripted = {
+            let mut record = self.record.lock().expect("record");
+            record.connects += 1;
+            record.connect_error.take()
+        };
+        if let Some(error) = scripted {
+            *self.progress.lock().expect("progress") = InitializationProgress::Ended;
+            return Err(error);
+        }
         if !channel.is_connected() {
             return Err(SatochipError::Channel(oms_signer_api::ChannelError::NotConnected).into());
         }
@@ -125,7 +134,7 @@ impl InitializationCard for FakeCard {
 }
 
 fn begin_fake(
-    material: &CardInitMaterial,
+    material: &Arc<CardInitMaterial>,
     pin: Arc<PendingCardPin>,
     confirmation: Option<Arc<PendingCardPin>>,
     kind: CardInitPinKind,
@@ -396,6 +405,78 @@ fn existing_pin_rejects_a_confirmation_and_failed_taps_close_the_channel() {
     assert_eq!(session.cancel(), CardInitOutcome::SeedNotSent);
 }
 
+fn seed_retained(material: &CardInitMaterial) -> bool {
+    material.seed.lock().expect("material").is_some()
+}
+
+#[test]
+fn material_survives_only_first_taps_that_allow_choosing_the_pin_again() {
+    let material = backup_material();
+    for (error, kept) in [
+        (InitializationError::CardStateChanged, true),
+        (InitializationError::WrongPin { remaining: 4 }, true),
+        (InitializationError::WrongPin { remaining: 0 }, false),
+        (InitializationError::PartialSetup, false),
+    ] {
+        assert!(
+            seed_retained(&material),
+            "material available before {error:?}"
+        );
+        let (session, record) =
+            begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+        let session = session.expect("session");
+        record.lock().expect("record").connect_error = Some(error.clone());
+        let (_, channel) = probe();
+        assert_eq!(
+            session.connect(channel),
+            Err(CardInitError::from(error.clone()))
+        );
+        assert_eq!(seed_retained(&material), kept, "after {error:?}");
+        if !kept {
+            assert_eq!(
+                begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing)
+                    .0
+                    .err(),
+                Some(CardInitError::InvalidState)
+            );
+            break;
+        }
+    }
+
+    let material = backup_material();
+    let (session, _) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    let session = session.expect("session");
+    let (_, lost) = probe();
+    SignerCardChannel::close(lost.as_ref());
+    assert_eq!(session.connect(lost), Err(CardInitError::CardChannelFailed));
+    assert!(
+        seed_retained(&material),
+        "a lost first tap keeps the same session"
+    );
+    let (_, channel) = probe();
+    assert_eq!(session.connect(channel), Ok(CardInitStep::AwaitingIdentity));
+    assert!(
+        !seed_retained(&material),
+        "an accepted PIN releases the retained copy"
+    );
+
+    let material = backup_material();
+    let (session, _) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    assert_eq!(
+        session.expect("session").cancel(),
+        CardInitOutcome::SeedNotSent
+    );
+    assert!(!seed_retained(&material), "cancel erases the retained copy");
+
+    let material = backup_material();
+    let (session, _) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+    drop(session);
+    assert!(
+        !seed_retained(&material),
+        "dropping the session erases the retained copy"
+    );
+}
+
 #[test]
 fn production_session_rejects_a_bad_card_before_any_pin_and_closes_it() {
     let (state, channel) = probe();
@@ -440,7 +521,7 @@ fn initialization_handles_are_redacted_and_cancel_erases() {
     let material = backup_material();
     assert_eq!(format!("{material:?}"), "<redacted>");
     material.cancel();
-    assert!(material.material.lock().expect("material").is_none());
+    assert!(material.seed.lock().expect("material").is_none());
     assert_eq!(
         material
             .begin(pin(b"1234"), None, CardInitPinKind::Existing)

@@ -32,6 +32,10 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         checkEmptyEntryLifecycle(test)
         return
     }
+    if (phase == 7) {
+        checkCardInitLifecycle(test, operation)
+        return
+    }
     if (phase == 6 || operation == "card-pending") {
         checkCardPendingTapLifecycle(test, operation)
         return
@@ -302,7 +306,7 @@ fun checkColdProduct(test: Instrumentation): String {
     val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val ui=UiActions(test);ui.await{activity.hasWindowFocus()}
     val state=activity.session.state.value
-    check(state.wallet==null && state.review==null && state.signedPsbt==null && state.wordCount==0 && state.prefixLength==0)
+    check(state.wallet==null && state.review==null && state.signedPsbt==null && state.wordCount==0 && state.prefixLength==0 && state.cardInit==null)
     check(state.page==HostPage.GUIDE || state.page==HostPage.HOME)
-    return "PASS: fresh process has no seed, wallet, review, export or input state"
+    return "PASS: fresh process has no seed, wallet, review, export, card init or input state"
 }

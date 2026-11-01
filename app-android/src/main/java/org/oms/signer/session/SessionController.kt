@@ -36,7 +36,7 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
 data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
@@ -113,6 +113,8 @@ data class HostState(
     val signProgress: SignProgress? = null,
     val signReason: String? = null,
     val signedPsbt: ByteArray? = null,
+    /** Card initialization progress; public values only (CardInitView). */
+    val cardInit: CardInitView? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -146,6 +148,52 @@ class SessionController(
     private var pendingCardSigning: PendingCardSigning? = null
     private var cardReturnPage: HostPage? = null
     private val secretCleanups = mutableSetOf<() -> Unit>()
+    private val cardInitHost: CardInitHost = object : CardInitHost {
+        override fun checkOwner() = this@SessionController.checkOwner()
+        override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_INIT
+        override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) {
+            val started = generation
+            update { it.copy(busy = true, error = null) }
+            scope.launch {
+                val result = try {
+                    Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
+                } catch (failure: Exception) {
+                    Result.failure(failure)
+                }
+                if (!closing && generation == started) {
+                    update { it.copy(busy = false) }
+                    done(result)
+                } else {
+                    result.onSuccess { runCatching { discard(it) } }
+                }
+            }
+        }
+        override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
+        override fun leave() {
+            cardInit.close().forEach(CardInitFlow::dispose)
+            nativeSessionStarted = false
+            update { it.copy(page = HostPage.HOME, cardInit = null) }
+        }
+        override fun end() = endSession()
+    }
+    /** Card initialization; Rust owns every secret, this flow only navigates. */
+    val cardInit: CardInitFlow = CardInitFlow(FfiCardInitPorts, cardInitHost)
+
+    /** Starts a secret initialization session; the first choice is generating or entering a backup. */
+    fun beginCardInit(words: List<String>) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null ||
+            !state.value.connectivity.offline) return
+        clearInputBuffers()
+        nativeSessionStarted = true
+        update { it.copy(page = HostPage.CARD_INIT, error = null) }
+        cardInit.start(words)
+    }
+
+    /** The SeedQR scanner hands over its entry; the flow erases it if the page has moved on. */
+    fun acceptScannedInitBackup(candidate: org.oms.signer.bindings.CardInitBackupEntry) {
+        cardInit.acceptScannedBackup(FfiBackupEntry(candidate))
+    }
 
     fun registerSecretCleanup(cleanup: () -> Unit): () -> Unit {
         checkOwner()
@@ -1075,6 +1123,7 @@ class SessionController(
     fun onCardAttemptCancelled() {
         checkOwner()
         clearPendingCardPin()
+        if (state.value.page == HostPage.CARD_INIT) cardInit.onTapCancelled()
         if (state.value.page in cardPages && state.value.cardWaitingForTap) {
             val token = cardAttemptGate.invalidate()
             update { it.copy(cardWaitingForTap = false, cardAttemptToken = token,
@@ -1191,6 +1240,7 @@ class SessionController(
         pendingCardSigning = null
         cardReturnPage = null
         clearInputBuffers()
+        val initHandles = cardInit.close()
         generation++
         fingerprint = null
         update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut,
@@ -1198,13 +1248,16 @@ class SessionController(
         // Revoke independently of the serialized worker, then drain it before destroying handles.
         val drains=cameraDrains.toList()
         cameraDrains.clear()
-        val revoke = scope.launch(Dispatchers.Default) { wallet?.endSession() }
+        val revoke = scope.launch(Dispatchers.Default) {
+            try { wallet?.endSession() } finally { initHandles.forEach(CardInitFlow::revoke) }
+        }
         scope.launch {
             try {
                 revoke.join()
                 operations.withLock {
                     withContext(Dispatchers.Default) {
                         for(drain in drains)drain.get()
+                        initHandles.forEach(CardInitFlow::dispose)
                         try {
                             wallet?.endSession()
                         } finally {

@@ -49,6 +49,7 @@ import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.CardErrorActionKind
+import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
@@ -69,6 +70,11 @@ private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.IMPORT, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.ADDRESS, HostPage.ADDRESS_RESULT,
     HostPage.ACCOUNT_QR, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.ACCOUNT,
+)
+private val initBackStages = setOf(
+    CardInitStage.SOURCE, CardInitStage.WORD_COUNT, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
+    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
+    CardInitStage.PIN,
 )
 
 @Composable
@@ -104,7 +110,22 @@ internal fun SignerApp(
         }
         onDispose { if (readCard) nfcReader.stop() }
     }
-    LaunchedEffect(state.page, state.error, state.addressPage, state.addressChain) { pageScroll.scrollTo(0) }
+    val initView = state.cardInit
+    val readInitCard = visible && state.foreground && state.page == HostPage.CARD_INIT && initView?.waitingForTap == true
+    DisposableEffect(nfcReader, readInitCard, initView?.tapToken) {
+        if (readInitCard) {
+            val token = initView.tapToken
+            nfcReader.start { channel: CardChannel ->
+                if (!nfcReader.transferChannel(channel)) {
+                    channel.close()
+                    return@start
+                }
+                session.cardInit.onChannel(channel, token)
+            }
+        }
+        onDispose { if (readInitCard) nfcReader.stop() }
+    }
+    LaunchedEffect(state.page, state.error, state.addressPage, state.addressChain, initView?.stage, initView?.position) { pageScroll.scrollTo(0) }
     val paused = !visible || !state.foreground
     val gated = !state.connectivity.offline && state.page in entryPages
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
@@ -114,10 +135,12 @@ internal fun SignerApp(
         Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding()) {
             TopBar(
                 title = if (paused || gated || state.error != null) null else barTitle(state),
-                showBack = !paused && !gated && state.error == null && !state.endConfirmation && state.page in backPages &&
+                showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
+                    (state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages) &&
                     !(state.page == HostPage.ACCOUNT && !state.editingAccount),
                 chip = state.wallet?.let { if (it.network == AppNetwork.SIGNET) "signet" else "主网" } ?: if (state.connectivity.offline) "离线" else "未断网",
-                sessionLabel = if (state.wallet != null) (if (state.cardMode) "卡片会话" else "种子会话") else null,
+                sessionLabel = if (state.wallet != null) (if (state.cardMode) "卡片会话" else "种子会话")
+                    else if (state.page == HostPage.CARD_INIT) "初始化会话" else null,
                 showEnd = inSession && !paused,
                 busy = state.busy,
                 onBack = back,
@@ -141,7 +164,8 @@ internal fun SignerApp(
                     else -> when (state.page) {
                         HostPage.GUIDE -> GuidePage(session)
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings, completeGuide)
-                        HostPage.HOME -> HomePage(state, session, nfcState.availability)
+                        HostPage.HOME -> HomePage(state, session, nfcState.availability, wordList)
+                        HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_FIRST_TAP -> CardTapScreen(state, session, nfcState, firstUse = true)
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                         HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
@@ -197,6 +221,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.ACCOUNT -> "网络与账户"
     HostPage.ADDRESS_DETAIL -> "逐字核对"
     HostPage.REJECTED -> "交易被拒绝"
+    HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
     else -> null
 }
 
@@ -341,13 +366,15 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun HomePage(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable private fun HomePage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>) {
     Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
         Title("选择签名方式")
         Sub("本机不保存钱包。")
         ModeCard("种子", "扫描种子二维码或输入助记词", enabled = !state.busy, onClick = session::beginImport)
         ModeCard("Satochip 卡片", cardEntryMessage(nfc) ?: "私钥留在卡内，贴卡签名",
             enabled = !state.busy && nfc == NfcAvailability.ENABLED, onClick = session::showCardFirstTap)
+        ModeCard("初始化卡片", cardEntryMessage(nfc) ?: "为空白 Satochip 写入种子，仅用于无资金测试",
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED) { session.beginCardInit(wordList) }
     }
 }
 

@@ -1379,7 +1379,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_account() != 46510) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin() != 15778) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin() != 60302) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel() != 28724) {
@@ -1388,7 +1388,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitsession_account() != 54393) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitsession_cancel() != 50193) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitsession_cancel() != 45444) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitsession_confirm_risk() != 41952) {
@@ -3042,9 +3042,12 @@ public interface CardInitMaterialInterface {
     fun `account`(): CardInitAccount
 
     /**
-     * Moves the seed into a card session. A new PIN needs a matching
-     * confirmation; an existing PIN takes none. Both PIN handles are consumed.
-     * A PIN mismatch keeps this material so the user can enter the PIN again.
+     * Starts a card session with a copy of the seed. A new PIN needs a
+     * matching confirmation; an existing PIN takes none. Both PIN handles are
+     * consumed. The material stays available until the session's first tap
+     * resolves, so a PIN mismatch, a card whose state changed since
+     * identification, or a rejected existing PIN lets the user start again
+     * without re-entering the backup. Any other outcome erases it.
      */
     fun `begin`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind): CardInitSession
 
@@ -3167,9 +3170,12 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
 
 
     /**
-     * Moves the seed into a card session. A new PIN needs a matching
-     * confirmation; an existing PIN takes none. Both PIN handles are consumed.
-     * A PIN mismatch keeps this material so the user can enter the PIN again.
+     * Starts a card session with a copy of the seed. A new PIN needs a
+     * matching confirmation; an existing PIN takes none. Both PIN handles are
+     * consumed. The material stays available until the session's first tap
+     * resolves, so a PIN mismatch, a card whose state changed since
+     * identification, or a rejected existing PIN lets the user start again
+     * without re-entering the backup. Any other outcome erases it.
      */
     @Throws(CardInitException::class)override fun `begin`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind): CardInitSession {
             return FfiConverterTypeCardInitSession.lift(
@@ -3341,7 +3347,8 @@ public interface CardInitSessionInterface {
     fun `account`(): CardInitAccount
 
     /**
-     * Ends the phone session and erases its secrets; it does not undo card commands.
+     * Ends the phone session and erases its secrets, including the retained
+     * material; it does not undo card commands.
      */
     fun `cancel`(): CardInitOutcome
 
@@ -3484,7 +3491,8 @@ open class CardInitSession: Disposable, AutoCloseable, CardInitSessionInterface
 
 
     /**
-     * Ends the phone session and erases its secrets; it does not undo card commands.
+     * Ends the phone session and erases its secrets, including the retained
+     * material; it does not undo card commands.
      */override fun `cancel`(): CardInitOutcome {
             return FfiConverterTypeCardInitOutcome.lift(
     callWithHandle {

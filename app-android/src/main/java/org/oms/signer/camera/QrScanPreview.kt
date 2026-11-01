@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.oms.signer.bindings.CardInitBackupEntry
 import org.oms.signer.bindings.SeedEntry
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 // A detached analyzer may still be inside JNI when the next preview starts.
 private val frameInFlight=AtomicBoolean(false)
 
-enum class CameraScanMode { SEED,PSBT,ADDRESS }
+enum class CameraScanMode { SEED,PSBT,ADDRESS,INIT_SEED }
 
 /** One analyzer thread and at most one in-flight ImageProxy; never saves frames. */
 @Composable
@@ -35,6 +36,7 @@ fun QrScanPreview(
     onRunning:(Boolean)->Unit={},
     onDrain:(java.util.concurrent.CompletableFuture<Unit>)->Boolean,
     registerCleanup: ((() -> Unit) -> (() -> Unit))? = null,
+    onInitSeed:(CardInitBackupEntry)->Unit={it.cancel();it.close()},
 ) {
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current
@@ -52,7 +54,8 @@ fun QrScanPreview(
         val main=Handler(Looper.getMainLooper())
         val worker=Executors.newSingleThreadScheduledExecutor()
         val seed=if(mode==CameraScanMode.SEED) SeedFrameScanner() else null
-        val public=if(seed==null) PublicQrScanner(mode==CameraScanMode.ADDRESS) else null
+        val initSeed=if(mode==CameraScanMode.INIT_SEED) CardInitFrameScanner() else null
+        val public=if(seed==null && initSeed==null) PublicQrScanner(mode==CameraScanMode.ADDRESS) else null
         val preview=Preview.Builder().build()
         val analysis=ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
         var provider:ProcessCameraProvider?=null
@@ -70,15 +73,19 @@ fun QrScanPreview(
             try {
                 if(active.get() && !terminal.get() && frameInFlight.compareAndSet(false,true)) {
                     ownsFrame=true
-                    if(seed!=null) {
+                    if(seed!=null || initSeed!=null) {
                         val plane=image.planes[0];val crop=image.cropRect
                         val result=withClearedLuma(plane.buffer,image.width,image.height,plane.rowStride,plane.pixelStride,
-                            crop.left,crop.top,crop.width(),crop.height(),image.imageInfo.rotationDegrees) {bytes,w,h ->seed.scan(bytes,w,h)}
+                            crop.left,crop.top,crop.width(),crop.height(),image.imageInfo.rotationDegrees) {bytes,w,h ->
+                            seed?.scan(bytes,w,h) ?: checkNotNull(initSeed).scan(bytes,w,h)}
                         when(result) {
                             SeedFrameResult.NO_CODE -> Unit
                             SeedFrameResult.IMPORTED -> {
                                 terminal.set(true)
-                                main.post { if(active.get()) seed.takeImported()?.let(onSeed) }
+                                main.post { if(active.get()) {
+                                    seed?.takeImported()?.let(onSeed)
+                                    initSeed?.takeImported()?.let(onInitSeed)
+                                } }
                             }
                             SeedFrameResult.MULTIPLE_CODES -> fail("同一画面有多个二维码，请只保留一个")
                             SeedFrameResult.INVALID_FRAME -> fail("相机帧格式无效，请重新开始")
@@ -104,7 +111,7 @@ fun QrScanPreview(
                 terminal.set(true)
                 view.previewStreamState.removeObserver(observer);onRunning(false)
                 try {analysis.clearAnalyzer();provider?.unbind(preview,analysis)} finally {
-                    worker.execute {try {try {seed?.close()} finally {public?.close()}} finally {drained.complete(Unit)}}
+                    worker.execute {try {try {seed?.close();initSeed?.close()} finally {public?.close()}} finally {drained.complete(Unit)}}
                     worker.shutdown()
                 }
             }

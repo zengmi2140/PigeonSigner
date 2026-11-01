@@ -3,6 +3,7 @@ package org.oms.signer.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,53 +36,74 @@ import org.oms.signer.session.hostErrorMessage
 
 private val qwerty = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
+/** Word-entry controls shared by seed import and card initialization; the prefix stays in its owner. */
+internal class WordKeys(
+    val position: Int,
+    val prefixLength: Int,
+    val inputRevision: Long,
+    val enabled: Boolean,
+    val undoEnabled: Boolean,
+    val canType: (Char) -> Boolean,
+    val matches: (String) -> Boolean,
+    val type: (Char) -> Unit,
+    val delete: () -> Unit,
+    val select: (Int, Long) -> Unit,
+    val undo: () -> Unit,
+)
+
 /** K3: dictionary candidates come from the public wordlist; prefix bytes are wipeable; selected word indices stay in Rust. */
 @Composable internal fun WordKeyboard(state: HostState, session: SessionController, words: List<String>) {
     Page(foot = {
         Quiet("重新输入全部", enabled = !state.busy && state.wordCount > 0, onClick = session::resetWords)
     }) {
         Progress(state.wordCount.toFloat() / state.targetWords)
-        // Only the length of the private prefix is shown, never its letters.
-        Text(if (state.prefixLength == 0) "输入单词的前几个字母" else "●".repeat(state.prefixLength),
-            Modifier.fillMaxWidth().padding(vertical = 6.dp), fontFamily = FontFamily.Monospace,
-            fontSize = if (state.prefixLength == 0) 15.sp else 26.sp, color = if (state.prefixLength == 0) Faint else Ink)
-        Divider()
-        // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
-        key(state.inputRevision) {
-            if (state.prefixLength >= 2) {
-                val candidates = words.filter { session.matchesWord(it) }
-                for (row in candidates.take(6).withIndex().chunked(3)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
-                            "选择候选 ${ordinal + 1} · 第 ${state.wordCount + 1} 词 · ${state.prefixLength} 个字母", !state.busy) {
-                            session.selectWord(words.indexOf(word), state.inputRevision)
-                        }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        WordKeypad(WordKeys(state.wordCount, state.prefixLength, state.inputRevision, !state.busy, state.wordCount > 0,
+            session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
+            session::selectWord, session::popWord), words)
+    }
+}
+
+@Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
+    // Only the length of the private prefix is shown, never its letters.
+    Text(if (keys.prefixLength == 0) "输入单词的前几个字母" else "●".repeat(keys.prefixLength),
+        Modifier.fillMaxWidth().padding(vertical = 6.dp), fontFamily = FontFamily.Monospace,
+        fontSize = if (keys.prefixLength == 0) 15.sp else 26.sp, color = if (keys.prefixLength == 0) Faint else Ink)
+    Divider()
+    // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
+    key(keys.inputRevision) {
+        if (keys.prefixLength >= 2) {
+            val candidates = words.filter { keys.matches(it) }
+            for (row in candidates.take(6).withIndex().chunked(3)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
+                        "选择候选 ${ordinal + 1} · 第 ${keys.position + 1} 词 · ${keys.prefixLength} 个字母", keys.enabled) {
+                        keys.select(words.indexOf(word), keys.inputRevision)
                     }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                if (candidates.size > 6) Tiny("候选较多，继续输入字母可缩小范围。")
-            } else {
-                Tiny("至少输入两个字母后显示候选词。")
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((rowIndex, row) in qwerty.withIndex()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (rowIndex == 2) Key(Modifier.weight(1.5f), "撤销", "撤销上一词",
-                            !state.busy && state.wordCount > 0, small = true, onClick = session::popWord)
-                        for (letter in row) {
-                            Key(Modifier.weight(1f), letter.toString(), "字母 $letter",
-                                !state.busy && session.canTypeLetter(letter)) { session.typeLetter(letter) }
-                        }
-                        if (rowIndex == 2) Key(Modifier.weight(1.5f), "⌫", "删除字母",
-                            !state.busy && state.prefixLength > 0, onClick = session::deletePrefix)
+            if (candidates.size > 6) Tiny("候选较多，继续输入字母可缩小范围。")
+        } else {
+            Tiny("至少输入两个字母后显示候选词。")
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((rowIndex, row) in qwerty.withIndex()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (rowIndex == 2) Key(Modifier.weight(1.5f), "撤销", "撤销上一词",
+                        keys.enabled && keys.undoEnabled, small = true, onClick = keys.undo)
+                    for (letter in row) {
+                        Key(Modifier.weight(1f), letter.toString(), "字母 $letter",
+                            keys.enabled && keys.canType(letter)) { keys.type(letter) }
                     }
+                    if (rowIndex == 2) Key(Modifier.weight(1.5f), "⌫", "删除字母",
+                        keys.enabled && keys.prefixLength > 0, onClick = keys.delete)
                 }
             }
         }
     }
 }
 
-@Composable private fun Candidate(word: String, modifier: Modifier, description: String, enabled: Boolean, onClick: () -> Unit) {
+@Composable internal fun Candidate(word: String, modifier: Modifier, description: String, enabled: Boolean, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, enabled = enabled,
         modifier = modifier.heightIn(min = 44.dp).semantics { contentDescription = description },
         shape = RoundedCornerShape(22.dp), border = BorderStroke(1.5.dp, Ink),
@@ -111,57 +133,77 @@ private val qwerty = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
     }
 }
 
+/** Passphrase controls shared by seed import and card initialization. */
+internal class PassphraseKeys(
+    val length: Int,
+    val unicodeDigits: Int,
+    val enabled: Boolean,
+    val typeScalar: (Int) -> Unit,
+    val deleteScalar: () -> Unit,
+    val typeUnicodeDigit: (Int) -> Unit,
+    val deleteUnicodeDigit: () -> Unit,
+    val commitUnicode: () -> Unit,
+    val clear: () -> Unit,
+    val back: () -> Unit,
+)
+
 /** K5: only wipeable UTF-8 bytes enter Rust; nothing typed is ever rendered as content. */
 @Composable internal fun PassphraseKeyboard(state: HostState, session: SessionController) {
-    var tab by remember { mutableStateOf(0) }
     Page(foot = {
         Primary("提交 passphrase", enabled = !state.busy && state.passphraseLength > 0 && state.unicodeDigits == 0,
             onClick = session::submitTypedPassphrase)
     }) {
-        Text(if (state.passphraseLength == 0) "未输入" else "●".repeat(state.passphraseLength.coerceAtMost(40)) +
-            if (state.passphraseLength > 40) "…" else "", Modifier.padding(top = 6.dp),
-            fontFamily = FontFamily.Monospace, fontSize = 20.sp, color = if (state.passphraseLength == 0) Faint else Ink)
-        Tiny("${state.passphraseLength} 个字符 · 内容不显示，只用应用内置键盘")
-        Divider()
-        Segmented(listOf("小写", "大写", "数字与符号", "Unicode 码点"), tab) { tab = it }
-        when (tab) {
-            0 -> KeyRows("abcdefghijklmnopqrstuvwxyz".chunked(7), state, session)
-            1 -> KeyRows("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunked(7), state, session)
-            2 -> KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(7), state, session)
-            3 -> {
-                Tiny("逐位输入码点的十六进制数字，然后确认。已输入 ${state.unicodeDigits}/6 位。")
-                for (row in "0123456789ABCDEF".chunked(6)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        for (symbol in row) {
-                            Key(Modifier.weight(1f), symbol.toString(), "码点 $symbol", !state.busy && state.unicodeDigits < 6) {
-                                session.typeUnicodeDigit(symbol.digitToInt(16))
-                            }
-                        }
-                        repeat(6 - row.length) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (tab == 3) {
-                Chip("删除一位码点", Modifier.weight(1f), enabled = !state.busy && state.unicodeDigits > 0, onClick = session::deleteUnicodeDigit)
-                Chip("确认码点", Modifier.weight(1f), selected = true, enabled = !state.busy && state.unicodeDigits > 0, onClick = session::commitUnicode)
-            } else {
-                Chip("删除字符", Modifier.weight(1f), enabled = !state.busy && state.passphraseLength > 0, onClick = session::deleteScalar)
-            }
-            Chip("清空", Modifier.weight(1f), enabled = !state.busy && (state.passphraseLength > 0 || state.unicodeDigits > 0),
-                onClick = session::clearPassphrase)
-            Chip("返回选择", Modifier.weight(1f), enabled = !state.busy, onClick = session::backToPassphraseChoice)
-        }
+        PassphraseKeypad(PassphraseKeys(state.passphraseLength, state.unicodeDigits, !state.busy,
+            session::typeScalar, session::deleteScalar, session::typeUnicodeDigit, session::deleteUnicodeDigit,
+            session::commitUnicode, session::clearPassphrase, session::backToPassphraseChoice))
     }
 }
 
-@Composable private fun KeyRows(rows: List<String>, state: HostState, session: SessionController) {
+@Composable internal fun ColumnScope.PassphraseKeypad(keys: PassphraseKeys) {
+    var tab by remember { mutableStateOf(0) }
+    Text(if (keys.length == 0) "未输入" else "●".repeat(keys.length.coerceAtMost(40)) +
+        if (keys.length > 40) "…" else "", Modifier.padding(top = 6.dp),
+        fontFamily = FontFamily.Monospace, fontSize = 20.sp, color = if (keys.length == 0) Faint else Ink)
+    Tiny("${keys.length} 个字符 · 内容不显示，只用应用内置键盘")
+    Divider()
+    Segmented(listOf("小写", "大写", "数字与符号", "Unicode 码点"), tab) { tab = it }
+    when (tab) {
+        0 -> KeyRows("abcdefghijklmnopqrstuvwxyz".chunked(7), keys)
+        1 -> KeyRows("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunked(7), keys)
+        2 -> KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(7), keys)
+        3 -> {
+            Tiny("逐位输入码点的十六进制数字，然后确认。已输入 ${keys.unicodeDigits}/6 位。")
+            for (row in "0123456789ABCDEF".chunked(6)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (symbol in row) {
+                        Key(Modifier.weight(1f), symbol.toString(), "码点 $symbol", keys.enabled && keys.unicodeDigits < 6) {
+                            keys.typeUnicodeDigit(symbol.digitToInt(16))
+                        }
+                    }
+                    repeat(6 - row.length) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (tab == 3) {
+            Chip("删除一位码点", Modifier.weight(1f), enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.deleteUnicodeDigit)
+            Chip("确认码点", Modifier.weight(1f), selected = true, enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.commitUnicode)
+        } else {
+            Chip("删除字符", Modifier.weight(1f), enabled = keys.enabled && keys.length > 0, onClick = keys.deleteScalar)
+        }
+        Chip("清空", Modifier.weight(1f), enabled = keys.enabled && (keys.length > 0 || keys.unicodeDigits > 0),
+            onClick = keys.clear)
+        Chip("返回选择", Modifier.weight(1f), enabled = keys.enabled, onClick = keys.back)
+    }
+}
+
+@Composable private fun KeyRows(rows: List<String>, keys: PassphraseKeys) {
     for (row in rows) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (symbol in row) {
                 val name = if (symbol == ' ') "空格" else symbol.toString()
-                Key(Modifier.weight(1f), name, "键 $name", !state.busy, small = symbol == ' ') { session.typeScalar(symbol.code) }
+                Key(Modifier.weight(1f), name, "键 $name", keys.enabled, small = symbol == ' ') { keys.typeScalar(symbol.code) }
             }
             repeat(7 - row.length) { Spacer(Modifier.weight(1f)) }
         }
