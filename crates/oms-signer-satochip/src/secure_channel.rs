@@ -54,12 +54,16 @@ pub(crate) struct SecureChannel {
     identity_state: IdentityState,
     pending_binding: Option<HandshakeProof>,
     active: bool,
+    initialization: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum IdentityState {
     Verified,
+    NeedSetup,
     NeedPin,
+    NeedPki,
+    NeedInitializationAuthentikey,
     NeedAuthentikey,
     NeedBinding,
     Closed,
@@ -99,6 +103,21 @@ impl SecureChannel {
     ) -> Result<(Self, Handshake), ProtocolError> {
         let mut random = SystemRandom;
         Self::open_with_random(channel, &mut random, expected_authentikey)
+    }
+
+    /// Separate bootstrap policy; the signing bootstrap remains unchanged.
+    pub(crate) fn open_initialization(
+        channel: &dyn CardChannel,
+        random: &mut dyn RandomSource,
+        expected_authentikey: Option<&PublicKey>,
+        needs_setup: bool,
+    ) -> Result<Self, ProtocolError> {
+        let (mut secure, _) = Self::open_with_random(channel, random, expected_authentikey)?;
+        secure.initialization = true;
+        if expected_authentikey.is_none() && needs_setup {
+            secure.identity_state = IdentityState::NeedSetup;
+        }
+        Ok(secure)
     }
 
     pub(crate) fn open_with_random(
@@ -166,6 +185,7 @@ fn establish_inner(
             },
             pending_binding,
             active: true,
+            initialization: false,
         },
         handshake,
     ))
@@ -245,7 +265,12 @@ impl SecureChannel {
     ) -> Result<SecretBuffer, ProtocolError> {
         let allowed = match self.identity_state {
             IdentityState::Verified => true,
+            IdentityState::NeedSetup => is_initialization_command(command, 0x2A),
             IdentityState::NeedPin => is_verify_pin_command(command),
+            IdentityState::NeedPki => is_initialization_command(command, 0x98),
+            IdentityState::NeedInitializationAuthentikey => {
+                is_initialization_command(command, 0xAD)
+            }
             IdentityState::NeedAuthentikey => {
                 command.cla == apdu::CLA_SATOCHIP
                     && command.ins == apdu::INS_BIP32_GET_AUTHENTIKEY
@@ -271,9 +296,11 @@ impl SecureChannel {
             return Err(ProtocolError::StatusWord(response.status_word));
         }
 
-        let plaintext = if is_verify_pin_command(command) {
-            // VerifyPIN returns no response data on success; Java Card sends
-            // only the outer 0x9000 status instead of an encrypted empty body.
+        let plaintext = if is_verify_pin_command(command)
+            || (self.initialization && is_initialization_command(command, 0x2A))
+        {
+            // VERIFY_PIN and initialization SETUP return only outer 0x9000,
+            // rather than an encrypted empty body.
             if response.data.is_empty() {
                 SecretBuffer::new(Vec::new())
             } else {
@@ -288,12 +315,33 @@ impl SecureChannel {
             decrypt_response(&self.keys, iv, ciphertext)?
         };
         match self.identity_state {
-            IdentityState::NeedPin => self.identity_state = IdentityState::NeedAuthentikey,
+            IdentityState::NeedSetup => self.identity_state = IdentityState::NeedPin,
+            IdentityState::NeedPin => {
+                self.identity_state = if self.initialization {
+                    IdentityState::NeedPki
+                } else {
+                    IdentityState::NeedAuthentikey
+                }
+            }
+            IdentityState::NeedPki => {
+                self.identity_state = IdentityState::NeedInitializationAuthentikey
+            }
+            IdentityState::NeedInitializationAuthentikey => {
+                self.identity_state = IdentityState::NeedBinding
+            }
             IdentityState::NeedAuthentikey => self.identity_state = IdentityState::NeedBinding,
             IdentityState::Verified | IdentityState::NeedBinding | IdentityState::Closed => {}
         }
         Ok(plaintext)
     }
+}
+
+fn is_initialization_command(command: &apdu::CommandApdu<'_>, ins: u8) -> bool {
+    command.cla == apdu::CLA_SATOCHIP
+        && command.ins == ins
+        && command.p1 == 0
+        && command.p2 == 0
+        && (ins == 0x2A || command.data.is_empty())
 }
 
 fn is_verify_pin_command(command: &apdu::CommandApdu<'_>) -> bool {
