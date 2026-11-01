@@ -106,6 +106,13 @@
     public void confirmReview-**(...);
     public void startSigning-**(...);
 }
+# Release lifecycle acceptance enters a fixture seed and passphrase through the host.
+-keepclassmembers class org.oms.signer.session.SessionController {
+    public void pushWord-**(...);
+    public void finishWords();
+    public void showPassphraseEntry();
+    public void typeScalar(int);
+}
 # Release card lifecycle instrumentation calls these production owner boundaries directly.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void showCardFirstTap();

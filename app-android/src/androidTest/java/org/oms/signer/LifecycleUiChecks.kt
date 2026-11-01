@@ -93,7 +93,10 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.runOnMainSync{host.showSeedScanner()}
         ui.await{host.state.value.scanCameraRunning}
     } else if(phase==5) {
-        test.runOnMainSync { host.startWords(12, test.targetContext.assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }) }
+        val reader=test.targetContext.assets.open("bip39-english.txt").bufferedReader()
+        val words=java.util.ArrayList<String>()
+        try { while(true) { val word=reader.readLine() ?: break;words.add(word) } } finally { reader.close() }
+        test.runOnMainSync { host.startWords(12, words) }
         repeat(11) { test.runOnMainSync { host.pushWord(0u) }; ui.await { !host.state.value.busy } }
         test.runOnMainSync { host.pushWord(3u) }; ui.await { !host.state.value.busy }
         test.runOnMainSync { host.finishWords() }; ui.await { !host.state.value.busy }
@@ -154,7 +157,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         check(host.state.value.page == HostPage.ENDED && host.state.value.wallet == null && host.state.value.wordCount == 0 && !host.state.value.reviewConfirmed)
         ready()
         drain.complete(Unit)
-    } else if(operation in listOf("home", "shade", "recents", "screen-off", "recreate")) {
+    } else if(operation == "home" || operation == "shade" || operation == "recents" || operation == "screen-off" || operation == "recreate") {
         ready()
         when(operation) {
             "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
@@ -269,7 +272,10 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: Strin
         "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
         "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
-        "screen-off" -> android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("input keyevent 223")).use { while(it.read()!=-1) Unit }
+        "screen-off" -> {
+            val input=android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("input keyevent 223"))
+            try { while(input.read()!=-1) Unit } finally { input.close() }
+        }
         else -> error("unsupported card lifecycle operation")
     }
     SystemClock.sleep(15000)
@@ -282,7 +288,7 @@ private fun checkEmptyEntryLifecycle(test: Instrumentation) {
     val ui = UiActions(test)
     val host = activity.session
     ui.await { activity.hasWindowFocus() }
-    check(host.state.value.page in listOf(HostPage.HOME, HostPage.GUIDE))
+    check(host.state.value.page == HostPage.HOME || host.state.value.page == HostPage.GUIDE)
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
     ui.await { !host.state.value.foreground }
     test.runOnMainSync { test.targetContext.startActivity(Intent(test.targetContext, MainActivity::class.java)

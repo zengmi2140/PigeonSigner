@@ -19,15 +19,17 @@ fun checkPermissionEntry(test: Instrumentation) {
     check(test.targetContext.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
     if(host.state.value.page == HostPage.GUIDE)ui.click("开始相机检查")
     val page = host.state.value.page
-    check(page in listOf(HostPage.HOME, HostPage.CAMERA_CHECK))
+    check(page == HostPage.HOME || page == HostPage.CAMERA_CHECK)
     test.runOnMainSync { host.beginImport(); host.showCardFirstTap() }
     check(host.state.value.page == page && host.state.value.wallet == null)
     fun deny(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if(node == null)return null
-        if(node.viewIdResourceName in listOf("com.android.permissioncontroller:id/permission_deny_button",
+        when(node.viewIdResourceName) {
+            "com.android.permissioncontroller:id/permission_deny_button",
             "com.google.android.permissioncontroller:id/permission_deny_button",
             "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button",
-            "com.google.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button"))return node
+            "com.google.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button" -> return node
+        }
         for(i in 0 until node.childCount)deny(node.getChild(i))?.let { return it }
         return null
     }
@@ -44,8 +46,9 @@ fun checkPermissionEntry(test: Instrumentation) {
     ui.click("打开应用设置")
     ui.await { !host.state.value.foreground }
     // Grant via the OS while no secret exists; returning must refresh the permission gate.
-    android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand(
-        "pm grant org.oms.signer android.permission.CAMERA")).use { while(it.read()!=-1) Unit }
+    val grant=android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand(
+        "pm grant org.oms.signer android.permission.CAMERA"))
+    try { while(grant.read()!=-1) Unit } finally { grant.close() }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }
     test.runOnMainSync { host.beginImport() }

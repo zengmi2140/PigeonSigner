@@ -178,7 +178,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     val twentyFour = IntArray(24) { host.cardInit.displayedWord(it) }
     check(twentyFour.all { it in 0..2047 } && host.cardInit.displayedWord(24) == -1)
     assertNoWords(test, twentyFour.mapTo(java.util.HashSet()) { words[it] })
-    twentyFour.fill(0)
+    java.util.Arrays.fill(twentyFour, 0)
     ui.click("返回说明")
     ui.click("改选词数")
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
@@ -303,7 +303,10 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
         "home" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         "shade" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
         "recents" -> test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS)
-        "screen-off" -> android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("input keyevent 223")).use { while (it.read() != -1) Unit }
+        "screen-off" -> {
+            val input=android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand("input keyevent 223"))
+            try { while(input.read()!=-1) Unit } finally { input.close() }
+        }
         else -> error("unsupported card init lifecycle operation")
     }
     SystemClock.sleep(15000)

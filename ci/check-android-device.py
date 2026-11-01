@@ -33,6 +33,8 @@ def git_evidence():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--variant", choices=("both", "debug", "release"), default="both",
+                        help="Run the complete gate for both variants (default) or one named variant")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -56,7 +58,7 @@ def main():
         return log
 
     try:
-        for variant in ("debug", "release"):
+        for variant in (("debug", "release") if args.variant == "both" else (args.variant,)):
             title = variant.capitalize()
             command = [gradle, "-p", "app-android", "--offline", "--console=plain"]
             if variant == "release":
@@ -96,7 +98,7 @@ def main():
         (out / "device.json").write_text(json.dumps(report, indent=2) + "\n")
     finally:
         subprocess.run(adb + ["shell", "am", "force-stop", "org.oms.signer"], check=True)
-    print("Mandatory device gate passed; optical acceptance remains separate")
+    print("Mandatory device gate passed for " + ", ".join(report["variants"]) + "; optical acceptance remains separate")
 
 
 if __name__ == "__main__":
