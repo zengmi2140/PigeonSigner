@@ -1,0 +1,367 @@
+{
+  "schema": "oms-satochip-m7-init-v1",
+  "source_index": "sources.json",
+  "source_sha256": "469d752a475deb046acf440103b0bae86ab21ed7f5e1ee076d2d544c2d6e8d5b",
+  "scope": "Source-derived APDU facts and synthetic parser contracts; not a real-card test",
+  "status_words": {
+    "ok": "9000",
+    "setup_not_done": "9c04",
+    "setup_already_done": "9c07",
+    "unauthorized": "9c06",
+    "already_seeded": "9c17",
+    "invalid_parameter": "9c0f",
+    "incorrect_p1": "9c10",
+    "incorrect_p2": "9c11",
+    "wrong_length": "6700",
+    "blocked": "9c0c"
+  },
+  "setup": {
+    "cla": "b0",
+    "ins": "2a",
+    "p1": "00",
+    "p2": "00",
+    "synthetic_plain_apdu_from_pysatochip": "b02a00004c084d7573636c6530300501043132333410000102030405060708090a0b0c0d0e0f010110101112131415161718191a1b1c1d1e1f10202122232425262728292a2b2c2d2e2f00200000010101",
+    "synthetic_inputs": {
+      "pin0_ascii": "1234",
+      "puk0_hex": "000102030405060708090a0b0c0d0e0f",
+      "pin1_hex": "101112131415161718191a1b1c1d1e1f",
+      "puk1_hex": "202122232425262728292a2b2c2d2e2f",
+      "tries": [
+        5,
+        1,
+        1,
+        1
+      ],
+      "secmem_slots": 32,
+      "rfu": "0000010101"
+    },
+    "fields": [
+      "default_pin_len:u8",
+      "default_pin:bytes",
+      "pin0_tries:u8",
+      "puk0_tries:u8",
+      "pin0_len:u8",
+      "pin0:bytes",
+      "puk0_len:u8",
+      "puk0:bytes",
+      "pin1_tries:u8",
+      "puk1_tries:u8",
+      "pin1_len:u8",
+      "pin1:bytes",
+      "puk1_len:u8",
+      "puk1:bytes",
+      "secmem_size:u16be",
+      "rfu:u16be",
+      "rfu:3bytes",
+      "optional_flags:u16be"
+    ],
+    "pin_length": {
+      "min": 4,
+      "max": 16
+    },
+    "write_order": [
+      "personalization_done=true",
+      "validate_default_pin",
+      "update_pin0",
+      "update_puk0",
+      "update_pin1",
+      "update_puk1",
+      "initialize_storage",
+      "setup_done=true"
+    ],
+    "cases": [
+      {
+        "id": "valid",
+        "state": "not_setup",
+        "default_pin": "valid",
+        "pin_lengths": [
+          4,
+          16,
+          16,
+          16
+        ],
+        "expect_sw": "9000"
+      },
+      {
+        "id": "already_setup",
+        "state": "setup",
+        "expect_sw": "9c07"
+      },
+      {
+        "id": "pin_length_three",
+        "state": "not_setup",
+        "default_pin": "valid",
+        "pin_lengths": [
+          3,
+          16,
+          16,
+          16
+        ],
+        "expect_sw": "9c0f",
+        "side_effect": "personalization_done"
+      },
+      {
+        "id": "pin_length_seventeen",
+        "state": "not_setup",
+        "default_pin": "valid",
+        "pin_lengths": [
+          17,
+          16,
+          16,
+          16
+        ],
+        "expect_sw": "9c0f",
+        "side_effect": "personalization_done"
+      },
+      {
+        "id": "wrong_default_pin",
+        "state": "not_setup",
+        "tries_before": 5,
+        "default_pin": "wrong",
+        "expect_sw": "63c4",
+        "side_effect": "personalization_done"
+      },
+      {
+        "id": "blocked_default_pin",
+        "state": "not_setup",
+        "tries_before": 0,
+        "expect_sw": "9c0c",
+        "side_effect": "personalization_done"
+      },
+      {
+        "id": "partial_setup",
+        "state": "personalized_pin_changed_not_setup",
+        "expect_client": "stop_do_not_retry_setup_or_pin"
+      },
+      {
+        "id": "truncated_payload",
+        "expect_client": "reject_before_send",
+        "source_note": "The applet does not consistently bounds-check all internal fields; do not assume a specific SW."
+      }
+    ]
+  },
+  "get_status": {
+    "cla": "b0",
+    "ins": "3c",
+    "p1": "00",
+    "p2": "00",
+    "response_fields": [
+      "protocol_major",
+      "protocol_minor",
+      "applet_major",
+      "applet_minor",
+      "pin0_tries",
+      "puk0_tries",
+      "pin1_tries",
+      "puk1_tries",
+      "two_fa",
+      "seeded",
+      "setup_done",
+      "needs_secure_channel"
+    ],
+    "cases": [
+      {
+        "id": "not_setup",
+        "response_hex": "000c00050000000000000001",
+        "expect": "not_setup"
+      },
+      {
+        "id": "setup_unseeded",
+        "response_hex": "000c00050505050500000101",
+        "expect": "setup_unseeded"
+      },
+      {
+        "id": "setup_seeded",
+        "response_hex": "000c00050505050500010101",
+        "expect": "reject_seeded"
+      },
+      {
+        "id": "truncated",
+        "response_hex": "000c000505050505000001",
+        "expect": "reject"
+      },
+      {
+        "id": "wrong_version",
+        "response_hex": "000d00050505050500000101",
+        "expect": "reject_unsupported_profile"
+      },
+      {
+        "id": "two_factor_enabled",
+        "response_hex": "000c00050505050501000101",
+        "expect": "reject_two_factor"
+      },
+      {
+        "id": "no_secure_channel",
+        "response_hex": "000c00050505050500000100",
+        "expect": "reject_unprotected"
+      },
+      {
+        "id": "bad_p1",
+        "p1": "01",
+        "expect_sw": "9c10"
+      },
+      {
+        "id": "bad_p2",
+        "p2": "01",
+        "expect_sw": "9c11"
+      }
+    ],
+    "security": "unauthenticated; status can cause refusal but cannot authenticate a card"
+  },
+  "import_seed": {
+    "cla": "b0",
+    "ins": "6c",
+    "p1": "seed_length",
+    "p2": "00",
+    "data": "seed bytes",
+    "response": "u16be(32) || x_coordinate || u16be(signature_length) || DER self_signature",
+    "synthetic_plain_apdu_from_pysatochip": "b06c400040000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "cases": [
+      {
+        "id": "64_bytes",
+        "state": "setup_unseeded_pin_verified",
+        "p1": 64,
+        "data_length": 64,
+        "expect_sw": "9000"
+      },
+      {
+        "id": "before_setup",
+        "state": "not_setup",
+        "expect_sw": "9c04"
+      },
+      {
+        "id": "without_pin",
+        "state": "setup_unseeded_pin_unverified",
+        "expect_sw": "9c06"
+      },
+      {
+        "id": "already_seeded",
+        "state": "setup_seeded_pin_verified",
+        "expect_sw": "9c17"
+      },
+      {
+        "id": "bad_p2",
+        "state": "setup_unseeded_pin_verified",
+        "p2": "01",
+        "expect_sw": "9c11"
+      },
+      {
+        "id": "too_long",
+        "state": "setup_unseeded_pin_verified",
+        "p1": 65,
+        "expect_sw": "6700"
+      },
+      {
+        "id": "truncated",
+        "state": "setup_unseeded_pin_verified",
+        "p1": 64,
+        "data_length": 63,
+        "expect_sw": "6700"
+      },
+      {
+        "id": "lost_response",
+        "state": "seed_written_response_lost",
+        "expect_client": "same_session_reauthorize_and_compare_readback"
+      }
+    ],
+    "source_note": "Applet checks Lc >= P1 and P1 <= 64, not exact Lc nor a minimum; M7 sends exactly 64 seed bytes."
+  },
+  "identity": {
+    "pki_ins": "98",
+    "authentikey_ins": "ad",
+    "requires_pin0": true,
+    "pki_response_format": "uncompressed SEC1 public key: 65 bytes",
+    "authentikey_response_format": "u16be(32) || x_coordinate || u16be(signature_length) || DER self_signature",
+    "handshake_fixture": "crypto-vectors.json:handshake",
+    "cases": [
+      {
+        "id": "matching",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "handshake_key_hex": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "expect": "accept"
+      },
+      {
+        "id": "different_authentikey",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002081ffda9b6bdc7ee2b71e7a02cbf1ea4ef009abc43d717bdf9a62a603279de4350047304502203068afdd6884271afdf28266f58d422bb972f9394992fd853aea419ea847e329022100c1a0df967193059e10fe60e708a59280b71fb92000db7daa068558698cb23a91",
+        "handshake_key_hex": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "expect": "reject"
+      },
+      {
+        "id": "different_pki_key",
+        "pki_response_hex": "04c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee51ae168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "handshake_key_hex": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+        "expect": "reject"
+      },
+      {
+        "id": "different_handshake_key",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "handshake_key_hex": "0381ffda9b6bdc7ee2b71e7a02cbf1ea4ef009abc43d717bdf9a62a603279de435",
+        "expect": "reject"
+      },
+      {
+        "id": "truncated_pki",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "expect": "reject"
+      },
+      {
+        "id": "invalid_pki_prefix",
+        "pki_response_hex": "0579be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "expect": "reject"
+      },
+      {
+        "id": "truncated_authentikey",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c3",
+        "expect": "reject"
+      },
+      {
+        "id": "wrong_authentikey_x_length",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "001f79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "expect": "reject"
+      },
+      {
+        "id": "invalid_self_signature",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c300",
+        "expect": "reject"
+      },
+      {
+        "id": "risk_confirmation_declined",
+        "pki_response_hex": "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8",
+        "authentikey_response_hex": "002079be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179800473045022100de8458c24f8c7b9e95fcf533a4d14bfa0aaeacb0ee8b71b6c98ea65f6fcba78e02204a0caa16268b938ec48fc6b9131ddead06ab1453bb7f998d6a840b8f1053c325",
+        "expect": "end_without_seed_write"
+      },
+      {
+        "id": "no_pin_pki",
+        "state": "setup_pin_unverified",
+        "ins": "98",
+        "expect_sw": "9c06"
+      },
+      {
+        "id": "no_pin_authentikey",
+        "state": "setup_pin_unverified",
+        "ins": "ad",
+        "expect_sw": "9c06"
+      },
+      {
+        "id": "personalized_before_setup_pki",
+        "state": "personalized_not_setup",
+        "ins": "98",
+        "expect_sw": "9c04"
+      },
+      {
+        "id": "unpersonalized_before_setup_authentikey",
+        "state": "not_personalized_not_setup",
+        "ins": "ad",
+        "expect_sw": "9c04"
+      }
+    ]
+  }
+}

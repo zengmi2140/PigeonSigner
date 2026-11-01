@@ -10,6 +10,14 @@
 
 字段、SW 与支持格式以 `protocol-facts.json` 为当前机器可读合同；修改协议兼容范围须更新来源及审批记录。
 
+`m7-init-vectors.json` 固定初始化命令、状态、身份响应与错误分支。`generate-m7-vectors.py` 校验 Applet 与 pysatochip 0.12.6 源文件摘要，通过测试替身运行固定版本 pysatochip 的编码函数以捕获公开 SETUP / IMPORT APDU；身份响应复用已批准的 OpenSSL 合成样例。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
+
+```bash
+python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固定CardConnector.py> [输出文件]
+```
+
+这不是模拟卡或真卡执行结果。首次握手身份不证明卡片来源；补验路径的源码分析及未测范围见 M7 7.1 报告。审批见 A-068。
+
 `first-use-vectors.json` 由同目录 `generate-first-use-vectors.py` 调用 OpenSSL 3.6.3 生成：先重新加密 `signer-vectors.json` 中已批准的根账户、Authentikey、输入公钥和签名响应并要求逐字节一致，再按首次通道的计数器布局输出账户读取与签名响应密文，以及一个未签署握手的合法自签名 Authentikey 反向样例（其私钥生成后即丢弃）。重新运行会换一个反向样例密钥，测试只读取已提交的文件。
 
 `android-integration.json` 是从项目 `02`、`04`、`06` 安全规则导出的 Android/FFI 行为合同，供 M5 的平台桥、PIN/身份交互与生命周期自动检查复用。它不含密码学预期值，不是 Satochip 协议或 Android NFC 的独立裁判，也不能证明 NFC 射频互通；真实协议事实仍以本目录固定的上游来源为准，手机硬件由 M6 实测。

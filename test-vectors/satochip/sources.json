@@ -38,6 +38,26 @@
       ]
     }
   ],
+  "m7_authenticity_tool_references": [
+    {
+      "project": "Satochip-Utils",
+      "commit": "85aba29f3fb292a0a8bb7cd8d8d73d6225854211",
+      "scope": "Source-only feasibility review of the authenticity UI; not a tested card or a protocol oracle",
+      "files": [
+        {"path": "controller.py", "sha256": "44870a0183daa7e9a6eb8908fedbc589c5936d4a141dc5f1bbdf59b745e9cf02", "url": "https://github.com/Toporin/Satochip-Utils/blob/85aba29f3fb292a0a8bb7cd8d8d73d6225854211/controller.py"},
+        {"path": "frameCardAuthenticity.py", "sha256": "c3dbe358fd55194ec8f7488affaaa559fa99670c48cdd38ed2a3f9169efb2e95", "url": "https://github.com/Toporin/Satochip-Utils/blob/85aba29f3fb292a0a8bb7cd8d8d73d6225854211/frameCardAuthenticity.py"},
+        {"path": "view.py", "sha256": "83f9bf059e67af25fbeb53b58c7b5dfc0fe7b0b0036af0238627251c38459279", "url": "https://github.com/Toporin/Satochip-Utils/blob/85aba29f3fb292a0a8bb7cd8d8d73d6225854211/view.py"}
+      ]
+    },
+    {
+      "project": "pysatochip",
+      "commit": "8a6a9ec800378bd968a62619a1f973fa69ed8559",
+      "scope": "Source-only feasibility review; not substituted for the pinned 0.12.6 protocol oracle",
+      "files": [
+        {"path": "pysatochip/CardConnector.py", "sha256": "3a48fc36ffae3fb62904198b09efaa091164bd54e204a8295fba84fc78e57b44", "url": "https://github.com/Toporin/pysatochip/blob/8a6a9ec800378bd968a62619a1f973fa69ed8559/pysatochip/CardConnector.py"}
+      ]
+    }
+  ],
   "non_matching_reference": {
     "project": "SatochipApplet",
     "commit": "048d789af6581d0391a1581358f28db0c4915230",

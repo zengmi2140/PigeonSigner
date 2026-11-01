@@ -1,0 +1,31 @@
+{
+  "scope": "Public A-014 fixture; never use for funds",
+  "input_word_indices": [
+    75,
+    1208,
+    900,
+    1383,
+    1207,
+    1086,
+    929,
+    714,
+    513,
+    370,
+    1602,
+    1788
+  ],
+  "passphrase": "",
+  "network": "signet",
+  "account_path": "m/84h/1h/0h",
+  "coleman_tool_sha256": "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a",
+  "coleman_execution": "Pinned bundled bitcoinjs in Node VM without network APIs; CPython BIP39 PBKDF2",
+  "coleman_result": {
+    "master_fingerprint": "64d6b690",
+    "account_tpub": "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S",
+    "child_0_0_public_key": "03c3e80ee1f78b7fe4a202020814a48626ed555ac38562ce1bad4bc461e2cd013f",
+    "child_0_0_address": "tb1q4re68tprhwfen98m3y775c77zpd8h4d24zvwpl"
+  },
+  "sparrow_account_evidence": "test-vectors/psbt/signet-integration/sparrow-observer.json",
+  "sparrow_child_pubkey_evidence": "test-vectors/psbt/signet-integration/core-results.json decoded Sparrow-exported PSBT input bip32_derivs",
+  "note": "Sparrow account was an archived watch-only observation; this is not a new Sparrow mnemonic import or UI run."
+}

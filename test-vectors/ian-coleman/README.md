@@ -19,6 +19,8 @@
 
 ## 重新运行
 
+M7 的 `m7-account.json` 使用 A-014 已公开词序号；`generate-m7.py` 在无网络 API 的 Node VM 中运行固定摘要 Coleman 内嵌 bitcoinjs，输出 signet 账户与 `/0/0` 公钥。它与既有 Sparrow 观察钱包快照及 Sparrow 导出 PSBT 的公开派生信息核对；这是复用历史证据，不是本次用助记词重新导入 Sparrow，也不是 Coleman 的浏览器界面操作。复现：`python3 test-vectors/ian-coleman/generate-m7.py [输出文件]`。审批见 A-068。
+
 ```bash
 python3 test-vectors/ian-coleman/compare.py
 ```

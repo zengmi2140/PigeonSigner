@@ -24,6 +24,8 @@
 
 ## 取舍
 
+M7 的 `m7-bip39.json` 由 `generate-m7.py` 从已固定的官方英文向量和官方词表生成，覆盖 12 / 24 词、`TREZOR` 和同义 NFC/NFKD 非 ASCII passphrase。非 ASCII 种子同时以固定版本 python-mnemonic 与 Python 标准库 NFKD + PBKDF2 交叉计算。运行 `python3 test-vectors/bip/generate-m7.py [输出文件]`；本组公开向量绝不可用于真实钱包。审批见 A-068。
+
 - BIP32 测试向量 5 是非法的序列化扩展密钥，用于测试解析器。本项目从不从外部解析扩展密钥（`04` 第 3.3 节），不适用。
 - BIP39 的 18 词向量放在 `negative`：第一版只支持 12 与 24 词（`04` 第 3 节第 9 条），应被拒绝。
 - BIP84 页面已把私钥打码，只取公开的 zpub、公钥与地址。
