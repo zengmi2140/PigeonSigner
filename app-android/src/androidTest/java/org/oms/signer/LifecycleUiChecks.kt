@@ -22,6 +22,15 @@ private class LateLifecycleCardChannel : CardChannel {
     override fun close() { closes++ }
 }
 
+private const val CAMERA_DEVICE_EXECUTOR_THREAD = "CameraDeviceExecutor"
+private const val QR_SCAN_WORKER_THREAD = "oms-qr-scan"
+
+private fun countThreadsNamed(snapshot: Map<Thread, Array<StackTraceElement>>, name: String): Int {
+    var count=0
+    for(thread in snapshot.keys)if(thread.name==name)count++
+    return count
+}
+
 /** Platform lifecycle uses real Activity recreation and system events; no seed screenshots. */
 fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) {
     if(operation == "permissions") {
@@ -92,6 +101,14 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     } else if(phase==1) {
         test.runOnMainSync{host.showSeedScanner()}
         ui.await{host.state.value.scanCameraRunning}
+        var scanStartThreads: Map<Thread, Array<StackTraceElement>> = java.util.HashMap()
+        ui.await {
+            scanStartThreads=Thread.getAllStackTraces()
+            countThreadsNamed(scanStartThreads,QR_SCAN_WORKER_THREAD)>0
+        }
+        check(countThreadsNamed(scanStartThreads,QR_SCAN_WORKER_THREAD)==1) {
+            "Expected one QR scan worker while the scanner is active"
+        }
     } else if(phase==5) {
         val reader=test.targetContext.assets.open("bip39-english.txt").bufferedReader()
         val words=java.util.ArrayList<String>()
@@ -206,24 +223,45 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             if(phase==4)verifyPublicQr()
         } finally { test.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
         if(phase==1) {
+            check(android.os.Build.MODEL=="Seeker" && android.os.Build.VERSION.SDK_INT==36) {
+                "CameraDeviceExecutor classification is approved only for Seeker / Android 16"
+            }
             ui.await{host.state.value.scanCameraRunning}
-            var middleThreads=0;var middleFds=0;var threads=0;var fds=0
+            val firstOpen=Thread.getAllStackTraces()
+            val initialCameraExecutors=countThreadsNamed(firstOpen,CAMERA_DEVICE_EXECUTOR_THREAD)
+            check(initialCameraExecutors>0) {"Camera2 executor thread was not found; update the device lifecycle classifier"}
+            var middleNonDeviceExecutorThreads=0;var middleCameraExecutors=0;var middleFds=0
+            var nonDeviceExecutorThreads=0;var cameraExecutors=0;var fds=0
             repeat(10) { round ->
                 test.runOnMainSync{host.leaveScanner()}
                 ui.await{host.state.value.page==HostPage.IMPORT && available[checkNotNull(backId)]==true}
+                ui.await{countThreadsNamed(Thread.getAllStackTraces(),QR_SCAN_WORKER_THREAD)==0}
                 test.waitForIdleSync()
+                val closedSnapshot=Thread.getAllStackTraces()
+                val closedCameraExecutors=countThreadsNamed(closedSnapshot,CAMERA_DEVICE_EXECUTOR_THREAD)
+                check(closedCameraExecutors<=initialCameraExecutors+round) {
+                    "Camera2 executor count exceeded one per reopen cycle: initial=$initialCameraExecutors; reopens=$round; closes=${round+1}; current=$closedCameraExecutors"
+                }
                 if(round==4 || round==9) {
                     System.gc();System.runFinalization();SystemClock.sleep(500)
-                    val countThreads=Thread.getAllStackTraces().size
+                    val threadSnapshot=Thread.getAllStackTraces()
+                    val countCameraExecutors=countThreadsNamed(threadSnapshot,CAMERA_DEVICE_EXECUTOR_THREAD)
+                    val countNonDeviceExecutorThreads=threadSnapshot.size-countCameraExecutors
+                    val countQrWorkers=countThreadsNamed(threadSnapshot,QR_SCAN_WORKER_THREAD)
                     val countFds=checkNotNull(java.io.File("/proc/self/fd").list()).size
-                    test.sendStatus(1,Bundle().apply{putString("resource_sample","closed cycles=${round+1}; threads=$countThreads; fd=$countFds")})
-                    if(round==4){middleThreads=countThreads;middleFds=countFds}
-                    else {threads=countThreads;fds=countFds}
+                    test.sendStatus(1,Bundle().apply{putString("resource_sample",
+                        "closed cycles=${round+1}; nonCameraDeviceExecutorThreads=$countNonDeviceExecutorThreads; camera2Executors=$countCameraExecutors; qrWorkers=$countQrWorkers; fd=$countFds")})
+                    check(countQrWorkers==0) {"QR scan worker survived camera teardown: $countQrWorkers"}
+                    if(round==4){middleNonDeviceExecutorThreads=countNonDeviceExecutorThreads;middleCameraExecutors=countCameraExecutors;middleFds=countFds}
+                    else {nonDeviceExecutorThreads=countNonDeviceExecutorThreads;cameraExecutors=countCameraExecutors;fds=countFds}
                 }
                 test.runOnMainSync{host.showSeedScanner()};ui.await{host.state.value.scanCameraRunning}
             }
-            test.sendStatus(1,Bundle().apply{putString("resources","threads=$middleThreads->$threads; fd=$middleFds->$fds")})
-            check(threads<=middleThreads+2 && fds<=middleFds+3){"camera resources grow after warmup"}
+            test.sendStatus(1,Bundle().apply{putString("resources",
+                "nonCameraDeviceExecutorThreads=$middleNonDeviceExecutorThreads->$nonDeviceExecutorThreads; camera2Executors=$middleCameraExecutors->$cameraExecutors; fd=$middleFds->$fds")})
+            check(nonDeviceExecutorThreads<=middleNonDeviceExecutorThreads+2 && fds<=middleFds+3) {
+                "Camera resources exceeded warmup limits: nonCameraDeviceExecutorThreads=$middleNonDeviceExecutorThreads->$nonDeviceExecutorThreads (limit +2); fileDescriptors=$middleFds->$fds (limit +3)"
+            }
         }
         test.sendStatus(1,Bundle().apply{putString("lifecycle_checks","PASS: phase=$phase; portrait rotation retained; internal navigation and camera plateau where applicable")})
         if(phase==1)cameras.unregisterAvailabilityCallback(availability)

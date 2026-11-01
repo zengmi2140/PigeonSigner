@@ -52,7 +52,7 @@ fun QrScanPreview(
         val observer=Observer<PreviewView.StreamState> { if(active.get())onRunning(it==PreviewView.StreamState.STREAMING) }
         view.previewStreamState.observe(lifecycle,observer)
         val main=Handler(Looper.getMainLooper())
-        val worker=Executors.newSingleThreadScheduledExecutor()
+        val worker=Executors.newSingleThreadScheduledExecutor { task -> Thread(task,"oms-qr-scan") }
         val seed=if(mode==CameraScanMode.SEED) SeedFrameScanner() else null
         val initSeed=if(mode==CameraScanMode.INIT_SEED) CardInitFrameScanner() else null
         val public=if(seed==null && initSeed==null) PublicQrScanner(mode==CameraScanMode.ADDRESS) else null
