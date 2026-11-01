@@ -304,16 +304,11 @@ fn first_steps(new: bool) -> Vec<Step> {
     steps.extend(identity_steps());
     steps
 }
-// Test-only consumer of the 7.5 seam. No production identity approval is exposed.
 fn bind_fixture(session: &InitializationSession) {
-    let pki = session.identity_response(0x98).unwrap();
-    let auth = session.identity_response(0xAD).unwrap();
-    let key = PublicKey::from_slice(pki.as_slice()).unwrap();
     assert_eq!(
-        key,
-        crate::signer::parse_authentikey_response(auth.as_slice()).unwrap()
+        session.verify_identity(),
+        Ok(InitializationProgress::AwaitingRiskConfirmation)
     );
-    session.bind_identity(key).unwrap();
 }
 fn ready(session: &InitializationSession, card: Arc<ScriptCard>) {
     assert_eq!(
@@ -600,18 +595,6 @@ fn initialization_refuses_import_before_identity_and_risk_and_decline_ends_sessi
         session.confirm_risk(true),
         Err(InitializationError::NotReady)
     );
-    // Binding before both identity reads is rejected by the secure-channel policy.
-    let key = PublicKey::from_slice(&bytes(
-        &json("crypto")["handshake"]["authentikey_public_key_uncompressed"],
-    ))
-    .unwrap();
-    assert!(session.bind_identity(key).is_err());
-    assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
-    let session = super::initialization_tests::session(InitializationPinKind::Existing);
-    let card = Arc::new(ScriptCard::new(first_steps(false)));
-    session
-        .connect_with_random(card.clone(), &mut FixtureRandom)
-        .unwrap();
     bind_fixture(&session);
     assert_eq!(
         session.confirm_risk(false),
@@ -858,10 +841,7 @@ fn initialization_disconnect_after_first_pin_before_identity_lock_ends_session()
             session
                 .connect_with_random(card.clone(), &mut FixtureRandom)
                 .unwrap();
-            if lost == 0xAD {
-                session.identity_response(0x98).unwrap();
-            }
-            assert!(session.identity_response(lost).is_err());
+            assert!(session.verify_identity().is_err());
         }
         assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
         let next = Arc::new(ScriptCard::new(vec![]));
@@ -872,4 +852,220 @@ fn initialization_disconnect_after_first_pin_before_identity_lock_ends_session()
         assert!(next.commands().is_empty());
         card.assert_finished();
     }
+}
+
+#[test]
+fn initialization_identity_verification_consumes_both_card_responses_before_risk() {
+    let session = session(InitializationPinKind::Existing);
+    let card = Arc::new(ScriptCard::new(first_steps(false)));
+    assert_eq!(
+        session.connect_with_random(card.clone(), &mut FixtureRandom),
+        Ok(InitializationProgress::AwaitingIdentity)
+    );
+    assert_eq!(
+        session.confirm_risk(true),
+        Err(InitializationError::NotReady)
+    );
+    assert_eq!(
+        session.verify_identity(),
+        Ok(InitializationProgress::AwaitingRiskConfirmation)
+    );
+    assert_eq!(
+        session.write_and_verify(),
+        Err(InitializationError::NotReady)
+    );
+    assert_eq!(
+        session.verify_identity(),
+        Err(InitializationError::NotReady)
+    );
+    assert!(!card.commands().iter().any(|c| c[1] == 0x6C));
+    card.assert_finished();
+}
+
+#[test]
+fn initialization_identity_replays_all_external_positive_and_negative_vectors() {
+    let vectors = json("init");
+    let cases = vectors["identity"]["cases"].as_array().unwrap();
+    let alternate = cases
+        .iter()
+        .find(|case| case["id"] == "different_authentikey")
+        .unwrap();
+    for case in cases {
+        let Some(id) = case["id"].as_str() else {
+            continue;
+        };
+        if case["pki_response_hex"].is_null() || id == "risk_confirmation_declined" {
+            continue;
+        }
+        let session = session(InitializationPinKind::Existing);
+        let mut steps = prefix("setup_unseeded");
+        steps.push(Step::empty(0x42));
+        let mut pki = bytes(&case["pki_response_hex"]);
+        let mut auth = bytes(&case["authentikey_response_hex"]);
+        if id == "different_handshake_key" {
+            // Both responses agree with the independently signed alternate
+            // identity; the pinned handshake remains signed by the original.
+            let key = PublicKey::from_slice(&bytes(&case["handshake_key_hex"])).unwrap();
+            pki = key.serialize_uncompressed().to_vec();
+            auth = bytes(&alternate["authentikey_response_hex"]);
+        }
+        let valid_pki =
+            pki.len() == 65 && pki.first() == Some(&4) && PublicKey::from_slice(&pki).is_ok();
+        steps.push(Step::ok(0x98, pki));
+        if valid_pki {
+            steps.push(Step::ok(0xAD, auth));
+        }
+        let card = Arc::new(ScriptCard::new(steps));
+        assert_eq!(
+            session.connect_with_random(card.clone(), &mut FixtureRandom),
+            Ok(InitializationProgress::AwaitingIdentity)
+        );
+        let result = session.verify_identity();
+        if case["expect"] == "accept" {
+            assert_eq!(
+                result,
+                Ok(InitializationProgress::AwaitingRiskConfirmation),
+                "{id}"
+            );
+            assert_eq!(
+                session.confirm_risk(false),
+                Err(InitializationError::RiskDeclined)
+            );
+        } else {
+            assert!(result.is_err(), "{id}");
+        }
+        assert_eq!(
+            session.progress(),
+            Ok(InitializationProgress::Ended),
+            "{id}"
+        );
+        assert_eq!(
+            session.termination(),
+            InitializationTermination::SeedNotSent,
+            "{id}"
+        );
+        assert!(session.write_and_verify().is_err(), "{id}");
+        let commands = card.commands();
+        assert!(
+            !commands.iter().any(|c| matches!(c[1], 0x6C | 0x93 | 0x9A)),
+            "{id}"
+        );
+        card.assert_finished();
+    }
+}
+
+#[test]
+fn initialization_identity_rejects_bad_pki_lengths_prefix_and_curve_point() {
+    let valid = bytes(&json("init")["identity"]["cases"][0]["pki_response_hex"]);
+    let mut extended = valid.clone();
+    extended.push(0);
+    let mut compressed = valid.clone();
+    compressed[0] = 0x02;
+    let mut off_curve = vec![0; 65];
+    off_curve[0] = 0x04;
+    for bad in [
+        vec![],
+        valid[..64].to_vec(),
+        extended,
+        compressed,
+        off_curve,
+    ] {
+        let session = session(InitializationPinKind::Existing);
+        let mut steps = prefix("setup_unseeded");
+        steps.push(Step::empty(0x42));
+        steps.push(Step::ok(0x98, bad));
+        let card = Arc::new(ScriptCard::new(steps));
+        session
+            .connect_with_random(card.clone(), &mut FixtureRandom)
+            .unwrap();
+        assert!(session.verify_identity().is_err());
+        assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
+        assert!(!card.commands().iter().any(|c| matches!(c[1], 0xAD | 0x6C)));
+        card.assert_finished();
+    }
+}
+
+#[test]
+fn initialization_identity_unexpected_status_ends_without_seed_write() {
+    for ins in [0x98, 0xAD] {
+        for sw in [0x9C06, 0x9C04, 0x6700, 0x6F00] {
+            let session = session(InitializationPinKind::Existing);
+            let mut steps = prefix("setup_unseeded");
+            steps.push(Step::empty(0x42));
+            if ins == 0xAD {
+                steps.push(identity_steps().remove(0));
+            }
+            steps.push(Step::sw(ins, sw));
+            let card = Arc::new(ScriptCard::new(steps));
+            session
+                .connect_with_random(card.clone(), &mut FixtureRandom)
+                .unwrap();
+            assert!(session.verify_identity().is_err());
+            assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
+            assert_eq!(
+                session.termination(),
+                InitializationTermination::SeedNotSent
+            );
+            assert!(!card.commands().iter().any(|c| c[1] == 0x6C));
+            card.assert_finished();
+        }
+    }
+}
+
+#[test]
+fn initialization_identity_cancel_discards_late_response_and_rejects_concurrent_actions() {
+    for ins in [0x98, 0xAD] {
+        let session = session(InitializationPinKind::Existing);
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let mut raw = ScriptCard::new(first_steps(false));
+        raw.block = Some((ins, entered.clone(), release.clone()));
+        let card = Arc::new(raw);
+        session
+            .connect_with_random(card.clone(), &mut FixtureRandom)
+            .unwrap();
+        let worker = {
+            let session = session.clone();
+            std::thread::spawn(move || session.verify_identity())
+        };
+        entered.wait();
+        assert_eq!(session.verify_identity(), Err(InitializationError::Busy));
+        assert_eq!(session.confirm_risk(true), Err(InitializationError::Busy));
+        assert_eq!(session.write_and_verify(), Err(InitializationError::Busy));
+        assert_eq!(session.cancel(), InitializationTermination::SeedNotSent);
+        release.wait();
+        assert_eq!(worker.join().unwrap(), Err(InitializationError::Ended));
+        assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
+        assert!(!card.commands().iter().any(|c| c[1] == 0x6C));
+        assert_eq!(card.closes.load(Ordering::SeqCst), 1);
+    }
+}
+
+#[test]
+fn initialization_identity_rejects_opposite_y_for_same_x() {
+    let session = session(InitializationPinKind::Existing);
+    let mut steps = prefix("setup_unseeded");
+    steps.push(Step::empty(0x42));
+    let mut identity = identity_steps();
+    let original = identity[0].response.as_ref().unwrap();
+    let key = PublicKey::from_slice(original).unwrap();
+    let opposite = key.negate(&bitcoin::secp256k1::Secp256k1::verification_only());
+    let opposite = opposite.serialize_uncompressed();
+    assert_eq!(&opposite[1..33], &original[1..33]);
+    assert_ne!(&opposite[33..], &original[33..]);
+    identity[0].response = Ok(opposite.to_vec());
+    steps.extend(identity);
+    let card = Arc::new(ScriptCard::new(steps));
+    session
+        .connect_with_random(card.clone(), &mut FixtureRandom)
+        .unwrap();
+    assert_eq!(
+        session.verify_identity(),
+        Err(InitializationError::Backend(
+            SatochipError::IdentityMismatch
+        ))
+    );
+    assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
+    assert!(!card.commands().iter().any(|c| c[1] == 0x6C));
+    card.assert_finished();
 }

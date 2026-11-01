@@ -148,7 +148,7 @@ impl InitializationSession {
         Ok(self.lock_state()?.progress)
     }
 
-    /// First tap stops after PIN at the 7.5 identity-verification boundary.
+    /// The first tap stops after PIN for explicit identity verification.
     /// Reconnects authenticate the locked identity before sending any PIN.
     pub fn connect(
         &self,
@@ -271,35 +271,9 @@ impl InitializationSession {
         Ok(state.progress)
     }
 
-    // 7.5 consumes these two restricted responses, compares both keys, then
-    // calls bind_identity. No public caller can grant its own identity approval.
-    #[allow(dead_code)]
-    pub(crate) fn identity_response(&self, ins: u8) -> Result<SecretBuffer, InitializationError> {
-        let mut state = self.lock_state()?;
-        self.require_active()?;
-        if state.progress != InitializationProgress::AwaitingIdentity || !matches!(ins, 0x98 | 0xAD)
-        {
-            return Err(InitializationError::NotReady);
-        }
-        let channel = lock(&self.active)
-            .clone()
-            .ok_or(InitializationError::NotReady)?;
-        let tap = Tap {
-            channel: channel.as_ref(),
-            lifecycle: &self.lifecycle,
-            sent: None,
-        };
-        let result = state
-            .secure
-            .as_mut()
-            .ok_or(InitializationError::NotReady)?
-            .transact(&tap, &CommandApdu::new(apdu::CLA_SATOCHIP, ins, 0, 0, &[]))
-            .map_err(map_protocol);
-        self.finish_operation(&mut state, result)
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn bind_identity(&self, identity: PublicKey) -> Result<(), InitializationError> {
+    /// Bind the two card identity responses to this tap's handshake. This
+    /// establishes session-only trust and does not authenticate card origin.
+    pub fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
         let mut state = self.lock_state()?;
         self.require_active()?;
         if state.progress != InitializationProgress::AwaitingIdentity {
@@ -313,16 +287,36 @@ impl InitializationSession {
             lifecycle: &self.lifecycle,
             sent: None,
         };
-        let result = state
-            .secure
-            .as_mut()
-            .ok_or(InitializationError::NotReady)?
-            .bind_identity(&tap, &identity)
-            .map_err(map_protocol);
-        self.finish_operation(&mut state, result)?;
-        state.identity = Some(identity);
-        state.progress = InitializationProgress::AwaitingRiskConfirmation;
-        Ok(())
+        let result = (|| {
+            let secure = state.secure.as_mut().ok_or(InitializationError::NotReady)?;
+            let pki = secure
+                .transact(&tap, &CommandApdu::new(apdu::CLA_SATOCHIP, 0x98, 0, 0, &[]))
+                .map_err(map_protocol)?;
+            let pki = pki.as_slice();
+            if pki.len() != 65 || pki[0] != 0x04 {
+                return Err(SatochipError::InvalidAuthentikey.into());
+            }
+            let pki = PublicKey::from_slice(pki).map_err(|_| SatochipError::InvalidAuthentikey)?;
+            let response = secure
+                .transact(&tap, &CommandApdu::new(apdu::CLA_SATOCHIP, 0xAD, 0, 0, &[]))
+                .map_err(map_protocol)?;
+            let authentikey = parse_authentikey_response(response.as_slice())?;
+            if pki != authentikey {
+                return Err(SatochipError::IdentityMismatch.into());
+            }
+            secure.bind_identity(&tap, &authentikey).map_err(|error| {
+                if matches!(error, ProtocolError::Signature) {
+                    InitializationError::Backend(SatochipError::IdentityMismatch)
+                } else {
+                    map_protocol(error)
+                }
+            })?;
+            self.require_active()?;
+            state.identity = Some(authentikey);
+            state.progress = InitializationProgress::AwaitingRiskConfirmation;
+            Ok(state.progress)
+        })();
+        self.finish_operation(&mut state, result)
     }
 
     pub fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
