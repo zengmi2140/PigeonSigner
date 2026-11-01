@@ -17,6 +17,7 @@ step "dependency whitelist and direction"
 python3 ci/check-deps.py
 step "source rules"
 sh ci/check-source.sh
+python3 ci/test-source-guards.py
 step "regtest end-to-end"
 sh ci/regtest-e2e.sh
 step "Android JVM, lint, builds, bindings and release package"

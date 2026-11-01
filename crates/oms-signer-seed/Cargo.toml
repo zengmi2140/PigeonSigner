@@ -12,6 +12,7 @@ workspace = true
 oms-signer-api.workspace = true
 bip39.workspace = true
 bitcoin.workspace = true
+getrandom.workspace = true
 rxing.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true

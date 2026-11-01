@@ -24,7 +24,7 @@ WHITELIST = {
     "hmac": ({"oms-signer-satochip"}, False),
     "sha1": ({"oms-signer-satochip"}, False),
     "sha2": ({"oms-signer-satochip"}, False),
-    "getrandom": ({"oms-signer-satochip"}, False),
+    "getrandom": ({"oms-signer-satochip", "oms-signer-seed"}, False),
     "pcsc": ({"oms-pcsc"}, False),
     "clap": ({"oms-cli"}, False),
     "hex": ({"oms-cli"}, True),

@@ -34,11 +34,15 @@ if found 'std::(net|fs|process|env)\b|std::\{[^}]*\b(net|fs|process|env)\b' $lib
     fail "std::net / std::fs / std::process / std::env outside oms-cli"
 fi
 
-# 3. Randomness: ECDSA nonces are RFC 6979; only oms-signer-satochip may draw random bytes.
+# 3. Randomness: seed entropy has one entry point; ECDSA nonces use RFC 6979.
 rand_dirs=$(ls -d crates/*/src crates/*/tests 2>/dev/null | grep -v '^crates/oms-signer-satochip/' || true)
 # shellcheck disable=SC2086
-if found '\brand::|thread_rng|rand::random|\bOsRng\b|\bgetrandom\b|\brand_core\b' $rand_dirs; then
-    fail "random number source outside oms-signer-satochip"
+if found '\brand::|thread_rng|rand::random|\bOsRng\b|\brand_core\b' $rand_dirs; then
+    fail "unapproved random number source outside oms-signer-satochip"
+fi
+# shellcheck disable=SC2086
+if found '\bgetrandom\b' --glob '!crates/oms-signer-seed/src/entropy.rs' $rand_dirs; then
+    fail "getrandom outside oms-signer-satochip and the seed entropy entry point"
 fi
 
 # 4. Secret types live in `secret` modules: no Clone, no derived Debug, no to_string.
