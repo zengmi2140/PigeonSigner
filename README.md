@@ -40,7 +40,8 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon**，内部技�
 | [crates/](crates/) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面工具 |
 | [app-android/](app-android/) | Kotlin / Jetpack Compose 页面、生命周期、相机、二维码与 NFC |
 | [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源与预期结果 |
-| [ci/](ci/) 与 [scripts/](scripts/) | 护栏、构建与专用裁判；用途见[测试指南](docs/development/测试与验收.md#8-工具分类) |
+| [ci/](ci/) | 机器护栏、设备与专用卡裁判；用途见[测试指南](docs/development/测试与验收.md#8-工具分类) |
+| [scripts/](scripts/) | Android 原生库与绑定构建 |
 | [docs/reports/](docs/reports/README.md) | 审批、历史报告与证据入口；原始历史证据和旧工具另存 `archive` 分支 |
 
 ## 未来方向
