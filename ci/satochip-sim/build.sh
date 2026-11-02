@@ -1,8 +1,8 @@
 #!/bin/sh
-# Opt-in desktop simulator for M7 task 7.7: builds jCardSim and the pinned
+# Opt-in desktop simulator for card-initialization tests: builds jCardSim and the pinned
 # SatochipApplet outside the repository. Nothing here enters product code,
 # check-all, or the release dependency graph. Simulator results never replace
-# real-card evidence (docs/reports/M7-Satochip卡初始化-实施计划.md, 7.7).
+# real-card evidence (docs/reports/archive/stage7/M7-Satochip卡初始化-实施计划.md, 7.7).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 sim=${OMS_SATOCHIP_SIM_DIR:-/tmp/pigeon-satochip-sim}
