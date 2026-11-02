@@ -8,7 +8,7 @@ Android 应用显示名为 **Pigeon**；内部技术简称 **OMS**，取自 Open
 
 当前内部候选版包含两种模式，支持 PSBT v0、BIP84/P2WPKH 单签输入、账户导出及地址核验。核心逻辑用 Rust 实现，Android 使用 Kotlin 与 Jetpack Compose；iOS、多签和 Taproot 输入签名属于[后续路线图](docs/01-项目定位与路线图.md#8-路线图)。
 
-**当前仅供负责人及指定同事内部测试，限无真实资金的测试钱包；独立安全审计完成前不宣称可以保护真实资产。** 当前状态、使用边界与待办见[开发计划](docs/06-开发计划.md)；真实资产使用的前置条件见其第 3.3 节。
+**当前仅供负责人及指定同事内部测试，限无真实资金的测试钱包；独立安全审计完成前不宣称可以保护真实资产。** 当前状态、使用边界与待办见[当前状态与待办](docs/06-开发计划.md)；真实资产使用的前置条件见其第 3.3 节。
 
 ## 开始使用与开发
 
@@ -31,8 +31,8 @@ cargo test --workspace --locked
 
 | 位置 | 内容 |
 | --- | --- |
-| [crates/](crates/) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面验证工具 |
-| [app-android/](app-android/) | Android 页面、生命周期、相机、二维码与 NFC 适配 |
+| [crates/](crates) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面验证工具 |
+| [app-android/](app-android) | Android 页面、生命周期、相机、二维码与 NFC 适配 |
 | [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源与预期结果 |
 | [ci/、scripts/](docs/development/工具索引.md) | 本地检查、构建及特定版本验收工具 |
 | [docs/reports/](docs/reports/README.md) | 审批记录、阶段报告归档与证据索引 |

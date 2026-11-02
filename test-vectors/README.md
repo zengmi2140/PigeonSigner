@@ -16,6 +16,6 @@
 | ian-coleman/ | 桌面派生的独立工具比对与采集脚本 | [说明](ian-coleman/README.md) |
 | preparation/ | 阶段 0.5 的原始准备数据与历史结果，同时被现役测试引用 | 下文 |
 
-preparation/ 不能因名称含“准备”就整体删除：正式 QR/seed/PSBT 测试仍引用其中的外部样例、词序号与签名行为数据。sources.json、各组 README 及代码引用决定其用途。SeedQR 来源入口见 [preparation/seedqr/README.md](preparation/seedqr/README.md)，签名行为结果见[报告索引](../docs/reports/README.md#阶段报告归档)。
+preparation/ 不能因名称含“准备”就整体删除：正式 QR/seed/PSBT 测试仍引用其中的外部样例、词序号与签名行为数据。sources.json、各组 README 及代码引用决定其用途。SeedQR 来源入口见 [preparation/seedqr/README.md](preparation/seedqr/README.md)，签名行为结果见[报告索引](../docs/reports/README.md#审批与历史查找)。
 
 生成器和裁判脚本按各目录说明运行；重生成可能覆盖向量，需要先走审批和摘要核对。本批只增加总索引、修复文档路径，不改变任何向量、来源 JSON、图像、二进制或生成脚本字节。索引存在不代表物理扫码、真卡或外部裁判已经通过。
