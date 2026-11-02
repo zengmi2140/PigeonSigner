@@ -17,7 +17,7 @@
 ## 重新生成
 
 ```bash
-/usr/bin/python3 test-vectors/preparation/seedqr/generate.py \
+/usr/bin/python3 test-vectors/seedqr/generate.py \
   <seedsigner-checkout> <english.txt 或 english.rs> [输出路径]
 ```
 

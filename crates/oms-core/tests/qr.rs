@@ -41,8 +41,8 @@ impl QrCodec for Codec {
 }
 fn cases() -> Vec<serde_json::Value> {
     [
-        include_str!("../../../test-vectors/preparation/qr/psbt-cases.json"),
-        include_str!("../../../test-vectors/preparation/qr/psbt-additional-cases.json"),
+        include_str!("../../../test-vectors/qr/psbt-cases.json"),
+        include_str!("../../../test-vectors/qr/psbt-additional-cases.json"),
     ]
     .into_iter()
     .flat_map(|s| {

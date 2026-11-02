@@ -31,12 +31,12 @@ path.write_bytes(output)
 print(f'checked and packaged {len(records)} external public QR fixtures')
 
 # Account bytes were already accepted by Sparrow in stage 0.5 (A-025).
-for name in ('preparation/qr/account-case.json', 'preparation/qr/account-ur-frames.txt'):
+for name in ('qr/account-case.json', 'qr/account-ur-frames.txt'):
     source = next(item for item in index['sources'] if item['path'] == name)
     path = ROOT / 'test-vectors' / name
     assert hashlib.sha256(path.read_bytes()).hexdigest() == source['sha256']
-account = json.loads((ROOT / 'test-vectors/preparation/qr/account-case.json').read_text())
-frames = (ROOT / 'test-vectors/preparation/qr/account-ur-frames.txt').read_text().splitlines()
+account = json.loads((ROOT / 'test-vectors/qr/account-case.json').read_text())
+frames = (ROOT / 'test-vectors/qr/account-ur-frames.txt').read_text().splitlines()
 assert len(frames) == 2
 output = bytearray(text(account['fingerprint']) + text(account['text_qr']))
 for chain in ('receive', 'change'):

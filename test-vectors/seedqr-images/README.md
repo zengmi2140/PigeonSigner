@@ -2,9 +2,9 @@
 
 > 读者：实现与审查 `oms-signer-seed` 图像解码的人
 
-审批见 `../../docs/reports/审批记录.md` A-009。载荷与预期词序号以 `../preparation/seedqr/seedqr-cases.json` 为准。
+审批见 `../../docs/reports/审批记录.md` A-009。载荷与预期词序号以 `../seedqr/seedqr-cases.json` 为准。
 
-这里的 `.luma` 是 SeedSigner 规范 PNG 转成的 240×240 原始 8 位亮度数据，与 Android 相机交给 Rust 的 Y 平面格式相同。图片属于 SeedSigner（MIT，许可证见 `../preparation/qr/SeedSigner-LICENSE.txt`）。只保留四张：12 词与 24 词各一张 standard、一张 compact。
+这里的 `.luma` 是 SeedSigner 规范 PNG 转成的 240×240 原始 8 位亮度数据，与 Android 相机交给 Rust 的 Y 平面格式相同。图片属于 SeedSigner（MIT，许可证见 `../qr/SeedSigner-LICENSE.txt`）。只保留四张：12 词与 24 词各一张 standard、一张 compact。
 
 | 文件 | 来源 PNG（SeedSigner commit `e92c4ea6`） | `.luma` sha256 |
 | --- | --- | --- |

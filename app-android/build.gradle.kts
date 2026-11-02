@@ -30,7 +30,6 @@ val prepareQrFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("/usr/bin/python3", "ci/prepare-qr-fixtures.py")
     inputs.dir(rootDir.parentFile.resolve("test-vectors/qr"))
-    inputs.dir(rootDir.parentFile.resolve("test-vectors/preparation/qr"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-qr-fixtures.py"))
     outputs.dir(layout.buildDirectory.dir("generated/qr-fixtures"))
 }

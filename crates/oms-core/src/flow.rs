@@ -472,13 +472,11 @@ mod tests {
     use super::*;
 
     const LOW_S: &[u8] =
-        include_bytes!("../../../test-vectors/preparation/signature-behavior/original-low-s.psbt");
-    const HIGH_S: &[u8] = include_bytes!(
-        "../../../test-vectors/preparation/signature-behavior/equivalent-high-s.psbt"
-    );
-    const CORRUPTED: &[u8] = include_bytes!(
-        "../../../test-vectors/preparation/signature-behavior/one-byte-corrupted.psbt"
-    );
+        include_bytes!("../../../test-vectors/psbt/signature-behavior/original-low-s.psbt");
+    const HIGH_S: &[u8] =
+        include_bytes!("../../../test-vectors/psbt/signature-behavior/equivalent-high-s.psbt");
+    const CORRUPTED: &[u8] =
+        include_bytes!("../../../test-vectors/psbt/signature-behavior/one-byte-corrupted.psbt");
 
     /// The only partial signature of input 0 and the item it answers.
     fn item_and_signature(file: &[u8]) -> (SigningItem, bitcoin::psbt::Psbt, Vec<u8>) {

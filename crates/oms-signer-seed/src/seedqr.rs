@@ -73,7 +73,7 @@ fn decode_image(luma: &[u8], width: u32, height: u32) -> Result<WordIndices, Ima
     decode_payload(payload.as_slice()).map_err(ImageError::Invalid)
 }
 
-/// Detection order of `test-vectors/preparation/seedqr/seedqr-cases.json`.
+/// Detection order of `test-vectors/seedqr/seedqr-cases.json`.
 pub(crate) fn decode_payload(payload: &[u8]) -> Result<WordIndices, SeedError> {
     if matches!(payload.len() / 4, 12 | 24) {
         return parse_standard(payload);
@@ -150,7 +150,7 @@ mod tests {
 
     use super::*;
 
-    const CASES: &str = include_str!("../../../test-vectors/preparation/seedqr/seedqr-cases.json");
+    const CASES: &str = include_str!("../../../test-vectors/seedqr/seedqr-cases.json");
     const VECTOR4_STANDARD: &[u8] =
         include_bytes!("../../../test-vectors/seedqr-images/vector4_standard.luma");
     const VECTOR4_COMPACT: &[u8] =

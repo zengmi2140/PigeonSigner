@@ -21,7 +21,7 @@ fn explicit_passphrase_and_fingerprint_gate_the_backend() {
         entry.confirm_fingerprint([0; 4]),
         Err(ImportError::InvalidState)
     ));
-    // External BIP84 fixture, also recorded in preparation/ffi-expectations.json.
+    // External BIP84 fixture.
     assert_eq!(
         entry.choose_passphrase(Passphrase::none()).unwrap(),
         [0x73, 0xc5, 0xda, 0x0a]

@@ -13,7 +13,7 @@
 | `seedsigner.json` | SeedSigner `tests/psbt_testing_util.py` 的夹具与 `tests/test_psbt_parser.py` 的断言（金额、手续费、找零、输入金额核验、高费用阈值表） | commit `e92c4ea6`，两个文件的 sha256 见 JSON |
 | `shieldsigner.json` | ShieldSigner `tests/psbt_suite_util.py` 的 `VECTORS` 预期表与 `tests/data/psbt_test_suite/`（psbt_faker 语料）中选出的 72 个文件 | commit `9cd8d6f0`，`psbt_suite_util.py` sha256 `d70ec116…2309`，每个 PSBT 文件的 sha256 写在对应条目 |
 
-阶段 0.5 已批准的签名行为文件（`../preparation/signature-behavior/`）直接引用，不复制：高 S 归一化分支用 `equivalent-high-s.psbt` 与 `original-low-s.psbt` 触发。
+阶段 0.5 已批准的签名行为文件（`signature-behavior/`，含负责人确认的用例说明与 Sparrow/Core 原始结果）直接引用，不复制：高 S 归一化分支用 `equivalent-high-s.psbt` 与 `original-low-s.psbt` 触发。
 
 ## 重新生成
 
