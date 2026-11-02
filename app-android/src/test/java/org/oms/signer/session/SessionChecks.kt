@@ -161,6 +161,26 @@ fun main() = runBlocking {
         check(finished == 1)
         unregister()
     }
+    run {
+        // Focus loss while a correction is in flight: the display copy is wiped first and the late read-back is dropped.
+        var finished = false
+        val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
+        val host = SessionController(true, dispatcher, { finished = true })
+        suspend fun waitHost() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
+        host.beginImport(); waitHost()
+        host.startWords(12, words); waitHost()
+        repeat(3) { host.selectWord(7); waitHost() }
+        val field = SessionController::class.java.getDeclaredField("shownWords").apply { isAccessible = true }
+        val display = field.get(host)!!
+        val storage = display.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(display) as ByteArray
+        check(storage.any { it != 0.toByte() } && host.displayedWord(2) == 7)
+        host.editWord(1); host.selectWord(9)
+        check(host.state.value.busy) { "correction finished before focus loss" }
+        host.pauseDisplay()
+        check(storage.all { it == 0.toByte() } && field.get(host) == null) { "display copy survived focus loss" }
+        withTimeout(5000) { while (!finished) delay(1) }
+        check(storage.all { it == 0.toByte() } && host.displayedWord(1) == -1) { "late read-back reached the display" }
+    }
     for (missing in listOf(false, true)) {
         var failedExit = false
         val host = SessionController(true, dispatcher, { failedExit = true })

@@ -44,6 +44,8 @@ pub enum SeedError {
     TooManyWords,
     #[error("word index must be below 2048")]
     WordIndexOutOfRange,
+    #[error("no word has been entered at this position")]
+    InvalidPosition,
     #[error("BIP39 checksum does not match")]
     InvalidChecksum,
     #[error("passphrase is not valid UTF-8")]

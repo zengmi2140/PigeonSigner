@@ -650,3 +650,57 @@ fn initialization_failures_keep_specific_categories() {
         assert_eq!(CardInitError::from(error), expected);
     }
 }
+
+#[test]
+fn backup_entry_supports_word_count_switch_and_positional_edits() {
+    let entry = CardInitBackupEntry::new();
+    assert_eq!(entry.word_target(), Ok(12));
+    assert_eq!(entry.begin_words(18), Err(CardInitError::InvalidWordCount));
+    entry.begin_words(24).expect("24 words");
+    entry.push_word(9).expect("word");
+    entry.begin_words(12).expect("12 words");
+    assert_eq!((entry.word_count(), entry.word_target()), (Ok(0), Ok(12)));
+    let official: Vec<u16> = vector()["input_word_indices"]
+        .as_array()
+        .expect("indices")
+        .iter()
+        .map(|index| index.as_u64().expect("index") as u16)
+        .collect();
+    let middle = official.len() / 2;
+    for (position, &index) in official.iter().enumerate() {
+        let typed = if position == middle {
+            (index + 1) % 2048
+        } else {
+            index
+        };
+        entry.push_word(typed).expect("word");
+    }
+    assert_eq!(entry.push_word(0), Err(CardInitError::TooManyWords));
+    assert_eq!(
+        entry.replace_word(official.len() as u32, 0),
+        Err(CardInitError::InvalidPosition)
+    );
+    assert_eq!(
+        entry.replace_word(0, 2048),
+        Err(CardInitError::WordOutOfRange)
+    );
+    entry
+        .replace_word(middle as u32, official[middle])
+        .expect("entered position");
+    for (position, &index) in official.iter().enumerate() {
+        assert_eq!(entry.word_at(position as u32), Ok(index));
+    }
+    entry.finish_words().expect("checksum");
+    assert_eq!(entry.word_at(0), Err(CardInitError::InvalidState));
+}
+
+#[test]
+fn backup_entry_checksum_failure_clears_words() {
+    let entry = CardInitBackupEntry::new();
+    for _ in 0..12 {
+        entry.push_word(0).expect("word");
+    }
+    assert_eq!(entry.finish_words(), Err(CardInitError::InvalidChecksum));
+    assert_eq!(entry.word_count(), Ok(0));
+    assert_eq!(entry.word_at(0), Err(CardInitError::InvalidPosition));
+}

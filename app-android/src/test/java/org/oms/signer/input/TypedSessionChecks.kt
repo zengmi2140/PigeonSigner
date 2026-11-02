@@ -19,22 +19,67 @@ fun checkTypedSession() = runBlocking {
     var session = SessionController(true, dispatcher, { exited = true })
     suspend fun idle() = withTimeout(5000) { while (session.state.value.busy) delay(1) }
 
-    // A: a 24-word entry with a bad checksum is rejected and offers re-entry.
+    // A: a full 24-word entry waits for confirmation; a bad checksum then clears it in place.
     session.beginImport(); idle()
-    session.startWords(24, words)
-    for (index in 0 until 23) { session.selectWord(0); idle() }
-    session.selectWord(0); idle()
-    check(session.state.value.page == HostPage.SEED_ERROR && session.state.value.wordCount == 0)
+    session.startWords(24, words); idle()
+    for (index in 0 until 24) { session.selectWord(0); idle() }
+    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 24) { "entry was validated before confirmation" }
+    session.selectWord(5); idle()
+    check(session.state.value.wordCount == 24 && session.displayedWord(23) == 0) { "a full entry accepted another word" }
+    val rejectedDisplay = privateBuffer(session, "shownWords")
+    session.confirmWords(); idle()
+    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 0 && session.state.value.wordsRejected)
+    check(rejectedDisplay.all { it == 0.toByte() } && session.displayedWord(0) == -1)
 
     // B: twelve identical words fail the checksum the same way.
     session.beginImport(); idle()
-    session.startWords(12, words)
+    session.startWords(12, words); idle()
     for (index in 0 until 12) { session.selectWord(0); idle() }
-    check(session.state.value.page == HostPage.SEED_ERROR && session.state.value.wordCount == 0)
+    session.confirmWords(); idle()
+    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 0 && session.state.value.wordsRejected)
 
+    // E: positional corrections show what Rust holds; switching the count asks first and clears everything.
+    session.beginImport(); idle()
+    session.startWords(12, words); idle()
+    for (index in 0 until 11) { session.selectWord(if (index == 4) 9 else 0); idle() }
+    session.selectWord(5); idle()
+    check(session.displayedWord(4) == 9 && session.displayedWord(11) == 5 && session.displayedWord(12) == -1)
+    session.editWord(12)
+    check(session.state.value.editingWord == null) { "an empty position became editable" }
+    session.editWord(11)
+    check(session.state.value.editingWord == 11)
+    session.popWord(); idle()
+    check(session.state.value.wordCount == 12) { "undo ran while correcting a word" }
+    session.cancelWordEdit()
+    check(session.state.value.editingWord == null && session.displayedWord(11) == 5)
+    session.editWord(11); session.selectWord(3); idle()
+    check(session.state.value.editingWord == null && session.state.value.wordCount == 12 && session.displayedWord(11) == 3)
+    session.editWord(4); session.selectWord(0); idle()
+    check(session.displayedWord(4) == 0)
+    session.requestWordTarget(24)
+    check(session.state.value.pendingWordTarget == 24 && session.state.value.wordCount == 12)
+    session.confirmWords(); idle()
+    check(session.state.value.page == HostPage.WORDS) { "validation ran while a count switch was pending" }
+    session.cancelWordTarget()
+    check(session.state.value.pendingWordTarget == null && session.state.value.targetWords == 12 && session.displayedWord(11) == 3)
+    val switchedDisplay = privateBuffer(session, "shownWords")
+    session.requestWordTarget(24); session.confirmWordTarget(); idle()
+    check(session.state.value.targetWords == 24 && session.state.value.wordCount == 0 && switchedDisplay.all { it == 0.toByte() })
+    session.requestWordTarget(12); idle()
+    check(session.state.value.targetWords == 12 && session.state.value.pendingWordTarget == null) { "an empty entry asked to confirm" }
+    for (index in 0 until 11) { session.selectWord(0); idle() }
+    session.selectWord(3); idle()
+    val acceptedDisplay = privateBuffer(session, "shownWords")
+    check(acceptedDisplay.any { it != 0.toByte() })
+    session.confirmWords(); idle()
+    check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && acceptedDisplay.all { it == 0.toByte() })
+    check(session.displayedWord(11) == -1)
+    checkPublicStateHoldsNoWords()
+    session.choosePassphrase(byteArrayOf()); idle()
+    check(session.state.value.fingerprint == "73c5da0a") { "corrected entry does not match the external BIP84 fingerprint" }
     // C: corrections mid-entry, a typed passphrase, an invalid codepoint, then restart from the fingerprint page.
     session.beginImport(); idle()
-    session.startWords(12, words)
+    session.startWords(12, words); idle()
     for (letter in "art") session.typeLetter(letter)
     session.selectWord(0); idle()
     check(session.state.value.wordCount == 0 && session.state.value.prefixLength == 3) { "stale candidate was accepted" }
@@ -63,6 +108,7 @@ fun checkTypedSession() = runBlocking {
     session.selectWord(0); idle()
     check(session.state.value.wordCount == 11)
     session.selectWord(3); idle()
+    session.confirmWords(); idle()
     check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && session.state.value.wordCount == 12)
     session.showPassphraseEntry()
     check(session.state.value.page == HostPage.PASSPHRASE)
@@ -88,9 +134,10 @@ fun checkTypedSession() = runBlocking {
     check(session.state.value.page == HostPage.IMPORT && session.state.value.wordCount == 0)
 
     // D: abandoning a typed passphrase, empty passphrase pins the public fingerprint and address.
-    session.startWords(12, words)
+    session.startWords(12, words); idle()
     for (index in 0 until 11) { session.selectWord(0); idle() }
     session.selectWord(3); idle()
+    session.confirmWords(); idle()
     check(session.state.value.page == HostPage.PASSPHRASE_CHOICE)
     session.showPassphraseEntry()
     session.typeScalar(0x41)
@@ -113,8 +160,9 @@ fun checkTypedSession() = runBlocking {
         session.selectHomeNetwork(AppNetwork.BITCOIN)
         session.beginImport(); idle()
         val count = vectors.readInt()
-        session.startWords(count, words)
+        session.startWords(count, words); idle()
         repeat(count) { session.selectWord(vectors.readUnsignedShort()); idle() }
+        session.confirmWords(); idle()
         val points = IntArray(vectors.readInt()) { vectors.readInt() }
         val id = vectors.readUTF()
         val fingerprint = vectors.readUTF()
@@ -139,20 +187,20 @@ fun checkTypedSession() = runBlocking {
     }
     vectors.close()
     session = SessionController(true, dispatcher, { exited = true })
-    session.beginImport(); idle(); session.startWords(12, words); session.typeLetter('a')
+    session.beginImport(); idle(); session.startWords(12, words); idle(); session.typeLetter('a')
     val abandonedPrefix = privateBuffer(session, "prefix")
     session.beginImport(); idle()
     check(abandonedPrefix.all { it == 0.toByte() })
-    session.startWords(12, words)
-    repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle()
+    session.startWords(12, words); idle()
+    repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle(); session.confirmWords(); idle()
     session.showPassphraseEntry(); session.typeScalar(0x41); session.typeUnicodeDigit(15)
     val ended = privateBuffer(session, "typedPassphrase")
     exited = false; session.endSession()
     check(ended.all { it == 0.toByte() })
     withTimeout(5000) { while (!exited) delay(1) }
     session = SessionController(true, dispatcher, { exited = true })
-    session.beginImport(); idle(); session.startWords(12, words)
-    repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle()
+    session.beginImport(); idle(); session.startWords(12, words); idle()
+    repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle(); session.confirmWords(); idle()
     session.showPassphraseEntry(); session.typeScalar(65)
     val failedBuffer = privateBuffer(session, "typedPassphrase")
     val entry = SessionController::class.java.getDeclaredField("entry").apply { isAccessible = true }.get(session)
@@ -163,10 +211,25 @@ fun checkTypedSession() = runBlocking {
     check(session.state.value.passphraseLength == 0 && failedBuffer.all { it == 0.toByte() })
     session.endSession()
     withTimeout(5000) { while (session.state.value.busy) delay(1) }
-    println("PASS: 7 external seed UI fingerprint/address vectors, NFKD, 12/24 checksums, corrections, transfer/cancel/restart/end wiping")
+    println("PASS: 7 external seed UI fingerprint/address vectors, NFKD, 12/24 checksums, positional corrections, confirm-then-validate, count switch, transfer/cancel/restart/end wiping")
 }
 
 private fun privateBuffer(session: SessionController, field: String): ByteArray {
     val input = SessionController::class.java.getDeclaredField(field).apply { isAccessible = true }.get(session)
     return input.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(input) as ByteArray
+}
+
+/** Public UI state may carry counts and positions, never word indices or other secret-shaped containers. */
+private fun checkPublicStateHoldsNoWords() {
+    val allowed = setOf("wordCount", "targetWords", "editingWord", "pendingWordTarget", "wordsRejected",
+        "prefixLength", "inputRevision")
+    for (field in org.oms.signer.session.HostState::class.java.declaredFields) {
+        if (field.name.contains("word", ignoreCase = true) || field.name.contains("prefix", ignoreCase = true)) {
+            check(field.name in allowed) { "unexpected word field ${field.name}" }
+            check(field.type in setOf(Int::class.javaPrimitiveType, Int::class.javaObjectType, Boolean::class.javaPrimitiveType, Long::class.javaPrimitiveType)) {
+                "word field ${field.name} is not a public scalar"
+            }
+        }
+        check(field.type !in setOf(IntArray::class.java, ShortArray::class.java, CharArray::class.java)) { "array field ${field.name}" }
+    }
 }

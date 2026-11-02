@@ -187,7 +187,7 @@ internal fun SignerApp(
                             onClick = if (cameraPermission.blocked) openSettings else requestCamera)
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings)
-                    state.error != null && state.page !in setOf(HostPage.SEED_ERROR, HostPage.ENDED) -> ErrorPage(state, session)
+                    state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                     else -> when (state.page) {
                         HostPage.GUIDE -> GuidePage(session)
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings, completeGuide)
@@ -212,7 +212,6 @@ internal fun SignerApp(
                         HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
                         HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
                         HostPage.FINGERPRINT -> FingerprintConfirm(state, session)
-                        HostPage.SEED_ERROR -> SeedError(state, session)
                         HostPage.ACCOUNT -> AccountScreen(state, session)
                         HostPage.WALLET -> WalletScreen(state, session)
                         HostPage.ACCOUNT_QR -> AccountExportScreen(state, session, visible)
@@ -237,6 +236,12 @@ internal fun SignerApp(
     }
 }
 
+internal fun wordEntryTitle(entered: Int, target: Int, editing: Int?): String = when {
+    editing != null -> "修改第 ${editing + 1} 词"
+    entered == target -> "核对 $target 个词"
+    else -> "第 ${entered + 1} / $target 词"
+}
+
 private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "相机检查"
     HostPage.CARD_TYPES -> "选择卡片"
@@ -244,7 +249,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.CARD_ACTIONS -> "Satochip"
     HostPage.IMPORT -> "导入种子"
     HostPage.SEED_SCAN -> "扫描种子"
-    HostPage.WORDS -> "第 ${state.wordCount + 1} / ${state.targetWords} 词"
+    HostPage.WORDS -> wordEntryTitle(state.wordCount, state.targetWords, state.editingWord)
     HostPage.PASSPHRASE_CHOICE, HostPage.PASSPHRASE -> "Passphrase"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE -> "Satochip"
     HostPage.PSBT_SCAN -> "扫描交易"

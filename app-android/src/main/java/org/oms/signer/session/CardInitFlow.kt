@@ -9,6 +9,7 @@ import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.input.WordPrefix
 
@@ -41,6 +42,9 @@ internal interface CardInitGenerationPort : AutoCloseable {
 }
 
 internal interface CardInitBackupPort : AutoCloseable {
+    fun beginWords(count: Int)
+    fun replaceWord(position: Int, index: Int)
+    fun wordAt(position: Int): Int
     fun pushWord(index: Int)
     fun popWord()
     fun clearWords()
@@ -106,6 +110,10 @@ data class CardInitView(
     val position: Int = 0,
     val wordRevision: Long = 0,
     val enteredWords: Int = 0,
+    /** Public position being corrected in backup entry. */
+    val editingPosition: Int? = null,
+    /** A word-count switch waiting for confirmation because words are entered. */
+    val pendingWordCount: Int? = null,
     val prefixLength: Int = 0,
     val inputRevision: Long = 0,
     val passphraseLength: Int = 0,
@@ -155,6 +163,7 @@ class CardInitFlow internal constructor(
     private var repeatDraft: SecretPassphrase? = null
     private var firstPin: PendingCardPin? = null
     private var shownWords: ByteArray? = null
+    private var backupWords: EnteredWords? = null
     private var inFlight = false
     private var epoch = 0L
     private var tapCounter = 0L
@@ -174,6 +183,13 @@ class CardInitFlow internal constructor(
         epoch++
         inFlight = false
         publish(CardInitView(stage = CardInitStage.IDENTIFY))
+    }
+
+    /** Backup entry canvas read; -1 outside the entry page or past the entered words. */
+    fun backupWord(position: Int): Int {
+        val words = backupWords ?: return -1
+        if (closed || view.stage != CardInitStage.BACKUP_WORDS || position !in 0 until view.enteredWords) return -1
+        return words[position]
     }
 
     /** The canvas reads one index at a time; no indices are exposed outside the display page. */
@@ -337,12 +353,15 @@ class CardInitFlow internal constructor(
             publish(view.copy(position = view.position - 1, prefixLength = 0, inputRevision = view.inputRevision + 1))
             return
         }
-        if (!ready(CardInitStage.BACKUP_WORDS) || view.enteredWords == 0) return
+        if (!ready(CardInitStage.BACKUP_WORDS) || view.enteredWords == 0 || view.editingPosition != null ||
+            view.pendingWordCount != null) return
         val current = backup ?: return
         prefix?.clear()
         launch(work = { current.popWord(); current.wordCount() }) { result ->
-            result.onSuccess { publish(view.copy(enteredWords = it, prefixLength = 0, inputRevision = view.inputRevision + 1)) }
-                .onFailure(::stop)
+            result.onSuccess {
+                backupWords?.clear(it)
+                publish(view.copy(enteredWords = it, prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
+            }.onFailure(::stop)
         }
     }
 
@@ -350,11 +369,14 @@ class CardInitFlow internal constructor(
     fun startBackupWords(count: Int) {
         if (!ready(CardInitStage.BACKUP_ENTRY) || (count != 12 && count != 24)) return
         val current = backup ?: return
-        launch(work = { current.clearWords() }) { result ->
+        launch(work = { current.beginWords(count) }) { result ->
             result.onSuccess {
                 closePrefix()
                 prefix = WordPrefix(dictionary)
+                backupWords?.close()
+                backupWords = EnteredWords()
                 publish(view.copy(stage = CardInitStage.BACKUP_WORDS, wordCount = count, enteredWords = 0,
+                    editingPosition = null, pendingWordCount = null,
                     prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
             }.onFailure(::stop)
         }
@@ -362,27 +384,94 @@ class CardInitFlow internal constructor(
 
     private fun selectBackupWord(index: Int) {
         val current = backup ?: return
-        val total = view.wordCount
+        val editing = view.editingPosition
+        if (view.pendingWordCount != null || (editing == null && view.enteredWords == view.wordCount)) return
+        // The display shows what Rust holds, read back after the change, never the tapped candidate.
+        launch(work = {
+            val scratch = EnteredWords.scratch()
+            try {
+                val position = if (editing != null) {
+                    current.replaceWord(editing, index)
+                    editing
+                } else {
+                    current.pushWord(index)
+                    current.wordCount() - 1
+                }
+                EnteredWords.store(scratch, current.wordAt(position))
+                position to scratch
+            } catch (failure: Throwable) {
+                scratch.fill(0)
+                throw failure
+            }
+        }, discard = { it.second.fill(0) }) { result ->
+            result.onSuccess { (position, scratch) ->
+                backupWords?.take(position, scratch) ?: scratch.fill(0)
+                publish(view.copy(enteredWords = if (editing == null) position + 1 else view.enteredWords,
+                    editingPosition = null, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    fun editBackupWord(position: Int) {
+        if (!ready(CardInitStage.BACKUP_WORDS) || view.pendingWordCount != null || position !in 0 until view.enteredWords) return
+        prefix?.clear()
+        publish(view.copy(editingPosition = position, prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
+    }
+
+    fun cancelBackupEdit() {
+        if (!ready(CardInitStage.BACKUP_WORDS) || view.editingPosition == null) return
+        prefix?.clear()
+        publish(view.copy(editingPosition = null, prefixLength = 0, inputRevision = view.inputRevision + 1))
+    }
+
+    /** Switching with words entered waits for [confirmBackupWordCount]; the switch always clears them. */
+    fun requestBackupWordCount(count: Int) {
+        if (!ready(CardInitStage.BACKUP_WORDS) || (count != 12 && count != 24) || count == view.wordCount) return
+        if (view.enteredWords == 0) applyBackupWordCount(count) else publish(view.copy(pendingWordCount = count))
+    }
+
+    fun confirmBackupWordCount() {
+        val count = view.pendingWordCount ?: return
+        if (ready(CardInitStage.BACKUP_WORDS)) applyBackupWordCount(count)
+    }
+
+    fun cancelBackupWordCount() {
+        if (ready(CardInitStage.BACKUP_WORDS) && view.pendingWordCount != null) publish(view.copy(pendingWordCount = null))
+    }
+
+    private fun applyBackupWordCount(count: Int) {
+        val current = backup ?: return
+        prefix?.clear()
+        launch(work = { current.beginWords(count) }) { result ->
+            result.onSuccess {
+                backupWords?.wipe()
+                publish(view.copy(wordCount = count, enteredWords = 0, editingPosition = null, pendingWordCount = null,
+                    prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
+            }.onFailure(::stop)
+        }
+    }
+
+    /** Validation runs only on the user's request; Rust clears the words itself when the checksum fails. */
+    fun confirmBackupWords() {
+        if (!ready(CardInitStage.BACKUP_WORDS) || view.enteredWords != view.wordCount ||
+            view.editingPosition != null || view.pendingWordCount != null) return
+        val current = backup ?: return
         launch(work = {
             try {
-                current.pushWord(index)
-                val count = current.wordCount()
-                if (count == total) current.finishWords()
-                count
-            } catch (failure: CardInitException) {
-                if (failure !is CardInitException.InvalidChecksum && failure !is CardInitException.InvalidWordCount) throw failure
-                current.clearWords()
-                -1
+                current.finishWords()
+                true
+            } catch (failure: CardInitException.InvalidChecksum) {
+                false
             }
         }) { result ->
-            result.onSuccess { count ->
-                when {
-                    count < 0 -> publish(view.copy(enteredWords = 0, notice = CardInitNotice(CardInitProblem.INVALID_CHECKSUM)))
-                    count == total -> {
-                        closePrefix()
-                        publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, enteredWords = count, notice = null))
-                    }
-                    else -> publish(view.copy(enteredWords = count, notice = null))
+            result.onSuccess { valid ->
+                backupWords?.wipe()
+                if (valid) {
+                    closePrefix()
+                    publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, notice = null))
+                } else {
+                    publish(view.copy(enteredWords = 0, prefixLength = 0, inputRevision = view.inputRevision + 1,
+                        notice = CardInitNotice(CardInitProblem.INVALID_CHECKSUM)))
                 }
             }.onFailure(::stop)
         }
@@ -393,8 +482,11 @@ class CardInitFlow internal constructor(
         val current = backup ?: return
         prefix?.clear()
         launch(work = { current.clearWords() }) { result ->
-            result.onSuccess { publish(view.copy(enteredWords = 0, prefixLength = 0, inputRevision = view.inputRevision + 1)) }
-                .onFailure(::stop)
+            result.onSuccess {
+                backupWords?.wipe()
+                publish(view.copy(enteredWords = 0, editingPosition = null, pendingWordCount = null, prefixLength = 0,
+                    inputRevision = view.inputRevision + 1))
+            }.onFailure(::stop)
         }
     }
 
@@ -863,6 +955,8 @@ class CardInitFlow internal constructor(
             CardInitStage.SHOW_WORD -> previousWord()
             CardInitStage.REENTER -> startDisplay()
             CardInitStage.BACKUP_WORDS -> {
+                if (view.pendingWordCount != null) { cancelBackupWordCount(); return true }
+                if (view.editingPosition != null) { cancelBackupEdit(); return true }
                 val current = backup ?: return true
                 closePrefix()
                 launch(work = { current.clearWords() }) { result ->
@@ -891,6 +985,7 @@ class CardInitFlow internal constructor(
         closeDrafts()
         clearFirstPin()
         clearShownWords()
+        backupWords?.close(); backupWords = null
         val handles = listOfNotNull<AutoCloseable>(session, setupSession, material, backup, generation)
         session = null; setupSession = null; material = null; backup = null; generation = null
         view = CardInitView()
@@ -935,6 +1030,8 @@ class CardInitFlow internal constructor(
     }
 
     private fun publish(next: CardInitView) {
+        // Leaving backup entry by any route erases its display copy.
+        if (next.stage != CardInitStage.BACKUP_WORDS) { backupWords?.close(); backupWords = null }
         view = next
         host.publish(next)
     }

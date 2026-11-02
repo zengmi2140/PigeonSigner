@@ -12,6 +12,7 @@ use crate::SeedError;
 
 const MAX_WORDS: usize = 24;
 const WORD_COUNT: u16 = 2048;
+const DEFAULT_ENTRY_WORDS: usize = 12;
 
 /// Secret-bearing import state; no word sequence or passphrase is readable by callers.
 pub struct SeedImport {
@@ -36,6 +37,7 @@ impl Drop for SeedImport {
 pub struct WordIndices {
     words: Zeroizing<[u16; MAX_WORDS]>,
     len: usize,
+    target: usize,
 }
 
 impl WordIndices {
@@ -43,19 +45,68 @@ impl WordIndices {
         Self {
             words: Zeroizing::new([0; MAX_WORDS]),
             len: 0,
+            target: MAX_WORDS,
         }
+    }
+
+    /// Keyboard entry starts at the default word count until the user switches it.
+    pub(crate) fn for_entry() -> Self {
+        Self {
+            target: DEFAULT_ENTRY_WORDS,
+            ..Self::new()
+        }
+    }
+
+    /// Wipes every slot and starts a new entry of exactly `count` words.
+    pub fn begin(&mut self, count: usize) -> Result<(), SeedError> {
+        if count != 12 && count != 24 {
+            return Err(SeedError::InvalidWordCount);
+        }
+        self.clear();
+        self.target = count;
+        Ok(())
     }
 
     pub fn push(&mut self, index: u16) -> Result<(), SeedError> {
         if index >= WORD_COUNT {
             return Err(SeedError::WordIndexOutOfRange);
         }
-        if self.len == MAX_WORDS {
+        if self.len == self.target {
             return Err(SeedError::TooManyWords);
         }
         self.words[self.len] = index;
         self.len += 1;
         Ok(())
+    }
+
+    /// Overwrites an entered word in place; no copy of the old value is kept.
+    pub fn replace(&mut self, position: usize, index: u16) -> Result<(), SeedError> {
+        if position >= self.len {
+            return Err(SeedError::InvalidPosition);
+        }
+        if index >= WORD_COUNT {
+            return Err(SeedError::WordIndexOutOfRange);
+        }
+        self.words[position] = index;
+        Ok(())
+    }
+
+    pub fn get(&self, position: usize) -> Result<u16, SeedError> {
+        if position >= self.len {
+            return Err(SeedError::InvalidPosition);
+        }
+        Ok(self.words[position])
+    }
+
+    pub fn target(&self) -> usize {
+        self.target
+    }
+
+    /// Takes over `other`'s words, overwriting all slots so no earlier entry survives.
+    pub(crate) fn replace_with(&mut self, other: WordIndices) {
+        self.words.copy_from_slice(other.words.as_slice());
+        self.len = other.len;
+        self.target = other.target;
     }
 
     /// Removes the last word (keyboard backspace).
@@ -418,5 +469,73 @@ mod tests {
             words.push(1).expect("in range");
         }
         assert_eq!(words.push(1), Err(SeedError::TooManyWords));
+    }
+
+    #[test]
+    fn begin_wipes_all_slots_and_limits_entry_to_target() {
+        let mut words = WordIndices::new();
+        for index in 1..=24 {
+            words.push(index).expect("in range");
+        }
+        assert_eq!(words.begin(18), Err(SeedError::InvalidWordCount));
+        assert_eq!(words.len(), 24, "rejected count must not clear");
+        words.begin(12).expect("12 words");
+        assert!(words.storage_is_zero());
+        assert_eq!((words.len(), words.target()), (0, 12));
+        for _ in 0..12 {
+            words.push(5).expect("in range");
+        }
+        assert_eq!(words.push(5), Err(SeedError::TooManyWords));
+    }
+
+    #[test]
+    fn replace_and_get_only_touch_entered_positions() {
+        let mut words = WordIndices::new();
+        words.begin(12).expect("12 words");
+        words.push(7).expect("in range");
+        words.push(8).expect("in range");
+        assert_eq!(words.replace(2, 1), Err(SeedError::InvalidPosition));
+        assert_eq!(words.replace(0, 2048), Err(SeedError::WordIndexOutOfRange));
+        assert_eq!(words.get(2), Err(SeedError::InvalidPosition));
+        assert_eq!(words.as_slice(), [7, 8]);
+        words.replace(0, 9).expect("entered position");
+        assert_eq!((words.get(0), words.get(1)), (Ok(9), Ok(8)));
+        assert!(words.words[2..].iter().all(|&w| w == 0));
+    }
+
+    #[test]
+    fn replace_with_overwrites_every_earlier_slot() {
+        let mut entered = WordIndices::new();
+        for index in 1..=24 {
+            entered.push(index).expect("in range");
+        }
+        let mut scanned = WordIndices::new();
+        for index in [3, 4] {
+            scanned.push(index).expect("in range");
+        }
+        entered.replace_with(scanned);
+        assert_eq!(entered.as_slice(), [3, 4]);
+        assert!(
+            entered.words[2..].iter().all(|&w| w == 0),
+            "earlier entry survived replacement"
+        );
+    }
+
+    #[test]
+    fn import_checksum_failure_wipes_words_but_keeps_target() {
+        let mut entry = SeedImport::new();
+        entry.begin_words(12).expect("12 words");
+        // First BIP39 vector (indices 0 x11, 3) with the checksum bit of the last word flipped.
+        for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3 ^ 1] {
+            entry.push_word(index).expect("in range");
+        }
+        assert!(matches!(
+            entry.finish_words(),
+            Err(crate::ImportError::Seed(SeedError::InvalidChecksum))
+        ));
+        assert_eq!(entry.word_count(), 0);
+        assert_eq!(entry.word_target(), 12);
+        assert!(entry.words.storage_is_zero());
+        assert_eq!(entry.stage(), crate::ImportStage::EnteringWords);
     }
 }

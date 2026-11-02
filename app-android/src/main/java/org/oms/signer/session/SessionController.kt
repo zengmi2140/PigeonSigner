@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.AccountExportView
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AddressMatch
+import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.WordPrefix
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
@@ -36,7 +37,7 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
 data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
@@ -81,6 +82,11 @@ data class HostState(
     val endConfirmation: Boolean = false,
     val editingAccount: Boolean = false,
     val targetWords: Int = 12,
+    /** Public position being corrected; the word itself stays in Rust and the display buffer. */
+    val editingWord: Int? = null,
+    /** A word-count switch waiting for the user to confirm discarding the entered words. */
+    val pendingWordTarget: Int? = null,
+    val wordsRejected: Boolean = false,
     val prefixLength: Int = 0,
     val inputRevision: Long = 0,
     val passphraseLength: Int = 0,
@@ -143,6 +149,7 @@ class SessionController(
     private var generation = 0L
     private var closing = false
     private var prefix: WordPrefix? = null
+    private var shownWords: EnteredWords? = null
     private var typedPassphrase: SecretPassphrase? = null
     private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     private val cardAttemptGate = CardAttemptGate()
@@ -547,9 +554,82 @@ class SessionController(
         checkOwner()
         require(total == 12 || total == 24)
         if (!available() || state.value.page != HostPage.IMPORT) return
-        prefix?.close()
-        prefix = WordPrefix(words)
-        update { it.copy(page = HostPage.WORDS, targetWords = total, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        submit(work = { requireEntry().beginWords(total.toUInt()) }) {
+            prefix?.close()
+            prefix = WordPrefix(words)
+            closeShownWords()
+            shownWords = EnteredWords()
+            update { it.copy(page = HostPage.WORDS, targetWords = total, wordCount = 0, editingWord = null,
+                pendingWordTarget = null, wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        }
+    }
+    /** Canvas read of one entered slot; -1 outside the entry page or past the entered words. */
+    fun displayedWord(position: Int): Int {
+        val words = shownWords ?: return -1
+        val current = state.value
+        if (closing || current.page != HostPage.WORDS || position !in 0 until current.wordCount) return -1
+        return words[position]
+    }
+    fun editWord(position: Int) {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.WORDS || current.pendingWordTarget != null ||
+            position !in 0 until current.wordCount) return
+        prefix?.clear()
+        update { it.copy(editingWord = position, prefixLength = 0, inputRevision = it.inputRevision + 1, wordsRejected = false) }
+    }
+    fun cancelWordEdit() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.WORDS || state.value.editingWord == null) return
+        prefix?.clear()
+        update { it.copy(editingWord = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+    }
+    /** Switching with words entered waits for [confirmWordTarget]; the switch always clears them. */
+    fun requestWordTarget(total: Int) {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.WORDS || (total != 12 && total != 24) || total == current.targetWords) return
+        if (current.wordCount == 0) applyWordTarget(total) else update { it.copy(pendingWordTarget = total) }
+    }
+    fun confirmWordTarget() {
+        checkOwner()
+        val total = state.value.pendingWordTarget ?: return
+        if (available() && state.value.page == HostPage.WORDS) applyWordTarget(total)
+    }
+    fun cancelWordTarget() {
+        checkOwner()
+        if (state.value.page == HostPage.WORDS) update { it.copy(pendingWordTarget = null) }
+    }
+    private fun applyWordTarget(total: Int) {
+        prefix?.clear()
+        submit(work = { requireEntry().beginWords(total.toUInt()) }) {
+            shownWords?.wipe()
+            update { it.copy(targetWords = total, wordCount = 0, editingWord = null, pendingWordTarget = null,
+                wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        }
+    }
+    /** Validation runs only on the user's request; Rust clears the words itself when the checksum fails. */
+    fun confirmWords() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.WORDS || current.wordCount != current.targetWords ||
+            current.editingWord != null || current.pendingWordTarget != null) return
+        submit(work = {
+            try {
+                requireEntry().finishWords()
+                true
+            } catch (failure: SessionException.InvalidChecksum) {
+                false
+            }
+        }) { valid ->
+            shownWords?.wipe()
+            if (valid) {
+                prefix?.close(); prefix = null
+                update { it.copy(page = HostPage.PASSPHRASE_CHOICE, wordsRejected = false) }
+            } else {
+                update { it.copy(wordCount = 0, wordsRejected = true, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+            }
+        }
     }
     fun canTypeLetter(letter: Char): Boolean = prefix?.canAppend(letter) == true
     fun matchesWord(publicWord: String): Boolean = prefix?.matches(publicWord) == true
@@ -575,32 +655,37 @@ class SessionController(
             update { it.copy(error = HostError.INVALID_WORD) }
             return
         }
+        val current = state.value
+        val editing = current.editingWord
+        if (current.pendingWordTarget != null || (editing == null && current.wordCount == current.targetWords)) return
         prefix?.clear()
         update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        val total = state.value.targetWords
-        submit(work = {
+        val scratch = EnteredWords.scratch()
+        // The display shows what Rust holds, read back after the change, never the tapped candidate.
+        submit(cleanup = { scratch.fill(0) }, work = {
             val entry = requireEntry()
-            try {
+            val position = if (editing != null) {
+                entry.replaceWord(editing.toUInt(), index.toUShort())
+                editing
+            } else {
                 entry.pushWord(index.toUShort())
-                val count = entry.wordCount().toInt()
-                if (count == total) entry.finishWords()
-                Pair<Int, HostError?>(count, null)
-            } catch (failure: SessionException) {
-                if (failure !is SessionException.InvalidChecksum && failure !is SessionException.InvalidWordCount) throw failure
-                entry.clearWords()
-                Pair(0, HostError.INVALID_CHECKSUM)
+                entry.wordCount().toInt() - 1
             }
-        }) { result ->
-            if (result.second != null || result.first == total) { prefix?.close(); prefix = null }
-            update { it.copy(wordCount = result.first, error = result.second,
-                page = if (result.second != null) HostPage.SEED_ERROR else if (result.first == total) HostPage.PASSPHRASE_CHOICE else HostPage.WORDS) }
+            EnteredWords.store(scratch, entry.wordAt(position.toUInt()).toInt())
+            position
+        }) { position ->
+            shownWords?.take(position, scratch)
+            update { it.copy(wordCount = if (editing == null) position + 1 else it.wordCount, editingWord = null, wordsRejected = false) }
         }
     }
     fun resetWords() {
         checkOwner()
         if (!available() || state.value.page != HostPage.WORDS) return
         prefix?.clear()
-        submit(work = { requireEntry().clearWords() }) { update { it.copy(wordCount = 0, prefixLength = 0, inputRevision = it.inputRevision + 1) } }
+        submit(work = { requireEntry().clearWords() }) {
+            shownWords?.wipe()
+            update { it.copy(wordCount = 0, editingWord = null, pendingWordTarget = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        }
     }
     fun typeScalar(point: Int) {
         checkOwner()
@@ -662,6 +747,7 @@ class SessionController(
     private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
     private fun clearInputBuffers() {
         secretCleanups.toList().forEach { runCatching { it() } }
+        closeShownWords()
         prefix?.close(); prefix = null
         typedPassphrase?.close(); typedPassphrase = null
         clearCardIdentityFlow()
@@ -683,13 +769,16 @@ class SessionController(
 
     fun popWord() {
         checkOwner()
-        if (!available()) return
+        if (!available() || state.value.editingWord != null || state.value.pendingWordTarget != null) return
         prefix?.clear()
         update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
         submit(work = {
             requireEntry().popWord()
             requireEntry().wordCount().toInt()
-        }) { count -> update { it.copy(wordCount = count) } }
+        }) { count ->
+            shownWords?.clear(count)
+            update { it.copy(wordCount = count, wordsRejected = false) }
+        }
     }
 
     fun finishWords() = submit(work = { requireEntry().finishWords() }) {
@@ -1377,7 +1466,12 @@ class SessionController(
     }
     private fun requireEntry() = requireNotNull(entry) { "No active seed entry" }
     private fun available() = !closing && state.value.foreground && !state.value.busy
-    private fun update(change: (HostState) -> HostState) { mutableState.value = change(mutableState.value) }
+    private fun update(change: (HostState) -> HostState) {
+        mutableState.value = change(mutableState.value)
+        // Leaving the entry page by any route erases its display copy.
+        if (mutableState.value.page != HostPage.WORDS) closeShownWords()
+    }
+    private fun closeShownWords() { shownWords?.close(); shownWords = null }
     private fun navigate(page: HostPage, from: HostPage) {
         checkOwner()
         if (available() && state.value.page == from) update { it.copy(page = page) }
@@ -1445,7 +1539,7 @@ class SessionController(
         /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
         const val ADDRESS_PAGES = 20
         private val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
-        private val seedEntryPages = setOf(HostPage.HOME, HostPage.SEED_ERROR, HostPage.FINGERPRINT, HostPage.WORDS)
+        private val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
         private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
             HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
         private val cardPages = setOf(

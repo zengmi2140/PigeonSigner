@@ -81,15 +81,33 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
     }
 }
 
+/** Mirrors the Rust entry: fixed target, positional replace, read-back, and clearing on a checksum failure. */
 private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SIGNET) : Handle(), CardInitBackupPort {
     val words = mutableListOf<Int>()
+    var target = 12
     var passphrase: ByteArray? = null
     var checksumFails = false
+    var finishes = 0
+    /** Shifts read-back values so checks can tell Rust's answer from the tapped candidate. */
+    var readbackShift = 0
     var resultNetwork = expectedNetwork
-    override fun pushWord(index: Int) { words += index }
+    override fun beginWords(count: Int) { check(count == 12 || count == 24); words.clear(); target = count }
+    override fun replaceWord(position: Int, index: Int) {
+        if (position !in words.indices) throw CardInitException.InvalidPosition()
+        words[position] = index
+    }
+    override fun wordAt(position: Int): Int {
+        if (position !in words.indices) throw CardInitException.InvalidPosition()
+        return (words[position] + readbackShift) % 2048
+    }
+    override fun pushWord(index: Int) { if (words.size == target) throw CardInitException.TooManyWords(); words += index }
     override fun popWord() { words.removeAt(words.lastIndex) }
     override fun clearWords() = words.clear()
-    override fun finishWords() { if (checksumFails) throw CardInitException.InvalidChecksum() }
+    override fun finishWords() {
+        finishes++
+        if (words.size != target) throw CardInitException.InvalidWordCount()
+        if (checksumFails) { words.clear(); throw CardInitException.InvalidChecksum() }
+    }
     override fun wordCount() = words.size
     override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
         this.passphrase = passphrase
@@ -595,12 +613,18 @@ private fun backupEntryPaths(words: List<String>) {
     rig.flow.startBackupWords(12); rig.host.drain()
     entry.checksumFails = true
     for (position in 0 until 12) rig.enterWord(position * 3)
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 12)
+    val rejected = checkNotNull(backupDisplayBuffer(rig.flow))
+    rig.flow.confirmBackupWords(); rig.host.drain()
     check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 0 && rig.view.notice?.problem == CardInitProblem.INVALID_CHECKSUM)
+    check(entry.words.isEmpty() && rejected.all { it == 0.toByte() } && rig.flow.backupWord(0) == -1)
     entry.checksumFails = false
     rig.enterWord(5); rig.flow.undoWord(); rig.host.drain()
-    check(rig.view.enteredWords == 0)
+    check(rig.view.enteredWords == 0 && rejected.all { it == 0.toByte() })
     for (position in 0 until 12) rig.enterWord(position * 3)
-    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE)
+    val accepted = checkNotNull(backupDisplayBuffer(rig.flow))
+    rig.flow.confirmBackupWords(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && accepted.all { it == 0.toByte() } && backupDisplayBuffer(rig.flow) == null)
     rig.flow.enterPassphrase(); rig.flow.typeScalar('x'.code); rig.flow.submitPassphrase(); rig.host.drain()
     check(rig.view.stage == CardInitStage.FINGERPRINT && entry.erased && entry.closes == 1)
     check(entry.passphrase?.let { array -> array.size == 1 && array[0] == 0.toByte() } == true)
@@ -632,6 +656,7 @@ private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
         imported.flow.chooseBackup(); imported.host.drain()
         imported.flow.startBackupWords(12); imported.host.drain()
         repeat(12) { imported.enterWord(it * 3) }
+        imported.flow.confirmBackupWords(); imported.host.drain()
         imported.flow.skipPassphrase(); imported.host.drain()
         check(imported.view.account?.network == network && imported.view.account?.path == expectedPath)
         imported.flow.close().forEach(CardInitFlow::dispose)
@@ -641,6 +666,7 @@ private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
     wrong.ports.backups.single().resultNetwork = AppNetwork.SIGNET
     wrong.flow.startBackupWords(12); wrong.host.drain()
     repeat(12) { wrong.enterWord(it * 3) }
+    wrong.flow.confirmBackupWords(); wrong.host.drain()
     wrong.flow.skipPassphrase(); wrong.host.drain()
     check(wrong.view.stage == CardInitStage.STOPPED && wrong.view.notice?.problem == CardInitProblem.INTERNAL)
 }
@@ -665,7 +691,12 @@ private fun rustPorts(words: List<String>) {
     prepareCard(flow, host)
     flow.chooseBackup(); host.drain()
     flow.startBackupWords(12); host.drain()
-    for (index in listOf(75, 1208, 900, 1383, 1207, 1086, 929, 714, 513, 370, 1602, 1788)) enter(index)
+    // Public A-014 backup, typed with a wrong sixth word and corrected in place through the real Rust entry.
+    for (index in listOf(75, 1208, 900, 1383, 1207, 0, 929, 714, 513, 370, 1602, 1788)) enter(index)
+    check(flow.current.stage == CardInitStage.BACKUP_WORDS && flow.backupWord(5) == 0)
+    flow.editBackupWord(5); enter(1086)
+    check(flow.backupWord(5) == 1086 && flow.backupWord(11) == 1788)
+    flow.confirmBackupWords(); host.drain()
     check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE) { "${flow.current}" }
     flow.skipPassphrase(); host.drain()
     val account = checkNotNull(flow.current.account)
@@ -728,8 +759,62 @@ fun main() {
     lateResultsAreDiscarded(words)
     foregroundLossIgnoresInput(words)
     backupEntryPaths(words)
+    backupCorrections(words)
     sessionNetworksReachBothInitializationSources(words)
     sessionControllerEntry(words)
     rustPorts(words)
     println("PASS: card init flow routing, single write, stale taps, material return, failure notices, buffer zeroing and Rust ports")
+}
+
+private fun backupDisplayBuffer(flow: CardInitFlow): ByteArray? {
+    val display = CardInitFlow::class.java.getDeclaredField("backupWords").apply { isAccessible = true }.get(flow) ?: return null
+    return display.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(display) as ByteArray
+}
+
+private fun backupCorrections(words: List<String>) {
+    val rig = Rig(words)
+    rig.flow.chooseBackup(); rig.host.drain()
+    val entry = rig.ports.backups.single()
+    rig.flow.startBackupWords(12); rig.host.drain()
+    entry.readbackShift = 1
+    for (position in 0 until 12) rig.enterWord(position * 3)
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 12 && entry.finishes == 0) { "entry validated before confirmation" }
+    check(rig.flow.backupWord(4) == 13 && rig.flow.backupWord(12) == -1) { "display must show the read-back value" }
+    rig.flow.editBackupWord(12)
+    check(rig.view.editingPosition == null)
+    rig.flow.editBackupWord(4)
+    rig.flow.undoWord(); rig.host.drain()
+    check(rig.view.enteredWords == 12) { "undo ran while correcting a word" }
+    rig.flow.confirmBackupWords(); rig.host.drain()
+    check(entry.finishes == 0) { "validation ran while correcting a word" }
+    rig.enterWord(100)
+    check(rig.view.editingPosition == null && entry.words[4] == 100 && rig.flow.backupWord(4) == 101 && rig.view.enteredWords == 12)
+    rig.flow.editBackupWord(0); rig.flow.cancelBackupEdit()
+    check(rig.view.editingPosition == null && entry.words[0] == 0)
+    val buffer = checkNotNull(backupDisplayBuffer(rig.flow))
+    rig.flow.requestBackupWordCount(24)
+    check(rig.view.pendingWordCount == 24 && entry.target == 12)
+    rig.flow.cancelBackupWordCount()
+    check(rig.view.pendingWordCount == null && rig.view.enteredWords == 12 && buffer.any { it != 0.toByte() })
+    rig.flow.requestBackupWordCount(24); rig.flow.confirmBackupWordCount(); rig.host.drain()
+    check(rig.view.wordCount == 24 && rig.view.enteredWords == 0 && entry.target == 24 && entry.words.isEmpty())
+    check(buffer.all { it == 0.toByte() })
+    rig.flow.requestBackupWordCount(12); rig.host.drain()
+    check(rig.view.wordCount == 12 && rig.view.pendingWordCount == null) { "an empty entry asked to confirm" }
+    for (position in 0 until 12) rig.enterWord(position * 3)
+    val accepted = checkNotNull(backupDisplayBuffer(rig.flow))
+    rig.flow.back()
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS) { "back leaves only after Rust cleared the words" }
+    rig.host.drain()
+    check(rig.view.stage == CardInitStage.BACKUP_ENTRY && accepted.all { it == 0.toByte() } && backupDisplayBuffer(rig.flow) == null)
+    rig.flow.startBackupWords(12); rig.host.drain()
+    for (position in 0 until 3) rig.enterWord(position)
+    val closing = checkNotNull(backupDisplayBuffer(rig.flow))
+    rig.flow.close().forEach(CardInitFlow::dispose)
+    check(closing.all { it == 0.toByte() } && rig.flow.backupWord(0) == -1)
+    // Public view state carries counts and positions only; no container could hold word indices.
+    for (field in CardInitView::class.java.declaredFields) {
+        check(field.type !in setOf(IntArray::class.java, ShortArray::class.java, ByteArray::class.java,
+            List::class.java, Collection::class.java)) { "view field ${field.name} could carry words" }
+    }
 }

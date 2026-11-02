@@ -150,12 +150,10 @@ open class HostInstrumentation : Instrumentation() {
 
                 selectCandidate(current)
                 reportState(current, "typed_final_word")
-                await { val s = current.session.state.value; s.page == HostPage.SEED_ERROR && s.wordCount == 0 }
-                result.putString("checksum_rejected", "12 identical words rejected with re-entry offered")
-                typedClick(current, "重新输入助记词")
-                await { val s = current.session.state.value; !s.busy && s.page == HostPage.IMPORT }
-                typedClick(current, "输入 12 词")
-                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS }
+                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.wordCount == 12 }
+                typedClick(current, "确认并校验")
+                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.wordCount == 0 && s.wordsRejected }
+                result.putString("checksum_rejected", "12 identical words rejected after confirmation and cleared in place")
                 // Corrections through the real keyboard: letter delete, word undo, then the valid checksum.
                 for (letter in "aba") typedClick(current, "字母 $letter")
                 typedClick(current, "删除字母")
@@ -176,6 +174,8 @@ open class HostInstrumentation : Instrumentation() {
                 }
                 for (letter in "abou") typedClick(current, "字母 $letter")
                 selectCandidate(current)
+                await { val s = current.session.state.value; !s.busy && s.wordCount == 12 }
+                typedClick(current, "确认并校验")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.PASSPHRASE_CHOICE }
                 typedClick(current, "输入 passphrase")
                 await { current.session.state.value.page == HostPage.PASSPHRASE }
@@ -298,6 +298,7 @@ open class HostInstrumentation : Instrumentation() {
                     }
                     if ((position + 1) % 6 == 0) sendStatus(1, Bundle().apply { putString("matrix_words", "$id: ${position + 1}/$count") })
                 }
+                typedClick(current, "确认并校验")
                 await { !current.session.state.value.busy && current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
                 if (points.isEmpty()) typedClick(current, "跳过 passphrase") else {
                     typedClick(current, "输入 passphrase")

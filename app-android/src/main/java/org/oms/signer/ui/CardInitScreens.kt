@@ -50,7 +50,7 @@ internal fun fingerprintHex(account: CardInitAccount?): String =
 internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
     CardInitStage.SHOW_WORD -> "抄写助记词"
     CardInitStage.REENTER -> "核对第 ${view.position + 1} / ${view.wordCount} 词"
-    CardInitStage.BACKUP_WORDS -> "第 ${view.enteredWords + 1} / ${view.wordCount} 词"
+    CardInitStage.BACKUP_WORDS -> wordEntryTitle(view.enteredWords, view.wordCount, view.editingPosition)
     CardInitStage.BACKUP_SCAN -> "扫描备份"
     CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "Passphrase"
     CardInitStage.RESULT, CardInitStage.STOPPED -> null
@@ -136,13 +136,25 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             }
             if (!cameraPermission.granted) Tiny("扫描需要相机权限。")
         }
-        CardInitStage.BACKUP_WORDS -> Page(foot = {
-            Quiet("重新输入全部", enabled = enabled && view.enteredWords > 0, onClick = flow::resetBackupWords)
-        }) {
-            Progress(view.enteredWords.toFloat() / view.wordCount)
-            view.notice?.let { Sub(cardInitNoticeMessage(it)) }
-            WordKeypad(WordKeys(view.enteredWords, view.prefixLength, view.inputRevision, enabled, view.enteredWords > 0,
-                flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord), words)
+        CardInitStage.BACKUP_WORDS -> {
+            val controls = WordEntryControls(view.wordCount, view.enteredWords, view.editingPosition, view.pendingWordCount,
+                enabled, flow::requestBackupWordCount,
+                flow::confirmBackupWordCount, flow::cancelBackupWordCount, flow::cancelBackupEdit)
+            Page(foot = {
+                if (controls.complete && controls.pendingTarget == null) {
+                    Primary("确认并校验", enabled = enabled, onClick = flow::confirmBackupWords)
+                    Ghost("撤销最后一词", enabled = enabled, onClick = flow::undoWord)
+                }
+                Quiet("重新输入全部", enabled = enabled && view.enteredWords > 0 && view.pendingWordCount == null,
+                    onClick = flow::resetBackupWords)
+            }) {
+                WordEntryBody(controls,
+                    WordGridState(view.wordCount, view.enteredWords, view.editingPosition, enabled, flow::backupWord, flow::editBackupWord),
+                    WordKeys(view.editingPosition ?: view.enteredWords, view.prefixLength, view.inputRevision, enabled,
+                        view.enteredWords > 0 && view.editingPosition == null,
+                        flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord),
+                    words, view.notice?.let(::cardInitNoticeMessage))
+            }
         }
         CardInitStage.BACKUP_SCAN -> Page(foot = {
             if (!cameraPermission.granted) Primary(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",

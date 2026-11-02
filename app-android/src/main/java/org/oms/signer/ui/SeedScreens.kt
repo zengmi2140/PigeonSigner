@@ -1,6 +1,10 @@
 package org.oms.signer.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -32,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
-import org.oms.signer.session.hostErrorMessage
 
 private val qwerty = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
@@ -51,18 +55,129 @@ internal class WordKeys(
     val undo: () -> Unit,
 )
 
-/** K3: dictionary candidates come from the public wordlist; prefix bytes are wipeable; selected word indices stay in Rust. */
-@Composable internal fun WordKeyboard(state: HostState, session: SessionController, words: List<String>) {
-    Page(foot = {
-        Quiet("重新输入全部", enabled = !state.busy && state.wordCount > 0, onClick = session::resetWords)
-    }) {
-        Progress(state.wordCount.toFloat() / state.targetWords)
-        WordKeypad(WordKeys(state.wordCount, state.prefixLength, state.inputRevision, !state.busy, state.wordCount > 0,
-            session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
-            session::selectWord, session::popWord), words)
+/** Public entry progress for the word grid; word indices are only read through [read] while drawing. */
+internal class WordGridState(
+    val target: Int,
+    val entered: Int,
+    val editing: Int?,
+    val enabled: Boolean,
+    val read: (Int) -> Int,
+    val edit: (Int) -> Unit,
+)
+
+/**
+ * Numbered grid of the entered words, drawn on canvases so no word reaches the semantics tree,
+ * saved state or a Kotlin String field. Each cell's description is public: number and status only.
+ */
+@Composable internal fun EnteredWordGrid(grid: WordGridState, words: List<String>) {
+    val current = grid.editing ?: grid.entered
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in 0 until grid.target / 3) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (column in 0 until 3) {
+                    val position = row * 3 + column
+                    val entered = position < grid.entered
+                    val highlighted = position == current
+                    val status = when {
+                        position == grid.editing -> "正在修改"
+                        entered -> "已输入，点按修改"
+                        highlighted -> "当前输入"
+                        else -> "未输入"
+                    }
+                    Box(Modifier.weight(1f).height(34.dp)
+                        .border(if (highlighted) 2.dp else 1.dp, if (highlighted) Ink else Line, RoundedCornerShape(8.dp))
+                        .clickable(enabled = grid.enabled && entered) { grid.edit(position) }
+                        .clearAndSetSemantics { contentDescription = "第 ${position + 1} 词，$status" }) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = if (entered) android.graphics.Color.rgb(0x1a, 0x26, 0x43) else android.graphics.Color.rgb(0x8a, 0x8d, 0x91)
+                                textSize = 13.sp.toPx()
+                                typeface = android.graphics.Typeface.MONOSPACE
+                            }
+                            val y = size.height / 2 - (paint.ascent() + paint.descent()) / 2
+                            val canvas = drawContext.canvas.nativeCanvas
+                            canvas.drawText("${position + 1}", 6.dp.toPx(), y, paint)
+                            val index = if (entered) grid.read(position) else -1
+                            if (index in words.indices) {
+                                val x = 26.dp.toPx()
+                                val available = size.width - x - 4.dp.toPx()
+                                val width = paint.measureText(words[index])
+                                if (width > available && available > 0) paint.textScaleX = available / width
+                                canvas.drawText(words[index], x, y, paint)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
+/** Public controls around the word grid, shared by both import entries. */
+internal class WordEntryControls(
+    val target: Int,
+    val entered: Int,
+    val editing: Int?,
+    val pendingTarget: Int?,
+    val enabled: Boolean,
+    val requestTarget: (Int) -> Unit,
+    val confirmTarget: () -> Unit,
+    val cancelTarget: () -> Unit,
+    val cancelEdit: () -> Unit,
+) {
+    val complete: Boolean get() = entered == target && editing == null
+}
+
+/** Body of the word entry page: count switch, grid, and either the keypad or the completion note. */
+@Composable internal fun ColumnScope.WordEntryBody(controls: WordEntryControls, grid: WordGridState, keys: WordKeys,
+    words: List<String>, notice: String?) {
+    Tiny("请在无人窥视的环境中操作。")
+    Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
+        enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
+    notice?.let { Sub(it) }
+    if (controls.pendingTarget != null) {
+        Sub("切换到 ${controls.pendingTarget} 词会清空已输入的 ${controls.entered} 个词。")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
+            Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
+        }
+        return
+    }
+    EnteredWordGrid(grid, words)
+    if (controls.editing != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Tiny("正在修改第 ${controls.editing + 1} 词，选择新词后替换。", Modifier.weight(1f))
+            Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
+        }
+    }
+    if (controls.complete) {
+        Sub("已输入全部 ${controls.target} 个词。请逐一与备份核对，点按任一词可修改，确认后再校验。")
+    } else {
+        WordKeypad(keys, words)
+    }
+}
+
+/** K3: dictionary candidates come from the public wordlist; prefix bytes are wipeable; entered indices are read back from Rust only for drawing. */
+@Composable internal fun WordKeyboard(state: HostState, session: SessionController, words: List<String>) {
+    val controls = WordEntryControls(state.targetWords, state.wordCount, state.editingWord, state.pendingWordTarget,
+        !state.busy, session::requestWordTarget, session::confirmWordTarget,
+        session::cancelWordTarget, session::cancelWordEdit)
+    Page(foot = {
+        if (controls.complete && controls.pendingTarget == null) {
+            Primary("确认并校验", enabled = !state.busy, onClick = session::confirmWords)
+            Ghost("撤销最后一词", enabled = !state.busy, onClick = session::popWord)
+        }
+        Quiet("重新输入全部", enabled = !state.busy && state.wordCount > 0 && state.pendingWordTarget == null, onClick = session::resetWords)
+    }) {
+        WordEntryBody(controls,
+            WordGridState(state.targetWords, state.wordCount, state.editingWord, !state.busy, session::displayedWord, session::editWord),
+            WordKeys(state.editingWord ?: state.wordCount, state.prefixLength, state.inputRevision, !state.busy,
+                state.wordCount > 0 && state.editingWord == null,
+                session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
+                session::selectWord, session::popWord),
+            words, if (state.wordsRejected) "校验和不正确，已清除全部已输入的词。请核对备份后重新输入。" else null)
+    }
+}
 @Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
     // Only the length of the private prefix is shown, never its letters.
     Text(if (keys.prefixLength == 0) "输入单词的前几个字母" else "●".repeat(keys.prefixLength),
@@ -222,18 +337,6 @@ internal class PassphraseKeys(
         Fingerprint(state.fingerprint ?: "")
         Tiny("主密钥指纹")
         Tiny(if (state.passphraseUsed) "已使用 passphrase" else "未使用 passphrase")
-    }
-}
-
-/** K7: checksum failures return to entry with the words cleared. */
-@Composable internal fun SeedError(state: HostState, session: SessionController) {
-    Page(foot = {
-        Primary("重新输入助记词", enabled = !state.busy, onClick = session::beginImport)
-        Quiet("结束并退出", enabled = !state.busy) { session.endSession() }
-    }) {
-        BigMark(Mark.BAD)
-        Title("种子导入失败")
-        Sub(state.error?.let(::hostErrorMessage) ?: "词数或校验和不正确，请核对备份后重新输入。")
     }
 }
 

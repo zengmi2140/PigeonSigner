@@ -255,6 +255,8 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
         ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == position }
         typeWord(ui, words, vector[position], position)
     }
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
+    ui.click("确认并校验")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click("不使用 passphrase")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }

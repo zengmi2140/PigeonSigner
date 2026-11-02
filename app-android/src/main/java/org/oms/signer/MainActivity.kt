@@ -115,6 +115,11 @@ class MainActivity : ComponentActivity() {
                     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
                     HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
+                    HostPage.WORDS -> when {
+                        state.pendingWordTarget != null -> session.cancelWordTarget()
+                        state.editingWord != null -> session.cancelWordEdit()
+                        else -> session.requestEnd()
+                    }
                     HostPage.CARD_INIT -> if (!session.cardInit.back()) session.requestEnd()
                     HostPage.CARD_RESET -> session.requestEnd()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()

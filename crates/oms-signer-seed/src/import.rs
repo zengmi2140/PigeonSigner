@@ -37,7 +37,7 @@ impl Default for SeedImport {
 impl SeedImport {
     pub fn new() -> Self {
         Self {
-            words: WordIndices::new(),
+            words: WordIndices::for_entry(),
             signer: None,
             stage: ImportStage::EnteringWords,
         }
@@ -51,10 +51,33 @@ impl SeedImport {
         self.words.len()
     }
 
+    pub fn word_target(&self) -> usize {
+        self.words.target()
+    }
+
+    /// Switching the word count always discards earlier entry.
+    pub fn begin_words(&mut self, count: usize) -> Result<(), ImportError> {
+        self.require(ImportStage::EnteringWords)?;
+        self.words.begin(count)?;
+        Ok(())
+    }
+
     pub fn push_word(&mut self, index: u16) -> Result<(), ImportError> {
         self.require(ImportStage::EnteringWords)?;
         self.words.push(index)?;
         Ok(())
+    }
+
+    pub fn replace_word(&mut self, position: usize, index: u16) -> Result<(), ImportError> {
+        self.require(ImportStage::EnteringWords)?;
+        self.words.replace(position, index)?;
+        Ok(())
+    }
+
+    /// One entered index for on-screen display; only scalar reads leave this type.
+    pub fn word_at(&self, position: usize) -> Result<u16, ImportError> {
+        self.require(ImportStage::EnteringWords)?;
+        Ok(self.words.get(position)?)
     }
 
     pub fn pop_word(&mut self) -> Result<(), ImportError> {
@@ -71,7 +94,16 @@ impl SeedImport {
 
     pub fn finish_words(&mut self) -> Result<(), ImportError> {
         self.require(ImportStage::EnteringWords)?;
-        on_secret_thread(|| self.words.to_mnemonic().map(drop))??;
+        if self.words.len() != self.words.target() {
+            return Err(SeedError::InvalidWordCount.into());
+        }
+        if let Err(error) = on_secret_thread(|| self.words.to_mnemonic().map(drop))? {
+            // Clearing here makes "a failed check leaves no words" independent of the shell.
+            if error == SeedError::InvalidChecksum {
+                self.words.clear();
+            }
+            return Err(error.into());
+        }
         self.stage = ImportStage::AwaitingPassphrase;
         Ok(())
     }
@@ -89,7 +121,7 @@ impl SeedImport {
         match crate::scan_seedqr_luma(std::mem::take(&mut *luma), width, height)? {
             SeedQrScan::NoCode => Ok(false),
             SeedQrScan::Imported(words) => {
-                self.words = words;
+                self.words.replace_with(words);
                 self.stage = ImportStage::AwaitingPassphrase;
                 Ok(true)
             }
