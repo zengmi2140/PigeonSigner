@@ -10,7 +10,7 @@
 
 字段、SW 与支持格式以 `protocol-facts.json` 为当前机器可读合同；修改协议兼容范围须更新来源及审批记录。
 
-`m7-init-vectors.json` 固定初始化命令、状态、身份响应与错误分支。`generate-m7-vectors.py` 校验 Applet 与 pysatochip 0.12.6 源文件摘要，通过测试替身运行固定版本 pysatochip 的编码函数以捕获公开 SETUP / IMPORT APDU；身份响应复用已批准的 OpenSSL 合成样例。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
+`m7-init-vectors.json` 固定初始化命令、状态、身份响应与错误分支。`generate-m7-vectors.py` 校验 Applet 与 pysatochip 0.12.6 源文件摘要，通过测试替身运行固定版本 pysatochip 的编码函数以捕获公开 SETUP / IMPORT APDU。有效身份响应复用已批准的 OpenSSL 合成样例；`wrong_authentikey_x_length` 提供满足解析器 44 字节最小长度的 31 字节零值坐标和零值尾部，在解析签名之前触发长度拒绝。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
 
 ```bash
 python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固定CardConnector.py> [输出文件]

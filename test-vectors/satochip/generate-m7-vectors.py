@@ -38,6 +38,9 @@ signer = json.loads((HERE / "signer-vectors.json").read_text())
 other = json.loads((HERE / "first-use-vectors.json").read_text())["mismatched_identity"]
 identity = signer["identity"]
 uncompressed = "04" + identity["authentikey_public_key_compressed"][2:] + "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+# The parser first requires 44 bytes, then rejects this declared length before
+# inspecting a signature. Keep the 31-byte coordinate and trailer zero-filled.
+wrong_length_authentikey = "001f" + "00" * (31 + 11)
 
 output = {
     "schema": "oms-satochip-m7-init-v1",
@@ -106,7 +109,7 @@ output = {
             {"id": "truncated_pki", "pki_response_hex": uncompressed[:-2], "authentikey_response_hex": identity["authentikey_response_plaintext"], "expect": "reject"},
             {"id": "invalid_pki_prefix", "pki_response_hex": "05" + uncompressed[2:], "authentikey_response_hex": identity["authentikey_response_plaintext"], "expect": "reject"},
             {"id": "truncated_authentikey", "pki_response_hex": uncompressed, "authentikey_response_hex": identity["authentikey_response_plaintext"][:-2], "expect": "reject"},
-            {"id": "wrong_authentikey_x_length", "pki_response_hex": uncompressed, "authentikey_response_hex": "001f" + identity["authentikey_response_plaintext"][4:], "expect": "reject"},
+            {"id": "wrong_authentikey_x_length", "pki_response_hex": uncompressed, "authentikey_response_hex": wrong_length_authentikey, "expect": "reject"},
             {"id": "invalid_self_signature", "pki_response_hex": uncompressed, "authentikey_response_hex": identity["authentikey_response_plaintext"][:-2] + "00", "expect": "reject"},
             {"id": "risk_confirmation_declined", "pki_response_hex": uncompressed, "authentikey_response_hex": identity["authentikey_response_plaintext"], "expect": "end_without_seed_write"},
             {"id": "no_pin_pki", "state": "setup_pin_unverified", "ins": "98", "expect_sw": "9c06"},

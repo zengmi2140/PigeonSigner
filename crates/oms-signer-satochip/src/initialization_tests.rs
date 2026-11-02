@@ -1004,6 +1004,17 @@ fn initialization_identity_verification_consumes_both_card_responses_before_risk
 fn initialization_identity_replays_all_external_positive_and_negative_vectors() {
     let vectors = json("init");
     let cases = vectors["identity"]["cases"].as_array().unwrap();
+    let wrong_length_response = bytes(
+        &cases
+            .iter()
+            .find(|case| case["id"] == "wrong_authentikey_x_length")
+            .unwrap()["authentikey_response_hex"],
+    );
+    assert!(
+        wrong_length_response.len() >= 2 + 32 + 2 + 8,
+        "wrong-length vector must pass the parser minimum-size guard"
+    );
+    assert_eq!(&wrong_length_response[..2], &[0, 31]);
     let alternate = cases
         .iter()
         .find(|case| case["id"] == "different_authentikey")
