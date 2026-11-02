@@ -106,17 +106,17 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {state().page==HostPage.ADDRESS}
     click("返回")
     await {state().page==HostPage.WALLET}
-    click("网络与账户");click("账户编号加一");click("应用")
+    click("账户设置");click("账户编号加一");click("应用")
     await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}
     check(state().accountExport==null && state().addressLookup==null)
     click("导出账户")
     await {!state().busy && state().accountExport!=null}
     check(state().accountExport?.text==golden("signet",1).text)
-    click("完成");click("网络与账户");click("比特币主网");click("账户编号减一");click("应用")
-    await {!state().busy && state().wallet?.network==AppNetwork.BITCOIN && state().wallet?.account?.toInt()==0}
+    click("完成");click("账户设置");click("账户编号减一");click("应用")
+    await {!state().busy && state().wallet?.network==AppNetwork.SIGNET && state().wallet?.account?.toInt()==0}
     click("导出账户")
     await {!state().busy && state().accountExport!=null}
-    check(state().accountExport?.text==golden("bitcoin",0).text)
+    check(state().accountExport?.text==golden("signet",0).text)
     val now=java.util.concurrent.atomic.AtomicLong(0)
     val expired=org.oms.signer.camera.PublicQrScanner(true,{now.get()})
     try {

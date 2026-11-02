@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,9 +67,11 @@ import org.oms.signer.ui.transaction.SigningScreen
 
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
 
-private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
+private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
+    HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
 private val backPages = setOf(
-    HostPage.CAMERA_CHECK, HostPage.IMPORT, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
+    HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
+    HostPage.IMPORT, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.ADDRESS, HostPage.ADDRESS_RESULT,
     HostPage.ACCOUNT_QR, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.ACCOUNT,
 )
@@ -167,6 +170,8 @@ internal fun SignerApp(
                 busy = state.busy,
                 onBack = back,
                 onEnd = session::requestEnd,
+                network = if (state.page == HostPage.HOME && !paused && !gated && state.error == null) state.homeNetwork else null,
+                onNetwork = session::selectHomeNetwork,
             )
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
             Box(Modifier.weight(1f)) {
@@ -182,11 +187,14 @@ internal fun SignerApp(
                             onClick = if (cameraPermission.blocked) openSettings else requestCamera)
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings)
-                    state.error != null && state.page != HostPage.SEED_ERROR -> ErrorPage(state, session)
+                    state.error != null && state.page !in setOf(HostPage.SEED_ERROR, HostPage.ENDED) -> ErrorPage(state, session)
                     else -> when (state.page) {
                         HostPage.GUIDE -> GuidePage(session)
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings, completeGuide)
-                        HostPage.HOME -> HomePage(state, session, nfcState.availability, wordList)
+                        HostPage.HOME -> HomePage(state, session, nfcState.availability)
+                        HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
+                        HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
+                        HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> CardTapScreen(state, session, nfcState, firstUse = true)
@@ -231,6 +239,9 @@ internal fun SignerApp(
 
 private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "相机检查"
+    HostPage.CARD_TYPES -> "选择卡片"
+    HostPage.CARD_VERSION -> "Satochip 协议"
+    HostPage.CARD_ACTIONS -> "Satochip"
     HostPage.IMPORT -> "导入种子"
     HostPage.SEED_SCAN -> "扫描种子"
     HostPage.WORDS -> "第 ${state.wordCount + 1} / ${state.targetWords} 词"
@@ -241,7 +252,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.ADDRESS_SCAN -> "扫描核验"
     HostPage.ADDRESS_RESULT -> "核验结果"
     HostPage.ACCOUNT_QR -> "导出账户"
-    HostPage.ACCOUNT -> "网络与账户"
+    HostPage.ACCOUNT -> "账户设置"
     HostPage.ADDRESS_DETAIL -> "逐字核对"
     HostPage.REJECTED -> "交易被拒绝"
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
@@ -251,7 +262,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
 
 @Composable private fun TopBar(
     title: String?, showBack: Boolean, chip: String, sessionLabel: String?, showEnd: Boolean, busy: Boolean,
-    onBack: () -> Unit, onEnd: () -> Unit,
+    onBack: () -> Unit, onEnd: () -> Unit, network: AppNetwork?, onNetwork: (AppNetwork) -> Unit,
 ) {
     Row(
         Modifier
@@ -290,6 +301,12 @@ private fun barTitle(state: HostState): String? = when (state.page) {
             )
         }
         TopChip(chip)
+        if (network != null) {
+            Chip("主网", Modifier.semantics { selected = network == AppNetwork.BITCOIN },
+                selected = network == AppNetwork.BITCOIN, enabled = !busy) { onNetwork(AppNetwork.BITCOIN) }
+            Chip("Signet", Modifier.semantics { selected = network == AppNetwork.SIGNET },
+                selected = network == AppNetwork.SIGNET, enabled = !busy) { onNetwork(AppNetwork.SIGNET) }
+        }
         if (showEnd) {
             TextButton(
                 onClick = onEnd,
@@ -359,7 +376,10 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 
 @Composable private fun EndedPage(state: HostState) {
     Page {
-        if (state.externalConnection) {
+        if (state.error == org.oms.signer.session.HostError.INTERNAL) {
+            Title("会话已结束")
+            Sub("内部网络状态不一致。会话正在清理，应用随后退出。")
+        } else if (state.externalConnection) {
             BigMark(Mark.ALERT)
             Title("检测到外部连接")
             Sub("${connectionSummary(state.connectivity).ifEmpty { "外部连接已开启" }}。当前会话已结束，内存中的钱包与交易已销毁，应用随即退出。")
@@ -440,16 +460,44 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun HomePage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>) {
+@Composable private fun HomePage(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
         Title("选择签名方式")
         Sub("本机不保存钱包。")
         ModeCard("种子", "扫描种子二维码或输入助记词", enabled = !state.busy, onClick = session::beginImport)
-        ModeCard("Satochip 卡片", cardEntryMessage(nfc) ?: "私钥留在卡内，贴卡签名",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED, onClick = session::showCardFirstTap)
-        ModeCard("初始化卡片", cardEntryMessage(nfc) ?: "为空白 Satochip 写入种子，仅用于无资金测试",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED) { session.beginCardInit(wordList) }
-        Quiet("重置卡片 · 恢复出厂", enabled = !state.busy && nfc == NfcAvailability.ENABLED, onClick = session::beginCardReset)
+        ModeCard("卡片", cardEntryMessage(nfc) ?: "使用 Satochip 卡片签名或管理卡片",
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED, onClick = session::showCardTypes)
+    }
+}
+
+@Composable private fun CardTypesPage(state: HostState, session: SessionController, nfc: NfcAvailability) {
+    Page {
+        Title("选择卡片")
+        Sub(cardEntryMessage(nfc) ?: "选择卡片类型。")
+        ModeCard("Satochip", "签名与卡片管理", enabled = !state.busy && nfc == NfcAvailability.ENABLED,
+            onClick = session::showCardVersions)
+        ModeCard("Keycard", "尚未支持", enabled = false) { }
+    }
+}
+
+@Composable private fun CardVersionPage(state: HostState, session: SessionController, nfc: NfcAvailability) {
+    Page {
+        Title("选择协议版本")
+        Sub(cardEntryMessage(nfc) ?: "请选择卡片的 Satochip 协议版本。")
+        ModeCard("协议 0.12", "Applet 0.5", enabled = !state.busy && nfc == NfcAvailability.ENABLED,
+            onClick = session::showCardActions)
+        ModeCard("协议 0.16", "尚未支持", enabled = false) { }
+    }
+}
+
+@Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>) {
+    val enabled = !state.busy && nfc == NfcAvailability.ENABLED
+    Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
+        Title("Satochip")
+        Sub(cardEntryMessage(nfc) ?: "协议 0.12 · Applet 0.5")
+        ModeCard("签名交易", "读取卡片钱包并签名", enabled = enabled, onClick = session::showCardFirstTap)
+        ModeCard("初始化卡片", "为空白卡写入种子，仅用于无资金测试", enabled = enabled) { session.beginCardInit(wordList) }
+        Quiet("重置卡片 · 恢复出厂", enabled = enabled, onClick = session::beginCardReset)
     }
 }
 

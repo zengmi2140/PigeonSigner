@@ -1205,7 +1205,7 @@ external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Lo
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1583,7 +1583,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_address() != 25734) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_walletsession_change_account() != 61822) {
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_change_account() != 19259) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization() != 2013) {
@@ -6526,7 +6526,7 @@ public interface WalletSessionInterface {
 
     fun `address`(`chain`: AddressChain, `index`: kotlin.UInt): kotlin.String
 
-    fun `changeAccount`(`network`: AppNetwork, `account`: kotlin.UInt)
+    fun `changeAccount`(`account`: kotlin.UInt)
 
     /**
      * Revokes the active card tap without ending the wallet or transaction flow.
@@ -6695,13 +6695,13 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
-    @Throws(SessionException::class)override fun `changeAccount`(`network`: AppNetwork, `account`: kotlin.UInt)
+    @Throws(SessionException::class)override fun `changeAccount`(`account`: kotlin.UInt)
         =
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_change_account(
         it,
-        FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+        FfiConverterUInt.lower(`account`),_status)
 }
     }
 

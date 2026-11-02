@@ -38,12 +38,12 @@ fn reviewed_transaction_is_frozen_and_bound_to_the_current_wallet() {
     assert_eq!(review.payments[0].amount_btc, "0.01000000");
     assert!(review.warnings.is_empty());
     assert_eq!(review.fee_rate, "35.4");
-    wallet.change_account(AppNetwork::Signet, 1).unwrap();
+    wallet.change_account(1).unwrap();
     assert!(matches!(
         transaction.review(),
         Err(SessionError::InvalidState)
     ));
-    wallet.change_account(AppNetwork::Signet, 0).unwrap();
+    wallet.change_account(0).unwrap();
     assert!(matches!(
         transaction.review(),
         Err(SessionError::InvalidState)

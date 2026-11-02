@@ -111,7 +111,10 @@ open class HostInstrumentation : Instrumentation() {
                 }
             }
             val active = activity
-            runOnMainSync { active.session.beginImport() }
+            runOnMainSync {
+                if (mode == "typed" || mode == "matrix") active.session.selectHomeNetwork(org.oms.signer.bindings.AppNetwork.BITCOIN)
+                active.session.beginImport()
+            }
             await { !active.session.state.value.busy && active.session.state.value.page == HostPage.IMPORT }
             val controller = AtomicReference<Any>()
             runOnMainSync { controller.set(active.session) }
@@ -211,8 +214,6 @@ open class HostInstrumentation : Instrumentation() {
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.ACCOUNT }
                 val receiveAddress = current.session.state.value.receiveAddress
                 checkNotNull(receiveAddress)
-                typedClick(current, "比特币主网")
-                await { hasText("比特币主网") }
                 typedClick(current, "应用")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WALLET }
                 check(current.session.state.value.receiveAddress == expectedAddress) { "external wallet address mismatch" }
@@ -246,11 +247,10 @@ open class HostInstrumentation : Instrumentation() {
                 SystemClock.sleep(40000)
                 error("session process survived termination deadline")
             }
+            sendStatus(1, Bundle().apply { putString("ready", "empty-import-cancel"); putInt("pid", android.os.Process.myPid()) })
             runOnMainSync { current.session.cancelEmptyImport() }
-            await { current.session.state.value.page == HostPage.HOME }
-            result.putString("result", "PASS: host navigation, secure window, permissions, retained ViewModel and empty-import cancellation")
-            finished.set(true)
-            finish(Activity.RESULT_OK, result)
+            SystemClock.sleep(40000)
+            error("empty-import cancellation did not terminate the process")
         } catch (failure: Throwable) {
             val writer = java.io.StringWriter()
             failure.printStackTrace(java.io.PrintWriter(writer))

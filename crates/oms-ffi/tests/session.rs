@@ -9,6 +9,29 @@ fn entry() -> std::sync::Arc<SeedEntry> {
 }
 
 #[test]
+fn changing_account_preserves_the_session_network() {
+    for network in [AppNetwork::Bitcoin, AppNetwork::Signet] {
+        let seed = entry();
+        seed.finish_words().unwrap();
+        let fingerprint = seed.choose_passphrase(vec![]).unwrap();
+        let wallet = seed.confirm(fingerprint, network, 0).unwrap();
+        wallet.change_account(1).unwrap();
+        let snapshot = wallet.snapshot().unwrap();
+        assert_eq!(snapshot.network, network);
+        assert_eq!(snapshot.account, 1);
+        assert_eq!(
+            snapshot.path,
+            if network == AppNetwork::Bitcoin {
+                "m/84h/0h/1h"
+            } else {
+                "m/84h/1h/1h"
+            }
+        );
+        wallet.end_session();
+    }
+}
+
+#[test]
 fn wallet_requires_confirmation_and_matches_bip84() {
     let entry = entry();
     assert_eq!(
@@ -38,12 +61,12 @@ fn wallet_requires_confirmation_and_matches_bip84() {
             .matches
     );
     assert_eq!(session.snapshot().unwrap().path, "m/84h/0h/0h");
-    session.change_account(AppNetwork::Signet, 0).unwrap();
+    session.change_account(1).unwrap();
     assert!(
         session
             .address(AddressChain::Receive, 0)
             .unwrap()
-            .starts_with("tb1q")
+            .starts_with("bc1q")
     );
     session.end_session();
     assert!(matches!(
@@ -82,7 +105,7 @@ fn close_races_with_account_reads_without_resurrecting_the_wallet() {
     let fingerprint = entry.choose_passphrase(vec![]).unwrap();
     let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
     assert_eq!(
-        wallet.change_account(AppNetwork::Bitcoin, 1 << 31),
+        wallet.change_account(1 << 31),
         Err(SessionError::InvalidAccount)
     );
     assert_eq!(

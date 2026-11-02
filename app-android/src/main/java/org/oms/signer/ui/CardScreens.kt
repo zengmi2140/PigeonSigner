@@ -176,7 +176,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 ) {
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability) ?: "" else cardNfcMessage(nfcState.status)
-    val accountChange = state.cardMode && state.cardTargetNetwork != null && state.cardTargetAccount != null
+    val accountChange = state.cardMode && state.cardTargetAccount != null
     val details = if (firstUse) listOf(
         "本会话首次贴卡时，Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以 PIN 会在尚未确认对端身份的通道中发送。",
         "附近如有中继设备冒充卡片，可能读到这次 PIN，并在贴卡期间让真卡签署交易。请只在可信环境中贴卡。",
@@ -189,7 +189,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     )
     val summary = if (firstUse) "首次贴卡时卡片身份尚未认证，请在可信环境中操作" else "新的贴卡会先核对本会话锁定的卡片身份"
     @Composable fun ColumnScope.Context() {
-        if (accountChange) Sub("切换到 ${networkName(state.cardTargetNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
+        if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
         state.cardMessage?.let { Sub(it) }
         if (!nfcReady) cardEntryMessage(nfcState.availability)?.let { Sub(it) }
         else if (nfcState.status in setOf(NfcReaderStatus.UNSUPPORTED_TAG, NfcReaderStatus.CONNECTION_FAILED)) Sub(cardNfcMessage(nfcState.status))
@@ -235,7 +235,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         Sub("与这张卡的钱包记录或桌面钱包一致才确认。")
         Spacer(Modifier.height(24.dp))
         Fingerprint(state.cardFingerprintPreview ?: "")
-        Tiny("主密钥指纹 · ${networkName(state.cardTargetNetwork)} · 账户 ${state.cardTargetAccount ?: 0u}")
+        Tiny("主密钥指纹 · ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount ?: 0u}")
         Spacer(Modifier.height(16.dp))
         Column {
             KeyValue("卡片身份", shortKey(state.cardAuthentikey))

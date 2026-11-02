@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
             }
         })[SessionController::class.java]
+        if (savedInstanceState != null) session.resetHomeNetworkAfterRecreation()
         session.background()
         session.updateCameraPermission(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
@@ -108,6 +109,9 @@ class MainActivity : ComponentActivity() {
                 when (state.page) {
                     HostPage.CAMERA_CHECK -> session.showGuide()
                     HostPage.HOME, HostPage.GUIDE -> session.endSession()
+                    HostPage.CARD_TYPES -> session.backToHome()
+                    HostPage.CARD_VERSION -> session.backToCardTypes()
+                    HostPage.CARD_ACTIONS -> session.backToCardVersions()
                     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
                     HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()

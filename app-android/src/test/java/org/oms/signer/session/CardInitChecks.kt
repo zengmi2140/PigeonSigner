@@ -51,7 +51,7 @@ private open class Handle : AutoCloseable {
     val erased get() = cancels > 0
 }
 
-private class FakeGeneration(var count: Int) : Handle(), CardInitGenerationPort {
+private class FakeGeneration(var count: Int, private val expectedNetwork: AppNetwork) : Handle(), CardInitGenerationPort {
     var regenerations = 0
     var words = wordsFor(count, 0)
     val entered = IntArray(24) { -1 }
@@ -71,9 +71,9 @@ private class FakeGeneration(var count: Int) : Handle(), CardInitGenerationPort 
     override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
         passphrases += passphrase
         passphrases += confirmation
-        check(network == AppNetwork.SIGNET && account == 0u)
+        check(network == expectedNetwork && account == 0u)
         if (!passphrase.contentEquals(confirmation)) throw CardInitException.PassphraseMismatch()
-        return FakeMaterial().also { material = it }
+        return FakeMaterial(network).also { material = it }
     }
     override fun cancel() { cancels++ }
     companion object {
@@ -81,10 +81,11 @@ private class FakeGeneration(var count: Int) : Handle(), CardInitGenerationPort 
     }
 }
 
-private class FakeBackup : Handle(), CardInitBackupPort {
+private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SIGNET) : Handle(), CardInitBackupPort {
     val words = mutableListOf<Int>()
     var passphrase: ByteArray? = null
     var checksumFails = false
+    var resultNetwork = expectedNetwork
     override fun pushWord(index: Int) { words += index }
     override fun popWord() { words.removeAt(words.lastIndex) }
     override fun clearWords() = words.clear()
@@ -92,18 +93,19 @@ private class FakeBackup : Handle(), CardInitBackupPort {
     override fun wordCount() = words.size
     override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
         this.passphrase = passphrase
-        return FakeMaterial()
+        check(network == expectedNetwork && account == 0u)
+        return FakeMaterial(resultNetwork)
     }
     override fun cancel() { cancels++ }
 }
 
-private class FakeMaterial : Handle(), CardInitMaterialPort {
+private class FakeMaterial(private val network: AppNetwork = AppNetwork.SIGNET) : Handle(), CardInitMaterialPort {
     val kinds = mutableListOf<CardInitPinKind>()
     val confirmations = mutableListOf<Boolean>()
     val sessions = mutableListOf<FakeSession>()
     var nextSession: () -> FakeSession = { FakeSession() }
     var beginFailure: Exception? = null
-    override fun account() = CardInitAccount(AppNetwork.SIGNET, 0u, "m/84h/1h/0h",
+    override fun account() = CardInitAccount(network, 0u, if (network == AppNetwork.BITCOIN) "m/84h/0h/0h" else "m/84h/1h/0h",
         byteArrayOf(0x64, 0xd6.toByte(), 0xb6.toByte(), 0x90.toByte()), "tpub", ByteArray(33))
     override fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort {
         beginFailure?.let { beginFailure = null; throw it }
@@ -179,7 +181,7 @@ private class FakeSetup : Handle(), CardSetupPort {
     override fun cancel() { cancels++; step = CardInitStep.ENDED }
 }
 
-private class FakePorts : CardInitPorts {
+private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : CardInitPorts {
     val generations = mutableListOf<FakeGeneration>()
     val backups = mutableListOf<FakeBackup>()
     var inspections = 0
@@ -193,9 +195,9 @@ private class FakePorts : CardInitPorts {
     }
     override fun generate(wordCount: Int): CardInitGenerationPort {
         generateFailure?.let { throw it }
-        return FakeGeneration(wordCount).also { generations += it }
+        return FakeGeneration(wordCount, network).also { generations += it }
     }
-    override fun backupEntry(): CardInitBackupPort = FakeBackup().also { backups += it }
+    override fun backupEntry(): CardInitBackupPort = FakeBackup(network).also { backups += it }
     override fun inspect(channel: CardChannel): CardInitCardState {
         inspections++
         try { return nextState() } finally { channel.close() }
@@ -222,10 +224,10 @@ private fun prepareCard(flow: CardInitFlow, host: FakeHost) {
     check(flow.current.stage == CardInitStage.SOURCE)
 }
 
-private class Rig(val words: List<String>, prepare: Boolean = true) {
-    val ports = FakePorts()
+private class Rig(val words: List<String>, prepare: Boolean = true, network: AppNetwork = AppNetwork.SIGNET) {
+    val ports = FakePorts(network)
     val host = FakeHost()
-    val flow = CardInitFlow(ports, host).also { it.start(words) }
+    val flow = CardInitFlow(ports, host, network).also { it.start(words) }
     val view get() = flow.current
     init { if (prepare) { prepareCard(flow, host); ports.nextState = { CardInitCardState.NEEDS_SEED } } }
     fun generation() = ports.generations.last()
@@ -617,6 +619,32 @@ private fun backupEntryPaths(words: List<String>) {
     check(rig.view.stage == CardInitStage.IDENTIFY && scanned.erased)
 }
 
+private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
+    for (network in listOf(AppNetwork.SIGNET, AppNetwork.BITCOIN)) {
+        val expectedPath = if (network == AppNetwork.BITCOIN) "m/84h/0h/0h" else "m/84h/1h/0h"
+        val generated = Rig(words, network = network)
+        generated.generateAndVerify()
+        generated.flow.skipPassphrase(); generated.host.drain()
+        check(generated.view.account?.network == network && generated.view.account?.path == expectedPath)
+        generated.flow.close().forEach(CardInitFlow::dispose)
+
+        val imported = Rig(words, network = network)
+        imported.flow.chooseBackup(); imported.host.drain()
+        imported.flow.startBackupWords(12); imported.host.drain()
+        repeat(12) { imported.enterWord(it * 3) }
+        imported.flow.skipPassphrase(); imported.host.drain()
+        check(imported.view.account?.network == network && imported.view.account?.path == expectedPath)
+        imported.flow.close().forEach(CardInitFlow::dispose)
+    }
+    val wrong = Rig(words, network = AppNetwork.BITCOIN)
+    wrong.flow.chooseBackup(); wrong.host.drain()
+    wrong.ports.backups.single().resultNetwork = AppNetwork.SIGNET
+    wrong.flow.startBackupWords(12); wrong.host.drain()
+    repeat(12) { wrong.enterWord(it * 3) }
+    wrong.flow.skipPassphrase(); wrong.host.drain()
+    check(wrong.view.stage == CardInitStage.STOPPED && wrong.view.notice?.problem == CardInitProblem.INTERNAL)
+}
+
 /** The production ports over the host Rust library: public A-014 vector backup and a fresh generation. */
 private fun rustPorts(words: List<String>) {
     val host = FakeHost()
@@ -627,7 +655,7 @@ private fun rustPorts(words: List<String>) {
         }
         override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup()
     }
-    val flow = CardInitFlow(ports, host)
+    val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
     fun enter(index: Int) {
         for (letter in words[index].take(4)) flow.typeLetter(letter)
         flow.selectWord(index, flow.current.inputRevision)
@@ -700,6 +728,7 @@ fun main() {
     lateResultsAreDiscarded(words)
     foregroundLossIgnoresInput(words)
     backupEntryPaths(words)
+    sessionNetworksReachBothInitializationSources(words)
     sessionControllerEntry(words)
     rustPorts(words)
     println("PASS: card init flow routing, single write, stale taps, material return, failure notices, buffer zeroing and Rust ports")

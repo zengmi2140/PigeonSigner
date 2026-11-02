@@ -141,6 +141,7 @@ private class WriteReport(
 class CardInitFlow internal constructor(
     private val ports: CardInitPorts,
     private val host: CardInitHost,
+    private val network: AppNetwork,
 ) {
     private var view = CardInitView()
     private var dictionary: List<String> = emptyList()
@@ -517,7 +518,7 @@ class CardInitFlow internal constructor(
         val current = generation
         if (current == null) { passphrase.fill(0); confirmation.fill(0); return }
         val used = passphrase.isNotEmpty()
-        launch(work = { current.finish(passphrase, confirmation, NETWORK, ACCOUNT) },
+        launch(work = { current.finish(passphrase, confirmation, network, ACCOUNT) },
             cleanup = { passphrase.fill(0); confirmation.fill(0) }, discard = ::dispose) { result ->
             result.onSuccess { handle ->
                 generation = null
@@ -544,7 +545,7 @@ class CardInitFlow internal constructor(
         val current = backup
         if (current == null) { passphrase.fill(0); return }
         val used = passphrase.isNotEmpty()
-        launch(work = { current.choosePassphrase(passphrase, NETWORK, ACCOUNT) },
+        launch(work = { current.choosePassphrase(passphrase, network, ACCOUNT) },
             cleanup = { passphrase.fill(0) }, discard = ::dispose) { result ->
             // Rust ends the entry whether or not derivation succeeds.
             backup = null
@@ -556,6 +557,10 @@ class CardInitFlow internal constructor(
     private fun acceptMaterial(handle: CardInitMaterialPort, used: Boolean, next: CardInitStage) {
         material = handle
         val account = handle.account()
+        if (account.network != network || account.account != ACCOUNT) {
+            stop(IllegalStateException("Initialization account does not match the session"))
+            return
+        }
         publish(view.copy(stage = next, account = account, passphraseUsed = used, passphraseLength = 0,
             unicodeDigits = 0, notice = null))
     }
@@ -957,8 +962,7 @@ class CardInitFlow internal constructor(
     }
 
     companion object {
-        /** Initialization is for fund-free tests (docs/02 section 5.1); readback uses the signet account 0 path. */
-        val NETWORK = AppNetwork.SIGNET
+        /** Initialization is for fund-free tests (docs/02 section 5.1). */
         const val ACCOUNT = 0u
 
         /** Erases without freeing; safe while another call on the handle is still returning. */

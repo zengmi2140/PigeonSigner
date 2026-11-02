@@ -87,8 +87,8 @@ fn install_fake_authorization(
     );
 }
 
-fn fake_card_tap_authorization(
-    signer: Arc<TestSeedSigner>,
+fn fake_card_tap_authorization<S: Signer + 'static>(
+    signer: Arc<S>,
     channel_state: Arc<ProbeState>,
 ) -> Arc<crate::CardTapAuthorization> {
     let signer: Arc<dyn Signer> = signer;
@@ -98,6 +98,136 @@ fn fake_card_tap_authorization(
         || {},
     );
     crate::CardTapAuthorization::from_authorization_for_test(authorization, TEST_AUTHENTIKEY)
+}
+
+struct RecordingAccountSigner {
+    accounts: Vec<AccountInfo>,
+    fail_once: AtomicBool,
+    paths: Mutex<Vec<DerivationPath>>,
+}
+
+impl Signer for RecordingAccountSigner {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            backend_id: "public-account-fixture",
+            algorithms: vec![],
+            script_types: vec![],
+        }
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        self.paths.lock().unwrap().push(path.clone());
+        if self.fail_once.swap(false, Ordering::SeqCst) {
+            return Err(SignerError::Disconnected);
+        }
+        self.accounts
+            .iter()
+            .find(|account| &account.path == path)
+            .cloned()
+            .ok_or(SignerError::InvalidPath)
+    }
+
+    fn sign(
+        &self,
+        _: &SigningPlan,
+        _: &dyn SignProgressListener,
+        _: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        Err(SignerError::Unsupported)
+    }
+}
+
+fn public_fixture_bytes<const N: usize>(value: &serde_json::Value) -> [u8; N] {
+    let text = value.as_str().unwrap().as_bytes();
+    assert_eq!(text.len(), N * 2);
+    std::array::from_fn(|index| {
+        u8::from_str_radix(
+            std::str::from_utf8(&text[index * 2..index * 2 + 2]).unwrap(),
+            16,
+        )
+        .unwrap()
+    })
+}
+
+#[test]
+fn card_account_retry_and_change_keep_the_selected_network() {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/qr/native-accounts.json"
+    ))
+    .unwrap();
+    for (app_network, network, name) in [
+        (AppNetwork::Bitcoin, Network::Bitcoin, "bitcoin"),
+        (AppNetwork::Signet, Network::Signet, "signet"),
+    ] {
+        let signer = Arc::new(RecordingAccountSigner {
+            accounts: (0..=1)
+                .map(|number| {
+                    let case = vectors["cases"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|case| case["network"] == name && case["account"] == number)
+                        .unwrap();
+                    AccountInfo {
+                        master_fingerprint: public_fixture_bytes(&case["fingerprint"]),
+                        path: bip84_account_path(network, number).unwrap(),
+                        parent_fingerprint: public_fixture_bytes(&case["parent_fingerprint"]),
+                        chain_code: public_fixture_bytes(&case["chain_code"]),
+                        public_key: public_fixture_bytes(&case["public_key"]),
+                    }
+                })
+                .collect(),
+            fail_once: AtomicBool::new(true),
+            paths: Mutex::new(Vec::new()),
+        });
+        let failed_channel = Arc::new(ProbeState::default());
+        let failed = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&failed_channel));
+        assert!(failed.read_master_fingerprint(app_network, 0).is_err());
+        assert!(failed_channel.closed.load(Ordering::SeqCst));
+
+        let retry =
+            fake_card_tap_authorization(Arc::clone(&signer), Arc::new(ProbeState::default()));
+        let fingerprint = retry.read_master_fingerprint(app_network, 0).unwrap();
+        let wallet =
+            WalletSession::new_card_from_authorization(retry, fingerprint, app_network, 0).unwrap();
+        let expected = vectors["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["network"] == name && case["account"] == 0)
+            .unwrap();
+        assert_eq!(wallet.snapshot().unwrap().network, app_network);
+        assert_eq!(wallet.export_account().unwrap().text, expected["text_qr"]);
+        assert_eq!(
+            wallet.address(crate::AddressChain::Receive, 0).unwrap(),
+            expected["receive"][0]
+        );
+
+        let backend = wallet
+            .state
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .backend
+            .card()
+            .unwrap();
+        install_fake_authorization(
+            &backend,
+            signer.clone(),
+            CardChannelAdapter::new(Box::new(ProbeChannel(Arc::new(ProbeState::default())))),
+            || {},
+        );
+        wallet.change_account(1).unwrap();
+        assert_eq!(wallet.snapshot().unwrap().network, app_network);
+        let paths = signer.paths.lock().unwrap();
+        let account0 = bip84_account_path(network, 0).unwrap();
+        let account1 = bip84_account_path(network, 1).unwrap();
+        assert!(paths.iter().filter(|path| **path == account0).count() >= 3);
+        assert!(paths.contains(&account1));
+        drop(paths);
+        wallet.end_session();
+    }
 }
 
 fn wallet_with_card_backend(
@@ -811,10 +941,7 @@ fn closing_a_busy_card_authorization_unblocks_transport_and_drops_late_results()
     started_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("transport started");
-    assert_eq!(
-        wallet.change_account(AppNetwork::Signet, 1),
-        Err(crate::SessionError::Busy)
-    );
+    assert_eq!(wallet.change_account(1), Err(crate::SessionError::Busy));
     assert_eq!(
         transaction.sign(transaction_id, Box::new(NoEvents)),
         Err(crate::SessionError::Busy)

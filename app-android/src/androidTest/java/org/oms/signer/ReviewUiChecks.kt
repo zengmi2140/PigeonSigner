@@ -15,13 +15,13 @@ fun checkReviewUi(test: Instrumentation) {
     val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await{activity.hasWindowFocus()}
     val host=activity.session
-    test.runOnMainSync{host.beginImport()};ui.await{!host.state.value.busy}
+    test.runOnMainSync{host.selectHomeNetwork(AppNetwork.BITCOIN);host.beginImport()};ui.await{!host.state.value.busy}
     test.runOnMainSync{host.showSeedScanner()}
     val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(candidate)}
     ui.click("跳过 passphrase");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
     ui.click("一致，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-    test.runOnMainSync{host.changeAccount(AppNetwork.BITCOIN,0u)};ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+    test.runOnMainSync{host.changeAccount(0u)};ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val wanted=java.util.HashSet<String>()
     wanted.add("NORMAL-4_multi_input");wanted.add("TX-17");wanted.add("XTRAS.MIXED_INPUT_TYPES")
     wanted.add("XTRAS.OP_RETURN_DIRECT_PUSH");wanted.add("XTRAS.LOCKTIME_FUTURE");wanted.add("TX-11.v0_bech32m")

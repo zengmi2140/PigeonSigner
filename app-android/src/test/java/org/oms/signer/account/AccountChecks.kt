@@ -19,6 +19,21 @@ import com.sparrowwallet.hummingbird.registry.CryptoCoinInfo
 import com.sparrowwallet.hummingbird.registry.ScriptExpression
 
 fun main()=runBlocking {
+    val permittedSignetLiterals = mapOf(
+        "session/SessionController.kt" to listOf("private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET"),
+        "ui/WalletScreens.kt" to listOf("if (network == AppNetwork.SIGNET)"),
+        "ui/transaction/ReviewScreen.kt" to listOf("if (review.network == AppNetwork.SIGNET)"),
+        "ui/SignerApp.kt" to listOf("state.wallet?.network == AppNetwork.SIGNET", "it.network == AppNetwork.SIGNET",
+            "network == AppNetwork.SIGNET", "onNetwork(AppNetwork.SIGNET)"),
+    )
+    val sources=java.io.File("src/main/java/org/oms/signer")
+    check(sources.isDirectory)
+    sources.walkTopDown().filter { it.extension=="kt" }.forEach { file ->
+        val allowed=permittedSignetLiterals[file.relativeTo(sources).invariantSeparatorsPath].orEmpty()
+        file.readLines().filter { "AppNetwork.SIGNET" in it }.forEach { line ->
+            check(allowed.any { it in line }) { "unexpected fixed Signet in ${file.name}: $line" }
+        }
+    }
     val input=DataInputStream(FileInputStream("build/generated/qr-fixtures/account.bin"))
     val fingerprint:String;val text:String;val receive:List<String>;val change:List<String>;val frames:List<String>
     try {
@@ -34,14 +49,25 @@ fun main()=runBlocking {
     val expectedNative=native.single {it.network==AppNetwork.SIGNET && it.account==0u}
     val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits=0
-    val host=SessionController(true,dispatcher,{exits++})
+    var host=SessionController(true,dispatcher,{exits++})
     suspend fun idle()=withTimeout(5000) {while(host.state.value.busy)delay(1)}
-    host.beginImport();idle();host.showSeedScanner()
-    val candidate=SeedEntry()
-    repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
-    host.acceptScannedSeed(candidate);host.choosePassphrase(byteArrayOf());idle()
-    check(host.state.value.fingerprint==fingerprint)
-    host.confirmFingerprint();idle();host.changeAccount(AppNetwork.SIGNET,0u);idle()
+    suspend fun startWallet(network:AppNetwork) {
+        host.selectHomeNetwork(network)
+        host.beginImport();idle();host.showSeedScanner()
+        val candidate=SeedEntry()
+        repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
+        host.acceptScannedSeed(candidate);host.choosePassphrase(byteArrayOf());idle()
+        check(host.state.value.fingerprint==fingerprint)
+        host.confirmFingerprint();idle();host.changeAccount(0u);idle()
+        check(host.state.value.wallet?.network==network)
+    }
+    suspend fun restartWallet(network:AppNetwork) {
+        val prior=exits
+        host.endSession();withTimeout(5000){while(exits==prior)delay(1)}
+        host=SessionController(true,dispatcher,{exits++})
+        startWallet(network)
+    }
+    startWallet(AppNetwork.SIGNET)
     host.showAccountQr();idle()
     val exported=checkNotNull(host.state.value.accountExport)
     check(exported.text==expectedNative.text)
@@ -55,7 +81,8 @@ fun main()=runBlocking {
     check(legacyKey.useInfo.network==CryptoCoinInfo.Network.TESTNET)
     fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it.toInt() and 255)}
     for(case in native) {
-        host.returnToWallet();host.showAccountSettings();host.changeAccount(case.network,case.account);idle()
+        if(host.state.value.wallet?.network!=case.network) restartWallet(case.network)
+        host.returnToWallet();host.showAccountSettings();host.changeAccount(case.account);idle()
         host.showAccountQr();idle();val value=checkNotNull(host.state.value.accountExport)
         check(value.text==case.text && hex(value.publicKey)==case.key && hex(value.chainCode)==case.chain && hex(value.parentFingerprint)==case.parent)
         for(density in listOf(10,30,120)) {
@@ -75,7 +102,8 @@ fun main()=runBlocking {
             check(host.state.value.addressRows.take(3)==(if(chain==AddressChain.RECEIVE)case.receive else case.change))
         }
     }
-    host.returnToWallet();host.showAccountSettings();host.changeAccount(AppNetwork.SIGNET,0u);idle()
+    if(host.state.value.wallet?.network!=AppNetwork.SIGNET) restartWallet(AppNetwork.SIGNET)
+    host.returnToWallet();host.showAccountSettings();host.changeAccount(0u);idle()
     host.returnToWallet()
     check(host.state.value.accountExport==null)
     host.showAddress();idle()
@@ -106,7 +134,7 @@ fun main()=runBlocking {
     check(host.state.value.addressLookup?.invalid==true)
     host.returnToAddressList();check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressLookup==null)
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address(expectedNative.change[1]));idle()
-    host.returnToWallet();host.showAccountSettings();host.changeAccount(AppNetwork.BITCOIN,0u);idle()
+    restartWallet(AppNetwork.BITCOIN)
     check(host.state.value.accountExport==null && host.state.value.addressLookup==null && host.state.value.addressRows.isEmpty())
     host.showAccountQr();idle()
     val main=checkNotNull(host.state.value.accountExport)
@@ -115,7 +143,8 @@ fun main()=runBlocking {
     repeat(encoder.partCount) {decoder.receivePart(encoder.nextPart())};encoder.close()
     val mainKey=(decoder.result.ur.decodeFromRegistry() as CryptoAccount).outputDescriptors[0].hdKey
     check(mainKey.useInfo==null || mainKey.useInfo.network==CryptoCoinInfo.Network.MAINNET)
-    host.endSession();withTimeout(5000){while(exits==0)delay(1)}
+    val prior=exits
+    host.endSession();withTimeout(5000){while(exits==prior)delay(1)}
     check(host.state.value.accountExport==null)
     println("PASS: four external account exports and Sparrow-accepted registry mapping; 24 independent addresses; paged lists; bounded scan lookup with URI/network/invalid cases; account invalidation and session close")
 }

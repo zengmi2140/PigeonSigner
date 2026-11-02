@@ -57,7 +57,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             Divider()
             ListRow(IconKind.LIST, "收款地址", "查看与核验本钱包地址", enabled = !state.busy, onClick = session::showAddress)
             ListRow(IconKind.QR, "导出账户", "在桌面钱包注册观察钱包", enabled = !state.busy, onClick = session::showAccountQr)
-            ListRow(IconKind.SETTINGS, "网络与账户", "${networkLabel(wallet.network)} · 账户 ${wallet.account}",
+            ListRow(IconKind.SETTINGS, "账户设置", "${networkLabel(wallet.network)} · 账户 ${wallet.account}",
                 enabled = !state.busy, onClick = session::showAccountSettings)
         }
         if (state.cardMode) CardWalletIdentity(state)
@@ -66,16 +66,15 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 
 @Composable internal fun AccountScreen(state: HostState, session: SessionController) {
     val wallet = state.wallet ?: return
-    var network by remember(wallet.network) { mutableStateOf(wallet.network) }
     var account by remember(wallet.account) { mutableStateOf(wallet.account) }
-    val changed = network != wallet.network || account != wallet.account
+    val changed = account != wallet.account
     Page(foot = {
-        Primary(if (state.cardMode && changed) "应用并贴卡" else "应用", enabled = !state.busy) { session.changeAccount(network, account) }
+        Primary(if (state.cardMode && changed) "应用并贴卡" else "应用", enabled = !state.busy) { session.changeAccount(account) }
     }) {
         Label("网络")
-        Segmented(listOf("signet 测试网", "比特币主网"), if (network == AppNetwork.SIGNET) 0 else 1, enabled = !state.busy) {
-            network = if (it == 0) AppNetwork.SIGNET else AppNetwork.BITCOIN
-        }
+        KeyValue("当前网络", networkLabel(wallet.network))
+        KeyValue("派生路径", wallet.path)
+        KeyValue("地址类型", "P2WPKH")
         Label("BIP84 账户")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             StepButton("−", "账户编号减一", !state.busy && account > 0u) { account -= 1u }
@@ -84,7 +83,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             StepButton("+", "账户编号加一", !state.busy && account < 0x7fffffffu) { account += 1u }
         }
         Tiny("默认账户为 0，与桌面钱包使用的账户保持一致。")
-        if (state.cardMode) Tiny("卡片钱包更改网络或账户需要重新贴卡；本会话已验证过 PIN 时无需重新输入。")
+        if (state.cardMode) Tiny("卡片钱包更改账户需要重新贴卡；本会话已验证过 PIN 时无需重新输入。")
     }
 }
 

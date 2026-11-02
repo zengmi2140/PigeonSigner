@@ -41,7 +41,7 @@ impl TransactionObserver for Observer {
             Err(oms_ffi::SessionError::Busy)
         );
         assert_eq!(
-            self.wallet.change_account(AppNetwork::Signet, 1),
+            self.wallet.change_account(1),
             Err(oms_ffi::SessionError::Busy)
         );
         assert!(matches!(

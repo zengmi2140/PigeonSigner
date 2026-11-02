@@ -110,6 +110,7 @@ fun checkTypedSession() = runBlocking {
         session.endSession()
         withTimeout(5000) { while (session.state.value.busy) delay(1) }
         session = SessionController(true, dispatcher, { exited = true })
+        session.selectHomeNetwork(AppNetwork.BITCOIN)
         session.beginImport(); idle()
         val count = vectors.readInt()
         session.startWords(count, words)
@@ -129,7 +130,7 @@ fun checkTypedSession() = runBlocking {
         idle()
         check(session.state.value.fingerprint == fingerprint) { "external fingerprint: $id" }
         session.confirmFingerprint(); idle()
-        session.changeAccount(AppNetwork.BITCOIN, 0u); idle()
+        session.changeAccount(0u); idle()
         check(session.state.value.receiveAddress == address) { "external address: $id" }
         // A new isolated host is used for the next wallet; changing seeds requires ending the session.
         session.endSession()

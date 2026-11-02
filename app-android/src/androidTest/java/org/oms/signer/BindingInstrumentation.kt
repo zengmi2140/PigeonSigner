@@ -108,7 +108,7 @@ class BindingInstrumentation : HostInstrumentation() {
             check(java.util.Arrays.equals(fingerprint, byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
             disposing(entry.confirm(fingerprint, AppNetwork.BITCOIN, 0u)) { wallet ->
                 check(wallet.address(AddressChain.RECEIVE, 0u) == "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
-                wallet.changeAccount(AppNetwork.SIGNET, 0u)
+                wallet.changeAccount(0u)
                 check(wallet.snapshot().network == AppNetwork.SIGNET)
                 val change = wallet.address(AddressChain.CHANGE, 0u)
                 check(change[0] == 't' && change[1] == 'b' && change[2] == '1' && change[3] == 'q')
@@ -181,7 +181,7 @@ class BindingInstrumentation : HostInstrumentation() {
                     check(review.feeSat == expected.getLong("fee_sat").toULong())
                     check(review.payments[0].amountSat == expected.getLong("payment_sat").toULong())
                     check(review.change[0].amountSat == expected.getLong("change_sat").toULong())
-                    wallet.changeAccount(AppNetwork.SIGNET, 1u)
+                    wallet.changeAccount(1u)
                     try {
                         transaction.review()
                         error("stale transaction remained readable")
@@ -222,7 +222,7 @@ class BindingInstrumentation : HostInstrumentation() {
                             check(transaction.status().state == SignState.SIGNING)
                             wallet.snapshot()
                             try {
-                                wallet.changeAccount(AppNetwork.SIGNET, 1u)
+                                wallet.changeAccount(1u)
                                 error("account changed during signing")
                             } catch (_: SessionException.Busy) { }
                             if (cancel) transaction.cancel()
