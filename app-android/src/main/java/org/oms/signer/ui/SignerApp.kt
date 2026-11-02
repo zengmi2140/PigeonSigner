@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -141,10 +142,18 @@ internal fun SignerApp(
     val paused = !visible || !state.foreground
     val gated = !state.connectivity.offline && state.page in entryPages
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
-    MaterialTheme(colorScheme = lightColorScheme(primary = Ink, onPrimary = Color.White,
-        secondary = Mid, background = Color.White, surface = Color.White, onSurface = Ink)) {
-        CompositionLocalProvider(LocalPageScroll provides pageScroll) {
-        Column(Modifier.fillMaxSize().background(Color.White).safeDrawingPadding()) {
+    MaterialTheme(colorScheme = lightColorScheme(primary = DeepInk, onPrimary = Color.White,
+        secondary = Mid, background = PaperColor, surface = PaperWhite, onSurface = Ink)) {
+        CompositionLocalProvider(
+            LocalPageScroll provides pageScroll,
+            LocalReducedMotion provides false,
+        ) {
+        Column(Modifier.fillMaxSize().background(PaperColor).safeDrawingPadding()) {
+            if (state.wallet?.network == AppNetwork.SIGNET && !paused && !gated && state.error == null) {
+                Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    Text("测试网模式 · Signet", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignetOchre)
+                }
+            }
             TopBar(
                 title = if (paused || gated || state.error != null) null else barTitle(state),
                 showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
@@ -159,7 +168,7 @@ internal fun SignerApp(
                 onBack = back,
                 onEnd = session::requestEnd,
             )
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Ink, trackColor = Soft)
+            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
             Box(Modifier.weight(1f)) {
                 when {
                     paused -> Page {
@@ -206,7 +215,7 @@ internal fun SignerApp(
                 }
                 if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {
                     // The page underneath keeps its camera/QR state; cover it so it cannot be used.
-                    Box(Modifier.fillMaxSize().background(Color.White))
+                    Box(Modifier.fillMaxSize().background(PaperColor))
                     Sheet(onDismiss = session::keepSession) {
                         Title("结束会话？")
                         Sub(if (state.page == HostPage.CARD_RESET) "将停止恢复出厂并退出；已发送的卡片命令无法撤销，结果未知时请先检查卡片。" else "钱包与交易会从内存中销毁，应用随后退出。")
@@ -244,23 +253,73 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     title: String?, showBack: Boolean, chip: String, sessionLabel: String?, showEnd: Boolean, busy: Boolean,
     onBack: () -> Unit, onEnd: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .background(PaperColor)
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         if (showBack) {
-            Box(Modifier.size(36.dp).clip(CircleShape).background(Soft)
-                .clickable(enabled = !busy, role = Role.Button, onClick = onBack)
-                .semantics { contentDescription = "返回" }, contentAlignment = Alignment.Center) {
-                Text("‹", fontSize = 20.sp, color = Ink)
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Soft)
+                    .border(1.dp, Line, CircleShape)
+                    .clickable(enabled = !busy, role = Role.Button, onClick = onBack)
+                    .semantics { contentDescription = "返回" },
+                contentAlignment = Alignment.Center
+            ) {
+                Text("‹", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = DeepInk)
             }
         }
-        if (title != null) Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink, maxLines = 1)
-        else Text(sessionLabel ?: "Pigeon Signer", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-            letterSpacing = 1.5.sp, color = Ink, maxLines = 1)
-        Text(chip, Modifier.border(1.dp, Ink, RoundedCornerShape(20.dp)).padding(horizontal = 9.dp, vertical = 2.dp),
-            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Ink)
-        if (showEnd) TextButton(onClick = onEnd, modifier = Modifier.semantics { contentDescription = "结束会话" }) {
-            Text("结束", fontSize = 13.sp, color = Mid)
-        } else Box(Modifier.size(8.dp))
+        if (title != null) {
+            Text(title, Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DeepInk, maxLines = 1)
+        } else {
+            Text(
+                sessionLabel ?: "Pigeon Signer",
+                Modifier.weight(1f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                color = DeepInk,
+                maxLines = 1
+            )
+        }
+        TopChip(chip)
+        if (showEnd) {
+            TextButton(
+                onClick = onEnd,
+                modifier = Modifier.semantics { contentDescription = "结束会话" },
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) {
+                Text("结束", fontSize = 13.sp, color = Mid)
+            }
+        } else {
+            Box(Modifier.size(8.dp))
+        }
+    }
+}
+
+@Composable private fun TopChip(chip: String) {
+    when (chip) {
+        "离线" -> StatusBadge("● 离线", color = OfflineGreen, backgroundColor = OfflineBg, borderColor = Color(0xffbedfd3))
+        "未断网" -> StatusBadge("未断网", color = AirmailRed, backgroundColor = Color(0xfff9e6e0), borderColor = Color(0xffefd0c8))
+        "signet" -> StatusBadge("● SIGNET", color = SignetOchre, backgroundColor = SignetBg, borderColor = SignetBannerBorder)
+        "主网" -> StatusBadge("● 主网", color = Color(0xff1f4679), backgroundColor = Color(0xffe0e9f5), borderColor = Color(0xffbcd0ea))
+        else -> Text(
+            chip,
+            Modifier
+                .border(1.dp, Line, RoundedCornerShape(20.dp))
+                .background(PaperWhite)
+                .padding(horizontal = 9.dp, vertical = 2.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = DeepInk
+        )
     }
 }
 
@@ -281,12 +340,12 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(28.dp).clip(CircleShape).background(if (pass) Ink else Color.White)
-                .then(if (pass) Modifier else Modifier.border(2.dp, Ink, CircleShape)), contentAlignment = Alignment.Center) {
-                Text(if (pass) "✓" else "✕", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (pass) Color.White else Ink)
+            Box(Modifier.size(28.dp).clip(CircleShape).background(if (pass) DeepInk else PaperWhite)
+                .then(if (pass) Modifier else Modifier.border(1.5.dp, Line, CircleShape)), contentAlignment = Alignment.Center) {
+                Text(if (pass) "✓" else "✕", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = if (pass) Color.White else DeepInk)
             }
-            Text(name, Modifier.weight(1f), fontSize = 16.sp, color = Ink)
-            Text(status, fontSize = 13.sp, color = if (pass) Mid else Ink, fontWeight = if (pass) null else FontWeight.Bold)
+            Text(name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = DeepInk)
+            Text(status, fontSize = 13.sp, color = if (pass) Mid else AirmailRed, fontWeight = if (pass) null else FontWeight.Bold)
         }
         Divider()
     }
