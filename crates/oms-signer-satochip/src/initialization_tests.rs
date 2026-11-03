@@ -744,6 +744,74 @@ fn initialization_wrong_reconnect_identity_is_rejected_before_pin() {
 }
 
 #[test]
+fn initialization_mainnet_readback_matches_external_vector_and_rejects_mismatches() {
+    let vector: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/m7-readback-mainnet.json"
+    ))
+    .unwrap();
+    for mismatch in 0..3 {
+        let expected = ExpectedCardAccount {
+            path: vector["account_path"].as_str().unwrap().parse().unwrap(),
+            account_xpub: vector["account_xpub"]
+                .as_str()
+                .unwrap()
+                .parse::<Xpub>()
+                .unwrap()
+                .encode(),
+            child_0_0_public_key: bytes(&vector["child_0_0_public_key"]).try_into().unwrap(),
+        };
+        let session = InitializationSession::new(
+            Zeroizing::new(bytes(&vector["seed_hex"]).try_into().unwrap()),
+            SecretPin::new(b"1234".to_vec()).unwrap(),
+            InitializationPinKind::Existing,
+            expected,
+        )
+        .unwrap();
+        let mut steps = first_steps(false);
+        steps.push(Step::ok(0x6C, bytes(&vector["import_response"])));
+        let wrong = json("readback");
+        let account_vector = if mismatch == 1 { &wrong } else { &vector };
+        steps.push(Step::ok(0x6D, bytes(&account_vector["account_response"])));
+        if mismatch != 1 {
+            steps.push(Step::ok(0x6D, bytes(&account_vector["parent_response"])));
+            let child_vector = if mismatch == 2 { &wrong } else { &vector };
+            steps.push(Step::ok(0x6D, bytes(&child_vector["child_response"])));
+        }
+        let card = Arc::new(ScriptCard::new(steps));
+        ready(&session, card.clone());
+        if mismatch == 0 {
+            assert_eq!(
+                session.write_and_verify(),
+                Ok(InitializationProgress::Completed)
+            );
+            assert_eq!(
+                session.termination(),
+                InitializationTermination::ReadbackMatched
+            );
+            let paths: Vec<Vec<u8>> = card
+                .commands()
+                .iter()
+                .filter(|c| c[1] == 0x6D)
+                .map(|c| c[5..].to_vec())
+                .collect();
+            assert_eq!(paths[0], hex("800000548000000080000000"));
+            assert_eq!(paths[1], hex("8000005480000000"));
+            assert_eq!(paths[2], hex("8000005480000000800000000000000000000000"));
+        } else {
+            assert_eq!(
+                session.write_and_verify(),
+                Err(InitializationError::ReadbackMismatch)
+            );
+            assert_eq!(
+                session.termination(),
+                InitializationTermination::ResultUnknownKeepBackup
+            );
+        }
+        card.assert_finished();
+    }
+}
+
+#[test]
 fn initialization_readback_mismatch_and_bad_import_responses_end_without_success() {
     for mode in 0..5 {
         let session = session(InitializationPinKind::Existing);

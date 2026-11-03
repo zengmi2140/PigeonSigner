@@ -9,6 +9,29 @@ fn entry() -> std::sync::Arc<SeedEntry> {
 }
 
 #[test]
+fn changing_account_preserves_the_session_network() {
+    for network in [AppNetwork::Bitcoin, AppNetwork::Signet] {
+        let seed = entry();
+        seed.finish_words().unwrap();
+        let fingerprint = seed.choose_passphrase(vec![]).unwrap();
+        let wallet = seed.confirm(fingerprint, network, 0).unwrap();
+        wallet.change_account(1).unwrap();
+        let snapshot = wallet.snapshot().unwrap();
+        assert_eq!(snapshot.network, network);
+        assert_eq!(snapshot.account, 1);
+        assert_eq!(
+            snapshot.path,
+            if network == AppNetwork::Bitcoin {
+                "m/84h/0h/1h"
+            } else {
+                "m/84h/1h/1h"
+            }
+        );
+        wallet.end_session();
+    }
+}
+
+#[test]
 fn wallet_requires_confirmation_and_matches_bip84() {
     let entry = entry();
     assert_eq!(
@@ -38,12 +61,12 @@ fn wallet_requires_confirmation_and_matches_bip84() {
             .matches
     );
     assert_eq!(session.snapshot().unwrap().path, "m/84h/0h/0h");
-    session.change_account(AppNetwork::Signet, 0).unwrap();
+    session.change_account(1).unwrap();
     assert!(
         session
             .address(AddressChain::Receive, 0)
             .unwrap()
-            .starts_with("tb1q")
+            .starts_with("bc1q")
     );
     session.end_session();
     assert!(matches!(
@@ -82,7 +105,7 @@ fn close_races_with_account_reads_without_resurrecting_the_wallet() {
     let fingerprint = entry.choose_passphrase(vec![]).unwrap();
     let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
     assert_eq!(
-        wallet.change_account(AppNetwork::Bitcoin, 1 << 31),
+        wallet.change_account(1 << 31),
         Err(SessionError::InvalidAccount)
     );
     assert_eq!(
@@ -160,4 +183,57 @@ fn finds_scanned_address_path_in_the_current_account() {
         session.find_address(change),
         Err(SessionError::SessionEnded)
     );
+}
+
+#[test]
+fn seed_entry_supports_word_count_switch_and_positional_edits() {
+    let entry = SeedEntry::new();
+    assert_eq!(entry.word_target(), Ok(12));
+    assert_eq!(entry.begin_words(18), Err(SessionError::InvalidWordCount));
+    entry.begin_words(24).unwrap();
+    entry.push_word(9).unwrap();
+    entry.begin_words(12).unwrap();
+    assert_eq!((entry.word_count(), entry.word_target()), (Ok(0), Ok(12)));
+    // External BIP84 mnemonic, entered with the first and last words wrong.
+    let official = [0u16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
+    for (position, &index) in official.iter().enumerate() {
+        let typed = if position == 0 || position == 11 {
+            100
+        } else {
+            index
+        };
+        entry.push_word(typed).unwrap();
+    }
+    assert_eq!(entry.push_word(0), Err(SessionError::TooManyWords));
+    assert_eq!(
+        entry.replace_word(12, 0),
+        Err(SessionError::InvalidPosition)
+    );
+    assert_eq!(entry.word_at(12), Err(SessionError::InvalidPosition));
+    assert_eq!(
+        entry.replace_word(0, 2048),
+        Err(SessionError::WordOutOfRange)
+    );
+    entry.replace_word(0, 0).unwrap();
+    entry.replace_word(11, 3).unwrap();
+    for (position, &index) in official.iter().enumerate() {
+        assert_eq!(entry.word_at(position as u32), Ok(index));
+    }
+    entry.finish_words().unwrap();
+    assert_eq!(entry.word_at(0), Err(SessionError::InvalidState));
+    assert_eq!(
+        entry.choose_passphrase(vec![]).unwrap(),
+        [0x73, 0xc5, 0xda, 0x0a]
+    );
+}
+
+#[test]
+fn seed_entry_checksum_failure_clears_words() {
+    let entry = SeedEntry::new();
+    for _ in 0..12 {
+        entry.push_word(0).unwrap();
+    }
+    assert_eq!(entry.finish_words(), Err(SessionError::InvalidChecksum));
+    assert_eq!(entry.word_count(), Ok(0));
+    assert_eq!(entry.word_at(0), Err(SessionError::InvalidPosition));
 }

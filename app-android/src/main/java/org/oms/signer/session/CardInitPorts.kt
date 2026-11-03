@@ -49,6 +49,9 @@ private class FfiGeneration(private val inner: CardInitGeneration) : CardInitGen
 
 /** Also adopted from the SeedQR scanner, which owns its entry until the page accepts it. */
 internal class FfiBackupEntry(private val inner: CardInitBackupEntry) : CardInitBackupPort {
+    override fun beginWords(count: Int) = inner.beginWords(count.toUInt())
+    override fun replaceWord(position: Int, index: Int) = inner.replaceWord(position.toUInt(), index.toUShort())
+    override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun pushWord(index: Int) = inner.pushWord(index.toUShort())
     override fun popWord() = inner.popWord()
     override fun clearWords() = inner.clearWords()

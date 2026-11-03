@@ -51,7 +51,8 @@ open class HostInstrumentation : Instrumentation() {
             sendStatus(1, Bundle().apply { putString("stage", "await activity focus") })
             await { activity.hasWindowFocus() }
             runOnMainSync {
-                check(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                val debuggable = activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+                check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) == !debuggable)
                 val startPage = activity.session.state.value.page
                 check(startPage == HostPage.GUIDE || ((mode == "typed" || mode == "matrix") && startPage == HostPage.HOME)) {
                     "unexpected start page: $startPage"
@@ -95,12 +96,12 @@ open class HostInstrumentation : Instrumentation() {
                         if (deny != null) {
                             check(deny.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                             refusals++
-                            await { uiAutomation.rootInActiveWindow?.packageName?.toString() == "org.oms.signer" }
+                            await { uiAutomation.rootInActiveWindow?.packageName?.toString() == targetContext.packageName }
                         }
                     }
                     await { hasText("打开应用设置") }
                     click("打开应用设置")
-                    await { uiAutomation.rootInActiveWindow?.packageName?.toString() != "org.oms.signer" }
+                    await { uiAutomation.rootInActiveWindow?.packageName?.toString() != targetContext.packageName }
                     uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                     await { hasText("打开应用设置") }
                     result.putString("camera", "runtime refusals=" + refusals + "; permanent refusal and settings round trip")
@@ -111,7 +112,10 @@ open class HostInstrumentation : Instrumentation() {
                 }
             }
             val active = activity
-            runOnMainSync { active.session.beginImport() }
+            runOnMainSync {
+                if (mode == "typed" || mode == "matrix") active.session.selectHomeNetwork(org.oms.signer.bindings.AppNetwork.BITCOIN)
+                active.session.beginImport()
+            }
             await { !active.session.state.value.busy && active.session.state.value.page == HostPage.IMPORT }
             val controller = AtomicReference<Any>()
             runOnMainSync { controller.set(active.session) }
@@ -127,7 +131,7 @@ open class HostInstrumentation : Instrumentation() {
             if (mode == "typed" || mode == "matrix") {
                 if (mode == "typed") {
                 // Manual seed import through the production keyboard UI only; no test-only seed entry points.
-                typedClick(current, "输入 12 词")
+                typedClick(current, "输入助记词")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS }
                 runOnMainSync {
                     val s = current.session.state.value
@@ -147,12 +151,10 @@ open class HostInstrumentation : Instrumentation() {
 
                 selectCandidate(current)
                 reportState(current, "typed_final_word")
-                await { val s = current.session.state.value; s.page == HostPage.SEED_ERROR && s.wordCount == 0 }
-                result.putString("checksum_rejected", "12 identical words rejected with re-entry offered")
-                typedClick(current, "重新输入助记词")
-                await { val s = current.session.state.value; !s.busy && s.page == HostPage.IMPORT }
-                typedClick(current, "输入 12 词")
-                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS }
+                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.wordCount == 12 }
+                typedClick(current, "确认并校验")
+                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.wordCount == 0 && s.wordsRejected }
+                result.putString("checksum_rejected", "12 identical words rejected after confirmation and cleared in place")
                 // Corrections through the real keyboard: letter delete, word undo, then the valid checksum.
                 for (letter in "aba") typedClick(current, "字母 $letter")
                 typedClick(current, "删除字母")
@@ -173,8 +175,10 @@ open class HostInstrumentation : Instrumentation() {
                 }
                 for (letter in "abou") typedClick(current, "字母 $letter")
                 selectCandidate(current)
+                await { val s = current.session.state.value; !s.busy && s.wordCount == 12 }
+                typedClick(current, "确认并校验")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "输入 passphrase")
+                typedClick(current, "输入附加密码")
                 await { current.session.state.value.page == HostPage.PASSPHRASE }
                 typedClick(current, "键 a")
                 await { current.session.state.value.passphraseLength == 1 }
@@ -200,19 +204,17 @@ open class HostInstrumentation : Instrumentation() {
                 await { current.session.state.value.passphraseLength == 0 }
                 typedClick(current, "返回选择")
                 await { current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "跳过 passphrase")
+                typedClick(current, "不使用")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.FINGERPRINT }
                 runOnMainSync { check(current.session.state.value.fingerprint == "73c5da0a") }
                 await { hasText("73c5da0a") }
                 await { hasText("未使用 passphrase") }
                 }
                 val expectedAddress = typedMatrix(current)
-                typedClick(current, "一致，开始会话")
+                typedClick(current, "一致，继续")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.ACCOUNT }
                 val receiveAddress = current.session.state.value.receiveAddress
                 checkNotNull(receiveAddress)
-                typedClick(current, "比特币主网")
-                await { hasText("比特币主网") }
                 typedClick(current, "应用")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WALLET }
                 check(current.session.state.value.receiveAddress == expectedAddress) { "external wallet address mismatch" }
@@ -298,9 +300,10 @@ open class HostInstrumentation : Instrumentation() {
                     }
                     if ((position + 1) % 6 == 0) sendStatus(1, Bundle().apply { putString("matrix_words", "$id: ${position + 1}/$count") })
                 }
+                typedClick(current, "确认并校验")
                 await { !current.session.state.value.busy && current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
-                if (points.isEmpty()) typedClick(current, "跳过 passphrase") else {
-                    typedClick(current, "输入 passphrase")
+                if (points.isEmpty()) typedClick(current, "不使用") else {
+                    typedClick(current, "输入附加密码")
                     typedClick(current, "Unicode 码点")
                     for (index in 0 until points.size) {
                         val point = points[index]
@@ -346,11 +349,11 @@ open class HostInstrumentation : Instrumentation() {
     }
     private fun raiseToFront() {
         val output = android.os.ParcelFileDescriptor.AutoCloseInputStream(
-            uiAutomation.executeShellCommand("am start -W -n org.oms.signer/org.oms.signer.MainActivity"))
+            uiAutomation.executeShellCommand("am start -W -n ${targetContext.packageName}/org.oms.signer.MainActivity"))
         try { while (output.read() != -1) { } } finally { output.close() }
     }
     private fun inFront(current: MainActivity): Boolean =
-        uiAutomation.rootInActiveWindow?.packageName?.toString() == "org.oms.signer" && current.hasWindowFocus()
+        uiAutomation.rootInActiveWindow?.packageName?.toString() == targetContext.packageName && current.hasWindowFocus()
     /** Typed input is foreground-gated in the product, so every keyboard click keeps the app raised
      *  and retries through focus losses instead of failing the whole typed run. */
     private fun typedClick(current: MainActivity, text: String) {
@@ -430,7 +433,7 @@ open class HostInstrumentation : Instrumentation() {
         for (attempt in 0 until 8) {
             if (hasText(text)) break
             val root = uiAutomation.rootInActiveWindow
-            if (root?.packageName?.toString() == "org.oms.signer") scroll(root, if (attempt < 4) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+            if (root?.packageName?.toString() == targetContext.packageName) scroll(root, if (attempt < 4) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
             SystemClock.sleep(150)
         }
         await { hasText(text) }

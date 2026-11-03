@@ -123,8 +123,8 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("review-words.bin"))
         try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
         entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
-        ui.click("跳过 passphrase");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-        ui.click("一致，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+        ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+        ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
         ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         val source=test.context.assets.open("review.psbt");val bytes=ByteArray(source.available())
         try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
@@ -154,8 +154,13 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.runOnMainSync {
             host.startSigning(review.sessionId,review.transactionId)
             check(host.state.value.page==HostPage.SIGNING)
-            if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME) else host.endSession()
             check(host.state.value.signedPsbt==null)
+            if(operation=="sign-cancel")host.requestEnd()
+        }
+        if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
+        else {
+            ui.await{host.state.value.endConfirmation}
+            ui.click("结束并退出")
         }
     } else if(operation=="kill") {
         if(phase==3) {
@@ -279,7 +284,9 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ui.await { !host.state.value.endConfirmation }
         check(host.state.value.page != HostPage.ENDED && host.state.value.foreground)
         ready()
-        test.runOnMainSync { host.endSession() }
+        ui.click("结束会话")
+        ui.await{host.state.value.endConfirmation}
+        ui.click("结束并退出")
     }
     SystemClock.sleep(15000)
     error("lifecycle process survived expected shutdown")
@@ -341,7 +348,7 @@ private fun checkEmptyEntryLifecycle(test: Instrumentation) {
         putInt("pid", android.os.Process.myPid());putString("ready", "lifecycle")
         putString("lifecycle_checks", "PASS: empty entry survives Home and notification shade")
     })
-    test.runOnMainSync { host.endSession() }
+    test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     SystemClock.sleep(15000)
     error("empty entry explicit shutdown did not exit")
 }

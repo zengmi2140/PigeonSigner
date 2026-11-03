@@ -73,7 +73,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Debug permits UI screenshots; non-debuggable release windows remain protected (A-102).
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
+        }
         nfcReader = NfcReaderController(AndroidNfcReaderPlatform(this), AndroidIsoDepTransportFactory())
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
@@ -84,6 +91,7 @@ class MainActivity : ComponentActivity() {
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
             }
         })[SessionController::class.java]
+        if (savedInstanceState != null) session.resetHomeNetworkAfterRecreation()
         session.background()
         session.updateCameraPermission(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
@@ -107,19 +115,28 @@ class MainActivity : ComponentActivity() {
                 if (state.error != null) { session.dismissError(); return }
                 when (state.page) {
                     HostPage.CAMERA_CHECK -> session.showGuide()
-                    HostPage.HOME, HostPage.GUIDE -> session.endSession()
-                    HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
-                    HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
+                    HostPage.HOME, HostPage.GUIDE -> finish()
+                    HostPage.CARD_TYPES -> session.backToHome()
+                    HostPage.CARD_VERSION -> session.backToCardTypes()
+                    HostPage.CARD_ACTIONS -> session.backToCardVersions()
+                    HostPage.CARD_FIRST_TAP -> session.cancelCardIdentityFlow()
+                    HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
-                    HostPage.CARD_INIT -> if (!session.cardInit.back()) session.requestEnd()
-                    HostPage.CARD_RESET -> session.requestEnd()
+                    HostPage.WORDS -> when {
+                        state.pendingWordTarget != null -> session.cancelWordTarget()
+                        state.editingWord != null -> session.cancelWordEdit()
+                        else -> session.cancelWords()
+                    }
+                    HostPage.CARD_INIT -> if (!session.cardInit.back()) session.cancelCardInit()
+                    HostPage.CARD_RESET -> session.cancelCardReset()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN -> session.leaveScanner()
                     HostPage.ADDRESS_RESULT -> session.returnToAddressList()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()
                     HostPage.ADDRESS_DETAIL -> session.returnToReview()
                     HostPage.ADDRESS -> if (state.addressQr != null) session.hideAddressQr() else session.returnToWallet()
                     HostPage.ACCOUNT_QR -> session.returnToWallet()
-                    HostPage.ACCOUNT -> if (state.editingAccount) session.keepAccount() else session.requestEnd()
+                    HostPage.ACCOUNT -> if (state.editingAccount) session.keepAccount() else session.returnToWallet()
+                    HostPage.WALLET -> session.requestEnd()
                     else -> session.requestEnd()
                 }
             }

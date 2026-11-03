@@ -1,6 +1,6 @@
 # Pigeon Signer
 
-An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon**，内部技术简称 **OMS**（Open-source Mobile Signer）。
+An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内部技术简称 **OMS**（Open-source Mobile Signer）。当前只维护一个 Android 产品，包名为 `org.oms.signer`；重设计前的界面和并存包仅保留在历史记录中。
 
 运行在专用离线 Android 手机上的比特币 PSBT 签名器。电脑上的 Sparrow 观察钱包负责构造交易，手机通过二维码接收、独立审核并签名，再以二维码返回签名；手机与电脑日常只通过二维码交换数据。
 

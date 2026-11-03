@@ -192,3 +192,11 @@ internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
     is CardResetException.ChannelFailed -> "卡片连接中断或超时，操作结果可能未知；请先检查卡片状态，不要重复擦卡。"
     else -> "本次操作未成功，已停止。请检查卡片状态或结束会话。"
 }
+
+internal fun cardResetOutcomeMessage(outcome: CardResetOutcome): String = when (outcome) {
+    CardResetOutcome.NOT_SENT -> "本次没有发送重置命令。"
+    CardResetOutcome.COUNTDOWN_STARTED -> "已开始卡内重置计数，结束不会撤销已执行的操作。"
+    CardResetOutcome.RESET_REPORTED -> "卡片报告重置完成，但后续只读核实尚未完成。"
+    CardResetOutcome.VERIFIED_BLANK -> "已读到未设置状态。"
+    CardResetOutcome.RESULT_UNKNOWN -> "卡片可能已经被修改，重置结果未知。请保留备份并检查卡片。"
+}

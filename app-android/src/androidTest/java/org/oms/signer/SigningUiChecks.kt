@@ -24,22 +24,33 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("$name-words.bin"))
     try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
     entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
-    ui.click("跳过 passphrase");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("一致，开始会话");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+    ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val source=test.context.assets.open("$name.psbt")
     val payload=ByteArray(source.available())
     try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
     var previousId=0L
     repeat(2) { round ->
-        test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
+        test.runOnMainSync{host.showPsbtScanner()}
+        if(UiSnapshots.enabled) {ui.await{host.state.value.page==HostPage.PSBT_SCAN};UiSnapshots.capture(test,"22-transaction-scan")}
+        test.runOnMainSync{host.publicScanResult(PublicScanResult.Psbt(payload))}
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
         val review=checkNotNull(host.state.value.review)
         check(review.transactionId.toLong()>previousId);previousId=review.transactionId.toLong()
+        ui.scrollToBottom()
         ui.click("确认并签名");ui.await{host.state.value.page==HostPage.SIGNED_QR && !host.state.value.busy}
+        ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null}
+        ui.onScreen("签名交易二维码");ui.onScreen("暂停播放");ui.onScreen("快 · 200 ms")
         val progress=checkNotNull(host.state.value.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(multi)2 else 1)
         ui.seek("已验证 ${progress.completed} / ${progress.total} 条签名")
+        UiSnapshots.capture(test,"27-signed-transaction")
+        if (UiSnapshots.enabled && round == 0) {
+            val value = host.state.value.copy(signProgress = progress.copy(completed = 1u, total = 2u))
+            UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNING), "26-signing-public-state-fixture")
+            UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, signReason = "卡片连接中断。"), "28-interrupted-public-state-fixture")
+        }
         val signed=checkNotNull(host.state.value.signedPsbt)
         if(round==0) {
             test.sendStatus(1,Bundle().apply{putString("signed_$name",android.util.Base64.encodeToString(signed,android.util.Base64.NO_WRAP))})
@@ -65,10 +76,10 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
                 decoder.close();encoder.close()
             }
             ui.click("暂停播放")
-            val pattern=java.util.regex.Pattern.compile("UR crypto-psbt · 已显示第 [0-9]+ 帧")
+            val pattern=java.util.regex.Pattern.compile("qr-frame-[0-9]+")
             fun caption(node:AccessibilityNodeInfo?):String? {
                 if(node==null)return null
-                val text=node.text?.toString()
+                val text=node.viewIdResourceName
                 if(node.isVisibleToUser && text!=null && pattern.matcher(text).matches())return text
                 for(i in 0 until node.childCount){val found=caption(node.getChild(i));if(found!=null)return found}
                 return null
@@ -86,12 +97,12 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
             ui.seek("继续播放");SystemClock.sleep(250)
             val resumed=currentCaption()
             fun frameNumber(value:String):Int {
-                val match=java.util.regex.Pattern.compile(".*第 ([0-9]+) 帧").matcher(value)
+                val match=java.util.regex.Pattern.compile("qr-frame-([0-9]+)").matcher(value)
                 check(match.matches());return Integer.parseInt(checkNotNull(match.group(1)))
             }
             check(frameNumber(resumed)>frameNumber(frozen))
-            for(label in arrayOf("低密度","中密度","高密度"))ui.click(label)
-            ui.click("200 ms");ui.seek("500 ms");ui.click("500 ms");ui.seek("200 ms")
+            for(label in arrayOf("低","中","高"))ui.click(label)
+            ui.click("快 · 200 ms");ui.seek("慢 · 500 ms");ui.click("慢 · 500 ms");ui.seek("快 · 200 ms")
         }
         ui.click("完成");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         check(host.state.value.signedPsbt==null && host.state.value.review==null)
@@ -100,6 +111,8 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         putString("signing_checks","PASS: $name native product signing, verified count, trimmed public export, fountain/ZXing readback, pause/speed/density, consecutive transactions")
         putInt("pid",android.os.Process.myPid());putString("ready","signing")
     })
-    test.runOnMainSync{host.endSession()}
+    ui.click("结束会话")
+    ui.await{host.state.value.endConfirmation}
+    ui.click("结束并退出")
     SystemClock.sleep(15000);error("signing process survived shutdown")
 }

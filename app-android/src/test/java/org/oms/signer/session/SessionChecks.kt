@@ -16,6 +16,12 @@ fun main() = runBlocking {
         while (controller.state.value.busy) delay(1)
     }
     check(controller.state.value.page == HostPage.HOME)
+    check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
+    controller.selectHomeNetwork(AppNetwork.BITCOIN)
+    check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
+    controller.resetHomeNetworkAfterRecreation()
+    check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
+    controller.selectHomeNetwork(AppNetwork.BITCOIN)
     controller.pauseDisplay(); controller.foreground()
     check(controller.state.value.page == HostPage.HOME && exits == 0)
     controller.updateCameraPermission(false)
@@ -25,6 +31,10 @@ fun main() = runBlocking {
     controller.beginImport()
     idle()
     check(controller.state.value.page == HostPage.IMPORT)
+    controller.selectHomeNetwork(AppNetwork.SIGNET)
+    controller.beginImport()
+    controller.resetHomeNetworkAfterRecreation()
+    check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     for (index in 0 until 11) { controller.pushWord(0u); idle() }
     controller.pushWord(3u); idle()
     check(controller.state.value.wordCount == 12)
@@ -45,8 +55,8 @@ fun main() = runBlocking {
     check(controller.state.value.fingerprint == "73c5da0a")
     controller.confirmFingerprint(); idle()
     check(controller.state.value.page == HostPage.ACCOUNT)
-    check(controller.state.value.wallet?.network == AppNetwork.SIGNET)
-    controller.changeAccount(AppNetwork.BITCOIN, 0u); idle()
+    check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
+    controller.changeAccount(0u); idle()
     check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
     controller.showAccountSettings()
     check(controller.state.value.editingAccount)
@@ -73,6 +83,7 @@ fun main() = runBlocking {
     check(exits == 1)
     val fresh = SessionController(false, dispatcher, { exits++ })
     check(fresh.state.value.page == HostPage.GUIDE)
+    check(fresh.state.value.homeNetwork == AppNetwork.SIGNET)
     check(fresh.state.value.wallet == null && fresh.state.value.wordCount == 0)
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
@@ -149,6 +160,49 @@ fun main() = runBlocking {
         withTimeout(5000) { while(finished == 0) delay(1) }
         check(finished == 1)
         unregister()
+    }
+    run {
+        // Focus loss while a correction is in flight: the display copy is wiped first and the late read-back is dropped.
+        var finished = false
+        val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
+        val host = SessionController(true, dispatcher, { finished = true })
+        suspend fun waitHost() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
+        host.beginImport(); waitHost()
+        host.startWords(12, words); waitHost()
+        repeat(3) { host.selectWord(7); waitHost() }
+        val field = SessionController::class.java.getDeclaredField("shownWords").apply { isAccessible = true }
+        val display = field.get(host)!!
+        val storage = display.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(display) as ByteArray
+        check(storage.any { it != 0.toByte() } && host.displayedWord(2) == 7)
+        host.editWord(1); host.selectWord(9)
+        check(host.state.value.busy) { "correction finished before focus loss" }
+        host.pauseDisplay()
+        check(storage.all { it == 0.toByte() } && field.get(host) == null) { "display copy survived focus loss" }
+        withTimeout(5000) { while (!finished) delay(1) }
+        check(storage.all { it == 0.toByte() } && host.displayedWord(1) == -1) { "late read-back reached the display" }
+    }
+    for (missing in listOf(false, true)) {
+        var failedExit = false
+        val host = SessionController(true, dispatcher, { failedExit = true })
+        suspend fun waitHost() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
+        host.selectHomeNetwork(AppNetwork.BITCOIN)
+        host.beginImport(); waitHost()
+        repeat(11) { host.pushWord(0u); waitHost() }
+        host.pushWord(3u); waitHost(); host.finishWords(); waitHost()
+        host.choosePassphrase(byteArrayOf()); waitHost()
+        val network = SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }
+        if (missing) {
+            network.set(host, null)
+            host.confirmFingerprint()
+        } else {
+            host.confirmFingerprint(); waitHost()
+            check(host.state.value.wallet?.network == AppNetwork.BITCOIN)
+            network.set(host, AppNetwork.SIGNET)
+            host.changeAccount(1u)
+        }
+        withTimeout(5000) { while (!failedExit) delay(1) }
+        check(host.state.value.page == HostPage.ENDED && host.state.value.error == HostError.INTERNAL)
+        check(host.state.value.wallet == null)
     }
     println("PASS: native host session, explicit passphrase, input wiping, immediate focus-loss invalidation, no revival, idempotent shutdown fresh state, busy rejection and shutdown during JNI, offline gate and mid-session connection end")
 }

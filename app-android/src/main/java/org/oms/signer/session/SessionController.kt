@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.AccountExportView
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AddressMatch
+import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.WordPrefix
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
@@ -36,7 +37,7 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, SEED_ERROR, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
 data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
@@ -63,8 +64,11 @@ private class CardTapResult(
     }
 }
 
+private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET
+
 data class HostState(
     val page: HostPage,
+    val homeNetwork: AppNetwork = DEFAULT_HOME_NETWORK,
     val busy: Boolean = false,
     val foreground: Boolean = true,
     val visibilityGeneration: Long = 0,
@@ -78,6 +82,11 @@ data class HostState(
     val endConfirmation: Boolean = false,
     val editingAccount: Boolean = false,
     val targetWords: Int = 12,
+    /** Public position being corrected; the word itself stays in Rust and the display buffer. */
+    val editingWord: Int? = null,
+    /** A word-count switch waiting for the user to confirm discarding the entered words. */
+    val pendingWordTarget: Int? = null,
+    val wordsRejected: Boolean = false,
     val prefixLength: Int = 0,
     val inputRevision: Long = 0,
     val passphraseLength: Int = 0,
@@ -92,7 +101,6 @@ data class HostState(
     val addressLookup: AddressLookupView? = null,
     val cardAuthentikey: String? = null,
     val cardFingerprintPreview: String? = null,
-    val cardTargetNetwork: AppNetwork? = null,
     val cardTargetAccount: UInt? = null,
     val cardMode: Boolean = false,
     val cardMessage: String? = null,
@@ -136,16 +144,18 @@ class SessionController(
     @Volatile private var wallet: WalletSession? = null
     private var fingerprint: ByteArray? = null // Public identifier, never seed material.
     private var nativeSessionStarted = false
+    private var sessionNetwork: AppNetwork? = null
     private var cameraPermissionGranted = true
     private var generation = 0L
     private var closing = false
     private var prefix: WordPrefix? = null
+    private var shownWords: EnteredWords? = null
     private var typedPassphrase: SecretPassphrase? = null
     private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     private val cardAttemptGate = CardAttemptGate()
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
     private var cardTapAuthorization: CardTapAuthorization? = null
-    private var pendingCardAccount: Pair<AppNetwork, UInt>? = null
+    private var pendingCardAccount: UInt? = null
     private var pendingCardSigning: PendingCardSigning? = null
     private var cardReturnPage: HostPage? = null
     private val secretCleanups = mutableSetOf<() -> Unit>()
@@ -171,14 +181,44 @@ class SessionController(
         }
         override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
         override fun leave() {
-            cardInit.close().forEach(CardInitFlow::dispose)
+            activeCardInit?.close()?.forEach(CardInitFlow::dispose)
+            activeCardInit = null
             nativeSessionStarted = false
-            update { it.copy(page = HostPage.HOME, cardInit = null) }
+            sessionNetwork = null
+            update { it.copy(page = HostPage.CARD_ACTIONS, cardInit = null) }
         }
         override fun end() = endSession()
     }
     /** Card initialization; Rust owns every secret, this flow only navigates. */
-    val cardInit: CardInitFlow = CardInitFlow(FfiCardInitPorts, cardInitHost)
+    private var activeCardInit: CardInitFlow? = null
+    val cardInit: CardInitFlow get() = requireNotNull(activeCardInit)
+
+    fun cancelCardInit() {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_INIT) return
+        cardInitHost.leave()
+    }
+
+    fun selectHomeNetwork(network: AppNetwork) {
+        checkOwner()
+        if (available() && state.value.page == HostPage.HOME && sessionNetwork == null && !nativeSessionStarted) {
+            update { it.copy(homeNetwork = network) }
+        }
+    }
+
+    fun resetHomeNetworkAfterRecreation() {
+        checkOwner()
+        if (!closing && !nativeSessionStarted && sessionNetwork == null) {
+            update { it.copy(homeNetwork = DEFAULT_HOME_NETWORK) }
+        }
+    }
+
+    fun showCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.HOME)
+    fun showCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_TYPES)
+    fun showCardActions() = navigate(HostPage.CARD_ACTIONS, HostPage.CARD_VERSION)
+    fun backToCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.CARD_VERSION)
+    fun backToCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
+    fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
     val cardReset: CardResetFlow = CardResetFlow(::FfiCardResetPort, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
@@ -201,7 +241,7 @@ class SessionController(
 
     fun beginCardReset() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null ||
+        if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
             !state.value.connectivity.offline) return
         clearInputBuffers()
         nativeSessionStarted = true
@@ -209,11 +249,22 @@ class SessionController(
         cardReset.start()
     }
 
+    fun cancelCardReset() {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_RESET) return
+        cardReset.close()?.let { it.cancel(); it.close() }
+        nativeSessionStarted = false
+        sessionNetwork = null
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
+    }
+
     fun initializeAfterReset(words: List<String>) {
         checkOwner()
         if (!available() || state.value.page != HostPage.CARD_RESET ||
             cardReset.view.stage != CardResetStage.RESULT || !cardReset.view.removed) return
+        if (!freezeNetwork()) return
         cardReset.close()?.let { it.cancel(); it.close() }
+        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork))
         update { it.copy(page = HostPage.CARD_INIT, cardReset = null) }
         cardInit.start(words)
     }
@@ -221,10 +272,12 @@ class SessionController(
     /** Starts a secret initialization session; the first choice is generating or entering a backup. */
     fun beginCardInit(words: List<String>) {
         checkOwner()
-        if (!available() || state.value.page != HostPage.HOME || state.value.wallet != null ||
+        if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
             !state.value.connectivity.offline) return
+        if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
+        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork))
         update { it.copy(page = HostPage.CARD_INIT, error = null) }
         cardInit.start(words)
     }
@@ -245,7 +298,11 @@ class SessionController(
 
     fun beginImport() {
         checkOwner()
-        if (!available() || !cameraPermissionGranted || state.value.wallet != null || !state.value.connectivity.offline) return
+        if (!available() || !cameraPermissionGranted || state.value.page !in seedEntryPages ||
+            state.value.wallet != null || !state.value.connectivity.offline) return
+        if (state.value.page == HostPage.HOME) {
+            if (!freezeNetwork()) return
+        } else if (requireSessionNetwork() == null) return
         clearInputBuffers()
         fingerprint = null
         nativeSessionStarted = true
@@ -429,7 +486,6 @@ class SessionController(
             if (pendingCardSigning != request) return@submit
             update { it.copy(
                 page = HostPage.CARD_REAUTHORIZE,
-                cardTargetNetwork = null,
                 cardTargetAccount = null,
                 cardWaitingForTap = sessionPin,
                 cardSessionPin = sessionPin,
@@ -519,9 +575,82 @@ class SessionController(
         checkOwner()
         require(total == 12 || total == 24)
         if (!available() || state.value.page != HostPage.IMPORT) return
-        prefix?.close()
-        prefix = WordPrefix(words)
-        update { it.copy(page = HostPage.WORDS, targetWords = total, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        submit(work = { requireEntry().beginWords(total.toUInt()) }) {
+            prefix?.close()
+            prefix = WordPrefix(words)
+            closeShownWords()
+            shownWords = EnteredWords()
+            update { it.copy(page = HostPage.WORDS, targetWords = total, wordCount = 0, editingWord = null,
+                pendingWordTarget = null, wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        }
+    }
+    /** Canvas read of one entered slot; -1 outside the entry page or past the entered words. */
+    fun displayedWord(position: Int): Int {
+        val words = shownWords ?: return -1
+        val current = state.value
+        if (closing || current.page != HostPage.WORDS || position !in 0 until current.wordCount) return -1
+        return words[position]
+    }
+    fun editWord(position: Int) {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.WORDS || current.pendingWordTarget != null ||
+            position !in 0 until current.wordCount) return
+        prefix?.clear()
+        update { it.copy(editingWord = position, prefixLength = 0, inputRevision = it.inputRevision + 1, wordsRejected = false) }
+    }
+    fun cancelWordEdit() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.WORDS || state.value.editingWord == null) return
+        prefix?.clear()
+        update { it.copy(editingWord = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+    }
+    /** Switching with words entered waits for [confirmWordTarget]; the switch always clears them. */
+    fun requestWordTarget(total: Int) {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.WORDS || (total != 12 && total != 24) || total == current.targetWords) return
+        if (current.wordCount == 0) applyWordTarget(total) else update { it.copy(pendingWordTarget = total) }
+    }
+    fun confirmWordTarget() {
+        checkOwner()
+        val total = state.value.pendingWordTarget ?: return
+        if (available() && state.value.page == HostPage.WORDS) applyWordTarget(total)
+    }
+    fun cancelWordTarget() {
+        checkOwner()
+        if (state.value.page == HostPage.WORDS) update { it.copy(pendingWordTarget = null) }
+    }
+    private fun applyWordTarget(total: Int) {
+        prefix?.clear()
+        submit(work = { requireEntry().beginWords(total.toUInt()) }) {
+            shownWords?.wipe()
+            update { it.copy(targetWords = total, wordCount = 0, editingWord = null, pendingWordTarget = null,
+                wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        }
+    }
+    /** Validation runs only on the user's request; Rust clears the words itself when the checksum fails. */
+    fun confirmWords() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.WORDS || current.wordCount != current.targetWords ||
+            current.editingWord != null || current.pendingWordTarget != null) return
+        submit(work = {
+            try {
+                requireEntry().finishWords()
+                true
+            } catch (failure: SessionException.InvalidChecksum) {
+                false
+            }
+        }) { valid ->
+            shownWords?.wipe()
+            if (valid) {
+                prefix?.close(); prefix = null
+                update { it.copy(page = HostPage.PASSPHRASE_CHOICE, wordsRejected = false) }
+            } else {
+                update { it.copy(wordCount = 0, wordsRejected = true, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+            }
+        }
     }
     fun canTypeLetter(letter: Char): Boolean = prefix?.canAppend(letter) == true
     fun matchesWord(publicWord: String): Boolean = prefix?.matches(publicWord) == true
@@ -547,32 +676,37 @@ class SessionController(
             update { it.copy(error = HostError.INVALID_WORD) }
             return
         }
+        val current = state.value
+        val editing = current.editingWord
+        if (current.pendingWordTarget != null || (editing == null && current.wordCount == current.targetWords)) return
         prefix?.clear()
         update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        val total = state.value.targetWords
-        submit(work = {
+        val scratch = EnteredWords.scratch()
+        // The display shows what Rust holds, read back after the change, never the tapped candidate.
+        submit(cleanup = { scratch.fill(0) }, work = {
             val entry = requireEntry()
-            try {
+            val position = if (editing != null) {
+                entry.replaceWord(editing.toUInt(), index.toUShort())
+                editing
+            } else {
                 entry.pushWord(index.toUShort())
-                val count = entry.wordCount().toInt()
-                if (count == total) entry.finishWords()
-                Pair<Int, HostError?>(count, null)
-            } catch (failure: SessionException) {
-                if (failure !is SessionException.InvalidChecksum && failure !is SessionException.InvalidWordCount) throw failure
-                entry.clearWords()
-                Pair(0, HostError.INVALID_CHECKSUM)
+                entry.wordCount().toInt() - 1
             }
-        }) { result ->
-            if (result.second != null || result.first == total) { prefix?.close(); prefix = null }
-            update { it.copy(wordCount = result.first, error = result.second,
-                page = if (result.second != null) HostPage.SEED_ERROR else if (result.first == total) HostPage.PASSPHRASE_CHOICE else HostPage.WORDS) }
+            EnteredWords.store(scratch, entry.wordAt(position.toUInt()).toInt())
+            position
+        }) { position ->
+            shownWords?.take(position, scratch)
+            update { it.copy(wordCount = if (editing == null) position + 1 else it.wordCount, editingWord = null, wordsRejected = false) }
         }
     }
     fun resetWords() {
         checkOwner()
         if (!available() || state.value.page != HostPage.WORDS) return
         prefix?.clear()
-        submit(work = { requireEntry().clearWords() }) { update { it.copy(wordCount = 0, prefixLength = 0, inputRevision = it.inputRevision + 1) } }
+        submit(work = { requireEntry().clearWords() }) {
+            shownWords?.wipe()
+            update { it.copy(wordCount = 0, editingWord = null, pendingWordTarget = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+        }
     }
     fun typeScalar(point: Int) {
         checkOwner()
@@ -634,6 +768,7 @@ class SessionController(
     private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
     private fun clearInputBuffers() {
         secretCleanups.toList().forEach { runCatching { it() } }
+        closeShownWords()
         prefix?.close(); prefix = null
         typedPassphrase?.close(); typedPassphrase = null
         clearCardIdentityFlow()
@@ -651,7 +786,22 @@ class SessionController(
             entry = null
         }) {
             nativeSessionStarted = false
+            sessionNetwork = null
             update { it.copy(page = HostPage.HOME) }
+        }
+    }
+
+    fun cancelWords() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.WORDS) return
+        closeShownWords()
+        prefix?.close(); prefix = null
+        submit(work = {
+            entry?.endImport()
+            entry?.close()
+            entry = SeedEntry()
+        }) {
+            update { it.copy(page = HostPage.IMPORT, wordCount = 0, targetWords = 0, pendingWordTarget = null, editingWord = null, wordsRejected = false, prefixLength = 0) }
         }
     }
 
@@ -662,13 +812,16 @@ class SessionController(
 
     fun popWord() {
         checkOwner()
-        if (!available()) return
+        if (!available() || state.value.editingWord != null || state.value.pendingWordTarget != null) return
         prefix?.clear()
         update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
         submit(work = {
             requireEntry().popWord()
             requireEntry().wordCount().toInt()
-        }) { count -> update { it.copy(wordCount = count) } }
+        }) { count ->
+            shownWords?.clear(count)
+            update { it.copy(wordCount = count, wordsRejected = false) }
+        }
     }
 
     fun finishWords() = submit(work = { requireEntry().finishWords() }) {
@@ -685,27 +838,35 @@ class SessionController(
         update { it.copy(page = HostPage.FINGERPRINT, fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, unicodeDigits = 0) }
     }
 
-    fun confirmFingerprint() = submit(work = {
-        wallet = requireEntry().confirm(requireNotNull(fingerprint), AppNetwork.SIGNET, 0u)
-        entry?.close()
-        entry = null
-        Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-    }) { result -> update { it.copy(page = HostPage.ACCOUNT, wallet = result.first, receiveAddress = result.second, wordCount = 0, cardMode = false, cardAuthentikey = null) } }
-
-    fun changeAccount(network: AppNetwork, account: UInt) {
+    fun confirmFingerprint() {
         checkOwner()
+        if (!available() || state.value.page != HostPage.FINGERPRINT) return
+        val network = requireSessionNetwork() ?: return
+        submit(work = {
+            wallet = requireEntry().confirm(requireNotNull(fingerprint), network, 0u)
+            entry?.close()
+            entry = null
+            Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
+        }) { result ->
+            if (checkWalletNetwork(result.first)) update { it.copy(page = HostPage.ACCOUNT, wallet = result.first, receiveAddress = result.second, wordCount = 0, cardMode = false, cardAuthentikey = null) }
+        }
+    }
+
+    fun changeAccount(account: UInt) {
+        checkOwner()
+        if (!available() || requireSessionNetwork() == null) return
         if (account >= 0x80000000u) {
             update { it.copy(error = HostError.INVALID_ACCOUNT) }
             return
         }
         val current = state.value.wallet
         if (state.value.cardMode && current != null) {
-            if (current.network == network && current.account == account) {
+            if (current.account == account) {
                 update { it.copy(page = HostPage.WALLET, editingAccount = false, error = null) }
                 return
             }
             if (!available() || state.value.page != HostPage.ACCOUNT) return
-            pendingCardAccount = network to account
+            pendingCardAccount = account
             cardReturnPage = HostPage.ACCOUNT
             val currentWallet = wallet ?: return
             submit(work = {
@@ -717,7 +878,6 @@ class SessionController(
                 val token = cardAttemptGate.begin()
                 update { it.copy(
                     page = HostPage.CARD_REAUTHORIZE,
-                    cardTargetNetwork = network,
                     cardTargetAccount = account,
                     cardMessage = null,
                     cardWaitingForTap = sessionPin,
@@ -744,9 +904,9 @@ class SessionController(
         }
         submit(work = {
             transaction?.close(); transaction=null
-            requireNotNull(wallet).changeAccount(network, account)
+            requireNotNull(wallet).changeAccount(account)
             Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-        }) { result -> update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1) } }
+        }) { result -> if (checkWalletNetwork(result.first)) update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1) } }
     }
 
     /** Core establishes the wallet only after the user confirms the previewed fingerprint. */
@@ -755,7 +915,7 @@ class SessionController(
         if (!available() || state.value.page != HostPage.CARD_FINGERPRINT || state.value.cardMode) return
         val authorization = cardTapAuthorization ?: return
         val preview = state.value.cardFingerprintPreview?.let(::parseFingerprintHex) ?: return
-        val network = state.value.cardTargetNetwork ?: AppNetwork.SIGNET
+        val network = requireSessionNetwork() ?: return
         val account = state.value.cardTargetAccount ?: 0u
         val identityText = state.value.cardAuthentikey
         val token = cardAttemptGate.begin()
@@ -772,6 +932,7 @@ class SessionController(
                 }
             }) { result ->
             wallet = result.first
+            if (!checkWalletNetwork(result.second)) return@submitCardFlow
             // The wallet's Rust card backend now holds the locked identity.
             cardIdentity?.close()
             cardIdentity = null
@@ -785,7 +946,6 @@ class SessionController(
                 cardSessionPin = true,
                 cardAuthentikey = identityText,
                 cardFingerprintPreview = null,
-                cardTargetNetwork = null,
                 cardTargetAccount = null,
                 cardMessage = null,
                 cardWaitingForTap = false,
@@ -801,7 +961,6 @@ class SessionController(
         cardTapAuthorization = null
         val token = cardAttemptGate.begin()
         update { it.copy(page = HostPage.CARD_REAUTHORIZE,
-            cardTargetNetwork = AppNetwork.SIGNET,
             cardTargetAccount = 0u,
             cardWaitingForTap = false,
             cardAttemptToken = token,
@@ -885,13 +1044,14 @@ class SessionController(
     /** Starts a card session; its first tap will lock the card identity for this session. */
     fun showCardFirstTap() {
         checkOwner()
-        if (!available() || !cameraPermissionGranted || state.value.page != HostPage.HOME || state.value.wallet != null ||
+        if (!available() || !cameraPermissionGranted || state.value.page !in cardEntryPages || state.value.wallet != null ||
             !state.value.connectivity.offline) return
+        if (!freezeNetwork()) return
         clearCardIdentityFlow()
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
         update { it.copy(page = HostPage.CARD_FIRST_TAP, cardAuthentikey = null,
-            cardFingerprintPreview = null, cardTargetNetwork = null, cardTargetAccount = null,
+            cardFingerprintPreview = null, cardTargetAccount = null,
             cardMode = false, cardMessage = null, cardWaitingForTap = false,
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }
     }
@@ -925,6 +1085,7 @@ class SessionController(
             channel.close()
             return
         }
+        val network = requireSessionNetwork() ?: run { channel.close(); return }
         val pin = takePendingCardPin()
         if (pin == null) {
             channel.close()
@@ -935,7 +1096,7 @@ class SessionController(
             val authorization = CardTapAuthorization.firstUse(CardChannelAdapter(channel), pin)
             val identity = authorization.identity()
             try {
-                readCardTap(authorization, identity)
+                readCardTap(authorization, identity, network)
             } catch (failure: Exception) {
                 identity.close()
                 throw failure
@@ -944,12 +1105,12 @@ class SessionController(
     }
 
     /** Owns the authorization: it is either returned open with a fingerprint or closed. */
-    private fun readCardTap(authorization: CardTapAuthorization, identity: CardSessionIdentity): CardTapResult {
+    private fun readCardTap(authorization: CardTapAuthorization, identity: CardSessionIdentity, network: AppNetwork): CardTapResult {
         try {
             val key = identity.authentikey()
             val authentikey = try { authentikeyHex(key) } finally { key.fill(0) }
             val bytes = try {
-                authorization.readMasterFingerprint(AppNetwork.SIGNET, 0u)
+                authorization.readMasterFingerprint(network, 0u)
             } catch (failure: SessionException) {
                 authorization.close()
                 return CardTapResult(null, identity, authentikey, null, failure)
@@ -976,7 +1137,6 @@ class SessionController(
         if (failure != null) {
             update { it.copy(page = HostPage.CARD_REAUTHORIZE,
                 cardAuthentikey = result.authentikey,
-                cardTargetNetwork = AppNetwork.SIGNET,
                 cardTargetAccount = 0u,
                 cardWaitingForTap = false,
                 cardPinRevision = it.cardPinRevision + 1,
@@ -987,7 +1147,6 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_FINGERPRINT,
             cardAuthentikey = result.authentikey,
             cardFingerprintPreview = result.fingerprint,
-            cardTargetNetwork = AppNetwork.SIGNET,
             cardTargetAccount = 0u,
             cardWaitingForTap = false,
             cardMessage = null,
@@ -1001,6 +1160,7 @@ class SessionController(
             channel.close()
             return
         }
+        val network = requireSessionNetwork() ?: run { channel.close(); return }
         val pin = takePendingCardPin()
         val useSessionPin = pin == null && state.value.cardMode && state.value.cardSessionPin
         val target = pendingCardAccount
@@ -1014,9 +1174,10 @@ class SessionController(
             submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
                 onFailure = { failure -> forgetSessionPinUnlessKept(failure) }, work = {
                 installCardTap(currentWallet, channel, pin)
-                currentWallet.changeAccount(target.first, target.second)
-                Triple(currentWallet.snapshot(), currentWallet.address(AddressChain.RECEIVE, 0u), target)
+                currentWallet.changeAccount(target)
+                Pair(currentWallet.snapshot(), currentWallet.address(AddressChain.RECEIVE, 0u))
             }) { result ->
+                if (!checkWalletNetwork(result.first)) return@submitCardFlow
                 transaction?.close()
                 transaction = null
                 pendingCardAccount = null
@@ -1026,7 +1187,6 @@ class SessionController(
                     wallet = result.first,
                     receiveAddress = result.second,
                     fingerprint = result.first.fingerprint.joinToString("") { byte -> "%02x".format(java.util.Locale.ROOT, byte.toInt() and 255) },
-                    cardTargetNetwork = null,
                     cardTargetAccount = null,
                     cardMessage = null,
                     cardWaitingForTap = false,
@@ -1111,7 +1271,7 @@ class SessionController(
             return
         }
         submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.authorization?.close() }, work = {
-            readCardTap(identity.authorize(CardChannelAdapter(channel), pin), identity)
+            readCardTap(identity.authorize(CardChannelAdapter(channel), pin), identity, network)
         }) { result -> applyCardTapResult(result) }
     }
 
@@ -1141,18 +1301,26 @@ class SessionController(
         if (state.value.page !in cardPages) return
         clearCardIdentityFlow()
         val cardWalletActive = state.value.cardMode && wallet != null
+        if (!cardWalletActive) {
+            nativeSessionStarted = false
+            sessionNetwork = null
+            cardIdentity = null
+            update { it.copy(page = HostPage.CARD_ACTIONS, cardMessage = null, cardWaitingForTap = false,
+                cardFingerprintPreview = null, cardTargetAccount = null, cardAuthentikey = null,
+                cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
+                error = null, busy = false) }
+            return
+        }
         val cardSignCancelled = pendingCardSigning != null
-        if (cardWalletActive) wallet?.closeCardAuthorization()
-        val returnPage = if (cardWalletActive) cardReturnPage ?: HostPage.WALLET else HostPage.HOME
+        wallet?.closeCardAuthorization()
+        val returnPage = cardReturnPage ?: HostPage.WALLET
         pendingCardAccount = null
         pendingCardSigning = null
         cardReturnPage = null
-        if (!cardWalletActive) nativeSessionStarted = false
         update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
             cardFingerprintPreview = null,
-            cardTargetNetwork = null,
             cardTargetAccount = null,
-            cardAuthentikey = if (cardWalletActive) it.cardAuthentikey else null,
+            cardAuthentikey = it.cardAuthentikey,
             reviewConfirmed = if (cardSignCancelled) false else it.reviewConfirmed,
             cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
             error = null, busy = false) }
@@ -1272,7 +1440,7 @@ class SessionController(
         return true
     }
 
-    fun endSession(timedOut: Boolean = false, externalConnection: Boolean = false) {
+    fun endSession(timedOut: Boolean = false, externalConnection: Boolean = false, internalError: Boolean = false) {
         checkOwner()
         if (closing) return
         closing = true
@@ -1280,11 +1448,12 @@ class SessionController(
         pendingCardSigning = null
         cardReturnPage = null
         clearInputBuffers()
-        val initHandles = cardInit.close()
+        val initHandles = activeCardInit?.close() ?: emptyList()
         val resetHandle = cardReset.close()
         generation++
         fingerprint = null
         update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut,
+            error = if (internalError) HostError.INTERNAL else null,
             externalConnection = externalConnection, connectivity = it.connectivity) }
         // Revoke independently of the serialized worker, then drain it before destroying handles.
         val drains=cameraDrains.toList()
@@ -1329,9 +1498,29 @@ class SessionController(
     override fun onCleared() { endSession() }
 
     private fun checkOwner() = check(Thread.currentThread() === ownerThread) { "Session actions require the owner thread" }
+    private fun freezeNetwork(): Boolean {
+        if (sessionNetwork != null || (nativeSessionStarted && state.value.page != HostPage.CARD_RESET)) return false
+        sessionNetwork = state.value.homeNetwork
+        return true
+    }
+    private fun requireSessionNetwork(): AppNetwork? = sessionNetwork ?: run {
+        endSession(internalError = true)
+        null
+    }
+    private fun checkWalletNetwork(snapshot: WalletSnapshot): Boolean {
+        val network = requireSessionNetwork() ?: return false
+        if (snapshot.network == network) return true
+        endSession(internalError = true)
+        return false
+    }
     private fun requireEntry() = requireNotNull(entry) { "No active seed entry" }
     private fun available() = !closing && state.value.foreground && !state.value.busy
-    private fun update(change: (HostState) -> HostState) { mutableState.value = change(mutableState.value) }
+    private fun update(change: (HostState) -> HostState) {
+        mutableState.value = change(mutableState.value)
+        // Leaving the entry page by any route erases its display copy.
+        if (mutableState.value.page != HostPage.WORDS) closeShownWords()
+    }
+    private fun closeShownWords() { shownWords?.close(); shownWords = null }
     private fun navigate(page: HostPage, from: HostPage) {
         checkOwner()
         if (available() && state.value.page == from) update { it.copy(page = page) }
@@ -1398,7 +1587,10 @@ class SessionController(
         const val ADDRESS_PAGE_SIZE = 10
         /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
         const val ADDRESS_PAGES = 20
-        private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
+        private val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
+        private val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
+        private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
+            HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
         private val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )

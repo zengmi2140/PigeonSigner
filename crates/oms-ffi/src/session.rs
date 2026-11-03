@@ -31,8 +31,23 @@ impl SeedEntry {
     pub fn word_count(&self) -> Result<u32, SessionError> {
         Ok(self.lock()?.word_count() as u32)
     }
+    pub fn word_target(&self) -> Result<u32, SessionError> {
+        Ok(self.lock()?.word_target() as u32)
+    }
+    pub fn begin_words(&self, count: u32) -> Result<(), SessionError> {
+        let count = usize::try_from(count).map_err(|_| SessionError::InvalidWordCount)?;
+        Ok(self.lock()?.begin_words(count)?)
+    }
     pub fn push_word(&self, index: u16) -> Result<(), SessionError> {
         Ok(self.lock()?.push_word(index)?)
+    }
+    pub fn replace_word(&self, position: u32, index: u16) -> Result<(), SessionError> {
+        let position = usize::try_from(position).map_err(|_| SessionError::InvalidPosition)?;
+        Ok(self.lock()?.replace_word(position, index)?)
+    }
+    pub fn word_at(&self, position: u32) -> Result<u16, SessionError> {
+        let position = usize::try_from(position).map_err(|_| SessionError::InvalidPosition)?;
+        Ok(self.lock()?.word_at(position)?)
     }
     pub fn pop_word(&self) -> Result<(), SessionError> {
         Ok(self.lock()?.pop_word()?)
@@ -336,7 +351,7 @@ impl WalletSession {
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
         Ok(state.wallet.export_account()?.into())
     }
-    pub fn change_account(&self, network: AppNetwork, account: u32) -> Result<(), SessionError> {
+    pub fn change_account(&self, account: u32) -> Result<(), SessionError> {
         let (current_wallet, lease, revision) = {
             let mut guard = self.lock()?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
@@ -353,7 +368,7 @@ impl WalletSession {
         };
         let _operation = WalletOperation::new(self);
         let wallet = current_wallet
-            .change_account(lease.signer.as_ref(), network.into(), account)
+            .change_account(lease.signer.as_ref(), current_wallet.network(), account)
             .map_err(|error| {
                 if lease.is_card() {
                     map_card_wallet_error(error)

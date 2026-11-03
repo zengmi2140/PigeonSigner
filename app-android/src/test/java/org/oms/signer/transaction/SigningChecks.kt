@@ -24,7 +24,7 @@ fun main()=runBlocking {
         val words=DataInputStream(File("build/generated/binding-fixtures/$name-words.bin").inputStream())
         try{repeat(12){host.pushWord(words.readUnsignedShort().toUShort());idle()}}finally{words.close()}
         host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
-        host.changeAccount(AppNetwork.SIGNET,0u);idle()
+        host.changeAccount(0u);idle()
         val bytes=File("build/generated/binding-fixtures/$name.psbt").readBytes()
         suspend fun scan() {
             host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()

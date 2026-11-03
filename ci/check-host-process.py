@@ -4,6 +4,13 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android_device_config import application_ids, instrumentation_component
+
+application_id, _ = application_ids()
+component = instrumentation_component()
 
 mode = sys.argv[1]
 suites = ('camera', 'account', 'review', 'signing', 'cardinit', 'cardreset')
@@ -11,10 +18,10 @@ assert mode in ('exit', 'background', 'typed', 'matrix') + suites
 adb = ['adb', '-d']
 start_case = sys.argv[2] if len(sys.argv) > 2 else '0'
 assert start_case in tuple(str(i) for i in range(7))
-subprocess.run(adb + ['shell', 'am', 'force-stop', 'org.oms.signer'], check=True)
+subprocess.run(adb + ['shell', 'am', 'force-stop', application_id], check=True)
 started = time.monotonic()
 process = subprocess.Popen(adb + ['shell', 'am', 'instrument', '-w', '-e', 'suite', mode if mode in suites else 'host',
-    '-e', 'mode', mode, '-e', 'start_case', start_case, 'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],
+    '-e', 'mode', mode, '-e', 'start_case', start_case, component],
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 lines = []
 pid = None
@@ -30,7 +37,7 @@ for line in process.stdout:
 code = process.wait(timeout=5)
 assert pid is not None and ready is not None, 'test did not reach the real termination action'
 assert not any('host watchdog' in line or 'result=FAIL' in line for line in lines), 'host test failed'
-check = subprocess.run(adb + ['shell', 'pidof', 'org.oms.signer'], capture_output=True, text=True)
+check = subprocess.run(adb + ['shell', 'pidof', application_id], capture_output=True, text=True)
 assert not check.stdout.strip(), 'app process survived or restarted: ' + check.stdout
 crash = subprocess.run(adb + ['logcat', '-d', '-b', 'crash', '--pid=' + str(pid)], capture_output=True, text=True, check=True)
 assert 'FATAL EXCEPTION' not in crash.stdout and 'Fatal signal' not in crash.stdout, 'app crashed during termination'

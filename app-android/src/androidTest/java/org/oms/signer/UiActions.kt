@@ -2,7 +2,9 @@ package org.oms.signer
 
 import android.app.Instrumentation
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.MotionEvent
 
 /** UI synchronization shared by independent review and signing acceptance. */
 class UiActions(private val test: Instrumentation) {
@@ -16,11 +18,58 @@ class UiActions(private val test: Instrumentation) {
         for(i in 0 until node.childCount){val found=find(node.getChild(i),text);if(found!=null)return found}
         return null
     }
+    fun onScreen(text:String):android.graphics.Rect {
+        val root=checkNotNull(test.uiAutomation.rootInActiveWindow)
+        val node=checkNotNull(find(root,text)){"not visible without scrolling: $text"}
+        val bounds=android.graphics.Rect();node.getBoundsInScreen(bounds)
+        val window=android.graphics.Rect();root.getBoundsInScreen(window)
+        check(!bounds.isEmpty && window.contains(bounds)){"partly outside the window: $text"}
+        return bounds
+    }
+    fun centeredTitle(text:String) {
+        val bounds=onScreen(text)
+        val window=android.graphics.Rect()
+        checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
+        check(kotlin.math.abs(bounds.centerX()-window.centerX())<=3){"page title is not centered: $text"}
+        val back=onScreen("返回")
+        check(!android.graphics.Rect.intersects(bounds,back)){"page title overlaps the back button: $text"}
+    }
     fun scroll(node:AccessibilityNodeInfo?,action:Int):Boolean {
         if(node==null)return false
         if(node.isScrollable && node.performAction(action))return true
         for(i in 0 until node.childCount)if(scroll(node.getChild(i),action))return true
         return false
+    }
+    fun scrollToBottom() {
+        val metrics=DisplayMetrics()
+        @Suppress("DEPRECATION")
+        test.targetContext.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
+        var swipes=0
+        while(swipes++<12) {
+            test.waitForIdleSync()
+            var action=find(test.uiAutomation.rootInActiveWindow,"确认并签名")
+            while(action!=null && !action.isClickable)action=action.parent
+            if(action?.isEnabled==true)return
+            val x=metrics.widthPixels/2f
+            val fromY=metrics.heightPixels*.78f
+            val toY=metrics.heightPixels*.25f
+            val downTime=SystemClock.uptimeMillis()
+            fun inject(eventTime:Long,kind:Int,y:Float) {
+                val event=MotionEvent.obtain(downTime,eventTime,kind,x,y,0)
+                try{check(test.uiAutomation.injectInputEvent(event,true)){"review swipe was rejected"}}
+                finally{event.recycle()}
+            }
+            inject(downTime,MotionEvent.ACTION_DOWN,fromY)
+            repeat(8){index->
+                SystemClock.sleep(24)
+                val fraction=(index+1)/8f
+                inject(SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,fromY+(toY-fromY)*fraction)
+            }
+            SystemClock.sleep(24)
+            inject(SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,toY)
+            SystemClock.sleep(180)
+        }
+        error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,"确认并签名")?.parent?.isEnabled}")
     }
     fun seek(text:String):AccessibilityNodeInfo {
         test.waitForIdleSync()
@@ -46,16 +95,20 @@ class UiActions(private val test: Instrumentation) {
         var lastState="missing"
         while(SystemClock.elapsedRealtime()<deadline) {
             test.waitForIdleSync()
-            var node:AccessibilityNodeInfo?=find(test.uiAutomation.rootInActiveWindow,text)
+            val target=find(test.uiAutomation.rootInActiveWindow,text)
+            var node=target
+            val chain=StringBuilder()
             while(node!=null) {
-                lastState="clickable=${node.isClickable}, enabled=${node.isEnabled}"
+                if(chain.isNotEmpty())chain.append(" ^ ")
+                chain.append("${node.className}(clickable=${node.isClickable}, enabled=${node.isEnabled}, actions=${node.actionList})")
                 if(node.isClickable && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     test.waitForIdleSync();return
                 }
                 node=node.parent
             }
+            lastState=chain.toString()
             SystemClock.sleep(80)
         }
-        error("review action not clickable: $text ($lastState)")
+        error("review action not clickable: $text (target=$lastState)")
     }
 }

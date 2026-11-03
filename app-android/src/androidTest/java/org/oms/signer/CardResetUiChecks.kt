@@ -44,7 +44,7 @@ private class ResetTestTag(val channel: ResetUiChannel) : NfcTagHandle {
 }
 
 /** No RF callbacks or hardware transports can reach the product during automated erase tests. */
-private class ResetTestPlatform : NfcReaderPlatform {
+internal class ResetTestPlatform : NfcReaderPlatform {
     var discover: ((NfcTagHandle) -> Unit)? = null
     var removed: (() -> Unit)? = null
     override fun availability() = NfcAvailability.ENABLED
@@ -53,7 +53,7 @@ private class ResetTestPlatform : NfcReaderPlatform {
     override fun waitForRemoval(tag: NfcTagHandle, onRemoved: () -> Unit): Boolean { removed = onRemoved; return true }
 }
 
-private fun isolateResetNfc(test: Instrumentation, activity: MainActivity): ResetTestPlatform {
+internal fun isolateCardUiNfc(test: Instrumentation, activity: MainActivity): ResetTestPlatform {
     val platform = ResetTestPlatform()
     test.runOnMainSync {
         val readerField = MainActivity::class.java.getDeclaredField("nfcReader").apply { isAccessible = true }
@@ -86,16 +86,28 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     check(host.state.value.page == HostPage.HOME)
-    resetPlatform = isolateResetNfc(test, activity)
-    ui.click("重置卡片 · 恢复出厂")
+    resetPlatform = isolateCardUiNfc(test, activity)
+    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
+    ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
+    ui.click("重置卡片")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
+    UiSnapshots.capture(test,"15-reset-entry")
+    ui.click("结束会话")
+    ui.await { host.state.value.endConfirmation }
+    ui.seek("本次没有发送重置命令。")
+    ui.click("继续使用")
+    ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
     ui.click("贴卡识别")
     tapReset(test, ui, host, ResetUiChannel())
     ui.await { host.state.value.cardReset?.stage == CardResetStage.CONFIRM }
     test.runOnMainSync { host.cardReset.confirm() }
     check(host.state.value.cardReset?.stage == CardResetStage.CONFIRM) { "backup must be acknowledged before confirmation" }
-    ui.click("我已备份助记词及使用过的 passphrase")
-    ui.click("开始恢复出厂")
+    ui.seek("确认重置卡片")
+    ui.seek("恢复原钱包需要助记词，以及曾使用过的附加密码。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
+    UiSnapshots.capture(test,"15-reset-confirm")
+    ui.click("我已备份，继续")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }
     if (scenario == 2) {
         readyReset(test, "PASS: reset session prepared; background must terminate it")
@@ -104,7 +116,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
         error("reset session survived background")
     }
     for (round in 1..5) {
-        ui.click("继续第 $round / 5 次")
+        ui.click("继续第 $round 次")
         val channel = ResetUiChannel(remaining = 5 - round, loseReply = scenario == 1 && round == 5)
         val duplicate = ResetUiChannel(remaining = 5 - round)
         tapReset(test, ui, host, channel, duplicate)
@@ -126,6 +138,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     check(verified.instructions.size == 2 && verified.instructions[0] == 0xa4 && verified.instructions[1] == 0x3c)
     ui.await { host.state.value.cardReset?.stage == CardResetStage.RESULT }
     ui.seek("恢复出厂完成")
+    UiSnapshots.capture(test,"16-reset-result")
     ui.click("初始化这张卡")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardReset == null }
     readyReset(test, "PASS: reset confirmation, five rounds, duplicate tap, read-only verification and initialization routing; scenario=$scenario")
@@ -144,6 +157,7 @@ private fun tapReset(test: Instrumentation, ui: UiActions, host: SessionControll
         checkNotNull(resetPlatform.discover).invoke(ResetTestTag(channel))
     }
     ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
+    if (host.state.value.cardReset?.stage == CardResetStage.ROUNDS) UiSnapshots.capture(test,"16-reset-remove-${host.state.value.cardReset?.rounds}")
     duplicate?.let { test.runOnMainSync { host.cardReset.onChannel(it, byteArrayOf(1, 2, 3, 4), token) } }
     ui.await { resetPlatform.removed != null }
     test.runOnMainSync {

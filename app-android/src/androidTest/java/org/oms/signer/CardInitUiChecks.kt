@@ -35,8 +35,42 @@ private class SetupTestPort : CardSetupPort {
     override fun close() = Unit
 }
 
-private class TestPorts : CardInitPorts by FfiCardInitPorts {
+private class TestPorts(private val test: Instrumentation) : CardInitPorts by FfiCardInitPorts {
+    override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
+        if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts.generate(wordCount)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
+}
+
+/** Existing A-024 public vectors, so visual screenshots never contain a newly generated backup. */
+private class PublicUiGeneration(test: Instrumentation, private var count: Int) : org.oms.signer.session.CardInitGenerationPort {
+    private val fixtures = java.util.HashMap<Int, IntArray>()
+    private var verified = 0
+    init {
+        java.io.DataInputStream(test.context.assets.open("seed-ui.bin")).use { input ->
+            repeat(input.readInt()) {
+                val indices = IntArray(input.readInt()) { input.readUnsignedShort() }
+                repeat(input.readInt()) { input.readInt() }
+                repeat(3) { input.readUTF() }
+                fixtures[indices.size] = indices
+            }
+        }
+    }
+    override fun regenerate(wordCount: Int) { count = wordCount; verified = 0 }
+    override fun wordAt(position: Int) = checkNotNull(fixtures[count]).getOrElse(position) { -1 }
+    override fun setVerificationWord(position: Int, index: Int) { check(index == wordAt(position)); verified = position + 1 }
+    override fun verifyBackup() { check(verified == count) }
+    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: org.oms.signer.bindings.AppNetwork, account: UInt): org.oms.signer.session.CardInitMaterialPort {
+        check(passphrase.contentEquals(confirmation))
+        val entry = FfiCardInitPorts.backupEntry()
+        try {
+            entry.beginWords(count)
+            for (index in checkNotNull(fixtures[count])) entry.pushWord(index)
+            entry.finishWords()
+            return entry.choosePassphrase(passphrase, network, account)
+        } finally { entry.close() }
+    }
+    override fun cancel() = Unit
+    override fun close() = Unit
 }
 
 /** Answers SELECT and GET_STATUS only; every other instruction is refused and recorded. */
@@ -116,13 +150,20 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
+    isolateCardUiNfc(test, activity)
     check(host.state.value.page == HostPage.HOME) { "card init UI checks start from the home page" }
+    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
+    ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
+    ui.click("初始化卡片")
+    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
+    ui.seek("设置卡片");ui.seek("准备备份");ui.seek("写入种子")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
+    UiSnapshots.capture(test,"12-initialization")
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
     ports.isAccessible = true
-    ports.set(host.cardInit, TestPorts())
-    ui.click("初始化卡片，为空白 Satochip 写入种子，仅用于无资金测试")
-    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
-    ui.click("贴卡识别")
+    ports.set(host.cardInit, TestPorts(test))
+    ui.click("开始设置")
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
     ui.await { stage(host) == CardInitStage.PIN }
     for (digit in 1..4) ui.click("数字键 $digit")
@@ -136,6 +177,7 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     ui.await { stage(host) == CardInitStage.SETUP_DONE }
     ui.click("继续准备种子")
     ui.await { stage(host) == CardInitStage.SOURCE }
+    UiSnapshots.capture(test,"13-backup-source")
     return activity
 }
 
@@ -144,6 +186,7 @@ private fun stage(host: SessionController): CardInitStage? = host.state.value.ca
 private fun tap(test: Instrumentation, ui: UiActions, host: SessionController, vararg channels: CardChannel) {
     ui.await { host.state.value.cardInit?.waitingForTap == true }
     val token = checkNotNull(host.state.value.cardInit).tapToken
+    UiSnapshots.capture(test,"11-card-tap-guidance")
     test.runOnMainSync { for (channel in channels) host.cardInit.onChannel(channel, token) }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
 }
@@ -169,17 +212,18 @@ fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
 }
 
 private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
-    ui.click("生成新助记词")
+    ui.click("创建新备份")
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
     ui.click("24 个词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
+    UiSnapshots.capture(test,"14-backup-24-public")
     val twentyFour = IntArray(24) { host.cardInit.displayedWord(it) }
     check(twentyFour.all { it in 0..2047 } && host.cardInit.displayedWord(24) == -1)
     assertNoWords(test, twentyFour.mapTo(java.util.HashSet()) { words[it] })
     java.util.Arrays.fill(twentyFour, 0)
-    ui.click("返回说明")
+    ui.click("返回")
     ui.click("改选词数")
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
     ui.click("12 个词")
@@ -194,6 +238,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         secret.add(words[shown[position]])
         assertNoWords(test, secret)
     }
+    UiSnapshots.capture(test,"14-backup-12-public")
     ui.click("已全部抄写，开始核对")
     for (position in 0 until 12) {
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
@@ -206,6 +251,28 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     check(host.cardInit.displayedWord(0) == -1)
     ui.click("不使用 passphrase")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
+    if (UiSnapshots.enabled) {
+        val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val state = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
+        val original = state.value
+        try {
+            test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
+                stage = CardInitStage.RESULT, outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)) }
+            ui.seek("卡片已准备好")
+            ui.onScreen("返回")
+            check(ui.find(test.uiAutomation.rootInActiveWindow,"测试网模式 · Signet")==null)
+            UiSnapshots.capture(test,"17-initialized-public-state-fixture")
+            test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
+                stage = CardInitStage.STOPPED, outcome = org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)) }
+            ui.seek("写入结果未知")
+            ui.seek("查看详情 ⌄")
+            ui.click("查看详情 ⌄")
+            ui.seek("查看详情 ⌃")
+            ui.click("查看详情 ⌃")
+            UiSnapshots.capture(test,"30-unknown-public-state-fixture")
+        } finally { test.runOnMainSync { state.value = original } }
+    }
 
     ui.click("贴卡识别")
     val identify = StatusOnlyChannel(seeded = 0, setup = 1)
@@ -216,7 +283,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
-    ui.seek("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试")
+    ui.seek("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试 查看详情")
     ui.seek("PIN 无法找回，本应用不提供 PUK。")
 
     // Two clicks on the same node before recomposition: the second must not start anything.
@@ -246,15 +313,32 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
 }
 
 private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
-    ui.click("使用已有备份")
+    ui.click("导入已有备份")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_ENTRY }
-    ui.click("输入 12 词")
-    ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_WORDS }
+    ui.seek("输入已有备份")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"输入 12 词")==null &&
+        ui.find(test.uiAutomation.rootInActiveWindow,"输入 24 词")==null) { "backup import still has separate word-count entries" }
+    UiSnapshots.capture(test,"backup-import-methods")
+    ui.click("输入助记词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_WORDS && host.state.value.cardInit?.wordCount == 12 }
+    ui.seek("请在无人窥视的环境中操作。")
+    val keys=ui.onScreen("字母 q")
+    ui.onScreen("12 词");ui.onScreen("24 词")
+    UiSnapshots.capture(test,"backup-words-12")
+    ui.click("24 词")
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.wordCount == 24 }
+    ui.seek("第 24 词，未输入")
+    check(ui.onScreen("字母 q")==keys) { "backup 24-word grid moved the keyboard" }
+    UiSnapshots.capture(test,"backup-words-24")
+    ui.click("12 词")
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.wordCount == 12 }
     val vector = intArrayOf(75, 1208, 900, 1383, 1207, 1086, 929, 714, 513, 370, 1602, 1788)
     for (position in 0 until 12) {
         ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == position }
         typeWord(ui, words, vector[position], position)
     }
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
+    ui.click("确认并校验")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click("不使用 passphrase")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
@@ -286,7 +370,7 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
     val activity = openCardInit(test)
     val host = activity.session
     val ui = UiActions(test)
-    ui.click("生成新助记词")
+    ui.click("创建新备份")
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
     ui.click("12 个词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }

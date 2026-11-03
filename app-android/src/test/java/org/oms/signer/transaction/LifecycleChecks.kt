@@ -32,7 +32,7 @@ fun main()=runBlocking {
             val input=DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())
             try{repeat(12){host.pushWord(input.readUnsignedShort().toUShort());idle()}}finally{input.close()}
             host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
-            host.changeAccount(AppNetwork.SIGNET,0u);idle();host.showPsbtScanner()
+            host.changeAccount(0u);idle();host.showPsbtScanner()
             if(phase!="scan") {
                 host.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes()));idle()
                 val review=checkNotNull(host.state.value.review)

@@ -64,6 +64,16 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     } finally {java.util.Arrays.fill(bytes,0.toByte());discarded.close()}
     val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     await {activity.hasWindowFocus()}
+    if(activity.session.state.value.page==HostPage.GUIDE) {
+        click("开始相机检查")
+        await {activity.session.state.value.page==HostPage.CAMERA_CHECK}
+    }
+    if(activity.session.state.value.page==HostPage.CAMERA_CHECK) {
+        await {node("相机预览已开启")!=null}
+        click("画面正常，开始使用")
+        await {activity.session.state.value.page==HostPage.HOME}
+    }
+    check(activity.session.state.value.page==HostPage.HOME)
     test.runOnMainSync {activity.session.beginImport()}
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.IMPORT}
     repeat(3) {
@@ -75,6 +85,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     }
     click("扫描种子二维码")
     await {activity.session.state.value.page==HostPage.SEED_SCAN && node("相机已开启")!=null}
+    UiSnapshots.capture(test,"06-seed-scan")
     // External Home/resume now terminates the process and is covered by LifecycleUiChecks.
     test.runOnMainSync { activity.session.requestEnd() }
     click("继续使用")
@@ -96,11 +107,14 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     } finally {java.util.Arrays.fill(frame,0.toByte());candidate.close()}
     }
     await {activity.session.state.value.page==HostPage.PASSPHRASE_CHOICE}
-    click("跳过 passphrase")
+    UiSnapshots.capture(test,"08-passphrase-choice")
+    click("不使用")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
     check(activity.session.state.value.fingerprint?.length==8)
-    click("一致，开始会话")
+    UiSnapshots.capture(test,"09-wallet-fingerprint")
+    click("一致，继续")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT}
+    UiSnapshots.capture(test,"19-account-settings")
     click("应用")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
     click("扫描交易")
@@ -109,6 +123,13 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     await {node("相机已开启")!=null}
     click("返回")
     await {activity.session.state.value.page==HostPage.WALLET}
+    UiSnapshots.capture(test,"18-wallet")
+    check(node("返回")==null) { "wallet home must use the end-session action, not a back arrow" }
+    click("结束会话")
+    await { activity.session.state.value.endConfirmation }
+    check(activity.session.state.value.page==HostPage.WALLET)
+    click("继续使用")
+    await { !activity.session.state.value.endConfirmation && activity.session.state.value.page==HostPage.WALLET }
     val publicScanner=org.oms.signer.camera.PublicQrScanner()
     val cases=java.io.DataInputStream(test.context.assets.open("cases.bin"))
     try {

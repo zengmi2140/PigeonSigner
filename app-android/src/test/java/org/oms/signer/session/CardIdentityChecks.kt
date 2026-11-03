@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.AppNetwork
 
 private class StaleCardChannel : CardChannel {
     var calls = 0
@@ -48,7 +49,10 @@ fun main() = runBlocking {
     suspend fun idle() = withTimeout(5000) {
         while (controller.state.value.busy) delay(1)
     }
+    controller.selectHomeNetwork(AppNetwork.BITCOIN)
     controller.showCardFirstTap()
+    controller.selectHomeNetwork(AppNetwork.SIGNET)
+    check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
     check(controller.state.value.cardAuthentikey == null && !controller.state.value.cardMode)
     val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
@@ -56,20 +60,11 @@ fun main() = runBlocking {
     check(submittedPin.all { it == 0.toByte() })
     val staleToken = controller.state.value.cardAttemptToken
     controller.cancelCardIdentityFlow()
-    check(controller.state.value.page == HostPage.HOME)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
     check(controller.state.value.cardAuthentikey == null)
     check(controller.state.value.cardFingerprintPreview == null)
     check(controller.state.value.review == null && controller.state.value.signProgress == null)
     check(controller.state.value.signedPsbt == null && controller.state.value.accountExport == null)
-    controller.beginImport()
-    idle()
-    check(controller.state.value.page == HostPage.IMPORT)
-    check(!controller.state.value.cardMode && controller.state.value.fingerprint == null)
-    check(controller.state.value.cardAuthentikey == null)
-    check(controller.state.value.review == null && controller.state.value.signProgress == null)
-    check(controller.state.value.signedPsbt == null && controller.state.value.accountExport == null)
-    controller.cancelEmptyImport()
-    idle()
     val staleChannel = StaleCardChannel()
     controller.authorizeCardFirstUse(staleChannel, staleToken)
     check(staleChannel.calls == 0 && staleChannel.closes == 1) {
@@ -90,6 +85,7 @@ fun main() = runBlocking {
     check(!controller.state.value.cardWaitingForTap)
     controller.dismissError()
     controller.cancelCardIdentityFlow()
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
 
     controller.showCardFirstTap()
     val backgroundPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
@@ -106,7 +102,7 @@ fun main() = runBlocking {
         "background must erase the staged PIN and reject the old card callback after foreground"
     }
 
-    withTimeout(5000) { while (exits == 0) delay(1) }
+    withTimeout(5000) { while (exits != 1) delay(1) }
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
@@ -114,7 +110,6 @@ fun main() = runBlocking {
     check(endingPin.all { it == 0.toByte() })
     val endingToken = controller.state.value.cardAttemptToken
     controller.endSession()
-    withTimeout(5000) { while (exits == 0) delay(1) }
     withTimeout(5000) { while (exits != 2) delay(1) }
     val lateEndChannel = StaleCardChannel()
     controller.authorizeCardFirstUse(lateEndChannel, endingToken)

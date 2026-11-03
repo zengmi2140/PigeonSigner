@@ -119,6 +119,7 @@ impl From<SeedError> for CardInitError {
             SeedError::InvalidWordCount => Self::InvalidWordCount,
             SeedError::TooManyWords => Self::TooManyWords,
             SeedError::WordIndexOutOfRange => Self::WordOutOfRange,
+            SeedError::InvalidPosition => Self::InvalidPosition,
             SeedError::InvalidChecksum => Self::InvalidChecksum,
             SeedError::PassphraseNotUtf8 => Self::InvalidPassphrase,
             SeedError::InvalidFrame => Self::InvalidFrame,
@@ -418,8 +419,27 @@ impl CardInitBackupEntry {
         Ok(lock(&self.entry)?.word_count() as u32)
     }
 
+    pub fn word_target(&self) -> Result<u32, CardInitError> {
+        Ok(lock(&self.entry)?.word_target() as u32)
+    }
+
+    pub fn begin_words(&self, count: u32) -> Result<(), CardInitError> {
+        let count = usize::try_from(count).map_err(|_| CardInitError::InvalidWordCount)?;
+        Ok(lock(&self.entry)?.begin_words(count)?)
+    }
+
     pub fn push_word(&self, index: u16) -> Result<(), CardInitError> {
         Ok(lock(&self.entry)?.push_word(index)?)
+    }
+
+    pub fn replace_word(&self, position: u32, index: u16) -> Result<(), CardInitError> {
+        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
+        Ok(lock(&self.entry)?.replace_word(position, index)?)
+    }
+
+    pub fn word_at(&self, position: u32) -> Result<u16, CardInitError> {
+        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
+        Ok(lock(&self.entry)?.word_at(position)?)
     }
 
     pub fn pop_word(&self) -> Result<(), CardInitError> {
