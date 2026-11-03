@@ -5,8 +5,6 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
-LEGACY_APPLICATION_ID = "org.oms.signer"
-LEGACY_TEST_APPLICATION_ID = LEGACY_APPLICATION_ID + ".test"
 INSTRUMENTATION_RUNNER = "org.oms.signer.BindingInstrumentation"
 
 
@@ -14,8 +12,6 @@ def application_ids():
     application_id = (ROOT / "ci/android-package-id.txt").read_text().strip()
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", application_id):
         raise ValueError("Invalid Android application ID: " + repr(application_id))
-    if application_id == LEGACY_APPLICATION_ID:
-        raise ValueError("The side-by-side application ID must differ from the legacy application ID")
     return application_id, application_id + ".test"
 
 

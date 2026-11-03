@@ -12,7 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
-from android_device_config import (LEGACY_APPLICATION_ID, LEGACY_TEST_APPLICATION_ID, application_ids, instrumentation_component,
+from android_device_config import (application_ids, instrumentation_component,
                                   instrumentation_info, package_id_from_apk)
 
 
@@ -77,15 +77,10 @@ def main():
               "android": subprocess.check_output(adb + ["shell", "getprop", "ro.build.version.release"], text=True).strip(),
               "git": git_evidence(), "variants": {}}
     application_id, test_application_id = application_ids()
-    assert application_id != LEGACY_APPLICATION_ID and test_application_id != LEGACY_APPLICATION_ID + ".test"
-    legacy_before = installed_package_snapshot(adb, LEGACY_APPLICATION_ID)
-    assert legacy_before is not None, "The legacy app must remain installed for side-by-side acceptance"
-    legacy_test_before = installed_package_snapshot(adb, LEGACY_TEST_APPLICATION_ID)
     report["application_id"] = application_id
     report["test_application_id"] = test_application_id
     report["instrumentation_runner"] = "org.oms.signer.BindingInstrumentation"
-    report["legacy_application_before"] = legacy_before
-    report["legacy_test_application_before"] = legacy_test_before
+    report["application_before"] = installed_package_snapshot(adb, application_id)
     unsigned = ROOT / "app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk"
     assert unsigned.is_file(), "Run check-android.sh first to produce the unsigned candidate"
     candidate_payload = payload(unsigned)
@@ -107,10 +102,10 @@ def main():
             run(command + ["assemble" + title, "assemble" + title + "AndroidTest"], variant + "-build")
             apk = ROOT / ("app-android/build/outputs/apk/" + variant + "/PigeonSigner-" + variant + ".apk")
             test_apk = ROOT / ("app-android/build/outputs/apk/androidTest/" + variant + "/PigeonSigner-" + variant + "-androidTest.apk")
-            assert package_id_from_apk(apk) == application_id, "Product APK does not use the configured independent application ID"
-            assert package_id_from_apk(test_apk) == test_application_id, "Android test APK does not use the independent test application ID"
+            assert package_id_from_apk(apk) == application_id, "Product APK does not use the configured application ID"
+            assert package_id_from_apk(test_apk) == test_application_id, "Android test APK does not use the configured test application ID"
             assert instrumentation_info(test_apk) == ("org.oms.signer.BindingInstrumentation", application_id), \
-                "Instrumentation runner must target only the independent product APK"
+                "Instrumentation runner must target the configured product APK"
             if variant == "release":
                 assert payload(apk) == candidate_payload, "Signed device release differs from unsigned candidate payload"
             run(adb + ["install", "-r", str(apk)], variant + "-install")
@@ -150,14 +145,8 @@ def main():
         raise
     finally:
         subprocess.run(adb + ["shell", "am", "force-stop", application_id], check=True)
-        legacy_after = installed_package_snapshot(adb, LEGACY_APPLICATION_ID)
-        legacy_test_after = installed_package_snapshot(adb, LEGACY_TEST_APPLICATION_ID)
-        report["legacy_unchanged"] = legacy_after == legacy_before and legacy_test_after == legacy_test_before
-        report["legacy_application_after"] = legacy_after
-        report["legacy_test_application_after"] = legacy_test_after
-        report["passed"] = report.get("passed", False) and report["legacy_unchanged"]
+        report["application_after"] = installed_package_snapshot(adb, application_id)
         (out / "device.json").write_text(json.dumps(report, indent=2) + "\n")
-    assert report["legacy_unchanged"], "Legacy app installation identity changed during the device gate"
     print("Mandatory device gate passed for " + ", ".join(report["variants"]) + "; optical acceptance remains separate")
 
 

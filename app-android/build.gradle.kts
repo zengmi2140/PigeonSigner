@@ -17,8 +17,8 @@ val prepareLicenseAssets by tasks.registering(Exec::class) {
 }
 
 val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
-require(omsApplicationId.isNotBlank() && omsApplicationId != "org.oms.signer") {
-    "The side-by-side application ID must be configured and differ from the legacy ID"
+require(omsApplicationId.isNotBlank()) {
+    "The Android application ID must be configured"
 }
 
 val prepareBindingFixtures by tasks.registering(Exec::class) {

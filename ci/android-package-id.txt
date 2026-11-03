@@ -1,1 +1,1 @@
-org.oms.signer.redesign
+org.oms.signer

@@ -24,6 +24,10 @@
 11. **新增后端不修改 `oms-core`、`oms-signer-api` 与已有后端**。若必须修改，停下来报告。
 12. **`Signer` 契约按卡片后端设计**：异步、逐条返回、可中断、可取消、可续签，不因某个后端较简单而简化。
 
+## Android 产品身份
+
+只维护当前重设计后的 Pigeon Signer，产品包名由 `ci/android-package-id.txt` 配置为 `org.oms.signer`，测试包为 `org.oms.signer.test`。`org.oms.signer.redesign` 已退役，不再构建或安装并存版本；并存期报告仅作历史参考，当前安装与测试规则见[手机交接](docs/development/界面重设计手机验收交接.md)。
+
 ## 依赖与秘密
 
 **依赖**

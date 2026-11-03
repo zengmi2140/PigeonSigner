@@ -124,7 +124,8 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("返回")
     await {activity.session.state.value.page==HostPage.WALLET}
     UiSnapshots.capture(test,"18-wallet")
-    click("返回")
+    check(node("返回")==null) { "wallet home must use the end-session action, not a back arrow" }
+    click("结束会话")
     await { activity.session.state.value.endConfirmation }
     check(activity.session.state.value.page==HostPage.WALLET)
     click("继续使用")
