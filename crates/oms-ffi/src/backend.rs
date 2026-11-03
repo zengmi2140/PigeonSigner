@@ -406,7 +406,9 @@ pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
         SatochipError::Uninitialized | SatochipError::SetupIncomplete => {
             SessionError::CardUninitialized
         }
-        SatochipError::UnsupportedApplet
+        SatochipError::ProfileMismatch
+        | SatochipError::NfcDisabled
+        | SatochipError::UnsupportedApplet
         | SatochipError::UnsupportedProtocol
         | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedProfile,
         SatochipError::TwoFactorEnabled => SessionError::CardTwoFactorEnabled,
@@ -419,7 +421,9 @@ pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
             | ChannelError::Timeout
             | ChannelError::Transport,
         ) => SessionError::CardChannelFailed,
-        SatochipError::InvalidExtendedKey
+        SatochipError::DerivedKeyExpired
+        | SatochipError::DeprecatedCommand
+        | SatochipError::InvalidExtendedKey
         | SatochipError::InvalidSignature
         | SatochipError::PublicKeyMismatch
         | SatochipError::InvalidResponse

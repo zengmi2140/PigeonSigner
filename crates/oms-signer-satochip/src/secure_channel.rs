@@ -1,4 +1,4 @@
-//! Satochip 0.12 / Applet 0.5 secure-channel framing.
+//! Satochip 0.12 / 0.5 and 0.16 / 0.1 secure-channel framing.
 //!
 //! Card responses have no MAC. The response IV counter is checked for ordering,
 //! but that check does not authenticate ciphertext or its source.
@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use crate::{
-    ProtocolError, RandomSource, apdu,
+    CardProfile, ProtocolError, RandomSource, apdu,
     random::SystemRandom,
     secret::{SecretArray, SecretBuffer, UpstreamSecretKey},
 };
@@ -55,6 +55,7 @@ pub(crate) struct SecureChannel {
     pending_binding: Option<HandshakeProof>,
     active: bool,
     initialization: bool,
+    profile: CardProfile,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,6 +75,7 @@ enum IdentityState {
 struct HandshakeProof {
     signed_message: Vec<u8>,
     authentikey_signature: Vec<u8>,
+    recovered_authentikey: Option<PublicKey>,
 }
 
 pub(crate) struct Handshake {
@@ -125,7 +127,16 @@ impl SecureChannel {
         random: &mut dyn RandomSource,
         expected_authentikey: Option<&PublicKey>,
     ) -> Result<(Self, Handshake), ProtocolError> {
-        let result = establish_inner(channel, random, expected_authentikey);
+        Self::open_for_profile(channel, random, expected_authentikey, CardProfile::V0_12)
+    }
+
+    pub(crate) fn open_for_profile(
+        channel: &dyn CardChannel,
+        random: &mut dyn RandomSource,
+        expected_authentikey: Option<&PublicKey>,
+        profile: CardProfile,
+    ) -> Result<(Self, Handshake), ProtocolError> {
+        let result = establish_inner(channel, random, expected_authentikey, profile);
         if result.is_err() {
             channel.close();
         }
@@ -147,6 +158,7 @@ fn establish_inner(
     channel: &dyn CardChannel,
     random: &mut dyn RandomSource,
     expected_authentikey: Option<&PublicKey>,
+    profile: CardProfile,
 ) -> Result<(SecureChannel, Handshake), ProtocolError> {
     let ephemeral_secret = random_ephemeral_secret(random)?;
     let secret_key = UpstreamSecretKey::from_bytes(ephemeral_secret.as_array())
@@ -167,7 +179,7 @@ fn establish_inner(
         return Err(ProtocolError::StatusWord(response.status_word));
     }
 
-    let mut handshake = parse_handshake(response.data, expected_authentikey)?;
+    let mut handshake = parse_handshake(response.data, expected_authentikey, profile)?;
     let keys = derive_keys(&handshake.peer_ephemeral_key, secret_key.get())?;
     drop(secret_key);
     drop(ephemeral_secret);
@@ -186,6 +198,7 @@ fn establish_inner(
             pending_binding,
             active: true,
             initialization: false,
+            profile,
         },
         handshake,
     ))
@@ -223,11 +236,18 @@ impl SecureChannel {
             return Err(ProtocolError::Closed);
         }
         let result = match (self.identity_state, self.pending_binding.take()) {
-            (IdentityState::NeedBinding, Some(proof)) => verify_signature(
-                &proof.signed_message,
-                &proof.authentikey_signature,
-                authentikey,
-            ),
+            (IdentityState::NeedBinding, Some(proof))
+                if proof
+                    .recovered_authentikey
+                    .is_none_or(|key| key == *authentikey) =>
+            {
+                verify_signature(
+                    &proof.signed_message,
+                    &proof.authentikey_signature,
+                    authentikey,
+                )
+            }
+            (IdentityState::NeedBinding, Some(_)) => Err(ProtocolError::Signature),
             _ => Err(ProtocolError::UnverifiedIdentity),
         };
         match result {
@@ -273,7 +293,11 @@ impl SecureChannel {
             }
             IdentityState::NeedAuthentikey => {
                 command.cla == apdu::CLA_SATOCHIP
-                    && command.ins == apdu::INS_BIP32_GET_AUTHENTIKEY
+                    && command.ins
+                        == match self.profile {
+                            CardProfile::V0_12 => apdu::INS_BIP32_GET_AUTHENTIKEY,
+                            CardProfile::V0_16 => apdu::INS_GET_AUTHENTIKEY,
+                        }
                     && command.p1 == 0
                     && command.p2 == 0
                     && command.data.is_empty()
@@ -485,6 +509,7 @@ fn decrypt_response(
 fn parse_handshake(
     response: &[u8],
     expected_authentikey: Option<&PublicKey>,
+    profile: CardProfile,
 ) -> Result<Handshake, ProtocolError> {
     let mut cursor = 0usize;
     let (x_coordinate, _) = take_sized(response, &mut cursor, 32)?;
@@ -494,6 +519,19 @@ fn parse_handshake(
     let (self_signature, _) = take_sized(response, &mut cursor, MAX_DER_SIGNATURE_LEN)?;
     let self_signature_end = cursor;
     let (authentikey_signature, _) = take_sized(response, &mut cursor, MAX_DER_SIGNATURE_LEN)?;
+    let recovered_authentikey = if profile == CardProfile::V0_16 {
+        let (x, _) = take_sized(response, &mut cursor, 32)?;
+        if x.len() != 32 {
+            return Err(ProtocolError::InvalidEnvelope);
+        }
+        Some(recover_key_for_x(
+            &response[..self_signature_end],
+            authentikey_signature,
+            x,
+        )?)
+    } else {
+        None
+    };
     if authentikey_signature.is_empty() || cursor != response.len() {
         return Err(ProtocolError::InvalidEnvelope);
     }
@@ -508,6 +546,9 @@ fn parse_handshake(
     )?;
     parse_der_signature(authentikey_signature)?;
     let authentikey_signature_verified = if let Some(authentikey) = expected_authentikey {
+        if recovered_authentikey.is_some_and(|key| key != *authentikey) {
+            return Err(ProtocolError::Signature);
+        }
         verify_signature(
             &response[..self_signature_end],
             authentikey_signature,
@@ -524,6 +565,7 @@ fn parse_handshake(
         proof: (!authentikey_signature_verified).then(|| HandshakeProof {
             signed_message: response[..self_signature_end].to_vec(),
             authentikey_signature: authentikey_signature.to_vec(),
+            recovered_authentikey,
         }),
     })
 }

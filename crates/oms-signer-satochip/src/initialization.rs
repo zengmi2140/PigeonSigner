@@ -703,25 +703,23 @@ impl CardChannel for Connection {
 pub(crate) fn parse_initialization_status(
     status: &[u8],
 ) -> Result<InitializationCardState, InitializationError> {
-    if status.len() != 12 || status[8..].iter().any(|value| *value > 1) {
-        return Err(InitializationError::InvalidResponse);
-    }
-    if status[..2] != [0, 12] {
-        return Err(SatochipError::UnsupportedProtocol.into());
-    }
-    if status[2..4] != [0, 5] {
-        return Err(SatochipError::UnsupportedApplet.into());
-    }
-    if status[8] != 0 {
+    let status =
+        crate::profile::CardStatus::parse(crate::CardProfile::V0_12, status).map_err(|error| {
+            match error {
+                SatochipError::InvalidResponse => InitializationError::InvalidResponse,
+                other => other.into(),
+            }
+        })?;
+    if status.two_factor {
         return Err(SatochipError::TwoFactorEnabled.into());
     }
-    if status[11] != 1 {
+    if !status.secure_channel {
         return Err(SatochipError::SecureChannelNotRequired.into());
     }
-    match (status[9], status[10]) {
-        (1, 0) => Err(InitializationError::InvalidResponse),
-        (1, 1) => Ok(InitializationCardState::Seeded),
-        (0, 1) => Ok(InitializationCardState::NeedsSeed),
+    match (status.seeded, status.setup) {
+        (true, false) => Err(InitializationError::InvalidResponse),
+        (true, true) => Ok(InitializationCardState::Seeded),
+        (false, true) => Ok(InitializationCardState::NeedsSeed),
         _ => Ok(InitializationCardState::NeedsSetup),
     }
 }

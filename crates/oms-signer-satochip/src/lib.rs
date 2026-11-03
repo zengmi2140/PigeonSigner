@@ -7,6 +7,7 @@ mod apdu;
 mod error;
 mod factory_reset;
 mod initialization;
+mod profile;
 mod random;
 mod secret;
 mod secure_channel;
@@ -20,6 +21,7 @@ pub use initialization::{
     ExpectedCardAccount, InitializationCardState, InitializationError, InitializationPinKind,
     InitializationProgress, InitializationSession, InitializationTermination,
 };
+pub use profile::CardProfile;
 pub use secret::SecretPin;
 pub use signer::{CardIdentity, ConfirmedCardIdentity, SatochipSigner};
 

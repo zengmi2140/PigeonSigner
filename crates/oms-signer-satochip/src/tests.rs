@@ -1693,3 +1693,16 @@ fn hex_bytes(value: &str) -> Vec<u8> {
         })
         .collect()
 }
+
+#[test]
+fn v016_status_accepts_external_seeded_vector() {
+    let vectors: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .expect("vectors");
+    crate::signer::validate_status(&hex_bytes(vectors["status_supported"].as_str().unwrap()))
+        .expect("supported 0.16 status");
+}
+
+#[path = "tests_v016.rs"]
+mod v016;

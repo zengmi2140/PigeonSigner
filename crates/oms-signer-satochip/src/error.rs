@@ -6,6 +6,14 @@ use oms_signer_api::{ChannelError, InterruptReason, SignerError};
 pub enum SatochipError {
     #[error("no compatible Satochip applet was selected")]
     AppletUnavailable,
+    #[error("card profile does not match the selected or locked profile")]
+    ProfileMismatch,
+    #[error("card NFC is unavailable; use an external contact reader")]
+    NfcDisabled,
+    #[error("card derived key has expired")]
+    DerivedKeyExpired,
+    #[error("card command has been deprecated")]
+    DeprecatedCommand,
     #[error("PIN must contain between 4 and 16 bytes")]
     InvalidPinLength,
     #[error("unsupported Satochip protocol version")]
@@ -58,6 +66,8 @@ impl SatochipError {
     pub(crate) fn from_protocol(error: ProtocolError) -> Self {
         match error {
             ProtocolError::Channel(error) => Self::Channel(error),
+            ProtocolError::StatusWord(0x9C13) => Self::DerivedKeyExpired,
+            ProtocolError::StatusWord(0x9C26) => Self::DeprecatedCommand,
             ProtocolError::StatusWord(0x9C06) => Self::AuthorizationRequired,
             ProtocolError::StatusWord(0x9C04) => Self::SetupIncomplete,
             ProtocolError::StatusWord(0x9C0C) => Self::PinBlocked,

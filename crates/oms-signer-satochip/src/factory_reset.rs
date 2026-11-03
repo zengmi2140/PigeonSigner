@@ -247,24 +247,28 @@ impl FactoryResetSession {
         )?;
         let response =
             apdu::parse_response(&raw).map_err(|_| FactoryResetError::InvalidResponse)?;
-        let status = response.data;
-        if response.status_word != 0x9000
-            || status.len() != 12
-            || status[4..8].iter().any(|v| *v > 16)
-            || status[8..].iter().any(|v| *v > 1)
-        {
+        if response.status_word != 0x9000 {
             return Err(FactoryResetError::InvalidResponse);
         }
-        if status[..4] != [0, 12, 0, 5] || status[11] != 1 {
+        let status = crate::profile::CardStatus::parse(crate::CardProfile::V0_12, response.data)
+            .map_err(|error| match error {
+                crate::SatochipError::UnsupportedProtocol
+                | crate::SatochipError::UnsupportedApplet => FactoryResetError::UnsupportedProfile,
+                _ => FactoryResetError::InvalidResponse,
+            })?;
+        if status.tries.iter().any(|v| *v > 16) {
+            return Err(FactoryResetError::InvalidResponse);
+        }
+        if !status.secure_channel {
             return Err(FactoryResetError::UnsupportedProfile);
         }
-        if status[8] != 0 {
+        if status.two_factor {
             return Err(FactoryResetError::TwoFactorEnabled);
         }
-        if status[9] != 0 && status[10] == 0 {
+        if status.seeded && !status.setup {
             return Err(FactoryResetError::InvalidResponse);
         }
-        Ok(status[9] == 0 && status[10] == 0)
+        Ok(!status.seeded && !status.setup)
     }
 
     fn select(&self, tap: &Tap) -> Result<(), FactoryResetError> {

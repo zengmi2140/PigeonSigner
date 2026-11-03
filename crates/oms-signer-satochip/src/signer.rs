@@ -6,13 +6,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use bitcoin::hashes::{Hash, hash160};
 use bitcoin::secp256k1::PublicKey;
 use oms_signer_api::{
-    AccountInfo, CancellationToken, Capabilities, ChannelError, DerivationPath, InterruptReason,
-    ItemFailure, ItemResult, ScriptType, SignOutcome, SignProgressListener, Signature,
-    SignatureAlgorithm, Signer, SignerError, SigningItem, SigningPlan,
+    AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemFailure,
+    ItemResult, ScriptType, SignOutcome, SignProgressListener, Signature, SignatureAlgorithm,
+    Signer, SignerError, SigningItem, SigningPlan,
 };
 
 use crate::{
-    ProtocolError, RandomSource, SatochipError, SecretPin,
+    CardProfile, ProtocolError, RandomSource, SatochipError, SecretPin,
     apdu::{self, CommandApdu},
     random::SystemRandom,
     secure_channel::{
@@ -29,6 +29,7 @@ const MAX_DER_SIGNATURE_LEN: usize = 72;
 /// `SatochipSigner::authorize_first_use` is the session-only alternative.
 pub struct CardIdentity {
     authentikey: PublicKey,
+    profile: CardProfile,
 }
 
 impl CardIdentity {
@@ -43,7 +44,10 @@ impl CardIdentity {
         &self,
         trusted_authentikey: &[u8; 33],
     ) -> Result<ConfirmedCardIdentity, SatochipError> {
-        let trusted = ConfirmedCardIdentity::from_trusted_authentikey(trusted_authentikey)?;
+        let trusted = ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
+            trusted_authentikey,
+            self.profile,
+        )?;
         if trusted.authentikey != self.authentikey {
             return Err(SatochipError::IdentityMismatch);
         }
@@ -61,6 +65,7 @@ impl fmt::Debug for CardIdentity {
 /// source, or bound to the handshake of a first-use channel.
 pub struct ConfirmedCardIdentity {
     authentikey: PublicKey,
+    profile: CardProfile,
 }
 
 impl ConfirmedCardIdentity {
@@ -72,9 +77,20 @@ impl ConfirmedCardIdentity {
     /// Wraps an Authentikey obtained from an independent trusted source.
     /// Callers must not use an unverified card response as that source.
     pub fn from_trusted_authentikey(trusted_authentikey: &[u8; 33]) -> Result<Self, SatochipError> {
+        Self::from_trusted_authentikey_for_profile(trusted_authentikey, CardProfile::V0_12)
+    }
+
+    /// Wraps an independently trusted key with its expected protocol profile.
+    pub fn from_trusted_authentikey_for_profile(
+        trusted_authentikey: &[u8; 33],
+        profile: CardProfile,
+    ) -> Result<Self, SatochipError> {
         let authentikey = PublicKey::from_slice(trusted_authentikey)
             .map_err(|_| SatochipError::InvalidAuthentikey)?;
-        Ok(Self { authentikey })
+        Ok(Self {
+            authentikey,
+            profile,
+        })
     }
 }
 
@@ -156,9 +172,13 @@ impl SatochipSigner {
         pin: SecretPin,
         random: &mut dyn RandomSource,
     ) -> Result<CardIdentity, SatochipError> {
-        let (mut secure_channel, authentikey) = read_unbound_identity(channel, pin, random)?;
+        let (mut secure_channel, authentikey) =
+            read_unbound_identity(channel, pin, random, CardProfile::V0_12)?;
         secure_channel.close(channel);
-        Ok(CardIdentity { authentikey })
+        Ok(CardIdentity {
+            authentikey,
+            profile: CardProfile::V0_12,
+        })
     }
 
     pub(crate) fn authorize_first_use_with_random(
@@ -166,8 +186,26 @@ impl SatochipSigner {
         pin: SecretPin,
         random: &mut dyn RandomSource,
     ) -> Result<(Self, ConfirmedCardIdentity), SatochipError> {
+        Self::authorize_first_use_for_profile_with_random(channel, pin, CardProfile::V0_12, random)
+    }
+
+    /// Authorizes the selected profile; a mismatch is rejected before sending PIN.
+    pub fn authorize_first_use_for_profile(
+        channel: Arc<dyn oms_signer_api::CardChannel>,
+        pin: SecretPin,
+        profile: CardProfile,
+    ) -> Result<(Self, ConfirmedCardIdentity), SatochipError> {
+        Self::authorize_first_use_for_profile_with_random(channel, pin, profile, &mut SystemRandom)
+    }
+
+    pub(crate) fn authorize_first_use_for_profile_with_random(
+        channel: Arc<dyn oms_signer_api::CardChannel>,
+        pin: SecretPin,
+        profile: CardProfile,
+        random: &mut dyn RandomSource,
+    ) -> Result<(Self, ConfirmedCardIdentity), SatochipError> {
         let (mut secure_channel, authentikey) =
-            read_unbound_identity(channel.as_ref(), pin, random)?;
+            read_unbound_identity(channel.as_ref(), pin, random, profile)?;
         secure_channel
             .bind_identity(channel.as_ref(), &authentikey)
             .map_err(|error| match error {
@@ -183,7 +221,10 @@ impl SatochipSigner {
                     ended: false,
                 }),
             },
-            ConfirmedCardIdentity { authentikey },
+            ConfirmedCardIdentity {
+                authentikey,
+                profile,
+            },
         ))
     }
 
@@ -193,14 +234,18 @@ impl SatochipSigner {
         identity: ConfirmedCardIdentity,
         random: &mut dyn RandomSource,
     ) -> Result<Self, SatochipError> {
-        if let Err(error) = select_and_validate(channel.as_ref()) {
+        if let Err(error) = select_and_validate(channel.as_ref(), identity.profile) {
             channel.close();
             return Err(error);
         }
 
-        let (mut secure_channel, handshake) =
-            SecureChannel::open_with_random(channel.as_ref(), random, Some(&identity.authentikey))
-                .map_err(SatochipError::from_protocol)?;
+        let (mut secure_channel, handshake) = SecureChannel::open_for_profile(
+            channel.as_ref(),
+            random,
+            Some(&identity.authentikey),
+            identity.profile,
+        )
+        .map_err(SatochipError::from_protocol)?;
         if !handshake.authentikey_signature_verified() {
             secure_channel.close(channel.as_ref());
             return Err(SatochipError::InvalidAuthentikey);
@@ -471,14 +516,16 @@ fn read_unbound_identity(
     channel: &dyn oms_signer_api::CardChannel,
     pin: SecretPin,
     random: &mut dyn RandomSource,
+    profile: CardProfile,
 ) -> Result<(SecureChannel, PublicKey), SatochipError> {
-    if let Err(error) = select_and_validate(channel) {
+    if let Err(error) = select_and_validate(channel, profile) {
         channel.close();
         return Err(error);
     }
 
-    let (mut secure_channel, handshake) = SecureChannel::open_with_random(channel, random, None)
-        .map_err(SatochipError::from_protocol)?;
+    let (mut secure_channel, handshake) =
+        SecureChannel::open_for_profile(channel, random, None, profile)
+            .map_err(SatochipError::from_protocol)?;
     if handshake.authentikey_signature_verified() {
         secure_channel.close(channel);
         return Err(SatochipError::InvalidAuthentikey);
@@ -504,7 +551,10 @@ fn read_unbound_identity(
 
     let command = CommandApdu::new(
         apdu::CLA_SATOCHIP,
-        apdu::INS_BIP32_GET_AUTHENTIKEY,
+        match profile {
+            CardProfile::V0_12 => apdu::INS_BIP32_GET_AUTHENTIKEY,
+            CardProfile::V0_16 => apdu::INS_GET_AUTHENTIKEY,
+        },
         0,
         0,
         &[],
@@ -521,67 +571,21 @@ fn read_unbound_identity(
     }
 }
 
-fn select_and_validate(channel: &dyn oms_signer_api::CardChannel) -> Result<(), SatochipError> {
-    let select = CommandApdu::new(
-        apdu::CLA_ISO7816,
-        apdu::INS_SELECT,
-        0x04,
-        0,
-        apdu::SATOCHIP_AID,
-    );
-    match transmit_plain(channel, &select) {
-        Ok(_) => {}
-        Err(SatochipError::CardRejected(_)) => return Err(SatochipError::AppletUnavailable),
-        Err(error) => return Err(error),
-    }
-    let status = CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_STATUS, 0, 0, &[]);
-    let response = transmit_plain(channel, &status)?;
-    validate_status(&response)
-}
-
-fn transmit_plain(
+fn select_and_validate(
     channel: &dyn oms_signer_api::CardChannel,
-    command: &CommandApdu<'_>,
-) -> Result<Vec<u8>, SatochipError> {
-    if !channel.is_connected() {
-        return Err(SatochipError::Channel(ChannelError::Disconnected));
-    }
-    let encoded = apdu::encode_short(command).map_err(SatochipError::from_protocol)?;
-    let response = channel
-        .transmit(encoded.as_slice())
-        .map_err(SatochipError::Channel)?;
-    let response = apdu::parse_response(&response).map_err(SatochipError::from_protocol)?;
-    if response.status_word != 0x9000 {
-        return Err(SatochipError::from_protocol(ProtocolError::StatusWord(
-            response.status_word,
-        )));
-    }
-    Ok(response.data.to_vec())
+    profile: CardProfile,
+) -> Result<(), SatochipError> {
+    crate::profile::select(channel, profile)?.validate_signing()
 }
 
+#[cfg(test)]
 pub(crate) fn validate_status(status: &[u8]) -> Result<(), SatochipError> {
-    if status.len() != 12 {
-        return Err(SatochipError::InvalidResponse);
-    }
-    if status[0] != 0 || status[1] != 12 {
-        return Err(SatochipError::UnsupportedProtocol);
-    }
-    if status[2] != 0 || status[3] != 5 {
-        return Err(SatochipError::UnsupportedApplet);
-    }
-    if status[8] != 0 {
-        return Err(SatochipError::TwoFactorEnabled);
-    }
-    if status[9] == 0 {
-        return Err(SatochipError::Uninitialized);
-    }
-    if status[10] == 0 {
-        return Err(SatochipError::SetupIncomplete);
-    }
-    if status[11] == 0 {
-        return Err(SatochipError::SecureChannelNotRequired);
-    }
-    Ok(())
+    let profile = if status.len() == 18 {
+        CardProfile::V0_16
+    } else {
+        CardProfile::V0_12
+    };
+    crate::profile::CardStatus::parse(profile, status)?.validate_signing()
 }
 
 pub(crate) fn parse_authentikey_response(response: &[u8]) -> Result<PublicKey, SatochipError> {
