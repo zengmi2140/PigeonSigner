@@ -315,8 +315,23 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
 private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
     ui.click("导入已有备份")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_ENTRY }
-    ui.click("输入 12 词")
-    ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_WORDS }
+    ui.seek("输入已有备份")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"输入 12 词")==null &&
+        ui.find(test.uiAutomation.rootInActiveWindow,"输入 24 词")==null) { "backup import still has separate word-count entries" }
+    UiSnapshots.capture(test,"backup-import-methods")
+    ui.click("输入助记词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_WORDS && host.state.value.cardInit?.wordCount == 12 }
+    ui.seek("请在无人窥视的环境中操作。")
+    val keys=ui.onScreen("字母 q")
+    ui.onScreen("12 词");ui.onScreen("24 词")
+    UiSnapshots.capture(test,"backup-words-12")
+    ui.click("24 词")
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.wordCount == 24 }
+    ui.seek("第 24 词，未输入")
+    check(ui.onScreen("字母 q")==keys) { "backup 24-word grid moved the keyboard" }
+    UiSnapshots.capture(test,"backup-words-24")
+    ui.click("12 词")
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.wordCount == 12 }
     val vector = intArrayOf(75, 1208, 900, 1383, 1207, 1086, 929, 714, 513, 370, 1602, 1788)
     for (position in 0 until 12) {
         ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == position }

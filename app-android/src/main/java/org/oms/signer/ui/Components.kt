@@ -55,6 +55,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -776,12 +778,41 @@ internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWith
     }
 }
 
-enum class IconKind { SCAN, LIST, QR, SETTINGS }
+enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH }
 @Composable internal fun Icon(kind: IconKind, color: Color = Ink, size: Dp = 20.dp) {
     Canvas(Modifier.size(size)) {
         val u = this.size.width / 20f
         val stroke = Stroke(width = 1.7f * u)
         when (kind) {
+            IconKind.AIRPLANE -> {
+                val plane = Path().apply {
+                    moveTo(10*u, 1*u)
+                    cubicTo(10.8f*u, 1*u, 11.3f*u, 1.6f*u, 11.3f*u, 2.5f*u)
+                    lineTo(11.3f*u, 7*u); lineTo(18*u, 11*u); lineTo(18*u, 13*u)
+                    lineTo(11.3f*u, 10.8f*u); lineTo(11.3f*u, 15.5f*u)
+                    lineTo(14*u, 17*u); lineTo(14*u, 18.5f*u); lineTo(10*u, 17.4f*u)
+                    lineTo(6*u, 18.5f*u); lineTo(6*u, 17*u); lineTo(8.7f*u, 15.5f*u)
+                    lineTo(8.7f*u, 10.8f*u); lineTo(2*u, 13*u); lineTo(2*u, 11*u)
+                    lineTo(8.7f*u, 7*u); lineTo(8.7f*u, 2.5f*u)
+                    cubicTo(8.7f*u, 1.6f*u, 9.2f*u, 1*u, 10*u, 1*u)
+                    close()
+                }
+                drawPath(plane, color)
+            }
+            IconKind.WIFI -> {
+                for ((left, top, diameter) in listOf(Triple(1f,3f,18f), Triple(4f,7f,12f), Triple(7f,11f,6f))) {
+                    drawArc(color, 225f, 90f, false, Offset(left*u,top*u), Size(diameter*u,diameter*u),
+                        style = Stroke(1.7f*u, cap = StrokeCap.Round))
+                }
+                drawCircle(color, 1.2f*u, Offset(10*u,16*u))
+            }
+            IconKind.BLUETOOTH -> {
+                val bluetooth = Path().apply {
+                    moveTo(5*u,5*u); lineTo(14*u,14*u); lineTo(10*u,18*u)
+                    lineTo(10*u,2*u); lineTo(14*u,6*u); lineTo(5*u,15*u)
+                }
+                drawPath(bluetooth, color, style = Stroke(1.7f*u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
             IconKind.SCAN -> scanIcon(u, color)
             IconKind.LIST -> for (y in listOf(5f, 10f, 15f)) drawLine(color, Offset(3 * u, y * u), Offset((if (y == 15f) 12f else 17f) * u, y * u), 1.7f * u)
             IconKind.QR -> {

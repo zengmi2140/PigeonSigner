@@ -192,8 +192,8 @@ internal fun SignerApp(
                     (state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages),
                 chip = state.wallet?.let { if (it.network == AppNetwork.SIGNET) "signet" else "主网" } ?: if (state.connectivity.offline) "离线" else "未断网",
                 sessionLabel = if (state.wallet != null) (if (state.cardMode) "卡片会话" else "种子会话")
-                    else if (state.page == HostPage.CARD_INIT) "PIGEON"
-                    else if (state.page == HostPage.CARD_RESET) "PIGEON" else null,
+                    else if (state.page == HostPage.CARD_INIT) "Pigeon Signer"
+                    else if (state.page == HostPage.CARD_RESET) "Pigeon Signer" else null,
                 showEnd = inSession && !paused,
                 busy = state.busy,
                 onBack = back,
@@ -372,21 +372,24 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     }) {
         Kicker("BEFORE YOU BEGIN")
         Title("保持离线")
-        Sub("使用 Pigeon 前，请调整以下设置。")
+        Sub("在使用 Pigeon Signer 前，请调整以下设置。")
         RoundIllustration("✈")
         SubtleCard {
-            CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "未开启", "✓")
-            CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭 Wi-Fi" else "已关闭", "⌁")
-            CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭蓝牙" else "已关闭", "ᛒ")
+            CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "未开启", IconKind.AIRPLANE)
+            CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭 Wi-Fi" else "已关闭", IconKind.WIFI)
+            CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭蓝牙" else "已关闭", IconKind.BLUETOOTH)
         }
     }
 }
 
-@Composable private fun CheckRow(name: String, pass: Boolean, status: String, symbol: String) {
+@Composable private fun CheckRow(name: String, pass: Boolean, status: String, icon: IconKind) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 14.dp).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            ModeIcon(symbol)
+            Box(Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(PaperWhite)
+                .border(1.dp, Line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, color = Color(0xff2a5a9c), size = 24.dp)
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Text(status, fontSize = 12.sp, color = Mid)

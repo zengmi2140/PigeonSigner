@@ -144,8 +144,7 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
                 Divider()
                 ListRow(IconKind.SCAN, "扫描 SeedQR", "SeedQR 或 CompactSeedQR",
                     enabled = enabled && cameraPermission.granted, onClick = flow::showScanner)
-                ListRow(IconKind.LIST, "输入 12 词", enabled = enabled) { flow.startBackupWords(12) }
-                ListRow(IconKind.LIST, "输入 24 词", enabled = enabled) { flow.startBackupWords(24) }
+                ListRow(IconKind.LIST, "输入助记词", "使用应用内键盘逐词输入", enabled = enabled) { flow.startBackupWords(12) }
             }
             if (!cameraPermission.granted) Tiny("扫描需要相机权限。")
         }
