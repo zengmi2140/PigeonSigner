@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -563,23 +564,40 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             onClick = if (permission.blocked) openSettings else requestCamera)
         Ghost("重新开始", onClick = session::restartScanner)
     }) {
-        Title(if (seed) "扫描种子二维码" else if (address) "扫描地址二维码" else "扫描交易二维码")
-        Sub(if (seed) "请只展示一个种子二维码。" else if (address) "对准桌面钱包显示的地址或 bitcoin: URI。" else "一次只展示一笔交易。")
+        Kicker(if (seed) "TEMPORARY SEED" else if (address) "ADDRESS CHECK" else "RECEIVE THE LETTER")
+        Title(if (seed) "扫描种子二维码" else if (address) "扫描地址二维码" else "扫描交易")
+        Sub(if (seed) "请只展示一个种子二维码。" else if (address) "对准桌面钱包显示的地址或 bitcoin: URI。" else "将电脑上的二维码放入取景框内。")
+        Spacer(Modifier.height(4.dp))
+        PigeonMessenger("信鸽正在收信")
+        Spacer(Modifier.height(8.dp))
         if (!permission.granted) {
             Sub(if (permission.blocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。")
         } else if (state.scanError != null) {
             Sub(state.scanError)
         } else if (visible && state.foreground) {
-            QrScanPreview(Modifier.fillMaxWidth().height(minOf(320.dp, LocalViewport.current - 200.dp).coerceAtLeast(200.dp))
-                .clip(RoundedCornerShape(22.dp)),
-                if (seed) CameraScanMode.SEED else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
-                session::acceptScannedSeed, session::publicScanResult, session::scanFailed, session::scanCameraRunning, session::trackCameraDrain, session::registerSecretCleanup)
+            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                QrScanPreview(
+                    Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
+                        .clip(RoundedCornerShape(8.dp)),
+                    if (seed) CameraScanMode.SEED else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
+                    session::acceptScannedSeed, session::publicScanResult, session::scanFailed,
+                    session::scanCameraRunning, session::trackCameraDrain, session::registerSecretCleanup
+                )
+            }
         }
-        if (state.scanCameraRunning) Tiny("相机已开启")
+        if (state.scanCameraRunning) {
+            Spacer(Modifier.height(4.dp))
+            Tiny("相机已开启", center = true)
+        }
         if (!seed && !address) {
-            Progress(state.scanPercent / 100f)
-            Tiny("已接收 ${state.scanPercent}%")
-            Tiny("BBQr / Specter 无法检测所有混帧；换交易请重新开始，完成后仍需审核。")
+            if (state.scanPercent > 0) {
+                Spacer(Modifier.height(6.dp))
+                Progress(state.scanPercent / 100f)
+                Tiny("已接收 ${state.scanPercent}%", center = true)
+            }
+            Spacer(Modifier.height(6.dp))
+            Tiny("更换交易时，请先重新开始扫描。", center = true)
+            Tiny("部分格式无法检测所有混帧，请确保仅扫描同一笔交易。", center = true)
         }
     }
 }

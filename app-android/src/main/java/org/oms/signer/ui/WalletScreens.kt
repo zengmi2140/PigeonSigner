@@ -167,20 +167,29 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
             textMode = it == 1; paused = false; frame = 0
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
+        if (!textMode) {
+            PigeonMessenger("信鸽正在送信")
+            Spacer(Modifier.height(6.dp))
+        }
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
         else if (visible && state.foreground) {
             AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 QrPlayer("crypto-account", if (textMode) null else cbor, if (textMode) data.text else null,
                     density, paused, interval, onFrame = { frame = it }, onFailure = { failed = true }, height = height)
+                Spacer(Modifier.height(6.dp))
+                Tiny("请用电脑扫描二维码", center = true)
             }
         }
+        Spacer(Modifier.height(4.dp))
         Tiny(if (textMode) "文本账户码" else "UR crypto-account · 已显示第 $frame 帧", center = true)
         Tiny("${state.fingerprint} · ${state.wallet?.path} · ${state.wallet?.network?.let(::networkLabel)}", center = true, mono = true)
         if (!textMode) {
             Spacer(Modifier.height(6.dp))
             QrControls(density, paused, interval, onDensity = { density = it; frame = 0 },
                 onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
+            Spacer(Modifier.height(4.dp))
+            Tiny("扫不出？试试调整密度、速度或距离。", center = true)
         }
     }
 }
