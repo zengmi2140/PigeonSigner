@@ -2,7 +2,7 @@
 
 > **读者**：负责人，以及实现 Satochip 协议层、卡片初始化、恢复出厂和 Android 卡片流程的协作者与 Agent。
 
-P0 已把已确认决定写入现行规范；产品实现仍待 P1–P9。相关权威文档为 [02](../02-威胁模型与安全边界.md)、[04](../04-接口与规范.md)、[05](../05-开发方法与验收原则.md) 与 [06](../06-当前状态与待办.md) ；冲突时以现行文档为准。接手的 Agent 先读第 3 节，按其中步骤取得固定版本的上游源码，再开始任何阶段。
+P0 已把已确认决定写入现行规范；P1 已完成来源、向量与模拟器最小验证（A-107）；产品实现仍待 P2–P9。相关权威文档为 [02](../02-威胁模型与安全边界.md)、[04](../04-接口与规范.md)、[05](../05-开发方法与验收原则.md) 与 [06](../06-当前状态与待办.md) ；冲突时以现行文档为准。接手的 Agent 先读第 3 节，按其中步骤取得固定版本的上游源码，再开始任何阶段。
 
 ## 1. 目标与负责人决定
 
@@ -76,8 +76,8 @@ P0 已把已确认决定写入现行规范；产品实现仍待 P1–P9。相关
     pysatochip-49d1100/       # git checkout, detached at 49d1100054f010baae952fe1f0c1104958c0a07b
   ```
 
-- **获取脚本**（P1 新增）：`ci/fetch-satochip-upstream.sh`，沿用 `ci/satochip-sim/build.sh` 中 `checkout()` 的做法：不存在则 clone，检出固定 commit，确认 `HEAD` 与 commit 相同且没有本地修改，再按 `test-vectors/satochip/v0.16/sources.json` 逐个核对第 3.1 节的文件摘要，任一项不符即失败退出。脚本可重复运行；它不进入 `check-all`、产品代码或发布依赖图。
-- **脚本完成前的手动获取**（与脚本结果等价，任何 Agent 都可以照做）：
+- **获取脚本**（P1 已新增）：`ci/fetch-satochip-upstream.sh`，沿用 `ci/satochip-sim/build.sh` 中 `checkout()` 的做法：不存在则 clone，检出固定 commit，确认 `HEAD` 与 commit 相同且没有本地修改，再按 `test-vectors/satochip/v0.16/sources.json` 逐个核对第 3.1 节的文件摘要，任一项不符即失败退出。脚本可重复运行；它不进入 `check-all`、产品代码或发布依赖图。
+- **手动获取**（与脚本结果等价，脚本不可用时任何 Agent 都可以照做）：
 
   ```sh
   repo=/path/to/open-mobile-signer            # replace with the checkout root

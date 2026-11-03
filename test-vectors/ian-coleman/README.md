@@ -23,6 +23,8 @@ M7 的 `m7-account.json` 使用 A-014 已公开词序号；`generate-m7.py` 在�
 
 `m7-browser-account.json` 是同一输入实际操作 Coleman 0.5.6 浏览器界面的原始公开输出；`generate-m7-browser.py` 使用已安装的 Playwright Chromium，浏览器上下文离线，并拦截所有非 `file://` 请求。脚本校验工具与词表摘要，把 vpub 转为 tpub、从根公钥计算指纹，与 `m7-account.json` 和既有 Sparrow 证据比对。两次生成逐字节一致；零外部请求。复现：`python3 test-vectors/ian-coleman/generate-m7-browser.py [输出文件]`。审批见 A-070。
 
+`card-entropy-oracle.cjs` 供 `../bip/generate-card-entropy-mix.py` 调用：在无网络 API 的 Node VM 中运行固定摘要 bundle 内的 jsbip39、sjcl、英文词表与 bitcoinjs，把 32 字节熵转为 24 词、种子和 Signet 账户（A-107）。
+
 ```bash
 python3 test-vectors/ian-coleman/compare.py
 ```

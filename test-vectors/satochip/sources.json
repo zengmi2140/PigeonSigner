@@ -61,6 +61,6 @@
   "non_matching_reference": {
     "project": "SatochipApplet",
     "commit": "048d789af6581d0391a1581358f28db0c4915230",
-    "source_status": "protocol 0.16 / applet 0.1; not the test-card protocol and not used for 0.12 wire-format expectations"
+    "source_status": "protocol 0.16 / applet 0.1; not the test-card protocol and not used for 0.12 wire-format expectations; pinned as the separate 0.16 profile in v0.16/sources.json"
   }
 }

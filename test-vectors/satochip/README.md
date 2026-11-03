@@ -34,6 +34,24 @@ python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 
 `m7-readback-mainnet.json`（A-093）使用同一 A-014 公开备份、固定 Coleman 摘要和合成协议来源，独立计算主网 `m/84h/0h/0h` 账户 xpub、父节点及 `/0/0` 子公钥。复现命令为 `python3 test-vectors/satochip/generate-m7-readback.py --mainnet [输出文件]`，不改变原 Signet 输出。Rust 测试检查主网读回匹配及实际请求路径，以有效但不同的 Signet 派生响应分别替换账户和子公钥，必须拒绝并保留结果未知状态。此向量不是主网真卡或 NFC 验收。
 
-## 0.16 档案（待 P1 建立）
+## 0.16 档案
 
-现有根目录向量继续只描述 0.12 / 0.5，不移动或改写预期值。0.16 / 0.1 使用独立 v0.16/ 目录及 sources.json；固定来源与摘要、缓存获取步骤见 [实施计划第 3 节](../../docs/design/Satochip-0.16支持与卡内熵-实施计划.md#3-固定来源与获取方式)。048d789 不匹配旧卡，但作为新档案来源。新向量、生成脚本与工具审批仍待 P1，当前未新增通过结论。
+现有根目录向量继续只描述 0.12 / 0.5，不移动或改写预期值。0.16 / 0.1 使用独立 `v0.16/` 目录（A-107）：`sources.json` 固定 Applet `048d789` 与 pysatochip 0.18.5 `49d1100` 的 commit、文件摘要与许可证；源码不提交，由 `ci/fetch-satochip-upstream.sh` 取到忽略的 `build/upstream-src/`（或 `OMS_UPSTREAM_SRC_DIR`）并逐个核对摘要，见[实施计划第 3 节](../../docs/design/Satochip-0.16支持与卡内熵-实施计划.md#3-固定来源与获取方式)。
+
+`v0.16/generate-v016-vectors.py` 先核对缓存 commit 与摘要，再一次输出四个文件，两次运行逐字节一致：
+
+| 文件 | 内容 |
+| --- | --- |
+| `protocol-facts.json` | 18 字节状态正反向样例、版本识别、握手尾部正反向样例、信封规则、`GET_RANDOM` / `0xFD` / 已废弃命令与 SW 上下文；标 `client_rule` 的是客户端额外拒绝，`negative_injection` 的是非预期 SW 注入 |
+| `signer-vectors.json` | 三个合成安全通道（首次贴卡、同卡续签、外来卡）的握手、会话密钥、按计数器排列的请求与加密响应、账户与签名响应（含高 S 与规范化结果、错误密钥签名） |
+| `init-vectors.json` | 固定 pysatochip 0.18.5 编码器捕获的 SETUP / IMPORT APDU，第一段计数器布局、`GET_RANDOM` 成功与长度/填充错误响应、卡内随机数结果分支及 04 第 5.9.4 节第一段状态机合同 |
+| `factory-reset.json` | 一次贴卡重置的识别、锁定身份握手、包装后的 `B0 FD AA 55`（来自 `card_reset_factory_v3`）与同次读回，及掉卡、身份不符、非空响应、读回仍已设置等负向脚本 |
+
+合成密钥由公开标签经 SHA-256 推出，私钥标量不写入文件；签名用 OpenSSL 3 确定性 ECDSA（RFC 6979）并逐个复验，信封用 OpenSSL AES-128-CBC 与 CPython HMAC-SHA1。会话密钥字段标 `test_only`，只供解析与计数器单测。卡片响应仍无 MAC。这些文件不是模拟卡或真卡结果；`GET_RANDOM` 没有 pysatochip 封装，其事实只来自固定 Applet 源码与模拟器。复现：
+
+```bash
+sh ci/fetch-satochip-upstream.sh
+python3 test-vectors/satochip/v0.16/generate-v016-vectors.py [输出目录]
+```
+
+0.16 模拟器最小运行验证见 `ci/satochip-sim/build-v016.sh` 与[开发与验收报告](../../docs/reports/Satochip-0.16支持-开发与验收.md)。

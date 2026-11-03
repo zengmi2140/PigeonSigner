@@ -17,10 +17,13 @@ public final class SatochipSimBridge {
         // Simulator or applet diagnostics must never corrupt the line protocol.
         System.setOut(System.err);
         Simulator simulator = new Simulator();
+        // Defaults keep the 0.12 applet; build-v016.sh passes the 0.16 class and instance AID.
+        String appletClass = args.length > 0 ? args[0] : "org.satochip.applet.CardEdge";
+        String aid = args.length > 1 ? args[1] : "5361746F43686970";
         Class<? extends javacard.framework.Applet> applet =
-                Class.forName("org.satochip.applet.CardEdge").asSubclass(javacard.framework.Applet.class);
-        // The project selects the 8-byte "SatoChip" AID.
-        simulator.installApplet(AIDUtil.create("5361746F43686970"), applet);
+                Class.forName(appletClass).asSubclass(javacard.framework.Applet.class);
+        // The project selects the 8-byte "SatoChip" AID; jCardSim matches longer instance AIDs by prefix.
+        simulator.installApplet(AIDUtil.create(aid), applet);
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
         protocol.println("READY");
         String line;

@@ -1,0 +1,147 @@
+{
+  "schema": "oms-satochip-v016-factory-reset-v1",
+  "source": {
+    "index": "test-vectors/satochip/v0.16/sources.json",
+    "applet_commit": "048d789af6581d0391a1581358f28db0c4915230",
+    "pysatochip_commit": "49d1100054f010baae952fe1f0c1104958c0a07b",
+    "generator": "test-vectors/satochip/v0.16/generate-v016-vectors.py"
+  },
+  "scope": "0.16 one-tap factory reset: identification, locked-identity handshake, wrapped 0xFD and same-tap readback; client policy from docs/04 section 5.9.6",
+  "select_hex": "00a40400085361746f43686970",
+  "get_status_hex": "b03c0000",
+  "reset_inner_apdu_from_pysatochip": "b0fdaa5500",
+  "states": {
+    "seeded": "001000010501000000010101000000000000",
+    "setup_unseeded": "001000010501000000000101000000000000",
+    "locked": "001000010001000000010101000000000000",
+    "puk_locked": "001000010000000000010101000000000000",
+    "blank": "001000010000000000000001000000000000",
+    "two_factor": "001000010501000001010101000000000000"
+  },
+  "identify_tap": {
+    "channel": "signer-vectors.json channels.first_tap",
+    "commands": [
+      "SELECT",
+      "INIT_SECURE_CHANNEL",
+      "EXPORT_AUTHENTIKEY 0xAD (request 1, response 2; no PIN)",
+      "close"
+    ],
+    "export_authentikey_request_counter_1": "b0820000383aa8f0d982fbcc9bdbfa5d9f0000000100101203538c72994c7c1ff618c17a1e81720014f5ee377b3eb675ab3627fb0154951bda9ffc7485",
+    "export_authentikey_response_counter_2": "f08329de3717401b86d53ea90000000200704f89d261f1bc7385ea4b8937460867324dad6bd11646968a47df7ae3ea187643b54589ea8803ac93249b9471a4691993ba0a96d62a0b3487afb926f5e15c09791ee43062560dd40aa4a00508d6a51fcdd7298f7daa27fd897c5b7e35854e9fecb24be2f5fe44cc0636c6fd52eef33f81",
+    "foreign_export_authentikey_response_counter_2": "f08329de3717401b86d53ea9000000020070a4af85166e267f2c95f7a03afee5f86ea0d9b0c38a71c8cb37b3e1dbdae2e659095c47c5573dda84a8712d9582c5dc8e8abb3af35cf9523a3a52984d70e22d068d385f58f3db60e14421fef2e5441ed0a5baf616f7befa23971de45746deca987567b5675ca2ea24cec8bb0e4a4c1669",
+    "expect": "lock Authentikey when 0xAD equals the handshake trailer key"
+  },
+  "reset_tap": {
+    "channel": "signer-vectors.json channels.second_tap",
+    "commands": [
+      "check tag id",
+      "SELECT",
+      "INIT_SECURE_CHANNEL",
+      "verify handshake with locked Authentikey",
+      "mark result unknown",
+      "wrapped RESET_TO_FACTORY_V3 (request 1)",
+      "expect 9000 with no data",
+      "plain GET_STATUS",
+      "require setup=0 seeded=0 2fa=0"
+    ],
+    "reset_request_counter_1": "b0820000380ded6def1e40b50da9128461000000010010880563de8a55f1e33074c2aa7d3b286b001421ade8bd70d83bd0131f3ec61cfd4a381d9b3ce8",
+    "reset_response_hex": "9000",
+    "readback_status_hex": "0010000100000000000000010000000000009000",
+    "pin_sent": false
+  },
+  "cases": [
+    {
+      "id": "complete",
+      "reset_response": "9000",
+      "readback": "001000010000000000000001000000000000",
+      "expect": "complete"
+    },
+    {
+      "id": "blank_needs_no_reset",
+      "identify_status": "001000010000000000000001000000000000",
+      "expect": "no_reset_needed"
+    },
+    {
+      "id": "two_factor_rejected",
+      "identify_status": "two_factor",
+      "expect": "reject_before_channel"
+    },
+    {
+      "id": "locked_pin_allowed",
+      "identify_status": "locked",
+      "expect": "allowed"
+    },
+    {
+      "id": "identity_mismatch_identify",
+      "export_authentikey": "foreign",
+      "expect": "stop_before_confirmation"
+    },
+    {
+      "id": "identity_mismatch_reset_tap",
+      "handshake": "foreign_card",
+      "expect": "stop_before_reset_command"
+    },
+    {
+      "id": "tag_differs",
+      "expect": "no_apdu_sent"
+    },
+    {
+      "id": "response_with_data",
+      "reset_response": "009000",
+      "expect": "reject_result_unknown_read_only"
+    },
+    {
+      "id": "wrong_p1_p2",
+      "reset_response": "6a86",
+      "expect": "reject_result_unknown_read_only"
+    },
+    {
+      "id": "setup_not_done",
+      "reset_response": "9c04",
+      "expect": "reject_result_unknown_read_only"
+    },
+    {
+      "id": "tag_lost_after_reset",
+      "transport": "tag_lost_after_send",
+      "expect": "pending_read_only_confirmation_no_resend"
+    },
+    {
+      "id": "readback_still_setup",
+      "reset_response": "9000",
+      "readback": "001000010501000000000101000000000000",
+      "expect": "not_complete_reidentify_and_confirm_before_retry"
+    },
+    {
+      "id": "readback_still_seeded",
+      "reset_response": "9000",
+      "readback": "001000010501000000010101000000000000",
+      "expect": "not_complete_reidentify_and_confirm_before_retry"
+    },
+    {
+      "id": "readback_two_factor",
+      "reset_response": "9000",
+      "readback": "001000010000000001000001000000000000",
+      "expect": "not_complete"
+    },
+    {
+      "id": "readback_lost",
+      "reset_response": "9000",
+      "transport": "tag_lost_before_readback",
+      "expect": "pending_read_only_confirmation_no_resend"
+    },
+    {
+      "id": "plaintext_ff_on_v016",
+      "plain_apdu": "b0ff0000",
+      "applet_sw": "9c20",
+      "expect": "never_sent_for_v016"
+    },
+    {
+      "id": "cancel_late_result",
+      "expect": "discard"
+    }
+  ],
+  "progress": {
+    "v0_12_total_steps": 5,
+    "v0_16_total_steps": 1
+  }
+}

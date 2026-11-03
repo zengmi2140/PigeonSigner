@@ -13,7 +13,7 @@
 | seedqr/ | SeedQR / CompactSeedQR 正反向合同及生成器 | [说明](seedqr/README.md) |
 | input/ | 内置键盘、UTF-8 与种子输入公开预期 | [说明](input/README.md) |
 | seedqr-images/ | 正式 seed 测试与 AndroidTest 使用的公开亮度帧 | [说明](seedqr-images/README.md) |
-| satochip/ | 固定协议来源、合成密码学响应与 Android 行为合同 | [说明](satochip/README.md) |
+| satochip/ | 固定协议来源、合成密码学响应与 Android 行为合同；0.16 档案在 satochip/v0.16/ | [说明](satochip/README.md) |
 | ian-coleman/ | 桌面派生的独立工具比对与采集脚本 | [说明](ian-coleman/README.md) |
 
 原阶段 0.5 的 preparation/ 已按 A-088 拆分：仍被测试或来源清单引用的文件移入 qr/、seedqr/ 与 psbt/signature-behavior/，字节不变；其余历史结果移到 `archive` 分支，路径对照见[证据索引](../docs/reports/archive/证据索引.md#主干第二次移出a-088)。

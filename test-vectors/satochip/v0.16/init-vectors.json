@@ -1,0 +1,260 @@
+{
+  "schema": "oms-satochip-v016-init-v1",
+  "source": {
+    "index": "test-vectors/satochip/v0.16/sources.json",
+    "applet_commit": "048d789af6581d0391a1581358f28db0c4915230",
+    "pysatochip_commit": "49d1100054f010baae952fe1f0c1104958c0a07b",
+    "generator": "test-vectors/satochip/v0.16/generate-v016-vectors.py"
+  },
+  "scope": "0.16 initialization APDUs (SETUP / IMPORT_SEED from the pinned pysatochip 0.18.5 encoder), GET_RANDOM results and stage-one state contract. Not a real-card test.",
+  "status": {
+    "blank": "001000010000000000000001000000000000",
+    "setup_unseeded": "001000010501000000000101000000000000",
+    "seeded_reject": "001000010501000000010101000000000000",
+    "random_disabled": "001000010501000000000101000000000001",
+    "random_blocked": "001000010501000000000101000000000002",
+    "blank_random_disabled": "001000010000000000000001000000000001"
+  },
+  "setup": {
+    "plain_apdu_from_pysatochip_test_only": "b02a00004c084d7573636c6530300501043132333410000102030405060708090a0b0c0d0e0f010110101112131415161718191a1b1c1d1e1f10202122232425262728292a2b2c2d2e2f00200000010101",
+    "synthetic_inputs": {
+      "pin0_ascii": "1234",
+      "puk0_hex": "000102030405060708090a0b0c0d0e0f",
+      "tries": [
+        5,
+        1,
+        1,
+        1
+      ]
+    },
+    "applet_reads": "default PIN (ignored), pin0 tries, puk0 tries, pin0, puk0; the remaining fields are ignored",
+    "status_after_success": "001000010501000000000101000000000000",
+    "cases": [
+      {
+        "id": "valid",
+        "state": "not_setup",
+        "expect_sw": "9000"
+      },
+      {
+        "id": "already_setup",
+        "state": "setup",
+        "expect_sw": "9c07"
+      },
+      {
+        "id": "tries_zero",
+        "pin_tries": 0,
+        "expect_sw": "9c0f"
+      },
+      {
+        "id": "tries_17",
+        "pin_tries": 17,
+        "expect_sw": "9c0f"
+      },
+      {
+        "id": "pin_length_3",
+        "expect_sw": "9c0f"
+      },
+      {
+        "id": "truncated_before_puk",
+        "expect_sw": "6700"
+      },
+      {
+        "id": "response_lost",
+        "expect_client": "no automatic resend; follow 04 section 5.6 SETUP-unknown rule"
+      }
+    ]
+  },
+  "import_seed": {
+    "plain_apdu_from_pysatochip_test_only": "b06c400040000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "seed_length_range": [
+      16,
+      64
+    ],
+    "response": "u16(32) || authentikey_x || u16 sig_len || DER self-signature",
+    "response_plaintext": "0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d2600463044022054b570e30c7ff7848eda22f83f4bbdd6f14aa70661b10e60d3fffb2877271207022020938bd6261f9e44cf1a4fbc7209076be5f0d71a827f412c59100d47ae184d8f"
+  },
+  "first_stage_counter_layout": [
+    "SETUP request 1 (blank card only), no encrypted response",
+    "VERIFY_PIN request 3, no encrypted response",
+    "EXPORT_AUTHENTIKEY 0xAD request 5, response 6",
+    "EXPORT_PKI_PUBKEY 0x98 request 7, response 8",
+    "GET_RANDOM P1=20 request 9, response 10 (random policy 0 only)"
+  ],
+  "first_stage": {
+    "channel": "signer-vectors.json channels.first_tap",
+    "setup_request_counter_1": "b0820000883aa8f0d982fbcc9bdbfa5d9f0000000100608c6bce6d2b177206f0ccb13165bba0dbb889769d684d10c13bffe674e464e3065296abed1269cdafbb9bca3bfc2086a8b75a779e7bae2fa4559c96b45e8b80aa73f54f3fb438a4455e7d833d0b6a714565ab9a18403bf486f2872b4d2c4b63bd0014877a787ec29d9cb5cbeb46039a8ea1362f6a50bf",
+    "verify_pin_request_counter_3": "b0820000383aa8f0d982fbcc9bdbfa5d9f00000003001006f9ddd545c5c630b50c4c32e7c6458f0014902645d69ee57b7c2bf4e12558bfe789e9d41514",
+    "export_authentikey_request_counter_5": "b0820000383aa8f0d982fbcc9bdbfa5d9f0000000500104ae8026c02b4423b2a7b804b6eb8e3040014a0b38a756d0a6a827f7a9eb28ce64ad33d596fa0",
+    "export_authentikey_response_counter_6": "f08329de3717401b86d53ea900000006007027340b785c443b13be8a320989149514edb7274d2ac2e87f55fbbe798529a3d71042e128c3796f11cf4dcfbbc815aacacf5685ddf90486eb08300fbf88a3a3538b6ee7b2b742fa5115ef106af91fa9a0d8a137c32171db03dce42a24b4c5b6d1cc2858df57044a634ddeb5aeb66fd304",
+    "export_pki_pubkey_request_counter_7": "b0820000383aa8f0d982fbcc9bdbfa5d9f0000000700106f8cebe062873070c8e9de976847ac3000147ceef2f58e9a7e3ddb3a63437514013b0ac3ce10",
+    "export_pki_pubkey_response_counter_8": "f08329de3717401b86d53ea90000000800500f4adfb17fde1b98fb8338846641a4ad09e7b53d37fa2e8abc311cecec680f5c69e9aad8b6eec5b29073d8401bd6ca3bded763f131a83f7e6263bb8a8178730f41ba26d2cf25dc873998586e66057c41",
+    "foreign_export_pki_pubkey_response_counter_8": "f08329de3717401b86d53ea900000008005029a3f4519c2b37325dd926332323e57c9f95d2a339af34ee3f36b014657a6cdf498caca5fc48e5c87161eeab2b1945d9d9f233fed2dc81ea5d752a05514c51051d4d5aec2df0f4f6e0f34008bbcbb5b1",
+    "get_random_request_counter_9": "b0820000383aa8f0d982fbcc9bdbfa5d9f0000000900107e2f43482c5498c48feb842e9e01bc2c00148a951f0d6e3e8ceaeca95f3c67b6c633f40387e8",
+    "card_random_plaintext_test_only": "cc986c7a1fc23314926382cddc2694ea82b4820b57065884438effdbab95d011",
+    "get_random_response_counter_10": "f08329de3717401b86d53ea90000000a0030ce14302a4ee6800a9af8c3ea21f6c4e43328c920346b578b36ca7527d6951ef445d785aa3faf66537b3b0bd498ede0f9",
+    "get_random_short_31_response_counter_10": "f08329de3717401b86d53ea90000000a0020ce14302a4ee6800a9af8c3ea21f6c4e455913799c2703949111e3e797456605c",
+    "get_random_long_33_response_counter_10": "f08329de3717401b86d53ea90000000a0030ce14302a4ee6800a9af8c3ea21f6c4e43328c920346b578b36ca7527d6951ef41ed8cab1761064779d5917f711e31acf",
+    "get_random_bad_padding_response_counter_10": "f08329de3717401b86d53ea90000000a0020ce14302a4ee6800a9af8c3ea21f6c4e43328c920346b578b36ca7527d6951ef4"
+  },
+  "card_random_results": [
+    {
+      "id": "collected",
+      "status": "policy_0",
+      "get_random_sw": "9000",
+      "plaintext_length": 32,
+      "expect": "Collected"
+    },
+    {
+      "id": "status_disabled",
+      "status": "random_disabled",
+      "get_random": "not_sent",
+      "expect": "Disabled"
+    },
+    {
+      "id": "status_blocked",
+      "status": "random_blocked",
+      "get_random": "not_sent",
+      "expect": "Blocked"
+    },
+    {
+      "id": "sw_9c4a_with_enabled_status",
+      "status": "policy_0",
+      "get_random_sw": "9c4a",
+      "expect": "Unavailable"
+    },
+    {
+      "id": "sw_9c06",
+      "status": "policy_0",
+      "get_random_sw": "9c06",
+      "expect": "Failed",
+      "pin": "erase"
+    },
+    {
+      "id": "sw_9c4b_injected",
+      "status": "policy_0",
+      "get_random_sw": "9c4b",
+      "expect": "Failed",
+      "pin": "erase",
+      "basis": "negative_injection"
+    },
+    {
+      "id": "sw_6700_injected",
+      "status": "policy_0",
+      "get_random_sw": "6700",
+      "expect": "Failed",
+      "pin": "erase",
+      "basis": "negative_injection"
+    },
+    {
+      "id": "short_31",
+      "status": "policy_0",
+      "get_random_sw": "9000",
+      "plaintext_length": 31,
+      "expect": "Failed",
+      "pin": "erase"
+    },
+    {
+      "id": "long_33",
+      "status": "policy_0",
+      "get_random_sw": "9000",
+      "plaintext_length": 33,
+      "expect": "Failed",
+      "pin": "erase"
+    },
+    {
+      "id": "bad_padding",
+      "status": "policy_0",
+      "get_random_sw": "9000",
+      "expect": "Failed",
+      "pin": "erase"
+    },
+    {
+      "id": "tag_lost",
+      "status": "policy_0",
+      "transport": "tag_lost_after_send",
+      "expect": "Failed",
+      "pin": "keep"
+    },
+    {
+      "id": "timeout",
+      "status": "policy_0",
+      "transport": "timeout",
+      "expect": "Failed",
+      "pin": "keep"
+    },
+    {
+      "id": "v012_profile",
+      "profile": "V0_12",
+      "get_random": "not_sent",
+      "expect": "NotApplicable"
+    }
+  ],
+  "stage_one_contract": {
+    "basis": "docs/04 section 5.9.4 (project contract, A-106), not an applet fact",
+    "cases": [
+      {
+        "id": "collected_completes_stage",
+        "after": "Collected",
+        "expect": "close_channel_erase_pin_stage_complete"
+      },
+      {
+        "id": "unavailable_waits_for_choice",
+        "after": "Disabled|Blocked|Unavailable",
+        "expect": "close_channel_erase_pin_wait_for_phone_only_confirmation_or_import"
+      },
+      {
+        "id": "failed_waits_for_retry",
+        "after": "Failed",
+        "expect": "close_channel_keep_identity_and_setup_result_stage_not_complete"
+      },
+      {
+        "id": "retry_after_communication_failure",
+        "pin": "kept",
+        "expect": "reidentify_same_profile_verify_locked_handshake_then_pin_then_get_random"
+      },
+      {
+        "id": "retry_after_non_communication_failure",
+        "pin": "erased",
+        "expect": "user_reenters_pin_before_tap"
+      },
+      {
+        "id": "retry_never_resends_setup",
+        "expect": "no_setup_apdu_on_retry"
+      },
+      {
+        "id": "retry_identity_mismatch",
+        "handshake": "foreign_card",
+        "expect": "reject_before_pin_no_accept_new_card_option"
+      },
+      {
+        "id": "retry_profile_mismatch",
+        "select_status": "000c-profile",
+        "expect": "reject_before_pin"
+      },
+      {
+        "id": "no_retry_after_completion",
+        "expect": "reject_retry"
+      },
+      {
+        "id": "late_result_after_cancel",
+        "expect": "discard_and_erase_no_handle_created"
+      },
+      {
+        "id": "one_pin_per_tap",
+        "expect": "at_most_one_verify_pin_per_tap_no_automatic_pin_retry"
+      },
+      {
+        "id": "import_choice_discards_random",
+        "expect": "erase_card_random_and_complete_stage_without_fallback_confirmation"
+      },
+      {
+        "id": "phone_only_requires_confirmation",
+        "expect": "complete_stage_only_after_explicit_confirmation"
+      }
+    ]
+  },
+  "generation": {
+    "v016_word_count": 24,
+    "mix_vectors": "test-vectors/bip/card-entropy-mix.json"
+  }
+}

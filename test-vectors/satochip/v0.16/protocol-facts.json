@@ -1,0 +1,477 @@
+{
+  "schema": "oms-satochip-v016-protocol-facts-v1",
+  "source": {
+    "index": "test-vectors/satochip/v0.16/sources.json",
+    "applet_commit": "048d789af6581d0391a1581358f28db0c4915230",
+    "pysatochip_commit": "49d1100054f010baae952fe1f0c1104958c0a07b",
+    "generator": "test-vectors/satochip/v0.16/generate-v016-vectors.py"
+  },
+  "scope": "Source-backed format facts and parser cases for protocol 0.16 / applet 0.1. Not a real-card result; status and outer SW are unauthenticated.",
+  "card_profile": {
+    "protocol_version": "0.16",
+    "applet_version": "0.1"
+  },
+  "select": {
+    "apdu_hex": "00a40400085361746f43686970",
+    "aid_note": "8-byte 'SatoChip' AID, as sent by pysatochip and this project; the applet instance AID is 5361746F4368697000 and is reached by partial selection",
+    "response": "18-byte status identical to GET_STATUS (Satochip.process() returns GetStatus on selectingApplet())"
+  },
+  "status": {
+    "length": 18,
+    "fields": [
+      "protocol_major",
+      "protocol_minor",
+      "applet_major",
+      "applet_minor",
+      "pin0_tries",
+      "puk0_tries",
+      "pin1_tries_always_0",
+      "puk1_tries_always_0",
+      "two_fa",
+      "seeded",
+      "setup_done",
+      "needs_secure_channel_always_1",
+      "nfc_policy",
+      "schnorr_policy",
+      "nostr_policy",
+      "liquid_policy",
+      "musig2_policy",
+      "random_policy"
+    ],
+    "policy_values": {
+      "0": "enabled",
+      "1": "disabled",
+      "2": "blocked"
+    },
+    "tries_before_setup": "all four try bytes are 0",
+    "cases": [
+      {
+        "id": "blank",
+        "response_hex": "001000010000000000000001000000000000",
+        "expect": "accept_not_setup"
+      },
+      {
+        "id": "setup_unseeded",
+        "response_hex": "001000010501000000000101000000000000",
+        "expect": "accept_setup_unseeded"
+      },
+      {
+        "id": "seeded",
+        "response_hex": "001000010501000000010101000000000000",
+        "expect": "accept_seeded"
+      },
+      {
+        "id": "pin_locked_seeded",
+        "response_hex": "001000010001000000010101000000000000",
+        "expect": "accept_seeded_pin_locked"
+      },
+      {
+        "id": "random_disabled",
+        "response_hex": "001000010501000000000101000000000001",
+        "expect": "accept_random_policy_disabled"
+      },
+      {
+        "id": "random_blocked",
+        "response_hex": "001000010501000000000101000000000002",
+        "expect": "accept_random_policy_blocked"
+      },
+      {
+        "id": "nfc_disabled_contact_read",
+        "response_hex": "001000010501000000010101010000000000",
+        "expect": "reject_nfc_policy_for_contactless_session",
+        "note": "Readable over a contact reader only; contactless SELECT throws 9C48"
+      },
+      {
+        "id": "two_factor",
+        "response_hex": "001000010501000001010101000000000000",
+        "expect": "reject_two_factor"
+      },
+      {
+        "id": "length_12_legacy_shape",
+        "response_hex": "000c00050505050500010101",
+        "expect": "reject"
+      },
+      {
+        "id": "length_17",
+        "response_hex": "0010000105010000000101010000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "length_19",
+        "response_hex": "00100001050100000001010100000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "protocol_0_15",
+        "response_hex": "000f00010501000000010101000000000000",
+        "expect": "reject_unsupported_protocol"
+      },
+      {
+        "id": "applet_0_2",
+        "response_hex": "001000020501000000010101000000000000",
+        "expect": "reject_unsupported_applet"
+      },
+      {
+        "id": "pin1_nonzero",
+        "response_hex": "001000010501010000010101000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "puk1_nonzero",
+        "response_hex": "001000010501000100010101000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "two_fa_out_of_range",
+        "response_hex": "001000010501000002010101000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "seeded_out_of_range",
+        "response_hex": "001000010501000000020101000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "setup_out_of_range",
+        "response_hex": "001000010501000000010201000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "secure_channel_zero",
+        "response_hex": "001000010501000000010100000000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "nfc_policy_out_of_range",
+        "response_hex": "001000010501000000010101030000000000",
+        "expect": "reject"
+      },
+      {
+        "id": "schnorr_policy_out_of_range",
+        "response_hex": "001000010501000000010101000300000000",
+        "expect": "reject"
+      },
+      {
+        "id": "nostr_policy_out_of_range",
+        "response_hex": "001000010501000000010101000003000000",
+        "expect": "reject"
+      },
+      {
+        "id": "liquid_policy_out_of_range",
+        "response_hex": "001000010501000000010101000000030000",
+        "expect": "reject"
+      },
+      {
+        "id": "musig2_policy_out_of_range",
+        "response_hex": "001000010501000000010101000000000300",
+        "expect": "reject"
+      },
+      {
+        "id": "random_policy_out_of_range",
+        "response_hex": "001000010501000000010101000000000003",
+        "expect": "reject"
+      },
+      {
+        "id": "tries_before_setup",
+        "response_hex": "001000010501000000000001000000000000",
+        "expect": "reject",
+        "basis": "client_rule",
+        "note": "GetStatus reports zero tries while setup is not done"
+      },
+      {
+        "id": "seeded_before_setup",
+        "response_hex": "001000010000000000010001000000000000",
+        "expect": "reject",
+        "basis": "client_rule",
+        "note": "setup clears the seed flag and factory reset clears it before setup; the combination is not produced by the applet"
+      }
+    ],
+    "security": "unauthenticated; may select a branch or reject, never proves card state"
+  },
+  "identification": {
+    "rule": "SELECT with empty data then 12-byte GET_STATUS 0.12/0.5 selects V0_12; SELECT with 18-byte data 0.16/0.1 selects V0_16; anything else is rejected",
+    "cases": [
+      {
+        "id": "v016_select_status",
+        "select_response_hex": "0010000100000000000000010000000000009000",
+        "expect": "V0_16"
+      },
+      {
+        "id": "v012_empty_select_then_status",
+        "select_response_hex": "9000",
+        "get_status_response_hex": "000c000505050505000101019000",
+        "expect": "V0_12"
+      },
+      {
+        "id": "select_data_claims_0_12",
+        "select_response_hex": "000c000505050505000101019000",
+        "expect": "reject"
+      },
+      {
+        "id": "empty_select_then_18_byte_status",
+        "select_response_hex": "9000",
+        "get_status_response_hex": "0010000105010000000101010000000000009000",
+        "expect": "reject"
+      },
+      {
+        "id": "select_data_unknown_version",
+        "select_response_hex": "0011000100000000000000010000000000009000",
+        "expect": "reject"
+      },
+      {
+        "id": "select_nfc_disabled_or_blocked",
+        "select_response_hex": "9c48",
+        "expect": "NfcDisabled"
+      },
+      {
+        "id": "select_9c49_unexpected",
+        "select_response_hex": "9c49",
+        "expect": "reject_unexpected_sw",
+        "note": "9C49 comes only from setNfcPolicy(); select() throws 9C48 for both disabled and blocked"
+      },
+      {
+        "id": "profile_differs_from_expected",
+        "expected_profile": "V0_12",
+        "select_response_hex": "0010000105010000000101010000000000009000",
+        "expect": "ProfileMismatch_before_pin"
+      }
+    ]
+  },
+  "init_secure_channel": {
+    "request": "B0 81 00 00 41 || client uncompressed secp256k1 point (65 bytes); the card rejects points off the curve with 9C0F",
+    "response_fields": [
+      "coordx_size:u16=32",
+      "ephemeral_coordx:32",
+      "self_sig_size:u16",
+      "self_sig:DER over coordx_size||ephemeral_coordx",
+      "authentikey_sig_size:u16",
+      "authentikey_sig:DER over all preceding bytes",
+      "authentikey_coordx_size:u16=32",
+      "authentikey_coordx:32"
+    ],
+    "key_derivation": "x = ECDH x-coordinate; aes_key = HMAC-SHA1(x, 'sc_key')[0:16]; mac_key = HMAC-SHA1(x, 'sc_mac')",
+    "side_effect": "LogOutAll() and close the previous channel: PIN is never carried into a new channel",
+    "first_use": "The trailer lets the client recover the Authentikey before PIN, but it is self-reported and does not authenticate the card",
+    "cases": [
+      {
+        "id": "valid",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d26",
+        "expect": "accept_and_recover_authentikey",
+        "authentikey_public_key_compressed": "03adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d26"
+      },
+      {
+        "id": "missing_trailer_legacy_shape",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c",
+        "expect": "reject"
+      },
+      {
+        "id": "trailer_length_31",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c001fadc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d",
+        "expect": "reject"
+      },
+      {
+        "id": "trailer_length_33",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c002100adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d26",
+        "expect": "reject"
+      },
+      {
+        "id": "trailer_truncated",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d",
+        "expect": "reject"
+      },
+      {
+        "id": "trailer_extra_byte",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d2600",
+        "expect": "reject"
+      },
+      {
+        "id": "trailer_other_coordinate",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3400473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c002029cf6b8a2ffcaa9d338e764a7b9f4137f56b8760953fa4da42f4408f37437b26",
+        "expect": "reject",
+        "note": "the authentikey signature does not verify for either key with this X coordinate"
+      },
+      {
+        "id": "self_signature_corrupted",
+        "response_hex": "0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b47000473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e3500473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d26",
+        "expect": "reject"
+      },
+      {
+        "id": "foreign_authentikey_valid_shape",
+        "response_hex": "00207a495591f5186597120aa19e78d0ea2c1f13358c911743672cd6456ae2e09270004630440220533e853fd4d2a0c0ee5200a5568cf0f3aeaa3ca181ebbc6a122f86ded5769ae3022021e4ef62422ad733f39df33f35225113333da1fe897f377991e528c8d7f68a1100473045022100dbf17467113bd5a3cab6cc73ac4cfe2b6937b3fc1af14478634660df4505667d02205e5882dff1ec2fc1554f01173a2e791503b39c624842791b82509aa88d61c690002029cf6b8a2ffcaa9d338e764a7b9f4137f56b8760953fa4da42f4408f37437b26",
+        "expect": "accept_shape_reject_if_locked_identity_differs",
+        "authentikey_public_key_compressed": "0329cf6b8a2ffcaa9d338e764a7b9f4137f56b8760953fa4da42f4408f37437b26"
+      }
+    ]
+  },
+  "envelopes": {
+    "request": "IV(16: random12 || odd counter4 strictly increasing) || u16 ciphertext length (multiple of 16) || AES-128-CBC(PKCS#7) || u16(20) || HMAC-SHA1(mac_key, IV||length||ciphertext)",
+    "response": "IV(16: card random12 || request counter + 1) || u16 length || AES-128-CBC(PKCS#7)",
+    "response_mac": false,
+    "no_data_response": "outer 9000 with no envelope (VERIFY_PIN, SETUP, RESET_TO_FACTORY_V3)",
+    "case_one_inner_command": "B0 INS P1 P2 without Lc is accepted (Lc set to 0); pysatochip sends Lc 00 for 0xFD; both are equivalent"
+  },
+  "commands": {
+    "verify_pin": {
+      "inner": "B0 42 00 00 Lc PIN",
+      "p1_must_be": "00",
+      "bad_p1_sw": "9c10",
+      "bad_p2_sw": "9c11",
+      "success": "9000 no data",
+      "wrong_pin_sw": "63cX (X = tries remaining)",
+      "blocked_sw": "9c0c"
+    },
+    "export_authentikey": {
+      "inner_hex": "b0ad0000",
+      "requires_pin": false,
+      "requires_seed": false,
+      "response": "u16(32) || authentikey_x || u16 sig_len || DER self-signature over the first 34 bytes",
+      "example_plaintext_hex": "0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d2600463044022054b570e30c7ff7848eda22f83f4bbdd6f14aa70661b10e60d3fffb2877271207022020938bd6261f9e44cf1a4fbc7209076be5f0d71a827f412c59100d47ae184d8f"
+    },
+    "bip32_get_authentikey_legacy": {
+      "inner_hex": "b0730000",
+      "requires_pin": false,
+      "unseeded_sw": "9c14",
+      "note": "not used for 0.16; 0xAD replaces it"
+    },
+    "export_pki_pubkey": {
+      "inner_hex": "b0980000",
+      "requires_pin": false,
+      "response": "65-byte uncompressed authentikey",
+      "example_plaintext_hex": "04adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d263e9eaed1530d9e1b126d296d6c1fe849fb3f26dbc8a1e9880b4381dcfb860b9d"
+    },
+    "get_random": {
+      "inner_hex": "b0302000",
+      "ins": "30",
+      "p1": "number of bytes 1..64; this project sends 0x20",
+      "p2": "00 by convention; not checked by the applet",
+      "response": "exactly P1 random bytes",
+      "check_order": [
+        "setup_done else 9c04",
+        "PIN validated else 9c06",
+        "random_policy == 0 else 9c4a (disabled and blocked alike)",
+        "1 <= P1 <= 64 else 9c10"
+      ],
+      "cases": [
+        {
+          "id": "collected",
+          "state": "setup_pin_verified_policy_0",
+          "expect_sw": "9000",
+          "expect_length": 32
+        },
+        {
+          "id": "policy_disabled",
+          "state": "setup_pin_verified_policy_1",
+          "expect_sw": "9c4a",
+          "client": "not sent when status policy is 1"
+        },
+        {
+          "id": "policy_blocked",
+          "state": "setup_pin_verified_policy_2",
+          "expect_sw": "9c4a",
+          "client": "not sent when status policy is 2"
+        },
+        {
+          "id": "unauthorized",
+          "state": "setup_pin_not_verified",
+          "expect_sw": "9c06"
+        },
+        {
+          "id": "before_setup",
+          "state": "not_setup",
+          "expect_sw": "9c04"
+        },
+        {
+          "id": "p1_zero",
+          "p1": "00",
+          "expect_sw": "9c10"
+        },
+        {
+          "id": "p1_65",
+          "p1": "41",
+          "expect_sw": "9c10"
+        },
+        {
+          "id": "sw_9c4b_injected",
+          "expect_sw": "9c4b",
+          "basis": "negative_injection",
+          "client": "unexpected SW: failure, not a blocked-policy signal"
+        }
+      ]
+    },
+    "reset_to_factory_v3": {
+      "inner_hex_from_pysatochip": "b0fdaa5500",
+      "requires_secure_channel": true,
+      "requires_pin": false,
+      "bad_p1_p2_sw": "6a86",
+      "blank_card_sw": "9c04",
+      "success": "9000 no data",
+      "erase_order": [
+        "seed and keys",
+        "2FA",
+        "secure channel, NFC and feature policies, label",
+        "setup flag",
+        "PIN and PUK objects"
+      ],
+      "plaintext_ff_reset_sw": "9c20"
+    },
+    "setup": {
+      "default_pin": "parsed and ignored",
+      "tries_range": "1..16 else 9c0f",
+      "fields_after_puk0": "ignored and may be omitted",
+      "success": "9000 no data"
+    },
+    "import_seed": {
+      "seed_length": "16..64 else 6700",
+      "requires_pin": true
+    },
+    "sign_transaction_hash": {
+      "inner": "B0 7A FF 00 20 || hash",
+      "low_s": "not guaranteed; client normalizes before verifying",
+      "derived_key_lost_sw": "9c13",
+      "note": "the derived key lives only in this card session; reconnect requires a new BIP32_GET_EXTENDED_KEY"
+    },
+    "deprecated": {
+      "ins": [
+        "6f",
+        "71",
+        "6e",
+        "40",
+        "48",
+        "74",
+        "75"
+      ],
+      "sw": "9c26",
+      "also_deprecated_not_in_04": [
+        "72"
+      ]
+    }
+  },
+  "status_words": {
+    "ok": "9000",
+    "setup_not_done": "9c04",
+    "unauthorized": "9c06",
+    "setup_already_done": "9c07",
+    "invalid_parameter": "9c0f",
+    "incorrect_p1": "9c10",
+    "incorrect_p2": "9c11",
+    "incorrect_initialization": "9c13",
+    "bip32_uninitialized_seed": "9c14",
+    "bip32_initialized_seed": "9c17",
+    "secure_channel_required": "9c20",
+    "secure_channel_wrong_iv": "9c22",
+    "secure_channel_wrong_mac": "9c23",
+    "instruction_deprecated": "9c26",
+    "nfc_disabled": "9c48",
+    "nfc_blocked": "9c49",
+    "feature_disabled": "9c4a",
+    "feature_blocked": "9c4b",
+    "iso_incorrect_p1p2": "6a86",
+    "iso_wrong_length": "6700",
+    "pin_failed_prefix": "63c"
+  },
+  "status_word_context": [
+    "9C4A from GET_RANDOM means disabled or blocked; only the status field distinguishes them",
+    "9C4B is thrown only by setFeaturePolicy() for a blocked feature; from GET_RANDOM it is an unexpected SW",
+    "9C48 from contactless SELECT means NFC disabled or blocked; 9C49 is thrown only by setNfcPolicy()"
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "scope": "Satochip protocol 0.16 / applet 0.1 (SatochipApplet v0.16-0.1); a separate profile from the 0.12 / 0.5 sources in ../sources.json",
+  "cache_dir": "${OMS_UPSTREAM_SRC_DIR:-<repository root>/build/upstream-src}; fetched and verified by ci/fetch-satochip-upstream.sh, never committed",
+  "sources": [
+    {
+      "project": "SatochipApplet",
+      "repository": "https://github.com/Toporin/SatochipApplet.git",
+      "tag": "v0.16-0.1",
+      "commit": "048d789af6581d0391a1581358f28db0c4915230",
+      "cache_subdir": "SatochipApplet-048d789",
+      "license": "AGPL-3.0 (repository LICENSE; source is not copied or translated)",
+      "release_notes": "https://github.com/Toporin/SatochipApplet/releases/tag/v0.16-0.1",
+      "files": [
+        {"path": "CHANGELOG.md", "sha256": "1764fcdbbe5e1a13ca04c086679b56c3f60e68a596d343cd75f87f148d71bf24"},
+        {"path": "src/main/java/org/satochip/applet/Satochip.java", "sha256": "11b70a80c6b85369ce23ccb5f1a9e335a924ae0ee74987e7640c73d27a6ad66c"},
+        {"path": "src/main/java/org/satochip/applet/SecureChannel.java", "sha256": "16d6b507efeace53f44c5312d674c7f3b00933a714a08c3bb40f3b45299e49f1"},
+        {"path": "src/main/java/org/satochip/applet/Secp256k1.java", "sha256": "3b6dc92ab26e0a8828689fa70accaec4e22676d4a50081ddafc75444fa309826"},
+        {"path": "src/main/java/org/satochip/applet/Biginteger.java", "sha256": "02ec55e201cda9f47b9d5e6cfea3d5563f7a33d330b29a253ea2b42c46cef1df"},
+        {"path": "src/main/java/org/satochip/applet/HmacSha160.java", "sha256": "b4eef43fd9126cfc77b4f650f13ed783cef1e9c9335e84dd9e8cd1f0ef66d0c6"},
+        {"path": "src/main/java/org/satochip/applet/HmacSha512.java", "sha256": "196cffb5671f7a605d0b6628ecee59bdba3363b69e869d695f868c1246b70c5f"},
+        {"path": "src/main/java/org/satochip/applet/SharedMemory.java", "sha256": "7c5e3555752cfdb0eaa8fdceb82ec738cbb8a9914456ff78f045bc5935bdc0f4"},
+        {"path": "src/main/java/org/satochip/applet/NDEFApplet.java", "sha256": "03c5023e21ac6f58a2aab426992156cbaf54b3bec1e8289828b056597d034620"},
+        {"path": "src/test/java/org/satochip/applet/SatochipTest.java", "sha256": "ae1a6c5596813920c2ed8ef105051ddae02cfe12ae924239db41133ccb64271b"}
+      ]
+    },
+    {
+      "project": "pysatochip",
+      "repository": "https://github.com/Toporin/pysatochip.git",
+      "tag": "v0.18.5",
+      "commit": "49d1100054f010baae952fe1f0c1104958c0a07b",
+      "cache_subdir": "pysatochip-49d1100",
+      "license": "LGPL-3.0 (repository metadata; source is not copied or translated)",
+      "note": "Companion client named by the v0.16-0.1 release notes. Contains card_reset_factory_v3 but no GET_RANDOM wrapper; GET_RANDOM facts come only from the Applet source, SatochipTest.java and the simulator.",
+      "files": [
+        {"path": "pysatochip/CardConnector.py", "sha256": "3a48fc36ffae3fb62904198b09efaa091164bd54e204a8295fba84fc78e57b44"},
+        {"path": "pysatochip/SecureChannel.py", "sha256": "8c67d848337ff6175a6232d2d068ecc7fbd9ed741a643c443e654408796ce74a"},
+        {"path": "pysatochip/JCconstants.py", "sha256": "a721b13dc721487f0099c87b70b4716b65779aa83586e53947e934028d87709c"},
+        {"path": "pysatochip/CardDataParser.py", "sha256": "dc50feb42645aa7e241b863e947e9a7639304478b991b851f5186240fddcf9d0"}
+      ]
+    }
+  ]
+}
