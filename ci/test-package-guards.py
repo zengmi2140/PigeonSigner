@@ -10,6 +10,9 @@ import sys
 import tempfile
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android_device_config import application_ids
+
 spec = importlib.util.spec_from_file_location("package_check", Path(__file__).with_name("check-package.py"))
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
@@ -18,6 +21,7 @@ spec.loader.exec_module(guard)
 def main():
     apk = Path(sys.argv[1]).resolve()
     guard.check(apk)
+    application_id, _ = application_ids()
     with tempfile.TemporaryDirectory(prefix="oms-package-negative-") as temporary:
         work = Path(temporary)
         with zipfile.ZipFile(apk) as bundle:
@@ -46,10 +50,10 @@ def main():
             ("required-nfc", "", "false", "true", "NFC feature must be declared optional"),
         ]:
             manifest = work / "AndroidManifest.xml"
-            manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.oms.signer">'
+            manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + application_id + '">'
                                 '<uses-permission android:name="android.permission.CAMERA"/>'
                                 '<uses-permission android:name="android.permission.NFC"/>'
-                                '<uses-permission android:name="org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
+                                '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
                                 '<uses-feature android:name="android.hardware.nfc" android:required="' + nfc_required + '"/>'
                                 + permission + '<application android:allowBackup="' + backup + '" android:fullBackupContent="false"/></manifest>')
             compiled = work / (label + "-manifest.apk")

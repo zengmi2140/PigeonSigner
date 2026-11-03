@@ -16,6 +16,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.zxing.common.BitMatrix
@@ -28,6 +31,7 @@ import kotlin.math.floor
 
 /** Draws whole modules directly; old frames contain no bitmap/native allocation. */
 @Composable
+@OptIn(ExperimentalComposeUiApi::class)
 fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean,interval:Long=200,
     onFrame:(Int)->Unit,onFailure:()->Unit,description:String="账户二维码",height:Dp=280.dp,
 ) {
@@ -49,7 +53,9 @@ fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean
         } catch(cancel:CancellationException) {throw cancel}
         catch(_:Exception) {onFailure()}
     }
-    Canvas(Modifier.fillMaxWidth().height(height).semantics {contentDescription=description}) {
+    // Public frame identity lets device tests check pause/resume without visible frame counters.
+    Canvas(Modifier.fillMaxWidth().height(height).testTag("qr-frame-$count")
+        .semantics {contentDescription=description;testTagsAsResourceId=true}) {
         drawRect(Color.White)
         val qr=matrix ?: return@Canvas
         val scale=floor(minOf(size.width/qr.width,size.height/qr.height))

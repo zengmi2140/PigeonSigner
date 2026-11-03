@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,7 +42,6 @@ import org.oms.signer.qr.accountCbor
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 
-private fun networkLabel(network: AppNetwork) = if (network == AppNetwork.SIGNET) "signet" else "比特币主网"
 private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
 private fun networkCode(network: AppNetwork) = if (network == AppNetwork.SIGNET) "SIGNET" else "MAINNET"
 private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE) 0 else 1
@@ -52,13 +54,13 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Kicker("YOUR WALLET")
         Title("当前钱包")
         Sub(if (state.cardMode) "本次会话 · Satochip 卡片" else "本次会话 · 临时助记词")
-        Spacer(Modifier.height(12.dp))
-        SubtleCard {
-            Tiny("主密钥指纹", center = true)
-            Spacer(Modifier.height(4.dp))
-            Fingerprint(state.fingerprint ?: "")
-            Spacer(Modifier.height(4.dp))
-            Tiny("${networkCode(wallet.network)} · ${wallet.path} · P2WPKH", mono = true, center = true)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(20.dp)) {
+            Text("主密钥指纹", color = Color(0xffb7c2d2), fontSize = 12.sp)
+            Text((state.fingerprint ?: "").uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
+                Modifier.padding(vertical = 12.dp).semantics { contentDescription = state.fingerprint ?: "" },
+                color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 28.sp, letterSpacing = 2.sp)
+            Text("${networkCode(wallet.network)} · ${wallet.path}", color = Color(0xffc0c9d3),
+                fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 19.sp)
         }
         Spacer(Modifier.height(12.dp))
         Column {
@@ -73,7 +75,6 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             CardWalletIdentity(state)
         }
         Spacer(Modifier.height(12.dp))
-        Quiet("结束会话", enabled = !state.busy, onClick = session::requestEnd)
     }
 }
 
@@ -89,9 +90,9 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Sub("账户编号需与桌面钱包保持一致。")
         Spacer(Modifier.height(12.dp))
         SubtleCard {
-            KeyValue("当前网络", networkName(wallet.network), mono = false)
-            KeyValue("派生路径", wallet.path)
+            KeyValue("网络", networkName(wallet.network), mono = false)
             KeyValue("地址类型", "P2WPKH", mono = false)
+            KeyValue("派生路径", wallet.path)
         }
         Spacer(Modifier.height(16.dp))
         Label("BIP84 账户编号")
@@ -139,13 +140,13 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 @Composable internal fun QrControls(density: Int, paused: Boolean, interval: Long,
     onDensity: (Int) -> Unit, onPause: () -> Unit, onInterval: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for ((value, label) in listOf(10 to "低密度", 30 to "中密度", 120 to "高密度")) {
+        for ((value, label) in listOf(10 to "低", 30 to "中", 120 to "高")) {
             Chip(label, Modifier.weight(1f), selected = density == value) { onDensity(value) }
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Chip(if (paused) "继续播放" else "暂停播放", Modifier.weight(1f), onClick = onPause)
-        Chip("$interval ms", Modifier.weight(1f), onClick = onInterval)
+        Chip(if (interval == 200L) "快 · 200 ms" else "慢 · 500 ms", Modifier.weight(1f), onClick = onInterval)
     }
 }
 
@@ -155,41 +156,28 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     var density by remember(data) { mutableStateOf(30) }
     var interval by remember(data) { mutableStateOf(200L) }
     var paused by remember(data) { mutableStateOf(false) }
-    var frame by remember(data) { mutableStateOf(0) }
     var failed by remember(data) { mutableStateOf(false) }
     val cbor = remember(data) { accountCbor(data) }
-    val height = qrSize()
-    Page(foot = { Ghost("完成", onClick = session::returnToWallet) }) {
-        Kicker("ACCOUNT EXPORT")
-        Title("导出账户")
-        Sub("用电脑扫描二维码，导入观察钱包。")
-        Spacer(Modifier.height(8.dp))
+    Page(spacing = 6.dp, foot = { Ghost("完成", onClick = session::returnToWallet) }) {
+        val height = qrSize(320.dp * LocalDensity.current.fontScale)
         Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
-            textMode = it == 1; paused = false; frame = 0
+            textMode = it == 1; paused = false
         }
-        Spacer(Modifier.height(6.dp))
-        if (!textMode) {
-            PigeonMessenger("信鸽正在送信")
-            Spacer(Modifier.height(6.dp))
-        }
+        PigeonMessenger("信鸽正在送信")
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
         else if (visible && state.foreground) {
             AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 QrPlayer("crypto-account", if (textMode) null else cbor, if (textMode) data.text else null,
-                    density, paused, interval, onFrame = { frame = it }, onFailure = { failed = true }, height = height)
-                Spacer(Modifier.height(6.dp))
-                Tiny("请用电脑扫描二维码", center = true)
+                    density, paused, interval, onFrame = {}, onFailure = { failed = true }, height = height)
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Tiny(if (textMode) "文本账户码" else "UR crypto-account · 已显示第 $frame 帧", center = true)
-        Tiny("${state.fingerprint} · ${state.wallet?.path} · ${state.wallet?.network?.let(::networkLabel)}", center = true, mono = true)
-        if (!textMode) {
-            Spacer(Modifier.height(6.dp))
-            QrControls(density, paused, interval, onDensity = { density = it; frame = 0 },
-                onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
-            Spacer(Modifier.height(4.dp))
-            Tiny("扫不出？试试调整密度、速度或距离。", center = true)
+        Tiny(if (textMode) "文本账户码" else "${if (paused) "已暂停" else "正在播放"} · UR crypto-account", center = true)
+        Column(Modifier.fillMaxWidth().heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (!textMode) {
+                QrControls(density, paused, interval, onDensity = { density = it },
+                    onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
+                Tiny("扫码困难可调整密度、速度或距离。", center = true)
+            }
         }
     }
 }
@@ -199,19 +187,12 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     val chain = chainNumber(state.addressChain)
     val first = state.addressPage * SessionController.ADDRESS_PAGE_SIZE
     Box(Modifier.fillMaxSize()) {
-        Page(foot = {
+        Page(spacing = 6.dp, foot = {
             Primary("扫描核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
         }) {
-            Kicker("ADDRESS BOOK")
-            Title("钱包地址")
-            Sub("查看或核验当前账户的地址。")
-            Spacer(Modifier.height(8.dp))
             Segmented(listOf("收款地址", "找零地址"), chain, enabled = !state.busy) {
                 session.showAddressPage(if (it == 0) AddressChain.RECEIVE else AddressChain.CHANGE, 0)
             }
-            Spacer(Modifier.height(8.dp))
-            Tiny("${wallet.path}/$chain/*", mono = true, center = true)
-            Spacer(Modifier.height(8.dp))
             Column {
                 Divider()
                 for ((offset, address) in state.addressRows.withIndex()) {
@@ -266,10 +247,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         val address = shown?.let { state.addressRows.getOrNull(it.toInt() - first) }
         if (shown != null && address != null) {
             Sheet(onDismiss = session::hideAddressQr) {
-                Kicker(if (chain == 0) "RECEIVE ADDRESS" else "CHANGE ADDRESS")
-                Title("${if (chain == 0) "收款" else "找零"}地址")
-                Sub("扫描二维码，或核对完整地址。")
-                Spacer(Modifier.height(8.dp))
+                Label("${if (chain == 0) "收款" else "找零"}地址 · 索引 $shown")
                 if (visible && state.foreground) {
                     AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                         QrPlayer(

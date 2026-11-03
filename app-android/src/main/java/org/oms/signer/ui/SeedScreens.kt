@@ -1,5 +1,8 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,13 +24,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -71,11 +77,11 @@ internal class WordGridState(
  */
 @Composable internal fun EnteredWordGrid(grid: WordGridState, words: List<String>) {
     val current = grid.editing ?: grid.entered
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (row in 0 until grid.target / 3) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (column in 0 until 3) {
-                    val position = row * 3 + column
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in 0 until grid.target / 2) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (column in 0 until 2) {
+                    val position = row * 2 + column
                     val entered = position < grid.entered
                     val highlighted = position == current
                     val status = when {
@@ -84,8 +90,9 @@ internal class WordGridState(
                         highlighted -> "当前输入"
                         else -> "未输入"
                     }
-                    Box(Modifier.weight(1f).height(34.dp)
-                        .border(if (highlighted) 2.dp else 1.dp, if (highlighted) Ink else Line, RoundedCornerShape(8.dp))
+                    Box(Modifier.weight(1f).height(36.dp)
+                        .background(if (highlighted) Color(0xfffff8ef) else PaperWhite, RoundedCornerShape(8.dp))
+                        .border(if (highlighted) 2.dp else 1.dp, if (highlighted) Color(0xffb66a60) else Line, RoundedCornerShape(8.dp))
                         .clickable(enabled = grid.enabled && entered) { grid.edit(position) }
                         .clearAndSetSemantics { contentDescription = "第 ${position + 1} 词，$status" }) {
                         Canvas(Modifier.fillMaxSize()) {
@@ -96,10 +103,10 @@ internal class WordGridState(
                             }
                             val y = size.height / 2 - (paint.ascent() + paint.descent()) / 2
                             val canvas = drawContext.canvas.nativeCanvas
-                            canvas.drawText("${position + 1}", 6.dp.toPx(), y, paint)
+                            canvas.drawText((position + 1).toString().padStart(2, '0'), 8.dp.toPx(), y, paint)
                             val index = if (entered) grid.read(position) else -1
                             if (index in words.indices) {
-                                val x = 26.dp.toPx()
+                                val x = 34.dp.toPx()
                                 val available = size.width - x - 4.dp.toPx()
                                 val width = paint.measureText(words[index])
                                 if (width > available && available > 0) paint.textScaleX = available / width
@@ -128,32 +135,42 @@ internal class WordEntryControls(
     val complete: Boolean get() = entered == target && editing == null
 }
 
-/** Body of the word entry page: count switch, grid, and either the keypad or the completion note. */
-@Composable internal fun ColumnScope.WordEntryBody(controls: WordEntryControls, grid: WordGridState, keys: WordKeys,
-    words: List<String>, notice: String?) {
-    Tiny("请在无人窥视的环境中操作。")
-    Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
-        enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
-    notice?.let { Sub(it) }
-    if (controls.pendingTarget != null) {
-        Sub("切换到 ${controls.pendingTarget} 词会清空已输入的 ${controls.entered} 个词。")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
-            Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
-        }
-        return
+/** Only the word grid scrolls; candidate rows, keyboard and actions stay on screen. */
+@Composable internal fun WordEntryLayout(controls: WordEntryControls, grid: WordGridState, keys: WordKeys,
+    words: List<String>, notice: String?, foot: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val rowHeight = with(LocalDensity.current) { 44.dp.toPx() }
+    LaunchedEffect(keys.position, controls.target, scroll.maxValue) {
+        scroll.animateScrollTo((keys.position / 2 * rowHeight).toInt().coerceAtMost(scroll.maxValue))
     }
-    EnteredWordGrid(grid, words)
-    if (controls.editing != null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Tiny("正在修改第 ${controls.editing + 1} 词，选择新词后替换。", Modifier.weight(1f))
-            Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
+    Column(Modifier.fillMaxSize().paperSurface().padding(horizontal = 26.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Tiny("请在无人窥视的环境中操作。")
+        Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
+            enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
+        notice?.let { Sub(it) }
+        if (controls.pendingTarget != null) {
+            Sub("切换到 ${controls.pendingTarget} 词会清空已输入的 ${controls.entered} 个词。")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
+                Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
+            }
+            Spacer(Modifier.weight(1f))
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) { EnteredWordGrid(grid, words) }
+            if (controls.editing != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Tiny("正在修改第 ${controls.editing + 1} 词", Modifier.weight(1f))
+                    Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
+                }
+            }
+            if (controls.complete) {
+                Tiny("请逐一核对全部单词，点按任一词可修改，确认后再校验。")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { WordKeypad(keys, words) }
+            }
         }
-    }
-    if (controls.complete) {
-        Sub("已输入全部 ${controls.target} 个词。请逐一与备份核对，点按任一词可修改，确认后再校验。")
-    } else {
-        WordKeypad(keys, words)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = foot)
     }
 }
 
@@ -162,44 +179,41 @@ internal class WordEntryControls(
     val controls = WordEntryControls(state.targetWords, state.wordCount, state.editingWord, state.pendingWordTarget,
         !state.busy, session::requestWordTarget, session::confirmWordTarget,
         session::cancelWordTarget, session::cancelWordEdit)
-    Page(foot = {
-        if (controls.complete && controls.pendingTarget == null) {
-            Primary("确认并校验", enabled = !state.busy, onClick = session::confirmWords)
-            Ghost("撤销最后一词", enabled = !state.busy, onClick = session::popWord)
-        }
-        Quiet("重新输入全部", enabled = !state.busy && state.wordCount > 0 && state.pendingWordTarget == null, onClick = session::resetWords)
-    }) {
-        WordEntryBody(controls,
-            WordGridState(state.targetWords, state.wordCount, state.editingWord, !state.busy, session::displayedWord, session::editWord),
-            WordKeys(state.editingWord ?: state.wordCount, state.prefixLength, state.inputRevision, !state.busy,
-                state.wordCount > 0 && state.editingWord == null,
-                session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
-                session::selectWord, session::popWord),
-            words, if (state.wordsRejected) "校验和不正确，已清除全部已输入的词。请核对备份后重新输入。" else null)
-    }
+    WordEntryLayout(controls,
+        WordGridState(state.targetWords, state.wordCount, state.editingWord, !state.busy, session::displayedWord, session::editWord),
+        WordKeys(state.editingWord ?: state.wordCount, state.prefixLength, state.inputRevision, !state.busy,
+            state.wordCount > 0 && state.editingWord == null,
+            session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
+            session::selectWord, session::popWord),
+        words, if (state.wordsRejected) "校验和不正确，已清除全部已输入的词。请核对备份后重新输入。" else null,
+        foot = {
+            if (controls.complete && controls.pendingTarget == null) {
+                Primary("确认并校验", enabled = !state.busy, onClick = session::confirmWords)
+                Ghost("撤销最后一词", enabled = !state.busy, onClick = session::popWord)
+            }
+            Quiet("重新输入全部", enabled = !state.busy && state.wordCount > 0 && state.pendingWordTarget == null, onClick = session::resetWords)
+        })
 }
 @Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
     // Only the length of the private prefix is shown, never its letters.
-    Text(if (keys.prefixLength == 0) "输入单词的前几个字母" else "●".repeat(keys.prefixLength),
-        Modifier.fillMaxWidth().padding(vertical = 6.dp), fontFamily = FontFamily.Monospace,
-        fontSize = if (keys.prefixLength == 0) 15.sp else 26.sp, color = if (keys.prefixLength == 0) Faint else Ink)
+    Text("●".repeat(keys.prefixLength), Modifier.fillMaxWidth().height(28.dp),
+        fontFamily = FontFamily.Monospace, fontSize = 22.sp, color = Ink)
     Divider()
     // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
     key(keys.inputRevision) {
-        if (keys.prefixLength >= 2) {
-            val candidates = words.filter { keys.matches(it) }
-            for (row in candidates.take(6).withIndex().chunked(3)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
-                        "选择候选 ${ordinal + 1} · 第 ${keys.position + 1} 词 · ${keys.prefixLength} 个字母", keys.enabled) {
-                        keys.select(words.indexOf(word), keys.inputRevision)
+        Column(Modifier.fillMaxWidth().height(100.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (keys.prefixLength >= 2) {
+                val candidates = words.filter { keys.matches(it) }
+                for (row in candidates.take(6).withIndex().chunked(3)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
+                            "选择候选 ${ordinal + 1} · 第 ${keys.position + 1} 词 · ${keys.prefixLength} 个字母", keys.enabled) {
+                            keys.select(words.indexOf(word), keys.inputRevision)
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
-                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
-            if (candidates.size > 6) Tiny("候选较多，继续输入字母可缩小范围。")
-        } else {
-            Tiny("至少输入两个字母后显示候选词。")
         }
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((rowIndex, row) in qwerty.withIndex()) {
@@ -239,12 +253,16 @@ internal class WordEntryControls(
 
 /** K4: passphrase is an explicit step; skipping submits an empty passphrase. */
 @Composable internal fun PassphraseChoice(state: HostState, session: SessionController) {
-    Page(foot = {
-        Primary("跳过 passphrase", enabled = !state.busy) { session.choosePassphrase(ByteArray(0)) }
-        Ghost("输入 passphrase", enabled = !state.busy, onClick = session::showPassphraseEntry)
-    }) {
-        Title("使用 passphrase？")
-        Sub("忘记 passphrase 将无法找回钱包。")
+    Page {
+        Kicker("PASSPHRASE")
+        Title("使用附加密码？")
+        Sub("附加密码会创建不同的钱包。恢复钱包时，需要使用相同的附加密码。")
+        RoundIllustration("✳")
+        Tiny("请妥善保管附加密码，遗忘后无法找回对应的钱包。", center = true)
+        ModeCard("不使用", "继续使用助记词钱包", enabled = !state.busy, icon = "○") {
+            session.choosePassphrase(ByteArray(0))
+        }
+        ModeCard("输入附加密码", "使用已有的 passphrase", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
     }
 }
 
@@ -328,15 +346,19 @@ internal class PassphraseKeys(
 /** K6: the fingerprint is the only seed-derived value shown; the user must compare it against their records. */
 @Composable internal fun FingerprintConfirm(state: HostState, session: SessionController) {
     Page(foot = {
-        Primary("一致，开始会话", enabled = !state.busy, onClick = session::confirmFingerprint)
-        Quiet("不一致，重新导入", enabled = !state.busy, onClick = session::beginImport)
+        Primary("一致，继续", enabled = !state.busy, onClick = session::confirmFingerprint)
+        Quiet("不一致，返回检查", enabled = !state.busy, onClick = session::beginImport)
     }) {
-        Title("核对指纹")
-        Sub("与备份记录或桌面钱包显示的一致才确认。")
+        Kicker("YOUR WALLET")
+        Title("核对钱包指纹")
+        Sub("请与备份记录或桌面钱包中的指纹核对。")
         Spacer(Modifier.height(24.dp))
         Fingerprint(state.fingerprint ?: "")
-        Tiny("主密钥指纹")
-        Tiny(if (state.passphraseUsed) "已使用 passphrase" else "未使用 passphrase")
+        Tiny("主密钥指纹", center = true)
+        Spacer(Modifier.height(8.dp))
+        Divider()
+        Tiny("确认一致后，继续设置账户。", center = true)
+        if (state.passphraseUsed) Tiny("已使用 passphrase", center = true)
     }
 }
 

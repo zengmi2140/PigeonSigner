@@ -1,0 +1,116 @@
+package org.oms.signer
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import org.oms.signer.session.HostPage
+
+/** Exercise the prototype entry flow without entering secrets or touching a real card. */
+fun checkEntryUi(test: Instrumentation): String {
+    val ui = UiActions(test)
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val host = activity.session
+    fun requireDisabled(label: String) {
+        var node: android.view.accessibility.AccessibilityNodeInfo? = ui.seek(label)
+        var disabled = false
+        while (node != null) {
+            if (!node.isEnabled) disabled = true
+            node = node.parent
+        }
+        check(disabled) { "unsupported option must be disabled: $label" }
+    }
+    fun selected(label: String): Boolean {
+        var node: android.view.accessibility.AccessibilityNodeInfo? = ui.find(test.uiAutomation.rootInActiveWindow, label)
+        while (node != null) {
+            if (node.isSelected) return true
+            node = node.parent
+        }
+        return false
+    }
+    ui.await { activity.hasWindowFocus() }
+    check(host.state.value.page == HostPage.HOME)
+    if (UiSnapshots.enabled) {
+        isolateCardUiNfc(test, activity)
+        UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
+        UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
+    }
+    ui.seek("测试网模式 · Signet")
+    ui.await { selected("Signet") && !selected("主网") }
+    ui.onScreen("选择你的\n签名方式")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。")==null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"A LITTLE OFFLINE MESSENGER")==null)
+    val warning=ui.onScreen("独立安全审计完成前，请勿用于真实资产")
+    val window=android.graphics.Rect()
+    checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
+    check(window.bottom-warning.bottom <= 80*test.targetContext.resources.displayMetrics.density){"home warning is not at the bottom"}
+    UiSnapshots.capture(test,"02-home-signet")
+    ui.click("主网")
+    ui.await { selected("主网") && !selected("Signet") }
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null }
+    ui.click("Signet")
+    ui.await { selected("Signet") && !selected("主网") }
+    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
+    ui.await { host.state.value.page == HostPage.CARD_TYPES }
+    ui.seek("选择你的卡片钱包")
+    requireDisabled("Keycard，Status Network 开源硬件安全卡")
+    UiSnapshots.capture(test,"03-card-types")
+    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
+    ui.await { host.state.value.page == HostPage.CARD_VERSION }
+    requireDisabled("Satochip 0.16，卡内协议升级版本 · 暂未支持")
+    UiSnapshots.capture(test,"03B-card-version")
+    ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    ui.seek("接下来做什么？")
+    ui.seek("签名交易，进入钱包，核对并签署交易")
+    ui.seek("初始化卡片")
+    ui.seek("重置卡片")
+    UiSnapshots.capture(test,"04-card-actions")
+    repeat(3) { ui.click("返回") }
+    ui.await { host.state.value.page == HostPage.HOME }
+    ui.click("Temporary seed 临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
+    ui.await { host.state.value.page == HostPage.IMPORT }
+    ui.seek("导入助记词")
+    ui.seek("助记词仅在本次会话中使用，离开应用时会结束会话。")
+    ui.seek("扫描种子二维码")
+    ui.seek("输入助记词")
+    UiSnapshots.capture(test,"05-import")
+    test.sendStatus(1, Bundle().apply { putString("entry_ui", "PASS: prototype labels, network switch, unsupported options, card actions and back navigation; no secrets or card operations") })
+    return "PASS: prototype entry UI"
+}
+
+/** Blank 12/24 grids and a public test prefix, with no screenshots or mnemonic export. */
+fun checkWordLayoutUi(test: Instrumentation): String {
+    val ui=UiActions(test)
+    val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val host=activity.session
+    ui.await{activity.hasWindowFocus()}
+    ui.click("Temporary seed 临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
+    ui.click("输入助记词")
+    ui.await{host.state.value.page==HostPage.WORDS}
+    UiSnapshots.capture(test,"07-word-entry-initial")
+    ui.await{test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo;ui.find(test.uiAutomation.rootInActiveWindow,"字母 q")!=null}
+    ui.onScreen("输入助记词");ui.onScreen("请在无人窥视的环境中操作。")
+    val keys=ui.onScreen("字母 q")
+    ui.onScreen("删除字母");ui.onScreen("12 词");ui.onScreen("24 词")
+    UiSnapshots.capture(test,"07-words-12")
+    ui.click("24 词")
+    ui.await{host.state.value.targetWords==24}
+    ui.seek("第 24 词，未输入")
+    UiSnapshots.capture(test,"07-words-24")
+    check(ui.onScreen("字母 q")==keys){"24-word grid moved the keyboard"}
+    ui.onScreen("删除字母")
+    ui.click("12 词")
+    ui.click("字母 a");ui.click("字母 b")
+    ui.seek("选择候选 1 · 第 1 词 · 2 个字母")
+    check(ui.onScreen("字母 q")==keys){"candidate rows moved the keyboard"}
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
+    test.sendStatus(1,Bundle().apply{putString("word_layout","PASS: 12/24 grid scroll, stable visible keyboard and candidates, no instructional text; no mnemonic entered")})
+    test.runOnMainSync{host.requestEnd()}
+    ui.seek("结束本次会话？")
+    UiSnapshots.capture(test,"31-end-session")
+    ui.click("结束并退出")
+    android.os.SystemClock.sleep(15000)
+    error("word layout process survived shutdown")
+}

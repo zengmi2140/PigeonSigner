@@ -46,8 +46,9 @@ fun checkPermissionEntry(test: Instrumentation) {
     ui.click("打开应用设置")
     ui.await { !host.state.value.foreground }
     // Grant via the OS while no secret exists; returning must refresh the permission gate.
+    val applicationId = test.targetContext.packageName
     val grant=android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand(
-        "pm grant org.oms.signer android.permission.CAMERA"))
+        "pm grant $applicationId android.permission.CAMERA"))
     try { while(grant.read()!=-1) Unit } finally { grant.close() }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }

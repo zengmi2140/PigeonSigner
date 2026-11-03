@@ -35,11 +35,17 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     }
     fun caption():String? {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        return find(test.uiAutomation.rootInActiveWindow) {java.util.regex.Pattern.matches("UR crypto-account · 已显示第 [0-9]+ 帧",it.text?.toString() ?: "")}?.text?.toString()
+        return find(test.uiAutomation.rootInActiveWindow) {java.util.regex.Pattern.matches("qr-frame-[0-9]+",it.viewIdResourceName ?: "")}?.viewIdResourceName
     }
     val expected=golden("signet",0)
     click("导出账户")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT_QR}
+    val layout=UiActions(test)
+    await {layout.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null}
+    layout.onScreen("账户二维码");layout.onScreen("低");layout.onScreen("高")
+    layout.onScreen("暂停播放");layout.onScreen("快 · 200 ms")
+    UiActions(test).centeredTitle("导出账户")
+    UiSnapshots.capture(test,"21-account-export")
     check(activity.session.state.value.accountExport?.text==expected.text)
     test.sendStatus(1,Bundle().apply {putString("account_stage","native fountain")})
     val data=checkNotNull(activity.session.state.value.accountExport)
@@ -51,7 +57,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     test.sendStatus(1,Bundle().apply {putString("account_stage","pause/resume")})
     click("暂停播放")
     SystemClock.sleep(250)
-    val paused=checkNotNull(caption());check(!java.util.regex.Pattern.matches(".*第 0 帧",paused))
+    val paused=checkNotNull(caption());check(!java.util.regex.Pattern.matches("qr-frame-0",paused))
     SystemClock.sleep(600);check(caption()==paused) {"paused account QR advanced"}
     click("继续播放")
     SystemClock.sleep(800)
@@ -59,24 +65,33 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     SystemClock.sleep(250)
     val resumed=checkNotNull(caption())
     fun frameNumber(value:String):Int {
-        val match=java.util.regex.Pattern.compile(".*第 ([0-9]+) 帧").matcher(value)
+        val match=java.util.regex.Pattern.compile("qr-frame-([0-9]+)").matcher(value)
         check(match.matches());return Integer.parseInt(checkNotNull(match.group(1)))
     }
     check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
     click("继续播放")
-    click("低密度");click("高密度");click("中密度");click("200 ms");click("500 ms")
+    click("低");click("高");click("中");click("快 · 200 ms");click("慢 · 500 ms")
     click("文本")
     val bitmap=QrImage.encode(checkNotNull(activity.session.state.value.accountExport).text)
     try {
         val decoded=zxingcpp.BarcodeReader().read(bitmap)
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
+    UiSnapshots.capture(test,"21-account-text")
     click("UR 动态码")
     click("完成")
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}
     click("收款地址")
     await {!state().busy && state().page==HostPage.ADDRESS}
+    await {
+        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
+        layout.find(test.uiAutomation.rootInActiveWindow,"收款地址")!=null &&
+            layout.find(test.uiAutomation.rootInActiveWindow,"找零地址")!=null
+    }
+    layout.onScreen("收款地址");layout.onScreen("找零地址")
+    UiSnapshots.capture(test,"20-addresses")
+    check(layout.find(test.uiAutomation.rootInActiveWindow,"ADDRESS BOOK")==null)
     // Plain java.util.List calls: the release test APK cannot link to the app's shrunk Kotlin stdlib.
     check(state().addressRows.subList(0,3)==java.util.Arrays.asList(*expected.receive))
     click("找零地址")
@@ -88,10 +103,12 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {!state().busy && state().addressPage==0}
     click("显示地址 1 二维码")
     await {state().addressQr==1u}
+    UiSnapshots.capture(test,"20B-receive-address")
     click("关闭")
     await {state().addressQr==null}
     click("扫描核验地址")
     await {state().page==HostPage.ADDRESS_SCAN}
+    UiSnapshots.capture(test,"20A-address-scan")
     test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address("bitcoin:"+expected.change[2]+"?amount=0.01"))}
     await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressLookup!=null}
     val found=checkNotNull(state().addressLookup?.match)

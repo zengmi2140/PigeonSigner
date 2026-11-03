@@ -5,6 +5,14 @@ import re
 import subprocess
 import threading
 import time
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android_device_config import application_ids, instrumentation_component
+
+application_id, _ = application_ids()
+component = instrumentation_component()
 
 parser=argparse.ArgumentParser()
 parser.add_argument('--phase',type=int,choices=range(8),required=True)
@@ -12,12 +20,12 @@ parser.add_argument('--operation',choices=['retain','permissions','entry','quick
 args=parser.parse_args()
 adb=['adb','-d']
 subprocess.run(adb+['shell','cmd','statusbar','collapse'],check=True)
-subprocess.run(adb+['shell','am','force-stop','org.oms.signer'],check=True)
+subprocess.run(adb+['shell','am','force-stop',application_id],check=True)
 if args.operation == 'permissions':
-    subprocess.run(adb+['shell','pm','revoke','org.oms.signer','android.permission.CAMERA'],check=True)
-    subprocess.run(adb+['shell','pm','clear-permission-flags','org.oms.signer','android.permission.CAMERA','user-set','user-fixed'],check=True)
+    subprocess.run(adb+['shell','pm','revoke',application_id,'android.permission.CAMERA'],check=True)
+    subprocess.run(adb+['shell','pm','clear-permission-flags',application_id,'android.permission.CAMERA','user-set','user-fixed'],check=True)
 process=subprocess.Popen(adb+['shell','am','instrument','-w','-e','suite','lifecycle','-e','phase',str(args.phase),
-    '-e','operation',args.operation,'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    '-e','operation',args.operation,component],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
 timer=threading.Timer(180,process.kill)
 timer.start()
 lines=[];pid=None;ready=None;killed=False
@@ -28,11 +36,11 @@ try:
         if match:pid=int(match[1])
         if line.strip()=='INSTRUMENTATION_STATUS: ready=lifecycle':ready=time.monotonic()
         if args.operation=='kill' and pid is not None and ready is not None and not killed:
-            subprocess.run(adb+['shell','am','force-stop','org.oms.signer'],check=True);killed=True
+            subprocess.run(adb+['shell','am','force-stop',application_id],check=True);killed=True
     process.wait(timeout=5)
     assert pid is not None and ready is not None,'test did not reach expected lifecycle action'
     assert not any('result=FAIL' in line or 'watchdog' in line for line in lines),'lifecycle failed'
-    remaining=subprocess.run(adb+['shell','pidof','org.oms.signer'],capture_output=True,text=True)
+    remaining=subprocess.run(adb+['shell','pidof',application_id],capture_output=True,text=True)
     assert not remaining.stdout.strip(),'target PID survived or restarted'
     crash=subprocess.check_output(adb+['logcat','-d','-b','crash','--pid='+str(pid)],text=True)
     assert 'FATAL EXCEPTION' not in crash and 'Fatal signal' not in crash,'target crashed'
@@ -52,15 +60,15 @@ try:
             assert time.monotonic() < deadline, 'owner unlock required; process exit passed, cold state unverified'
             time.sleep(1)
     cold=subprocess.run(adb+['shell','am','instrument','-w','-e','suite','cold',
-        'org.oms.signer.test/org.oms.signer.BindingInstrumentation'],capture_output=True,text=True,check=True,timeout=30)
+        component],capture_output=True,text=True,check=True,timeout=30)
     print(cold.stdout,flush=True)
     assert 'result=PASS: fresh process' in cold.stdout and 'result=FAIL' not in cold.stdout,'cold state survived restart'
     print(f'PASS: phase={args.phase}; operation={args.operation}; pid={pid} absent without crash/restart; elapsed={elapsed:.2f}s; cold state empty')
 finally:
     if args.operation == 'permissions':
-        subprocess.run(adb+['shell','pm','grant','org.oms.signer','android.permission.CAMERA'],check=True)
+        subprocess.run(adb+['shell','pm','grant',application_id,'android.permission.CAMERA'],check=True)
     timer.cancel()
     if process.poll() is None:process.kill();process.wait(timeout=5)
-    subprocess.run(adb+['shell','am','force-stop','org.oms.signer'],check=True)
+    subprocess.run(adb+['shell','am','force-stop',application_id],check=True)
     subprocess.run(adb+['shell','input','keyevent','KEYCODE_WAKEUP'],check=True)
     subprocess.run(adb+['shell','wm','dismiss-keyguard'],check=True)

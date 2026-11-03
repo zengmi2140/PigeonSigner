@@ -12,6 +12,9 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "ci"))
+from android_device_config import application_ids
+
 ABIS = {"arm64-v8a": 183, "x86_64": 62}
 LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
              "libandroidx.graphics.path.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so"}
@@ -31,8 +34,12 @@ def check(apk):
     aapt = sdk / "build-tools/35.0.0/aapt"
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
+    application_id, _ = application_ids()
+    package_name = re.search(r"(?m)^package: name='([^']+)'", badging)
+    require(package_name is not None and package_name.group(1) == application_id,
+            "Unexpected release application ID: " + (package_name.group(1) if package_name else "missing"))
     permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
-    require(set(permissions) == {"android.permission.CAMERA", "android.permission.NFC", "org.oms.signer.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
+    require(set(permissions) == {"android.permission.CAMERA", "android.permission.NFC", application_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
             "Unexpected release permissions: " + repr(permissions))
     nfc_features = []
     for block in re.findall(r"(?m)^\s*E: uses-feature[^\n]*\n((?:\s+A: [^\n]*\n)*)", manifest):

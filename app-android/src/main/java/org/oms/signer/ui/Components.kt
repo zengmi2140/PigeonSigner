@@ -2,6 +2,12 @@ package org.oms.signer.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,10 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -63,12 +73,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.res.painterResource
+import org.oms.signer.R
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // 1. Core warm paper and dark navy ink palette
+private val ContentGap = 8.dp
+
 internal val PaperColor = Color(0xfff6f1e6)         // Warm beige paper background
 internal val PaperWhite = Color(0xfffcfaf5)         // Clean warm paper card white
 internal val DeepInk = Color(0xff0f1830)            // Official website deep navy ink
@@ -102,11 +116,12 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
  */
 @Composable internal fun Page(
     modifier: Modifier = Modifier,
+    spacing: Dp = ContentGap,
     foot: @Composable ColumnScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = LocalPageScroll.current
-    BoxWithConstraints(modifier.fillMaxSize().background(PaperColor)) {
+    BoxWithConstraints(modifier.fillMaxSize().paperSurface()) {
         val compact = maxHeight < 460.dp
         CompositionLocalProvider(LocalViewport provides maxHeight) {
             if (compact) {
@@ -114,8 +129,8 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(scroll)
-                        .padding(horizontal = 22.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 26.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(spacing)
                 ) {
                     body()
                     Spacer(Modifier.height(4.dp))
@@ -123,20 +138,21 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(scroll)
-                            .padding(horizontal = 22.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        content = body
-                    )
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        CompositionLocalProvider(LocalViewport provides maxHeight) {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(scroll)
+                                    .padding(horizontal = 26.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(spacing),
+                                content = body
+                            )
+                        }
+                    }
                     Column(
                         Modifier
                             .fillMaxWidth()
                             .background(PaperColor)
-                            .padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 16.dp),
+                            .padding(start = 26.dp, end = 26.dp, top = 8.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         content = foot
                     )
@@ -146,17 +162,18 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
     }
 }
 
-@Composable internal fun qrSize(): Dp = minOf(280.dp, LocalViewport.current - 40.dp).coerceAtLeast(120.dp)
+@Composable internal fun qrSize(reservedHeight: Dp = 40.dp): Dp =
+    minOf(280.dp, LocalViewport.current - reservedHeight).coerceAtLeast(120.dp)
 
 /** Category / section kicker tag in uppercase monospace (e.g. CARD SETUP, YOUR WALLET). */
-@Composable internal fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = AirmailRed) {
+@Composable internal fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = Color(0xffb8352e)) {
     Text(
         text = text.uppercase(),
         modifier = modifier.padding(top = 4.dp, bottom = 2.dp),
         fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
-        letterSpacing = 1.5.sp,
+        letterSpacing = 1.75.sp,
         color = color
     )
 }
@@ -164,10 +181,11 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 @Composable internal fun Title(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        modifier = modifier.padding(top = 6.dp),
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
-        fontWeight = FontWeight.Bold,
+        modifier = modifier,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = FontFamily.Serif,
         color = DeepInk
     )
 }
@@ -212,11 +230,11 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 
 @Composable internal fun Fingerprint(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text,
-        modifier = modifier.padding(vertical = 10.dp).fillMaxWidth(),
+        text = text.uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
+        modifier = modifier.padding(vertical = 10.dp).fillMaxWidth().semantics { contentDescription = text },
         fontFamily = FontFamily.Monospace,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
         fontWeight = FontWeight.Bold,
         letterSpacing = 3.sp,
         textAlign = TextAlign.Center,
@@ -229,7 +247,7 @@ private val pillShape = RoundedCornerShape(24.dp)
 @Composable internal fun Primary(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).describe(description),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).describe(description),
         enabled = enabled,
         shape = pillShape,
         colors = ButtonDefaults.buttonColors(
@@ -246,7 +264,7 @@ private val pillShape = RoundedCornerShape(24.dp)
 @Composable internal fun Ghost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).describe(description),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).describe(description),
         enabled = enabled,
         shape = pillShape,
         border = BorderStroke(1.dp, if (enabled) Color(0xffa9b0b6) else Hair),
@@ -359,32 +377,18 @@ private fun Modifier.describe(description: String?): Modifier =
 
 @Composable internal fun Divider() { Box(Modifier.fillMaxWidth().height(1.dp).background(Line)) }
 
-enum class Mark { OK, BAD, ALERT }
+enum class Mark { OK, BAD, ALERT, PAUSE }
 @Composable internal fun BigMark(mark: Mark) {
-    val ok = mark == Mark.OK
-    Box(
-        Modifier
-            .padding(top = 20.dp)
-            .size(72.dp)
-            .clip(CircleShape)
-            .background(if (ok) OfflineBg else Color(0xfff9e6e0))
-            .border(2.dp, if (ok) OfflineGreen else AirmailRed, CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            when (mark) { Mark.OK -> "✓"; Mark.BAD -> "✕"; Mark.ALERT -> "!" },
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (ok) OfflineGreen else AirmailRed
-        )
-    }
+    RoundIllustration(when (mark) { Mark.OK -> "✓"; Mark.BAD, Mark.ALERT -> "!"; Mark.PAUSE -> "Ⅱ" }, success = mark == Mark.OK, danger = mark == Mark.BAD || mark == Mark.ALERT)
 }
 
 /** One-line notice with expandable full text; used for mandatory but secondary disclosures. */
-@Composable internal fun Disclosure(summary: String, details: List<String>) {
+@Composable internal fun Disclosure(summary: String, details: List<String>, dropdown: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (dropdown) TextButton(onClick = { open = !open }) {
+            Text("$summary ${if (open) "⌃" else "⌄"}", fontSize = 12.5.sp, color = Mid)
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
             Text(summary, Modifier.weight(1f, fill = false), fontSize = 12.5.sp, lineHeight = 19.sp, color = Mid, textAlign = TextAlign.Center)
             TextButton(onClick = { open = !open }, contentPadding = PaddingValues(horizontal = 6.dp)) {
                 Text(if (open) "收起" else "详情", fontSize = 12.5.sp, color = DeepInk, textDecoration = TextDecoration.Underline)
@@ -428,11 +432,54 @@ enum class Mark { OK, BAD, ALERT }
     }
 }
 
+/** Original prototype row; a missing callback makes it a numbered explanatory step. */
+@Composable internal fun SymbolRow(symbol: String, title: String, detail: String,
+    enabled: Boolean = true, onClick: (() -> Unit)? = null) {
+    Column {
+        Row(Modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
+            .semantics { contentDescription = title }.padding(vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ModeIcon(symbol, enabled)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) Ink else Faint)
+                Text(detail, fontSize = 12.sp, lineHeight = 18.sp, color = Mid)
+            }
+            if (onClick != null) Text("›", fontSize = 20.sp, color = Faint)
+        }
+        Divider()
+    }
+}
+
+@Composable internal fun PhaseSteps(active: Int, total: Int = 3) {
+    Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(total) { index ->
+            Box(Modifier.size(width = 27.dp, height = 3.dp).clip(RoundedCornerShape(3.dp))
+                .background(if (index < active) Color(0xffb84e43) else Line))
+        }
+    }
+}
+
+@Composable internal fun RoundIllustration(symbol: String, success: Boolean = false, danger: Boolean = false) {
+    Box(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(148.dp).clip(CircleShape).background(Color(0xffe5ebdf)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(118.dp).clip(CircleShape)
+                .background(if (success) Color(0xffe1f0e5) else if (danger) Color(0xfff7e8e2) else Color(0xfff7f8f2))
+                .border(1.dp, Color(0xffaebec5), CircleShape), contentAlignment = Alignment.Center) {
+                Text(symbol, fontSize = 42.sp, color = if (success) OfflineGreen else if (danger) Color(0xffb14e45) else Color(0xff426479))
+            }
+        }
+    }
+}
+
 @Composable internal fun ModeCard(
     title: String,
     detail: String,
     enabled: Boolean,
     badge: String? = null,
+    icon: String? = null,
+    appIcon: IconKind? = null,
+    accented: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -440,16 +487,26 @@ enum class Mark { OK, BAD, ALERT }
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(if (enabled) PaperWhite else Color(0xfff1efeb))
-            .border(1.dp, if (enabled) Line else Color(0xffd9d9d9), RoundedCornerShape(16.dp))
+            .then(if (enabled) Modifier.border(if (accented) 2.dp else 1.dp,
+                if (accented) Color(0xffb4c9e8) else Line, RoundedCornerShape(16.dp)) else Modifier.drawBehind {
+                drawRoundRect(Color(0xffd9d9d9), cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
+            })
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title，$detail" }
-            .padding(16.dp),
+            .padding(horizontal = 18.dp, vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        icon?.let { ModeIcon(it, enabled) }
+        appIcon?.let {
+            Box(Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(Soft)
+                .border(1.dp, Line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(it) }
+        }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (enabled) DeepInk else Mid)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, Modifier.weight(1f, fill = false), fontSize = 17.sp, lineHeight = 23.sp,
+                    fontWeight = FontWeight.Bold, color = if (enabled) DeepInk else Mid)
                 badge?.let {
                     Text(
                         it,
@@ -496,7 +553,7 @@ enum class Mark { OK, BAD, ALERT }
                 .background(PaperWhite)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .verticalScroll(rememberScrollState())
-                .padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 22.dp),
+                .padding(start = 26.dp, end = 26.dp, top = 10.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Line))
@@ -601,31 +658,16 @@ enum class HintKind { WARNING, DANGER, INFO }
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = message,
-                modifier = Modifier.weight(1f),
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                color = textCol
-            )
+        Text(buildAnnotatedString {
+            append(message)
             if (details.isNotEmpty()) {
-                Text(
-                    text = if (expanded) "收起" else "查看详情",
-                    modifier = Modifier
-                        .clickable { expanded = !expanded }
-                        .padding(start = 8.dp),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = textCol,
-                    textDecoration = TextDecoration.Underline
-                )
+                append(" ")
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) {
+                    append(if (expanded) "收起" else "查看详情")
+                }
             }
-        }
+        }, modifier = if (details.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier,
+            fontSize = 12.sp, lineHeight = 18.sp, color = textCol)
         if (expanded && details.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
             for (line in details) {
@@ -660,16 +702,77 @@ enum class HintKind { WARNING, DANGER, INFO }
 /** Small messenger line indicator: "信鸽正在送信" / "信鸽正在收信". */
 @Composable internal fun PigeonMessenger(
     text: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    large: Boolean = false
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text("🕊", fontSize = 13.sp)
+        PigeonArt(Modifier.size(width = if (large) 76.dp else 46.dp, height = if (large) 56.dp else 34.dp), flying = true)
         Spacer(Modifier.width(5.dp))
         Text(text, fontSize = 11.sp, color = Color(0xff9c7770))
+    }
+}
+
+internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWithCache {
+    val dots = Path()
+    val step = 5.dp.toPx()
+    var y = 0f
+    while (y < size.height) {
+        var x = 0f
+        while (x < size.width) {
+            val r = 0.45.dp.toPx()
+            dots.addOval(androidx.compose.ui.geometry.Rect(x - r, y - r, x + r, y + r))
+            x += step
+        }
+        y += step
+    }
+    onDrawBehind { drawPath(dots, Color(0xffab9271).copy(alpha = 0.10f)) }
+}
+
+@Composable internal fun ModeIcon(symbol: String, enabled: Boolean = true) {
+    Box(Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(PaperWhite)
+        .border(1.dp, Line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+        Text(symbol, color = if (enabled) Color(0xff2a5a9c) else Faint, fontSize = if (symbol.length > 1) 18.sp else 24.sp)
+    }
+}
+
+@Composable internal fun PigeonArt(modifier: Modifier = Modifier, flying: Boolean = false) {
+    val float = if (flying && !LocalReducedMotion.current) {
+        val transition = rememberInfiniteTransition(label = "messenger flight")
+        transition.animateFloat(-3f, 3f,
+            infiniteRepeatable(tween(2400), RepeatMode.Reverse), label = "messenger drift")
+    } else null
+    Image(painterResource(R.drawable.pigeon_messenger), contentDescription = null,
+        modifier = modifier.graphicsLayer { translationY = (float?.value ?: 0f) * density })
+}
+
+@Composable internal fun HomeMessenger() {
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Title("选择你的\n签名方式", Modifier.weight(1f))
+        PigeonArt(Modifier.size(width = 136.dp, height = 116.dp))
+    }
+}
+
+@Composable internal fun CardTapScene() {
+    val drift = if (!LocalReducedMotion.current) {
+        val transition = rememberInfiniteTransition(label = "card placement")
+        transition.animateFloat(38f, 0f, infiniteRepeatable(tween(2000), RepeatMode.Reverse), label = "card approach")
+    } else null
+    Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(width = 84.dp, height = 144.dp).border(2.dp, Line, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center) {
+            Text("NFC", color = Mid, fontSize = 12.sp)
+        }
+        Box(Modifier.size(width = 88.dp, height = 56.dp)
+            .graphicsLayer { translationX = (drift?.value ?: 12f) * density; rotationZ = -12f }
+            .clip(RoundedCornerShape(8.dp)).background(DeepInk).border(1.dp, AirmailBlue, RoundedCornerShape(8.dp)),
+            contentAlignment = Alignment.Center) {
+            Text("▣", color = PaperWhite, fontSize = 24.sp)
+        }
     }
 }
 

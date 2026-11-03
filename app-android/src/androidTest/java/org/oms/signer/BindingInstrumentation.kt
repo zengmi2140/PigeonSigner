@@ -32,7 +32,12 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardInitBackup = false
     private var cardResetSuite = false
     private var cardResetScenario = 0
+    private var entryUiSuite = false
+    private var wordLayoutSuite = false
     override fun onCreate(arguments: Bundle?) {
+        UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
+        entryUiSuite = arguments?.getString("suite") == "entryui"
+        wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
@@ -58,6 +63,8 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (entryUiSuite) {result.putString("result",checkEntryUi(this));finish(Activity.RESULT_OK,result);return}
+            if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
@@ -109,9 +116,9 @@ class BindingInstrumentation : HostInstrumentation() {
             disposing(entry.confirm(fingerprint, AppNetwork.BITCOIN, 0u)) { wallet ->
                 check(wallet.address(AddressChain.RECEIVE, 0u) == "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
                 wallet.changeAccount(0u)
-                check(wallet.snapshot().network == AppNetwork.SIGNET)
+                check(wallet.snapshot().network == AppNetwork.BITCOIN)
                 val change = wallet.address(AddressChain.CHANGE, 0u)
-                check(change[0] == 't' && change[1] == 'b' && change[2] == '1' && change[3] == 'q')
+                check(change.length >= 4 && change[0] == 'b' && change[1] == 'c' && change[2] == '1' && change[3] == 'q')
                 wallet.endSession()
                 try {
                     wallet.snapshot()

@@ -23,9 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -37,6 +39,8 @@ import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.ui.Bar
+import org.oms.signer.ui.HintCard
+import org.oms.signer.ui.Divider
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.Faint
 import org.oms.signer.ui.Ghost
@@ -105,16 +109,16 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         Title("审核交易")
         Sub("请核对每一笔付款和全部警告。")
         for (warning in review.warnings) {
-            Bar(warning.message)
+            HintCard(warning.message)
         }
-        for (payment in review.payments) {
+        for ((number, payment) in review.payments.withIndex()) {
             OutputCard(isChange = false) {
-                Caption("付款 · 输出 ${payment.output} · ${payment.kind}")
+                OutputHeading("付款 ${number + 1}", "交易输出 ${payment.output} · ${payment.kind}")
                 Amount(payment.amountBtc, large = true)
                 payment.ownReceiveIndex?.let { Tiny("本钱包收款地址 · 索引 $it；此输出按付款展示") }
                 when (val destination = payment.destination) {
                     is PaymentDestination.Address -> {
-                        GroupedAddress(destination.address)
+                        GroupedAddress(destination.address, size = 11.5.sp)
                         CheckLink("逐字符核对付款输出 ${payment.output}") { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
@@ -129,21 +133,22 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 }
             }
         }
-        for (change in review.change) {
+        for ((number, change) in review.change.withIndex()) {
             OutputCard(isChange = true) {
-                Caption("找零 · 输出 ${change.output} · 索引 ${change.index}")
+                OutputHeading("找零 ${number + 1} · 已核验", "交易输出 ${change.output} · 索引 ${change.index}")
                 Tiny("已由本钱包描述符验证")
                 Amount(change.amountBtc, large = false)
-                GroupedAddress(change.address)
+                GroupedAddress(change.address, size = 11.5.sp)
                 CheckLink("逐字符核对找零输出 ${change.output}") { session.showTransactionAddress(change.address) }
             }
         }
-        SubtleCard {
+        Column {
             for ((label, value) in reviewFacts(review)) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(label, fontSize = 14.sp, color = Mid)
-                    Text(value, fontSize = 14.sp, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
+                    Text(value, fontSize = 13.sp, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
                 }
+                Divider()
             }
         }
         Tiny("请核对每个付款输出的完整地址、金额及全部警告后再确认。")
@@ -156,8 +161,8 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (isChange) Soft else PaperWhite)
-            .border(1.dp, if (isChange) Hair else Line, shape)
+            .background(if (isChange) Color(0xffe6f0e8) else PaperWhite)
+            .border(1.dp, if (isChange) Color(0xffd2e6d9) else Line, shape)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -165,18 +170,19 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     }
 }
 
-@Composable private fun Caption(text: String) {
-    Text(text, fontSize = 12.sp, color = Faint, fontWeight = FontWeight.SemiBold)
+@Composable private fun OutputHeading(title: String, detail: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 12.sp, color = Mid, fontWeight = FontWeight.SemiBold)
+        Text(detail, Modifier.weight(1f), fontSize = 11.sp, color = Faint, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
 }
 
 @Composable private fun Amount(btc: String, large: Boolean) {
-    Text(
-        "$btc BTC",
-        fontFamily = FontFamily.Monospace,
-        fontSize = if (large) 24.sp else 18.sp,
-        fontWeight = FontWeight.Bold,
-        color = Ink
-    )
+    Text(androidx.compose.ui.text.buildAnnotatedString {
+        append(btc)
+        withStyle(androidx.compose.ui.text.SpanStyle(fontSize = 13.sp)) { append(" BTC") }
+    }, fontFamily = FontFamily.Serif, fontSize = if (large) 26.sp else 22.sp,
+        lineHeight = if (large) 34.sp else 30.sp, fontWeight = FontWeight.SemiBold, color = Ink)
 }
 
 @Composable private fun CheckLink(description: String, onClick: () -> Unit) {
@@ -237,13 +243,11 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     Page(foot = { Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction) }) {
         Kicker("TRANSACTION NOT SIGNED")
         BigMark(Mark.BAD)
-        Title("拒绝这笔交易")
+        Title("交易未签名")
         state.rejection?.let {
-            SubtleCard {
-                Sub(it.reason)
-                Tiny("原因代码：${it.code}")
-            }
+            Sub(it.reason)
+            SubtleCard { Sub("请在电脑上检查钱包和账户，然后重新扫描交易。") }
+            org.oms.signer.ui.Disclosure("查看详情", listOf("原因代码：${it.code}"), dropdown = true)
         }
-        Sub("交易未签名。请在桌面钱包检查后重新扫描。")
     }
 }

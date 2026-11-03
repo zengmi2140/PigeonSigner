@@ -13,6 +13,11 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,13 +55,13 @@ internal fun fingerprintHex(account: CardInitAccount?): String =
     account?.masterFingerprint?.joinToString("") { "%02x".format(it) } ?: ""
 
 internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
-    CardInitStage.SHOW_WORD -> "抄写助记词"
+    CardInitStage.SHOW_WORD -> null
     CardInitStage.REENTER -> "核对第 ${view.position + 1} / ${view.wordCount} 词"
-    CardInitStage.BACKUP_WORDS -> wordEntryTitle(view.enteredWords, view.wordCount, view.editingPosition)
+    CardInitStage.BACKUP_WORDS -> "输入助记词"
     CardInitStage.BACKUP_SCAN -> "扫描备份"
     CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "Passphrase"
     CardInitStage.RESULT, CardInitStage.STOPPED -> null
-    else -> "初始化卡片"
+    else -> null
 }
 
 @Composable internal fun CardInitScreen(
@@ -80,14 +85,13 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         }
     }
     when (view.stage) {
-        CardInitStage.SOURCE -> InitPage(foot = { HintCard(CARD_INIT_RISK, details = riskDetails) }) {
-            Title("准备种子")
-            Sub("卡片已设置 PIN。请选择生成新助记词，或使用已有备份。")
-            Column {
-                Divider()
-                ListRow(IconKind.LIST, "生成新助记词", "由本机随机生成，抄写后核对", enabled = enabled, onClick = flow::chooseGenerate)
-                ListRow(IconKind.SCAN, "使用已有备份", "扫描 SeedQR 或用内置键盘输入", enabled = enabled, onClick = flow::chooseBackup)
-            }
+        CardInitStage.SOURCE -> InitPage {
+            Title("准备你的备份")
+            Sub("选择创建新备份，或使用已有备份。")
+            PhaseSteps(2)
+            ModeCard("创建新备份", "生成助记词，抄写后完整核对", enabled = enabled, icon = "✳", onClick = flow::chooseGenerate)
+            ModeCard("导入已有备份", "扫描二维码或输入助记词", enabled = enabled, icon = "▦", onClick = flow::chooseBackup)
+            Tiny("写入种子时需要再次贴卡并输入 PIN。")
         }
         CardInitStage.SETUP_DONE -> InitPage(foot = {
             Primary("继续准备种子", enabled = enabled, onClick = flow::continueToSeed)
@@ -119,9 +123,9 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.SHOW_WORD -> InitPage(foot = {
             Primary("已全部抄写，开始核对", enabled = enabled, onClick = flow::nextWord)
-            Ghost("返回说明", enabled = enabled, onClick = flow::previousWord)
         }) {
-            Tiny("请按编号抄写并核对拼写，不要拍照。", center = true)
+            Title("抄写助记词")
+            Sub("按编号顺序抄写在纸上，不要拍照。")
             key(view.wordRevision) { DisplayedWords(flow, words, view.wordCount) }
         }
         CardInitStage.REENTER -> InitPage(foot = {
@@ -149,21 +153,19 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             val controls = WordEntryControls(view.wordCount, view.enteredWords, view.editingPosition, view.pendingWordCount,
                 enabled, flow::requestBackupWordCount,
                 flow::confirmBackupWordCount, flow::cancelBackupWordCount, flow::cancelBackupEdit)
-            InitPage(foot = {
-                if (controls.complete && controls.pendingTarget == null) {
-                    Primary("确认并校验", enabled = enabled, onClick = flow::confirmBackupWords)
-                    Ghost("撤销最后一词", enabled = enabled, onClick = flow::undoWord)
-                }
-                Quiet("重新输入全部", enabled = enabled && view.enteredWords > 0 && view.pendingWordCount == null,
-                    onClick = flow::resetBackupWords)
-            }) {
-                WordEntryBody(controls,
-                    WordGridState(view.wordCount, view.enteredWords, view.editingPosition, enabled, flow::backupWord, flow::editBackupWord),
-                    WordKeys(view.editingPosition ?: view.enteredWords, view.prefixLength, view.inputRevision, enabled,
-                        view.enteredWords > 0 && view.editingPosition == null,
-                        flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord),
-                    words, view.notice?.let(::cardInitNoticeMessage))
-            }
+            WordEntryLayout(controls,
+                WordGridState(view.wordCount, view.enteredWords, view.editingPosition, enabled, flow::backupWord, flow::editBackupWord),
+                WordKeys(view.editingPosition ?: view.enteredWords, view.prefixLength, view.inputRevision, enabled,
+                    view.enteredWords > 0 && view.editingPosition == null,
+                    flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord),
+                words, view.notice?.let(::cardInitNoticeMessage), foot = {
+                    if (controls.complete && controls.pendingTarget == null) {
+                        Primary("确认并校验", enabled = enabled, onClick = flow::confirmBackupWords)
+                        Ghost("撤销最后一词", enabled = enabled, onClick = flow::undoWord)
+                    }
+                    Quiet("重新输入全部", enabled = enabled && view.enteredWords > 0 && view.pendingWordCount == null,
+                        onClick = flow::resetBackupWords)
+                })
         }
         CardInitStage.BACKUP_SCAN -> InitPage(foot = {
             if (!cameraPermission.granted) Primary(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
@@ -218,22 +220,34 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Tiny("主密钥指纹")
             Tiny(if (view.passphraseUsed) "已使用 passphrase" else "未使用 passphrase")
         }
-        CardInitStage.IDENTIFY -> TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别",
+        CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) {
+            Page(spacing = 8.dp, foot = {
+                Primary("开始设置", enabled = enabled && nfcReady, onClick = flow::waitForTap)
+            }) {
+                Kicker("CARD SETUP")
+                Title("初始化卡片")
+                Sub("准备一张兼容的空白卡片。")
+                PhaseSteps(1)
+                Kicker("01 / 03 · 卡片设置")
+                Column {
+                    SymbolRow("01", "设置卡片", "识别卡片并设置或验证 PIN")
+                    SymbolRow("02", "准备备份", "创建新备份或导入已有备份")
+                    SymbolRow("03", "写入种子", "再次贴卡，完成写入与核对")
+                }
+                HintCard("本 App 不验证卡片来源，仅用于无真实资金的内部测试。",
+                    details = riskDetails + "如果上次设置卡片时中断，请先用外部工具检查卡片状态，不要反复尝试设置。")
+                view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER) }
+                if (!nfcReady) cardEntryMessage(nfcState.availability)?.let { Sub(it) }
+            }
+        } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别",
             "识别卡片") {
             Sub(if (view.setupComplete) "请重新贴卡，确认它已设置 PIN 且没有种子。识别时不发送 PIN。"
                 else "先识别卡片，设置或验证 PIN；之后再准备种子。识别时不发送 PIN，也不写入任何内容。")
-            if (!view.setupComplete) SubtleCard {
-                Label("初始化流程")
-                Sub("01  设置卡片 PIN 并核验身份")
-                Sub("02  生成或导入备份，核对指纹")
-                Sub("03  再次贴卡，写入种子并读回核对")
-            }
             if (!view.setupComplete) Tiny("如果上次设置卡片时中断，请先用外部工具检查卡片状态，不要反复尝试设置。")
             view.account?.let { Tiny("将写入的主密钥指纹 ${fingerprintHex(it)}") }
         }
         CardInitStage.SEEDED -> InitPage(foot = {
             Primary("换一张卡识别", enabled = enabled, onClick = flow::identifyAgain)
-            Quiet("结束并退出", enabled = enabled) { session.endSession() }
         }) {
             BigMark(Mark.ALERT)
             Title("这张卡已有种子")
@@ -294,31 +308,32 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
                 else "请贴刚才识别的卡片，完成设置并核验身份。")
             Tiny(CARD_INIT_CANCEL_NOTE)
         }
-        CardInitStage.RESULT -> InitPage(foot = {
-            Primary("结束并退出", enabled = !state.busy) { session.endSession() }
-        }) {
-            BigMark(Mark.OK)
-            Title("卡片初始化完成")
+        CardInitStage.RESULT -> InitPage {
+            RoundIllustration("✓", success = true)
+            Title("卡片已准备好")
             Sub(cardInitOutcomeMessage(view.outcome))
-            Spacer(Modifier.height(8.dp))
-            Fingerprint(fingerprintHex(view.account))
-            Tiny("主密钥指纹")
             SubtleCard {
-                KeyValue("网络", if (view.account?.network == org.oms.signer.bindings.AppNetwork.BITCOIN) "比特币主网" else "Signet", mono = false)
-                KeyValue("账户路径", view.account?.path ?: "")
-                Tiny("账户 xpub（含链码）与 /0/0 子公钥读回一致；指纹只作展示。")
+                KeyValue("网络", if (view.account?.network == org.oms.signer.bindings.AppNetwork.BITCOIN) "比特币主网" else "Signet 测试网", mono = false)
+                KeyValue("路径", view.account?.path ?: "")
             }
-            Sub("结束后重新打开应用，从卡片签名入口导出账户到 Sparrow，并与备份核对收款地址。")
-            Tiny("手机上的助记词与种子已擦除。会话结束后应用退出。")
+            Tiny("结束后进入签名入口，导出账户并在 Sparrow 核对收款地址。")
+            Disclosure("读回核对详情", listOf("主密钥指纹 ${fingerprintHex(view.account)}",
+                "账户 xpub（含链码）与 /0/0 子公钥读回一致；指纹只作展示。",
+                "手机上的助记词与种子已擦除。会话结束后应用退出。"))
         }
-        CardInitStage.STOPPED -> InitPage(foot = {
-            Primary("结束并退出", enabled = !state.busy) { session.endSession() }
-        }) {
+        CardInitStage.STOPPED -> InitPage {
             BigMark(Mark.ALERT)
-            Title("初始化已停止")
-            view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER) }
-            HintCard(cardInitOutcomeMessage(view.outcome), kind = HintKind.WARNING)
-            Tiny(CARD_INIT_CANCEL_NOTE)
+            Title(if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) "写入结果未知" else "初始化已停止")
+            if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) {
+                Sub("卡片可能已经写入种子，也可能尚未完成。")
+                HintCard("请保留你的备份。重新使用卡片前核对当前状态，不要销毁助记词。", kind = HintKind.DANGER)
+                Disclosure("查看详情", listOfNotNull(view.notice?.let { cardInitNoticeMessage(it) },
+                    cardInitOutcomeMessage(view.outcome), CARD_INIT_CANCEL_NOTE), dropdown = true)
+            } else {
+                view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER) }
+                HintCard(cardInitOutcomeMessage(view.outcome), kind = HintKind.WARNING)
+                Tiny(CARD_INIT_CANCEL_NOTE)
+            }
         }
     }
 }
@@ -348,41 +363,51 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
 
 @Composable private fun CardInitPhase(view: CardInitView) {
     Kicker(when {
-        view.stage == CardInitStage.STOPPED -> "初始化 / 已停止"
-        view.stage == CardInitStage.RESULT -> "初始化 / 读回匹配"
-        view.stage == CardInitStage.SETUP_DONE -> "01 设置卡片 / 已结束 PIN 会话"
-        view.setupComplete && view.stage in setOf(CardInitStage.IDENTIFY, CardInitStage.PIN, CardInitStage.CONFIRM, CardInitStage.WRITE) -> "03 写入与核对"
-        view.setupComplete -> "02 准备备份"
-        else -> "01 设置卡片"
+        view.stage == CardInitStage.STOPPED -> if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) "CARD SETUP" else "CARD SETUP · 已停止"
+        view.stage == CardInitStage.RESULT -> "CARD SETUP · COMPLETE"
+        view.stage == CardInitStage.SHOW_WORD -> "CARD SETUP · 备份"
+        view.stage == CardInitStage.SETUP_DONE -> "CARD SETUP · 01 / 03"
+        view.setupComplete && view.stage in setOf(CardInitStage.IDENTIFY, CardInitStage.PIN, CardInitStage.CONFIRM, CardInitStage.WRITE) -> "CARD SETUP · 03 / 03"
+        view.setupComplete -> "CARD SETUP · 02 / 03"
+        else -> "CARD SETUP · 01 / 03"
     })
 }
 
 /** Drawn on a canvas so no word text enters the semantics tree, saved state or a Kotlin String field. */
 @Composable private fun DisplayedWords(flow: CardInitFlow, words: List<String>, count: Int) {
     val rows = count / 2
-    val rowHeight = with(LocalDensity.current) { maxOf(28.dp, 24.sp.toDp()) }
+    val rowHeight = with(LocalDensity.current) { maxOf(44.dp, 32.sp.toDp()) }
     Canvas(Modifier.fillMaxWidth().height(rowHeight * rows)) {
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(0x1a, 0x26, 0x43)
-            textSize = 16.sp.toPx()
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            typeface = android.graphics.Typeface.MONOSPACE
             textAlign = android.graphics.Paint.Align.LEFT
         }
         val rowHeight = size.height / rows
         val columnWidth = size.width / 2
+        val gap = 8.dp.toPx()
         for (position in 0 until count) {
             val index = flow.displayedWord(position)
             if (index !in words.indices) continue
-            val x = (position / rows) * columnWidth
-            val y = (position % rows + 0.5f) * rowHeight - (paint.ascent() + paint.descent()) / 2
+            val x = (position % 2) * columnWidth
+            val top = (position / 2) * rowHeight
+            val cellSize = Size(columnWidth - gap, rowHeight - gap)
+            val radius = CornerRadius(8.dp.toPx())
+            drawRoundRect(PaperWhite, Offset(x, top), cellSize, radius)
+            drawRoundRect(Line, Offset(x, top), cellSize, radius, style = Stroke(1.dp.toPx()))
             val canvas = drawContext.canvas.nativeCanvas
-            canvas.drawText("${position + 1}.", x, y, paint)
-            val wordX = x + 34.dp.toPx()
-            val available = columnWidth - 38.dp.toPx()
+            paint.textSize = 11.sp.toPx()
+            paint.color = Faint.toArgb()
+            paint.textScaleX = 1f
+            val y = top + cellSize.height / 2 - (paint.ascent() + paint.descent()) / 2
+            canvas.drawText((position + 1).toString().padStart(2, '0'), x + 8.dp.toPx(), y, paint)
+            paint.textSize = 14.sp.toPx()
+            paint.color = Ink.toArgb()
+            val wordX = x + 32.dp.toPx()
+            val available = cellSize.width - 36.dp.toPx()
             val width = paint.measureText(words[index])
             if (width > available && available > 0) paint.textScaleX = available / width
-            canvas.drawText(words[index], wordX, y, paint)
-            paint.textScaleX = 1f
+            val baseline = top + cellSize.height / 2 - (paint.ascent() + paint.descent()) / 2
+            canvas.drawText(words[index], wordX, baseline, paint)
         }
     }
 }

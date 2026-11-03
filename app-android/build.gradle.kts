@@ -16,6 +16,11 @@ val prepareLicenseAssets by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("generated/license-assets"))
 }
 
+val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
+require(omsApplicationId.isNotBlank() && omsApplicationId != "org.oms.signer") {
+    "The side-by-side application ID must be configured and differ from the legacy ID"
+}
+
 val prepareBindingFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
@@ -46,7 +51,8 @@ android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license-assets"))
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
-        applicationId = "org.oms.signer"
+        applicationId = omsApplicationId
+        testApplicationId = "$omsApplicationId.test"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

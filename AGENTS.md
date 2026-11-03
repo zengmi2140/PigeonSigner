@@ -36,7 +36,7 @@
 **秘密**（助记词及词序号、种子、passphrase、扩展私钥、私钥、种子二维码的相机帧与解码字节、PIN、安全通道会话密钥）
 
 - Rust：集中在各 crate 的 `secret` 模块，用 `Zeroizing`；不实现 `Clone`；`Debug` 固定输出 `"<redacted>"` 并有单元测试；不进 `Display`、错误、`panic!`、`String`、hex、可序列化结构；助记词只以词序号在 Rust 与壳应用之间传递（卡片初始化逐词显示时同样只传序号）；`Drop` 时擦除并有单元测试。上游类型（`Xpriv`、`SecretKey`）做不到这些时按 `02` 第 4 节第 2 层处理，不宣称已清零。
-- Kotlin / Swift：不用 `String` 承载秘密；字节数组传入 Rust 后在 `try / finally` 里 `fill(0)`；不进可恢复 UI 状态、存储、剪贴板、日志、崩溃报告、自动备份；相关页面 `FLAG_SECURE`；只用 App 内置键盘输入。
+- Kotlin / Swift：不用 `String` 承载秘密；字节数组传入 Rust 后在 `try / finally` 里 `fill(0)`；不进可恢复 UI 状态、存储、剪贴板、日志、崩溃报告、自动备份；Android Debug 允许截图，Release 全窗口 `FLAG_SECURE`，按 [02 第 4 节](docs/02-威胁模型与安全边界.md) 执行，不在 UI 完成后恢复 Debug 防截图；只用 App 内置键盘输入。
 
 ## 禁止事项
 
