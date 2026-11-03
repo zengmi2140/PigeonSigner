@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.Role
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
+import org.oms.signer.session.cardResetOutcomeMessage
 import org.oms.signer.session.CardResetStage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
@@ -32,18 +33,26 @@ import org.oms.signer.bindings.CardResetOutcome
             CardResetStage.RESULT -> Primary("初始化这张卡", enabled = enabled && view.removed) { session.initializeAfterReset(words) }
             CardResetStage.STOPPED -> Unit
         }
-        Quiet("结束并退出", enabled = state.foreground) { session.endSession() }
+        Quiet("结束并退出", enabled = state.foreground, onClick = session::requestEnd)
     }) {
+        Kicker(when (view.stage) {
+            CardResetStage.IDENTIFY -> "重置卡片 / 01 识别"
+            CardResetStage.CONFIRM -> "重置卡片 / 02 确认备份"
+            CardResetStage.ROUNDS -> "重置卡片 / 03 五轮操作"
+            CardResetStage.VERIFY -> "重置卡片 / 04 只读核实"
+            CardResetStage.RESULT -> "重置卡片 / 状态已读回"
+            CardResetStage.STOPPED -> "重置卡片 / 已停止"
+        })
         when (view.stage) {
             CardResetStage.IDENTIFY -> {
-                Title("恢复出厂")
-                Sub("清除 Satochip 卡内的钱包、PIN 和标签，让卡片可以重新设置。")
+                Title("重置卡片")
+                HintCard("恢复出厂会清除卡内钱包、PIN 和标签，已执行的操作无法撤销。", kind = HintKind.DANGER)
                 Sub("先贴卡识别。此时只读取状态，不会清除内容，也不会发送 PIN。")
                 Tiny("请只准备一张无资金测试卡，并将其他卡移离手机。仅支持当前兼容版本，未开启 2FA。")
             }
             CardResetStage.CONFIRM -> {
                 Title("确认清除卡片")
-                Sub("原钱包和 PIN 将被清除，操作无法撤销。恢复旧钱包需要原助记词及使用过的 passphrase。")
+                HintCard("原钱包和 PIN 将被清除，操作无法撤销。恢复旧钱包需要原助记词及使用过的 passphrase。", kind = HintKind.DANGER)
                 Row(Modifier.fillMaxWidth().toggleable(view.backupConfirmed, enabled = enabled,
                     role = Role.Checkbox, onValueChange = flow::setBackupConfirmed), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(view.backupConfirmed, onCheckedChange = null, enabled = enabled)
@@ -53,33 +62,39 @@ import org.oms.signer.bindings.CardResetOutcome
                 Tiny("标签标识只用于防止普通误换卡，不能认证卡片身份。请一直使用刚才识别的卡。")
             }
             CardResetStage.ROUNDS -> {
-                Title("恢复出厂 · ${view.rounds} / 5")
-                Sub(if (state.busy) "正在执行，请保持卡片贴合。" else if (view.waitingForTap) "请贴回同一张卡。" else if (!view.removed) "请将卡片完全移开手机，等待移卡确认。" else "已确认移卡。点击继续，再贴回同一张卡。")
-                Tiny("每次完成后都需要移卡。中途结束不会撤销已执行的卡片操作。")
+                Title(when {
+                    state.busy -> "保持贴合"
+                    view.waitingForTap -> "贴回同一张卡"
+                    !view.removed -> "请移开卡片"
+                    else -> "可以继续下一轮"
+                })
+                SubtleCard {
+                    Label("已完成 ${view.rounds} / 5 轮")
+                    Progress(view.rounds / 5f)
+                    Sub(if (state.busy) "正在执行，请保持卡片贴合。" else if (view.waitingForTap) "请贴回同一张卡。" else if (!view.removed) "请将卡片完全移开手机，等待移卡确认。" else "已确认移卡。点击继续，再贴回同一张卡。")
+                }
+                HintCard("每轮后都要移卡并主动继续。中途结束不会撤销已执行的操作。")
             }
             CardResetStage.VERIFY -> {
                 Title(if (view.outcome == CardResetOutcome.RESET_REPORTED) "检查重置结果" else "需要检查卡片")
-                Sub(if (view.outcome == CardResetOutcome.RESET_REPORTED) "卡片已报告重置完成。请移开后重新贴卡，核实卡片已回到未设置状态。" else "操作结果尚未核实。接下来只读取卡片状态，不会重发重置命令。")
+                HintCard(if (view.outcome == CardResetOutcome.RESET_REPORTED) "卡片已报告重置完成。请移开后重新贴卡，核实卡片已回到未设置状态。" else "操作结果尚未核实。接下来只读取卡片状态，不会重发重置命令。")
                 if (!view.removed && !view.waitingForTap) Sub("请先将卡片完全移开手机。")
             }
             CardResetStage.RESULT -> {
+                BigMark(Mark.OK)
                 Title(if (view.alreadyBlank) "卡片尚未设置" else "恢复出厂完成")
                 Sub(if (view.alreadyBlank) "这张卡已经是未设置状态，本次没有发送重置命令。" else "已重新读取卡片状态：未设置 PIN、没有种子、未开启 2FA。")
+                Tiny("这是卡片返回的状态，不是物理完全擦除证明。")
                 Sub("现在可以重新设置 PIN，并生成或导入助记词。")
                 if (!view.removed) Tiny("请先移开卡片，再进入初始化。")
             }
             CardResetStage.STOPPED -> {
+                BigMark(Mark.ALERT)
                 Title("操作已停止")
-                Sub(when (view.outcome) {
-                    CardResetOutcome.NOT_SENT -> "本次没有发送重置命令。"
-                    CardResetOutcome.COUNTDOWN_STARTED -> "已开始卡内重置计数。取消不会撤销已执行的操作。"
-                    CardResetOutcome.RESET_REPORTED -> "卡片报告重置完成，但后续检查尚未完成。"
-                    CardResetOutcome.VERIFIED_BLANK -> "已读到未设置状态，本次会话已停止。"
-                    CardResetOutcome.RESULT_UNKNOWN -> "卡片可能已经被修改，重置结果未知。请保留备份并检查卡片。"
-                })
+                HintCard(cardResetOutcomeMessage(view.outcome))
             }
         }
-        view.notice?.let { Sub(it) }
+        view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
         if (view.waitingForTap) Sub(when (nfc.status) {
             NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。"
             NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭，请结束会话后开启 NFC。"

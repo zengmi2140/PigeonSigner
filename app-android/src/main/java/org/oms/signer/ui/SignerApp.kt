@@ -51,6 +51,8 @@ import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.CardErrorActionKind
+import org.oms.signer.session.cardResetOutcomeMessage
+import org.oms.signer.session.CARD_INIT_CANCEL_NOTE
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostPage
@@ -225,7 +227,14 @@ internal fun SignerApp(
                     Box(Modifier.fillMaxSize().background(PaperColor))
                     Sheet(onDismiss = session::keepSession) {
                         Title("结束会话？")
-                        Sub(if (state.page == HostPage.CARD_RESET) "将停止恢复出厂并退出；已发送的卡片命令无法撤销，结果未知时请先检查卡片。" else "钱包与交易会从内存中销毁，应用随后退出。")
+                        Sub(when (state.page) {
+                            HostPage.CARD_RESET -> "将停止恢复出厂并退出；已发送的卡片命令无法撤销。结果未知时请保留备份，重新识别并检查卡片。"
+                            HostPage.CARD_INIT -> CARD_INIT_CANCEL_NOTE
+                            else -> "钱包与交易会从内存中销毁，应用随后退出。"
+                        })
+                        if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
+                            HintCard(cardResetOutcomeMessage(it.outcome))
+                        }
                         Primary("结束并退出") { session.endSession() }
                         Quiet("继续使用", onClick = session::keepSession)
                     }

@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -102,12 +101,21 @@ import org.oms.signer.session.cardTrustDisclosure
         }
         notice()
     }) {
+        Kicker("SATOCHIP / PIN")
         Title(title)
+        Tiny("4–16 位数字 · 仅使用本页键盘")
         Row(Modifier.fillMaxWidth().padding(vertical = 18.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
-            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
-            repeat(maxOf(length, 6)) { index ->
-                Box(Modifier.size(14.dp).clip(CircleShape).background(if (index < length) Ink else Color.White)
-                    .border(1.5.dp, Ink, CircleShape))
+            horizontalArrangement = Arrangement.Center) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                repeat(if (length > 8) 2 else 1) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+                        repeat(if (length > 8) 8 else maxOf(length, 6)) { column ->
+                            val index = row * 8 + column
+                            Box(Modifier.size(14.dp).clip(CircleShape).background(if (index < length) Ink else PaperWhite)
+                                .border(1.5.dp, Ink, CircleShape))
+                        }
+                    }
+                }
             }
         }
         val digitsEnabled = submitEnabled && length < 16
@@ -139,25 +147,27 @@ import org.oms.signer.session.cardTrustDisclosure
     Button(onClick = onClick, enabled = enabled,
         modifier = modifier.heightIn(min = 56.dp).semantics { contentDescription = description },
         shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = if (function) Color.White else Soft, contentColor = if (function) Mid else Ink,
-            disabledContainerColor = if (function) Color.White else Soft, disabledContentColor = Line)) {
+        colors = ButtonDefaults.buttonColors(containerColor = if (function) PaperWhite else Soft, contentColor = if (function) Mid else Ink,
+            disabledContainerColor = if (function) PaperWhite else Soft, disabledContentColor = Line)) {
         Text(label, fontSize = if (function) 14.sp else 22.sp)
     }
 }
 
-@Composable internal fun ColumnScope.TapWaiting(message: String) {
-    Title("贴卡")
-    Sub("将卡片贴在手机背面，保持不动。")
-    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(170.dp).clip(CircleShape).border(1.5.dp, Hair, CircleShape), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(126.dp).clip(CircleShape).border(1.5.dp, Color(0xffd4d4d4), CircleShape), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(78.dp).clip(CircleShape).background(Soft), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 58.dp, height = 40.dp).clip(RoundedCornerShape(7.dp)).background(Ink))
+/** Static NFC illustration also respects reduced-motion preferences without a separate animation. */
+@Composable internal fun ColumnScope.TapWaiting(message: String, title: String = "贴卡", instruction: String = "将卡片贴在手机背面，保持不动。") {
+    Kicker("SATOCHIP / NFC")
+    Title(title)
+    Sub(instruction)
+    Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(170.dp).border(1.dp, Hair, CircleShape), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(126.dp).border(1.dp, Line, CircleShape), contentAlignment = Alignment.Center) {
+                AirmailFrame {
+                    Box(Modifier.size(width = 60.dp, height = 40.dp).clip(RoundedCornerShape(5.dp)).background(DeepInk))
                 }
             }
         }
     }
-    Text(message, Modifier.fillMaxWidth(), fontSize = 14.sp, color = Mid, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    HintCard(message, kind = HintKind.INFO)
 }
 
 private fun shortKey(key: String?): String = when {
@@ -187,7 +197,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         if (accountChange) "旧交易已清除；授权成功且账户读取通过后才会切换钱包。"
         else if (state.cardMode) "core 会再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡并明确选择续签。" else null,
     )
-    val summary = if (firstUse) "首次贴卡时卡片身份尚未认证，请在可信环境中操作" else "新的贴卡会先核对本会话锁定的卡片身份"
+    val summary = if (firstUse) "首次贴卡前无法认证卡片，主动中间人可能读取 PIN；请在可信环境中操作" else "新的贴卡会先核对本会话锁定的卡片身份"
     @Composable fun ColumnScope.Context() {
         if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
         state.cardMessage?.let { Sub(it) }
@@ -200,7 +210,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         } else {
             Page(foot = {
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
-                Disclosure(summary, details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。")
+                HintCard(summary, details = details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。")
             }) {
                 Title("贴卡继续")
                 Sub("本会话已验证过 PIN，无需重新输入。")
@@ -218,7 +228,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             submitEnabled = nfcReady,
             notice = {
                 Context()
-                Disclosure(summary, details)
+                HintCard(summary, details = details)
             },
             waiting = { TapWaiting(tapMessage) },
         )
@@ -231,6 +241,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         Quiet("读取失败，重新贴卡授权", enabled = !state.busy, onClick = session::retryCardWalletAuthorization)
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
+        Kicker("SATOCHIP / 钱包身份")
         Title("核对钱包指纹")
         Sub("与这张卡的钱包记录或桌面钱包一致才确认。")
         Spacer(Modifier.height(24.dp))

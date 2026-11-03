@@ -120,7 +120,10 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
     ports.isAccessible = true
     ports.set(host.cardInit, TestPorts())
-    ui.click("初始化卡片，为空白 Satochip 写入种子，仅用于无资金测试")
+    ui.click("卡片，使用 Satochip 卡片签名或管理卡片")
+    ui.click("Satochip，签名与卡片管理")
+    ui.click("协议 0.12，Applet 0.5")
+    ui.click("初始化卡片，为空白卡写入种子，仅用于无资金测试")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
     ui.click("贴卡识别")
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))

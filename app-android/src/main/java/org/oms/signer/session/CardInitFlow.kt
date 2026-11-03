@@ -1146,4 +1146,4 @@ internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?): String = when (o
 }
 
 /** Shown wherever the user can cancel: ending the phone session never undoes card commands. */
-internal const val CARD_INIT_CANCEL_NOTE = "取消或结束只结束手机上的会话，不会撤销卡片上已经执行的命令。"
+internal const val CARD_INIT_CANCEL_NOTE = "取消或结束只结束手机上的会话，不会撤销卡片上已经执行的命令。如种子写入命令已发出但尚未完成读回，结果未知，必须保留备份；重新打开后若卡片已有种子，请从卡片模式导出账户并与备份核对。"

@@ -229,6 +229,34 @@ fn backup_material() -> Arc<CardInitMaterial> {
     material
 }
 
+#[test]
+fn mainnet_backup_account_matches_independent_coleman_readback_vector() {
+    let vector: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/m7-readback-mainnet.json"
+    ))
+    .unwrap();
+    let entry = CardInitBackupEntry::new();
+    for index in vector["input_word_indices"].as_array().unwrap() {
+        entry.push_word(index.as_u64().unwrap() as u16).unwrap();
+    }
+    entry.finish_words().unwrap();
+    let material = entry
+        .choose_passphrase(Vec::new(), AppNetwork::Bitcoin, 0)
+        .unwrap();
+    let account = material.account();
+    assert_eq!(account.network, AppNetwork::Bitcoin);
+    assert_eq!(account.path, vector["account_path"]);
+    assert_eq!(account.account_xpub, vector["account_xpub"]);
+    assert_eq!(
+        hex(&account.master_fingerprint),
+        vector["master_fingerprint"]
+    );
+    assert_eq!(
+        hex(&account.child_0_0_public_key),
+        vector["child_0_0_public_key"]
+    );
+}
+
 fn run_to_completion(session: &crate::CardInitSession) {
     let (_, channel) = probe();
     assert_eq!(session.progress(), Ok(CardInitStep::AwaitingCard));

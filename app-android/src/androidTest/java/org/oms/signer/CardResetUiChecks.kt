@@ -87,8 +87,16 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val host = activity.session
     check(host.state.value.page == HostPage.HOME)
     resetPlatform = isolateResetNfc(test, activity)
+    ui.click("卡片，使用 Satochip 卡片签名或管理卡片")
+    ui.click("Satochip，签名与卡片管理")
+    ui.click("协议 0.12，Applet 0.5")
     ui.click("重置卡片 · 恢复出厂")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
+    ui.click("结束并退出")
+    ui.await { host.state.value.endConfirmation }
+    ui.seek("本次没有发送重置命令。")
+    ui.click("继续使用")
+    ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
     ui.click("贴卡识别")
     tapReset(test, ui, host, ResetUiChannel())
     ui.await { host.state.value.cardReset?.stage == CardResetStage.CONFIRM }

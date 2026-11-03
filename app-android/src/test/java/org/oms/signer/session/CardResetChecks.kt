@@ -98,6 +98,11 @@ private fun tap(flow: CardResetFlow, host: ResetHost, removeBeforeReply: Boolean
 }
 
 fun main() {
+    check(cardResetOutcomeMessage(CardResetOutcome.NOT_SENT).contains("没有发送"))
+    check(cardResetOutcomeMessage(CardResetOutcome.COUNTDOWN_STARTED).contains("不会撤销"))
+    check(cardResetOutcomeMessage(CardResetOutcome.RESET_REPORTED).contains("尚未完成"))
+    check(cardResetOutcomeMessage(CardResetOutcome.VERIFIED_BLANK).contains("未设置状态"))
+    check(cardResetOutcomeMessage(CardResetOutcome.RESULT_UNKNOWN).contains("保留备份"))
     val port = ResetPort()
     val host = ResetHost()
     val flow = CardResetFlow({ port }, host)
@@ -183,6 +188,11 @@ private fun sessionLifecycleChecks() = runBlocking {
         controller.beginCardReset()
         check(controller.state.value.page == HostPage.CARD_RESET)
         controller.cardReset.waitForTap()
+        val beforePrompt = controller.state.value.cardReset
+        controller.requestEnd()
+        check(controller.state.value.endConfirmation && exits == 0)
+        controller.keepSession()
+        check(!controller.state.value.endConfirmation && controller.state.value.cardReset == beforePrompt)
         if (background) controller.background() else controller.endSession()
         withTimeout(5000) { while (exits == 0) delay(1) }
         check(exits == 1 && controller.state.value.page == HostPage.ENDED)
