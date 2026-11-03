@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +99,17 @@ internal fun SignerApp(
     back: () -> Unit,
 ) {
     val pageScroll = rememberScrollState()
+    var lastReviewTxId by remember { mutableStateOf<ULong?>(null) }
+    var lastReviewScroll by remember { mutableStateOf(0) }
+    var previousPage by remember { mutableStateOf<HostPage?>(null) }
+    LaunchedEffect(state.page, state.review?.transactionId) {
+        if (state.page == HostPage.REVIEW && state.review != null) {
+            lastReviewTxId = state.review.transactionId
+            snapshotFlow { pageScroll.value }.collect {
+                lastReviewScroll = it
+            }
+        }
+    }
     val nfcState by nfcReader.state.collectAsStateWithLifecycle()
     val readCard = visible && state.foreground && state.cardWaitingForTap &&
         state.page in listOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
@@ -143,7 +155,19 @@ internal fun SignerApp(
         }
         onDispose { if (readInitCard) nfcReader.stop() }
     }
-    LaunchedEffect(state.page, state.error, state.addressPage, state.addressChain, initView?.stage, initView?.position) { pageScroll.scrollTo(0) }
+    LaunchedEffect(state.page, state.error, state.addressPage, state.addressChain, initView?.stage, initView?.position) {
+        val returningFromDetail = state.page == HostPage.REVIEW && previousPage == HostPage.ADDRESS_DETAIL &&
+            state.review?.transactionId == lastReviewTxId
+        if (returningFromDetail) {
+            pageScroll.scrollTo(lastReviewScroll)
+        } else {
+            pageScroll.scrollTo(0)
+            if (state.page == HostPage.REVIEW && state.review?.transactionId != lastReviewTxId) {
+                lastReviewScroll = 0
+            }
+        }
+        previousPage = state.page
+    }
     val paused = !visible || !state.foreground
     val gated = !state.connectivity.offline && state.page in entryPages
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
