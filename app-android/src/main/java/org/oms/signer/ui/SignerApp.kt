@@ -75,10 +75,10 @@ private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.H
     HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
 private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
-    HostPage.IMPORT, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
-    HostPage.WALLET, HostPage.FINGERPRINT, HostPage.CARD_FINGERPRINT, HostPage.CARD_RESET,
-    HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.ADDRESS, HostPage.ADDRESS_RESULT,
-    HostPage.ACCOUNT_QR, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.ACCOUNT,
+    HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
+    HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN,
+    HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.ADDRESS_DETAIL,
+    HostPage.REJECTED, HostPage.ACCOUNT,
 )
 private val initBackStages = setOf(
     CardInitStage.SOURCE, CardInitStage.WORD_COUNT, CardInitStage.SHOW_WORD, CardInitStage.REENTER,

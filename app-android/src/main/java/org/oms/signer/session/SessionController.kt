@@ -180,12 +180,24 @@ class SessionController(
             }
         }
         override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
-        override fun leave() = endSession()
+        override fun leave() {
+            activeCardInit?.close()?.forEach(CardInitFlow::dispose)
+            activeCardInit = null
+            nativeSessionStarted = false
+            sessionNetwork = null
+            update { it.copy(page = HostPage.CARD_ACTIONS, cardInit = null) }
+        }
         override fun end() = endSession()
     }
     /** Card initialization; Rust owns every secret, this flow only navigates. */
     private var activeCardInit: CardInitFlow? = null
     val cardInit: CardInitFlow get() = requireNotNull(activeCardInit)
+
+    fun cancelCardInit() {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_INIT) return
+        cardInitHost.leave()
+    }
 
     fun selectHomeNetwork(network: AppNetwork) {
         checkOwner()
@@ -235,6 +247,15 @@ class SessionController(
         nativeSessionStarted = true
         update { it.copy(page = HostPage.CARD_RESET, error = null) }
         cardReset.start()
+    }
+
+    fun cancelCardReset() {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_RESET) return
+        cardReset.close()?.let { it.cancel(); it.close() }
+        nativeSessionStarted = false
+        sessionNetwork = null
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
     }
 
     fun initializeAfterReset(words: List<String>) {
@@ -759,7 +780,29 @@ class SessionController(
     fun cancelEmptyImport() {
         checkOwner()
         if (state.value.page != HostPage.IMPORT || state.value.wordCount != 0) return
-        endSession()
+        submit(work = {
+            entry?.endImport()
+            entry?.close()
+            entry = null
+        }) {
+            nativeSessionStarted = false
+            sessionNetwork = null
+            update { it.copy(page = HostPage.HOME) }
+        }
+    }
+
+    fun cancelWords() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.WORDS) return
+        closeShownWords()
+        prefix?.close(); prefix = null
+        submit(work = {
+            entry?.endImport()
+            entry?.close()
+            entry = SeedEntry()
+        }) {
+            update { it.copy(page = HostPage.IMPORT, wordCount = 0, targetWords = 0, pendingWordTarget = null, editingWord = null, wordsRejected = false, prefixLength = 0) }
+        }
     }
 
     fun pushWord(index: UShort) = submit(work = {
@@ -1259,7 +1302,13 @@ class SessionController(
         clearCardIdentityFlow()
         val cardWalletActive = state.value.cardMode && wallet != null
         if (!cardWalletActive) {
-            endSession()
+            nativeSessionStarted = false
+            sessionNetwork = null
+            cardIdentity = null
+            update { it.copy(page = HostPage.CARD_ACTIONS, cardMessage = null, cardWaitingForTap = false,
+                cardFingerprintPreview = null, cardTargetAccount = null, cardAuthentikey = null,
+                cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
+                error = null, busy = false) }
             return
         }
         val cardSignCancelled = pendingCardSigning != null

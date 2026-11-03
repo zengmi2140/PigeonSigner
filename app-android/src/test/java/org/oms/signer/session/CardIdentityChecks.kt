@@ -60,7 +60,7 @@ fun main() = runBlocking {
     check(submittedPin.all { it == 0.toByte() })
     val staleToken = controller.state.value.cardAttemptToken
     controller.cancelCardIdentityFlow()
-    check(controller.state.value.page == HostPage.ENDED)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
     check(controller.state.value.cardAuthentikey == null)
     check(controller.state.value.cardFingerprintPreview == null)
     check(controller.state.value.review == null && controller.state.value.signProgress == null)
@@ -71,8 +71,6 @@ fun main() = runBlocking {
         "a late first-tap callback must close its channel without sending an APDU"
     }
 
-    withTimeout(5000) { while (exits != 1) delay(1) }
-    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     val rejectedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(rejectedPin))
@@ -87,9 +85,8 @@ fun main() = runBlocking {
     check(!controller.state.value.cardWaitingForTap)
     controller.dismissError()
     controller.cancelCardIdentityFlow()
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
 
-    withTimeout(5000) { while (exits != 2) delay(1) }
-    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     val backgroundPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(backgroundPin))
@@ -105,7 +102,7 @@ fun main() = runBlocking {
         "background must erase the staged PIN and reject the old card callback after foreground"
     }
 
-    withTimeout(5000) { while (exits != 3) delay(1) }
+    withTimeout(5000) { while (exits != 1) delay(1) }
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
@@ -113,7 +110,7 @@ fun main() = runBlocking {
     check(endingPin.all { it == 0.toByte() })
     val endingToken = controller.state.value.cardAttemptToken
     controller.endSession()
-    withTimeout(5000) { while (exits != 4) delay(1) }
+    withTimeout(5000) { while (exits != 2) delay(1) }
     val lateEndChannel = StaleCardChannel()
     controller.authorizeCardFirstUse(lateEndChannel, endingToken)
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {

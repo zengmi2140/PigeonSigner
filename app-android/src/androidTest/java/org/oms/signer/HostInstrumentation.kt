@@ -248,10 +248,11 @@ open class HostInstrumentation : Instrumentation() {
                 SystemClock.sleep(40000)
                 error("session process survived termination deadline")
             }
-            sendStatus(1, Bundle().apply { putString("ready", "empty-import-cancel"); putInt("pid", android.os.Process.myPid()) })
             runOnMainSync { current.session.cancelEmptyImport() }
-            SystemClock.sleep(40000)
-            error("empty-import cancellation did not terminate the process")
+            await { current.session.state.value.page == HostPage.HOME }
+            result.putString("result", "PASS: host navigation, secure window, permissions, retained ViewModel and empty-import cancellation")
+            finished.set(true)
+            finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             val writer = java.io.StringWriter()
             failure.printStackTrace(java.io.PrintWriter(writer))
