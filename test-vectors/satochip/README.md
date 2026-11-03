@@ -33,3 +33,7 @@ python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 `factory-reset.json`（A-078）固定恢复出厂公开协议及 A-077 客户端合同；来源沿用 sources.json 的 Applet c3baeb6b，真实 Applet 的模拟验证单独记报告，不能替代物理 NFC/真卡。
 
 `m7-readback-mainnet.json`（A-093）使用同一 A-014 公开备份、固定 Coleman 摘要和合成协议来源，独立计算主网 `m/84h/0h/0h` 账户 xpub、父节点及 `/0/0` 子公钥。复现命令为 `python3 test-vectors/satochip/generate-m7-readback.py --mainnet [输出文件]`，不改变原 Signet 输出。Rust 测试检查主网读回匹配及实际请求路径，以有效但不同的 Signet 派生响应分别替换账户和子公钥，必须拒绝并保留结果未知状态。此向量不是主网真卡或 NFC 验收。
+
+## 0.16 档案（待 P1 建立）
+
+现有根目录向量继续只描述 0.12 / 0.5，不移动或改写预期值。0.16 / 0.1 使用独立 v0.16/ 目录及 sources.json；固定来源与摘要、缓存获取步骤见 [实施计划第 3 节](../../docs/design/Satochip-0.16支持与卡内熵-实施计划.md#3-固定来源与获取方式)。048d789 不匹配旧卡，但作为新档案来源。新向量、生成脚本与工具审批仍待 P1，当前未新增通过结论。
