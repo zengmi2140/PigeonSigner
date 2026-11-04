@@ -26,7 +26,8 @@ use oms_signer_api::{
 pub use generation::{ExpectedInitializationAccount, GenerationError};
 pub use import::{ImportError, ImportStage};
 pub use secret::{
-    CardInitializationMaterial, GeneratedMnemonic, Passphrase, SeedImport, WordIndices,
+    CardInitializationMaterial, ExternalEntropy, GeneratedMnemonic, Passphrase, SeedImport,
+    WordIndices,
 };
 pub use seedqr::{SeedQrScan, scan_seedqr_luma};
 

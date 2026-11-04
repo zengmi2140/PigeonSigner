@@ -9,7 +9,9 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::SeedError;
 use crate::entropy;
-use crate::secret::{CardInitializationMaterial, GeneratedMnemonic, Passphrase, WordIndices};
+use crate::secret::{
+    CardInitializationMaterial, ExternalEntropy, GeneratedMnemonic, Passphrase, WordIndices,
+};
 use crate::worker::on_secret_thread;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -71,11 +73,34 @@ impl GeneratedMnemonic {
         })?
     }
 
+    /// Generate a 24-word backup from fresh phone entropy and one card contribution.
+    pub fn generate_mixed(card: &ExternalEntropy) -> Result<Self, GenerationError> {
+        on_secret_thread(|| {
+            let entropy = entropy::generate_mixed(card)?;
+            Self::from_entropy(entropy.as_slice())
+        })?
+    }
+
     /// Erase the previous generation before attempting to generate another.
     pub fn regenerate(&mut self, word_count: usize) -> Result<(), GenerationError> {
         self.require_active()?;
         self.end();
         *self = Self::generate(word_count)?;
+        Ok(())
+    }
+
+    /// Erase the previous generation before mixing fresh phone entropy with the card.
+    pub fn regenerate_mixed(&mut self, card: &ExternalEntropy) -> Result<(), GenerationError> {
+        self.regenerate_mixed_with(|| Self::generate_mixed(card))
+    }
+
+    fn regenerate_mixed_with(
+        &mut self,
+        generate: impl FnOnce() -> Result<Self, GenerationError>,
+    ) -> Result<(), GenerationError> {
+        self.require_active()?;
+        self.end();
+        *self = generate()?;
         Ok(())
     }
 
@@ -231,6 +256,26 @@ impl GeneratedMnemonic {
         self.end();
         *self = Self::generate_for_test(word_count, fill)?;
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn generate_mixed_for_test(
+        card: &ExternalEntropy,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), ()> + Send,
+    ) -> Result<Self, GenerationError> {
+        on_secret_thread(|| {
+            let entropy = entropy::generate_mixed_for_test(card, fill)?;
+            Self::from_entropy(entropy.as_slice())
+        })?
+    }
+
+    #[cfg(test)]
+    pub(crate) fn regenerate_mixed_for_test(
+        &mut self,
+        card: &ExternalEntropy,
+        fill: impl FnOnce(&mut [u8]) -> Result<(), ()> + Send,
+    ) -> Result<(), GenerationError> {
+        self.regenerate_mixed_with(|| Self::generate_mixed_for_test(card, fill))
     }
 }
 

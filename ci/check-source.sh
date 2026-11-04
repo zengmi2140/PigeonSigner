@@ -45,6 +45,21 @@ if found '\bgetrandom\b' --glob '!crates/oms-signer-seed/src/entropy.rs' $rand_d
     fail "getrandom outside oms-signer-satochip and the seed entropy entry point"
 fi
 
+# The public factory transfers ownership; only these modules define the raw secret.
+entropy_guard_dirs=$(ls -d crates/*/src crates/*/tests 2>/dev/null || true)
+# shellcheck disable=SC2086
+if found 'PigeonSigner/bip39-entropy/phone\+card/v1' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-seed/src/secret.rs' $entropy_guard_dirs; then
+    fail "card entropy domain label outside seed entropy or secret"
+fi
+# shellcheck disable=SC2086
+if found '\bExternalEntropy\s*(\(|\{)' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-seed/src/secret.rs' $entropy_guard_dirs; then
+    fail "direct ExternalEntropy construction outside seed entropy or secret"
+fi
+# shellcheck disable=SC2086
+if found '\bExternalEntropy\s*::\s*new\b' --glob '!crates/oms-ffi/**' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-seed/src/secret.rs' --glob '!crates/oms-signer-seed/src/generation_tests.rs' $entropy_guard_dirs; then
+    fail "ExternalEntropy factory outside ffi or seed entropy tests"
+fi
+
 # Card initialization seed bytes may pass only to the Rust FFI assembly layer.
 seed_transfer_dirs=$(ls -d crates/*/src | grep -v '^crates/oms-ffi/')
 # shellcheck disable=SC2086

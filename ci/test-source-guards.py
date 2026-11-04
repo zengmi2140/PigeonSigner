@@ -46,6 +46,26 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("same filename in core rejected", {"crates/oms-core/src/entropy.rs": "use getrandom;\n"}, denied)
     check("seed tests rejected", {"crates/oms-signer-seed/tests/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("rand rejected even in entropy", {entropy: "use rand::random;\n"}, "unapproved random number source")
+    secret = "crates/oms-signer-seed/src/secret.rs"
+    label = '"PigeonSigner/bip39-entropy/phone+card/v1"'
+    label_denied = "card entropy domain label outside seed entropy or secret"
+    construction_denied = "direct ExternalEntropy construction outside seed entropy or secret"
+    check("card entropy label allowed in entropy", {entropy: f"const LABEL: &str = {label};\n"})
+    check("card entropy label allowed in secret", {secret: f'const LABEL: &str = {label};\nconst REDACTED: &str = "<redacted>";\n'})
+    check("card entropy label rejected in seed sibling", {"crates/oms-signer-seed/src/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
+    check("card entropy label rejected in tests", {"crates/oms-signer-seed/tests/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
+    check("card entropy label rejected in core", {"crates/oms-core/src/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
+    check("external entropy tuple allowed in entropy", {entropy: "let value = ExternalEntropy(bytes);\n"})
+    check("external entropy tuple allowed in secret", {secret: 'struct ExternalEntropy(Bytes);\nconst REDACTED: &str = "<redacted>";\n'})
+    check("external entropy factory call allowed in ffi", {"crates/oms-ffi/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"})
+    factory_denied = "ExternalEntropy factory outside ffi or seed entropy tests"
+    check("external entropy factory call allowed in seed generation tests", {"crates/oms-signer-seed/src/generation_tests.rs": "let value = ExternalEntropy::new(bytes);\n"})
+    check("external entropy factory rejected in seed sibling", {"crates/oms-signer-seed/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
+    check("external entropy factory rejected in core", {"crates/oms-core/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
+    check("external entropy factory rejected in other tests", {"crates/oms-signer-seed/tests/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
+    check("external entropy tuple rejected in ffi", {"crates/oms-ffi/src/entropy_probe.rs": "let value = ExternalEntropy(bytes);\n"}, construction_denied)
+    check("external entropy literal rejected in core", {"crates/oms-core/src/entropy_probe.rs": "let value = ExternalEntropy { bytes };\n"}, construction_denied)
+    check("external entropy constructor rejected in seed tests", {"crates/oms-signer-seed/tests/entropy_probe.rs": "let value = ExternalEntropy(bytes);\n"}, construction_denied)
     check("card seed transfer in ffi allowed", {"crates/oms-ffi/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"})
     check("card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"}, "card initialization seed transfer outside oms-ffi")
     check("qualified card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { T::into_card_initialization_seed(v); }\n"}, "card initialization seed transfer outside oms-ffi")

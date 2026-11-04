@@ -4,14 +4,38 @@ use bitcoin::Network;
 use bitcoin::bip32::Xpub;
 use oms_signer_api::DerivationPath;
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 use crate::{
-    CardInitializationMaterial, GeneratedMnemonic, GenerationError, ImportError, ImportStage,
-    Passphrase, SeedImport, WordIndices,
+    CardInitializationMaterial, ExternalEntropy, GeneratedMnemonic, GenerationError, ImportError,
+    ImportStage, Passphrase, SeedImport, WordIndices,
 };
 
 const VECTORS: &str = include_str!("../../../test-vectors/bip/m7-bip39.json");
 const ACCOUNT: &str = include_str!("../../../test-vectors/ian-coleman/m7-account.json");
+const CARD_ENTROPY: &str = include_str!("../../../test-vectors/bip/card-entropy-mix.json");
+
+fn vector_bytes(case: &Value, field: &str) -> [u8; 32] {
+    hex::decode(case[field].as_str().expect("hex field"))
+        .expect("hex")
+        .try_into()
+        .expect("32 bytes")
+}
+
+fn mixed_for_test(card: &ExternalEntropy, phone: [u8; 32]) -> GeneratedMnemonic {
+    GeneratedMnemonic::generate_mixed_for_test(card, move |buffer| {
+        assert_eq!(buffer.len(), phone.len());
+        buffer.copy_from_slice(&phone);
+        Ok(())
+    })
+    .expect("mixed generation")
+}
+
+fn indices(draft: &GeneratedMnemonic) -> Vec<u16> {
+    (0..draft.word_count())
+        .map(|position| draft.word_at(position).expect("word"))
+        .collect()
+}
 
 fn words(indices: &Value) -> WordIndices {
     let mut words = WordIndices::new();
@@ -30,6 +54,142 @@ fn confirm(draft: &mut GeneratedMnemonic) {
             .expect("entry");
     }
     draft.verify_backup().expect("matching full backup");
+}
+
+#[test]
+fn card_entropy_vectors_match_independent_mnemonics_and_accounts() {
+    let vectors: Value = serde_json::from_str(CARD_ENTROPY).expect("vectors");
+    let path = DerivationPath::from_str("m/84h/1h/0h").expect("path");
+    for case in vectors["cases"].as_array().expect("cases") {
+        let phone = vector_bytes(case, "phone_hex");
+        let card = ExternalEntropy::new(Zeroizing::new(vector_bytes(case, "card_hex")));
+        let entropy = crate::entropy::generate_mixed_for_test(&card, move |buffer| {
+            buffer.copy_from_slice(&phone);
+            Ok(())
+        })
+        .expect("mixed entropy");
+        assert_eq!(
+            hex::encode(entropy.as_slice()),
+            case["mixed_entropy_hex"].as_str().expect("entropy"),
+            "{}",
+            case["id"]
+        );
+        let mut draft = mixed_for_test(&card, phone);
+        let expected: Vec<u16> = case["word_indices"]
+            .as_array()
+            .expect("indices")
+            .iter()
+            .map(|index| index.as_u64().expect("index") as u16)
+            .collect();
+        assert_eq!(draft.word_count(), 24);
+        assert_eq!(indices(&draft), expected, "{}", case["id"]);
+        confirm(&mut draft);
+        let material = draft
+            .finish(
+                Passphrase::none(),
+                Passphrase::none(),
+                Network::Signet,
+                &path,
+            )
+            .expect("material");
+        assert_eq!(
+            hex::encode(material.seed_for_test()),
+            case["seed_hex_empty_passphrase"].as_str().expect("seed")
+        );
+        let expected_account = &case["coleman_signet_account"];
+        assert_eq!(
+            hex::encode(material.account().master_fingerprint),
+            expected_account["master_fingerprint"]
+                .as_str()
+                .expect("fingerprint")
+        );
+        assert_eq!(
+            material.account().account_xpub_text().expect("xpub"),
+            expected_account["account_tpub"].as_str().expect("xpub")
+        );
+        assert_eq!(
+            hex::encode(material.account().child_0_0_public_key),
+            expected_account["child_0_0_public_key"]
+                .as_str()
+                .expect("public key")
+        );
+    }
+}
+
+#[test]
+fn mixed_regeneration_reuses_card_and_requires_new_phone_input() {
+    let vectors: Value = serde_json::from_str(CARD_ENTROPY).expect("vectors");
+    let cases = vectors["cases"].as_array().expect("cases");
+    let case = |id: &str| cases.iter().find(|case| case["id"] == id).expect("case");
+    let first = case("fixed_card_fresh_phone_a");
+    let second = case("fixed_card_fresh_phone_b");
+    let phone_a = vector_bytes(first, "phone_hex");
+    let phone_b = vector_bytes(second, "phone_hex");
+    assert_eq!(
+        vector_bytes(first, "card_hex"),
+        vector_bytes(second, "card_hex")
+    );
+    let card = ExternalEntropy::new(Zeroizing::new(vector_bytes(first, "card_hex")));
+    let mut draft = mixed_for_test(&card, phone_a);
+    let original = indices(&draft);
+    confirm(&mut draft);
+    draft
+        .regenerate_mixed_for_test(&card, move |buffer| {
+            buffer.copy_from_slice(&phone_b);
+            Ok(())
+        })
+        .expect("fresh phone entropy");
+    assert_eq!(indices(&draft), indices(&mixed_for_test(&card, phone_b)));
+    assert_ne!(indices(&draft), original);
+    assert_eq!(
+        draft.verify_backup(),
+        Err(GenerationError::BackupIncomplete)
+    );
+    draft
+        .regenerate_mixed_for_test(&card, move |buffer| {
+            buffer.copy_from_slice(&phone_a);
+            Ok(())
+        })
+        .expect("repeated inputs");
+    assert_eq!(indices(&draft), original);
+}
+
+#[test]
+fn mixed_random_failure_closes_generation_without_old_words() {
+    let card = ExternalEntropy::new(Zeroizing::new([0x5a; 32]));
+    assert!(matches!(
+        GeneratedMnemonic::generate_mixed_for_test(&card, |buffer| {
+            buffer[..16].fill(0x42);
+            Err(())
+        }),
+        Err(GenerationError::RandomUnavailable)
+    ));
+    let mut draft = mixed_for_test(&card, [0x18; 32]);
+    confirm(&mut draft);
+    assert_eq!(
+        draft.regenerate_mixed_for_test(&card, |buffer| {
+            buffer[..9].fill(0x42);
+            Err(())
+        }),
+        Err(GenerationError::RandomUnavailable)
+    );
+    assert_eq!(draft.word_count(), 0);
+    assert!(draft.words.storage_is_zero());
+    assert!(draft.verification.iter().all(|word| *word == 0));
+    assert_eq!(draft.word_at(0), Err(GenerationError::Ended));
+    assert_eq!(draft.verify_backup(), Err(GenerationError::Ended));
+    assert_eq!(draft.regenerate_mixed(&card), Err(GenerationError::Ended));
+}
+
+#[test]
+fn mixed_generation_uses_system_entropy_and_always_has_24_words() {
+    let card = ExternalEntropy::new(Zeroizing::new([0x61; 32]));
+    let mut draft = GeneratedMnemonic::generate_mixed(&card).expect("system entropy");
+    assert_eq!(draft.word_count(), 24);
+    draft.regenerate_mixed(&card).expect("system entropy");
+    assert_eq!(draft.word_count(), 24);
+    draft.cancel();
+    assert_eq!(draft.regenerate_mixed(&card), Err(GenerationError::Ended));
 }
 
 #[test]

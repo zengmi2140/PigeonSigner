@@ -237,6 +237,34 @@ impl fmt::Debug for Seed {
     }
 }
 
+/// Card contribution transferred between Rust backends for one generation session.
+pub struct ExternalEntropy(Zeroizing<[u8; 32]>);
+
+impl ExternalEntropy {
+    /// Takes ownership of the zeroizing card buffer.
+    pub fn new(bytes: Zeroizing<[u8; 32]>) -> Self {
+        Self(bytes)
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+
+impl fmt::Debug for ExternalEntropy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for ExternalEntropy {
+    fn drop(&mut self) {
+        self.0.zeroize();
+        #[cfg(test)]
+        assert!(self.0.iter().all(|byte| *byte == 0));
+    }
+}
+
 /// Fresh entropy is always owned by a zeroizing buffer.
 pub(crate) enum Entropy {
     Twelve(Zeroizing<[u8; 16]>),
@@ -406,6 +434,11 @@ mod tests {
     fn initialization_secrets_are_redacted_and_wiped_during_drop() {
         use bitcoin::Network;
         use oms_signer_api::DerivationPath;
+
+        let card = ExternalEntropy::new(Zeroizing::new([8; 32]));
+        assert!(card.as_slice().iter().any(|byte| *byte != 0));
+        assert_eq!(format!("{card:?}"), "<redacted>");
+        drop(card);
 
         for entropy in [
             Entropy::Twelve(Zeroizing::new([7; 16])),
