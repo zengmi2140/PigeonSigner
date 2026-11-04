@@ -3,6 +3,9 @@ package org.oms.signer
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardTapAuthorization
+import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardInitGeneration
+import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.session.CardErrorActionKind
@@ -23,6 +26,23 @@ private class AppletRejectingChannel : CardChannel {
     override fun isConnected(): Boolean = true
     override fun setTimeout(timeoutMs: UInt) = Unit
     override fun close() { closes++ }
+}
+
+private class LegacyStatusChannel : CardChannel {
+    val instructions = mutableListOf<Int>()
+    var closed = false
+    override fun transmit(apdu: ByteArray): ByteArray {
+        val ins = apdu[1].toInt() and 0xff
+        instructions += ins
+        return when (ins) {
+            0xa4 -> byteArrayOf(0x90.toByte(), 0)
+            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 1, 1, 1, 0x90.toByte(), 0)
+            else -> error("a mismatched profile must not receive PIN or secure channel commands")
+        }
+    }
+    override fun isConnected() = !closed
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closed = true }
 }
 
 private data class CardErrorExpectation(val failure: Exception, val expected: HostError)
@@ -94,5 +114,32 @@ fun checkCardDeviceFfi() {
         consumedAdapter.close()
     }
 
+    val legacy = LegacyStatusChannel()
+    val mismatchAdapter = CardChannelAdapter(legacy)
+    val mismatchPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    val mismatchPin = PendingCardPin(mismatchPinBytes)
+    try {
+        CardTapAuthorization.firstUseForProfile(mismatchAdapter, mismatchPin, CardProfile.V0_16)
+        error("0.12 card accepted as 0.16")
+    } catch (_: SessionException.CardProfileMismatch) {
+        check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
+            legacy.instructions[1] == 0x3c && legacy.closed)
+    } finally {
+        java.util.Arrays.fill(mismatchPinBytes, 0.toByte())
+        mismatchPin.close()
+        mismatchAdapter.close()
+    }
+    val phoneOnly = CardInitGeneration.newForV016(null)
+    try {
+        check(phoneOnly.wordCount() == 24u)
+        phoneOnly.regenerateV016()
+        check(phoneOnly.wordCount() == 24u)
+        for (count in intArrayOf(12, 24)) {
+            try {
+                phoneOnly.regenerate(count.toUInt())
+                error("0.16 accepted the legacy generation entry")
+            } catch (_: CardInitException.InvalidState) { }
+        }
+    } finally { phoneOnly.cancel(); phoneOnly.close() }
     println("PASS: card FFI error mapping, PIN bounds, first-use SELECT-only rejection, cancelled PIN closure")
 }

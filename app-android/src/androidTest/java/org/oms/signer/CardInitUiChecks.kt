@@ -39,6 +39,7 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
     override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
         if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts.generate(wordCount)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
+    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: org.oms.signer.bindings.CardProfile): CardSetupPort = setup(pin, confirmation, kind)
 }
 
 /** Existing A-024 public vectors, so visual screenshots never contain a newly generated backup. */
@@ -46,14 +47,16 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
     private val fixtures = java.util.HashMap<Int, IntArray>()
     private var verified = 0
     init {
-        java.io.DataInputStream(test.context.assets.open("seed-ui.bin")).use { input ->
+        // try/finally, not kotlin .use{}: the shrunken release app does not keep kotlin.io.CloseableKt.
+        val input = java.io.DataInputStream(test.context.assets.open("seed-ui.bin"))
+        try {
             repeat(input.readInt()) {
                 val indices = IntArray(input.readInt()) { input.readUnsignedShort() }
                 repeat(input.readInt()) { input.readInt() }
                 repeat(3) { input.readUTF() }
                 fixtures[indices.size] = indices
             }
-        }
+        } finally { input.close() }
     }
     override fun regenerate(wordCount: Int) { count = wordCount; verified = 0 }
     override fun wordAt(position: Int) = checkNotNull(fixtures[count]).getOrElse(position) { -1 }
@@ -103,6 +106,35 @@ private fun hasPrefix(word: String, prefix: String): Boolean {
     return true
 }
 
+/** Only complete, fixed headings may contain BIP39 tokens; individual words remain forbidden. */
+private fun assertNoSecretTokens(value: CharSequence, secret: Collection<String>, heading: Boolean = false) {
+    if (heading && (value.toString() == "CARD SETUP · 备份" || value.toString() == "CARD SETUP · 02 / 03")) return
+    val token = StringBuilder()
+    for (i in 0..value.length) {
+        val c = if (i < value.length) Character.toLowerCase(value[i]) else ' '
+        if (c in 'a'..'z') { token.append(c); continue }
+        if (token.length > 0) {
+            check(!secret.contains(token.toString())) { "mnemonic word reached the semantics tree" }
+            token.setLength(0)
+        }
+    }
+}
+
+private fun checkSecretTokenPolicy() {
+    val secret = java.util.HashSet<String>()
+    secret.add("card"); secret.add("setup")
+    assertNoSecretTokens("CARD SETUP · 备份", secret, heading = true)
+    assertNoSecretTokens("CARD SETUP · 02 / 03", secret, heading = true)
+    for (value in arrayOf("card", "setup", "backup: card", "CARD SETUP · 备份 card")) {
+        var rejected = false
+        try { assertNoSecretTokens(value, secret, heading = true) } catch (_: IllegalStateException) { rejected = true }
+        check(rejected) { "a fixed heading exemption must not exempt secret tokens elsewhere" }
+    }
+    var descriptionRejected = false
+    try { assertNoSecretTokens("CARD SETUP · 备份", secret) } catch (_: IllegalStateException) { descriptionRejected = true }
+    check(descriptionRejected) { "content descriptions must not receive the visible-heading exemption" }
+}
+
 /** Fails if any visible accessibility text or description contains one of [secret] as a whole latin token. */
 private fun assertNoWords(test: Instrumentation, secret: Collection<String>) {
     test.waitForIdleSync()
@@ -113,18 +145,8 @@ private fun assertNoWords(test: Instrumentation, secret: Collection<String>) {
     while (!pending.isEmpty()) {
         val node = pending.removeFirst()
         nodes++
-        for (value in arrayOf(node.text, node.contentDescription)) {
-            if (value == null) continue
-            val token = StringBuilder()
-            for (i in 0..value.length) {
-                val c = if (i < value.length) Character.toLowerCase(value[i]) else ' '
-                if (c in 'a'..'z') { token.append(c); continue }
-                if (token.length > 0) {
-                    check(!secret.contains(token.toString())) { "mnemonic word reached the semantics tree" }
-                    token.setLength(0)
-                }
-            }
-        }
+        node.text?.let { assertNoSecretTokens(it, secret, heading = true) }
+        node.contentDescription?.let { assertNoSecretTokens(it, secret) }
         for (i in 0 until node.childCount) node.getChild(i)?.let { pending.add(it) }
     }
     check(nodes > 5) { "semantics tree not captured" }
@@ -205,6 +227,7 @@ private fun finish(test: Instrumentation, ui: UiActions, host: SessionController
 
 /** Real Compose pages with real Rust; card taps are scripted status-only channels, so no seed reaches a card. */
 fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
+    checkSecretTokenPolicy()
     val words = dictionary(test)
     val host = openCardInit(test).session
     val ui = UiActions(test)

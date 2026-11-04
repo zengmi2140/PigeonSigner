@@ -79,7 +79,24 @@ private fun channelFor(link: TestIsoDep): IsoDepCardChannel {
     return IsoDepCardChannel(link, worker)
 }
 
+private fun defaultTimeoutReachesTransportBeforeDelivery() {
+    val platform = TestNfcPlatform(NfcAvailability.ENABLED)
+    val link = TestIsoDep()
+    val controller = NfcReaderController(platform, IsoDepTransportFactory { link },
+        Executors.newSingleThreadExecutor(), Executor { it.run() })
+    val delivered = CountDownLatch(1)
+    var timeoutAtDelivery = 0
+    try {
+        controller.onForeground()
+        controller.start { timeoutAtDelivery = link.timeoutMs; delivered.countDown() }
+        platform.discover(TestTag())
+        check(delivered.await(2, TimeUnit.SECONDS))
+        check(timeoutAtDelivery == 10_000) { "the initial NFC timeout must reach IsoDep before the channel is delivered" }
+    } finally { controller.destroy() }
+}
+
 fun main() {
+    defaultTimeoutReachesTransportBeforeDelivery()
     val unavailable = TestNfcPlatform(NfcAvailability.NO_HARDWARE)
     val unavailableController = NfcReaderController(
         unavailable, IsoDepTransportFactory { null },

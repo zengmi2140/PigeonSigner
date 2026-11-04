@@ -57,7 +57,10 @@ fun checkEntryUi(test: Instrumentation): String {
     UiSnapshots.capture(test,"03-card-types")
     ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
     ui.await { host.state.value.page == HostPage.CARD_VERSION }
-    requireDisabled("Satochip 0.16，卡内协议升级版本 · 暂未支持")
+    ui.click("Satochip 0.16，Applet 0.1 · BIP84 交易签名与独立验签")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    ui.click("返回")
+    ui.await { host.state.value.page == HostPage.CARD_VERSION }
     UiSnapshots.capture(test,"03B-card-version")
     ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }

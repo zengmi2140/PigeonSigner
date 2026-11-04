@@ -1,0 +1,259 @@
+package org.oms.signer
+
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardInitException
+import org.oms.signer.bindings.CardInitPinKind
+import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardRandomAvailability
+import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.session.CardEntropyPort
+import org.oms.signer.session.CardInitGenerationPort
+import org.oms.signer.session.CardInitProblem
+import org.oms.signer.session.CardInitPorts
+import org.oms.signer.session.CardInitStage
+import org.oms.signer.session.CardSetupPort
+import org.oms.signer.session.FfiCardInitPorts
+import org.oms.signer.session.HostPage
+
+/** Public status from A-107; any command after SELECT is an error in this inspection-only channel. */
+private class V016StatusChannel(private val legacy: Boolean = false) : CardChannel {
+    var commands = 0
+    var closed = false
+    override fun transmit(apdu: ByteArray): ByteArray {
+        commands++
+        check(apdu[1].toInt() and 0xff == 0xa4 && commands == 1)
+        return if (legacy) byteArrayOf(0x90.toByte(), 0) else
+            byteArrayOf(0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90.toByte(), 0)
+    }
+    override fun isConnected() = !closed
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closed = true }
+}
+
+private class LegacyAppletStatusChannel : CardChannel {
+    val instructions = mutableListOf<Int>()
+    var closed = false
+    override fun transmit(apdu: ByteArray): ByteArray {
+        val instruction = apdu[1].toInt() and 0xff
+        instructions += instruction
+        return when (instruction) {
+            0xa4 -> byteArrayOf(0x90.toByte(), 0)
+            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 1, 1, 1, 0x90.toByte(), 0)
+            else -> error("a profile mismatch must not send PIN or secure-channel commands")
+        }
+    }
+    override fun isConnected() = !closed
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closed = true }
+}
+
+private class TestEntropy : CardEntropyPort {
+    var discarded = false
+    override fun discard() { discarded = true }
+    override fun close() = Unit
+}
+
+/** Android navigation test double; native protocol and entropy quality have separate software judges. */
+private class V016Setup(private val scenario: Int) : CardSetupPort {
+    var availability = when (scenario) {
+        2, 6 -> CardRandomAvailability.COLLECTED
+        3 -> CardRandomAvailability.DISABLED
+        else -> CardRandomAvailability.FAILED
+    }
+    val entropy = TestEntropy()
+    var retries = 0
+    override fun confirmRisk(accepted: Boolean) { check(accepted) }
+    override fun progress() = CardInitStep.AWAITING_CARD
+    override fun connect(channel: CardChannel): CardInitStep { channel.close(); return CardInitStep.AWAITING_IDENTITY }
+    override fun verifyIdentity() = if (availability == CardRandomAvailability.COLLECTED) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION
+    override fun finishSetup() = error("0.16 must not use the 0.12 completion method")
+    override fun setupSent() = true
+    override fun cardRandomAvailability() = availability
+    override fun cardRandomFailure(): CardInitException? = if (availability == CardRandomAvailability.FAILED) CardInitException.CardChannelFailed() else null
+    override fun takeCardEntropy(): CardEntropyPort = entropy
+    override fun confirmPhoneOnly() = CardInitStep.COMPLETED
+    override fun finishSetupForImport() = CardInitStep.COMPLETED
+    override fun retryCardRandom(channel: CardChannel): CardInitStep { channel.close(); retries++; availability = CardRandomAvailability.COLLECTED; return CardInitStep.COMPLETED }
+    override fun cancel() { entropy.discard() }
+    override fun close() = Unit
+}
+
+private class V016Ports(val setup: V016Setup) : CardInitPorts by FfiCardInitPorts {
+    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardSetupPort {
+        check(profile == CardProfile.V0_16)
+        return setup
+    }
+    // This exercises the 24-word page without pretending a fake handle is card entropy.
+    override fun generateV016(entropy: CardEntropyPort?): CardInitGenerationPort = FfiCardInitPorts.generateV016(null)
+}
+
+fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    ui.await { activity.hasWindowFocus() }
+    val host = activity.session
+    isolateCardUiNfc(test, activity)
+    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
+    ui.click("Satochip 0.16，Applet 0.1 · BIP84 交易签名与独立验签")
+    ui.click("初始化卡片")
+    ui.await { host.state.value.page == HostPage.CARD_INIT }
+    val setup = V016Setup(scenario)
+    val ports = host.cardInit.javaClass.getDeclaredField("ports").apply { isAccessible = true }
+    ports.set(host.cardInit, V016Ports(setup))
+    ui.click("开始设置")
+    fun tap(channel: CardChannel) {
+        ui.await { host.state.value.cardInit?.waitingForTap == true }
+        val token = checkNotNull(host.state.value.cardInit).tapToken
+        test.runOnMainSync { host.cardInit.onChannel(channel, token) }
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
+    }
+    if (scenario == 5) {
+        val legacy = LegacyAppletStatusChannel()
+        tap(legacy)
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.PROFILE_MISMATCH }
+        check(host.state.value.cardInit?.stage == CardInitStage.IDENTIFY)
+        check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
+            legacy.instructions[1] == 0x3c && legacy.closed)
+        ui.seek("卡片版本与所选版本不符，通道已关闭，没有发送 PIN。")
+        test.sendStatus(1, Bundle().apply {
+            putString("cardinit_checks", "PASS: 0.16 UI refuses legacy applet before PIN")
+            putInt("pid", android.os.Process.myPid())
+            putString("ready", "cardinit")
+        })
+        ui.click("结束会话")
+        ui.await { host.state.value.endConfirmation }
+        ui.click("结束并退出")
+        SystemClock.sleep(15000)
+        error("card init process survived shutdown")
+    }
+    val status = V016StatusChannel()
+    tap(status)
+    check(status.commands == 1 && status.closed)
+    ui.await { host.state.value.cardInit?.stage == CardInitStage.PIN }
+    for (digit in 1..4) ui.click("数字键 $digit")
+    ui.click("下一步")
+    for (digit in 1..4) ui.click("数字键 $digit")
+    ui.click("确认 PIN")
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.CONFIRM }
+    ui.click("我已了解，贴卡设置")
+    tap(V016StatusChannel())
+    if (scenario == 2 || scenario == 6) {
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.SETUP_DONE }
+        if (scenario == 6) {
+            test.sendStatus(1, Bundle().apply {
+                putString("cardinit_checks", "PASS: 0.16 setup cancellation exits the process")
+                putInt("pid", android.os.Process.myPid())
+                putString("ready", "cardinit")
+            })
+            ui.click("返回")
+            SystemClock.sleep(15000)
+            error("card init process survived setup cancellation")
+        }
+        ui.click("继续准备种子")
+    }
+    ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE }
+    ui.click("创建新备份")
+    if (scenario == 3) {
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
+        check(host.state.value.cardInit?.setupComplete == false)
+        ui.click("确认仅用手机随机数")
+    } else if (scenario == 4) {
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
+        ui.click("重新贴卡获取")
+        tap(V016StatusChannel())
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.SETUP_DONE }
+        check(setup.retries == 1)
+        ui.click("继续准备种子")
+        ui.click("创建新备份")
+    }
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
+    check(host.state.value.cardInit?.wordCount == 24)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
+    test.sendStatus(1, Bundle().apply { putString("cardinit_checks", "PASS: 0.16 page navigation scenario $scenario with scripted setup"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit") })
+    ui.click("结束会话")
+    ui.await { host.state.value.endConfirmation }
+    ui.click("结束并退出")
+    SystemClock.sleep(15000)
+    error("card init process survived shutdown")
+}
+
+private class V016ResetPort : org.oms.signer.session.CardResetPort {
+    var step = org.oms.signer.bindings.CardResetStep.AWAITING_INSPECTION
+    var outcome = org.oms.signer.bindings.CardResetOutcome.NOT_SENT
+    var writes = 0
+    var verifications = 0
+    var inspections = 0
+    override fun inspect(channel: CardChannel, tagId: ByteArray): org.oms.signer.bindings.CardResetProgress {
+        inspections++; channel.close(); step = org.oms.signer.bindings.CardResetStep.AWAITING_CONFIRMATION; return progress()
+    }
+    override fun confirm(backupConfirmed: Boolean): org.oms.signer.bindings.CardResetProgress {
+        check(backupConfirmed); step = org.oms.signer.bindings.CardResetStep.AWAITING_RESET; return progress()
+    }
+    override fun resetTap(channel: CardChannel, tagId: ByteArray): org.oms.signer.bindings.CardResetProgress {
+        channel.close(); writes++; step = org.oms.signer.bindings.CardResetStep.COMPLETED
+        outcome = org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK; return progress()
+    }
+    override fun verify(channel: CardChannel, tagId: ByteArray): org.oms.signer.bindings.CardResetProgress {
+        channel.close(); verifications++; error("successful 0.16 reset should verify on the same tap")
+    }
+    override fun progress() = org.oms.signer.bindings.CardResetProgress(step, writes.toUByte(), outcome, org.oms.signer.bindings.CardResetProfile.V0_16, 1u)
+    override fun outcome() = outcome
+    override fun cancel() = outcome
+    override fun close() = Unit
+}
+
+fun checkCardV016ResetUi(test: Instrumentation) {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    ui.await { activity.hasWindowFocus() }
+    val host = activity.session
+    isolateCardUiNfc(test, activity)
+    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
+    ui.click("Satochip 0.16，Applet 0.1 · BIP84 交易签名与独立验签")
+    val port = V016ResetPort()
+    val factory = host.cardReset.javaClass.getDeclaredField("create").apply { isAccessible = true }
+    val replacement: () -> org.oms.signer.session.CardResetPort = { port }
+    factory.set(host.cardReset, replacement)
+    check(factory.get(host.cardReset) === replacement)
+    ui.click("重置卡片")
+    ui.await { host.state.value.page == HostPage.CARD_RESET }
+    fun tap(channel: CardChannel = V016StatusChannel()) {
+        ui.await { host.state.value.cardReset?.waitingForTap == true }
+        val token = checkNotNull(host.state.value.cardReset).tapToken
+        test.runOnMainSync { host.cardReset.onChannel(channel, byteArrayOf(1), token) }
+        ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
+        test.runOnMainSync { host.cardReset.onRemoved(true, token) }
+    }
+    val inspectionChannel = V016StatusChannel()
+    ui.click("贴卡识别"); tap(inspectionChannel)
+    val confirmDeadline = SystemClock.elapsedRealtime() + 15000
+    while (host.state.value.cardReset?.stage != org.oms.signer.session.CardResetStage.CONFIRM &&
+        SystemClock.elapsedRealtime() < confirmDeadline) SystemClock.sleep(80)
+    check(port.inspections == 1 && inspectionChannel.closed && inspectionChannel.commands == 0 &&
+        host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.CONFIRM) {
+        "0.16 reset inspection did not reach confirmation: stage=${host.state.value.cardReset?.stage}, " +
+            "busy=${host.state.value.busy}, fakeInspections=${port.inspections}, " +
+            "channelCommands=${inspectionChannel.commands}, channelClosed=${inspectionChannel.closed}"
+    }
+    ui.seek("接下来需要将同一张卡移开并贴回一次，重置后会在同次贴卡中读取状态。")
+    ui.click("我已备份，继续")
+    ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.ROUNDS }
+    ui.click("贴卡重置"); tap()
+    ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.RESULT }
+    check(port.writes == 1 && port.verifications == 0)
+    test.sendStatus(1, Bundle().apply { putString("cardreset_checks", "PASS: 0.16 single-tap reset navigation with scripted port"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardreset") })
+    ui.click("结束会话")
+    ui.await { host.state.value.endConfirmation }
+    ui.click("结束并退出")
+    SystemClock.sleep(15000)
+    error("reset process survived shutdown")
+}

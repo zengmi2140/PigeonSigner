@@ -8,6 +8,8 @@ import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.SecretPassphrase
@@ -15,14 +17,34 @@ import org.oms.signer.input.WordPrefix
 
 /** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
 internal interface CardInitPorts {
+    fun generateV016(entropy: CardEntropyPort?): CardInitGenerationPort = error("unsupported profile")
     fun generate(wordCount: Int): CardInitGenerationPort
     fun backupEntry(): CardInitBackupPort
     /** SELECT and GET_STATUS only; no PIN is sent and the channel is closed afterwards. */
     fun inspect(channel: CardChannel): CardInitCardState
+    fun inspectForProfile(channel: CardChannel, profile: CardProfile): CardInitCardState {
+        check(profile == CardProfile.V0_12)
+        return inspect(channel)
+    }
+    fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardSetupPort {
+        check(profile == CardProfile.V0_12)
+        return setup(pin, confirmation, kind)
+    }
     fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort
 }
 
+internal interface CardEntropyPort : AutoCloseable {
+    fun discard()
+}
+
 internal interface CardSetupPort : AutoCloseable {
+    fun cardRandomAvailability(): CardRandomAvailability = error("unsupported profile")
+    fun cardRandomFailure(): CardInitException? = error("unsupported profile")
+    fun takeCardEntropy(): CardEntropyPort = error("unsupported profile")
+    fun confirmPhoneOnly(): CardInitStep = error("unsupported profile")
+    fun finishSetupForImport(): CardInitStep = error("unsupported profile")
+    fun retryCardRandom(channel: CardChannel): CardInitStep = error("unsupported profile")
+    fun setCardRandomRetryPin(pin: PendingCardPin): Unit = error("unsupported profile")
     fun confirmRisk(accepted: Boolean)
     fun progress(): CardInitStep
     fun connect(channel: CardChannel): CardInitStep
@@ -34,6 +56,7 @@ internal interface CardSetupPort : AutoCloseable {
 
 internal interface CardInitGenerationPort : AutoCloseable {
     fun regenerate(wordCount: Int)
+    fun regenerateV016(): Unit = error("unsupported profile")
     fun wordAt(position: Int): Int
     fun setVerificationWord(position: Int, index: Int)
     fun verifyBackup()
@@ -57,6 +80,10 @@ internal interface CardInitBackupPort : AutoCloseable {
 internal interface CardInitMaterialPort : AutoCloseable {
     fun account(): CardInitAccount
     fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort
+    fun beginForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardInitSessionPort {
+        check(profile == CardProfile.V0_12)
+        return begin(pin, confirmation, kind)
+    }
     fun cancel()
 }
 
@@ -84,7 +111,7 @@ internal interface CardInitHost {
 enum class CardInitSource { GENERATE, BACKUP }
 
 enum class CardInitStage {
-    SOURCE, SETUP_DONE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
+    SOURCE, SETUP_DONE, CARD_ENTROPY_NOTICE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
     BACKUP_ENTRY, BACKUP_WORDS, BACKUP_SCAN,
     PASSPHRASE_CHOICE, PASSPHRASE, PASSPHRASE_REPEAT, FINGERPRINT,
     IDENTIFY, SEEDED, PIN, CONFIRM, WRITE, RESULT, STOPPED,
@@ -94,7 +121,7 @@ enum class CardInitProblem {
     RANDOM_UNAVAILABLE, BACKUP_MISMATCH, INVALID_CHECKSUM, INVALID_WORD, INVALID_CODEPOINT,
     INVALID_PASSPHRASE, PASSPHRASE_MISMATCH, INVALID_PIN, PIN_MISMATCH, WRONG_PIN, PIN_BLOCKED,
     CARD_STATE_CHANGED, CHANNEL_LOST, ALREADY_SEEDED, PARTIAL_SETUP, READBACK_MISMATCH,
-    IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_PROFILE, TWO_FACTOR, SECURITY_FAILURE,
+    IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_PROFILE, PROFILE_MISMATCH, NFC_DISABLED, TWO_FACTOR, SECURITY_FAILURE,
     RISK_DECLINED, SETUP_RESULT_UNKNOWN, INTERNAL,
 }
 
@@ -104,8 +131,11 @@ data class CardInitNotice(val problem: CardInitProblem, val detail: Int = 0)
 /** Public navigation state only. Word indices, PIN and passphrase bytes never appear here. */
 data class CardInitView(
     val stage: CardInitStage = CardInitStage.SOURCE,
+    val profile: CardProfile = CardProfile.V0_12,
     val source: CardInitSource? = null,
     val setupComplete: Boolean = false,
+    val cardRandom: CardRandomAvailability? = null,
+    val cardRandomRetryPinRequired: Boolean = false,
     val wordCount: Int = 12,
     val position: Int = 0,
     val wordRevision: Long = 0,
@@ -150,6 +180,7 @@ class CardInitFlow internal constructor(
     private val ports: CardInitPorts,
     private val host: CardInitHost,
     private val network: AppNetwork,
+    private val profile: CardProfile = CardProfile.V0_12,
 ) {
     private var view = CardInitView()
     private var dictionary: List<String> = emptyList()
@@ -158,6 +189,8 @@ class CardInitFlow internal constructor(
     private var material: CardInitMaterialPort? = null
     private var session: CardInitSessionPort? = null
     private var setupSession: CardSetupPort? = null
+    private var cardEntropy: CardEntropyPort? = null
+    private var retryingRandom = false
     private var prefix: WordPrefix? = null
     private var draft: SecretPassphrase? = null
     private var repeatDraft: SecretPassphrase? = null
@@ -182,7 +215,7 @@ class CardInitFlow internal constructor(
         closed = false
         epoch++
         inFlight = false
-        publish(CardInitView(stage = CardInitStage.IDENTIFY))
+        publish(CardInitView(stage = CardInitStage.IDENTIFY, profile = profile))
     }
 
     /** Backup entry canvas read; -1 outside the entry page or past the entered words. */
@@ -201,18 +234,60 @@ class CardInitFlow internal constructor(
 
     // Source choice.
     fun chooseGenerate() {
-        if (!ready(CardInitStage.SOURCE) || !view.setupComplete) return
-        publish(view.copy(stage = CardInitStage.WORD_COUNT, source = CardInitSource.GENERATE, notice = null))
+        if (!ready(CardInitStage.SOURCE) || (!view.setupComplete && view.cardRandom == null)) return
+        if (profile == CardProfile.V0_12) {
+            publish(view.copy(stage = CardInitStage.WORD_COUNT, source = CardInitSource.GENERATE, notice = null))
+        } else if (view.cardRandom == CardRandomAvailability.COLLECTED) {
+            generateV016()
+        } else {
+            publish(view.copy(stage = CardInitStage.CARD_ENTROPY_NOTICE, source = CardInitSource.GENERATE, notice = null))
+        }
+    }
+
+    private fun generateV016() {
+        val entropy = cardEntropy
+        launch(work = { ports.generateV016(entropy) }, discard = ::dispose) { result ->
+            result.onSuccess {
+                entropy?.close(); cardEntropy = null
+                generation = it
+                publish(view.copy(stage = CardInitStage.COPY_GUIDE, source = CardInitSource.GENERATE,
+                    setupComplete = true, wordCount = 24, position = 0, notice = null))
+            }.onFailure(::stop)
+        }
     }
 
     fun chooseBackup() {
-        if (!ready(CardInitStage.SOURCE) || !view.setupComplete) return
-        launch(work = { ports.backupEntry() }, discard = ::dispose) { result ->
+        if (!ready(CardInitStage.SOURCE) || (!view.setupComplete && view.cardRandom == null)) return
+        val setup = setupSession
+        launch(work = {
+            if (profile == CardProfile.V0_16 && setup != null) {
+                check(setup.finishSetupForImport() == CardInitStep.COMPLETED)
+            }
+            ports.backupEntry()
+        }, discard = ::dispose) { result ->
             result.onSuccess {
+                cardEntropy?.let { entropy -> entropy.discard(); entropy.close() }; cardEntropy = null
+                if (setup != null) { setupSession = null; dispose(setup) }
                 backup = it
-                publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, source = CardInitSource.BACKUP, notice = null))
+                publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, source = CardInitSource.BACKUP,
+                    setupComplete = true, notice = null))
             }.onFailure(::stop)
         }
+    }
+
+    fun confirmPhoneOnly() {
+        if (!ready(CardInitStage.CARD_ENTROPY_NOTICE) || view.waitingForTap) return
+        val setup = setupSession ?: return
+        launch(work = { check(setup.confirmPhoneOnly() == CardInitStep.COMPLETED) }) { result ->
+            result.onSuccess { retryingRandom = false; generateV016() }.onFailure(::stop)
+        }
+    }
+
+    fun retryCardRandom() {
+        if (!ready(CardInitStage.CARD_ENTROPY_NOTICE) || view.waitingForTap || view.cardRandom != CardRandomAvailability.FAILED) return
+        retryingRandom = true
+        if (view.cardRandomRetryPinRequired) showPin(CardInitPinKind.EXISTING, null, null)
+        else waitForTap()
     }
 
     fun continueToSeed() {
@@ -234,14 +309,14 @@ class CardInitFlow internal constructor(
     }
 
     fun changeWordCount() {
-        if (ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
+        if (profile == CardProfile.V0_12 && ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
     }
 
     fun regenerate() {
         if (!ready(CardInitStage.COPY_GUIDE)) return
         val current = generation ?: return
         val count = view.wordCount
-        launch(work = { current.regenerate(count) }) { result ->
+        launch(work = { if (profile == CardProfile.V0_16) current.regenerateV016() else current.regenerate(count) }) { result ->
             result.onSuccess { publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0, notice = null)) }
                 .onFailure(::stop)
         }
@@ -615,6 +690,7 @@ class CardInitFlow internal constructor(
             result.onSuccess { handle ->
                 generation = null
                 dispose(current)
+                setupSession?.let(::dispose); setupSession = null
                 acceptMaterial(handle, used, CardInitStage.IDENTIFY)
             }.onFailure { failure ->
                 when (failure) {
@@ -691,7 +767,7 @@ class CardInitFlow internal constructor(
 
     // Card taps.
     fun waitForTap() {
-        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE)) || view.waitingForTap ||
+        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE) || (retryingRandom && ready(CardInitStage.CARD_ENTROPY_NOTICE))) || view.waitingForTap ||
             session == null && setupSession == null && view.stage == CardInitStage.WRITE) return
         tapCounter++
         publish(view.copy(waitingForTap = true, tapToken = tapCounter))
@@ -711,18 +787,19 @@ class CardInitFlow internal constructor(
     fun onChannel(channel: CardChannel, token: Long) {
         host.checkOwner()
         if (closed || inFlight || !view.waitingForTap || token != view.tapToken || !host.available() ||
-            view.stage !in setOf(CardInitStage.IDENTIFY, CardInitStage.WRITE)) {
+            view.stage !in setOf(CardInitStage.IDENTIFY, CardInitStage.WRITE, CardInitStage.CARD_ENTROPY_NOTICE)) {
             channel.close()
             return
         }
         tapCounter++
         if (view.stage == CardInitStage.IDENTIFY) identify(channel)
-        else if (setupSession != null) setupCard(channel) else write(channel)
+        else if (view.stage == CardInitStage.CARD_ENTROPY_NOTICE && retryingRandom) retryRandomTap(channel)
+        else if (!view.setupComplete && setupSession != null) setupCard(channel) else write(channel)
     }
 
     private fun identify(channel: CardChannel) {
         publish(view.copy(waitingForTap = false, tapToken = tapCounter, notice = null))
-        launch(work = { ports.inspect(channel) }, refused = { channel.close() }) { result ->
+        launch(work = { ports.inspectForProfile(channel, profile) }, refused = { channel.close() }) { result ->
             result.onSuccess { state ->
                 when (state) {
                     CardInitCardState.SEEDED -> publish(view.copy(stage = CardInitStage.SEEDED, cardState = state))
@@ -742,6 +819,11 @@ class CardInitFlow internal constructor(
     }
 
     fun identifyAgain() {
+        if (ready(CardInitStage.PIN) && retryingRandom) {
+            retryingRandom = false
+            publish(view.copy(stage = CardInitStage.CARD_ENTROPY_NOTICE, pinRevision = view.pinRevision + 1, notice = null))
+            return
+        }
         if (ready(CardInitStage.SEEDED) || ready(CardInitStage.PIN)) {
             clearFirstPin()
             publish(view.copy(stage = CardInitStage.IDENTIFY, cardState = null, pinKind = null, pinConfirming = false,
@@ -757,6 +839,17 @@ class CardInitFlow internal constructor(
             val kind = view.pinKind ?: return false
             val pin = try { pendingCardPinClearing(bytes) } catch (_: Exception) {
                 publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardInitNotice(CardInitProblem.INVALID_PIN)))
+                return false
+            }
+            if (retryingRandom) {
+                val setup = setupSession ?: run { pin.cancel(); return false }
+                launch(work = { setup.setCardRandomRetryPin(pin) }, cleanup = { pin.cancel() }) { result ->
+                    result.onSuccess {
+                        publish(view.copy(stage = CardInitStage.CARD_ENTROPY_NOTICE, pinRevision = view.pinRevision + 1,
+                            cardRandomRetryPinRequired = false, notice = null))
+                        waitForTap()
+                    }.onFailure(::stop)
+                }
                 return false
             }
             if (kind == CardInitPinKind.NEW && !view.pinConfirming) {
@@ -776,7 +869,7 @@ class CardInitFlow internal constructor(
             }
             publish(view.copy(pinRevision = view.pinRevision + 1))
             if (!view.setupComplete) {
-                launch(work = { ports.setup(primary, confirmation, kind) },
+                launch(work = { ports.setupForProfile(primary, confirmation, kind, profile) },
                     cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
                     result.onSuccess {
                         setupSession = it
@@ -791,7 +884,7 @@ class CardInitFlow internal constructor(
                 }
                 return false
             }
-            launch(work = { requireNotNull(handle).begin(primary, confirmation, kind) },
+            launch(work = { requireNotNull(handle).beginForProfile(primary, confirmation, kind, profile) },
                 cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
                 result.onSuccess {
                     session = it
@@ -848,25 +941,69 @@ class CardInitFlow internal constructor(
         }
     }
 
+    private data class SetupResult(val availability: CardRandomAvailability?, val pinRequired: Boolean, val entropy: CardEntropyPort?)
+
+    private fun readSetupResult(current: CardSetupPort, step: CardInitStep): SetupResult {
+        if (profile == CardProfile.V0_12) {
+            check(step == CardInitStep.COMPLETED)
+            return SetupResult(null, false, null)
+        }
+        val availability = current.cardRandomAvailability()
+        val pinRequired = availability == CardRandomAvailability.FAILED && current.cardRandomFailure() !is CardInitException.CardChannelFailed
+        val entropy = if (availability == CardRandomAvailability.COLLECTED) {
+            check(step == CardInitStep.COMPLETED)
+            current.takeCardEntropy()
+        } else {
+            check(step == CardInitStep.AWAITING_RISK_CONFIRMATION)
+            null
+        }
+        return SetupResult(availability, pinRequired, entropy)
+    }
+
+    private fun acceptSetupResult(result: SetupResult, afterRetry: Boolean) {
+        retryingRandom = false
+        cardEntropy = result.entropy
+        val collected = result.availability == CardRandomAvailability.COLLECTED
+        if (profile == CardProfile.V0_12) {
+            setupSession?.let(::dispose); setupSession = null
+        }
+        publish(view.copy(stage = if (afterRetry && !collected) CardInitStage.CARD_ENTROPY_NOTICE
+            else if (result.availability != null && !collected) CardInitStage.SOURCE else CardInitStage.SETUP_DONE,
+            setupComplete = result.availability == null || collected, cardRandom = result.availability,
+            cardRandomRetryPinRequired = result.pinRequired, writing = false, waitingForTap = false,
+            cardState = CardInitCardState.NEEDS_SEED, pinKind = null, notice = null))
+    }
+
     private fun setupCard(channel: CardChannel) {
         val current = setupSession ?: run { channel.close(); return }
         publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true, notice = null))
         launch(work = {
             var step = current.connect(channel)
             if (step == CardInitStep.AWAITING_IDENTITY) step = current.verifyIdentity()
-            if (step == CardInitStep.AWAITING_RISK_CONFIRMATION) step = current.finishSetup()
-            check(step == CardInitStep.COMPLETED)
-        }, refused = { channel.close() }) { result ->
-            setupSession = null
-            val sent = current.setupSent()
-            dispose(current)
-            result.onSuccess {
-                publish(view.copy(stage = CardInitStage.SETUP_DONE, setupComplete = true, writing = false,
-                    cardState = CardInitCardState.NEEDS_SEED, pinKind = null, notice = null))
-            }.onFailure {
+            if (profile == CardProfile.V0_12 && step == CardInitStep.AWAITING_RISK_CONFIRMATION) step = current.finishSetup()
+            readSetupResult(current, step)
+        }, refused = { channel.close() }, discard = { it.entropy?.let { entropy -> entropy.discard(); entropy.close() } }) { result ->
+            result.onSuccess { acceptSetupResult(it, false) }.onFailure {
+                val sent = current.setupSent()
+                setupSession = null; dispose(current)
                 publish(view.copy(stage = CardInitStage.STOPPED, writing = false,
                     notice = if (sent) CardInitNotice(CardInitProblem.SETUP_RESULT_UNKNOWN) else noticeFor(it),
                     outcome = CardInitOutcome.SEED_NOT_SENT))
+            }
+        }
+    }
+
+    private fun retryRandomTap(channel: CardChannel) {
+        val current = setupSession ?: run { channel.close(); return }
+        publish(view.copy(waitingForTap = false, writing = true, notice = null))
+        launch(work = { readSetupResult(current, current.retryCardRandom(channel)) },
+            refused = { channel.close() }, discard = { it.entropy?.let { entropy -> entropy.discard(); entropy.close() } }) { result ->
+            result.onSuccess { acceptSetupResult(it, true) }.onFailure { failure ->
+                if (failure is CardInitException.CardChannelFailed) {
+                    retryingRandom = false
+                    publish(view.copy(stage = CardInitStage.CARD_ENTROPY_NOTICE, writing = false,
+                        waitingForTap = false, cardRandomRetryPinRequired = false, notice = noticeFor(failure)))
+                } else stop(failure)
             }
         }
     }
@@ -949,7 +1086,14 @@ class CardInitFlow internal constructor(
         host.checkOwner()
         if (closed || inFlight || !host.available()) return true
         when (view.stage) {
-            CardInitStage.SOURCE -> host.leave()
+            CardInitStage.SOURCE -> if (profile == CardProfile.V0_16 && setupSession != null) host.end() else host.leave()
+            CardInitStage.SETUP_DONE -> if (profile == CardProfile.V0_16 && setupSession != null) host.end() else return false
+            CardInitStage.CARD_ENTROPY_NOTICE -> {
+                if (view.waitingForTap) stopWaiting() else {
+                    retryingRandom = false
+                    publish(view.copy(stage = CardInitStage.SOURCE, source = null, notice = null))
+                }
+            }
             CardInitStage.WORD_COUNT -> publish(view.copy(stage = if (generation == null) CardInitStage.SOURCE else CardInitStage.COPY_GUIDE,
                 source = if (generation == null) null else view.source))
             CardInitStage.SHOW_WORD -> previousWord()
@@ -986,8 +1130,8 @@ class CardInitFlow internal constructor(
         clearFirstPin()
         clearShownWords()
         backupWords?.close(); backupWords = null
-        val handles = listOfNotNull<AutoCloseable>(session, setupSession, material, backup, generation)
-        session = null; setupSession = null; material = null; backup = null; generation = null
+        val handles = listOfNotNull<AutoCloseable>(session, setupSession, cardEntropy, material, backup, generation)
+        session = null; setupSession = null; cardEntropy = null; material = null; backup = null; generation = null
         view = CardInitView()
         return handles
     }
@@ -1019,6 +1163,7 @@ class CardInitFlow internal constructor(
         val active = session; session = null
         val setup = setupSession; setupSession = null
         setup?.let(::dispose)
+        cardEntropy?.let(::dispose); cardEntropy = null
         val ended = active?.let { runCatching { it.cancel() }.getOrNull().also { _ -> dispose(it) } }
         publish(view.copy(stage = CardInitStage.STOPPED, writing = false, waitingForTap = false,
             notice = noticeFor(failure), outcome = ended ?: outcome))
@@ -1068,6 +1213,7 @@ class CardInitFlow internal constructor(
                 when (handle) {
                     is CardInitSessionPort -> handle.cancel()
                     is CardSetupPort -> handle.cancel()
+                    is CardEntropyPort -> handle.discard()
                     is CardInitMaterialPort -> handle.cancel()
                     is CardInitBackupPort -> handle.cancel()
                     is CardInitGenerationPort -> handle.cancel()
@@ -1104,6 +1250,8 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
     is CardInitException.InvalidCardIdentity -> CardInitNotice(CardInitProblem.IDENTITY_FAILED)
     is CardInitException.CardAppletUnavailable -> CardInitNotice(CardInitProblem.APPLET_UNAVAILABLE)
     is CardInitException.CardUnsupportedProfile -> CardInitNotice(CardInitProblem.UNSUPPORTED_PROFILE)
+    is CardInitException.CardProfileMismatch -> CardInitNotice(CardInitProblem.PROFILE_MISMATCH)
+    is CardInitException.CardNfcDisabled -> CardInitNotice(CardInitProblem.NFC_DISABLED)
     is CardInitException.CardTwoFactorEnabled -> CardInitNotice(CardInitProblem.TWO_FACTOR)
     is CardInitException.CardSecurityFailure -> CardInitNotice(CardInitProblem.SECURITY_FAILURE)
     is CardInitException.RiskDeclined -> CardInitNotice(CardInitProblem.RISK_DECLINED)
@@ -1130,7 +1278,9 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notic
     CardInitProblem.READBACK_MISMATCH -> "卡片读回的账户与备份派生的不一致。请不要使用这张卡。"
     CardInitProblem.IDENTITY_FAILED -> "卡片身份核验失败，没有写入种子，通道已关闭。"
     CardInitProblem.APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet，没有发送 PIN。"
-    CardInitProblem.UNSUPPORTED_PROFILE -> "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5），没有发送 PIN。"
+    CardInitProblem.UNSUPPORTED_PROFILE -> "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5 或协议 0.16 / Applet 0.1），没有发送 PIN。"
+    CardInitProblem.PROFILE_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
+    CardInitProblem.NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
     CardInitProblem.TWO_FACTOR -> "卡片启用了 2FA，本应用不支持，没有发送 PIN。"
     CardInitProblem.SECURITY_FAILURE -> "卡片响应或安全通道校验失败，通道已关闭。"
     CardInitProblem.RISK_DECLINED -> "没有确认风险提示，没有写入种子。"

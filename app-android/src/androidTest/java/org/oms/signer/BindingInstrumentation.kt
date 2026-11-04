@@ -30,6 +30,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var accountSuite = false
     private var cardInitSuite = false
     private var cardInitBackup = false
+    private var cardInitScenario = 0
     private var cardResetSuite = false
     private var cardResetScenario = 0
     private var entryUiSuite = false
@@ -52,6 +53,7 @@ class BindingInstrumentation : HostInstrumentation() {
         cardSuite = arguments?.getString("suite") == "card"
         cardInitSuite = arguments?.getString("suite") == "cardinit"
         cardInitBackup = arguments?.getString("start_case") == "1"
+        cardInitScenario = Integer.parseInt(arguments?.getString("start_case") ?: "0")
         cardResetSuite = arguments?.getString("suite") == "cardreset"
         cardResetScenario = Integer.parseInt(arguments?.getString("start_case") ?: "0")
         hostSuite = arguments?.getString("suite") == "host"
@@ -69,8 +71,8 @@ class BindingInstrumentation : HostInstrumentation() {
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
-            if (cardInitSuite) {checkCardInitUi(this,cardInitBackup);return}
-            if (cardResetSuite) {checkCardResetUi(this,cardResetScenario);return}
+            if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
+            if (cardResetSuite) { if (cardResetScenario == 3) checkCardV016ResetUi(this) else checkCardResetUi(this,cardResetScenario); return }
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))

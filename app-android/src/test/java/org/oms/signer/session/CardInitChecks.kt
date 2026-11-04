@@ -14,6 +14,8 @@ import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
 
 private class FakeChannel : CardChannel {
@@ -30,6 +32,7 @@ private class FakeHost : CardInitHost {
     val queue = ArrayDeque<() -> Unit>()
     var publishes = 0
     var leaves = 0
+    var ends = 0
     override fun checkOwner() = Unit
     override fun available() = isAvailable
     override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) {
@@ -40,7 +43,7 @@ private class FakeHost : CardInitHost {
     }
     override fun publish(view: CardInitView) { publishes++ }
     override fun leave() { leaves++ }
-    override fun end() = Unit
+    override fun end() { ends++ }
     fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
 }
 
@@ -53,6 +56,8 @@ private open class Handle : AutoCloseable {
 
 private class FakeGeneration(var count: Int, private val expectedNetwork: AppNetwork) : Handle(), CardInitGenerationPort {
     var regenerations = 0
+    var v16Regenerations = 0
+    override fun regenerateV016() { v16Regenerations++; regenerate(24) }
     var words = wordsFor(count, 0)
     val entered = IntArray(24) { -1 }
     val passphrases = mutableListOf<ByteArray>()
@@ -178,7 +183,26 @@ private class FakeSession : Handle(), CardInitSessionPort {
     override fun cancel(): CardInitOutcome { cancels++; step = CardInitStep.ENDED; return outcome }
 }
 
+private class FakeEntropy : Handle(), CardEntropyPort {
+    override fun discard() { cancels++ }
+}
+
 private class FakeSetup : Handle(), CardSetupPort {
+    var availability: CardRandomAvailability? = null
+    var randomFailure: CardInitException? = null
+    var entropy = FakeEntropy()
+    var retries = 0
+    var retryPins = 0
+    var phoneConfirmed = 0
+    var retryFailure: CardInitException? = null
+    var imports = 0
+    override fun cardRandomAvailability() = checkNotNull(availability)
+    override fun cardRandomFailure() = randomFailure
+    override fun takeCardEntropy(): CardEntropyPort = entropy
+    override fun confirmPhoneOnly(): CardInitStep { phoneConfirmed++; step = CardInitStep.COMPLETED; return step }
+    override fun finishSetupForImport(): CardInitStep { imports++; step = CardInitStep.COMPLETED; return step }
+    override fun retryCardRandom(channel: CardChannel): CardInitStep { retries++; channel.close(); retryFailure?.let { throw it }; return verifyIdentity() }
+    override fun setCardRandomRetryPin(pin: PendingCardPin) { retryPins++; pin.cancel() }
     var confirmed = false
     var sent = false
     var step = CardInitStep.AWAITING_CARD
@@ -193,7 +217,7 @@ private class FakeSetup : Handle(), CardSetupPort {
         step = CardInitStep.AWAITING_IDENTITY
         return step
     }
-    override fun verifyIdentity(): CardInitStep { step = CardInitStep.AWAITING_RISK_CONFIRMATION; return step }
+    override fun verifyIdentity(): CardInitStep { step = if (availability == CardRandomAvailability.COLLECTED) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION; return step }
     override fun finishSetup(): CardInitStep { step = CardInitStep.COMPLETED; return step }
     override fun setupSent() = sent
     override fun cancel() { cancels++; step = CardInitStep.ENDED }
@@ -203,13 +227,31 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
     val generations = mutableListOf<FakeGeneration>()
     val backups = mutableListOf<FakeBackup>()
     var inspections = 0
+    val inspectedProfiles = mutableListOf<CardProfile>()
+    val setupProfiles = mutableListOf<CardProfile>()
+    override fun inspectForProfile(channel: CardChannel, profile: CardProfile): CardInitCardState {
+        inspectedProfiles += profile
+        return inspect(channel)
+    }
+    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardSetupPort {
+        setupProfiles += profile
+        return setup(pin, confirmation, kind)
+    }
     var generateFailure: Exception? = null
     var nextState: () -> CardInitCardState = { CardInitCardState.NEEDS_SETUP }
     var setupFailure: Exception? = null
     val setups = mutableListOf<FakeSetup>()
+    var nextAvailability: CardRandomAvailability? = null
+    var nextRandomFailure: CardInitException? = null
+    var v16Generations = 0
+    var v16Entropy: CardEntropyPort? = null
+    override fun generateV016(entropy: CardEntropyPort?): CardInitGenerationPort {
+        v16Generations++; v16Entropy = entropy
+        return FakeGeneration(24, network).also { generations += it }
+    }
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort {
         setupFailure?.let { setupFailure = null; throw it }
-        return FakeSetup().also { setups += it }
+        return FakeSetup().also { it.availability = nextAvailability; it.randomFailure = nextRandomFailure; setups += it }
     }
     override fun generate(wordCount: Int): CardInitGenerationPort {
         generateFailure?.let { throw it }
@@ -680,6 +722,8 @@ private fun rustPorts(words: List<String>) {
             return CardInitCardState.NEEDS_SETUP
         }
         override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup()
+        override fun inspectForProfile(channel: CardChannel, profile: CardProfile) = inspect(channel)
+        override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile) = setup(pin, confirmation, kind)
     }
     val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
     fun enter(index: Int) {
@@ -742,8 +786,223 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
     check(controller.cardInit.displayedWord(0) == -1 && controller.state.value.page == HostPage.ENDED)
 }
 
+
+private fun v16SimulatorCheck(words: List<String>, classpath: String) {
+    CardInitSimulator(classpath).use { simulator ->
+        val host = FakeHost()
+        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        flow.start(words)
+        flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.PIN)
+        flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
+        check(flow.current.stage == CardInitStage.CONFIRM)
+        flow.acceptRisk(); host.drain()
+        flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.SETUP_DONE && flow.current.cardRandom == CardRandomAvailability.COLLECTED)
+        flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
+        flow.regenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.COPY_GUIDE)
+        flow.startDisplay(); host.drain()
+        val indices = IntArray(24) { flow.displayedWord(it) }
+        try {
+            check(indices.all { it in 0..2047 })
+            flow.nextWord()
+            for (index in indices) {
+                words[index].take(4).forEach(flow::typeLetter)
+                flow.selectWord(index, flow.current.inputRevision); host.drain()
+            }
+        } finally { indices.fill(0) }
+        check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE)
+        flow.skipPassphrase(); host.drain()
+        check(flow.current.stage == CardInitStage.IDENTIFY)
+        flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.PIN)
+        flow.submitPin("123456".toByteArray()); host.drain()
+        check(flow.current.stage == CardInitStage.CONFIRM)
+        flow.acceptRisk(); host.drain()
+        flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.RESULT && flow.current.outcome == CardInitOutcome.READBACK_MATCHED)
+        flow.close().forEach(CardInitFlow::dispose)
+        val resetHost = object : CardResetHost {
+            val queue = ArrayDeque<() -> Unit>()
+            override fun checkOwner() = Unit
+            override fun available() = true
+            override fun publish(view: CardResetView) = Unit
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) { queue.add { done(runCatching(work)) } }
+            fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
+        }
+        val reset = CardResetFlow({ FfiCardResetPort(org.oms.signer.bindings.CardResetProfile.V0_16) }, resetHost)
+        reset.start(); reset.waitForTap()
+        var token = reset.view.tapToken
+        reset.onChannel(simulator.tap(), byteArrayOf(1), token); reset.onRemoved(true, token); resetHost.drain()
+        check(reset.view.stage == CardResetStage.CONFIRM && reset.view.totalSteps == 1)
+        reset.setBackupConfirmed(true); reset.confirm(); resetHost.drain()
+        reset.waitForTap(); token = reset.view.tapToken
+        reset.onChannel(simulator.tap(), byteArrayOf(1), token); resetHost.drain()
+        check(reset.view.stage == CardResetStage.RESULT && reset.view.outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK)
+        reset.close()?.let { it.cancel(); it.close() }
+    }
+    for (scenario in 0..2) {
+        val disabled = scenario == 1
+        val invalid = scenario == 2
+        CardInitSimulator(classpath).use { simulator ->
+            val host = FakeHost()
+            val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardProfile.V0_16)
+            flow.start(words)
+            flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+            flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
+            flow.acceptRisk(); host.drain()
+            flow.onChannel(simulator.tap(randomPolicy = if (disabled) 1 else null, loseRandomReply = !disabled && !invalid, invalidRandomReply = invalid), flow.current.tapToken); host.drain()
+            check(flow.current.stage == CardInitStage.SOURCE && !flow.current.setupComplete)
+            check(flow.current.cardRandom == if (disabled) CardRandomAvailability.DISABLED else CardRandomAvailability.FAILED)
+            flow.chooseGenerate(); check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE)
+            if (disabled) {
+                flow.confirmPhoneOnly(); host.drain()
+            } else {
+                check(flow.current.cardRandomRetryPinRequired == invalid)
+                flow.retryCardRandom()
+                if (invalid) {
+                    check(flow.current.stage == CardInitStage.PIN)
+                    flow.submitPin("123456".toByteArray()); host.drain()
+                }
+                check(flow.current.waitingForTap)
+                flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+                check(flow.current.cardRandom == CardRandomAvailability.COLLECTED)
+                flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+            }
+            check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
+            flow.close().forEach(CardInitFlow::dispose)
+        }
+    }
+}
+
+private fun v16InitializationChecks(words: List<String>) {
+    fun rig(availability: CardRandomAvailability, failure: CardInitException? = null): Triple<CardInitFlow, FakePorts, FakeHost> {
+        val ports = FakePorts().also { it.nextAvailability = availability; it.nextRandomFailure = failure }
+        val host = FakeHost()
+        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        flow.start(words)
+        flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
+        flow.acceptRisk(); host.drain()
+        flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        return Triple(flow, ports, host)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.COLLECTED)
+        check(flow.current.stage == CardInitStage.SETUP_DONE)
+        flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
+        check(ports.v16Generations == 1 && ports.v16Entropy === ports.setups.single().entropy)
+        flow.changeWordCount(); check(flow.current.stage == CardInitStage.COPY_GUIDE)
+        flow.regenerate(); host.drain(); check(ports.generations.single().v16Regenerations == 1)
+        flow.close().forEach(CardInitFlow::dispose)
+        check(ports.setups.single().erased && ports.generations.single().erased)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.COLLECTED)
+        check(flow.current.stage == CardInitStage.SETUP_DONE && !ports.setups.single().erased)
+        check(flow.back())
+        check(host.ends == 1 && host.leaves == 0) { "cancelling 0.16 setup before seed preparation must end the process" }
+        flow.close().forEach(CardInitFlow::dispose)
+        check(ports.setups.single().erased)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.DISABLED)
+        check(flow.current.stage == CardInitStage.SOURCE && !flow.current.setupComplete)
+        flow.chooseGenerate(); check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE && ports.v16Generations == 0)
+        flow.confirmPhoneOnly(); host.drain()
+        check(ports.setups.single().phoneConfirmed == 1 && ports.v16Generations == 1 && ports.v16Entropy == null)
+        flow.close().forEach(CardInitFlow::dispose)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.COLLECTED)
+        flow.continueToSeed(); flow.chooseBackup(); host.drain()
+        check(flow.current.stage == CardInitStage.BACKUP_ENTRY && ports.setups.single().imports == 1)
+        check(ports.setups.single().entropy.erased)
+        flow.close().forEach(CardInitFlow::dispose)
+    }
+    run {
+        val ports = FakePorts().also { it.nextAvailability = CardRandomAvailability.COLLECTED }
+        val host = FakeHost()
+        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        flow.start(words)
+        flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
+        flow.acceptRisk(); host.drain()
+        flow.onChannel(FakeChannel(), flow.current.tapToken)
+        flow.close().forEach(CardInitFlow::dispose)
+        val published = host.publishes
+        host.drain()
+        check(host.publishes == published && ports.setups.single().entropy.erased)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.FAILED, CardInitException.CardChannelFailed())
+        flow.chooseGenerate(); flow.retryCardRandom()
+        ports.setups.single().retryFailure = CardInitException.CardChannelFailed()
+        flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE && !flow.current.waitingForTap)
+        flow.back(); check(flow.current.stage == CardInitStage.SOURCE)
+        check(!ports.setups.single().erased) { "transport retry keeps the setup PIN until the user chooses how to continue" }
+        flow.back()
+        check(host.ends == 1 && host.leaves == 0) { "leaving a pending 0.16 setup with a retained PIN must end the process" }
+        flow.close().forEach(CardInitFlow::dispose)
+        check(ports.setups.single().erased)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.FAILED, CardInitException.CardChannelFailed())
+        flow.chooseGenerate(); flow.retryCardRandom()
+        ports.setups.single().retryFailure = CardInitException.CardChannelFailed()
+        flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        flow.back(); check(flow.current.stage == CardInitStage.SOURCE)
+        flow.chooseBackup(); host.drain()
+        check(flow.current.stage == CardInitStage.BACKUP_ENTRY && ports.setups.single().imports == 1)
+        flow.close().forEach(CardInitFlow::dispose)
+    }
+    run {
+        val (flow, ports, host) = rig(CardRandomAvailability.FAILED, CardInitException.CardSecurityFailure())
+        flow.chooseGenerate(); flow.retryCardRandom(); flow.identifyAgain()
+        check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE)
+        flow.retryCardRandom(); check(flow.current.stage == CardInitStage.PIN)
+        flow.close().forEach(CardInitFlow::dispose)
+        host.drain(); check(ports.setups.single().erased)
+    }
+    for (failure in listOf(CardInitException.CardChannelFailed(), CardInitException.CardSecurityFailure())) {
+        val (flow, ports, host) = rig(CardRandomAvailability.FAILED, failure)
+        flow.chooseGenerate(); flow.retryCardRandom()
+        if (failure is CardInitException.CardChannelFailed) check(flow.current.waitingForTap)
+        else {
+            check(flow.current.stage == CardInitStage.PIN)
+            flow.submitPin("1234".toByteArray()); host.drain()
+            check(ports.setups.single().retryPins == 1 && flow.current.waitingForTap)
+        }
+        ports.setups.single().availability = CardRandomAvailability.COLLECTED
+        flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        check(ports.setups.single().retries == 1 && flow.current.stage == CardInitStage.SETUP_DONE)
+        flow.close().forEach(CardInitFlow::dispose)
+        check(ports.setups.single().entropy.erased)
+    }
+}
+
 fun main() {
+    val profilePorts = FakePorts()
+    val profileHost = FakeHost()
+    val profileFlow = CardInitFlow(profilePorts, profileHost, AppNetwork.SIGNET, CardProfile.V0_16)
+    profileFlow.start(File("src/main/assets/bip39-english.txt").readLines())
+    check(profileFlow.current.profile == CardProfile.V0_16)
+    profileFlow.waitForTap(); profileFlow.onChannel(FakeChannel(), profileFlow.current.tapToken); profileHost.drain()
+    check(profilePorts.inspectedProfiles == listOf(CardProfile.V0_16))
+    profileFlow.submitPin("1234".toByteArray()); profileFlow.submitPin("1234".toByteArray()); profileHost.drain()
+    check(profilePorts.setupProfiles == listOf(CardProfile.V0_16))
+    profileFlow.close().forEach(CardInitFlow::dispose)
+    check(noticeFor(CardInitException.CardProfileMismatch()).problem == CardInitProblem.PROFILE_MISMATCH)
+    check(noticeFor(CardInitException.CardNfcDisabled()).problem == CardInitProblem.NFC_DISABLED)
+    check(cardInitNoticeMessage(noticeFor(CardInitException.CardProfileMismatch())).contains("没有发送 PIN"))
+    check(cardInitNoticeMessage(noticeFor(CardInitException.CardNfcDisabled())).contains("读卡器"))
     val words = dictionary()
+    v16InitializationChecks(words)
+    System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let { v16SimulatorCheck(words, it); println("PASS: Android flow and FFI with 0.16 simulator") }
     generatedWriteCompletes(words)
     reentryMismatchBlocks(words)
     regenerationInvalidatesReentry(words)

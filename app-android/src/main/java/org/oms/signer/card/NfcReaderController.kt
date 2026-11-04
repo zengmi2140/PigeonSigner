@@ -295,6 +295,8 @@ internal class NfcReaderController(
         }
         try {
             transport.connect()
+            // Apply the same bound to Android's transceive before exposing the tap.
+            transport.setTimeout(IsoDepCardChannel.DEFAULT_TIMEOUT_MS)
             val channel = IsoDepCardChannel(transport, worker) { closed ->
                 mainExecutor.execute { onChannelClosed(closed) }
             }

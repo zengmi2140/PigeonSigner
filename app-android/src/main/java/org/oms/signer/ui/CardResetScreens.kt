@@ -29,14 +29,14 @@ import org.oms.signer.bindings.CardResetOutcome
                 flow.confirm()
             }
             CardResetStage.ROUNDS, CardResetStage.VERIFY -> Primary(
-                when { view.waitingForTap -> "等待贴卡"; !view.removed -> "请先移开卡片"; view.stage == CardResetStage.VERIFY -> "贴卡检查结果"; else -> "继续第 ${view.rounds + 1} 次" },
+                when { view.waitingForTap -> "等待贴卡"; !view.removed -> "请先移开卡片"; view.stage == CardResetStage.VERIFY -> "贴卡检查结果"; view.totalSteps == 1 -> "贴卡重置"; else -> "继续第 ${view.rounds + 1} 次" },
                 enabled = enabled && view.removed && !view.waitingForTap && nfc.availability == NfcAvailability.ENABLED, onClick = flow::waitForTap)
             CardResetStage.RESULT -> Primary("初始化这张卡", enabled = enabled && view.removed) { session.initializeAfterReset(words) }
             CardResetStage.STOPPED -> Unit
         }
     }) {
         Kicker(when (view.stage) {
-            CardResetStage.ROUNDS -> "CARD RESET · ${view.rounds.toString().padStart(2, '0')} / 05"
+            CardResetStage.ROUNDS -> "CARD RESET · ${view.rounds.toString().padStart(2, '0')} / ${view.totalSteps.toString().padStart(2, '0')}"
             CardResetStage.VERIFY -> "CARD RESET · 只读核实"
             CardResetStage.RESULT -> "CARD RESET · COMPLETE"
             CardResetStage.STOPPED -> "CARD RESET · 已停止"
@@ -62,7 +62,7 @@ import org.oms.signer.bindings.CardResetOutcome
                     Text("开始之前", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
                     Sub("请确认你已安全备份，并且正在使用正确的卡片。")
                 }
-                Tiny("接下来需要将同一张卡移开并贴回 5 次。")
+                Tiny(if (view.totalSteps == 1) "接下来需要将同一张卡移开并贴回一次，重置后会在同次贴卡中读取状态。" else "接下来需要将同一张卡移开并贴回 5 次。")
                 Disclosure("重置说明", listOf("无需输入旧 PIN。", "标签标识只用于防止普通误换卡，不能认证卡片身份。请一直使用刚才识别的卡。"))
             }
             CardResetStage.ROUNDS -> {
@@ -74,7 +74,7 @@ import org.oms.signer.bindings.CardResetOutcome
                 })
                 Sub(if (state.busy) "正在执行，请保持卡片贴合。" else if (view.waitingForTap) "请贴回同一张卡。" else if (!view.removed) "将卡片完全移开手机，等待确认。" else "已确认移卡。点击继续，再贴回同一张卡。")
                 RoundIllustration(if (state.busy || view.waitingForTap) "▣" else "↗")
-                Text(if (view.rounds == 0) "等待第 1 / 5 次" else "第 ${view.rounds} / 5 次",
+                Text(if (view.rounds == 0) "等待第 1 / ${view.totalSteps} 次" else "第 ${view.rounds} / ${view.totalSteps} 次",
                     Modifier.fillMaxWidth(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
                 Tiny("确认移卡后，点击继续并再次贴卡。", center = true)
                 HintCard("中途结束不会撤销已执行的卡片操作。")
@@ -88,7 +88,7 @@ import org.oms.signer.bindings.CardResetOutcome
             CardResetStage.RESULT -> {
                 RoundIllustration("✓", success = true)
                 Title(if (view.alreadyBlank) "卡片尚未设置" else "恢复出厂完成")
-                Sub(if (view.alreadyBlank) "这张卡已经是未设置状态，本次没有发送重置命令。" else "已重新读取卡片状态：未设置 PIN、没有种子、未开启 2FA。")
+                Sub(if (view.alreadyBlank) "这张卡已经是未设置状态，本次没有发送重置命令。" else if (view.totalSteps == 1) "已读取卡片状态：未设置 PIN、没有种子、未开启 2FA。" else "已重新读取卡片状态：未设置 PIN、没有种子、未开启 2FA。")
                 Tiny("这是卡片返回的状态，不是物理完全擦除证明。")
                 Sub("现在可以重新设置 PIN，并生成或导入助记词。")
                 if (!view.removed) Tiny("请先移开卡片，再进入初始化。")

@@ -165,14 +165,16 @@ class OpticalChecks(private val test: Instrumentation) {
     }
 
     private fun fixture(id: String): ByteArray {
-        DataInputStream(test.context.assets.open("cases.bin")).use { input ->
+        // try/finally, not kotlin .use{}: the shrunken release app does not keep kotlin.io.CloseableKt.
+        val input = DataInputStream(test.context.assets.open("cases.bin"))
+        try {
             repeat(input.readInt()) {
                 val name = input.readUTF()
                 val bytes = ByteArray(input.readInt()).also(input::readFully)
                 repeat(input.readInt()) { input.readUTF() }
                 if (name == id) return bytes
             }
-        }
+        } finally { input.close() }
         error("Unknown approved public fixture")
     }
 

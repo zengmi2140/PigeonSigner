@@ -4,6 +4,7 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardResetException
 import org.oms.signer.bindings.CardResetOutcome
+import org.oms.signer.bindings.CardResetProfile
 import org.oms.signer.bindings.CardResetProgress
 import org.oms.signer.bindings.CardResetSession
 import org.oms.signer.bindings.CardResetStep
@@ -18,8 +19,8 @@ internal interface CardResetPort : AutoCloseable {
     fun cancel(): CardResetOutcome
 }
 
-internal class FfiCardResetPort : CardResetPort {
-    private val session = CardResetSession()
+internal class FfiCardResetPort(profile: CardResetProfile = CardResetProfile.V0_12) : CardResetPort {
+    private val session = CardResetSession.newForProfile(profile)
     override fun inspect(channel: CardChannel, tagId: ByteArray) = session.inspect(CardChannelAdapter(channel), tagId)
     override fun confirm(backupConfirmed: Boolean) = session.confirm(backupConfirmed)
     override fun resetTap(channel: CardChannel, tagId: ByteArray) = session.resetTap(CardChannelAdapter(channel), tagId)
@@ -42,6 +43,8 @@ enum class CardResetStage { IDENTIFY, CONFIRM, ROUNDS, VERIFY, RESULT, STOPPED }
 data class CardResetView(
     val stage: CardResetStage = CardResetStage.IDENTIFY,
     val rounds: Int = 0,
+    val profile: CardResetProfile = CardResetProfile.V0_12,
+    val totalSteps: Int = 5,
     val backupConfirmed: Boolean = false,
     val waitingForTap: Boolean = false,
     val removed: Boolean = false,
@@ -170,7 +173,8 @@ class CardResetFlow internal constructor(
             CardResetStep.ALREADY_BLANK, CardResetStep.COMPLETED -> CardResetStage.RESULT
             CardResetStep.ENDED -> CardResetStage.STOPPED
         }
-        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), outcome = progress.outcome,
+        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), profile = progress.profile,
+            totalSteps = progress.totalSteps.toInt(), outcome = progress.outcome,
             alreadyBlank = progress.step == CardResetStep.ALREADY_BLANK,
             notice = if (progress.step == CardResetStep.NOT_BLANK) "卡片仍已设置，尚未核实恢复出厂。可再次只读检查，或结束后重新识别；不会自动续擦。" else null))
     }
@@ -187,6 +191,8 @@ internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
     is CardResetException.TargetChanged -> "卡片标签标识已变化，本次操作已停止；没有向这个标签发送重置命令。请勿换卡。"
     is CardResetException.AppletUnavailable -> "未找到兼容的 Satochip Applet。"
     is CardResetException.UnsupportedProfile -> "此卡版本或配置不受支持，未开始重置。"
+    is CardResetException.ProfileMismatch -> "卡片版本与所选版本不符，未开始重置。"
+    is CardResetException.NfcDisabled -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
     is CardResetException.TwoFactorEnabled -> "此卡开启了 2FA，当前恢复出厂功能不支持。"
     is CardResetException.InvalidResponse -> "卡片响应或重置计数不符合预期，本次操作已停止；不会自动重发。"
     is CardResetException.ChannelFailed -> "卡片连接中断或超时，操作结果可能未知；请先检查卡片状态，不要重复擦卡。"

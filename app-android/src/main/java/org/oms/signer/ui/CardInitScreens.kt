@@ -99,8 +99,28 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             BigMark(Mark.OK)
             Title("卡片 PIN 已设置")
             Sub("卡片已设置 PIN，目前没有种子。接下来可以生成或导入助记词。")
-            HintCard("设置会话已结束，PIN 与通道已清除。写入种子时需重新识别同一张卡并再次输入 PIN。", kind = HintKind.INFO)
+            HintCard(if (view.profile == org.oms.signer.bindings.CardProfile.V0_16)
+                "卡片通道与 PIN 已清除。写入种子时需重新识别卡片并再次输入 PIN。"
+                else "设置会话已结束，PIN 与通道已清除。写入种子时需重新识别同一张卡并再次输入 PIN。", kind = HintKind.INFO)
             Tiny("现在结束也不会撤销卡片上已完成的设置；下次可继续使用已有 PIN。")
+        }
+        CardInitStage.CARD_ENTROPY_NOTICE -> InitPage(foot = {
+            Primary("确认仅用手机随机数", enabled = enabled && !view.waitingForTap && !view.writing, onClick = flow::confirmPhoneOnly)
+            if (view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.FAILED) {
+                Ghost(if (view.waitingForTap) "等待贴卡" else "重新贴卡获取", enabled = enabled && !view.waitingForTap && !view.writing, onClick = flow::retryCardRandom)
+            }
+        }) {
+            Title("卡片随机数不可用")
+            Sub(when (view.cardRandom) {
+                org.oms.signer.bindings.CardRandomAvailability.DISABLED -> "卡片报告随机数功能已关闭，可用外部工具重新启用。"
+                org.oms.signer.bindings.CardRandomAvailability.BLOCKED -> "卡片报告随机数功能已封锁，只能恢复出厂后恢复。"
+                org.oms.signer.bindings.CardRandomAvailability.UNAVAILABLE -> "卡片报告随机数功能不可用，原因未细分。"
+                else -> "获取卡片随机数失败，可以重新贴同一张卡获取。"
+            })
+            Sub("确认后将仅使用手机随机数生成 24 个词。")
+            view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER) }
+            if (view.waitingForTap) Tiny("请将同一张卡贴近手机背部。")
+            if (view.writing) Tiny("正在获取随机数，请保持卡片贴合。")
         }
         CardInitStage.WORD_COUNT -> InitPage {
             Title("选择词数")
@@ -114,9 +134,10 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.COPY_GUIDE -> InitPage(foot = {
             Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
             Ghost("换一组助记词", enabled = enabled, onClick = flow::regenerate)
-            Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
+            if (view.profile == org.oms.signer.bindings.CardProfile.V0_12) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
         }) {
             Title("准备抄写 ${view.wordCount} 个词")
+            if (view.profile == org.oms.signer.bindings.CardProfile.V0_16) Tiny(if (view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.COLLECTED) "随机数来源：手机 + 卡片" else "随机数来源：仅手机")
             Sub("接下来会同时显示全部词。请按编号顺序抄在纸上，不要拍照、截图或存进任何设备。")
             Sub("抄完后需要按顺序把全部词重新输入一遍；任何一个不一致都要从头核对。")
             Tiny("本机不保存助记词。会话结束、离开前台或锁屏都会擦除它，之后无法再次显示。")

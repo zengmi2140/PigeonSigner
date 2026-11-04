@@ -22,6 +22,8 @@ import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardResetProfile
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.SeedEntry
@@ -155,6 +157,7 @@ class SessionController(
     private val cardAttemptGate = CardAttemptGate()
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
     private var cardTapAuthorization: CardTapAuthorization? = null
+    private var cardProfile = CardProfile.V0_12
     private var pendingCardAccount: UInt? = null
     private var pendingCardSigning: PendingCardSigning? = null
     private var cardReturnPage: HostPage? = null
@@ -215,12 +218,17 @@ class SessionController(
 
     fun showCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.HOME)
     fun showCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_TYPES)
-    fun showCardActions() = navigate(HostPage.CARD_ACTIONS, HostPage.CARD_VERSION)
+    fun showCardActions(profile: CardProfile) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_VERSION) return
+        cardProfile = profile
+        navigate(HostPage.CARD_ACTIONS, HostPage.CARD_VERSION)
+    }
     fun backToCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.CARD_VERSION)
     fun backToCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
     fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
-    val cardReset: CardResetFlow = CardResetFlow(::FfiCardResetPort, object : CardResetHost {
+    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(if (cardProfile == CardProfile.V0_16) CardResetProfile.V0_16 else CardResetProfile.V0_12) }, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
         override fun publish(view: CardResetView) { if (!closing) update { it.copy(cardReset = view) } }
@@ -264,7 +272,7 @@ class SessionController(
             cardReset.view.stage != CardResetStage.RESULT || !cardReset.view.removed) return
         if (!freezeNetwork()) return
         cardReset.close()?.let { it.cancel(); it.close() }
-        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork))
+        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardProfile)
         update { it.copy(page = HostPage.CARD_INIT, cardReset = null) }
         cardInit.start(words)
     }
@@ -277,7 +285,7 @@ class SessionController(
         if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
-        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork))
+        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardProfile)
         update { it.copy(page = HostPage.CARD_INIT, error = null) }
         cardInit.start(words)
     }
@@ -1093,7 +1101,7 @@ class SessionController(
             return
         }
         submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.close() }, work = {
-            val authorization = CardTapAuthorization.firstUse(CardChannelAdapter(channel), pin)
+            val authorization = CardTapAuthorization.firstUseForProfile(CardChannelAdapter(channel), pin, cardProfile)
             val identity = authorization.identity()
             try {
                 readCardTap(authorization, identity, network)

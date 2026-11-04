@@ -16,6 +16,8 @@ enum class HostError {
     CARD_APPLET_UNAVAILABLE,
     CARD_UNINITIALIZED,
     CARD_UNSUPPORTED_PROFILE,
+    CARD_PROFILE_MISMATCH,
+    CARD_NFC_DISABLED,
     CARD_TWO_FACTOR,
     CARD_PIN_REJECTED,
     CARD_PIN_BLOCKED,
@@ -40,6 +42,8 @@ internal fun hostErrorFor(failure: Exception, cardContext: Boolean): HostError =
     is SessionException.CardAppletUnavailable -> HostError.CARD_APPLET_UNAVAILABLE
     is SessionException.CardUninitialized -> HostError.CARD_UNINITIALIZED
     is SessionException.CardUnsupportedProfile -> HostError.CARD_UNSUPPORTED_PROFILE
+    is SessionException.CardProfileMismatch -> HostError.CARD_PROFILE_MISMATCH
+    is SessionException.CardNfcDisabled -> HostError.CARD_NFC_DISABLED
     is SessionException.CardTwoFactorEnabled -> HostError.CARD_TWO_FACTOR
     is SessionException.CardPinRejected -> HostError.CARD_PIN_REJECTED
     is SessionException.CardPinBlocked -> HostError.CARD_PIN_BLOCKED
@@ -83,6 +87,8 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
     HostError.CARD_APPLET_UNAVAILABLE,
     HostError.CARD_UNINITIALIZED,
     HostError.CARD_UNSUPPORTED_PROFILE,
+    HostError.CARD_PROFILE_MISMATCH,
+    HostError.CARD_NFC_DISABLED,
     HostError.CARD_TWO_FACTOR,
     HostError.CARD_WALLET_MISMATCH -> CardErrorAction("关闭卡片流程", CardErrorActionKind.CLOSE_FLOW)
     HostError.INVALID_PIN -> CardErrorAction("返回卡片流程", CardErrorActionKind.RETURN_TO_FLOW)
@@ -105,6 +111,8 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.CARD_APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet。本次通道已关闭，尚未发送 PIN；请确认卡片型号与 Applet。"
     HostError.CARD_UNINITIALIZED -> "卡片钱包尚未初始化或准备流程未完成。本应用不提供初始化或解锁；请按阶段 4 的外部准备步骤完成后再使用。"
     HostError.CARD_UNSUPPORTED_PROFILE -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
+    HostError.CARD_PROFILE_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
+    HostError.CARD_NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
     HostError.CARD_TWO_FACTOR -> "当前卡片启用了 2FA，本应用不支持此配置。通道已关闭；请停止本次操作。"
     HostError.CARD_PIN_REJECTED -> "卡片拒绝了本次 PIN，通道已关闭且不会自动重试；本会话保留的 PIN 已清除。核对后如继续，必须明确重新输入 PIN 并开始新授权。"
     HostError.CARD_PIN_BLOCKED -> "卡片报告 PIN 已锁定。请立刻停止输入和尝试；本应用不提供解锁或 PIN 猜测，也不显示重试次数。"

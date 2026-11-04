@@ -50,7 +50,7 @@ fun checkReviewUi(test: Instrumentation) {
                 test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
                 ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
                 val review=checkNotNull(host.state.value.review)
-                UiSnapshots.capture(test,"23-review-"+name.replace(Regex("[^a-zA-Z0-9_-]"),"_"))
+                UiSnapshots.capture(test,"23-review-"+UiSnapshots.safeName(name))
                 ui.seek("审核交易");ui.seek("${review.inputCount} / ${review.outputCount}")
                 ui.seek("${review.feeSat} sat");ui.seek("${review.feeRate} sat/vB")
                 if(review.lockTime!=0u){ui.seek("nLockTime");ui.seek(review.lockTime.toString())}
@@ -72,7 +72,7 @@ fun checkReviewUi(test: Instrumentation) {
                     }
                 }
                 for(change in review.change){ui.seek(change.address);ui.seek("${change.amountBtc} BTC");ui.seek("已由本钱包描述符验证")}
-                UiSnapshots.capture(test,"24-review-bottom-"+name.replace(Regex("[^a-zA-Z0-9_-]"),"_"))
+                UiSnapshots.capture(test,"24-review-bottom-"+UiSnapshots.safeName(name))
                 check(ui.seek("确认并签名").let{it.isEnabled || it.parent?.isEnabled==true})
                 ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}
                 check(host.state.value.review==null && !host.state.value.reviewConfirmed)

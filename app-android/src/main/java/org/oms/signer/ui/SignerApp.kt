@@ -522,8 +522,10 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Sub(cardEntryMessage(nfc) ?: "以下版本号指 Satochip 协议版本。")
         ModeCard("Satochip 0.12", "Applet 0.5 · BIP84 交易签名与独立验签", badge = "当前支持", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            onClick = session::showCardActions)
-        ModeCard("Satochip 0.16", "卡内协议升级版本 · 暂未支持", badge = "待支持", enabled = false) { }
+            onClick = { session.showCardActions(org.oms.signer.bindings.CardProfile.V0_12) })
+        ModeCard("Satochip 0.16", "Applet 0.1 · BIP84 交易签名与独立验签", badge = "当前支持", accented = true,
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED,
+            onClick = { session.showCardActions(org.oms.signer.bindings.CardProfile.V0_16) })
     }
 }
 

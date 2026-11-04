@@ -31,7 +31,8 @@ private class ResetHost : CardResetHost {
     fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
 }
 
-private class ResetPort : CardResetPort {
+private class ResetPort(private val profile: org.oms.signer.bindings.CardResetProfile = org.oms.signer.bindings.CardResetProfile.V0_12) : CardResetPort {
+    private val total = if (profile == org.oms.signer.bindings.CardResetProfile.V0_16) 1 else 5
     var step = CardResetStep.AWAITING_INSPECTION
     var rounds = 0
     var outcome = CardResetOutcome.NOT_SENT
@@ -59,8 +60,8 @@ private class ResetPort : CardResetPort {
         writes++
         failure?.let { step = CardResetStep.AWAITING_VERIFICATION; outcome = CardResetOutcome.RESULT_UNKNOWN; throw it }
         rounds++
-        step = if (rounds == 5) CardResetStep.AWAITING_VERIFICATION else CardResetStep.AWAITING_RESET
-        outcome = if (rounds == 5) CardResetOutcome.RESET_REPORTED else CardResetOutcome.COUNTDOWN_STARTED
+        step = if (rounds == total && total == 1) CardResetStep.COMPLETED else if (rounds == total) CardResetStep.AWAITING_VERIFICATION else CardResetStep.AWAITING_RESET
+        outcome = if (rounds == total && total == 1) CardResetOutcome.VERIFIED_BLANK else if (rounds == total) CardResetOutcome.RESET_REPORTED else CardResetOutcome.COUNTDOWN_STARTED
         return progress()
     }
     override fun verify(channel: CardChannel, tagId: ByteArray): CardResetProgress {
@@ -71,7 +72,7 @@ private class ResetPort : CardResetPort {
         if (blank) outcome = CardResetOutcome.VERIFIED_BLANK
         return progress()
     }
-    override fun progress() = CardResetProgress(step, rounds.toUByte(), outcome, org.oms.signer.bindings.CardResetProfile.V0_12, 5u)
+    override fun progress() = CardResetProgress(step, rounds.toUByte(), outcome, profile, total.toUByte())
     override fun outcome() = outcome
     override fun cancel(): CardResetOutcome { cancelled = true; step = CardResetStep.ENDED; return outcome }
     override fun close() = Unit
@@ -132,6 +133,35 @@ fun main() {
     check(flow.view.stage == CardResetStage.RESULT && flow.view.removed)
     check(port.writes == 5 && port.verifications == 1)
     flow.close()?.let { it.cancel(); it.close() }
+
+    val v16Port = ResetPort(org.oms.signer.bindings.CardResetProfile.V0_16)
+    val v16Host = ResetHost()
+    val v16Flow = CardResetFlow({ v16Port }, v16Host)
+    identified(v16Flow, v16Host)
+    check(v16Flow.view.totalSteps == 1 && v16Flow.view.profile == org.oms.signer.bindings.CardResetProfile.V0_16)
+    v16Flow.setBackupConfirmed(true); v16Flow.confirm(); v16Host.drain()
+    tap(v16Flow, v16Host)
+    check(v16Flow.view.stage == CardResetStage.RESULT && v16Port.writes == 1 && v16Port.verifications == 0)
+    v16Flow.close()?.cancel()
+
+    val v16Failure = ResetPort(org.oms.signer.bindings.CardResetProfile.V0_16).also {
+        it.failure = CardResetException.ChannelFailed()
+        it.blank = false
+    }
+    val v16FailureHost = ResetHost()
+    val v16FailureFlow = CardResetFlow({ v16Failure }, v16FailureHost)
+    identified(v16FailureFlow, v16FailureHost)
+    v16FailureFlow.setBackupConfirmed(true); v16FailureFlow.confirm(); v16FailureHost.drain()
+    tap(v16FailureFlow, v16FailureHost)
+    check(v16FailureFlow.view.stage == CardResetStage.VERIFY && v16Failure.writes == 1)
+    tap(v16FailureFlow, v16FailureHost)
+    check(v16FailureFlow.view.stage == CardResetStage.VERIFY && v16Failure.writes == 1)
+    v16Failure.blank = true
+    tap(v16FailureFlow, v16FailureHost)
+    check(v16FailureFlow.view.stage == CardResetStage.RESULT && v16Failure.writes == 1)
+    v16FailureFlow.close()?.cancel()
+    check(resetErrorMessage(CardResetException.ProfileMismatch()).contains("版本"))
+    check(resetErrorMessage(CardResetException.NfcDisabled()).contains("读卡器"))
 
     val failed = ResetPort().also { it.failure = CardResetException.ChannelFailed(); it.blank = false }
     val failureHost = ResetHost()

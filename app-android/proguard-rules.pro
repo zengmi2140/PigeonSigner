@@ -7,6 +7,9 @@
 -keep class org.oms.signer.session.CardErrorsKt { *; }
 -keep class org.oms.signer.session.CardErrorAction { *; }
 -keep enum org.oms.signer.session.CardErrorActionKind { *; }
+# Compiled `when` on enums ends in a throw the app itself never reaches, but the
+# independently compiled test APK's `when` expressions still reference the class.
+-keep class kotlin.NoWhenBranchMatchedException { *; }
 # Separately compiled instrumentation must use the original null-check call signature.
 -keepclassmembers,allowobfuscation class kotlin.jvm.internal.Intrinsics {
     public static void checkNotNullExpressionValue(java.lang.Object, java.lang.String);
@@ -139,8 +142,21 @@
 -keepclassmembers class org.oms.signer.session.CardInitFlow {
     private final org.oms.signer.session.CardInitPorts ports;
 }
+# The 0.16 reset test substitutes the port factory through this private field.
+-keepclassmembers class org.oms.signer.session.CardResetFlow {
+    private final kotlin.jvm.functions.Function0 create;
+}
+# Opt-in UI snapshots substitute frozen state through this private holder.
+-keepclassmembers class org.oms.signer.session.SessionController {
+    private final kotlinx.coroutines.flow.MutableStateFlow mutableState;
+}
 -keep interface org.oms.signer.session.CardInitPorts { *; }
 -keep interface org.oms.signer.session.CardSetupPort { *; }
+# The independent test APK substitutes scripted generation and entropy ports, so the
+# shrinker must not merge these interfaces into their single production implementation.
+-keep interface org.oms.signer.session.CardEntropyPort { *; }
+-keep interface org.oms.signer.session.CardInitGenerationPort { *; }
+-keep interface org.oms.signer.session.CardResetPort { *; }
 -keep class org.oms.signer.session.FfiCardInitPorts { *; }
 # Reset acceptance uses only public flow actions and scripted channels in the test APK.
 -keep class org.oms.signer.session.CardResetFlow { public *; }
@@ -170,8 +186,14 @@
     public org.oms.signer.session.CardInitStage getStage();
     public int getPosition();
     public int getEnteredWords();
+    public int getWordCount();
     public boolean getPinConfirming();
     public boolean getWaitingForTap();
     public long getTapToken();
+    public boolean getSetupComplete();
+    public org.oms.signer.session.CardInitNotice getNotice();
 }
+# The independent test APK asserts on the 0.16 notice problem and entropy availability.
+-keep class org.oms.signer.session.CardInitNotice { *; }
+-keep enum org.oms.signer.session.CardInitProblem { *; }
 -keep,allowobfuscation enum org.oms.signer.session.CardInitStage { *; }
