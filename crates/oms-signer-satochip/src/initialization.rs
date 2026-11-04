@@ -13,10 +13,20 @@ use zeroize::Zeroizing;
 
 use crate::apdu::{self, CommandApdu};
 use crate::random::SystemRandom;
-use crate::secret::{InitializationSecrets, SecretBuffer};
+use crate::secret::{CardRandom, InitializationSecrets, SecretBuffer};
 use crate::secure_channel::SecureChannel;
 use crate::signer::{parse_authentikey_response, parse_extended_key_response};
-use crate::{ProtocolError, RandomSource, SatochipError, SecretPin};
+use crate::{CardProfile, ProtocolError, RandomSource, SatochipError, SecretPin};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CardRandomAvailability {
+    Collected,
+    Disabled,
+    Blocked,
+    Unavailable,
+    Failed,
+    NotApplicable,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InitializationCardState {
@@ -91,6 +101,9 @@ struct State {
     identity: Option<PublicKey>,
     risk_confirmed: bool,
     seeded: bool,
+    random_policy: u8,
+    random_availability: Option<CardRandomAvailability>,
+    random_failure: Option<InitializationError>,
 }
 
 /// One non-restartable secret session. A CardChannel belongs to one tap only.
@@ -100,6 +113,8 @@ struct State {
 /// platform-defined (PC/SC may wait for its in-flight call).
 pub struct InitializationSession {
     expected: Option<ExpectedCardAccount>,
+    profile: CardProfile,
+    card_random: Mutex<Option<CardRandom>>,
     pin_kind: InitializationPinKind,
     state: Mutex<State>,
     secrets: Mutex<Option<InitializationSecrets>>,
@@ -114,13 +129,37 @@ impl InitializationSession {
         pin_kind: InitializationPinKind,
         expected: ExpectedCardAccount,
     ) -> Result<Self, InitializationError> {
+        Self::new_for_profile(seed, pin, pin_kind, expected, CardProfile::V0_12)
+    }
+
+    pub fn new_for_profile(
+        seed: Zeroizing<[u8; 64]>,
+        pin: SecretPin,
+        pin_kind: InitializationPinKind,
+        expected: ExpectedCardAccount,
+        profile: CardProfile,
+    ) -> Result<Self, InitializationError> {
         validate_expected(&expected)?;
-        Ok(Self::create(pin, pin_kind, Some(seed), Some(expected)))
+        Ok(Self::create(
+            pin,
+            pin_kind,
+            Some(seed),
+            Some(expected),
+            profile,
+        ))
     }
 
     /// Prepare a card without generating or holding seed material.
     pub fn new_setup(pin: SecretPin, pin_kind: InitializationPinKind) -> Self {
-        Self::create(pin, pin_kind, None, None)
+        Self::new_setup_for_profile(pin, pin_kind, CardProfile::V0_12)
+    }
+
+    pub fn new_setup_for_profile(
+        pin: SecretPin,
+        pin_kind: InitializationPinKind,
+        profile: CardProfile,
+    ) -> Self {
+        Self::create(pin, pin_kind, None, None, profile)
     }
 
     fn create(
@@ -128,9 +167,12 @@ impl InitializationSession {
         pin_kind: InitializationPinKind,
         seed: Option<Zeroizing<[u8; 64]>>,
         expected: Option<ExpectedCardAccount>,
+        profile: CardProfile,
     ) -> Self {
         Self {
             expected,
+            profile,
+            card_random: Mutex::new(None),
             pin_kind,
             state: Mutex::new(State {
                 progress: InitializationProgress::AwaitingCard,
@@ -138,6 +180,10 @@ impl InitializationSession {
                 identity: None,
                 risk_confirmed: false,
                 seeded: false,
+                random_policy: 0,
+                random_failure: None,
+                random_availability: (profile == CardProfile::V0_12)
+                    .then_some(CardRandomAvailability::NotApplicable),
             }),
             secrets: Mutex::new(Some(InitializationSecrets { seed, pin })),
             active: Mutex::new(None),
@@ -150,7 +196,14 @@ impl InitializationSession {
     pub fn inspect(
         channel: &dyn CardChannel,
     ) -> Result<InitializationCardState, InitializationError> {
-        let result = select_status(channel);
+        Self::inspect_for_profile(channel, CardProfile::V0_12)
+    }
+
+    pub fn inspect_for_profile(
+        channel: &dyn CardChannel,
+        profile: CardProfile,
+    ) -> Result<InitializationCardState, InitializationError> {
+        let result = select_status(channel, profile).map(|(_, state)| state);
         channel.close();
         result
     }
@@ -184,6 +237,15 @@ impl InitializationSession {
         if self.expected.is_none() && !state.risk_confirmed {
             return Err(InitializationError::NotReady);
         }
+        self.connect_locked(&mut state, channel, random)
+    }
+
+    fn connect_locked(
+        &self,
+        state: &mut State,
+        channel: Arc<dyn CardChannel>,
+        random: &mut dyn RandomSource,
+    ) -> Result<InitializationProgress, InitializationError> {
         let channel = Arc::new(Connection {
             channel,
             closed: AtomicBool::new(false),
@@ -198,8 +260,8 @@ impl InitializationSession {
             lifecycle: &self.lifecycle,
             sent: None,
         };
-        let result = self.connect_inner(&mut state, &tap, random);
-        self.finish_operation(&mut state, result)
+        let result = self.connect_inner(state, &tap, random);
+        self.finish_operation(state, result)
     }
 
     fn connect_inner(
@@ -208,14 +270,18 @@ impl InitializationSession {
         tap: &Tap<'_>,
         random: &mut dyn RandomSource,
     ) -> Result<InitializationProgress, InitializationError> {
-        let status = select_status(tap)?;
+        let (card_status, status) = select_status(tap, self.profile)?;
+        state.random_policy = card_status.random_policy;
         if status == InitializationCardState::Seeded
             && !(self.lifecycle.has(IMPORT_SENT) && state.identity.is_some())
         {
             return Err(InitializationError::AlreadySeeded);
         }
         let needs_setup = status == InitializationCardState::NeedsSetup;
-        if needs_setup && self.lifecycle.has(SETUP_SENT) {
+        if needs_setup
+            && (self.lifecycle.has(SETUP_SENT)
+                || (self.profile == CardProfile::V0_16 && state.identity.is_some()))
+        {
             return Err(InitializationError::PartialSetup);
         }
         if (needs_setup && self.pin_kind == InitializationPinKind::Existing)
@@ -226,8 +292,14 @@ impl InitializationSession {
             return Err(InitializationError::CardStateChanged);
         }
         state.secure = Some(
-            SecureChannel::open_initialization(tap, random, state.identity.as_ref(), needs_setup)
-                .map_err(map_protocol)?,
+            SecureChannel::open_initialization(
+                tap,
+                random,
+                state.identity.as_ref(),
+                needs_setup,
+                self.profile,
+            )
+            .map_err(map_protocol)?,
         );
         if needs_setup {
             let pin = self.pin_copy()?;
@@ -306,19 +378,40 @@ impl InitializationSession {
         };
         let result = (|| {
             let secure = state.secure.as_mut().ok_or(InitializationError::NotReady)?;
-            let pki = secure
-                .transact(&tap, &CommandApdu::new(apdu::CLA_SATOCHIP, 0x98, 0, 0, &[]))
+            let first_ins = if self.profile == CardProfile::V0_16 {
+                0xAD
+            } else {
+                0x98
+            };
+            let first = secure
+                .transact(
+                    &tap,
+                    &CommandApdu::new(apdu::CLA_SATOCHIP, first_ins, 0, 0, &[]),
+                )
                 .map_err(map_protocol)?;
-            let pki = pki.as_slice();
-            if pki.len() != 65 || pki[0] != 0x04 {
-                return Err(SatochipError::InvalidAuthentikey.into());
-            }
-            let pki = PublicKey::from_slice(pki).map_err(|_| SatochipError::InvalidAuthentikey)?;
-            let response = secure
-                .transact(&tap, &CommandApdu::new(apdu::CLA_SATOCHIP, 0xAD, 0, 0, &[]))
+            let first_identity = if self.profile == CardProfile::V0_16 {
+                parse_authentikey_response(first.as_slice())?
+            } else {
+                parse_pki(first.as_slice())?
+            };
+            let second = secure
+                .transact(
+                    &tap,
+                    &CommandApdu::new(
+                        apdu::CLA_SATOCHIP,
+                        if first_ins == 0xAD { 0x98 } else { 0xAD },
+                        0,
+                        0,
+                        &[],
+                    ),
+                )
                 .map_err(map_protocol)?;
-            let authentikey = parse_authentikey_response(response.as_slice())?;
-            if pki != authentikey {
+            let authentikey = if self.profile == CardProfile::V0_16 {
+                parse_pki(second.as_slice())?
+            } else {
+                parse_authentikey_response(second.as_slice())?
+            };
+            if first_identity != authentikey {
                 return Err(SatochipError::IdentityMismatch.into());
             }
             secure.bind_identity(&tap, &authentikey).map_err(|error| {
@@ -331,6 +424,9 @@ impl InitializationSession {
             self.require_active()?;
             state.identity = Some(authentikey);
             state.progress = InitializationProgress::AwaitingRiskConfirmation;
+            if self.profile == CardProfile::V0_16 && self.expected.is_none() {
+                return self.collect_card_random(&mut state, &tap);
+            }
             Ok(state.progress)
         })();
         self.finish_operation(&mut state, result)
@@ -339,7 +435,9 @@ impl InitializationSession {
     pub fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
         let mut state = self.lock_state()?;
         self.require_active()?;
-        if state.progress != InitializationProgress::AwaitingRiskConfirmation {
+        if state.progress != InitializationProgress::AwaitingRiskConfirmation
+            || (self.profile == CardProfile::V0_16 && self.expected.is_none())
+        {
             return Err(InitializationError::NotReady);
         }
         if !accepted {
@@ -371,6 +469,7 @@ impl InitializationSession {
         let mut state = self.lock_state()?;
         self.require_active()?;
         if self.expected.is_some()
+            || self.profile != CardProfile::V0_12
             || state.progress != InitializationProgress::AwaitingRiskConfirmation
             || state.identity.is_none()
         {
@@ -380,6 +479,209 @@ impl InitializationSession {
         lock(&self.secrets).take();
         state.progress = InitializationProgress::Completed;
         Ok(state.progress)
+    }
+
+    /// A pending 0.16 choice uses AwaitingRiskConfirmation until explicitly
+    /// confirmed for phone-only generation or completed for an import.
+    pub fn card_random_availability(&self) -> Result<CardRandomAvailability, InitializationError> {
+        let state = self.lock_state()?;
+        self.require_active()?;
+        state
+            .random_availability
+            .ok_or(InitializationError::NotReady)
+    }
+
+    pub fn card_random_failure(&self) -> Result<Option<InitializationError>, InitializationError> {
+        let state = self.lock_state()?;
+        self.require_active()?;
+        Ok(state.random_failure.clone())
+    }
+
+    /// Only a non-communication failure permits replacing the erased retry PIN.
+    pub fn set_card_random_retry_pin(&self, pin: SecretPin) -> Result<(), InitializationError> {
+        let state = self.lock_state()?;
+        self.require_random_retry(&state)?;
+        let mut secrets = lock(&self.secrets);
+        self.require_active()?;
+        if secrets.is_some() {
+            return Err(InitializationError::NotReady);
+        }
+        *secrets = Some(InitializationSecrets { seed: None, pin });
+        Ok(())
+    }
+
+    pub fn retry_card_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        self.retry_card_random_with_random(channel, &mut SystemRandom)
+    }
+
+    fn require_random_retry(&self, state: &State) -> Result<(), InitializationError> {
+        self.require_active()?;
+        if self.profile != CardProfile::V0_16
+            || self.expected.is_some()
+            || state.progress != InitializationProgress::AwaitingRiskConfirmation
+            || state.identity.is_none()
+            || state.random_availability != Some(CardRandomAvailability::Failed)
+        {
+            return Err(InitializationError::NotReady);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn retry_card_random_with_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        random: &mut dyn RandomSource,
+    ) -> Result<InitializationProgress, InitializationError> {
+        let mut state = self.lock_state()?;
+        self.require_random_retry(&state)?;
+        if lock(&self.secrets).is_none() {
+            return Err(InitializationError::NotReady);
+        }
+        if let Err(error) = self.connect_locked(&mut state, channel, random) {
+            if !self.lifecycle.has(ENDED) && is_communication_error(&error) {
+                state.progress = InitializationProgress::AwaitingRiskConfirmation;
+                state.random_failure = Some(error.clone());
+            }
+            return Err(error);
+        }
+        let channel = lock(&self.active)
+            .clone()
+            .ok_or(InitializationError::NotReady)?;
+        let tap = Tap {
+            channel: channel.as_ref(),
+            lifecycle: &self.lifecycle,
+            sent: None,
+        };
+        let result = self.collect_card_random(&mut state, &tap);
+        self.finish_operation(&mut state, result)
+    }
+
+    fn collect_card_random(
+        &self,
+        state: &mut State,
+        tap: &Tap<'_>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        let result = match state.random_policy {
+            1 => Ok((CardRandomAvailability::Disabled, None)),
+            2 => Ok((CardRandomAvailability::Blocked, None)),
+            _ => {
+                let response = state
+                    .secure
+                    .as_mut()
+                    .ok_or(InitializationError::NotReady)?
+                    .transact(
+                        tap,
+                        &CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_RANDOM, 32, 0, &[]),
+                    );
+                match response {
+                    Ok(bytes) => CardRandom::from_slice(bytes.as_slice())
+                        .map(|value| (CardRandomAvailability::Collected, Some(value)))
+                        .ok_or(InitializationError::InvalidResponse),
+                    Err(ProtocolError::StatusWord(0x9C4A)) => {
+                        Ok((CardRandomAvailability::Unavailable, None))
+                    }
+                    Err(error) => Err(map_protocol(error)),
+                }
+            }
+        };
+        self.require_active()?;
+        state.random_failure = None;
+        let availability = match result {
+            Ok((availability, value)) => {
+                let mut stored = lock(&self.card_random);
+                self.require_active()?;
+                *stored = value;
+                lock(&self.secrets).take();
+                availability
+            }
+            Err(error) => {
+                if !is_communication_error(&error) {
+                    lock(&self.secrets).take();
+                }
+                state.random_failure = Some(error);
+                CardRandomAvailability::Failed
+            }
+        };
+        self.close_tap(state);
+        state.random_availability = Some(availability);
+        state.progress = if availability == CardRandomAvailability::Collected {
+            InitializationProgress::Completed
+        } else {
+            InitializationProgress::AwaitingRiskConfirmation
+        };
+        Ok(state.progress)
+    }
+
+    pub fn confirm_phone_only(
+        &self,
+        accepted: bool,
+    ) -> Result<InitializationProgress, InitializationError> {
+        let mut state = self.lock_state()?;
+        self.require_random_choice(&state)?;
+        if !accepted {
+            return Err(InitializationError::RiskDeclined);
+        }
+        self.finish_random_choice(&mut state)
+    }
+
+    /// Importing an existing backup needs no phone-only generation approval.
+    pub fn finish_setup_for_import(&self) -> Result<InitializationProgress, InitializationError> {
+        let mut state = self.lock_state()?;
+        self.require_active()?;
+        if self.profile == CardProfile::V0_16
+            && self.expected.is_none()
+            && state.progress == InitializationProgress::Completed
+        {
+            lock(&self.card_random).take();
+            return Ok(state.progress);
+        }
+        self.require_random_choice(&state)?;
+        self.finish_random_choice(&mut state)
+    }
+
+    fn require_random_choice(&self, state: &State) -> Result<(), InitializationError> {
+        self.require_active()?;
+        if self.profile != CardProfile::V0_16
+            || self.expected.is_some()
+            || state.progress != InitializationProgress::AwaitingRiskConfirmation
+            || state.random_availability.is_none()
+        {
+            return Err(InitializationError::NotReady);
+        }
+        Ok(())
+    }
+
+    fn finish_random_choice(
+        &self,
+        state: &mut State,
+    ) -> Result<InitializationProgress, InitializationError> {
+        self.close_tap(state);
+        lock(&self.secrets).take();
+        lock(&self.card_random).take();
+        self.require_active()?;
+        state.progress = InitializationProgress::Completed;
+        Ok(state.progress)
+    }
+
+    /// Transfer once, only after collection completed the first stage.
+    pub fn take_card_random(&self) -> Result<CardRandom, InitializationError> {
+        let state = self.lock_state()?;
+        let mut random = lock(&self.card_random);
+        self.require_active()?;
+        if state.progress != InitializationProgress::Completed {
+            return Err(InitializationError::NotReady);
+        }
+        if random.is_none() {
+            return Err(InitializationError::NotReady);
+        }
+        // Linearize transfer against cancel before moving secret ownership.
+        if !self.lifecycle.mark(RANDOM_TAKEN) {
+            return Err(InitializationError::Ended);
+        }
+        random.take().ok_or(InitializationError::NotReady)
     }
 
     /// Whether a SETUP command was dispatched, including an unknown result.
@@ -495,6 +797,7 @@ impl InitializationSession {
     pub fn cancel(&self) -> InitializationTermination {
         self.lifecycle.end();
         lock(&self.secrets).take();
+        lock(&self.card_random).take();
         let channel = { lock(&self.active).take() };
         if let Some(channel) = channel {
             channel.close();
@@ -558,6 +861,13 @@ impl InitializationSession {
             return Err(InitializationError::Ended);
         }
         match &result {
+            Err(error)
+                if state.random_availability == Some(CardRandomAvailability::Failed)
+                    && is_communication_error(error) =>
+            {
+                self.close_tap(state);
+                state.progress = InitializationProgress::AwaitingRiskConfirmation;
+            }
             Err(InitializationError::Backend(SatochipError::Channel(
                 ChannelError::Disconnected | ChannelError::NotConnected | ChannelError::Timeout,
             ))) => {
@@ -595,6 +905,7 @@ impl InitializationSession {
         self.close_tap(state);
         self.lifecycle.end();
         lock(&self.secrets).take();
+        lock(&self.card_random).take();
         state.progress = InitializationProgress::Ended;
     }
 }
@@ -622,6 +933,7 @@ const SETUP_SENT: u8 = 2;
 const IMPORT_SENT: u8 = 4;
 const MATCHED: u8 = 8;
 const PIN_SENT: u8 = 16;
+const RANDOM_TAKEN: u8 = 32;
 
 /// Cancellation, dispatch and success share one atomic ordering. A canceled
 /// session cannot later change "seed not sent" into "seed sent" or "matched".
@@ -700,16 +1012,25 @@ impl CardChannel for Connection {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn parse_initialization_status(
     status: &[u8],
 ) -> Result<InitializationCardState, InitializationError> {
     let status =
-        crate::profile::CardStatus::parse(crate::CardProfile::V0_12, status).map_err(|error| {
-            match error {
-                SatochipError::InvalidResponse => InitializationError::InvalidResponse,
-                other => other.into(),
-            }
-        })?;
+        crate::profile::CardStatus::parse(CardProfile::V0_12, status).map_err(map_status)?;
+    validate_initialization_status(&status)
+}
+
+fn map_status(error: SatochipError) -> InitializationError {
+    match error {
+        SatochipError::InvalidResponse => InitializationError::InvalidResponse,
+        other => other.into(),
+    }
+}
+
+fn validate_initialization_status(
+    status: &crate::profile::CardStatus,
+) -> Result<InitializationCardState, InitializationError> {
     if status.two_factor {
         return Err(SatochipError::TwoFactorEnabled.into());
     }
@@ -726,45 +1047,33 @@ pub(crate) fn parse_initialization_status(
 
 fn select_status(
     channel: &dyn CardChannel,
-) -> Result<InitializationCardState, InitializationError> {
-    let select = plain(
-        channel,
-        &CommandApdu::new(
-            apdu::CLA_ISO7816,
-            apdu::INS_SELECT,
-            4,
-            0,
-            apdu::SATOCHIP_AID,
-        ),
-    )?;
-    if !select.is_empty() {
-        return Err(InitializationError::InvalidResponse);
+    profile: CardProfile,
+) -> Result<(crate::profile::CardStatus, InitializationCardState), InitializationError> {
+    let status = crate::profile::select(channel, profile).map_err(map_status)?;
+    let state = validate_initialization_status(&status)?;
+    if status.nfc_policy != 0 {
+        return Err(SatochipError::NfcDisabled.into());
     }
-    let status = plain(
-        channel,
-        &CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_STATUS, 0, 0, &[]),
-    )?;
-    parse_initialization_status(&status)
+    Ok((status, state))
 }
 
-fn plain(
-    channel: &dyn CardChannel,
-    command: &CommandApdu<'_>,
-) -> Result<Vec<u8>, InitializationError> {
-    if !channel.is_connected() {
-        return Err(SatochipError::Channel(ChannelError::Disconnected).into());
+fn parse_pki(bytes: &[u8]) -> Result<PublicKey, InitializationError> {
+    if bytes.len() != 65 || bytes[0] != 0x04 {
+        return Err(SatochipError::InvalidAuthentikey.into());
     }
-    let command = apdu::encode_short(command).map_err(map_protocol)?;
-    let response = channel
-        .transmit(command.as_slice())
-        .map_err(|e| InitializationError::Backend(SatochipError::Channel(e)))?;
-    let response = apdu::parse_response(&response).map_err(map_protocol)?;
-    if response.status_word != 0x9000 {
-        return Err(map_protocol(ProtocolError::StatusWord(
-            response.status_word,
-        )));
-    }
-    Ok(response.data.to_vec())
+    PublicKey::from_slice(bytes).map_err(|_| SatochipError::InvalidAuthentikey.into())
+}
+
+fn is_communication_error(error: &InitializationError) -> bool {
+    matches!(
+        error,
+        InitializationError::Backend(SatochipError::Channel(
+            ChannelError::Disconnected
+                | ChannelError::NotConnected
+                | ChannelError::Timeout
+                | ChannelError::Transport
+        ))
+    )
 }
 
 fn map_protocol(error: ProtocolError) -> InitializationError {
@@ -879,11 +1188,11 @@ mod cancellation_race_tests {
     }
     #[test]
     fn canceled_lifecycle_cannot_later_mark_dispatch_or_success() {
-        for before in [0, SETUP_SENT, IMPORT_SENT, MATCHED] {
+        for before in [0, SETUP_SENT, IMPORT_SENT, MATCHED, RANDOM_TAKEN] {
             let lifecycle = Lifecycle::new();
             assert!(lifecycle.mark(before));
             lifecycle.end();
-            for late in [0, SETUP_SENT, IMPORT_SENT, MATCHED] {
+            for late in [0, SETUP_SENT, IMPORT_SENT, MATCHED, RANDOM_TAKEN] {
                 assert!(!lifecycle.mark(late));
                 assert_eq!(lifecycle.0.load(Ordering::SeqCst), before | ENDED);
             }
@@ -935,3 +1244,7 @@ mod cancellation_race_tests {
         assert_eq!(channel.0.load(Ordering::SeqCst), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "initialization_v016_tests.rs"]
+mod v016_tests;

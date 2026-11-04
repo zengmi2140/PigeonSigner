@@ -388,6 +388,11 @@ fn card_setup_completes_without_a_seed_and_cannot_import() {
         two_stage_case("verified_setup")["seed_sent"]
     );
     card.assert_finished();
+    assert_eq!(
+        session.card_random_availability(),
+        Ok(crate::CardRandomAvailability::NotApplicable)
+    );
+    assert!(!card.commands().iter().any(|command| command[1] == 0x30));
 }
 
 #[test]
@@ -1265,4 +1270,17 @@ fn initialization_identity_rejects_opposite_y_for_same_x() {
     assert_eq!(session.progress(), Ok(InitializationProgress::Ended));
     assert!(!card.commands().iter().any(|c| c[1] == 0x6C));
     card.assert_finished();
+}
+
+#[test]
+fn v016_initialization_external_status_is_recognized() {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/init-vectors.json"
+    ))
+    .unwrap();
+    let card = ScriptCard::new(vec![Step::ok(0xA4, bytes(&vectors["status"]["blank"]))]);
+    assert_eq!(
+        InitializationSession::inspect_for_profile(&card, crate::CardProfile::V0_16),
+        Ok(InitializationCardState::NeedsSetup)
+    );
 }

@@ -63,8 +63,8 @@ enum IdentityState {
     Verified,
     NeedSetup,
     NeedPin,
-    NeedPki,
-    NeedInitializationAuthentikey,
+    NeedFirstInitializationIdentity,
+    NeedSecondInitializationIdentity,
     NeedAuthentikey,
     NeedBinding,
     Closed,
@@ -127,8 +127,10 @@ impl SecureChannel {
         random: &mut dyn RandomSource,
         expected_authentikey: Option<&PublicKey>,
         needs_setup: bool,
+        profile: CardProfile,
     ) -> Result<Self, ProtocolError> {
-        let (mut secure, _) = Self::open_with_random(channel, random, expected_authentikey)?;
+        let (mut secure, _) =
+            Self::open_for_profile(channel, random, expected_authentikey, profile)?;
         secure.initialization = true;
         if expected_authentikey.is_none() && needs_setup {
             secure.identity_state = IdentityState::NeedSetup;
@@ -301,10 +303,22 @@ impl SecureChannel {
             IdentityState::Verified => true,
             IdentityState::NeedSetup => is_initialization_command(command, 0x2A),
             IdentityState::NeedPin => is_verify_pin_command(command),
-            IdentityState::NeedPki => is_initialization_command(command, 0x98),
-            IdentityState::NeedInitializationAuthentikey => {
-                is_initialization_command(command, 0xAD)
-            }
+            IdentityState::NeedFirstInitializationIdentity => is_initialization_command(
+                command,
+                if self.profile == CardProfile::V0_16 {
+                    0xAD
+                } else {
+                    0x98
+                },
+            ),
+            IdentityState::NeedSecondInitializationIdentity => is_initialization_command(
+                command,
+                if self.profile == CardProfile::V0_16 {
+                    0x98
+                } else {
+                    0xAD
+                },
+            ),
             IdentityState::NeedAuthentikey => {
                 command.cla == apdu::CLA_SATOCHIP
                     && command.ins
@@ -363,15 +377,15 @@ impl SecureChannel {
             IdentityState::NeedSetup => self.identity_state = IdentityState::NeedPin,
             IdentityState::NeedPin => {
                 self.identity_state = if self.initialization {
-                    IdentityState::NeedPki
+                    IdentityState::NeedFirstInitializationIdentity
                 } else {
                     IdentityState::NeedAuthentikey
                 }
             }
-            IdentityState::NeedPki => {
-                self.identity_state = IdentityState::NeedInitializationAuthentikey
+            IdentityState::NeedFirstInitializationIdentity => {
+                self.identity_state = IdentityState::NeedSecondInitializationIdentity
             }
-            IdentityState::NeedInitializationAuthentikey => {
+            IdentityState::NeedSecondInitializationIdentity => {
                 self.identity_state = IdentityState::NeedBinding
             }
             IdentityState::NeedAuthentikey => self.identity_state = IdentityState::NeedBinding,

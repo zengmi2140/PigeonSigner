@@ -18,11 +18,12 @@ pub use factory_reset::{
     FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
 };
 pub use initialization::{
-    ExpectedCardAccount, InitializationCardState, InitializationError, InitializationPinKind,
-    InitializationProgress, InitializationSession, InitializationTermination,
+    CardRandomAvailability, ExpectedCardAccount, InitializationCardState, InitializationError,
+    InitializationPinKind, InitializationProgress, InitializationSession,
+    InitializationTermination,
 };
 pub use profile::CardProfile;
-pub use secret::SecretPin;
+pub use secret::{CardRandom, SecretPin};
 pub use signer::{CardIdentity, ConfirmedCardIdentity, SatochipSigner};
 
 pub(crate) use error::ProtocolError;

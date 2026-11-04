@@ -49,6 +49,41 @@ impl SecretBuffer {
     }
 }
 
+/// One card contribution, transferable only inside Rust and never cloneable.
+pub struct CardRandom(Zeroizing<[u8; 32]>);
+
+impl CardRandom {
+    pub(crate) fn from_slice(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() != 32 {
+            return None;
+        }
+        let mut value = Self(Zeroizing::new([0; 32]));
+        value.0.copy_from_slice(bytes);
+        Some(value)
+    }
+
+    /// Consume the card buffer; the source is wiped before returning ownership.
+    pub fn into_bytes(mut self) -> Zeroizing<[u8; 32]> {
+        let bytes = Zeroizing::new(*self.0);
+        self.0.zeroize();
+        bytes
+    }
+}
+
+impl fmt::Debug for CardRandom {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for CardRandom {
+    fn drop(&mut self) {
+        self.0.zeroize();
+        #[cfg(test)]
+        assert!(self.0.iter().all(|byte| *byte == 0));
+    }
+}
+
 /// PIN bytes held only while one explicit card authorization is in progress.
 pub struct SecretPin(Zeroizing<Vec<u8>>);
 
@@ -183,5 +218,20 @@ mod initialization_secret_tests {
         };
         assert_eq!(format!("{secrets:?}"), "<redacted>");
         drop(secrets);
+    }
+}
+
+#[cfg(test)]
+mod card_random_tests {
+    use super::*;
+
+    #[test]
+    fn card_random_redacts_transfers_and_wipes_on_drop() {
+        assert!(CardRandom::from_slice(&[7; 31]).is_none());
+        assert!(CardRandom::from_slice(&[7; 33]).is_none());
+        let random = CardRandom::from_slice(&[7; 32]).unwrap();
+        assert_eq!(format!("{random:?}"), "<redacted>");
+        assert_eq!(*random.into_bytes(), [7; 32]);
+        drop(CardRandom::from_slice(&[9; 32]).unwrap());
     }
 }
