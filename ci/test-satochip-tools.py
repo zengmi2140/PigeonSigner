@@ -9,11 +9,68 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class Tools(unittest.TestCase):
+    def test_cleanup_binds_identity_and_never_replays_unknown_reset(self):
+        spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")
+        reference = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reference)
+        expected = bytes.fromhex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        class Key:
+            def get_public_key_bytes(self, compressed=True):
+                return expected
+        class Connector:
+            resets = 0
+            unknown = False
+            def card_export_authentikey(self):
+                return Key()
+            def card_reset_factory_v3(self):
+                self.resets += 1
+                return [], 0x90 if not self.unknown else 0x6f, 0
+            def card_get_status(self):
+                return [], 0x90, 0, {"setup_done": False, "is_seeded": False}
+        cc = Connector()
+        with self.assertRaises(RuntimeError):
+            reference.reset_once(cc, b"wrong card")
+        self.assertEqual(cc.resets, 0)
+        reference.reset_once(cc, expected)
+        self.assertEqual(cc.resets, 1)
+        with self.assertRaises(RuntimeError):
+            cc.card_initiate_secure_channel()
+        cc = Connector()
+        cc.unknown = True
+        with self.assertRaises(RuntimeError):
+            reference.reset_once(cc, expected)
+        self.assertEqual(cc.resets, 1)
+
+    def test_lazy_and_eager_channel_bootstrap_before_pin(self):
+        spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")
+        reference = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(reference)
+        class Channel:
+            initialized_secure_channel = True
+        class Connector:
+            card_present = True
+            needs_secure_channel = True
+            sc = None
+            opened = 0
+            def card_initiate_secure_channel(self):
+                self.opened += 1
+                self.sc = Channel()
+        cc = Connector()
+        reference.wait_for_channel(cc)
+        self.assertEqual(cc.opened, 1)
+        reference.wait_for_channel(cc)
+        self.assertEqual(cc.opened, 1)
+        cc = Connector()
+        with patch.object(reference.time, "sleep", side_effect=lambda _: setattr(cc, "sc", Channel())):
+            reference.wait_for_channel(cc, "0.12")
+        self.assertEqual(cc.opened, 0)
+
     def test_runtime_selection_and_digest_rejection(self):
         script = ROOT / "ci/satochip-reference.py"
         for profile, tag in [("0.12", "v0.12.6"), ("0.16", "v0.18.5")]:

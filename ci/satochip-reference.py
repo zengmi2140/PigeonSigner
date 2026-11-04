@@ -58,10 +58,74 @@ def guard_pin_entry(connector):
     connector.card_verify_PIN_simple = once
 
 
+def wait_for_channel(cc, profile="0.16"):
+    # 0.18.5 selects and reads status in its monitor thread, but opens the
+    # secure channel lazily. Finish that read-only bootstrap before the PIN
+    # guard forbids channel recovery. 0.12.6 may already have opened it.
+    for _ in range(100):
+        if profile == "0.12":
+            # The old monitor opens its own channel: never race its handshake.
+            if cc.sc is not None and cc.sc.initialized_secure_channel:
+                return
+        elif cc.card_present and cc.needs_secure_channel is not None:
+            if cc.sc is None or not cc.sc.initialized_secure_channel:
+                cc.card_initiate_secure_channel()
+            return
+        time.sleep(0.1)
+    raise RuntimeError("reference card not ready")
+
+
+def reset_once(cc, trusted):
+    # Bind this irreversible command to the card used by the Rust judge.
+    # Never recover/replay even the identity read after channel loss.
+    def refuse_recovery(*args, **kwargs):
+        raise RuntimeError("reset channel recovery disabled")
+    cc.card_initiate_secure_channel = refuse_recovery
+    actual = cc.card_export_authentikey().get_public_key_bytes(compressed=True)
+    if actual != trusted:
+        raise RuntimeError("cleanup card identity mismatch; nothing erased")
+    _, sw1, sw2 = cc.card_reset_factory_v3()
+    if (sw1, sw2) != (0x90, 0):
+        raise RuntimeError("reset result unknown; do not resend")
+    _, sw1, sw2, status = cc.card_get_status()
+    if (sw1, sw2) != (0x90, 0) or status["setup_done"] or status["is_seeded"]:
+        raise RuntimeError("blank state not confirmed; do not resend")
+
+
+def reset_public_test_card(trusted):
+    if os.environ.get("OMS_P8_PHYSICAL_CARD") != "initialize-public-fixture-and-reset":
+        raise RuntimeError("explicit test-card reset consent required")
+    from smartcard.System import readers
+    if len(readers()) != 1 or "ACR39U" not in str(readers()[0]):
+        raise RuntimeError("exactly one ACR39U reader required")
+    from pysatochip.CardConnector import CardConnector
+    from pysatochip.ecc import ECPubkey
+    if len(trusted) != 33:
+        raise RuntimeError("expected test-card identity required")
+    guard_pin_entry(CardConnector)
+    cc = CardConnector(loglevel=logging.CRITICAL, card_filter="satochip")
+    try:
+        cc.parser.authentikey = ECPubkey(trusted)
+        cc.parser.authentikey_from_storage = cc.parser.authentikey
+        cc.parser.authentikey_coordx = list(trusted[1:])
+        wait_for_channel(cc)
+        _, sw1, sw2, status = cc.card_get_status()
+        if (sw1, sw2) != (0x90, 0) or tuple(status[k] for k in (
+                "protocol_major_version", "protocol_minor_version", "applet_major_version", "applet_minor_version")) != (0, 16, 0, 1):
+            raise RuntimeError("reset profile mismatch")
+        reset_once(cc, trusted)
+        print("REFERENCE_RESET_ONCE_AND_BLANK_READBACK_PASS")
+    finally:
+        cc.cardmonitor.deleteObserver(cc.cardobserver)
+        cc.card_disconnect()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=("0.12", "0.16"), default="0.12")
     parser.add_argument("--check-runtime", action="store_true", help="verify pinned runtime files without importing or accessing a card")
+    parser.add_argument("--verify-signatures", action="store_true", help="independently verify public Rust signature records from stdin; no card access")
+    parser.add_argument("--reset-public-test-card", action="store_true", help="DESTRUCTIVE: owner-authorized 0.16 ACR39U test-card cleanup, requires OMS_P8_PHYSICAL_CARD consent")
     parser.add_argument("trusted", nargs="?")
     parser.add_argument("fingerprint", nargs="?")
     parser.add_argument("xpub", nargs="?")
@@ -69,6 +133,16 @@ def main():
     version = select_runtime(args.profile)
     if args.check_runtime:
         print(f"REFERENCE_RUNTIME_PASS {args.profile} {version}")
+        return
+    if args.verify_signatures:
+        verify_signature_records(json.load(sys.stdin))
+        return
+    if args.reset_public_test_card:
+        if args.profile != "0.16":
+            raise RuntimeError("only the 0.16 test card may be reset")
+        if args.trusted is None:
+            parser.error("expected test-card Authentikey is required for cleanup")
+        reset_public_test_card(bytes.fromhex(args.trusted))
         return
     if not all((args.trusted, args.fingerprint, args.xpub)):
         parser.error("trusted, fingerprint and xpub are required for the card judge")
@@ -95,13 +169,8 @@ def main():
         del pin[-1:]
     cc = None
     try:
-        cc = CardConnector(loglevel=logging.CRITICAL)
-        for _ in range(100):
-            if cc.sc is not None and cc.sc.initialized_secure_channel:
-                break
-            time.sleep(0.1)
-        else:
-            raise RuntimeError("reference channel not ready")
+        cc = CardConnector(loglevel=logging.CRITICAL, card_filter="satochip")
+        wait_for_channel(cc, args.profile)
         _, sw1, sw2, status = cc.card_get_status()
         expected = (0, 12, 0, 5) if args.profile == "0.12" else (0, 16, 0, 1)
         actual = tuple(status[key] for key in ("protocol_major_version", "protocol_minor_version", "applet_major_version", "applet_minor_version"))
@@ -136,6 +205,27 @@ def main():
         if cc is not None:
             cc.cardmonitor.deleteObserver(cc.cardobserver)
             cc.card_disconnect()
+
+
+def verify_signature_records(records):
+    from ecdsa import SECP256k1, VerifyingKey, BadSignatureError
+    from ecdsa.util import sigdecode_der
+    digest = hashlib.sha256(b"Open Mobile Signer stage 4 shared digest").digest()
+    if len(records) != 3:
+        raise RuntimeError("expected three public signature records")
+    for record in records:
+        key = VerifyingKey.from_string(bytes.fromhex(record["public_key"]), curve=SECP256k1)
+        signature = bytes.fromhex(record["signature"])
+        if not key.verify_digest(signature, digest, sigdecode=sigdecode_der):
+            raise RuntimeError("Rust signature invalid")
+        damaged = bytearray(digest)
+        damaged[0] ^= 1
+        try:
+            key.verify_digest(signature, bytes(damaged), sigdecode=sigdecode_der)
+        except BadSignatureError:
+            continue
+        raise RuntimeError("negative signature judge accepted a changed digest")
+    print("RUST_SIGNATURES_INDEPENDENTLY_VERIFIED 3; CHANGED_DIGEST_REJECTED 3")
 
 
 if __name__ == "__main__":
