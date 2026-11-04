@@ -1,10 +1,11 @@
 //! Card initialization assembly: seed entry, public expectations and the Satochip
 //! write session. Platform code only sees word indices, progress and public results.
 
-use crate::secret::SessionPin;
+use crate::secret::{SessionPin, SetupEntropy};
 use crate::{
-    AppNetwork, CardChannelAdapter, CardInitBackupEntry, CardInitGeneration, CardInitMaterial,
-    CardInitSession, CardSetupSession, ImportStep, PendingCardPin,
+    AppNetwork, CardChannelAdapter, CardEntropyHandle, CardInitBackupEntry, CardInitMaterial,
+    CardInitSession, CardProfile, CardRandomAvailability, CardSetupSession, ImportStep,
+    PendingCardPin,
 };
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as SignerCardChannel;
@@ -14,8 +15,8 @@ use oms_signer_satochip::{
     SecretPin,
 };
 use oms_signer_seed::{
-    CardInitializationMaterial, ExpectedInitializationAccount, GeneratedMnemonic, GenerationError,
-    ImportError, ImportStage, Passphrase, SeedError, SeedImport,
+    CardInitializationMaterial, ExpectedInitializationAccount, GenerationError, ImportError,
+    ImportStage, Passphrase, SeedError, SeedImport,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 use zeroize::Zeroizing;
@@ -96,6 +97,8 @@ pub enum CardInitError {
     RiskDeclined,
     CardAppletUnavailable,
     CardUnsupportedProfile,
+    CardProfileMismatch,
+    CardNfcDisabled,
     CardTwoFactorEnabled,
     CardPinRejected,
     CardPinBlocked,
@@ -190,6 +193,8 @@ fn map_satochip_error(error: SatochipError) -> CardInitError {
         SatochipError::UnsupportedApplet
         | SatochipError::UnsupportedProtocol
         | SatochipError::SecureChannelNotRequired => CardInitError::CardUnsupportedProfile,
+        SatochipError::ProfileMismatch => CardInitError::CardProfileMismatch,
+        SatochipError::NfcDisabled => CardInitError::CardNfcDisabled,
         SatochipError::TwoFactorEnabled => CardInitError::CardTwoFactorEnabled,
         SatochipError::WrongPin => CardInitError::CardPinRejected,
         SatochipError::PinBlocked => CardInitError::CardPinBlocked,
@@ -280,7 +285,15 @@ pub(crate) type CardFactory = dyn Fn(
 pub fn inspect_initialization_card(
     channel: Arc<CardChannelAdapter>,
 ) -> Result<CardInitCardState, CardInitError> {
-    let result = InitializationSession::inspect(channel.as_ref());
+    inspect_initialization_card_for_profile(channel, CardProfile::V0_12)
+}
+
+#[uniffi::export]
+pub fn inspect_initialization_card_for_profile(
+    channel: Arc<CardChannelAdapter>,
+    profile: CardProfile,
+) -> Result<CardInitCardState, CardInitError> {
+    let result = InitializationSession::inspect_for_profile(channel.as_ref(), profile.into());
     SignerCardChannel::close(channel.as_ref());
     Ok(match result? {
         InitializationCardState::NeedsSetup => CardInitCardState::NeedsSetup,
@@ -289,14 +302,14 @@ pub fn inspect_initialization_card(
     })
 }
 
-fn account_path(
+pub(crate) fn account_path(
     network: AppNetwork,
     account: u32,
 ) -> Result<oms_signer_api::DerivationPath, CardInitError> {
     bip84_account_path(network.into(), account).map_err(|_| CardInitError::InvalidAccount)
 }
 
-fn material_handle(
+pub(crate) fn material_handle(
     material: CardInitializationMaterial,
     network: AppNetwork,
     account: u32,
@@ -331,71 +344,6 @@ fn account_view(
 
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, CardInitError> {
     mutex.lock().map_err(|_| CardInitError::Internal)
-}
-
-#[uniffi::export]
-impl CardInitGeneration {
-    /// Generates a new 12- or 24-word mnemonic from the operating system CSPRNG.
-    #[uniffi::constructor]
-    pub fn new(word_count: u32) -> Result<Arc<Self>, CardInitError> {
-        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
-        Ok(Arc::new(Self {
-            mnemonic: Mutex::new(GeneratedMnemonic::generate(count)?),
-        }))
-    }
-
-    /// Erases the current words and any reentry, then generates again.
-    pub fn regenerate(&self, word_count: u32) -> Result<(), CardInitError> {
-        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
-        Ok(lock(&self.mnemonic)?.regenerate(count)?)
-    }
-
-    pub fn word_count(&self) -> Result<u32, CardInitError> {
-        Ok(lock(&self.mnemonic)?.word_count() as u32)
-    }
-
-    /// One BIP39 word index for the zero-based position, for controlled drawing.
-    pub fn word_at(&self, position: u32) -> Result<u16, CardInitError> {
-        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
-        Ok(lock(&self.mnemonic)?.word_at(position)?)
-    }
-
-    pub fn set_verification_word(&self, position: u32, index: u16) -> Result<(), CardInitError> {
-        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
-        Ok(lock(&self.mnemonic)?.set_verification_word(position, index)?)
-    }
-
-    pub fn verify_backup(&self) -> Result<(), CardInitError> {
-        Ok(lock(&self.mnemonic)?.verify_backup()?)
-    }
-
-    /// An empty passphrase and confirmation is the explicit no-passphrase choice.
-    pub fn finish(
-        &self,
-        passphrase: Vec<u8>,
-        confirmation: Vec<u8>,
-        network: AppNetwork,
-        account: u32,
-    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
-        let passphrase = Passphrase::from_bytes(passphrase);
-        let confirmation = Passphrase::from_bytes(confirmation);
-        let path = account_path(network, account)?;
-        let core_network: oms_core::Network = network.into();
-        let material = lock(&self.mnemonic)?.finish(
-            passphrase,
-            confirmation,
-            core_network.to_bitcoin(),
-            &path,
-        )?;
-        material_handle(material, network, account)
-    }
-
-    pub fn cancel(&self) {
-        self.mnemonic
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .cancel();
-    }
 }
 
 #[uniffi::export]
@@ -509,6 +457,16 @@ impl CardInitMaterial {
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
+        self.begin_for_profile(pin, confirmation, pin_kind, CardProfile::V0_12)
+    }
+
+    pub fn begin_for_profile(
+        self: Arc<Self>,
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+        profile: CardProfile,
+    ) -> Result<Arc<CardInitSession>, CardInitError> {
         if pin_kind != CardInitPinKind::Existing {
             pin.cancel();
             if let Some(confirmation) = confirmation {
@@ -516,10 +474,15 @@ impl CardInitMaterial {
             }
             return Err(CardInitError::CardStateChanged);
         }
-        self.begin_using(pin, confirmation, pin_kind, &|seed, pin, kind, expected| {
-            InitializationSession::new(seed, pin, kind, expected)
-                .map(|session| Box::new(session) as Box<dyn InitializationCard>)
-        })
+        self.begin_using(
+            pin,
+            confirmation,
+            pin_kind,
+            &move |seed, pin, kind, expected| {
+                InitializationSession::new_for_profile(seed, pin, kind, expected, profile.into())
+                    .map(|session| Box::new(session) as Box<dyn InitializationCard>)
+            },
+        )
     }
 
     pub fn cancel(&self) {
@@ -634,6 +597,16 @@ impl CardSetupSession {
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
     ) -> Result<Arc<Self>, CardInitError> {
+        Self::new_for_profile(pin, confirmation, pin_kind, CardProfile::V0_12)
+    }
+
+    #[uniffi::constructor]
+    pub fn new_for_profile(
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+        profile: CardProfile,
+    ) -> Result<Arc<Self>, CardInitError> {
         let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
         let confirmation = confirmation
             .map(|value| value.take().map_err(|_| CardInitError::InvalidPin))
@@ -641,7 +614,8 @@ impl CardSetupSession {
         let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
         let secret = pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?;
         Ok(Arc::new(Self {
-            card: InitializationSession::new_setup(secret, kind),
+            card: InitializationSession::new_setup_for_profile(secret, kind, profile.into()),
+            entropy: Mutex::new(SetupEntropy::default()),
         }))
     }
 
@@ -672,11 +646,73 @@ impl CardSetupSession {
         Ok(self.card.finish_setup()?.into())
     }
 
+    pub fn card_random_availability(&self) -> Result<CardRandomAvailability, CardInitError> {
+        Ok(self.card.card_random_availability()?.into())
+    }
+
+    pub fn card_random_failure(&self) -> Result<Option<CardInitError>, CardInitError> {
+        Ok(self.card.card_random_failure()?.map(Into::into))
+    }
+
+    pub fn set_card_random_retry_pin(&self, pin: Arc<PendingCardPin>) -> Result<(), CardInitError> {
+        let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
+        self.card
+            .set_card_random_retry_pin(pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?)?;
+        Ok(())
+    }
+
+    pub fn retry_card_random(
+        &self,
+        channel: Arc<CardChannelAdapter>,
+    ) -> Result<CardInitStep, CardInitError> {
+        let result = self.card.retry_card_random(channel.clone());
+        if result.is_err() {
+            SignerCardChannel::close(channel.as_ref());
+        }
+        Ok(result?.into())
+    }
+
+    pub fn confirm_phone_only(&self, accepted: bool) -> Result<CardInitStep, CardInitError> {
+        Ok(self.card.confirm_phone_only(accepted)?.into())
+    }
+
+    pub fn finish_setup_for_import(&self) -> Result<CardInitStep, CardInitError> {
+        let step = self.card.finish_setup_for_import()?;
+        if let Some(handle) = lock(&self.entropy)?.handle.as_ref() {
+            handle.end_session();
+        }
+        Ok(step.into())
+    }
+
+    /// Transfer to an opaque handle exactly once, serialized against cancellation.
+    pub fn take_card_entropy(&self) -> Result<Arc<CardEntropyHandle>, CardInitError> {
+        let mut state = lock(&self.entropy)?;
+        if state.ended {
+            return Err(CardInitError::Ended);
+        }
+        if state.handle.is_some() {
+            return Err(CardInitError::InvalidState);
+        }
+        let card = self.card.take_card_random()?;
+        let handle =
+            CardEntropyHandle::new(oms_signer_seed::ExternalEntropy::new(card.into_bytes()));
+        state.handle = Some(Arc::clone(&handle));
+        Ok(handle)
+    }
+
     pub fn setup_sent(&self) -> bool {
         self.card.setup_sent()
     }
 
     pub fn cancel(&self) {
+        let handle = {
+            let mut state = self.entropy.lock().unwrap_or_else(|e| e.into_inner());
+            state.ended = true;
+            state.handle.take()
+        };
+        if let Some(handle) = handle {
+            handle.end_session();
+        }
         self.card.cancel();
     }
 }

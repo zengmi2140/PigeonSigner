@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use bip39::Language;
 use oms_ffi::{
-    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitAccount,
-    CardInitBackupEntry, CardInitCardState, CardInitError, CardInitMaterial, CardInitOutcome,
-    CardInitPinKind, CardInitSession, CardInitStep, CardSetupSession, PendingCardPin,
-    inspect_initialization_card,
+    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardEntropyHandle,
+    CardInitAccount, CardInitBackupEntry, CardInitCardState, CardInitError, CardInitGeneration,
+    CardInitMaterial, CardInitOutcome, CardInitPinKind, CardInitSession, CardInitStep, CardProfile,
+    CardRandomAvailability, CardSetupSession, PendingCardPin,
+    inspect_initialization_card_for_profile,
 };
 use oms_signer_api::ChannelError;
 use zeroize::Zeroizing;
@@ -27,6 +28,8 @@ pub(crate) struct Options {
     pub account: u32,
     pub word_count: usize,
     pub passphrase: bool,
+    pub profile: CardProfile,
+    pub generate: bool,
 }
 
 pub(crate) trait Console {
@@ -47,7 +50,7 @@ pub(crate) fn run(
     options: &Options,
 ) -> Result<CardInitAccount, String> {
     console.line("Insert the card to set up, then press Enter")?;
-    let state = inspect_initialization_card(cards.present()?)
+    let state = inspect_initialization_card_for_profile(cards.present()?, options.profile)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     let (pin, confirmation, kind) = match state {
         CardInitCardState::Seeded => {
@@ -72,7 +75,7 @@ pub(crate) fn run(
             )
         }
     };
-    let setup = CardSetupSession::new(pin, confirmation, kind)
+    let setup = CardSetupSession::new_for_profile(pin, confirmation, kind, options.profile)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     console.show(RISK_PROMPT);
     let answer = console.line("Type yes to set up or verify this card: ")?;
@@ -87,11 +90,15 @@ pub(crate) fn run(
             return Err("unexpected setup step".to_owned());
         }
         let step = setup.verify_identity().map_err(|error| describe(&error))?;
-        if step != CardInitStep::AwaitingRiskConfirmation {
-            return Err("unexpected setup identity step".to_owned());
-        }
-        let step = setup.finish_setup().map_err(|error| describe(&error))?;
-        if step != CardInitStep::Completed {
+        if options.profile == CardProfile::V0_12 {
+            if step != CardInitStep::AwaitingRiskConfirmation {
+                return Err("unexpected setup identity step".to_owned());
+            }
+            setup.finish_setup().map_err(|error| describe(&error))?;
+        } else if !matches!(
+            step,
+            CardInitStep::Completed | CardInitStep::AwaitingRiskConfirmation
+        ) {
             return Err("unexpected setup completion step".to_owned());
         }
         Ok(())
@@ -107,10 +114,26 @@ pub(crate) fn run(
             format!("{error}; no seed was sent")
         });
     }
-    setup.cancel();
     console
         .show("Card PIN is set and identity checked; no seed was sent. Prepare the backup next.");
-    let material = enter_backup(console, options)?;
+    let entropy = if options.profile == CardProfile::V0_16 {
+        if options.generate {
+            choose_entropy(console, cards, &setup)?
+        } else {
+            setup
+                .finish_setup_for_import()
+                .map_err(|error| describe(&error))?;
+            None
+        }
+    } else {
+        None
+    };
+    let material = if options.generate {
+        generate_backup(console, options, entropy)?
+    } else {
+        enter_backup(console, options)?
+    };
+    setup.cancel();
     let account = material.account();
     console.show(&format!(
         "Backup account: master fingerprint {}, path {}, {}",
@@ -118,8 +141,10 @@ pub(crate) fn run(
         account.path,
         account.account_xpub
     ));
-    console.line("Insert the same set-up card to write the seed, then press Enter")?;
-    match inspect_initialization_card(cards.present()?).map_err(|error| describe(&error))? {
+    console.line("Insert a set-up card to write the seed, then press Enter")?;
+    match inspect_initialization_card_for_profile(cards.present()?, options.profile)
+        .map_err(|error| describe(&error))?
+    {
         CardInitCardState::NeedsSeed => {}
         CardInitCardState::NeedsSetup => {
             return Err("the card is not set up; no seed was sent".to_owned());
@@ -130,12 +155,170 @@ pub(crate) fn run(
     }
     let pin = read_pin(console, "Card PIN (input hidden): ")?;
     let session = material
-        .begin(pin, None, CardInitPinKind::Existing)
+        .begin_for_profile(pin, None, CardInitPinKind::Existing, options.profile)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     match drive(console, cards, &session) {
         Ok(()) => Ok(session.account()),
         Err(error) => Err(format!("{error}. {}", outcome_text(session.cancel()))),
     }
+}
+
+fn choose_entropy(
+    console: &mut dyn Console,
+    cards: &mut dyn CardSource,
+    setup: &CardSetupSession,
+) -> Result<Option<Arc<CardEntropyHandle>>, String> {
+    let mut retry_pin_supplied = false;
+    loop {
+        let availability = setup
+            .card_random_availability()
+            .map_err(|error| describe(&error))?;
+        if availability == CardRandomAvailability::Collected {
+            console.show("Entropy source: phone + card. Card randomness quality is not verified.");
+            return setup
+                .take_card_entropy()
+                .map(Some)
+                .map_err(|error| describe(&error));
+        }
+        console.show(match availability {
+            CardRandomAvailability::Disabled => {
+                "The card reports randomness disabled; external tools may enable it."
+            }
+            CardRandomAvailability::Blocked => {
+                "The card reports randomness blocked; factory reset is required to restore it."
+            }
+            CardRandomAvailability::Unavailable => {
+                "Card randomness is unavailable; the reason is unspecified."
+            }
+            CardRandomAvailability::Failed => {
+                "Fetching card randomness failed. You may retry with the same card."
+            }
+            _ => return Err("unexpected card randomness state".to_owned()),
+        });
+        let answer = console.line(if availability == CardRandomAvailability::Failed {
+            "Type phone to confirm phone-only 24-word generation, retry to fetch again, or cancel: "
+        } else {
+            "Type phone to confirm phone-only 24-word generation, or cancel: "
+        })?;
+        if answer.trim() == "phone" {
+            setup
+                .confirm_phone_only(true)
+                .map_err(|error| describe(&error))?;
+            console.show("Entropy source: phone only.");
+            return Ok(None);
+        }
+        if answer.trim() != "retry" || availability != CardRandomAvailability::Failed {
+            return Err("cancelled; no seed was sent".to_owned());
+        }
+        // Only transport failures retain the backend's session PIN.
+        if setup
+            .card_random_failure()
+            .map_err(|error| describe(&error))?
+            != Some(CardInitError::CardChannelFailed)
+            && !retry_pin_supplied
+        {
+            setup
+                .set_card_random_retry_pin(read_pin(console, "Card PIN (input hidden): ")?)
+                .map_err(|error| describe(&error))?;
+            retry_pin_supplied = true;
+        }
+        let answer = console
+            .line("Present the same card, then press Enter to fetch randomness or type cancel: ")?;
+        if answer.trim() == "cancel" {
+            return Err("cancelled; no seed was sent".to_owned());
+        }
+        let channel = match cards.present() {
+            Ok(channel) => channel,
+            Err(error) => {
+                console.show(&format!(
+                    "Card connection failed ({error}); no PIN was sent. Retry or cancel."
+                ));
+                continue;
+            }
+        };
+        let result = setup.retry_card_random(channel);
+        retry_pin_supplied = false;
+        if let Err(error) = result
+            && setup.progress() != Ok(CardInitStep::AwaitingRiskConfirmation)
+        {
+            return Err(describe(&error));
+        }
+    }
+}
+
+fn generate_backup(
+    console: &mut dyn Console,
+    options: &Options,
+    entropy: Option<Arc<CardEntropyHandle>>,
+) -> Result<Arc<CardInitMaterial>, String> {
+    let generator = if options.profile == CardProfile::V0_16 {
+        CardInitGeneration::new_for_v016(entropy)
+    } else {
+        CardInitGeneration::new(options.word_count as u32)
+    }
+    .map_err(|error| describe(&error))?;
+    loop {
+        let count = generator.word_count().map_err(|error| describe(&error))?;
+        console.show("Write these words on paper. Do not photograph or record this terminal.");
+        for position in 0..count {
+            console.show(&format!("Word {}:", position + 1));
+            let index = generator
+                .word_at(position)
+                .map_err(|error| describe(&error))?;
+            console.show(Language::English.word_list()[usize::from(index)]);
+        }
+        let answer = console
+            .line("Press Enter to verify every word, type regenerate for new words, or cancel: ")?;
+        match answer.trim() {
+            "regenerate" => {
+                if options.profile == CardProfile::V0_16 {
+                    generator.regenerate_v016()
+                } else {
+                    generator.regenerate(options.word_count as u32)
+                }
+                .map_err(|error| describe(&error))?;
+            }
+            "" => break,
+            _ => {
+                generator.cancel();
+                return Err("cancelled; no seed was sent".to_owned());
+            }
+        }
+    }
+    for position in 0..generator.word_count().map_err(|error| describe(&error))? {
+        let mut word = console.hidden(
+            &format!("Reenter word {} (input hidden): ", position + 1),
+            MAX_WORD_BYTES,
+        )?;
+        let index = word_index(&mut word).ok_or("not a BIP39 English word")?;
+        generator
+            .set_verification_word(position, index)
+            .map_err(|error| describe(&error))?;
+    }
+    generator
+        .verify_backup()
+        .map_err(|_| "backup verification failed; no seed was sent".to_owned())?;
+    let mut passphrase = if options.passphrase {
+        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?
+    } else {
+        Zeroizing::new(Vec::new())
+    };
+    let mut confirmation = if options.passphrase {
+        console.hidden(
+            "Repeat BIP39 passphrase (input hidden): ",
+            MAX_PASSPHRASE_BYTES,
+        )?
+    } else {
+        Zeroizing::new(Vec::new())
+    };
+    generator
+        .finish(
+            std::mem::take(&mut *passphrase),
+            std::mem::take(&mut *confirmation),
+            options.network,
+            options.account,
+        )
+        .map_err(|error| describe(&error))
 }
 
 fn enter_backup(
@@ -278,9 +461,11 @@ pub(crate) fn describe(error: &CardInitError) -> String {
         }
         CardInitError::CardChannelFailed => "card connection failed".to_owned(),
         CardInitError::CardUnsupportedProfile => {
-            "unsupported card (requires Satochip protocol 0.12 / applet 0.5 with secure channel)"
+            "unsupported card (requires Satochip protocol 0.12 / applet 0.5 or 0.16 / applet 0.1 with secure channel)"
                 .to_owned()
         }
+        CardInitError::CardProfileMismatch => "card version differs from --card-profile; no PIN was sent".to_owned(),
+        CardInitError::CardNfcDisabled => "card NFC is unavailable; use a reader and external tools".to_owned(),
         CardInitError::CardTwoFactorEnabled => "the card has 2FA enabled".to_owned(),
         CardInitError::CardAppletUnavailable => "no Satochip applet on the card".to_owned(),
         other => format!("card initialization failed ({other:?})"),

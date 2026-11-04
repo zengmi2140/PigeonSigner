@@ -1,7 +1,7 @@
 //! FFI ownership of the selected signer and the card's replaceable tap authorization.
 
 use crate::secret::SessionPin;
-use crate::{CardChannelAdapter, SessionError};
+use crate::{CardChannelAdapter, CardProfile, SessionError};
 use oms_core::CurrentWallet;
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, CardChannel as SignerCardChannel, ChannelError,
@@ -149,6 +149,7 @@ impl RevokedAuthorization {
 
 pub(crate) struct CardBackend {
     pub(crate) trusted_authentikey: [u8; 33],
+    pub(crate) profile: CardProfile,
     generation: Arc<AtomicU64>,
     authorization: Mutex<AuthorizationState>,
     session_pin: Mutex<Option<SessionPin>>,
@@ -160,12 +161,22 @@ impl CardBackend {
         Self::with_session_pin(trusted_authentikey, None)
     }
 
+    #[cfg(test)]
     pub(crate) fn with_session_pin(
         trusted_authentikey: [u8; 33],
         session_pin: Option<SessionPin>,
     ) -> Arc<Self> {
+        Self::with_profile(trusted_authentikey, session_pin, CardProfile::V0_12)
+    }
+
+    pub(crate) fn with_profile(
+        trusted_authentikey: [u8; 33],
+        session_pin: Option<SessionPin>,
+        profile: CardProfile,
+    ) -> Arc<Self> {
         Arc::new(Self {
             trusted_authentikey,
+            profile,
             generation: Arc::new(AtomicU64::new(0)),
             authorization: Mutex::new(AuthorizationState::default()),
             session_pin: Mutex::new(session_pin),
@@ -367,9 +378,14 @@ pub(crate) fn authorize_card(
 pub(crate) fn authorize_card_first_use(
     channel: Arc<CardChannelAdapter>,
     pin: SecretPin,
+    profile: CardProfile,
 ) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
     let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let (signer, identity) = match SatochipSigner::authorize_first_use(signer_channel, pin) {
+    let (signer, identity) = match SatochipSigner::authorize_first_use_for_profile(
+        signer_channel,
+        pin,
+        profile.into(),
+    ) {
         Ok((signer, identity)) => (Arc::new(signer), identity),
         Err(error) => {
             channel.close();
@@ -388,11 +404,13 @@ pub(crate) fn authorize_card_first_use(
 
 pub(crate) fn card_identity(
     trusted_authentikey: &[u8],
+    profile: CardProfile,
 ) -> Result<([u8; 33], ConfirmedCardIdentity), SessionError> {
     let bytes =
         <[u8; 33]>::try_from(trusted_authentikey).map_err(|_| SessionError::InvalidCardIdentity)?;
     let identity =
-        ConfirmedCardIdentity::from_trusted_authentikey(&bytes).map_err(map_card_error)?;
+        ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&bytes, profile.into())
+            .map_err(map_card_error)?;
     Ok((bytes, identity))
 }
 
@@ -406,9 +424,9 @@ pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
         SatochipError::Uninitialized | SatochipError::SetupIncomplete => {
             SessionError::CardUninitialized
         }
-        SatochipError::ProfileMismatch
-        | SatochipError::NfcDisabled
-        | SatochipError::UnsupportedApplet
+        SatochipError::ProfileMismatch => SessionError::CardProfileMismatch,
+        SatochipError::NfcDisabled => SessionError::CardNfcDisabled,
+        SatochipError::UnsupportedApplet
         | SatochipError::UnsupportedProtocol
         | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedProfile,
         SatochipError::TwoFactorEnabled => SessionError::CardTwoFactorEnabled,

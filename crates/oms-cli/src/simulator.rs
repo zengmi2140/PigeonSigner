@@ -26,9 +26,16 @@ pub(crate) struct Simulator {
 }
 
 impl Simulator {
-    pub(crate) fn start(classpath: &str) -> Result<Arc<Self>, String> {
-        let mut child = Command::new("java")
-            .args(["-cp", classpath, "SatochipSimBridge"])
+    fn start_for_profile(
+        classpath: &str,
+        profile: oms_ffi::CardProfile,
+    ) -> Result<Arc<Self>, String> {
+        let mut command = Command::new("java");
+        command.args(["-cp", classpath, "SatochipSimBridge"]);
+        if profile == oms_ffi::CardProfile::V0_16 {
+            command.args(["org.satochip.applet.Satochip", "5361746F4368697000"]);
+        }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -57,11 +64,18 @@ impl Simulator {
         }))
     }
 
+    #[cfg(test)]
     pub(crate) fn from_environment() -> Result<Arc<Self>, String> {
+        Self::from_environment_for_profile(oms_ffi::CardProfile::V0_12)
+    }
+
+    pub(crate) fn from_environment_for_profile(
+        profile: oms_ffi::CardProfile,
+    ) -> Result<Arc<Self>, String> {
         let classpath = std::env::var(CLASSPATH_ENV).map_err(|_| {
             format!("{CLASSPATH_ENV} is not set; run ci/satochip-sim/build.sh first")
         })?;
-        Self::start(&classpath)
+        Self::start_for_profile(&classpath, profile)
     }
 
     /// Presents the card again; earlier taps stop working.

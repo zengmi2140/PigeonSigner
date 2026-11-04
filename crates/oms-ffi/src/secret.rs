@@ -2,10 +2,10 @@
 use crate::backend::SessionBackend;
 use oms_core::CurrentWallet;
 use oms_signer_satochip::SecretPin;
-use oms_signer_seed::{GeneratedMnemonic, SeedImport};
+use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, SeedImport};
 use std::{
     fmt,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak, atomic::AtomicBool},
 };
 use zeroize::Zeroizing;
 
@@ -56,7 +56,40 @@ impl SessionPin {
 /// A freshly generated mnemonic for card initialization; only word indices leave it.
 #[derive(uniffi::Object)]
 pub struct CardInitGeneration {
-    pub(crate) mnemonic: Mutex<GeneratedMnemonic>,
+    pub(crate) generation: Mutex<GenerationState>,
+    pub(crate) mode: GenerationMode,
+    pub(crate) ended: AtomicBool,
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) enum GenerationMode {
+    V0_12,
+    V0_16Phone,
+    V0_16Mixed,
+}
+
+pub(crate) struct GenerationState {
+    pub mnemonic: Option<GeneratedMnemonic>,
+    pub card: Option<ExternalEntropy>,
+}
+
+/// Opaque one-use ownership transfer. No entropy bytes cross UniFFI.
+#[derive(uniffi::Object)]
+pub struct CardEntropyHandle {
+    pub(crate) state: Mutex<EntropyState>,
+}
+
+pub(crate) enum EntropyState {
+    Available(ExternalEntropy),
+    Consumed(Weak<CardInitGeneration>),
+    Discarded,
+    Ended,
+}
+
+#[derive(Default)]
+pub(crate) struct SetupEntropy {
+    pub ended: bool,
+    pub handle: Option<Arc<CardEntropyHandle>>,
 }
 
 /// Existing-backup entry (keyboard or SeedQR) for card initialization.
@@ -86,6 +119,7 @@ pub struct CardInitSession {
 #[derive(uniffi::Object)]
 pub struct CardSetupSession {
     pub(crate) card: oms_signer_satochip::InitializationSession,
+    pub(crate) entropy: Mutex<SetupEntropy>,
 }
 
 pub(crate) struct WalletOperation<'a>(&'a WalletSession);
@@ -172,10 +206,7 @@ impl fmt::Debug for CardSetupSession {
 }
 impl Drop for CardInitGeneration {
     fn drop(&mut self) {
-        self.mnemonic
-            .get_mut()
-            .unwrap_or_else(|e| e.into_inner())
-            .cancel();
+        self.cancel();
     }
 }
 impl Drop for CardInitBackupEntry {
@@ -213,6 +244,37 @@ impl Drop for WalletSession {
 impl Drop for PendingCardPin {
     fn drop(&mut self) {
         self.pin.get_mut().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+impl fmt::Debug for GenerationState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for EntropyState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for SetupEntropy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for CardEntropyHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl Drop for CardEntropyHandle {
+    fn drop(&mut self) {
+        *self.state.get_mut().unwrap_or_else(|e| e.into_inner()) = EntropyState::Discarded;
+    }
+}
+impl Drop for CardSetupSession {
+    fn drop(&mut self) {
+        self.cancel();
     }
 }
 

@@ -2,6 +2,45 @@ use oms_core::{Chain, Network, WalletError};
 use oms_signer_seed::{ImportError, SeedError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardProfile {
+    V0_12,
+    V0_16,
+}
+
+impl From<CardProfile> for oms_signer_satochip::CardProfile {
+    fn from(value: CardProfile) -> Self {
+        match value {
+            CardProfile::V0_12 => Self::V0_12,
+            CardProfile::V0_16 => Self::V0_16,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardRandomAvailability {
+    Collected,
+    Disabled,
+    Blocked,
+    Unavailable,
+    Failed,
+    NotApplicable,
+}
+
+impl From<oms_signer_satochip::CardRandomAvailability> for CardRandomAvailability {
+    fn from(value: oms_signer_satochip::CardRandomAvailability) -> Self {
+        use oms_signer_satochip::CardRandomAvailability as Backend;
+        match value {
+            Backend::Collected => Self::Collected,
+            Backend::Disabled => Self::Disabled,
+            Backend::Blocked => Self::Blocked,
+            Backend::Unavailable => Self::Unavailable,
+            Backend::Failed => Self::Failed,
+            Backend::NotApplicable => Self::NotApplicable,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum AppNetwork {
     Bitcoin,
     Signet,
@@ -119,6 +158,8 @@ pub enum SessionError {
     CardAppletUnavailable,
     CardUninitialized,
     CardUnsupportedProfile,
+    CardProfileMismatch,
+    CardNfcDisabled,
     CardTwoFactorEnabled,
     CardPinRejected,
     CardPinBlocked,

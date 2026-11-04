@@ -144,7 +144,7 @@ impl WalletSession {
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<Self>, SessionError> {
-        let (authorization, authentikey, pin) = authorization.take()?;
+        let (authorization, authentikey, pin, profile) = authorization.take()?;
         let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
             authorization.close(true);
             return Err(SessionError::FingerprintMismatch);
@@ -164,7 +164,7 @@ impl WalletSession {
         // The setup tap proves the current account but is not retained for a
         // later transaction; each signing attempt requires a fresh tap.
         authorization.close(true);
-        let backend = CardBackend::with_session_pin(authentikey, pin);
+        let backend = CardBackend::with_profile(authentikey, pin, profile);
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
@@ -279,7 +279,7 @@ impl WalletSession {
 
         let mut pending_authorization: Option<Arc<CardAuthorization>> = None;
         let result = (|| {
-            let (_, identity) = card_identity(&backend.trusted_authentikey)?;
+            let (_, identity) = card_identity(&backend.trusted_authentikey, backend.profile)?;
             let pin = match &entered {
                 Some(pin) => pin.secret_pin()?,
                 None => backend.session_secret_pin()?,

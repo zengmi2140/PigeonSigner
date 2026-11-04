@@ -5,6 +5,7 @@ uniffi::setup_scaffolding!();
 mod backend;
 mod card;
 mod factory_reset;
+mod generation;
 mod identity;
 mod initialization;
 mod review;
@@ -19,16 +20,16 @@ pub use factory_reset::{
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{
     CardInitAccount, CardInitCardState, CardInitError, CardInitOutcome, CardInitPinKind,
-    CardInitStep, inspect_initialization_card,
+    CardInitStep, inspect_initialization_card, inspect_initialization_card_for_profile,
 };
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
-    CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession, CardSetupSession,
-    PendingCardPin, SeedEntry, Transaction, WalletSession,
+    CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,
+    CardSetupSession, PendingCardPin, SeedEntry, Transaction, WalletSession,
 };
 pub use types::{
-    AccountExportView, AddressChain, AddressMatch, AddressResult, AppNetwork, ImportStep,
-    SessionError, WalletSnapshot,
+    AccountExportView, AddressChain, AddressMatch, AddressResult, AppNetwork, CardProfile,
+    CardRandomAvailability, ImportStep, SessionError, WalletSnapshot,
 };
 
 use zeroizing_alloc::ZeroAlloc;
@@ -66,3 +67,7 @@ mod factory_reset_tests;
 
 mod qr;
 pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};
+
+#[cfg(test)]
+#[path = "../tests/unit/entropy.rs"]
+mod entropy_tests;

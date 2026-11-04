@@ -1,4 +1,5 @@
 use super::*;
+use oms_ffi::inspect_initialization_card;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -116,6 +117,8 @@ fn signet_options() -> Options {
         account: 0,
         word_count: 12,
         passphrase: false,
+        profile: CardProfile::V0_12,
+        generate: false,
     }
 }
 
@@ -482,4 +485,444 @@ fn simulator_lost_import_response_is_resolved_by_readback_after_reconnect() {
     );
     assert_matches_vector(&account);
     assert_card_exports_vector(&simulator, b"123456");
+}
+
+fn modern_options() -> Options {
+    Options {
+        profile: CardProfile::V0_16,
+        ..signet_options()
+    }
+}
+
+fn modern_simulator() -> Arc<crate::simulator::Simulator> {
+    crate::simulator::Simulator::from_environment_for_profile(CardProfile::V0_16).unwrap()
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
+    let simulator = modern_simulator();
+    let mut console =
+        ScriptedConsole::new(&[], &["", "yes", "", "yes"]).with_setup_and_backup(b"123456", true);
+    let account = run(
+        &mut console,
+        &mut SimulatorCards(simulator.clone()),
+        &modern_options(),
+    )
+    .unwrap();
+    assert_matches_vector(&account);
+    let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
+    let authorization = oms_ffi::CardTapAuthorization::first_use_for_profile(
+        tap(),
+        PendingCardPin::new(b"123456".to_vec()).unwrap(),
+        CardProfile::V0_16,
+    )
+    .unwrap();
+    assert_eq!(
+        authorization
+            .read_master_fingerprint(AppNetwork::Signet, 0)
+            .unwrap(),
+        account.master_fingerprint
+    );
+    let identity = authorization.identity();
+    let wallet = oms_ffi::WalletSession::new_card_from_authorization(
+        authorization,
+        account.master_fingerprint.clone(),
+        AppNetwork::Signet,
+        0,
+    )
+    .unwrap();
+    wallet
+        .install_card_authorization_with_session_pin(tap())
+        .unwrap();
+    wallet.close_card_authorization().unwrap();
+    let again = identity
+        .authorize(tap(), PendingCardPin::new(b"123456".to_vec()).unwrap())
+        .unwrap();
+    assert_eq!(
+        again
+            .read_master_fingerprint(AppNetwork::Signet, 0)
+            .unwrap(),
+        account.master_fingerprint
+    );
+    drop(again);
+    wallet.end_session();
+    let reset = oms_ffi::CardResetSession::new_for_profile(oms_ffi::CardResetProfile::V0_16);
+    let tag = vec![1, 2, 3, 4]; // Simulator-only platform tag; never used for a real reader.
+    let progress = reset.inspect(tap(), tag.clone()).unwrap();
+    assert_eq!(progress.total_steps, 1);
+    reset.confirm(true).unwrap();
+    let progress = reset.reset_tap(tap(), tag).unwrap();
+    assert_eq!(progress.step, oms_ffi::CardResetStep::Completed);
+    assert_eq!(progress.completed_rounds, 1);
+    assert_eq!(
+        inspect_initialization_card_for_profile(tap(), CardProfile::V0_16),
+        Ok(CardInitCardState::NeedsSetup)
+    );
+}
+
+struct GeneratedConsole {
+    script: ScriptedConsole,
+    words: Zeroizing<Vec<u16>>,
+}
+impl Console for GeneratedConsole {
+    fn hidden(&mut self, prompt: &str, max_len: usize) -> Result<Zeroizing<Vec<u8>>, String> {
+        if let Some(position) = prompt
+            .strip_prefix("Reenter word ")
+            .and_then(|s| s.split(' ').next())
+            .and_then(|s| s.parse::<usize>().ok())
+        {
+            return Ok(Zeroizing::new(
+                Language::English.word_list()[usize::from(self.words[position - 1])]
+                    .as_bytes()
+                    .to_vec(),
+            ));
+        }
+        self.script.hidden(prompt, max_len)
+    }
+    fn line(&mut self, prompt: &str) -> Result<String, String> {
+        self.script.line(prompt)
+    }
+    fn show(&mut self, text: &str) {
+        if let Some(index) = Language::English.find_word(text) {
+            self.words.push(index);
+        } else {
+            self.script.show(text);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_generates_24_words_with_card_entropy() {
+    let simulator = modern_simulator();
+    let mut console = GeneratedConsole {
+        script: ScriptedConsole::new(
+            &[b"123456", b"123456", b"123456"],
+            &["", "yes", "", "", "yes"],
+        ),
+        words: Zeroizing::new(Vec::new()),
+    };
+    let options = Options {
+        generate: true,
+        ..modern_options()
+    };
+    run(&mut console, &mut SimulatorCards(simulator), &options).unwrap();
+    assert_eq!(console.words.len(), 24);
+    assert!(
+        console
+            .script
+            .shown
+            .iter()
+            .any(|s| s.starts_with("Entropy source: phone + card"))
+    );
+}
+
+#[test]
+fn profile_mismatch_and_nfc_disabled_have_specific_cli_errors() {
+    assert!(describe(&CardInitError::CardProfileMismatch).contains("--card-profile"));
+    assert!(describe(&CardInitError::CardNfcDisabled).contains("external tools"));
+    assert!(describe(&CardInitError::CardUnsupportedProfile).contains("0.16"));
+}
+
+// The simulator provides crypto; this byte transport only injects public failure conditions.
+struct RandomTap {
+    inner: crate::simulator::SimulatorTap,
+    wrapped: AtomicU64,
+    failure: Option<CardChannelError>,
+    policy: Option<u8>,
+    pause: Option<(Arc<std::sync::Barrier>, Arc<std::sync::Barrier>)>,
+}
+impl CardChannel for RandomTap {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        let select = apdu[1] == 0xa4;
+        let random = apdu[1] == 0x82 && self.wrapped.fetch_add(1, Ordering::SeqCst) == 4;
+        let mut response = self.inner.transmit(apdu)?;
+        if select && let Some(policy) = self.policy {
+            response[17] = policy;
+        }
+        if random {
+            if let Some((entered, release)) = &self.pause {
+                entered.wait();
+                release.wait();
+            }
+            if let Some(error) = self.failure {
+                return Err(error);
+            }
+            if self.pause.is_none() && self.policy.is_none() {
+                return Ok(vec![0x9c, 0x4b]);
+            }
+        }
+        Ok(response)
+    }
+    fn is_connected(&self) -> bool {
+        self.inner.is_connected()
+    }
+    fn set_timeout(&self, timeout: u32) -> Result<(), CardChannelError> {
+        self.inner.set_timeout(timeout)
+    }
+    fn close(&self) {
+        self.inner.close();
+    }
+}
+
+fn setup_v016() -> Arc<CardSetupSession> {
+    let pin = || PendingCardPin::new(b"123456".to_vec()).unwrap();
+    let setup = CardSetupSession::new_for_profile(
+        pin(),
+        Some(pin()),
+        CardInitPinKind::New,
+        CardProfile::V0_16,
+    )
+    .unwrap();
+    setup.confirm_risk(true).unwrap();
+    setup
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_ffi_random_retry_preserves_pin_only_after_transport_loss() {
+    for failure in [Some(CardChannelError::Disconnected), None] {
+        let simulator = modern_simulator();
+        let setup = setup_v016();
+        let channel = CardChannelAdapter::new(Box::new(RandomTap {
+            inner: simulator.tap().unwrap(),
+            wrapped: AtomicU64::new(0),
+            failure,
+            policy: None,
+            pause: None,
+        }));
+        setup.connect(channel).unwrap();
+        assert_eq!(
+            setup.verify_identity(),
+            Ok(CardInitStep::AwaitingRiskConfirmation)
+        );
+        assert_eq!(
+            setup.card_random_availability(),
+            Ok(CardRandomAvailability::Failed)
+        );
+        let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
+        if failure.is_none() {
+            assert_eq!(setup.retry_card_random(tap()), Err(CardInitError::NotReady));
+            setup
+                .set_card_random_retry_pin(PendingCardPin::new(b"123456".to_vec()).unwrap())
+                .unwrap();
+        }
+        assert_eq!(setup.retry_card_random(tap()), Ok(CardInitStep::Completed));
+        assert_eq!(
+            setup.card_random_availability(),
+            Ok(CardRandomAvailability::Collected)
+        );
+        let handle = setup.take_card_entropy().unwrap();
+        assert!(setup.take_card_entropy().is_err());
+        let generator = CardInitGeneration::new_for_v016(Some(handle.clone())).unwrap();
+        setup.cancel();
+        assert_eq!(generator.word_at(0), Err(CardInitError::Ended));
+        assert!(CardInitGeneration::new_for_v016(Some(handle)).is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_ffi_fallback_requires_confirmation_and_import_discards_entropy() {
+    for policy in [1, 2] {
+        let simulator = modern_simulator();
+        let setup = setup_v016();
+        setup
+            .connect(CardChannelAdapter::new(Box::new(RandomTap {
+                inner: simulator.tap().unwrap(),
+                wrapped: AtomicU64::new(0),
+                failure: None,
+                policy: Some(policy),
+                pause: None,
+            })))
+            .unwrap();
+        assert_eq!(
+            setup.verify_identity(),
+            Ok(CardInitStep::AwaitingRiskConfirmation)
+        );
+        assert_eq!(
+            setup.card_random_availability(),
+            Ok(if policy == 1 {
+                CardRandomAvailability::Disabled
+            } else {
+                CardRandomAvailability::Blocked
+            })
+        );
+        assert!(setup.take_card_entropy().is_err());
+        assert_eq!(
+            setup.confirm_phone_only(false),
+            Err(CardInitError::RiskDeclined)
+        );
+        assert_eq!(setup.progress(), Ok(CardInitStep::AwaitingRiskConfirmation));
+        assert_eq!(setup.confirm_phone_only(true), Ok(CardInitStep::Completed));
+        assert!(setup.take_card_entropy().is_err());
+    }
+    let simulator = modern_simulator();
+    let setup = setup_v016();
+    setup
+        .connect(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
+        .unwrap();
+    setup.verify_identity().unwrap();
+    let handle = setup.take_card_entropy().unwrap();
+    setup.finish_setup_for_import().unwrap();
+    assert!(CardInitGeneration::new_for_v016(Some(handle)).is_err());
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_ffi_cancel_drops_a_late_random_response() {
+    let simulator = modern_simulator();
+    let setup = setup_v016();
+    let ready = Arc::new(std::sync::Barrier::new(2));
+    let release = Arc::new(std::sync::Barrier::new(2));
+    setup
+        .connect(CardChannelAdapter::new(Box::new(RandomTap {
+            inner: simulator.tap().unwrap(),
+            wrapped: AtomicU64::new(0),
+            failure: None,
+            policy: None,
+            pause: Some((ready.clone(), release.clone())),
+        })))
+        .unwrap();
+    let working = setup.clone();
+    let worker = std::thread::spawn(move || working.verify_identity());
+    ready.wait();
+    setup.cancel();
+    release.wait();
+    assert_eq!(worker.join().unwrap(), Err(CardInitError::Ended));
+    assert!(matches!(
+        setup.take_card_entropy(),
+        Err(CardInitError::Ended)
+    ));
+    assert_eq!(setup.progress(), Ok(CardInitStep::Ended));
+}
+
+#[test]
+fn cli_generation_word_count_is_explicit_about_the_fixed_mode() {
+    for count in ["12", "24"] {
+        let matches = crate::cli()
+            .try_get_matches_from([
+                "oms-cli",
+                "card-init",
+                "--path",
+                "m/84h/1h/0h",
+                "--generate",
+                "--card-profile",
+                "0.16",
+                "--words",
+                count,
+            ])
+            .unwrap();
+        assert!(
+            crate::generation_word_count(matches.subcommand().unwrap().1)
+                .unwrap_err()
+                .contains("fixed at 24")
+        );
+    }
+    let matches = crate::cli()
+        .try_get_matches_from([
+            "oms-cli",
+            "card-init",
+            "--path",
+            "m/84h/1h/0h",
+            "--generate",
+            "--card-profile",
+            "0.16",
+        ])
+        .unwrap();
+    assert!(crate::generation_word_count(matches.subcommand().unwrap().1).is_ok());
+}
+
+struct ResetCards {
+    simulator: Arc<crate::simulator::Simulator>,
+    taps: u32,
+}
+impl CardSource for ResetCards {
+    fn present(&mut self) -> Result<Arc<CardChannelAdapter>, String> {
+        self.taps += 1;
+        if self.taps == 3 {
+            return Err("card temporarily absent".to_owned());
+        }
+        if self.taps == 2 {
+            Ok(CardChannelAdapter::new(Box::new(RandomTap {
+                inner: self.simulator.tap()?,
+                wrapped: AtomicU64::new(4),
+                failure: Some(CardChannelError::Disconnected),
+                policy: None,
+                pause: None,
+            })))
+        } else {
+            Ok(CardChannelAdapter::new(Box::new(self.simulator.tap()?)))
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_desktop_reset_confirms_backup_and_checks_unknown_without_resending() {
+    let simulator = modern_simulator();
+    let mut console =
+        ScriptedConsole::new(&[], &["", "yes", "", "yes"]).with_setup_and_backup(b"123456", true);
+    run(
+        &mut console,
+        &mut SimulatorCards(simulator.clone()),
+        &modern_options(),
+    )
+    .unwrap();
+    let mut declined = ScriptedConsole::new(&[], &["", "no"]);
+    assert!(crate::card_reset::run(&mut declined, &mut SimulatorCards(simulator.clone())).is_err());
+    assert_eq!(
+        inspect_initialization_card_for_profile(
+            CardChannelAdapter::new(Box::new(simulator.tap().unwrap())),
+            CardProfile::V0_16
+        ),
+        Ok(CardInitCardState::Seeded)
+    );
+    let mut console = ScriptedConsole::new(&[], &["", "erase", "", "check", "check"]);
+    let mut cards = ResetCards { simulator, taps: 0 };
+    crate::card_reset::run(&mut console, &mut cards).unwrap();
+    assert_eq!(cards.taps, 4);
+    assert!(
+        console
+            .shown
+            .iter()
+            .any(|line| line.contains("command will not be resent"))
+    );
+    assert!(console.hidden.is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pin() {
+    let simulator = modern_simulator();
+    let setup = setup_v016();
+    setup
+        .connect(CardChannelAdapter::new(Box::new(RandomTap {
+            inner: simulator.tap().unwrap(),
+            wrapped: AtomicU64::new(0),
+            failure: None,
+            policy: None,
+            pause: None,
+        })))
+        .unwrap();
+    setup.verify_identity().unwrap();
+    let mut console = ScriptedConsole::new(&[b"123456"], &["retry", "", "retry", ""]);
+    let mut cards = ResetCards { simulator, taps: 2 };
+    let handle = choose_entropy(&mut console, &mut cards, &setup)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cards.taps, 4);
+    assert!(console.hidden.is_empty());
+    assert_eq!(
+        console
+            .prompts
+            .iter()
+            .filter(|s| s.contains("Card PIN"))
+            .count(),
+        1
+    );
+    let generation = CardInitGeneration::new_for_v016(Some(handle)).unwrap();
+    setup.cancel();
+    assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
 }

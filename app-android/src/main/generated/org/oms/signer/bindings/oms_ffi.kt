@@ -751,239 +751,267 @@ internal object IntegrityCheckingUniffiLib {
         uniffiCheckApiChecksums(this)
     }
     external fun uniffi_oms_ffi_checksum_func_binding_version(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_func_qr_budget(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_confirm(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_inspect(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_outcome(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_progress(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_reset_tap(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardresetsession_verify(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authentikey(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authorize(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardtapauthorization_identity(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardtapauthorization_read_master_fingerprint(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_next_encoded_part(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_receive(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_restart(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_start_encoding(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_stop(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_stop_encoding(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrsession_tick(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_begin_words(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_clear_words(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_finish_words(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_pop_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_push_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_replace_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_scan_frame(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_step(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_at(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_count(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_target(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_verify_backup(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_word_at(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_word_count(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_account(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_account(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_confirm_risk(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_connect(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_outcome(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_progress(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_verify_identity(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardinitsession_write_and_verify(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_risk(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_connect(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_progress(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_setup_sent(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardsetupsession_verify_identity(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_pendingcardpin_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_begin_words(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_clear_words(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_confirm(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_end_import(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_finish_words(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_pop_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_push_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_replace_word(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_scan_frame(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_step(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_word_at(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_word_count(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_seedentry_word_target(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_review(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_cancel(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_discard_review(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_resume(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_sign(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_signed_psbt(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transaction_status(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_address(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_end_session(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_find_address(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_profile(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardchannel_is_connected(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardchannel_set_timeout(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_cardchannel_close(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrcodec_start_decode(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrcodec_stop_decode(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrcodec_receive_part(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrcodec_start_ur_encode(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrcodec_next_ur_part(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_qrcodec_stop_ur_encode(
-    ): Int
-    external fun uniffi_oms_ffi_checksum_method_transactionobserver_on_progress(
-    ): Int
-    external fun ffi_oms_ffi_uniffi_contract_version(
-    ): Int
+): Int
+external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card(
+): Int
+external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_profile(
+): Int
+external fun uniffi_oms_ffi_checksum_func_qr_budget(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_confirm(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_inspect(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_outcome(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_progress(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_reset_tap(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardresetsession_verify(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authentikey(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authorize(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardtapauthorization_identity(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardtapauthorization_read_master_fingerprint(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_next_encoded_part(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_receive(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_restart(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_start_encoding(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_stop(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_stop_encoding(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrsession_tick(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardentropyhandle_discard(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_begin_words(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_clear_words(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_finish_words(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_pop_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_push_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_replace_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_scan_frame(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_step(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_at(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_count(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_target(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_v016(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_verify_backup(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_word_at(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_word_count(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_account(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_account(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_confirm_risk(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_connect(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_outcome(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_progress(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_verify_identity(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitsession_write_and_verify(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_availability(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_failure(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_phone_only(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_risk(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_connect(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup_for_import(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_progress(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_retry_card_random(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_set_card_random_retry_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_setup_sent(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_take_card_entropy(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_verify_identity(
+): Int
+external fun uniffi_oms_ffi_checksum_method_pendingcardpin_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_begin_words(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_clear_words(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_confirm(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_end_import(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_finish_words(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_pop_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_push_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_replace_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_scan_frame(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_step(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_word_at(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_word_count(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_word_target(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_review(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_discard_review(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_resume(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_sign(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_signed_psbt(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_status(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_address(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_end_session(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_find_address(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_profile(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_profile(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_for_v016(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_profile(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardchannel_is_connected(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardchannel_set_timeout(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardchannel_close(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrcodec_start_decode(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrcodec_stop_decode(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrcodec_receive_part(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrcodec_start_ur_encode(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrcodec_next_ur_part(
+): Int
+external fun uniffi_oms_ffi_checksum_method_qrcodec_stop_ur_encode(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transactionobserver_on_progress(
+): Int
+external fun ffi_oms_ffi_uniffi_contract_version(
+): Int
 
 
 }
@@ -1045,6 +1073,8 @@ external fun uniffi_oms_ffi_fn_free_cardtapauthorization(`handle`: Long,uniffi_o
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use(`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_profile(`channel`: Long,`pin`: Long,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_cardtapauthorization_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardtapauthorization_read_master_fingerprint(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
@@ -1069,6 +1099,12 @@ external fun uniffi_oms_ffi_fn_method_qrsession_stop_encoding(`ptr`: Long,uniffi
 ): Unit
 external fun uniffi_oms_ffi_fn_method_qrsession_tick(`ptr`: Long,`generation`: Long,`nowMs`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_clone_cardentropyhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_cardentropyhandle(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardentropyhandle_discard(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_clone_cardinitbackupentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_free_cardinitbackupentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1107,11 +1143,15 @@ external fun uniffi_oms_ffi_fn_free_cardinitgeneration(`handle`: Long,uniffi_out
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new(`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_for_v016(`entropy`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish(`ptr`: Long,`passphrase`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(`ptr`: Long,`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_v016(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_set_verification_word(`ptr`: Long,`position`: Int,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1128,6 +1168,8 @@ external fun uniffi_oms_ffi_fn_free_cardinitmaterial(`handle`: Long,uniffi_out_e
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin(`ptr`: Long,`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_profile(`ptr`: Long,`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1157,18 +1199,34 @@ external fun uniffi_oms_ffi_fn_free_cardsetupsession(`handle`: Long,uniffi_out_e
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardsetupsession_new(`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_constructor_cardsetupsession_new_for_profile(`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_card_random_availability(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_card_random_failure(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_confirm_phone_only(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_confirm_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_connect(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup_for_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_retry_card_random(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_set_card_random_retry_pin(`ptr`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_setup_sent(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Byte
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_take_card_entropy(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_verify_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_pendingcardpin(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1272,6 +1330,8 @@ external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`
 external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_profile(`channel`: Long,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1400,6 +1460,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card() != 51189) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_profile() != 31674) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1457,6 +1520,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_qrsession_tick() != 3741) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardentropyhandle_discard() != 56275) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_begin_words() != 30950) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1496,31 +1562,37 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_target() != 20283) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_cancel() != 35441) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_cancel() != 8146) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_finish() != 62166) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_finish() != 15455) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate() != 22235) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate() != 37229) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word() != 16667) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_v016() != 53944) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_verify_backup() != 4708) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word() != 10361) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_word_at() != 18778) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_verify_backup() != 18977) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_word_count() != 50906) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_word_at() != 34582) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_word_count() != 58242) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_account() != 46510) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin() != 60302) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile() != 10980) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel() != 28724) {
@@ -1553,6 +1625,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_cancel() != 31543) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_availability() != 11474) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_card_random_failure() != 13804) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_phone_only() != 59339) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_risk() != 354) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1562,10 +1643,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup() != 20430) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup_for_import() != 24648) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_progress() != 55055) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_retry_card_random() != 59990) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_set_card_random_retry_pin() != 60113) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_setup_sent() != 4275) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_take_card_entropy() != 34522) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_verify_identity() != 45903) {
@@ -1688,16 +1781,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use() != 39247) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_profile() != 60959) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new() != 15715) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new() != 37024) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new() != 36457) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new() != 9296) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_for_v016() != 53558) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new() != 62353) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_profile() != 23260) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_pendingcardpin_new() != 25364) {
@@ -2448,6 +2550,267 @@ public object FfiConverterTypeCardChannelAdapter: FfiConverter<CardChannelAdapte
 
 
 /**
+ * Opaque one-use ownership transfer. No entropy bytes cross UniFFI.
+ */
+public interface CardEntropyHandleInterface {
+
+    /**
+     * Discard only unconsumed entropy. A consumer owns its own cleanup.
+     */
+    fun `discard`()
+
+    companion object
+}
+
+/**
+ * Opaque one-use ownership transfer. No entropy bytes cross UniFFI.
+ */
+open class CardEntropyHandle: Disposable, AutoCloseable, CardEntropyHandleInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_cardentropyhandle(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_cardentropyhandle(handle, status)
+        }
+    }
+
+
+    /**
+     * Discard only unconsumed entropy. A consumer owns its own cleanup.
+     */override fun `discard`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardentropyhandle_discard(
+        it,
+        _status)
+}
+    }
+
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardEntropyHandle: FfiConverter<CardEntropyHandle, Long> {
+    override fun lower(value: CardEntropyHandle): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CardEntropyHandle {
+        return CardEntropyHandle(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CardEntropyHandle {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CardEntropyHandle) = 8UL
+
+    override fun write(value: CardEntropyHandle, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
  * Existing-backup entry (keyboard or SeedQR) for card initialization.
  */
 public interface CardInitBackupEntryInterface {
@@ -2909,23 +3272,16 @@ public interface CardInitGenerationInterface {
 
     fun `cancel`()
 
-    /**
-     * An empty passphrase and confirmation is the explicit no-passphrase choice.
-     */
     fun `finish`(`passphrase`: kotlin.ByteArray, `confirmation`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
 
-    /**
-     * Erases the current words and any reentry, then generates again.
-     */
     fun `regenerate`(`wordCount`: kotlin.UInt)
+
+    fun `regenerateV016`()
 
     fun `setVerificationWord`(`position`: kotlin.UInt, `index`: kotlin.UShort)
 
     fun `verifyBackup`()
 
-    /**
-     * One BIP39 word index for the zero-based position, for controlled drawing.
-     */
     fun `wordAt`(`position`: kotlin.UInt): kotlin.UShort
 
     fun `wordCount`(): kotlin.UInt
@@ -2960,9 +3316,6 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
         this.handle = 0
         this.cleanable = null
     }
-    /**
-     * Generates a new 12- or 24-word mnemonic from the operating system CSPRNG.
-     */
     constructor(`wordCount`: kotlin.UInt) :
         this(UniffiWithHandle,
     uniffiRustCallWithError(CardInitException) { _status ->
@@ -3056,9 +3409,6 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
-    /**
-     * An empty passphrase and confirmation is the explicit no-passphrase choice.
-     */
     @Throws(CardInitException::class)override fun `finish`(`passphrase`: kotlin.ByteArray, `confirmation`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
             return FfiConverterTypeCardInitMaterial.lift(
     callWithHandle {
@@ -3073,9 +3423,6 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
-    /**
-     * Erases the current words and any reentry, then generates again.
-     */
     @Throws(CardInitException::class)override fun `regenerate`(`wordCount`: kotlin.UInt)
         =
     callWithHandle {
@@ -3083,6 +3430,19 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
     UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(
         it,
         FfiConverterUInt.lower(`wordCount`),_status)
+}
+    }
+
+
+
+
+    @Throws(CardInitException::class)override fun `regenerateV016`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_v016(
+        it,
+        _status)
 }
     }
 
@@ -3115,9 +3475,6 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
-    /**
-     * One BIP39 word index for the zero-based position, for controlled drawing.
-     */
     @Throws(CardInitException::class)override fun `wordAt`(`position`: kotlin.UInt): kotlin.UShort {
             return FfiConverterUShort.lift(
     callWithHandle {
@@ -3151,11 +3508,21 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
+    companion object {
 
-    /**
-     * @suppress
-     */
-    companion object
+    @Throws(CardInitException::class) fun `newForV016`(`entropy`: CardEntropyHandle?): CardInitGeneration {
+            return FfiConverterTypeCardInitGeneration.lift(
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_for_v016(
+
+        FfiConverterOptionalTypeCardEntropyHandle.lower(`entropy`),_status)
+}
+    )
+    }
+
+
+
+    }
 
 }
 
@@ -3296,6 +3663,8 @@ public interface CardInitMaterialInterface {
      */
     fun `begin`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind): CardInitSession
 
+    fun `beginForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardInitSession
+
     fun `cancel`()
 
     companion object
@@ -3429,6 +3798,20 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
     UniffiLib.uniffi_oms_ffi_fn_method_cardinitmaterial_begin(
         it,
         FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `beginForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardInitSession {
+            return FfiConverterTypeCardInitSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_profile(
+        it,
+        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardProfile.lower(`profile`),_status)
 }
     }
     )
@@ -4634,15 +5017,32 @@ public interface CardSetupSessionInterface {
 
     fun `cancel`()
 
+    fun `cardRandomAvailability`(): CardRandomAvailability
+
+    fun `cardRandomFailure`(): CardInitException?
+
+    fun `confirmPhoneOnly`(`accepted`: kotlin.Boolean): CardInitStep
+
     fun `confirmRisk`(`accepted`: kotlin.Boolean)
 
     fun `connect`(`channel`: CardChannelAdapter): CardInitStep
 
     fun `finishSetup`(): CardInitStep
 
+    fun `finishSetupForImport`(): CardInitStep
+
     fun `progress`(): CardInitStep
 
+    fun `retryCardRandom`(`channel`: CardChannelAdapter): CardInitStep
+
+    fun `setCardRandomRetryPin`(`pin`: PendingCardPin)
+
     fun `setupSent`(): kotlin.Boolean
+
+    /**
+     * Transfer to an opaque handle exactly once, serialized against cancellation.
+     */
+    fun `takeCardEntropy`(): CardEntropyHandle
 
     fun `verifyIdentity`(): CardInitStep
 
@@ -4769,6 +5169,48 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
 
 
 
+    @Throws(CardInitException::class)override fun `cardRandomAvailability`(): CardRandomAvailability {
+            return FfiConverterTypeCardRandomAvailability.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_card_random_availability(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `cardRandomFailure`(): CardInitException? {
+            return FfiConverterOptionalTypeCardInitError.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_card_random_failure(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `confirmPhoneOnly`(`accepted`: kotlin.Boolean): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_confirm_phone_only(
+        it,
+        FfiConverterBoolean.lower(`accepted`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(CardInitException::class)override fun `confirmRisk`(`accepted`: kotlin.Boolean)
         =
     callWithHandle {
@@ -4810,6 +5252,20 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
 
 
 
+    @Throws(CardInitException::class)override fun `finishSetupForImport`(): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup_for_import(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(CardInitException::class)override fun `progress`(): CardInitStep {
             return FfiConverterTypeCardInitStep.lift(
     callWithHandle {
@@ -4823,11 +5279,55 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
     }
 
 
+
+    @Throws(CardInitException::class)override fun `retryCardRandom`(`channel`: CardChannelAdapter): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_retry_card_random(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `setCardRandomRetryPin`(`pin`: PendingCardPin)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_set_card_random_retry_pin(
+        it,
+        FfiConverterTypePendingCardPin.lower(`pin`),_status)
+}
+    }
+
+
+
     override fun `setupSent`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_setup_sent(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Transfer to an opaque handle exactly once, serialized against cancellation.
+     */
+    @Throws(CardInitException::class)override fun `takeCardEntropy`(): CardEntropyHandle {
+            return FfiConverterTypeCardEntropyHandle.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_take_card_entropy(
         it,
         _status)
 }
@@ -4856,11 +5356,21 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
 
 
 
+    companion object {
 
-    /**
-     * @suppress
-     */
-    companion object
+    @Throws(CardInitException::class) fun `newForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardSetupSession {
+            return FfiConverterTypeCardSetupSession.lift(
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardsetupsession_new_for_profile(
+
+        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardProfile.lower(`profile`),_status)
+}
+    )
+    }
+
+
+
+    }
 
 }
 
@@ -5157,6 +5667,18 @@ open class CardTapAuthorization: Disposable, AutoCloseable, CardTapAuthorization
     UniffiLib.uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),_status)
+}
+    )
+    }
+
+
+
+    @Throws(SessionException::class) fun `firstUseForProfile`(`channel`: CardChannelAdapter, `pin`: PendingCardPin, `profile`: CardProfile): CardTapAuthorization {
+            return FfiConverterTypeCardTapAuthorization.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_profile(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterTypeCardProfile.lower(`profile`),_status)
 }
     )
     }
@@ -8219,6 +8741,18 @@ sealed class CardInitException: kotlin.Exception() {
             get() = ""
     }
 
+    class CardProfileMismatch(
+        ) : CardInitException() {
+        override val message
+            get() = ""
+    }
+
+    class CardNfcDisabled(
+        ) : CardInitException() {
+        override val message
+            get() = ""
+    }
+
     class CardTwoFactorEnabled(
         ) : CardInitException() {
         override val message
@@ -8315,13 +8849,15 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
             29 -> CardInitException.RiskDeclined()
             30 -> CardInitException.CardAppletUnavailable()
             31 -> CardInitException.CardUnsupportedProfile()
-            32 -> CardInitException.CardTwoFactorEnabled()
-            33 -> CardInitException.CardPinRejected()
-            34 -> CardInitException.CardPinBlocked()
-            35 -> CardInitException.CardChannelFailed()
-            36 -> CardInitException.CardSecurityFailure()
-            37 -> CardInitException.InvalidCardIdentity()
-            38 -> CardInitException.Internal()
+            32 -> CardInitException.CardProfileMismatch()
+            33 -> CardInitException.CardNfcDisabled()
+            34 -> CardInitException.CardTwoFactorEnabled()
+            35 -> CardInitException.CardPinRejected()
+            36 -> CardInitException.CardPinBlocked()
+            37 -> CardInitException.CardChannelFailed()
+            38 -> CardInitException.CardSecurityFailure()
+            39 -> CardInitException.InvalidCardIdentity()
+            40 -> CardInitException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -8451,6 +8987,14 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
                 4UL
             )
             is CardInitException.CardUnsupportedProfile -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardInitException.CardProfileMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardInitException.CardNfcDisabled -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -8613,32 +9157,40 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
                 buf.putInt(31)
                 Unit
             }
-            is CardInitException.CardTwoFactorEnabled -> {
+            is CardInitException.CardProfileMismatch -> {
                 buf.putInt(32)
                 Unit
             }
-            is CardInitException.CardPinRejected -> {
+            is CardInitException.CardNfcDisabled -> {
                 buf.putInt(33)
                 Unit
             }
-            is CardInitException.CardPinBlocked -> {
+            is CardInitException.CardTwoFactorEnabled -> {
                 buf.putInt(34)
                 Unit
             }
-            is CardInitException.CardChannelFailed -> {
+            is CardInitException.CardPinRejected -> {
                 buf.putInt(35)
                 Unit
             }
-            is CardInitException.CardSecurityFailure -> {
+            is CardInitException.CardPinBlocked -> {
                 buf.putInt(36)
                 Unit
             }
-            is CardInitException.InvalidCardIdentity -> {
+            is CardInitException.CardChannelFailed -> {
                 buf.putInt(37)
                 Unit
             }
-            is CardInitException.Internal -> {
+            is CardInitException.CardSecurityFailure -> {
                 buf.putInt(38)
+                Unit
+            }
+            is CardInitException.InvalidCardIdentity -> {
+                buf.putInt(39)
+                Unit
+            }
+            is CardInitException.Internal -> {
+                buf.putInt(40)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -8753,6 +9305,78 @@ public object FfiConverterTypeCardInitStep: FfiConverterRustBuffer<CardInitStep>
     override fun allocationSize(value: CardInitStep) = 4UL
 
     override fun write(value: CardInitStep, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class CardProfile {
+
+    V0_12,
+    V0_16;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardProfile: FfiConverterRustBuffer<CardProfile> {
+    override fun read(buf: ByteBuffer) = try {
+        CardProfile.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardProfile) = 4UL
+
+    override fun write(value: CardProfile, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class CardRandomAvailability {
+
+    COLLECTED,
+    DISABLED,
+    BLOCKED,
+    UNAVAILABLE,
+    FAILED,
+    NOT_APPLICABLE;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardRandomAvailability: FfiConverterRustBuffer<CardRandomAvailability> {
+    override fun read(buf: ByteBuffer) = try {
+        CardRandomAvailability.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardRandomAvailability) = 4UL
+
+    override fun write(value: CardRandomAvailability, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -9717,6 +10341,18 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class CardProfileMismatch(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardNfcDisabled(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
     class CardTwoFactorEnabled(
         ) : SessionException() {
         override val message
@@ -9800,12 +10436,14 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             23 -> SessionException.CardAppletUnavailable()
             24 -> SessionException.CardUninitialized()
             25 -> SessionException.CardUnsupportedProfile()
-            26 -> SessionException.CardTwoFactorEnabled()
-            27 -> SessionException.CardPinRejected()
-            28 -> SessionException.CardPinBlocked()
-            29 -> SessionException.CardChannelFailed()
-            30 -> SessionException.CardSecurityFailure()
-            31 -> SessionException.CardWalletMismatch()
+            26 -> SessionException.CardProfileMismatch()
+            27 -> SessionException.CardNfcDisabled()
+            28 -> SessionException.CardTwoFactorEnabled()
+            29 -> SessionException.CardPinRejected()
+            30 -> SessionException.CardPinBlocked()
+            31 -> SessionException.CardChannelFailed()
+            32 -> SessionException.CardSecurityFailure()
+            33 -> SessionException.CardWalletMismatch()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -9911,6 +10549,14 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 4UL
             )
             is SessionException.CardUnsupportedProfile -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardProfileMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardNfcDisabled -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -10045,28 +10691,36 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(25)
                 Unit
             }
-            is SessionException.CardTwoFactorEnabled -> {
+            is SessionException.CardProfileMismatch -> {
                 buf.putInt(26)
                 Unit
             }
-            is SessionException.CardPinRejected -> {
+            is SessionException.CardNfcDisabled -> {
                 buf.putInt(27)
                 Unit
             }
-            is SessionException.CardPinBlocked -> {
+            is SessionException.CardTwoFactorEnabled -> {
                 buf.putInt(28)
                 Unit
             }
-            is SessionException.CardChannelFailed -> {
+            is SessionException.CardPinRejected -> {
                 buf.putInt(29)
                 Unit
             }
-            is SessionException.CardSecurityFailure -> {
+            is SessionException.CardPinBlocked -> {
                 buf.putInt(30)
                 Unit
             }
-            is SessionException.CardWalletMismatch -> {
+            is SessionException.CardChannelFailed -> {
                 buf.putInt(31)
+                Unit
+            }
+            is SessionException.CardSecurityFailure -> {
+                buf.putInt(32)
+                Unit
+            }
+            is SessionException.CardWalletMismatch -> {
+                buf.putInt(33)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -10496,6 +11150,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeCardEntropyHandle: FfiConverterRustBuffer<CardEntropyHandle?> {
+    override fun read(buf: ByteBuffer): CardEntropyHandle? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardEntropyHandle.read(buf)
+    }
+
+    override fun allocationSize(value: CardEntropyHandle?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardEntropyHandle.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardEntropyHandle?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardEntropyHandle.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePendingCardPin: FfiConverterRustBuffer<PendingCardPin?> {
     override fun read(buf: ByteBuffer): PendingCardPin? {
         if (buf.get().toInt() == 0) {
@@ -10550,6 +11236,38 @@ public object FfiConverterOptionalTypeAddressMatch: FfiConverterRustBuffer<Addre
         } else {
             buf.put(1)
             FfiConverterTypeAddressMatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCardInitError: FfiConverterRustBuffer<CardInitException?> {
+    override fun read(buf: ByteBuffer): CardInitException? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardInitError.read(buf)
+    }
+
+    override fun allocationSize(value: CardInitException?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardInitError.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardInitException?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardInitError.write(value, buf)
         }
     }
 }
@@ -10688,6 +11406,17 @@ public object FfiConverterSequenceTypeWarningView: FfiConverterRustBuffer<List<W
     UniffiLib.uniffi_oms_ffi_fn_func_inspect_initialization_card(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    )
+    }
+
+
+    @Throws(CardInitException::class) fun `inspectInitializationCardForProfile`(`channel`: CardChannelAdapter, `profile`: CardProfile): CardInitCardState {
+            return FfiConverterTypeCardInitCardState.lift(
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_inspect_initialization_card_for_profile(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypeCardProfile.lower(`profile`),_status)
 }
     )
     }

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod card_init;
+mod card_reset;
 mod simulator;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -90,9 +91,17 @@ fn cli() -> Command {
                 ),
         ))
         .subcommand(
+            Command::new("card-reset")
+                .about("Permanently reset a 0.16 test card after explicit backup confirmation; no PIN")
+                .arg(Arg::new("reader").long("reader").conflicts_with("simulator"))
+                .arg(Arg::new("simulator").long("simulator").action(ArgAction::SetTrue))
+        )
+        .subcommand(
             Command::new("card-init")
+                .arg(card_profile_arg())
+                .arg(Arg::new("generate").long("generate").action(ArgAction::SetTrue).help("Generate and verify a new backup; 0.16 always uses 24 words"))
                 .about(
-                    "Initialize a Satochip card from an existing backup (test wallets only); words, passphrase and PIN use hidden input",
+                    "Initialize a Satochip card (test wallets only); secret input is hidden",
                 )
                 .arg(
                     Arg::new("network")
@@ -111,7 +120,7 @@ fn cli() -> Command {
                         .long("words")
                         .value_parser(["12", "24"])
                         .default_value("12")
-                        .help("Number of backup words"),
+                        .help("Backup import count or 0.12 generation count; omit for 0.16 --generate"),
                 )
                 .arg(
                     Arg::new("passphrase")
@@ -136,8 +145,24 @@ fn cli() -> Command {
         )
 }
 
+fn card_profile_arg() -> Arg {
+    Arg::new("card-profile")
+        .long("card-profile")
+        .value_parser(["0.12", "0.16"])
+        .default_value("0.12")
+        .help("Expected Satochip protocol (0.12 / applet 0.5 or 0.16 / applet 0.1)")
+}
+
+fn card_profile(args: &ArgMatches) -> oms_ffi::CardProfile {
+    match args.get_one::<String>("card-profile").map(String::as_str) {
+        Some("0.16") => oms_ffi::CardProfile::V0_16,
+        _ => oms_ffi::CardProfile::V0_12,
+    }
+}
+
 fn add_backend_arguments(command: Command) -> Command {
     command
+        .arg(card_profile_arg())
         .arg(
             Arg::new("test-seed")
                 .long("test-seed")
@@ -190,6 +215,7 @@ fn main() -> ExitCode {
         Some(("account", args)) => account(args),
         Some(("sign", args)) => sign(args),
         Some(("card-init", args)) => card_init_command(args),
+        Some(("card-reset", args)) => card_reset_command(args),
         _ => Err("unknown command".to_owned()),
     };
     match result {
@@ -237,6 +263,7 @@ enum BackendConfig {
         reader: Option<String>,
         authentikey: [u8; 33],
         master_fingerprint: [u8; 4],
+        profile: oms_ffi::CardProfile,
     },
 }
 
@@ -265,6 +292,7 @@ impl BackendConfig {
             Self::Card {
                 reader,
                 authentikey,
+                profile,
                 ..
             } => {
                 let reader_name = resolve_reader(reader.as_deref())?;
@@ -273,8 +301,11 @@ impl BackendConfig {
                         .map_err(|error| format!("cannot connect to PC/SC reader: {error}"))?,
                 );
                 let pin = prompt_pin()?;
-                let identity = ConfirmedCardIdentity::from_trusted_authentikey(authentikey)
-                    .map_err(|error| format!("invalid trusted Authentikey: {error}"))?;
+                let identity = ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
+                    authentikey,
+                    (*profile).into(),
+                )
+                .map_err(|error| format!("invalid trusted Authentikey: {error}"))?;
                 let signer = SatochipSigner::authorize(channel, pin, identity)
                     .map_err(|error| format!("Satochip authorization failed: {error}"))?;
                 Ok(CliSigner::Card(signer))
@@ -339,6 +370,7 @@ fn backend_config(args: &ArgMatches) -> Result<BackendConfig, String> {
             reader,
             authentikey,
             master_fingerprint,
+            profile: card_profile(args),
         });
     }
 
@@ -675,6 +707,33 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     Ok(())
 }
 
+fn card_reset_command(args: &ArgMatches) -> Result<(), String> {
+    let mut console = card_init::TerminalConsole::new()?;
+    if args.get_flag("simulator") {
+        let mut cards = card_init::SimulatorCards(
+            simulator::Simulator::from_environment_for_profile(oms_ffi::CardProfile::V0_16)?,
+        );
+        eprintln!("Using the jCardSim simulator; this is not real-card evidence.");
+        card_reset::run(&mut console, &mut cards)
+    } else {
+        let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
+        card_reset::run(&mut console, &mut card_init::PcscCards { reader })
+    }
+}
+
+fn generation_word_count(args: &ArgMatches) -> Result<usize, String> {
+    if args.get_flag("generate")
+        && card_profile(args) == oms_ffi::CardProfile::V0_16
+        && args.value_source("words") == Some(clap::parser::ValueSource::CommandLine)
+    {
+        return Err("0.16 generation is fixed at 24 words; omit --words".to_owned());
+    }
+    args.get_one::<String>("words")
+        .ok_or("missing --words")?
+        .parse()
+        .map_err(|_| "--words must be 12 or 24".to_owned())
+}
+
 fn card_init_command(args: &ArgMatches) -> Result<(), String> {
     let network_name = args
         .get_one::<String>("network")
@@ -690,20 +749,20 @@ fn card_init_command(args: &ArgMatches) -> Result<(), String> {
         .parse()
         .map_err(|e| format!("invalid --path: {e}"))?;
     let account = parse_account_number(&path, network)?;
-    let word_count = args
-        .get_one::<String>("words")
-        .ok_or("missing --words")?
-        .parse::<usize>()
-        .map_err(|_| "--words must be 12 or 24".to_owned())?;
+    let word_count = generation_word_count(args)?;
     let options = card_init::Options {
         network: app_network,
         account,
         word_count,
         passphrase: args.get_flag("passphrase"),
+        profile: card_profile(args),
+        generate: args.get_flag("generate"),
     };
     let mut console = card_init::TerminalConsole::new()?;
     let result = if args.get_flag("simulator") {
-        let mut cards = card_init::SimulatorCards(simulator::Simulator::from_environment()?);
+        let mut cards = card_init::SimulatorCards(
+            simulator::Simulator::from_environment_for_profile(options.profile)?,
+        );
         eprintln!("Using the jCardSim simulator; this is not real-card evidence.");
         card_init::run(&mut console, &mut cards, &options)
     } else {

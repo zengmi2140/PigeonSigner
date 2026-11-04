@@ -1,0 +1,252 @@
+//! One-use entropy transfer and immutable generation modes; secrets stay in Rust.
+use crate::initialization::{account_path, material_handle};
+use crate::secret::{EntropyState, GenerationMode, GenerationState};
+use crate::{AppNetwork, CardEntropyHandle, CardInitError, CardInitGeneration, CardInitMaterial};
+use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, GenerationError, Passphrase};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[uniffi::export]
+impl CardEntropyHandle {
+    /// Discard only unconsumed entropy. A consumer owns its own cleanup.
+    pub fn discard(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if matches!(*state, EntropyState::Available(_)) {
+            *state = EntropyState::Discarded;
+        }
+    }
+}
+
+impl CardEntropyHandle {
+    pub(crate) fn new(card: ExternalEntropy) -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(EntropyState::Available(card)),
+        })
+    }
+
+    /// Session cancellation also revokes a generator that already consumed the handle.
+    pub(crate) fn end_session(&self) {
+        let previous = std::mem::replace(
+            &mut *self.state.lock().unwrap_or_else(|e| e.into_inner()),
+            EntropyState::Ended,
+        );
+        if let EntropyState::Consumed(generator) = previous
+            && let Some(generator) = generator.upgrade()
+        {
+            generator.cancel();
+        }
+    }
+}
+
+impl GenerationState {
+    pub(crate) fn clear(&mut self) {
+        self.mnemonic.take();
+        self.card.take();
+    }
+}
+
+impl CardInitGeneration {
+    fn empty(mode: GenerationMode, card: Option<ExternalEntropy>) -> Arc<Self> {
+        Arc::new(Self {
+            generation: Mutex::new(GenerationState {
+                mnemonic: None,
+                card,
+            }),
+            mode,
+            ended: AtomicBool::new(false),
+        })
+    }
+
+    fn require_active(&self) -> Result<(), CardInitError> {
+        if self.ended.load(Ordering::SeqCst) {
+            Err(CardInitError::Ended)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(crate) fn generate_using(
+        &self,
+        generate: impl FnOnce(Option<&ExternalEntropy>) -> Result<GeneratedMnemonic, GenerationError>,
+    ) -> Result<(), CardInitError> {
+        let mut state = self
+            .generation
+            .lock()
+            .map_err(|_| CardInitError::Internal)?;
+        self.require_active()?;
+        state.mnemonic.take();
+        let result = generate(state.card.as_ref());
+        if self.ended.load(Ordering::SeqCst) {
+            state.clear();
+            return Err(CardInitError::Ended);
+        }
+        match result {
+            Ok(mnemonic) => {
+                state.mnemonic = Some(mnemonic);
+                Ok(())
+            }
+            Err(error) => {
+                self.ended.store(true, Ordering::SeqCst);
+                state.clear();
+                Err(error.into())
+            }
+        }
+    }
+
+    fn with_mnemonic<T>(
+        &self,
+        f: impl FnOnce(&mut GeneratedMnemonic) -> Result<T, GenerationError>,
+    ) -> Result<T, CardInitError> {
+        let mut state = self
+            .generation
+            .lock()
+            .map_err(|_| CardInitError::Internal)?;
+        self.require_active()?;
+        let result = f(state.mnemonic.as_mut().ok_or(CardInitError::Ended)?);
+        self.require_active()?;
+        result.map_err(Into::into)
+    }
+}
+
+#[uniffi::export]
+impl CardInitGeneration {
+    #[uniffi::constructor]
+    pub fn new(word_count: u32) -> Result<Arc<Self>, CardInitError> {
+        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
+        let generator = Self::empty(GenerationMode::V0_12, None);
+        generator.generate_using(|_| GeneratedMnemonic::generate(count))?;
+        Ok(generator)
+    }
+
+    #[uniffi::constructor]
+    pub fn new_for_v016(
+        entropy: Option<Arc<CardEntropyHandle>>,
+    ) -> Result<Arc<Self>, CardInitError> {
+        let generator = if let Some(entropy) = entropy {
+            let mut state = entropy.state.lock().map_err(|_| CardInitError::Internal)?;
+            if !matches!(*state, EntropyState::Available(_)) {
+                return Err(CardInitError::InvalidState);
+            }
+            let EntropyState::Available(card) =
+                std::mem::replace(&mut *state, EntropyState::Discarded)
+            else {
+                return Err(CardInitError::Internal);
+            };
+            let generator = Self::empty(GenerationMode::V0_16Mixed, Some(card));
+            *state = EntropyState::Consumed(Arc::downgrade(&generator));
+            generator
+        } else {
+            Self::empty(GenerationMode::V0_16Phone, None)
+        };
+        generator.regenerate_v016()?;
+        Ok(generator)
+    }
+
+    pub fn regenerate(&self, word_count: u32) -> Result<(), CardInitError> {
+        if self.mode != GenerationMode::V0_12 {
+            return Err(CardInitError::InvalidState);
+        }
+        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
+        self.generate_using(|_| GeneratedMnemonic::generate(count))
+    }
+
+    pub fn regenerate_v016(&self) -> Result<(), CardInitError> {
+        if self.mode == GenerationMode::V0_12 {
+            return Err(CardInitError::InvalidState);
+        }
+        self.generate_using(|card| match card {
+            Some(card) => GeneratedMnemonic::generate_mixed(card),
+            None => GeneratedMnemonic::generate(24),
+        })
+    }
+
+    pub fn word_count(&self) -> Result<u32, CardInitError> {
+        self.with_mnemonic(|mnemonic| Ok(mnemonic.word_count() as u32))
+    }
+    pub fn word_at(&self, position: u32) -> Result<u16, CardInitError> {
+        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
+        self.with_mnemonic(|mnemonic| mnemonic.word_at(position))
+    }
+    pub fn set_verification_word(&self, position: u32, index: u16) -> Result<(), CardInitError> {
+        let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
+        self.with_mnemonic(|mnemonic| mnemonic.set_verification_word(position, index))
+    }
+    pub fn verify_backup(&self) -> Result<(), CardInitError> {
+        self.with_mnemonic(GeneratedMnemonic::verify_backup)
+    }
+
+    pub fn finish(
+        &self,
+        passphrase: Vec<u8>,
+        confirmation: Vec<u8>,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let passphrase = Passphrase::from_bytes(passphrase);
+        let confirmation = Passphrase::from_bytes(confirmation);
+        let path = account_path(network, account)?;
+        let core_network: oms_core::Network = network.into();
+        self.finish_using(network, account, |mnemonic| {
+            mnemonic.finish(passphrase, confirmation, core_network.to_bitcoin(), &path)
+        })
+    }
+
+    pub fn cancel(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.generation
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+}
+
+impl CardInitGeneration {
+    pub(crate) fn finish_using(
+        &self,
+        network: AppNetwork,
+        account: u32,
+        finish: impl FnOnce(
+            &mut GeneratedMnemonic,
+        )
+            -> Result<oms_signer_seed::CardInitializationMaterial, GenerationError>,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let mut state = self
+            .generation
+            .lock()
+            .map_err(|_| CardInitError::Internal)?;
+        self.require_active()?;
+        let result = finish(state.mnemonic.as_mut().ok_or(CardInitError::Ended)?);
+        if self.ended.load(Ordering::SeqCst) {
+            state.clear();
+            return Err(CardInitError::Ended);
+        }
+        match result {
+            Ok(material) => {
+                // Commit material and cancellation compete at one atomic point.
+                let committed = self
+                    .ended
+                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok();
+                state.clear();
+                if !committed {
+                    return Err(CardInitError::Ended);
+                }
+                material_handle(material, network, account)
+            }
+            Err(error) => {
+                if matches!(
+                    error,
+                    GenerationError::RandomUnavailable
+                        | GenerationError::DerivationFailed
+                        | GenerationError::Seed(oms_signer_seed::SeedError::Internal)
+                ) {
+                    self.ended.store(true, Ordering::SeqCst);
+                    state.clear();
+                }
+                Err(error.into())
+            }
+        }
+    }
+}
