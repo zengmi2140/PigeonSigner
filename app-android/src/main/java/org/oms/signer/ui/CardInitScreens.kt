@@ -91,7 +91,7 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             PhaseSteps(2)
             ModeCard("创建新备份", "生成助记词，抄写后完整核对", enabled = enabled, icon = "✳", onClick = flow::chooseGenerate)
             ModeCard("导入已有备份", "扫描二维码或输入助记词", enabled = enabled, icon = "▦", onClick = flow::chooseBackup)
-            Tiny("写入种子时需要再次贴卡并输入 PIN。")
+            Tiny(if (view.profile == org.oms.signer.bindings.CardProfile.V0_16) "生成新备份和写入种子时需贴同一张卡，会自动验证本会话 PIN。" else "写入种子时需要再次贴卡并输入 PIN。")
         }
         CardInitStage.SETUP_DONE -> InitPage(foot = {
             Primary("继续准备种子", enabled = enabled, onClick = flow::continueToSeed)
@@ -100,9 +100,16 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Title("卡片 PIN 已设置")
             Sub("卡片已设置 PIN，目前没有种子。接下来可以生成或导入助记词。")
             HintCard(if (view.profile == org.oms.signer.bindings.CardProfile.V0_16)
-                "卡片通道与 PIN 已清除。写入种子时需重新识别卡片并再次输入 PIN。"
+                "卡片通道已关闭。PIN 仅保留在本次前台会话，生成与写卡时贴同一张卡即可继续。"
                 else "设置会话已结束，PIN 与通道已清除。写入种子时需重新识别同一张卡并再次输入 PIN。", kind = HintKind.INFO)
             Tiny("现在结束也不会撤销卡片上已完成的设置；下次可继续使用已有 PIN。")
+        }
+        CardInitStage.CARD_ENTROPY -> InitPage(foot = {
+            if (!view.waitingForTap && !view.writing) Primary("贴卡获取随机数", enabled = enabled, onClick = flow::waitForTap)
+        }) {
+            Title("贴卡生成助记词")
+            Sub("请将刚才设置的同一张卡贴近手机背部，读取本次生成需要的随机数。")
+            Tiny(if (view.writing) "正在获取随机数，请保持卡片贴合。" else "每次生成都会重新获取手机与卡片随机数。")
         }
         CardInitStage.CARD_ENTROPY_NOTICE -> InitPage(foot = {
             Primary("确认仅用手机随机数", enabled = enabled && !view.waitingForTap && !view.writing, onClick = flow::confirmPhoneOnly)
@@ -133,7 +140,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.COPY_GUIDE -> InitPage(foot = {
             Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
-            Ghost("换一组助记词", enabled = enabled, onClick = flow::regenerate)
             if (view.profile == org.oms.signer.bindings.CardProfile.V0_12) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
         }) {
             Title("准备抄写 ${view.wordCount} 个词")

@@ -188,6 +188,12 @@ pub(crate) struct InitializationSecrets {
     pub(crate) pin: SecretPin,
 }
 
+impl InitializationSecrets {
+    pub(crate) fn into_pin(mut self) -> SecretPin {
+        std::mem::replace(&mut self.pin, SecretPin(Zeroizing::new(Vec::new())))
+    }
+}
+
 impl fmt::Debug for InitializationSecrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")

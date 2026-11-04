@@ -33,7 +33,7 @@ internal class CardInitSimulator(classpath: String) : AutoCloseable {
                 val result = ByteArray(bytes.length / 2) { bytes.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
                 val instruction = apdu[1].toInt() and 0xff
                 if (instruction == 0xa4 && randomPolicy != null) result[17] = randomPolicy.toByte()
-                if (instruction == 0x82 && ++wrapped == 5) {
+                if (instruction == 0x82 && ++wrapped == 2) {
                     if (loseRandomReply) throw CardChannelException.Disconnected()
                     if (invalidRandomReply) return byteArrayOf(0x9c.toByte(), 0x4b)
                 }

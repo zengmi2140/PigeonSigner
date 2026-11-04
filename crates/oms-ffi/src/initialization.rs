@@ -272,6 +272,33 @@ impl InitializationCard for InitializationSession {
     }
 }
 
+impl InitializationCard for Arc<InitializationSession> {
+    fn progress(&self) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::progress(self)
+    }
+    fn connect(
+        &self,
+        channel: Arc<dyn SignerCardChannel>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::connect(self, channel)
+    }
+    fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::verify_identity(self)
+    }
+    fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
+        InitializationSession::confirm_risk(self, accepted)
+    }
+    fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError> {
+        InitializationSession::write_and_verify(self)
+    }
+    fn cancel(&self) -> InitializationTermination {
+        InitializationSession::cancel(self)
+    }
+    fn termination(&self) -> InitializationTermination {
+        InitializationSession::termination(self)
+    }
+}
+
 pub(crate) type CardFactory = dyn Fn(
     Zeroizing<[u8; 64]>,
     SecretPin,
@@ -485,6 +512,28 @@ impl CardInitMaterial {
         )
     }
 
+    /// Move the same-card setup authorization into the write phase, without exposing PIN.
+    pub fn begin_with_setup(
+        self: Arc<Self>,
+        setup: Arc<CardSetupSession>,
+    ) -> Result<Arc<CardInitSession>, CardInitError> {
+        let mut owner = lock(&setup.entropy)?;
+        if owner.ended || owner.write_session.is_some() {
+            return Err(CardInitError::Ended);
+        }
+        let seed = lock(&self.seed)?
+            .take()
+            .ok_or(CardInitError::InvalidState)?;
+        let card = setup.card.begin_write(seed, self.expected.clone())?;
+        let session = Arc::new(CardInitSession {
+            card: Box::new(card),
+            account: self.account.clone(),
+            retained: Mutex::new(None),
+        });
+        owner.write_session = Some(Arc::downgrade(&session));
+        Ok(session)
+    }
+
     pub fn cancel(&self) {
         self.seed.lock().unwrap_or_else(|e| e.into_inner()).take();
     }
@@ -661,6 +710,94 @@ impl CardSetupSession {
         Ok(())
     }
 
+    pub fn discard_generation(&self) -> Result<(), CardInitError> {
+        let mut state = lock(&self.entropy)?;
+        if state.ended || state.write_session.is_some() {
+            return Err(CardInitError::Ended);
+        }
+        self.card.discard_generation()?;
+        state.round += 1;
+        state.generated = false;
+        if let Some(generator) = state.generation.take().and_then(|g| g.upgrade()) {
+            generator.cancel();
+        }
+        if let Some(handle) = state.handle.take() {
+            handle.end_session();
+        }
+        Ok(())
+    }
+
+    pub fn has_session_pin(&self) -> bool {
+        self.card.has_session_pin()
+    }
+
+    /// End the previous generation round before accepting a fresh contribution.
+    pub fn fetch_card_random(
+        &self,
+        channel: Arc<CardChannelAdapter>,
+    ) -> Result<CardInitStep, CardInitError> {
+        let result = (|| {
+            {
+                let mut state = lock(&self.entropy)?;
+                if state.ended || state.write_session.is_some() {
+                    return Err(CardInitError::Ended);
+                }
+                self.card.discard_generation()?;
+                state.round += 1;
+                state.generated = false;
+                if let Some(generator) = state.generation.take().and_then(|g| g.upgrade()) {
+                    generator.cancel();
+                }
+                if let Some(handle) = state.handle.take() {
+                    handle.end_session();
+                }
+            }
+            Ok(self.card.fetch_card_random(channel.clone())?.into())
+        })();
+        if result.is_err() {
+            SignerCardChannel::close(channel.as_ref());
+        }
+        result
+    }
+
+    /// Bind generation mode to the completed round, including explicit fallback.
+    pub fn generate_mnemonic(&self) -> Result<Arc<crate::CardInitGeneration>, CardInitError> {
+        let (entropy, round) = {
+            let mut state = lock(&self.entropy)?;
+            if state.ended || state.generated {
+                return Err(CardInitError::InvalidState);
+            }
+            if self.card.progress()? != InitializationProgress::Completed {
+                return Err(CardInitError::NotReady);
+            }
+            let entropy = match self.card.card_random_availability()? {
+                oms_signer_satochip::CardRandomAvailability::Collected => {
+                    if state.handle.is_some() {
+                        return Err(CardInitError::InvalidState);
+                    }
+                    let card = self.card.take_card_random()?;
+                    let handle = CardEntropyHandle::new(oms_signer_seed::ExternalEntropy::new(
+                        card.into_bytes(),
+                    ));
+                    state.handle = Some(handle.clone());
+                    Some(handle)
+                }
+                _ if self.card.phone_only_confirmed()? => None,
+                _ => return Err(CardInitError::InvalidState),
+            };
+            state.generated = true;
+            (entropy, state.round)
+        };
+        let generator = crate::CardInitGeneration::new_for_v016(entropy)?;
+        let mut state = lock(&self.entropy)?;
+        if state.ended || state.round != round {
+            generator.cancel();
+            return Err(CardInitError::Ended);
+        }
+        state.generation = Some(Arc::downgrade(&generator));
+        Ok(generator)
+    }
+
     pub fn retry_card_random(
         &self,
         channel: Arc<CardChannelAdapter>,
@@ -678,9 +815,7 @@ impl CardSetupSession {
 
     pub fn finish_setup_for_import(&self) -> Result<CardInitStep, CardInitError> {
         let step = self.card.finish_setup_for_import()?;
-        if let Some(handle) = lock(&self.entropy)?.handle.as_ref() {
-            handle.end_session();
-        }
+        self.discard_generation()?;
         Ok(step.into())
     }
 
@@ -705,13 +840,23 @@ impl CardSetupSession {
     }
 
     pub fn cancel(&self) {
-        let handle = {
+        let (handle, write, generator) = {
             let mut state = self.entropy.lock().unwrap_or_else(|e| e.into_inner());
             state.ended = true;
-            state.handle.take()
+            (
+                state.handle.take(),
+                state.write_session.take().and_then(|s| s.upgrade()),
+                state.generation.take().and_then(|g| g.upgrade()),
+            )
         };
         if let Some(handle) = handle {
             handle.end_session();
+        }
+        if let Some(write) = write {
+            write.cancel();
+        }
+        if let Some(generator) = generator {
+            generator.cancel();
         }
         self.card.cancel();
     }

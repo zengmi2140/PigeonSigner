@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 use std::time::Duration;
 
 use bitcoin::bip32::Xpub;
@@ -104,6 +104,7 @@ struct State {
     random_policy: u8,
     random_availability: Option<CardRandomAvailability>,
     random_failure: Option<InitializationError>,
+    phone_only_confirmed: bool,
 }
 
 /// One non-restartable secret session. A CardChannel belongs to one tap only.
@@ -120,6 +121,7 @@ pub struct InitializationSession {
     secrets: Mutex<Option<InitializationSecrets>>,
     active: Mutex<Option<Arc<Connection>>>,
     lifecycle: Lifecycle,
+    continuation: Mutex<Option<Weak<Self>>>,
 }
 
 impl InitializationSession {
@@ -182,12 +184,14 @@ impl InitializationSession {
                 seeded: false,
                 random_policy: 0,
                 random_failure: None,
+                phone_only_confirmed: false,
                 random_availability: (profile == CardProfile::V0_12)
                     .then_some(CardRandomAvailability::NotApplicable),
             }),
             secrets: Mutex::new(Some(InitializationSecrets { seed, pin })),
             active: Mutex::new(None),
             lifecycle: Lifecycle::new(),
+            continuation: Mutex::new(None),
         }
     }
 
@@ -425,7 +429,9 @@ impl InitializationSession {
             state.identity = Some(authentikey);
             state.progress = InitializationProgress::AwaitingRiskConfirmation;
             if self.profile == CardProfile::V0_16 && self.expected.is_none() {
-                return self.collect_card_random(&mut state, &tap);
+                self.close_tap(&mut state);
+                state.progress = InitializationProgress::Completed;
+                return Ok(state.progress);
             }
             Ok(state.progress)
         })();
@@ -500,7 +506,17 @@ impl InitializationSession {
     /// Only a non-communication failure permits replacing the erased retry PIN.
     pub fn set_card_random_retry_pin(&self, pin: SecretPin) -> Result<(), InitializationError> {
         let state = self.lock_state()?;
-        self.require_random_retry(&state)?;
+        if self.profile != CardProfile::V0_16
+            || self.expected.is_some()
+            || state.identity.is_none()
+            || !matches!(
+                state.progress,
+                InitializationProgress::Completed
+                    | InitializationProgress::AwaitingRiskConfirmation
+            )
+        {
+            return Err(InitializationError::NotReady);
+        }
         let mut secrets = lock(&self.secrets);
         self.require_active()?;
         if secrets.is_some() {
@@ -508,6 +524,114 @@ impl InitializationSession {
         }
         *secrets = Some(InitializationSecrets { seed: None, pin });
         Ok(())
+    }
+
+    /// Start a new generation round on a fresh tap; never reuse prior entropy.
+    pub fn fetch_card_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+    ) -> Result<InitializationProgress, InitializationError> {
+        self.fetch_card_random_with_random(channel, &mut SystemRandom)
+    }
+
+    pub(crate) fn fetch_card_random_with_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        random: &mut dyn RandomSource,
+    ) -> Result<InitializationProgress, InitializationError> {
+        {
+            let mut state = self.lock_state()?;
+            self.require_active()?;
+            if self.profile != CardProfile::V0_16
+                || self.expected.is_some()
+                || state.progress != InitializationProgress::Completed
+                || state.identity.is_none()
+            {
+                return Err(InitializationError::NotReady);
+            }
+            lock(&self.card_random).take();
+            state.random_availability = Some(CardRandomAvailability::Failed);
+            state.random_failure = None;
+            state.phone_only_confirmed = false;
+            state.progress = InitializationProgress::AwaitingRiskConfirmation;
+        }
+        self.retry_card_random_with_random(channel, random)
+    }
+
+    /// Discard only this generation round; the setup authorization remains live.
+    pub fn discard_generation(&self) -> Result<(), InitializationError> {
+        let mut state = self.lock_state()?;
+        self.require_active()?;
+        if self.profile != CardProfile::V0_16
+            || self.expected.is_some()
+            || state.identity.is_none()
+            || !matches!(
+                state.progress,
+                InitializationProgress::Completed
+                    | InitializationProgress::AwaitingRiskConfirmation
+            )
+        {
+            return Err(InitializationError::NotReady);
+        }
+        self.close_tap(&mut state);
+        lock(&self.card_random).take();
+        state.random_availability = None;
+        state.random_failure = None;
+        state.phone_only_confirmed = false;
+        state.progress = InitializationProgress::Completed;
+        Ok(())
+    }
+
+    pub fn has_session_pin(&self) -> bool {
+        !self.lifecycle.has(ENDED) && lock(&self.secrets).is_some()
+    }
+
+    /// Consume setup authorization once, preserving its identity in the write session.
+    pub fn begin_write(
+        &self,
+        seed: Zeroizing<[u8; 64]>,
+        expected: ExpectedCardAccount,
+    ) -> Result<Arc<Self>, InitializationError> {
+        validate_expected(&expected)?;
+        let mut state = self.lock_state()?;
+        self.require_active()?;
+        if self.profile != CardProfile::V0_16
+            || self.expected.is_some()
+            || state.progress != InitializationProgress::Completed
+            || state.identity.is_none()
+        {
+            return Err(InitializationError::NotReady);
+        }
+        let mut secrets = lock(&self.secrets);
+        if secrets.is_none()
+            || self.lifecycle.has(AUTHORIZATION_TAKEN)
+            || !self.lifecycle.mark(AUTHORIZATION_TAKEN)
+        {
+            return Err(InitializationError::NotReady);
+        }
+        let mut continuation = lock(&self.continuation);
+        self.require_active()?;
+        let owned = secrets.take().ok_or(InitializationError::NotReady)?;
+        let mut next = Self::create(
+            owned.into_pin(),
+            InitializationPinKind::Existing,
+            Some(seed),
+            Some(expected),
+            self.profile,
+        );
+        next.lifecycle.1 = Arc::clone(&self.lifecycle.1);
+        let next = Arc::new(next);
+        *continuation = Some(Arc::downgrade(&next));
+        {
+            let mut next_state = next.lock_state()?;
+            next_state.identity = state.identity;
+        }
+        lock(&self.card_random).take();
+        self.close_tap(&mut state);
+        self.lifecycle.finish();
+        state.progress = InitializationProgress::Ended;
+        next.require_active()?;
+        Ok(next)
     }
 
     pub fn retry_card_random(
@@ -594,7 +718,6 @@ impl InitializationSession {
                 let mut stored = lock(&self.card_random);
                 self.require_active()?;
                 *stored = value;
-                lock(&self.secrets).take();
                 availability
             }
             Err(error) => {
@@ -624,7 +747,15 @@ impl InitializationSession {
         if !accepted {
             return Err(InitializationError::RiskDeclined);
         }
-        self.finish_random_choice(&mut state)
+        let progress = self.finish_random_choice(&mut state)?;
+        state.phone_only_confirmed = true;
+        Ok(progress)
+    }
+
+    pub fn phone_only_confirmed(&self) -> Result<bool, InitializationError> {
+        let state = self.lock_state()?;
+        self.require_active()?;
+        Ok(state.progress == InitializationProgress::Completed && state.phone_only_confirmed)
     }
 
     /// Importing an existing backup needs no phone-only generation approval.
@@ -636,6 +767,7 @@ impl InitializationSession {
             && state.progress == InitializationProgress::Completed
         {
             lock(&self.card_random).take();
+            state.phone_only_confirmed = false;
             return Ok(state.progress);
         }
         self.require_random_choice(&state)?;
@@ -659,9 +791,9 @@ impl InitializationSession {
         state: &mut State,
     ) -> Result<InitializationProgress, InitializationError> {
         self.close_tap(state);
-        lock(&self.secrets).take();
         lock(&self.card_random).take();
         self.require_active()?;
+        state.phone_only_confirmed = false;
         state.progress = InitializationProgress::Completed;
         Ok(state.progress)
     }
@@ -798,6 +930,12 @@ impl InitializationSession {
         self.lifecycle.end();
         lock(&self.secrets).take();
         lock(&self.card_random).take();
+        if let Some(next) = lock(&self.continuation)
+            .take()
+            .and_then(|next| next.upgrade())
+        {
+            next.cancel();
+        }
         let channel = { lock(&self.active).take() };
         if let Some(channel) = channel {
             channel.close();
@@ -934,19 +1072,26 @@ const IMPORT_SENT: u8 = 4;
 const MATCHED: u8 = 8;
 const PIN_SENT: u8 = 16;
 const RANDOM_TAKEN: u8 = 32;
+const AUTHORIZATION_TAKEN: u8 = 64;
 
 /// Cancellation, dispatch and success share one atomic ordering. A canceled
 /// session cannot later change "seed not sent" into "seed sent" or "matched".
-struct Lifecycle(AtomicU8);
+struct Lifecycle(AtomicU8, Arc<Mutex<bool>>);
 
 impl Lifecycle {
     fn new() -> Self {
-        Self(AtomicU8::new(0))
+        Self(AtomicU8::new(0), Arc::new(Mutex::new(false)))
     }
     fn has(&self, flag: u8) -> bool {
-        self.0.load(Ordering::SeqCst) & flag != 0
+        self.0.load(Ordering::SeqCst) & flag != 0 || (flag & ENDED != 0 && *lock(&self.1))
     }
     fn mark(&self, flag: u8) -> bool {
+        // Release the shared gate before any platform call. Cancellation can
+        // close in-flight work, but no new dispatch may reserve after it wins.
+        let revoked = lock(&self.1);
+        if *revoked {
+            return false;
+        }
         self.0
             .try_update(Ordering::SeqCst, Ordering::SeqCst, |flags| {
                 (flags & ENDED == 0).then_some(flags | flag)
@@ -954,6 +1099,11 @@ impl Lifecycle {
             .is_ok()
     }
     fn end(&self) {
+        let mut revoked = lock(&self.1);
+        *revoked = true;
+        self.finish();
+    }
+    fn finish(&self) {
         self.0.fetch_or(ENDED, Ordering::SeqCst);
     }
 }

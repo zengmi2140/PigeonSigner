@@ -11,7 +11,6 @@ import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.CardProfile
 import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
-import org.oms.signer.session.CardEntropyPort
 import org.oms.signer.session.CardInitGenerationPort
 import org.oms.signer.session.CardInitProblem
 import org.oms.signer.session.CardInitPorts
@@ -52,34 +51,35 @@ private class LegacyAppletStatusChannel : CardChannel {
     override fun close() { closed = true }
 }
 
-private class TestEntropy : CardEntropyPort {
-    var discarded = false
-    override fun discard() { discarded = true }
-    override fun close() = Unit
-}
-
-/** Android navigation test double; native protocol and entropy quality have separate software judges. */
 private class V016Setup(private val scenario: Int) : CardSetupPort {
     var availability = when (scenario) {
         2, 6 -> CardRandomAvailability.COLLECTED
         3 -> CardRandomAvailability.DISABLED
         else -> CardRandomAvailability.FAILED
     }
-    val entropy = TestEntropy()
     var retries = 0
+    var fetches = 0
+    override fun hasSessionPin() = true
+    override fun discardGeneration() = Unit
+    // The device UI substitute deliberately uses phone-only Rust generation.
+    // Protocol and entropy provenance are checked by the fixed Applet simulator.
+    override fun generateMnemonic(): CardInitGenerationPort = org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newForV016(null))
+    override fun fetchCardRandom(channel: CardChannel): CardInitStep {
+        channel.close(); fetches++
+        return if (availability == CardRandomAvailability.COLLECTED) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION
+    }
     override fun confirmRisk(accepted: Boolean) { check(accepted) }
     override fun progress() = CardInitStep.AWAITING_CARD
     override fun connect(channel: CardChannel): CardInitStep { channel.close(); return CardInitStep.AWAITING_IDENTITY }
-    override fun verifyIdentity() = if (availability == CardRandomAvailability.COLLECTED) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION
+    override fun verifyIdentity() = CardInitStep.COMPLETED
     override fun finishSetup() = error("0.16 must not use the 0.12 completion method")
     override fun setupSent() = true
     override fun cardRandomAvailability() = availability
     override fun cardRandomFailure(): CardInitException? = if (availability == CardRandomAvailability.FAILED) CardInitException.CardChannelFailed() else null
-    override fun takeCardEntropy(): CardEntropyPort = entropy
     override fun confirmPhoneOnly() = CardInitStep.COMPLETED
     override fun finishSetupForImport() = CardInitStep.COMPLETED
     override fun retryCardRandom(channel: CardChannel): CardInitStep { channel.close(); retries++; availability = CardRandomAvailability.COLLECTED; return CardInitStep.COMPLETED }
-    override fun cancel() { entropy.discard() }
+    override fun cancel() = Unit
     override fun close() = Unit
 }
 
@@ -88,8 +88,6 @@ private class V016Ports(val setup: V016Setup) : CardInitPorts by FfiCardInitPort
         check(profile == CardProfile.V0_16)
         return setup
     }
-    // This exercises the 24-word page without pretending a fake handle is card entropy.
-    override fun generateV016(entropy: CardEntropyPort?): CardInitGenerationPort = FfiCardInitPorts.generateV016(null)
 }
 
 fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
@@ -144,7 +142,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.CONFIRM }
     ui.click("我已了解，贴卡设置")
     tap(V016StatusChannel())
-    if (scenario == 2 || scenario == 6) {
+    run {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.SETUP_DONE }
         if (scenario == 6) {
             test.sendStatus(1, Bundle().apply {
@@ -159,23 +157,38 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         ui.click("继续准备种子")
     }
     ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE }
+    check(setup.fetches == 0)
     ui.click("创建新备份")
+    ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
+    tap(V016StatusChannel())
     if (scenario == 3) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
-        check(host.state.value.cardInit?.setupComplete == false)
+        check(host.state.value.cardInit?.setupComplete == true)
         ui.click("确认仅用手机随机数")
     } else if (scenario == 4) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
         ui.click("重新贴卡获取")
         tap(V016StatusChannel())
-        ui.await { host.state.value.cardInit?.stage == CardInitStage.SETUP_DONE }
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
         check(setup.retries == 1)
-        ui.click("继续准备种子")
-        ui.click("创建新备份")
     }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
     check(host.state.value.cardInit?.wordCount == 24)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "换一组助记词") == null)
+    if (scenario == 2) {
+        ui.click("显示助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SHOW_WORD }
+        ui.click("返回")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
+        check(host.cardInit.displayedWord(0) == -1)
+        ui.click("创建新备份")
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
+        check(setup.fetches == 1)
+        tap(V016StatusChannel())
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
+        check(setup.fetches == 2)
+    }
     test.sendStatus(1, Bundle().apply { putString("cardinit_checks", "PASS: 0.16 page navigation scenario $scenario with scripted setup"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit") })
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }

@@ -133,7 +133,9 @@ pub(crate) fn run(
     } else {
         enter_backup(console, options)?
     };
-    setup.cancel();
+    if options.profile == CardProfile::V0_12 {
+        setup.cancel();
+    }
     let account = material.account();
     console.show(&format!(
         "Backup account: master fingerprint {}, path {}, {}",
@@ -153,10 +155,18 @@ pub(crate) fn run(
             return Err("the card already contains a seed; nothing was written".to_owned());
         }
     }
-    let pin = read_pin(console, "Card PIN (input hidden): ")?;
-    let session = material
-        .begin_for_profile(pin, None, CardInitPinKind::Existing, options.profile)
-        .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
+    let session = if options.profile == CardProfile::V0_16 {
+        if !setup.has_session_pin() {
+            setup
+                .set_card_random_retry_pin(read_pin(console, "Card PIN (input hidden): ")?)
+                .map_err(|error| describe(&error))?;
+        }
+        material.begin_with_setup(setup.clone())
+    } else {
+        let pin = read_pin(console, "Card PIN (input hidden): ")?;
+        material.begin_for_profile(pin, None, CardInitPinKind::Existing, options.profile)
+    }
+    .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     match drive(console, cards, &session) {
         Ok(()) => Ok(session.account()),
         Err(error) => Err(format!("{error}. {}", outcome_text(session.cancel()))),
@@ -168,6 +178,12 @@ fn choose_entropy(
     cards: &mut dyn CardSource,
     setup: &CardSetupSession,
 ) -> Result<Option<Arc<CardEntropyHandle>>, String> {
+    if setup.progress() == Ok(CardInitStep::Completed) {
+        console.line("Present the same card, then press Enter to fetch fresh randomness")?;
+        setup
+            .fetch_card_random(cards.present()?)
+            .map_err(|error| describe(&error))?;
+    }
     let mut retry_pin_supplied = false;
     loop {
         let availability = setup
@@ -393,14 +409,21 @@ fn drive(
             .verify_identity()
             .map_err(|error| describe(&error))?;
     }
-    if step != CardInitStep::AwaitingRiskConfirmation {
+    if !matches!(
+        step,
+        CardInitStep::AwaitingRiskConfirmation | CardInitStep::ReadyToWrite
+    ) {
         return Err(format!("unexpected initialization step {step:?}"));
     }
     console.show(RISK_PROMPT);
     let answer = console.line("Type yes to write the seed to this card: ")?;
-    session
-        .confirm_risk(is_yes(&answer))
-        .map_err(|error| describe(&error))?;
+    if step == CardInitStep::AwaitingRiskConfirmation {
+        session
+            .confirm_risk(is_yes(&answer))
+            .map_err(|error| describe(&error))?;
+    } else if !is_yes(&answer) {
+        return Err("risk confirmation declined".to_owned());
+    }
     loop {
         match session.write_and_verify() {
             Ok(CardInitStep::Completed) => return Ok(()),

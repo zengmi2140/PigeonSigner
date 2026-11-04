@@ -168,6 +168,15 @@ fn connect(s: &InitializationSession, c: &Arc<Card>) {
     assert!(s.take_card_random().is_err());
 }
 
+fn prepared() -> Arc<InitializationSession> {
+    let s = session();
+    let c = first("blank", None);
+    connect(&s, &c);
+    assert_eq!(s.verify_identity(), Ok(InitializationProgress::Completed));
+    c.finished();
+    s
+}
+
 #[test]
 fn all_external_card_random_results_and_pin_lifetimes() {
     let v = vectors();
@@ -178,97 +187,105 @@ fn all_external_card_random_results_and_pin_lifetimes() {
             continue;
         }
         let (status, result) = match id {
-            "status_disabled" => ("blank_random_disabled", None),
-            "status_blocked" => ("blank", None),
+            "status_disabled" => ("random_disabled", None),
+            "status_blocked" => ("setup_unseeded", None),
             "collected" => (
-                "blank",
-                Some(response(&f["get_random_response_counter_10"])),
+                "setup_unseeded",
+                Some(envelope(
+                    &external_plain(&f["get_random_response_counter_10"]),
+                    4,
+                )),
             ),
             "short_31" => (
-                "blank",
-                Some(response(&f["get_random_short_31_response_counter_10"])),
+                "setup_unseeded",
+                Some(envelope(
+                    &external_plain(&f["get_random_short_31_response_counter_10"]),
+                    4,
+                )),
             ),
             "long_33" => (
-                "blank",
-                Some(response(&f["get_random_long_33_response_counter_10"])),
+                "setup_unseeded",
+                Some(envelope(
+                    &external_plain(&f["get_random_long_33_response_counter_10"]),
+                    4,
+                )),
             ),
             "bad_padding" => (
-                "blank",
+                "setup_unseeded",
                 Some(response(&f["get_random_bad_padding_response_counter_10"])),
             ),
-            "tag_lost" => ("blank", Some(Err(ChannelError::Disconnected))),
-            "timeout" => ("blank", Some(Err(ChannelError::Timeout))),
+            "tag_lost" => ("setup_unseeded", Some(Err(ChannelError::Disconnected))),
+            "timeout" => ("setup_unseeded", Some(Err(ChannelError::Timeout))),
             _ => {
                 let sw = u16::from_str_radix(case["get_random_sw"].as_str().unwrap(), 16).unwrap();
-                ("blank", Some(Ok(sw.to_be_bytes().to_vec())))
+                ("setup_unseeded", Some(Ok(sw.to_be_bytes().to_vec())))
             }
         };
-        let c = first(status, result);
-        if id == "status_blocked" {
-            lock(&c.replies).front_mut().unwrap().as_mut().unwrap()[17] = 2;
-        }
-        let s = session();
-        connect(&s, &c);
-        let progress = s.verify_identity().unwrap();
+        let c = if let Some(result) = result {
+            retry_card(status, result)
+        } else {
+            Card::new(vec![
+                response(
+                    &v["status"][if id == "status_blocked" {
+                        "random_blocked"
+                    } else {
+                        status
+                    }],
+                ),
+                response(&signer()["channels"]["first_tap"]["response_hex"]),
+                Ok(vec![0x90, 0]),
+            ])
+        };
+        let s = prepared();
+        let progress = s
+            .fetch_card_random_with_random(c.clone(), &mut retry_random())
+            .unwrap();
         assert_eq!(
             format!("{:?}", s.card_random_availability().unwrap()),
             case["expect"].as_str().unwrap(),
             "{id}"
         );
-        assert_eq!(lock(&s.secrets).is_some(), case["pin"] == "keep", "{id}");
-        assert!(s.setup_sent());
+        let communication = matches!(id, "tag_lost" | "timeout");
+        let keep = case["expect"] != "Failed" || communication;
+        assert_eq!(s.has_session_pin(), keep, "{id}");
         c.finished();
-        let commands = c.commands();
+        let ins = c.commands().iter().map(|c| c[1]).collect::<Vec<_>>();
         assert_eq!(
-            commands.iter().map(|c| c[1]).collect::<Vec<_>>(),
-            if result_is_skipped(id) {
-                vec![0xA4, 0x81, 0x2A, 0x42, 0xAD, 0x98]
+            ins,
+            if matches!(id, "status_disabled" | "status_blocked") {
+                vec![0xA4, 0x81, 0x42]
             } else {
-                vec![0xA4, 0x81, 0x2A, 0x42, 0xAD, 0x98, 0x30]
+                vec![0xA4, 0x81, 0x42, 0x30]
             }
         );
-        assert_eq!(
-            commands[2],
-            hex(&v["setup"]["plain_apdu_from_pysatochip_test_only"])
-        );
-        assert_eq!(commands[3], b"\xB0\x42\x00\x00\x041234");
-        if !result_is_skipped(id) {
-            assert_eq!(commands[6], [0xB0, 0x30, 0x20, 0]);
-        }
         if id == "collected" {
             assert_eq!(progress, InitializationProgress::Completed);
-            let bytes = s.take_card_random().unwrap().into_bytes();
-            assert_eq!(bytes.as_slice(), hex(&f["card_random_plaintext_test_only"]));
+            assert_eq!(
+                s.take_card_random().unwrap().into_bytes().as_slice(),
+                hex(&f["card_random_plaintext_test_only"])
+            );
             assert!(s.take_card_random().is_err());
-            assert!(s.retry_card_random(Card::new(vec![])).is_err());
         } else {
             assert_eq!(progress, InitializationProgress::AwaitingRiskConfirmation);
-            assert!(s.finish_setup().is_err());
-            assert!(s.confirm_risk(true).is_err());
+            assert!(s.take_card_random().is_err());
             assert_eq!(
                 s.confirm_phone_only(false),
                 Err(InitializationError::RiskDeclined)
             );
-            assert_eq!(s.progress().unwrap(), progress);
             assert_eq!(
                 s.confirm_phone_only(true),
                 Ok(InitializationProgress::Completed)
             );
-            assert!(lock(&s.secrets).is_none());
-            assert!(s.retry_card_random(Card::new(vec![])).is_err());
+            assert_eq!(s.has_session_pin(), keep);
         }
     }
 }
-fn result_is_skipped(id: &str) -> bool {
-    matches!(id, "status_disabled" | "status_blocked")
-}
 
 fn failed(result: Result<Vec<u8>, ChannelError>) -> Arc<InitializationSession> {
-    let s = session();
-    let c = first("blank", Some(result));
-    connect(&s, &c);
+    let s = prepared();
+    let c = retry_card("setup_unseeded", result);
     assert_eq!(
-        s.verify_identity(),
+        s.fetch_card_random_with_random(c.clone(), &mut retry_random()),
         Ok(InitializationProgress::AwaitingRiskConfirmation)
     );
     c.finished();
@@ -317,7 +334,7 @@ fn retries_require_erased_pin_and_never_resend_setup_or_skip_pin() {
             c.commands().iter().map(|c| c[1]).collect::<Vec<_>>(),
             [0xA4, 0x81, 0x42, 0x30]
         );
-        assert!(lock(&s.secrets).is_none());
+        assert!(lock(&s.secrets).is_some());
         c.finished();
         assert_eq!(
             s.take_card_random().unwrap().into_bytes().as_slice(),
@@ -405,26 +422,23 @@ fn retry_disconnect_before_random_keeps_waiting_but_wrong_pin_ends() {
 fn import_and_cancel_discard_collected_or_pending_random() {
     for collected in [false, true] {
         for cancel in [false, true] {
-            let s = session();
-            let c = first(
-                "blank",
-                Some(if collected {
-                    response(&vectors()["first_stage"]["get_random_response_counter_10"])
+            let s = prepared();
+            let c = retry_card(
+                "setup_unseeded",
+                if collected {
+                    envelope(&[7; 32], 4)
                 } else {
                     Err(ChannelError::Timeout)
-                }),
+                },
             );
-            connect(&s, &c);
-            s.verify_identity().unwrap();
+            s.fetch_card_random_with_random(c.clone(), &mut retry_random())
+                .unwrap();
             if cancel {
                 s.cancel();
             } else {
-                assert_eq!(
-                    s.finish_setup_for_import(),
-                    Ok(InitializationProgress::Completed)
-                );
+                s.finish_setup_for_import().unwrap();
             }
-            assert!(lock(&s.secrets).is_none());
+            assert_eq!(s.has_session_pin(), !cancel);
             assert!(lock(&s.card_random).is_none());
             assert!(s.take_card_random().is_err());
             c.finished();
@@ -438,31 +452,12 @@ fn canceled_random_response_cannot_publish_or_revive_session() {
         let s = if retry {
             failed(Err(ChannelError::Timeout))
         } else {
-            session()
+            prepared()
         };
-        let mut c = if retry {
-            retry_card(
-                "setup_unseeded",
-                envelope(
-                    &hex(&vectors()["first_stage"]["card_random_plaintext_test_only"]),
-                    4,
-                ),
-            )
-        } else {
-            first(
-                "blank",
-                Some(response(
-                    &vectors()["first_stage"]["get_random_response_counter_10"],
-                )),
-            )
-        };
+        let mut c = retry_card("setup_unseeded", envelope(&[7; 32], 4));
         let entered = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
-        Arc::get_mut(&mut c).unwrap().block =
-            Some((if retry { 4 } else { 7 }, entered.clone(), release.clone()));
-        if !retry {
-            connect(&s, &c);
-        }
+        Arc::get_mut(&mut c).unwrap().block = Some((4, entered.clone(), release.clone()));
         let worker = {
             let s = s.clone();
             let c = c.clone();
@@ -470,18 +465,16 @@ fn canceled_random_response_cannot_publish_or_revive_session() {
                 if retry {
                     s.retry_card_random_with_random(c, &mut retry_random())
                 } else {
-                    s.verify_identity()
+                    s.fetch_card_random_with_random(c, &mut retry_random())
                 }
             })
         };
         entered.wait();
         assert_eq!(s.verify_identity(), Err(InitializationError::Busy));
         s.cancel();
-        assert!(lock(&s.secrets).is_none());
-        assert!(lock(&s.card_random).is_none());
+        assert!(!s.has_session_pin());
         release.wait();
         assert_eq!(worker.join().unwrap(), Err(InitializationError::Ended));
-        assert_eq!(s.progress(), Ok(InitializationProgress::Ended));
         assert!(s.take_card_random().is_err());
         assert!(lock(&s.card_random).is_none());
         c.finished();
@@ -509,7 +502,7 @@ fn existing_pin_skips_setup_and_rejects_foreign_pki_before_random() {
         s.confirm_setup_risk(true).unwrap();
         let v = vectors();
         let f = &v["first_stage"];
-        let mut replies = vec![
+        let replies = vec![
             response(&v["status"]["setup_unseeded"]),
             response(&signer()["channels"]["first_tap"]["response_hex"]),
             Ok(vec![0x90, 0]),
@@ -528,9 +521,6 @@ fn existing_pin_skips_setup_and_rejects_foreign_pki_before_random() {
                 6,
             ),
         ];
-        if !foreign {
-            replies.push(envelope(&hex(&f["card_random_plaintext_test_only"]), 8));
-        }
         let c = Card::new(replies);
         assert_eq!(
             s.connect_with_random(c.clone(), &mut retry_random()),
@@ -546,16 +536,13 @@ fn existing_pin_skips_setup_and_rejects_foreign_pki_before_random() {
             assert_eq!(s.progress(), Ok(InitializationProgress::Ended));
         } else {
             assert_eq!(s.verify_identity(), Ok(InitializationProgress::Completed));
-            assert_eq!(
-                s.take_card_random().unwrap().into_bytes().as_slice(),
-                hex(&f["card_random_plaintext_test_only"])
-            );
+            assert!(s.take_card_random().is_err());
         }
         assert!(!s.setup_sent());
         let commands = c.commands();
         assert!(!commands.iter().any(|c| c[1] == 0x2A));
         assert_eq!(commands.iter().filter(|c| c[1] == 0x42).count(), 1);
-        assert!(lock(&s.secrets).is_none());
+        assert_eq!(s.has_session_pin(), !foreign);
         c.finished();
     }
 }
@@ -596,34 +583,121 @@ fn setup_unknown_cannot_use_random_retry_and_first_profile_mismatch_sends_no_pin
 
 #[test]
 fn random_transfer_uses_the_same_atomic_order_as_cancel() {
+    for transfer_first in [false, true] {
+        let s = prepared();
+        let c = retry_card("setup_unseeded", envelope(&[7; 32], 4));
+        s.fetch_card_random_with_random(c.clone(), &mut retry_random())
+            .unwrap();
+        if transfer_first {
+            s.take_card_random().unwrap();
+        }
+        s.cancel();
+        assert!(s.take_card_random().is_err());
+        assert_eq!(s.lifecycle.has(RANDOM_TAKEN), transfer_first);
+        assert!(lock(&s.card_random).is_none());
+        c.finished();
+    }
+}
+
+#[test]
+fn setup_retains_authorization_and_each_generation_fetches_on_a_new_tap() {
     let s = session();
-    let c = first(
-        "blank",
-        Some(response(
-            &vectors()["first_stage"]["get_random_response_counter_10"],
-        )),
-    );
-    connect(&s, &c);
-    s.verify_identity().unwrap();
-    s.take_card_random().unwrap();
-    assert!(s.lifecycle.has(RANDOM_TAKEN));
-    s.cancel();
+    let setup = first("blank", None);
+    connect(&s, &setup);
+    assert_eq!(s.verify_identity(), Ok(InitializationProgress::Completed));
+    setup.finished();
+    assert!(lock(&s.secrets).is_some());
     assert!(s.take_card_random().is_err());
-    let s = session();
-    let c = first(
-        "blank",
-        Some(response(
-            &vectors()["first_stage"]["get_random_response_counter_10"],
-        )),
-    );
-    connect(&s, &c);
-    s.verify_identity().unwrap();
-    assert!(!s.lifecycle.has(ENDED));
+    assert!(!setup.commands().iter().any(|c| c[1] == 0x30));
+    for byte in [7, 9] {
+        let c = retry_card("setup_unseeded", envelope(&[byte; 32], 4));
+        assert_eq!(
+            s.fetch_card_random_with_random(c.clone(), &mut retry_random()),
+            Ok(InitializationProgress::Completed)
+        );
+        assert_eq!(
+            s.take_card_random().unwrap().into_bytes().as_slice(),
+            &[byte; 32]
+        );
+        assert!(s.take_card_random().is_err());
+        assert!(lock(&s.secrets).is_some());
+        assert_eq!(
+            c.commands().iter().map(|c| c[1]).collect::<Vec<_>>(),
+            [0xA4, 0x81, 0x42, 0x30]
+        );
+        c.finished();
+    }
     s.cancel();
-    assert!(matches!(
-        s.take_card_random(),
-        Err(InitializationError::Ended)
-    ));
-    assert!(!s.lifecycle.has(RANDOM_TAKEN));
-    assert!(lock(&s.card_random).is_none());
+    assert!(lock(&s.secrets).is_none());
+}
+
+fn write_expectation() -> ExpectedCardAccount {
+    let v: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/m7-readback.json"
+    ))
+    .unwrap();
+    let account: Xpub = v["account_tpub"].as_str().unwrap().parse().unwrap();
+    let zero = bitcoin::bip32::ChildNumber::Normal { index: 0 };
+    let child = account
+        .derive_pub(
+            &bitcoin::secp256k1::Secp256k1::verification_only(),
+            &[zero, zero],
+        )
+        .unwrap();
+    ExpectedCardAccount {
+        path: "m/84h/1h/0h".parse().unwrap(),
+        account_xpub: account.encode(),
+        child_0_0_public_key: child.public_key.serialize(),
+    }
+}
+
+#[test]
+fn write_authorization_moves_once_and_setup_cancel_revokes_the_successor() {
+    let setup = prepared();
+    let write = setup
+        .begin_write(Zeroizing::new([0; 64]), write_expectation())
+        .unwrap();
+    assert!(!setup.has_session_pin());
+    assert!(write.has_session_pin());
+    assert!(!write.lock_state().unwrap().risk_confirmed);
+    assert_eq!(write.write_and_verify(), Err(InitializationError::NotReady));
+    assert!(
+        setup
+            .begin_write(Zeroizing::new([0; 64]), write_expectation())
+            .is_err()
+    );
+    assert_eq!(
+        setup.lock_state().unwrap().identity,
+        write.lock_state().unwrap().identity
+    );
+    // Revoke the parent before its deferred child cleanup can run.
+    setup.lifecycle.end();
+    assert!(!write.lifecycle.mark(PIN_SENT));
+    setup.cancel();
+    assert!(!write.has_session_pin());
+    assert!(lock(&write.secrets).is_none());
+    assert_eq!(write.progress(), Ok(InitializationProgress::Ended));
+}
+
+#[test]
+fn cancellation_racing_authorization_transfer_leaves_no_live_write_session() {
+    for _ in 0..32 {
+        let setup = prepared();
+        let ready = Arc::new(Barrier::new(2));
+        let worker = {
+            let setup = setup.clone();
+            let ready = ready.clone();
+            std::thread::spawn(move || {
+                ready.wait();
+                setup.begin_write(Zeroizing::new([0; 64]), write_expectation())
+            })
+        };
+        ready.wait();
+        setup.cancel();
+        if let Ok(write) = worker.join().unwrap() {
+            assert!(!write.has_session_pin());
+            assert!(lock(&write.secrets).is_none());
+        }
+        assert!(!setup.has_session_pin());
+    }
 }

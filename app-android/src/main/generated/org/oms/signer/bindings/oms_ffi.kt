@@ -844,6 +844,8 @@ external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitsession_account(
@@ -874,9 +876,17 @@ external fun uniffi_oms_ffi_checksum_method_cardsetupsession_confirm_risk(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_connect(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_discard_generation(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_fetch_card_random(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup_for_import(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_generate_mnemonic(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsetupsession_has_session_pin(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_progress(
 ): Int
@@ -1171,6 +1181,8 @@ external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin(`ptr`: Long,`pin`: 
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_profile(`ptr`: Long,`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin_with_setup(`ptr`: Long,`setup`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_clone_cardinitsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1213,10 +1225,18 @@ external fun uniffi_oms_ffi_fn_method_cardsetupsession_confirm_risk(`ptr`: Long,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_connect(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_discard_generation(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_fetch_card_random(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup_for_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_generate_mnemonic(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_cardsetupsession_has_session_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_retry_card_random(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1595,6 +1615,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile() != 10980) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup() != 52776) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel() != 28724) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1640,10 +1663,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_connect() != 48985) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_discard_generation() != 10475) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_fetch_card_random() != 43401) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup() != 20430) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup_for_import() != 24648) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_generate_mnemonic() != 61521) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_has_session_pin() != 63690) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_progress() != 55055) {
@@ -3665,6 +3700,11 @@ public interface CardInitMaterialInterface {
 
     fun `beginForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardInitSession
 
+    /**
+     * Move the same-card setup authorization into the write phase, without exposing PIN.
+     */
+    fun `beginWithSetup`(`setup`: CardSetupSession): CardInitSession
+
     fun `cancel`()
 
     companion object
@@ -3812,6 +3852,23 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
     UniffiLib.uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_profile(
         it,
         FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardProfile.lower(`profile`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Move the same-card setup authorization into the write phase, without exposing PIN.
+     */
+    @Throws(CardInitException::class)override fun `beginWithSetup`(`setup`: CardSetupSession): CardInitSession {
+            return FfiConverterTypeCardInitSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitmaterial_begin_with_setup(
+        it,
+        FfiConverterTypeCardSetupSession.lower(`setup`),_status)
 }
     }
     )
@@ -5027,9 +5084,23 @@ public interface CardSetupSessionInterface {
 
     fun `connect`(`channel`: CardChannelAdapter): CardInitStep
 
+    fun `discardGeneration`()
+
+    /**
+     * End the previous generation round before accepting a fresh contribution.
+     */
+    fun `fetchCardRandom`(`channel`: CardChannelAdapter): CardInitStep
+
     fun `finishSetup`(): CardInitStep
 
     fun `finishSetupForImport`(): CardInitStep
+
+    /**
+     * Bind generation mode to the completed round, including explicit fallback.
+     */
+    fun `generateMnemonic`(): CardInitGeneration
+
+    fun `hasSessionPin`(): kotlin.Boolean
 
     fun `progress`(): CardInitStep
 
@@ -5238,6 +5309,36 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
 
 
 
+    @Throws(CardInitException::class)override fun `discardGeneration`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_discard_generation(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    /**
+     * End the previous generation round before accepting a fresh contribution.
+     */
+    @Throws(CardInitException::class)override fun `fetchCardRandom`(`channel`: CardChannelAdapter): CardInitStep {
+            return FfiConverterTypeCardInitStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_fetch_card_random(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(CardInitException::class)override fun `finishSetup`(): CardInitStep {
             return FfiConverterTypeCardInitStep.lift(
     callWithHandle {
@@ -5257,6 +5358,36 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup_for_import(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Bind generation mode to the completed round, including explicit fallback.
+     */
+    @Throws(CardInitException::class)override fun `generateMnemonic`(): CardInitGeneration {
+            return FfiConverterTypeCardInitGeneration.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_generate_mnemonic(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `hasSessionPin`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_has_session_pin(
         it,
         _status)
 }

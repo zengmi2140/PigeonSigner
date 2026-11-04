@@ -90,6 +90,10 @@ pub(crate) enum EntropyState {
 pub(crate) struct SetupEntropy {
     pub ended: bool,
     pub handle: Option<Arc<CardEntropyHandle>>,
+    pub write_session: Option<Weak<CardInitSession>>,
+    pub generation: Option<Weak<CardInitGeneration>>,
+    pub generated: bool,
+    pub round: u64,
 }
 
 /// Existing-backup entry (keyboard or SeedQR) for card initialization.

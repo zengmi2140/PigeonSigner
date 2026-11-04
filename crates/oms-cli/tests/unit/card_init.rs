@@ -601,7 +601,7 @@ fn simulator_v016_generates_24_words_with_card_entropy() {
     let mut console = GeneratedConsole {
         script: ScriptedConsole::new(
             &[b"123456", b"123456", b"123456"],
-            &["", "yes", "", "", "yes"],
+            &["", "yes", "", "", "", "yes"],
         ),
         words: Zeroizing::new(Vec::new()),
     };
@@ -638,7 +638,7 @@ struct RandomTap {
 impl CardChannel for RandomTap {
     fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
         let select = apdu[1] == 0xa4;
-        let random = apdu[1] == 0x82 && self.wrapped.fetch_add(1, Ordering::SeqCst) == 4;
+        let random = apdu[1] == 0x82 && self.wrapped.fetch_add(1, Ordering::SeqCst) == 1;
         let mut response = self.inner.transmit(apdu)?;
         if select && let Some(policy) = self.policy {
             response[17] = policy;
@@ -687,6 +687,10 @@ fn simulator_v016_ffi_random_retry_preserves_pin_only_after_transport_loss() {
     for failure in [Some(CardChannelError::Disconnected), None] {
         let simulator = modern_simulator();
         let setup = setup_v016();
+        setup
+            .connect(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
+            .unwrap();
+        assert_eq!(setup.verify_identity(), Ok(CardInitStep::Completed));
         let channel = CardChannelAdapter::new(Box::new(RandomTap {
             inner: simulator.tap().unwrap(),
             wrapped: AtomicU64::new(0),
@@ -694,9 +698,8 @@ fn simulator_v016_ffi_random_retry_preserves_pin_only_after_transport_loss() {
             policy: None,
             pause: None,
         }));
-        setup.connect(channel).unwrap();
         assert_eq!(
-            setup.verify_identity(),
+            setup.fetch_card_random(channel),
             Ok(CardInitStep::AwaitingRiskConfirmation)
         );
         assert_eq!(
@@ -731,7 +734,11 @@ fn simulator_v016_ffi_fallback_requires_confirmation_and_import_discards_entropy
         let simulator = modern_simulator();
         let setup = setup_v016();
         setup
-            .connect(CardChannelAdapter::new(Box::new(RandomTap {
+            .connect(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
+            .unwrap();
+        setup.verify_identity().unwrap();
+        setup
+            .fetch_card_random(CardChannelAdapter::new(Box::new(RandomTap {
                 inner: simulator.tap().unwrap(),
                 wrapped: AtomicU64::new(0),
                 failure: None,
@@ -739,10 +746,7 @@ fn simulator_v016_ffi_fallback_requires_confirmation_and_import_discards_entropy
                 pause: None,
             })))
             .unwrap();
-        assert_eq!(
-            setup.verify_identity(),
-            Ok(CardInitStep::AwaitingRiskConfirmation)
-        );
+        assert_eq!(setup.progress(), Ok(CardInitStep::AwaitingRiskConfirmation));
         assert_eq!(
             setup.card_random_availability(),
             Ok(if policy == 1 {
@@ -766,6 +770,9 @@ fn simulator_v016_ffi_fallback_requires_confirmation_and_import_discards_entropy
         .connect(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .unwrap();
     setup.verify_identity().unwrap();
+    setup
+        .fetch_card_random(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
+        .unwrap();
     let handle = setup.take_card_entropy().unwrap();
     setup.finish_setup_for_import().unwrap();
     assert!(CardInitGeneration::new_for_v016(Some(handle)).is_err());
@@ -779,16 +786,18 @@ fn simulator_v016_ffi_cancel_drops_a_late_random_response() {
     let ready = Arc::new(std::sync::Barrier::new(2));
     let release = Arc::new(std::sync::Barrier::new(2));
     setup
-        .connect(CardChannelAdapter::new(Box::new(RandomTap {
-            inner: simulator.tap().unwrap(),
-            wrapped: AtomicU64::new(0),
-            failure: None,
-            policy: None,
-            pause: Some((ready.clone(), release.clone())),
-        })))
+        .connect(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .unwrap();
+    setup.verify_identity().unwrap();
+    let channel = CardChannelAdapter::new(Box::new(RandomTap {
+        inner: simulator.tap().unwrap(),
+        wrapped: AtomicU64::new(0),
+        failure: None,
+        policy: None,
+        pause: Some((ready.clone(), release.clone())),
+    }));
     let working = setup.clone();
-    let worker = std::thread::spawn(move || working.verify_identity());
+    let worker = std::thread::spawn(move || working.fetch_card_random(channel));
     ready.wait();
     setup.cancel();
     release.wait();
@@ -849,7 +858,7 @@ impl CardSource for ResetCards {
         if self.taps == 2 {
             Ok(CardChannelAdapter::new(Box::new(RandomTap {
                 inner: self.simulator.tap()?,
-                wrapped: AtomicU64::new(4),
+                wrapped: AtomicU64::new(1),
                 failure: Some(CardChannelError::Disconnected),
                 policy: None,
                 pause: None,
@@ -900,7 +909,11 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
     let simulator = modern_simulator();
     let setup = setup_v016();
     setup
-        .connect(CardChannelAdapter::new(Box::new(RandomTap {
+        .connect(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
+        .unwrap();
+    setup.verify_identity().unwrap();
+    setup
+        .fetch_card_random(CardChannelAdapter::new(Box::new(RandomTap {
             inner: simulator.tap().unwrap(),
             wrapped: AtomicU64::new(0),
             failure: None,
@@ -908,7 +921,6 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
             pause: None,
         })))
         .unwrap();
-    setup.verify_identity().unwrap();
     let mut console = ScriptedConsole::new(&[b"123456"], &["retry", "", "retry", ""]);
     let mut cards = ResetCards { simulator, taps: 2 };
     let handle = choose_entropy(&mut console, &mut cards, &setup)
@@ -927,4 +939,50 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
     let generation = CardInitGeneration::new_for_v016(Some(handle)).unwrap();
     setup.cancel();
     assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
+}
+
+#[test]
+#[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
+fn simulator_v016_generation_rounds_require_fresh_entropy_and_clear_old_words() {
+    let simulator = modern_simulator();
+    let setup = setup_v016();
+    let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
+    setup.connect(tap()).unwrap();
+    setup.verify_identity().unwrap();
+    assert!(setup.has_session_pin());
+    assert!(setup.generate_mnemonic().is_err());
+    for _ in 0..3 {
+        assert_eq!(setup.fetch_card_random(tap()), Ok(CardInitStep::Completed));
+        let generation = setup.generate_mnemonic().unwrap();
+        assert_eq!(generation.word_count(), Ok(24));
+        assert!(setup.generate_mnemonic().is_err());
+        setup.discard_generation().unwrap();
+        assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
+        assert!(setup.generate_mnemonic().is_err());
+        assert!(setup.has_session_pin());
+    }
+    let channel = CardChannelAdapter::new(Box::new(RandomTap {
+        inner: simulator.tap().unwrap(),
+        wrapped: AtomicU64::new(0),
+        failure: None,
+        policy: Some(1),
+        pause: None,
+    }));
+    setup.fetch_card_random(channel).unwrap();
+    assert!(setup.generate_mnemonic().is_err());
+    setup.finish_setup_for_import().unwrap();
+    assert!(setup.generate_mnemonic().is_err());
+    let channel = CardChannelAdapter::new(Box::new(RandomTap {
+        inner: simulator.tap().unwrap(),
+        wrapped: AtomicU64::new(0),
+        failure: None,
+        policy: Some(1),
+        pause: None,
+    }));
+    setup.fetch_card_random(channel).unwrap();
+    setup.confirm_phone_only(true).unwrap();
+    let phone = setup.generate_mnemonic().unwrap();
+    setup.cancel();
+    assert_eq!(phone.word_at(0), Err(CardInitError::Ended));
+    assert!(!setup.has_session_pin());
 }
