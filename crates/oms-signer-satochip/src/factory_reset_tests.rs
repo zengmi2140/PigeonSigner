@@ -45,7 +45,8 @@ impl Channel {
 impl CardChannel for Channel {
     fn transmit(&self, command: &[u8]) -> Result<Vec<u8>, ChannelError> {
         self.commands.lock().unwrap().push(command.to_vec());
-        if command == hex(vectors()["reset_hex"].as_str().unwrap())
+        if (command == hex(vectors()["reset_hex"].as_str().unwrap())
+            || command.get(1) == Some(&0x82))
             && let Some((entered, release)) = &self.block
         {
             entered.wait();
@@ -221,4 +222,370 @@ fn factory_reset_cancel_closes_in_flight_and_discards_the_late_reply() {
     assert_eq!(worker.join().unwrap(), Err(FactoryResetError::Ended));
     assert_eq!(channel.closed.load(Ordering::SeqCst), 1);
     assert_eq!(session.progress().unwrap(), FactoryResetStep::Ended);
+}
+
+fn v016_vectors() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/factory-reset.json"
+    ))
+    .unwrap()
+}
+fn v016_signer() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .unwrap()
+}
+fn v016_random(tap: &str, request: &str) -> crate::tests::FixedRandom {
+    use sha2::{Digest, Sha256};
+    let mut scalar = Sha256::digest(format!(
+        "PigeonSigner/test-vector/satochip-v0.16/key/{tap}-client-ephemeral"
+    ))
+    .to_vec();
+    for byte in scalar.iter_mut().rev() {
+        let (value, carry) = byte.overflowing_add(1);
+        *byte = value;
+        if !carry {
+            break;
+        }
+    }
+    let request = hex(request);
+    crate::tests::FixedRandom::new(vec![scalar, request[5..17].to_vec()])
+}
+fn v016_response(value: &str) -> Vec<u8> {
+    let mut data = hex(value);
+    data.extend_from_slice(&[0x90, 0]);
+    data
+}
+fn v016_inspect(session: &FactoryResetSession, identity: &str) -> Arc<Channel> {
+    let vectors = v016_vectors();
+    let signer = v016_signer();
+    let channel = Channel::new(vec![
+        v016_response(vectors["states"]["seeded"].as_str().unwrap()),
+        v016_response(
+            signer["channels"]["first_tap"]["response_hex"]
+                .as_str()
+                .unwrap(),
+        ),
+        v016_response(vectors["identify_tap"][identity].as_str().unwrap()),
+    ]);
+    let mut random = v016_random(
+        "first-tap",
+        vectors["identify_tap"]["export_authentikey_request_counter_1"]
+            .as_str()
+            .unwrap(),
+    );
+    session
+        .inspect_with_random(channel.clone(), &mut random)
+        .unwrap();
+    channel
+}
+
+#[test]
+fn v016_external_reset_vector_completes_on_same_tap() {
+    let vectors = v016_vectors();
+    let signer = v016_signer();
+    let session = FactoryResetSession::new_for_profile(crate::CardProfile::V0_16);
+    let first = v016_inspect(&session, "export_authentikey_response_counter_2");
+    assert_eq!(
+        session.progress().unwrap(),
+        FactoryResetStep::AwaitingConfirmation
+    );
+    assert_eq!(
+        first.commands.lock().unwrap()[2],
+        hex(
+            vectors["identify_tap"]["export_authentikey_request_counter_1"]
+                .as_str()
+                .unwrap()
+        )
+    );
+    session.confirm(true).unwrap();
+    let channel = Channel::new(vec![
+        v016_response(vectors["states"]["seeded"].as_str().unwrap()),
+        v016_response(
+            signer["channels"]["second_tap"]["response_hex"]
+                .as_str()
+                .unwrap(),
+        ),
+        hex(vectors["reset_tap"]["reset_response_hex"].as_str().unwrap()),
+        hex(vectors["reset_tap"]["readback_status_hex"]
+            .as_str()
+            .unwrap()),
+    ]);
+    let mut random = v016_random(
+        "second-tap",
+        vectors["reset_tap"]["reset_request_counter_1"]
+            .as_str()
+            .unwrap(),
+    );
+    assert_eq!(
+        session.reset_tap_with_random(channel.clone(), &mut random),
+        Ok(FactoryResetStep::Completed)
+    );
+    assert_eq!(
+        channel.commands.lock().unwrap()[2],
+        hex(vectors["reset_tap"]["reset_request_counter_1"]
+            .as_str()
+            .unwrap())
+    );
+    assert_eq!(
+        channel.commands.lock().unwrap()[3],
+        hex(vectors["get_status_hex"].as_str().unwrap())
+    );
+    assert_eq!(session.outcome(), FactoryResetOutcome::VerifiedBlank);
+}
+
+#[test]
+fn v016_preflight_rejects_identity_and_two_factor_and_allows_locked_cards() {
+    let vectors = v016_vectors();
+    let signer = v016_signer();
+    for name in ["blank", "two_factor"] {
+        let session = FactoryResetSession::new_for_profile(crate::CardProfile::V0_16);
+        let channel = Channel::new(vec![v016_response(
+            vectors["states"][name].as_str().unwrap(),
+        )]);
+        let mut random = v016_random(
+            "first-tap",
+            vectors["identify_tap"]["export_authentikey_request_counter_1"]
+                .as_str()
+                .unwrap(),
+        );
+        let result = session.inspect_with_random(channel.clone(), &mut random);
+        if name == "blank" {
+            assert_eq!(result, Ok(FactoryResetStep::AlreadyBlank));
+        } else {
+            assert_eq!(result, Err(FactoryResetError::TwoFactorEnabled));
+        }
+        assert_eq!(channel.commands.lock().unwrap().len(), 1);
+    }
+    for name in ["locked", "puk_locked", "setup_unseeded"] {
+        let session = FactoryResetSession::new_for_profile(crate::CardProfile::V0_16);
+        let channel = Channel::new(vec![
+            v016_response(vectors["states"][name].as_str().unwrap()),
+            v016_response(
+                signer["channels"]["first_tap"]["response_hex"]
+                    .as_str()
+                    .unwrap(),
+            ),
+            v016_response(
+                vectors["identify_tap"]["export_authentikey_response_counter_2"]
+                    .as_str()
+                    .unwrap(),
+            ),
+        ]);
+        let mut random = v016_random(
+            "first-tap",
+            vectors["identify_tap"]["export_authentikey_request_counter_1"]
+                .as_str()
+                .unwrap(),
+        );
+        assert_eq!(
+            session.inspect_with_random(channel, &mut random),
+            Ok(FactoryResetStep::AwaitingConfirmation)
+        );
+    }
+    let session = FactoryResetSession::new_for_profile(crate::CardProfile::V0_16);
+    let channel = Channel::new(vec![
+        v016_response(vectors["states"]["seeded"].as_str().unwrap()),
+        v016_response(
+            signer["channels"]["first_tap"]["response_hex"]
+                .as_str()
+                .unwrap(),
+        ),
+        v016_response(
+            vectors["identify_tap"]["foreign_export_authentikey_response_counter_2"]
+                .as_str()
+                .unwrap(),
+        ),
+    ]);
+    let mut random = v016_random(
+        "first-tap",
+        vectors["identify_tap"]["export_authentikey_request_counter_1"]
+            .as_str()
+            .unwrap(),
+    );
+    assert!(
+        session
+            .inspect_with_random(channel.clone(), &mut random)
+            .is_err()
+    );
+    assert_eq!(session.outcome(), FactoryResetOutcome::NotSent);
+    assert_eq!(channel.commands.lock().unwrap().len(), 3);
+    assert_eq!(session.confirm(true), Err(FactoryResetError::NotReady));
+}
+
+#[test]
+fn v016_rejects_failed_reset_and_readback_without_resending() {
+    let vectors = v016_vectors();
+    let signer = v016_signer();
+    for (reset, readback, expected_step) in [
+        (
+            vec![0, 0x90, 0],
+            None,
+            FactoryResetStep::AwaitingVerification,
+        ),
+        (
+            vec![0x6a, 0x86],
+            None,
+            FactoryResetStep::AwaitingVerification,
+        ),
+        (
+            vec![0x9c, 0x04],
+            None,
+            FactoryResetStep::AwaitingVerification,
+        ),
+        (vec![], None, FactoryResetStep::AwaitingVerification),
+        (vec![0x90, 0], None, FactoryResetStep::AwaitingVerification),
+        (vec![0x90, 0], Some("seeded"), FactoryResetStep::NotBlank),
+        (
+            vec![0x90, 0],
+            Some("setup_unseeded"),
+            FactoryResetStep::NotBlank,
+        ),
+        (
+            vec![0x90, 0],
+            Some("two_factor"),
+            FactoryResetStep::AwaitingVerification,
+        ),
+    ] {
+        let session = FactoryResetSession::new_for_profile(crate::CardProfile::V0_16);
+        v016_inspect(&session, "export_authentikey_response_counter_2");
+        session.confirm(true).unwrap();
+        let mut replies = vec![
+            v016_response(vectors["states"]["seeded"].as_str().unwrap()),
+            v016_response(
+                signer["channels"]["second_tap"]["response_hex"]
+                    .as_str()
+                    .unwrap(),
+            ),
+        ];
+        if !reset.is_empty() {
+            replies.push(reset);
+        }
+        if let Some(name) = readback {
+            replies.push(v016_response(vectors["states"][name].as_str().unwrap()));
+        }
+        let channel = Channel::new(replies);
+        let mut random = v016_random(
+            "second-tap",
+            vectors["reset_tap"]["reset_request_counter_1"]
+                .as_str()
+                .unwrap(),
+        );
+        let result = session.reset_tap_with_random(channel.clone(), &mut random);
+        assert_eq!(session.progress().unwrap(), expected_step);
+        if expected_step == FactoryResetStep::NotBlank {
+            assert_eq!(result, Ok(expected_step));
+        } else {
+            assert!(result.is_err());
+        }
+        assert_ne!(session.outcome(), FactoryResetOutcome::VerifiedBlank);
+        let retry = Channel::new(vec![]);
+        assert_eq!(
+            session.reset_tap(retry.clone()),
+            Err(FactoryResetError::NotReady)
+        );
+        assert!(retry.commands.lock().unwrap().is_empty());
+        let verify = Channel::new(vec![v016_response(
+            vectors["states"]["blank"].as_str().unwrap(),
+        )]);
+        assert_eq!(
+            session.verify(verify.clone()),
+            Ok(FactoryResetStep::Completed)
+        );
+        assert_eq!(verify.commands.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn v016_rejects_changed_handshake_before_reset_command() {
+    let vectors = v016_vectors();
+    let session = FactoryResetSession::new_for_profile(crate::CardProfile::V0_16);
+    v016_inspect(&session, "export_authentikey_response_counter_2");
+    session.confirm(true).unwrap();
+    let facts: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/protocol-facts.json"
+    ))
+    .unwrap();
+    let foreign = facts["init_secure_channel"]["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["id"] == "foreign_authentikey_valid_shape")
+        .unwrap();
+    let handshake = v016_response(foreign["response_hex"].as_str().unwrap());
+    let channel = Channel::new(vec![
+        v016_response(vectors["states"]["seeded"].as_str().unwrap()),
+        handshake,
+    ]);
+    let mut random = v016_random(
+        "second-tap",
+        vectors["reset_tap"]["reset_request_counter_1"]
+            .as_str()
+            .unwrap(),
+    );
+    assert!(
+        session
+            .reset_tap_with_random(channel.clone(), &mut random)
+            .is_err()
+    );
+    assert_eq!(session.outcome(), FactoryResetOutcome::NotSent);
+    assert_eq!(session.progress().unwrap(), FactoryResetStep::Ended);
+    assert_eq!(channel.commands.lock().unwrap().len(), 2);
+    assert_eq!(
+        session.verify(Channel::new(vec![])),
+        Err(FactoryResetError::NotReady)
+    );
+}
+
+#[test]
+fn v016_cancel_during_reset_discards_late_success() {
+    let vectors = v016_vectors();
+    let signer = v016_signer();
+    let session = Arc::new(FactoryResetSession::new_for_profile(
+        crate::CardProfile::V0_16,
+    ));
+    v016_inspect(&session, "export_authentikey_response_counter_2");
+    session.confirm(true).unwrap();
+    let entered = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+    let channel = Arc::new(Channel {
+        replies: Mutex::new(
+            vec![
+                v016_response(vectors["states"]["seeded"].as_str().unwrap()),
+                v016_response(
+                    signer["channels"]["second_tap"]["response_hex"]
+                        .as_str()
+                        .unwrap(),
+                ),
+                vec![0x90, 0],
+                hex(vectors["reset_tap"]["readback_status_hex"]
+                    .as_str()
+                    .unwrap()),
+            ]
+            .into(),
+        ),
+        commands: Mutex::new(vec![]),
+        closed: AtomicUsize::new(0),
+        block: Some((entered.clone(), release.clone())),
+    });
+    let mut random = v016_random(
+        "second-tap",
+        vectors["reset_tap"]["reset_request_counter_1"]
+            .as_str()
+            .unwrap(),
+    );
+    let worker = {
+        let session = session.clone();
+        let channel = channel.clone();
+        std::thread::spawn(move || session.reset_tap_with_random(channel, &mut random))
+    };
+    entered.wait();
+    session.cancel();
+    assert_eq!(session.outcome(), FactoryResetOutcome::ResultUnknown);
+    release.wait();
+    assert_eq!(worker.join().unwrap(), Err(FactoryResetError::Ended));
+    assert_eq!(session.progress().unwrap(), FactoryResetStep::Ended);
+    assert_eq!(channel.commands.lock().unwrap().len(), 3);
+    assert_eq!(channel.closed.load(Ordering::SeqCst), 1);
 }

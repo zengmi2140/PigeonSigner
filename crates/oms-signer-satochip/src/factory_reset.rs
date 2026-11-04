@@ -7,6 +7,11 @@ use std::time::Duration;
 use oms_signer_api::{CardChannel, ChannelError};
 
 use crate::apdu::{self, CommandApdu};
+use crate::random::SystemRandom;
+use crate::secure_channel::SecureChannel;
+use crate::signer::parse_authentikey_response;
+use crate::{CardProfile, ProtocolError, RandomSource, SatochipError};
+use bitcoin::secp256k1::PublicKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FactoryResetStep {
@@ -44,6 +49,12 @@ pub enum FactoryResetError {
     AppletUnavailable,
     #[error("unsupported reset profile")]
     UnsupportedProfile,
+    #[error("card profile differs from the selected profile")]
+    ProfileMismatch,
+    #[error("card NFC is unavailable; use an external reader")]
+    NfcDisabled,
+    #[error("card identity does not match the locked identity")]
+    IdentityMismatch,
     #[error("card has 2FA enabled")]
     TwoFactorEnabled,
     #[error("invalid reset response or countdown")]
@@ -57,6 +68,7 @@ pub enum FactoryResetError {
 struct State {
     step: FactoryResetStep,
     rounds: u8,
+    identity: Option<PublicKey>,
 }
 
 pub struct FactoryResetSession {
@@ -64,6 +76,7 @@ pub struct FactoryResetSession {
     active: Mutex<Option<Arc<Tap>>>,
     ended: AtomicBool,
     outcome: AtomicU8,
+    profile: CardProfile,
 }
 
 impl Default for FactoryResetSession {
@@ -74,14 +87,20 @@ impl Default for FactoryResetSession {
 
 impl FactoryResetSession {
     pub fn new() -> Self {
+        Self::new_for_profile(CardProfile::V0_12)
+    }
+
+    pub fn new_for_profile(profile: CardProfile) -> Self {
         Self {
             state: Mutex::new(State {
                 step: FactoryResetStep::AwaitingInspection,
                 rounds: 0,
+                identity: None,
             }),
             active: Mutex::new(None),
             ended: AtomicBool::new(false),
             outcome: AtomicU8::new(FactoryResetOutcome::NotSent as u8),
+            profile,
         }
     }
 
@@ -90,6 +109,10 @@ impl FactoryResetSession {
             return Ok(FactoryResetStep::Ended);
         }
         Ok(self.state.try_lock().map_err(lock_error)?.step)
+    }
+
+    pub fn profile(&self) -> CardProfile {
+        self.profile
     }
 
     pub fn completed_rounds(&self) -> Result<u8, FactoryResetError> {
@@ -110,11 +133,54 @@ impl FactoryResetSession {
         &self,
         channel: Arc<dyn CardChannel>,
     ) -> Result<FactoryResetStep, FactoryResetError> {
+        self.inspect_with_random(channel, &mut SystemRandom)
+    }
+
+    pub(crate) fn inspect_with_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        random: &mut dyn RandomSource,
+    ) -> Result<FactoryResetStep, FactoryResetError> {
         self.with_channel(channel, |state, tap| {
             if state.step != FactoryResetStep::AwaitingInspection {
                 return Err(FactoryResetError::NotReady);
             }
-            let blank = self.read_blank(tap)?;
+            let blank = if self.profile == CardProfile::V0_16 {
+                let status = self.select_v016(tap)?;
+                if !status.setup && !status.seeded {
+                    true
+                } else {
+                    let mut secure = SecureChannel::open_reset(tap, random, None)
+                        .map_err(reset_protocol_error)?;
+                    let result: Result<bool, FactoryResetError> = (|| {
+                        let response = secure
+                            .transact_with_random(
+                                tap,
+                                random,
+                                &CommandApdu::new(
+                                    apdu::CLA_SATOCHIP,
+                                    apdu::INS_GET_AUTHENTIKEY,
+                                    0,
+                                    0,
+                                    &[],
+                                ),
+                            )
+                            .map_err(reset_protocol_error)?;
+                        let key = parse_authentikey_response(response.as_slice())
+                            .map_err(reset_satochip_error)?;
+                        secure
+                            .bind_identity(tap, &key)
+                            .map_err(reset_protocol_error)?;
+                        self.require_active()?;
+                        state.identity = Some(key);
+                        Ok(false)
+                    })();
+                    secure.close(tap);
+                    result?
+                }
+            } else {
+                self.read_blank(tap)?
+            };
             state.step = if blank {
                 FactoryResetStep::AlreadyBlank
             } else {
@@ -142,9 +208,20 @@ impl FactoryResetSession {
         &self,
         channel: Arc<dyn CardChannel>,
     ) -> Result<FactoryResetStep, FactoryResetError> {
+        self.reset_tap_with_random(channel, &mut SystemRandom)
+    }
+
+    pub(crate) fn reset_tap_with_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        random: &mut dyn RandomSource,
+    ) -> Result<FactoryResetStep, FactoryResetError> {
         self.with_channel(channel, |state, tap| {
             if state.step != FactoryResetStep::AwaitingReset {
                 return Err(FactoryResetError::NotReady);
+            }
+            if self.profile == CardProfile::V0_16 {
+                return self.reset_v016(state, tap, random);
             }
             let result = (|| {
                 self.select(tap)?;
@@ -190,7 +267,12 @@ impl FactoryResetSession {
             ) {
                 return Err(FactoryResetError::NotReady);
             }
-            let blank = self.read_blank(tap)?;
+            let blank = if self.profile == CardProfile::V0_16 {
+                let status = self.select_v016(tap)?;
+                !status.setup && !status.seeded
+            } else {
+                self.read_blank(tap)?
+            };
             state.step = if blank {
                 FactoryResetStep::Completed
             } else {
@@ -239,6 +321,69 @@ impl FactoryResetSession {
         result
     }
 
+    fn select_v016(&self, tap: &Tap) -> Result<crate::profile::CardStatus, FactoryResetError> {
+        self.require_active()?;
+        let status =
+            crate::profile::select(tap, CardProfile::V0_16).map_err(reset_satochip_error)?;
+        self.require_active()?;
+        validate_v016_status(&status)?;
+        Ok(status)
+    }
+
+    fn reset_v016(
+        &self,
+        state: &mut State,
+        tap: &Tap,
+        random: &mut dyn RandomSource,
+    ) -> Result<FactoryResetStep, FactoryResetError> {
+        let result = (|| {
+            self.select_v016(tap)?;
+            let identity = state.identity.as_ref().ok_or(FactoryResetError::NotReady)?;
+            let mut secure = SecureChannel::open_reset(tap, random, Some(identity))
+                .map_err(reset_protocol_error)?;
+            self.require_active()?;
+            self.record(FactoryResetOutcome::ResultUnknown);
+            let sent = secure.transact_with_random(
+                tap,
+                random,
+                &CommandApdu::new(apdu::CLA_SATOCHIP, 0xFD, 0xAA, 0x55, &[]),
+            );
+            self.require_active()?;
+            sent.map_err(reset_protocol_error)?;
+            state.rounds = 1;
+            self.record(FactoryResetOutcome::ResetReported);
+            let raw = self.send(
+                tap,
+                &CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_STATUS, 0, 0, &[]),
+            )?;
+            let response =
+                apdu::parse_response(&raw).map_err(|_| FactoryResetError::InvalidResponse)?;
+            if response.status_word != 0x9000 {
+                return Err(FactoryResetError::InvalidResponse);
+            }
+            let status = crate::profile::CardStatus::parse(CardProfile::V0_16, response.data)
+                .map_err(reset_satochip_error)?;
+            validate_v016_status(&status)?;
+            state.step = if !status.seeded && !status.setup {
+                FactoryResetStep::Completed
+            } else {
+                FactoryResetStep::NotBlank
+            };
+            if state.step == FactoryResetStep::Completed {
+                self.record(FactoryResetOutcome::VerifiedBlank);
+            }
+            Ok(state.step)
+        })();
+        if result.is_err() {
+            state.step = if self.outcome() == FactoryResetOutcome::NotSent {
+                FactoryResetStep::Ended
+            } else {
+                FactoryResetStep::AwaitingVerification
+            };
+        }
+        result
+    }
+
     fn read_blank(&self, tap: &Tap) -> Result<bool, FactoryResetError> {
         self.select(tap)?;
         let raw = self.send(
@@ -283,6 +428,16 @@ impl FactoryResetSession {
             ),
         )?;
         if response != [0x90, 0] {
+            if let Ok(parsed) = apdu::parse_response(&response) {
+                if parsed.status_word == 0x9C48 {
+                    return Err(FactoryResetError::NfcDisabled);
+                }
+                if parsed.status_word == 0x9000
+                    && crate::profile::CardStatus::parse(CardProfile::V0_16, parsed.data).is_ok()
+                {
+                    return Err(FactoryResetError::ProfileMismatch);
+                }
+            }
             return Err(FactoryResetError::AppletUnavailable);
         }
         Ok(())
@@ -341,5 +496,55 @@ fn lock_error<T>(error: TryLockError<T>) -> FactoryResetError {
     match error {
         TryLockError::WouldBlock => FactoryResetError::Busy,
         TryLockError::Poisoned(_) => FactoryResetError::Internal,
+    }
+}
+
+impl CardChannel for Tap {
+    fn transmit(&self, command: &[u8]) -> Result<Vec<u8>, ChannelError> {
+        if !self.is_connected() {
+            return Err(ChannelError::Disconnected);
+        }
+        self.channel.set_timeout(Duration::from_secs(10))?;
+        self.channel.transmit(command)
+    }
+    fn is_connected(&self) -> bool {
+        !self.closed.load(Ordering::SeqCst) && self.channel.is_connected()
+    }
+    fn set_timeout(&self, timeout: Duration) -> Result<(), ChannelError> {
+        self.channel.set_timeout(timeout)
+    }
+    fn close(&self) {
+        Tap::close(self);
+    }
+}
+
+fn validate_v016_status(status: &crate::profile::CardStatus) -> Result<(), FactoryResetError> {
+    if status.two_factor {
+        return Err(FactoryResetError::TwoFactorEnabled);
+    }
+    if status.nfc_policy != 0 {
+        return Err(FactoryResetError::NfcDisabled);
+    }
+    Ok(())
+}
+fn reset_protocol_error(error: ProtocolError) -> FactoryResetError {
+    match error {
+        ProtocolError::Channel(e) => FactoryResetError::Channel(e),
+        ProtocolError::Signature => FactoryResetError::IdentityMismatch,
+        _ => FactoryResetError::InvalidResponse,
+    }
+}
+fn reset_satochip_error(error: SatochipError) -> FactoryResetError {
+    match error {
+        SatochipError::Channel(e) => FactoryResetError::Channel(e),
+        SatochipError::AppletUnavailable => FactoryResetError::AppletUnavailable,
+        SatochipError::UnsupportedProtocol | SatochipError::UnsupportedApplet => {
+            FactoryResetError::UnsupportedProfile
+        }
+        SatochipError::ProfileMismatch => FactoryResetError::ProfileMismatch,
+        SatochipError::NfcDisabled => FactoryResetError::NfcDisabled,
+        SatochipError::InvalidSignature => FactoryResetError::IdentityMismatch,
+        SatochipError::TwoFactorEnabled => FactoryResetError::TwoFactorEnabled,
+        _ => FactoryResetError::InvalidResponse,
     }
 }

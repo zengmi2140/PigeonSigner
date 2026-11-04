@@ -125,3 +125,27 @@ fn reset_ffi_decline_and_transport_failure_never_rearm_reset() {
     );
     assert_eq!(session.outcome(), CardResetOutcome::ResultUnknown);
 }
+
+#[test]
+fn reset_profile_progress_and_target_guard_apply_to_v016() {
+    use crate::CardResetProfile;
+    let session = CardResetSession::new_for_profile(CardResetProfile::V0_16);
+    let progress = session.progress().unwrap();
+    assert_eq!(progress.profile, CardResetProfile::V0_16);
+    assert_eq!(progress.total_steps, 1);
+    let legacy = CardResetSession::new();
+    assert_eq!(legacy.progress().unwrap().total_steps, 5);
+    let (first_channel, calls) = channel(vec![vec![
+        0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90, 0,
+    ]]);
+    assert_eq!(
+        session.inspect(first_channel, vec![1]).unwrap().step,
+        CardResetStep::AlreadyBlank
+    );
+    let (channel, _) = channel(vec![]);
+    assert_eq!(
+        session.reset_tap(channel, vec![2]),
+        Err(CardResetError::TargetChanged)
+    );
+    assert_eq!(calls.lock().unwrap().commands.len(), 1);
+}

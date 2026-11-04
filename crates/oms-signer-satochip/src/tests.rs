@@ -81,13 +81,13 @@ impl CardChannel for FakeChannel {
     }
 }
 
-struct FixedRandom {
+pub(crate) struct FixedRandom {
     chunks: VecDeque<Vec<u8>>,
     fail: bool,
 }
 
 impl FixedRandom {
-    fn new(chunks: Vec<Vec<u8>>) -> Self {
+    pub(crate) fn new(chunks: Vec<Vec<u8>>) -> Self {
         Self {
             chunks: chunks.into(),
             fail: false,

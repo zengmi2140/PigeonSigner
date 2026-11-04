@@ -3,7 +3,7 @@
 use crate::CardChannelAdapter;
 use oms_signer_api::CardChannel;
 use oms_signer_satochip::{
-    FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
+    CardProfile, FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
 };
 use std::sync::{Arc, Mutex, TryLockError};
 
@@ -28,11 +28,19 @@ pub enum CardResetOutcome {
     VerifiedBlank,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardResetProfile {
+    V0_12,
+    V0_16,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct CardResetProgress {
     pub step: CardResetStep,
     pub completed_rounds: u8,
     pub outcome: CardResetOutcome,
+    pub profile: CardResetProfile,
+    pub total_steps: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Error)]
@@ -45,6 +53,9 @@ pub enum CardResetError {
     TargetChanged,
     AppletUnavailable,
     UnsupportedProfile,
+    ProfileMismatch,
+    NfcDisabled,
+    IdentityMismatch,
     TwoFactorEnabled,
     InvalidResponse,
     ChannelFailed,
@@ -68,8 +79,16 @@ pub struct CardResetSession {
 impl CardResetSession {
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
+        Self::new_for_profile(CardResetProfile::V0_12)
+    }
+
+    #[uniffi::constructor]
+    pub fn new_for_profile(profile: CardResetProfile) -> Arc<Self> {
         Arc::new(Self {
-            card: FactoryResetSession::new(),
+            card: FactoryResetSession::new_for_profile(match profile {
+                CardResetProfile::V0_12 => CardProfile::V0_12,
+                CardResetProfile::V0_16 => CardProfile::V0_16,
+            }),
             target: Mutex::new(None),
             operation: Mutex::new(()),
         })
@@ -127,6 +146,14 @@ impl CardResetSession {
             step: self.card.progress()?.into(),
             completed_rounds: self.card.completed_rounds()?,
             outcome: self.outcome(),
+            profile: match self.card.profile() {
+                CardProfile::V0_12 => CardResetProfile::V0_12,
+                CardProfile::V0_16 => CardResetProfile::V0_16,
+            },
+            total_steps: match self.card.profile() {
+                CardProfile::V0_12 => 5,
+                CardProfile::V0_16 => 1,
+            },
         })
     }
 
@@ -208,6 +235,9 @@ impl From<FactoryResetError> for CardResetError {
             FactoryResetError::Declined => Self::Declined,
             FactoryResetError::AppletUnavailable => Self::AppletUnavailable,
             FactoryResetError::UnsupportedProfile => Self::UnsupportedProfile,
+            FactoryResetError::ProfileMismatch => Self::ProfileMismatch,
+            FactoryResetError::NfcDisabled => Self::NfcDisabled,
+            FactoryResetError::IdentityMismatch => Self::IdentityMismatch,
             FactoryResetError::TwoFactorEnabled => Self::TwoFactorEnabled,
             FactoryResetError::InvalidResponse => Self::InvalidResponse,
             FactoryResetError::Channel(_) => Self::ChannelFailed,

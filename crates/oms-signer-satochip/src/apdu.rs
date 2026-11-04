@@ -47,7 +47,12 @@ pub(crate) fn encode_short(command: &CommandApdu<'_>) -> Result<SecretBuffer, Pr
 
     let mut encoded = Vec::with_capacity(5 + command.data.len());
     encoded.extend_from_slice(&[command.cla, command.ins, command.p1, command.p2]);
-    if !command.data.is_empty() {
+    if !command.data.is_empty()
+        || (command.cla == CLA_SATOCHIP
+            && command.ins == 0xFD
+            && command.p1 == 0xAA
+            && command.p2 == 0x55)
+    {
         encoded.push(command.data.len() as u8);
         encoded.extend_from_slice(command.data);
     }

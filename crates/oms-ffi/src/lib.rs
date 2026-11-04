@@ -13,7 +13,8 @@ mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
 pub use factory_reset::{
-    CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
+    CardResetError, CardResetOutcome, CardResetProfile, CardResetProgress, CardResetSession,
+    CardResetStep,
 };
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{

@@ -942,6 +942,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
     ): Int
+    external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_profile(
+    ): Int
     external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use(
     ): Int
     external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
@@ -1012,6 +1014,8 @@ external fun uniffi_oms_ffi_fn_clone_cardresetsession(`handle`: Long,uniffi_out_
 external fun uniffi_oms_ffi_fn_free_cardresetsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new(uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_profile(`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardresetsession_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1676,6 +1680,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new() != 12046) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_profile() != 30333) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use() != 39247) {
@@ -4193,11 +4200,20 @@ open class CardResetSession: Disposable, AutoCloseable, CardResetSessionInterfac
 
 
 
+    companion object {
+         fun `newForProfile`(`profile`: CardResetProfile): CardResetSession {
+            return FfiConverterTypeCardResetSession.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_profile(
 
-    /**
-     * @suppress
-     */
-    companion object
+        FfiConverterTypeCardResetProfile.lower(`profile`),_status)
+}
+    )
+    }
+
+
+
+    }
 
 }
 
@@ -7309,6 +7325,10 @@ data class CardResetProgress (
     var `completedRounds`: kotlin.UByte
     ,
     var `outcome`: CardResetOutcome
+    ,
+    var `profile`: CardResetProfile
+    ,
+    var `totalSteps`: kotlin.UByte
 
 ){
 
@@ -7328,19 +7348,25 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterTypeCardResetOutcome.read(buf),
+            FfiConverterTypeCardResetProfile.read(buf),
+            FfiConverterUByte.read(buf),
         )
     }
 
     override fun allocationSize(value: CardResetProgress) = (
             FfiConverterTypeCardResetStep.allocationSize(value.`step`) +
             FfiConverterUByte.allocationSize(value.`completedRounds`) +
-            FfiConverterTypeCardResetOutcome.allocationSize(value.`outcome`)
+            FfiConverterTypeCardResetOutcome.allocationSize(value.`outcome`) +
+            FfiConverterTypeCardResetProfile.allocationSize(value.`profile`) +
+            FfiConverterUByte.allocationSize(value.`totalSteps`)
     )
 
     override fun write(value: CardResetProgress, buf: ByteBuffer) {
             FfiConverterTypeCardResetStep.write(value.`step`, buf)
             FfiConverterUByte.write(value.`completedRounds`, buf)
             FfiConverterTypeCardResetOutcome.write(value.`outcome`, buf)
+            FfiConverterTypeCardResetProfile.write(value.`profile`, buf)
+            FfiConverterUByte.write(value.`totalSteps`, buf)
     }
 }
 
@@ -8787,6 +8813,24 @@ sealed class CardResetException: kotlin.Exception() {
             get() = ""
     }
 
+    class ProfileMismatch(
+        ) : CardResetException() {
+        override val message
+            get() = ""
+    }
+
+    class NfcDisabled(
+        ) : CardResetException() {
+        override val message
+            get() = ""
+    }
+
+    class IdentityMismatch(
+        ) : CardResetException() {
+        override val message
+            get() = ""
+    }
+
     class TwoFactorEnabled(
         ) : CardResetException() {
         override val message
@@ -8838,10 +8882,13 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
             6 -> CardResetException.TargetChanged()
             7 -> CardResetException.AppletUnavailable()
             8 -> CardResetException.UnsupportedProfile()
-            9 -> CardResetException.TwoFactorEnabled()
-            10 -> CardResetException.InvalidResponse()
-            11 -> CardResetException.ChannelFailed()
-            12 -> CardResetException.Internal()
+            9 -> CardResetException.ProfileMismatch()
+            10 -> CardResetException.NfcDisabled()
+            11 -> CardResetException.IdentityMismatch()
+            12 -> CardResetException.TwoFactorEnabled()
+            13 -> CardResetException.InvalidResponse()
+            14 -> CardResetException.ChannelFailed()
+            15 -> CardResetException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -8877,6 +8924,18 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
                 4UL
             )
             is CardResetException.UnsupportedProfile -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardResetException.ProfileMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardResetException.NfcDisabled -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardResetException.IdentityMismatch -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -8933,20 +8992,32 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
                 buf.putInt(8)
                 Unit
             }
-            is CardResetException.TwoFactorEnabled -> {
+            is CardResetException.ProfileMismatch -> {
                 buf.putInt(9)
                 Unit
             }
-            is CardResetException.InvalidResponse -> {
+            is CardResetException.NfcDisabled -> {
                 buf.putInt(10)
                 Unit
             }
-            is CardResetException.ChannelFailed -> {
+            is CardResetException.IdentityMismatch -> {
                 buf.putInt(11)
                 Unit
             }
-            is CardResetException.Internal -> {
+            is CardResetException.TwoFactorEnabled -> {
                 buf.putInt(12)
+                Unit
+            }
+            is CardResetException.InvalidResponse -> {
+                buf.putInt(13)
+                Unit
+            }
+            is CardResetException.ChannelFailed -> {
+                buf.putInt(14)
+                Unit
+            }
+            is CardResetException.Internal -> {
+                buf.putInt(15)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -8985,6 +9056,40 @@ public object FfiConverterTypeCardResetOutcome: FfiConverterRustBuffer<CardReset
     override fun allocationSize(value: CardResetOutcome) = 4UL
 
     override fun write(value: CardResetOutcome, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class CardResetProfile {
+
+    V0_12,
+    V0_16;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardResetProfile: FfiConverterRustBuffer<CardResetProfile> {
+    override fun read(buf: ByteBuffer) = try {
+        CardResetProfile.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardResetProfile) = 4UL
+
+    override fun write(value: CardResetProfile, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }

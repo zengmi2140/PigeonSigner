@@ -107,6 +107,20 @@ impl SecureChannel {
         Self::open_with_random(channel, &mut random, expected_authentikey)
     }
 
+    /// Reset identification reads the 0.16 Authentikey without a PIN.
+    pub(crate) fn open_reset(
+        channel: &dyn CardChannel,
+        random: &mut dyn RandomSource,
+        expected: Option<&PublicKey>,
+    ) -> Result<Self, ProtocolError> {
+        let (mut secure, _) =
+            Self::open_for_profile(channel, random, expected, CardProfile::V0_16)?;
+        if expected.is_none() {
+            secure.identity_state = IdentityState::NeedAuthentikey;
+        }
+        Ok(secure)
+    }
+
     /// Separate bootstrap policy; the signing bootstrap remains unchanged.
     pub(crate) fn open_initialization(
         channel: &dyn CardChannel,
@@ -321,6 +335,13 @@ impl SecureChannel {
         }
 
         let plaintext = if is_verify_pin_command(command)
+            || (self.profile == CardProfile::V0_16
+                && self.identity_state == IdentityState::Verified
+                && command.cla == apdu::CLA_SATOCHIP
+                && command.ins == 0xFD
+                && command.p1 == 0xAA
+                && command.p2 == 0x55
+                && command.data.is_empty())
             || (self.initialization && is_initialization_command(command, 0x2A))
         {
             // VERIFY_PIN and initialization SETUP return only outer 0x9000,

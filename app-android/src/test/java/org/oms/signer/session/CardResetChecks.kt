@@ -71,7 +71,7 @@ private class ResetPort : CardResetPort {
         if (blank) outcome = CardResetOutcome.VERIFIED_BLANK
         return progress()
     }
-    override fun progress() = CardResetProgress(step, rounds.toUByte(), outcome)
+    override fun progress() = CardResetProgress(step, rounds.toUByte(), outcome, org.oms.signer.bindings.CardResetProfile.V0_12, 5u)
     override fun outcome() = outcome
     override fun cancel(): CardResetOutcome { cancelled = true; step = CardResetStep.ENDED; return outcome }
     override fun close() = Unit
