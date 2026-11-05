@@ -535,7 +535,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
         Title("接下来做什么？")
         cardEntryMessage(nfc)?.let { Sub(it) }
-        ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, icon = "↗", onClick = session::showCardFirstTap)
+        ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, icon = "↗", onClick = session::showCardAccountSelection)
         Divider()
         SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = { session.beginCardInit(wordList) })
         SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = session::beginCardReset)

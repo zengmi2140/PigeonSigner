@@ -338,6 +338,31 @@ fn card_first_use_failure_closes_the_channel_before_any_pin() {
 }
 
 #[test]
+fn first_tap_reads_the_selected_multisig_account_and_closes_the_channel() {
+    let signer = Arc::new(TestSeedSigner::new());
+    let channel = Arc::new(ProbeState::default());
+    let tap = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&channel));
+    let candidate = WalletSession::new_card_candidate(
+        Arc::clone(&tap),
+        AppNetwork::Signet,
+        3,
+        crate::AccountType::P2wsh,
+    )
+    .expect("read the selected account");
+    assert!(channel.closed.load(Ordering::SeqCst));
+    let snapshot = candidate
+        .snapshot()
+        .expect("read snapshot without the card");
+    assert_eq!(snapshot.path, "m/48h/1h/3h/2h");
+    assert_eq!(snapshot.account, 3);
+    assert!(snapshot.descriptor.is_empty());
+    assert!(matches!(
+        WalletSession::new_card_candidate(tap, AppNetwork::Signet, 0, crate::AccountType::P2wpkh),
+        Err(crate::SessionError::InvalidState)
+    ));
+}
+
+#[test]
 fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
     let signer = Arc::new(TestSeedSigner::new());
     let path = bip84_account_path(Network::Signet, 0).expect("account path");

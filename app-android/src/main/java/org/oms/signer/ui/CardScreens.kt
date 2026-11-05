@@ -221,6 +221,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             submitEnabled = nfcReady,
             notice = {
                 Context()
+                if (!firstUse && !state.cardMode) Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
                 HintCard(summary, details = details, kind = if (firstUse) HintKind.DANGER else HintKind.INFO)
             },
             waiting = { TapWaiting(tapMessage) },
@@ -231,7 +232,6 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 @Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
     Page(foot = {
         Primary("一致，建立钱包", enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
-        Quiet("读取失败，重新贴卡授权", enabled = !state.busy, onClick = session::retryCardWalletAuthorization)
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
         Kicker("YOUR WALLET")
@@ -241,14 +241,14 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         Fingerprint(state.cardFingerprintPreview ?: "")
         Tiny("主密钥指纹 · ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount ?: 0u}", center = true)
         Divider()
-        Tiny("确认一致后，继续设置账户。", center = true)
+        Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
         Spacer(Modifier.height(16.dp))
         Column {
             KeyValue("卡片身份", shortKey(state.cardAuthentikey))
         }
         Disclosure("卡片身份不能替代钱包指纹", listOf(
             "卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}（首次贴卡时未经认证）。",
-            "确认后 core 会再次读取账户并验证指纹，再创建当前钱包。",
+            "确认后将使用本次贴卡读取的账户。",
         ))
     }
 }

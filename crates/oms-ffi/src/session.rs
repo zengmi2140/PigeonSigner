@@ -1,11 +1,11 @@
 use crate::backend::{
     CardAuthorization, CardBackend, SessionBackend, authorize_card, card_identity,
-    establish_card_wallet, map_card_wallet_error,
+    map_card_wallet_error,
 };
 use crate::secret::{SessionPin, WalletOperation, WalletState};
 use crate::{
-    AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization, ImportStep,
-    PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
+    AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization,
+    ImportStep, PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
 };
 use oms_core::{AddressCheck, AddressLookup, CurrentWallet};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
@@ -145,27 +145,56 @@ impl WalletSession {
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<Self>, SessionError> {
-        let (authorization, authentikey, pin, profile) = authorization.take()?;
         let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
-            authorization.close(true);
+            let (tap, _, _, _) = authorization.take()?;
+            tap.close(true);
             return Err(SessionError::FingerprintMismatch);
         };
-        let wallet = match establish_card_wallet(
-            authorization.as_ref(),
-            fingerprint,
+        Self::read_card_account(
+            authorization,
+            network,
+            account,
+            AccountType::P2wpkh,
+            Some(fingerprint),
+        )
+    }
+
+    #[uniffi::constructor]
+    pub fn new_card_candidate(
+        authorization: Arc<CardTapAuthorization>,
+        network: AppNetwork,
+        account: u32,
+        account_type: AccountType,
+    ) -> Result<Arc<Self>, SessionError> {
+        Self::read_card_account(authorization, network, account, account_type, None)
+    }
+}
+
+impl WalletSession {
+    fn read_card_account(
+        tap: Arc<CardTapAuthorization>,
+        network: AppNetwork,
+        account: u32,
+        account_type: AccountType,
+        fingerprint: Option<[u8; 4]>,
+    ) -> Result<Arc<Self>, SessionError> {
+        let (authorization, authentikey, pin, profile) = tap.take()?;
+        let supported_types = account_types(authorization.signer.as_ref());
+        if fingerprint.is_none() && !supported_types.contains(&account_type) {
+            authorization.close(true);
+            return Err(SessionError::InvalidAccount);
+        }
+        let wallet = CurrentWallet::read_typed(
+            authorization.signer.as_ref(),
             network.into(),
             account,
-        ) {
-            Ok(wallet) => wallet,
-            Err(error) => {
-                authorization.close(true);
-                return Err(error);
-            }
-        };
+            account_type.into(),
+            fingerprint,
+        );
         // The setup tap proves the current account but is not retained for a
         // later transaction; each signing attempt requires a fresh tap.
-        let supported_types = account_types(authorization.signer.as_ref());
         authorization.close(true);
+        let wallet = wallet.map_err(map_card_wallet_error)?;
         let backend = CardBackend::with_profile(authentikey, pin, profile);
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
@@ -179,7 +208,10 @@ impl WalletSession {
             })),
         }))
     }
+}
 
+#[uniffi::export]
+impl WalletSession {
     /// Starts a new tap authorization for this session's locked card identity.
     /// Any old authorization is invalidated and closed before the new PIN is checked.
     /// A PIN the card accepts becomes the session PIN.

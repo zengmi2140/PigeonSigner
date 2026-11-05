@@ -251,6 +251,23 @@ impl CurrentWallet {
         account_number: u32,
         account_type: AccountType,
     ) -> Result<Self, WalletError> {
+        Self::read_typed(
+            signer,
+            network,
+            account_number,
+            account_type,
+            Some(confirmed_fingerprint),
+        )
+    }
+
+    /// Reads a candidate account before its fingerprint is confirmed by the host.
+    pub fn read_typed(
+        signer: &dyn Signer,
+        network: Network,
+        account_number: u32,
+        account_type: AccountType,
+        confirmed_fingerprint: Option<[u8; 4]>,
+    ) -> Result<Self, WalletError> {
         if !signer
             .capabilities()
             .script_types
@@ -260,7 +277,7 @@ impl CurrentWallet {
         }
         let path = account_path(account_type, network, account_number)?;
         let account = read_account(signer, &path)?;
-        if account.master_fingerprint != confirmed_fingerprint {
+        if confirmed_fingerprint.is_some_and(|expected| account.master_fingerprint != expected) {
             return Err(WalletError::FingerprintMismatch);
         }
         let descriptor = if account_type.is_multisig() {

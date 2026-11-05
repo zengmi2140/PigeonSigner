@@ -55,20 +55,36 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.seek("选择你的卡片钱包")
     requireDisabled("Keycard，Status Network 开源硬件安全卡")
     UiSnapshots.capture(test,"03-card-types")
-    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
+    ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.await { host.state.value.page == HostPage.CARD_VERSION }
-    ui.click("Satochip 0.16，Applet 0.1 · BIP84 交易签名与独立验签")
+    ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    val signingEntry = "签名交易，进入钱包，核对并签署交易"
+    ui.click(signingEntry)
+    ui.await { host.state.value.page == HostPage.ACCOUNT }
+    ui.seek("Taproot")
+    ui.click("返回")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     ui.click("返回")
     ui.await { host.state.value.page == HostPage.CARD_VERSION }
     UiSnapshots.capture(test,"03B-card-version")
-    ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
+    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     ui.seek("接下来做什么？")
     ui.seek("签名交易，进入钱包，核对并签署交易")
     ui.seek("初始化卡片")
     ui.seek("重置卡片")
     UiSnapshots.capture(test,"04-card-actions")
+    ui.click(signingEntry)
+    ui.await { host.state.value.page == HostPage.ACCOUNT && host.state.value.wallet == null }
+    check(host.state.value.cardSetupTypes?.contains(org.oms.signer.bindings.AccountType.P2TR) == false)
+    ui.click("多签")
+    ui.seek("原生隔离见证 P2WSH")
+    ui.click("账户编号加一")
+    ui.click("继续输入 PIN")
+    ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP && !host.state.value.cardWaitingForTap }
+    ui.click("返回")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS && host.state.value.wallet == null }
     repeat(3) { ui.click("返回") }
     ui.await { host.state.value.page == HostPage.HOME }
     ui.click("Temporary seed 临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")

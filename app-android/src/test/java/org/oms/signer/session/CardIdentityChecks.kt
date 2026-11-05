@@ -7,6 +7,7 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.AccountType
 
 private class StaleCardChannel : CardChannel {
     var calls = 0
@@ -50,7 +51,12 @@ fun main() = runBlocking {
         while (controller.state.value.busy) delay(1)
     }
     controller.selectHomeNetwork(AppNetwork.BITCOIN)
-    controller.showCardFirstTap()
+    controller.showCardAccountSelection()
+    check(controller.state.value.page == HostPage.ACCOUNT && controller.state.value.wallet == null)
+    check(controller.state.value.cardSetupTypes?.contains(AccountType.P2TR) == false)
+    controller.applyCardAccountSelection(3u, AccountType.P2TR)
+    check(controller.state.value.page == HostPage.ACCOUNT)
+    controller.applyCardAccountSelection(3u, AccountType.P2WSH)
     controller.selectHomeNetwork(AppNetwork.SIGNET)
     check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     check(controller.state.value.page == HostPage.CARD_FIRST_TAP)

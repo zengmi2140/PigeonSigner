@@ -1004,6 +1004,8 @@ external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_candidate(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
@@ -1321,6 +1323,8 @@ external fun uniffi_oms_ffi_fn_clone_walletsession(`handle`: Long,uniffi_out_err
 ): Long
 external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_candidate(`authorization`: Long,`network`: RustBuffer.ByValue,`account`: Int,`accountType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authorization(`authorization`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1869,6 +1873,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_seedentry_new() != 16412) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card_candidate() != 18065) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization() != 30767) {
@@ -7805,6 +7812,18 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
     companion object {
+
+    @Throws(SessionException::class) fun `newCardCandidate`(`authorization`: CardTapAuthorization, `network`: AppNetwork, `account`: kotlin.UInt, `accountType`: AccountType): WalletSession {
+            return FfiConverterTypeWalletSession.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_new_card_candidate(
+
+        FfiConverterTypeCardTapAuthorization.lower(`authorization`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),FfiConverterTypeAccountType.lower(`accountType`),_status)
+}
+    )
+    }
+
+
 
     /**
      * Creates the wallet from a fresh tap already authorized against the

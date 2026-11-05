@@ -2,7 +2,6 @@
 
 use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, CardProfile, SessionError};
-use oms_core::CurrentWallet;
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, CardChannel as SignerCardChannel, ChannelError,
     DerivationPath, InterruptReason, ItemResult, SignOutcome, SignProgressListener, Signer,
@@ -470,14 +469,4 @@ pub(crate) fn map_card_wallet_error(error: oms_core::WalletError) -> SessionErro
         oms_core::WalletError::Backend(error) => map_card_signer_error(error),
         other => SessionError::from(other),
     }
-}
-
-pub(crate) fn establish_card_wallet(
-    authorization: &CardAuthorization,
-    fingerprint: [u8; 4],
-    network: oms_core::Network,
-    account: u32,
-) -> Result<CurrentWallet, SessionError> {
-    CurrentWallet::establish(authorization.signer.as_ref(), fingerprint, network, account)
-        .map_err(map_card_wallet_error)
 }
