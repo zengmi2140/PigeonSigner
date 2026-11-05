@@ -16,6 +16,7 @@ pub struct PaymentView {
     pub amount_sat: u64,
     pub amount_btc: String,
     pub own_receive_index: Option<u32>,
+    pub suspected_change: bool,
 }
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ChangeView {
@@ -93,6 +94,7 @@ fn snapshot(
                 amount_sat: p.amount_sat,
                 amount_btc: oms_core::format_btc(p.amount_sat),
                 own_receive_index: p.own_receive_index,
+                suspected_change: p.suspected_change,
             })
             .collect(),
         change: review

@@ -82,6 +82,12 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                 color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 28.sp, letterSpacing = 2.sp)
             Text("${networkCode(wallet.network)} · ${wallet.path}", color = Color(0xffc0c9d3),
                 fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 19.sp)
+            if (wallet.accountType.isMultisig) {
+                Spacer(Modifier.height(12.dp))
+                Text(if (policyRequired) "⚠ 尚未导入描述符，无法完整验证钱包" else "✓ 钱包描述符已验证",
+                    color = if (policyRequired) Color(0xffffd28a) else Color(0xffb6dec0),
+                    fontSize = 13.sp, lineHeight = 19.sp)
+            }
         }
         Spacer(Modifier.height(12.dp))
         Column {
@@ -108,9 +114,13 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     }
     if (showRisk && state.foreground && policyRequired) {
         Sheet(onDismiss = { showRisk = false }) {
-            Title("尚未验证多签钱包")
-            Sub("尚未导入描述符。本机无法核验交易是否属于你预期的多签钱包，也无法识别找零。请逐项核对交易输出。")
-            Primary("了解风险，继续扫描") {
+            Title("无法完整验证交易")
+            Sub("当前尚未导入多签钱包描述符。Pigeon Signer 可以验证本机密钥及部分交易信息，但无法确认其他共同签名者及找零地址是否属于原始钱包。继续签名可能导致资金损失。")
+            Primary("导入描述符") {
+                showRisk = false
+                session.showMultisigScanner()
+            }
+            Quiet("了解风险，继续扫描") {
                 showRisk = false
                 session.scanAfterMultisigRiskConfirmation()
             }

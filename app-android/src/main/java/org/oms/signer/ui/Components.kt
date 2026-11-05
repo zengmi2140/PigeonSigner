@@ -119,6 +119,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 @Composable internal fun Page(
     modifier: Modifier = Modifier,
     spacing: Dp = ContentGap,
+    head: (@Composable ColumnScope.() -> Unit)? = null,
     foot: @Composable ColumnScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
 ) {
@@ -126,10 +127,12 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
     BoxWithConstraints(modifier.fillMaxSize().paperSurface()) {
         val compact = maxHeight < 460.dp
         CompositionLocalProvider(LocalViewport provides maxHeight) {
+            Column(Modifier.fillMaxSize()) {
+            if (head != null) Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp), content = head)
             if (compact) {
                 Column(
                     Modifier
-                        .fillMaxSize()
+                        .weight(1f).fillMaxWidth()
                         .verticalScroll(scroll)
                         .padding(horizontal = 26.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing)
@@ -139,7 +142,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                     foot()
                 }
             } else {
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         CompositionLocalProvider(LocalViewport provides maxHeight) {
                             Column(
@@ -159,6 +162,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                         content = foot
                     )
                 }
+            }
             }
         }
     }

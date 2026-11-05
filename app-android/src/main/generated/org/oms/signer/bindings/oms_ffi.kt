@@ -8248,6 +8248,8 @@ data class PaymentView (
     var `amountBtc`: kotlin.String
     ,
     var `ownReceiveIndex`: kotlin.UInt?
+    ,
+    var `suspectedChange`: kotlin.Boolean
 
 ){
 
@@ -8270,6 +8272,7 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalUInt.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -8279,7 +8282,8 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterString.allocationSize(value.`kind`) +
             FfiConverterULong.allocationSize(value.`amountSat`) +
             FfiConverterString.allocationSize(value.`amountBtc`) +
-            FfiConverterOptionalUInt.allocationSize(value.`ownReceiveIndex`)
+            FfiConverterOptionalUInt.allocationSize(value.`ownReceiveIndex`) +
+            FfiConverterBoolean.allocationSize(value.`suspectedChange`)
     )
 
     override fun write(value: PaymentView, buf: ByteBuffer) {
@@ -8289,6 +8293,7 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterULong.write(value.`amountSat`, buf)
             FfiConverterString.write(value.`amountBtc`, buf)
             FfiConverterOptionalUInt.write(value.`ownReceiveIndex`, buf)
+            FfiConverterBoolean.write(value.`suspectedChange`, buf)
     }
 }
 

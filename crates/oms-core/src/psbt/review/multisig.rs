@@ -5,6 +5,38 @@ use crate::wallet::multisig::policy_parts;
 
 type Derivations = std::collections::BTreeMap<PublicKey, bip32::KeySource>;
 
+pub(super) fn suspected_change(
+    wallet: &CurrentWallet,
+    output: &bitcoin::psbt::Output,
+    script: &Script,
+) -> bool {
+    use miniscript::{Miniscript, Segwitv0, Terminal};
+    let Some((Chain::Change, index)) = claim(&output.bip32_derivation, wallet, Location::Output(0))
+        .ok()
+        .flatten()
+    else {
+        return false;
+    };
+    let Some(witness) = output.witness_script.as_deref() else {
+        return false;
+    };
+    let Ok(local) = wallet.public_key(Chain::Change, index) else {
+        return false;
+    };
+    let Ok(parsed) = Miniscript::<bitcoin::PublicKey, Segwitv0>::parse(witness) else {
+        return false;
+    };
+    let Terminal::Multi(multi) = parsed.as_inner() else {
+        return false;
+    };
+    witness.to_p2wsh().as_script() == script
+        && parsed.encode().as_script() == witness
+        && multi
+            .data()
+            .iter()
+            .any(|key| key.inner.serialize() == local)
+}
+
 pub(super) fn claimed_policy(
     wallet: &CurrentWallet,
     derivation: &Derivations,

@@ -97,6 +97,8 @@ pub struct Payment {
     pub amount_sat: u64,
     /// Receive-chain index when the output is proven to pay the current wallet.
     pub own_receive_index: Option<u32>,
+    /// Untrusted PSBT hint; never evidence of wallet ownership or change.
+    pub suspected_change: bool,
 }
 
 /// An output proven by the descriptor to pay the wallet's change chain.
@@ -471,6 +473,7 @@ pub(crate) fn review(
                 kind,
                 amount_sat: 0,
                 own_receive_index: None,
+                suspected_change: false,
             });
             continue;
         }
@@ -527,6 +530,7 @@ pub(crate) fn review(
                 kind,
                 amount_sat: txout.value.to_sat(),
                 own_receive_index: other.map(|(_, key_index)| key_index),
+                suspected_change: unverified && multisig::suspected_change(wallet, output, script),
             }),
         }
     }

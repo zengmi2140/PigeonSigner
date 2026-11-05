@@ -92,7 +92,9 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
     val canConfirm = !state.busy && hasScrolledToBottom
 
-    Page(foot = {
+    Page(head = if (state.unverifiedMultisigScan) {{
+        HintCard("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
+    }} else null, foot = {
         Primary(
             "确认并签名",
             enabled = canConfirm,
@@ -109,17 +111,24 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         Title("审核交易")
         Sub("请核对每一笔付款和全部警告。")
         if (state.unverifiedMultisigScan) {
-            HintCard("钱包归属未验证。所有输出均按对外付款展示。")
+            for (index in 0u until review.inputCount) {
+                Tiny("输入 $index · 钱包归属未验证")
+            }
+        } else if (review.multisigThreshold != null) {
+            SubtleCard { Text("✓ 钱包策略已验证", color = Ink, fontSize = 13.sp) }
         }
         review.multisigThreshold?.let { threshold ->
             Tiny("本机将签署 ${review.signedInputs.size} 个输入。每个多签输入需要 $threshold 个有效签名。")
         }
         for (warning in review.warnings) {
-            HintCard(warning.message)
+            HintCard(if (state.unverifiedMultisigScan && warning.code == "foreign_inputs")
+                "部分输入不含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
+            else warning.message)
         }
         for ((number, payment) in review.payments.withIndex()) {
             OutputCard(isChange = false) {
                 OutputHeading("付款 ${number + 1}", "交易输出 ${payment.output} · ${payment.kind}")
+                if (payment.suspectedChange) Tiny("疑似找零 · 未验证；仍按付款展示")
                 Amount(payment.amountBtc, large = true)
                 payment.ownReceiveIndex?.let { Tiny("本钱包收款地址 · 索引 $it；此输出按付款展示") }
                 when (val destination = payment.destination) {

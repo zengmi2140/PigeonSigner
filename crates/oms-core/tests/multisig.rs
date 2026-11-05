@@ -317,6 +317,47 @@ fn unverified_native_multisig_requires_opt_in_and_shows_all_outputs() {
     assert_eq!(transaction.review().signed_inputs(), [0, 1]);
     assert!(transaction.review().change().is_empty());
     assert_eq!(transaction.review().payments().len(), psbt.outputs.len());
+    let hinted = transaction
+        .review()
+        .payments()
+        .iter()
+        .filter(|p| p.suspected_change)
+        .count();
+    assert_eq!(hinted, 1, "the Core vector has one change output");
+    let mut no_hints = psbt.clone();
+    for output in &mut no_hints.outputs {
+        output.bip32_derivation.clear();
+    }
+    let mut hint_flow = Flow::new(wallet.clone());
+    hint_flow
+        .import_unverified_multisig(&no_hints.serialize())
+        .expect("import without hints");
+    assert!(
+        hint_flow
+            .transaction()
+            .expect("review")
+            .review()
+            .payments()
+            .iter()
+            .all(|p| !p.suspected_change)
+    );
+    let mut wrong_script = psbt.clone();
+    for output in &mut wrong_script.outputs {
+        output.witness_script = Some(bitcoin::ScriptBuf::new());
+    }
+    let mut hint_flow = Flow::new(wallet.clone());
+    hint_flow
+        .import_unverified_multisig(&wrong_script.serialize())
+        .expect("untrusted output hints");
+    assert!(
+        hint_flow
+            .transaction()
+            .expect("review")
+            .review()
+            .payments()
+            .iter()
+            .all(|p| !p.suspected_change)
+    );
     flow.confirm().expect("confirm");
     flow.authorize(&signer).expect("authorize local account");
     flow.sign(&signer, &CancellationToken::new()).expect("sign");

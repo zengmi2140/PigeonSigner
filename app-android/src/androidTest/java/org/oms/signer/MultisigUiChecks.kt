@@ -42,6 +42,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("应用")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-before")
+    ui.seek("⚠ 尚未导入描述符，无法完整验证钱包")
     ui.seek("导入描述符")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
@@ -50,10 +51,11 @@ fun checkMultisigUi(test: Instrumentation) {
     check(host.state.value.accountExport?.text == cosigner)
     ui.click("完成")
     ui.click("扫描交易")
-    ui.seek("尚未验证多签钱包")
+    ui.seek("无法完整验证交易")
     UiSnapshots.capture(test, "issue70-risk-confirmation")
-    ui.click("取消")
-    check(host.state.value.page == HostPage.WALLET)
+    ui.click("导入描述符")
+    check(host.state.value.page == HostPage.POLICY_SCAN)
+    test.runOnMainSync { host.leaveScanner() }
     ui.click("扫描交易")
     ui.click("了解风险，继续扫描")
     ui.await { host.state.value.page == HostPage.PSBT_SCAN }
@@ -62,8 +64,13 @@ fun checkMultisigUi(test: Instrumentation) {
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
     UiSnapshots.capture(test, "issue70-review-unverified")
+    ui.seek("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
+    ui.seek("输入 0 · 钱包归属未验证")
+    ui.seek("部分输入不含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。")
+    ui.seek("疑似找零 · 未验证；仍按付款展示")
     check(host.state.value.review?.change?.isEmpty() == true)
     ui.scrollToBottom()
+    ui.onScreen("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
     check(host.state.value.signProgress?.completed == 2u)
@@ -80,15 +87,18 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("确认多签钱包")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-verified")
+    ui.seek("✓ 钱包描述符已验证")
     ui.click("显示钱包地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
     check(host.state.value.addressRows.first().startsWith("tb1q"))
     ui.click("返回")
+    ui.click("扫描交易")
+    ui.await { host.state.value.page == HostPage.PSBT_SCAN }
     test.runOnMainSync {
-        host.showPsbtScanner()
         host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(Charsets.US_ASCII)))
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
+    ui.seek("✓ 钱包策略已验证")
     ui.scrollToBottom()
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
