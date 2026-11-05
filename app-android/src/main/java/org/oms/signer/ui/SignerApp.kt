@@ -76,8 +76,8 @@ private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.H
 private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
-    HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN,
-    HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.ADDRESS_DETAIL,
+    HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
+    HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
     HostPage.REJECTED, HostPage.ACCOUNT,
 )
 private val initBackStages = setOf(
@@ -229,7 +229,7 @@ internal fun SignerApp(
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                         HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
                         HostPage.IMPORT -> ImportPage(state, session, wordList)
-                        HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN ->
+                        HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN ->
                             ScanPage(state, session, visible, cameraPermission, requestCamera, openSettings)
                         HostPage.REVIEW -> ReviewScreen(state, session)
                         HostPage.SIGNING, HostPage.INTERRUPTED -> SigningScreen(state, session)
@@ -241,6 +241,7 @@ internal fun SignerApp(
                         HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
                         HostPage.FINGERPRINT -> FingerprintConfirm(state, session)
                         HostPage.ACCOUNT -> AccountScreen(state, session)
+                        HostPage.POLICY_REVIEW -> MultisigReviewScreen(state, session)
                         HostPage.WALLET -> WalletScreen(state, session)
                         HostPage.ACCOUNT_QR -> AccountExportScreen(state, session, visible)
                         HostPage.ADDRESS -> AddressListScreen(state, session, visible)
@@ -289,7 +290,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.ACCOUNT_QR -> "导出账户"
     HostPage.ACCOUNT -> null
     HostPage.WALLET -> null
-    HostPage.SIGNED_QR -> "交易已签名"
+    HostPage.SIGNED_QR -> if (state.unverifiedMultisigScan || state.review?.multisigThreshold != null) "本机已签完" else "交易已签名"
     HostPage.ADDRESS_DETAIL -> "逐字核对"
     HostPage.REJECTED -> null
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
@@ -561,14 +562,20 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 ) {
     val seed = state.page == HostPage.SEED_SCAN
     val address = state.page == HostPage.ADDRESS_SCAN
+    val policy = state.page == HostPage.POLICY_SCAN
     Page(spacing = 6.dp, foot = {
         if (!permission.granted) Primary(if (permission.blocked) "打开应用设置" else "允许使用相机",
             onClick = if (permission.blocked) openSettings else requestCamera)
         Primary("重新开始", onClick = session::restartScanner)
     }) {
         Kicker(if (seed) "TEMPORARY SEED" else if (address) "ADDRESS CHECK" else "RECEIVE THE LETTER")
-        Title(if (seed) "扫描种子二维码" else if (address) "扫描地址二维码" else "扫描交易")
-        Sub(if (seed) "将二维码放入取景框内。" else if (address) "将桌面钱包的地址放入取景框内。" else "将电脑上的二维码放入取景框内。")
+        Title(if (seed) "扫描种子二维码" else if (address) "扫描地址二维码" else if (policy) "扫描多签配置" else "扫描交易")
+        Sub(when {
+            seed -> "将二维码放入取景框内。"
+            address -> "将桌面钱包的地址放入取景框内。"
+            policy -> "请扫描含完整带校验和描述符的文本二维码。"
+            else -> "将电脑上的二维码放入取景框内。"
+        })
         PigeonMessenger("信鸽正在收信", large = true)
         if (!permission.granted) {
             Sub(if (permission.blocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。")
@@ -579,7 +586,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
                 QrScanPreview(
                     Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
                         .clip(RoundedCornerShape(8.dp)),
-                    if (seed) CameraScanMode.SEED else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
+                    if (seed) CameraScanMode.SEED else if (address || policy) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
                     session::acceptScannedSeed, session::publicScanResult, session::scanFailed,
                     session::scanCameraRunning, session::trackCameraDrain, session::registerSecretCleanup
                 )
@@ -590,7 +597,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             Spacer(Modifier.height(4.dp))
             Tiny("相机已开启", center = true)
         }
-        if (!seed && !address) {
+        if (!seed && !address && !policy) {
             if (state.scanPercent > 0) {
                 Spacer(Modifier.height(6.dp))
                 Tiny("已接收 ${state.scanPercent}%", center = true)

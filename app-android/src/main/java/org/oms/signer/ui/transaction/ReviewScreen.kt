@@ -108,6 +108,12 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         Kicker("REVIEW THE LETTER")
         Title("审核交易")
         Sub("请核对每一笔付款和全部警告。")
+        if (state.unverifiedMultisigScan) {
+            HintCard("钱包归属未验证。所有输出均按对外付款展示。")
+        }
+        review.multisigThreshold?.let { threshold ->
+            Tiny("本机将签署 ${review.signedInputs.size} 个输入。每个多签输入需要 $threshold 个有效签名。")
+        }
         for (warning in review.warnings) {
             HintCard(warning.message)
         }

@@ -7,6 +7,9 @@ pub enum AccountType {
     P2shP2wpkh,
     P2wpkh,
     P2tr,
+    P2shMultisig,
+    P2shP2wsh,
+    P2wsh,
 }
 impl From<AccountType> for oms_core::AccountType {
     fn from(value: AccountType) -> Self {
@@ -15,6 +18,9 @@ impl From<AccountType> for oms_core::AccountType {
             AccountType::P2shP2wpkh => Self::P2shP2wpkh,
             AccountType::P2wpkh => Self::P2wpkh,
             AccountType::P2tr => Self::P2tr,
+            AccountType::P2shMultisig => Self::P2shMultisig,
+            AccountType::P2shP2wsh => Self::P2shP2wsh,
+            AccountType::P2wsh => Self::P2wsh,
         }
     }
 }
@@ -25,6 +31,9 @@ impl From<oms_core::AccountType> for AccountType {
             oms_core::AccountType::P2shP2wpkh => Self::P2shP2wpkh,
             oms_core::AccountType::P2wpkh => Self::P2wpkh,
             oms_core::AccountType::P2tr => Self::P2tr,
+            oms_core::AccountType::P2shMultisig => Self::P2shMultisig,
+            oms_core::AccountType::P2shP2wsh => Self::P2shP2wsh,
+            oms_core::AccountType::P2wsh => Self::P2wsh,
         }
     }
 }
@@ -119,6 +128,13 @@ pub struct WalletSnapshot {
     pub network: AppNetwork,
     pub account: u32,
     pub path: String,
+    pub descriptor: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MultisigPreview {
+    pub session_id: u64,
+    pub revision: u64,
     pub descriptor: String,
 }
 

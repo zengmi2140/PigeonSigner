@@ -44,6 +44,8 @@ pub struct ReviewSnapshot {
     pub fee_rate_tenths: u64,
     pub fee_rate: String,
     pub signed_inputs: Vec<u32>,
+    pub multisig_threshold: Option<u32>,
+    pub threshold_met_after_signing: u32,
     pub payments: Vec<PaymentView>,
     pub change: Vec<ChangeView>,
     pub warnings: Vec<WarningView>,
@@ -72,6 +74,8 @@ fn snapshot(
         fee_rate_tenths: review.fee_rate_tenths(),
         fee_rate: review.fee_rate(),
         signed_inputs: review.signed_inputs(),
+        multisig_threshold: review.multisig_threshold(),
+        threshold_met_after_signing: review.threshold_met_after_signing(),
         payments: review
             .payments()
             .iter()
@@ -119,6 +123,23 @@ impl WalletSession {
         self: Arc<Self>,
         bytes: Vec<u8>,
     ) -> Result<Arc<Transaction>, SessionError> {
+        self.import_transaction_with_policy(bytes, false)
+    }
+
+    pub fn import_unverified_multisig(
+        self: Arc<Self>,
+        bytes: Vec<u8>,
+    ) -> Result<Arc<Transaction>, SessionError> {
+        self.import_transaction_with_policy(bytes, true)
+    }
+}
+
+impl WalletSession {
+    fn import_transaction_with_policy(
+        self: Arc<Self>,
+        bytes: Vec<u8>,
+        allow_unverified: bool,
+    ) -> Result<Arc<Transaction>, SessionError> {
         let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
         let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
         if state.running {
@@ -129,7 +150,12 @@ impl WalletSession {
             cancel.cancel();
         }
         let mut flow = Flow::new(state.wallet.clone());
-        flow.import(&bytes).map_err(|_| SessionError::Internal)?;
+        if allow_unverified {
+            flow.import_unverified_multisig(&bytes)
+        } else {
+            flow.import(&bytes)
+        }
+        .map_err(|_| SessionError::Internal)?;
         let cached_review = if let Some(transaction) = flow.transaction() {
             snapshot(transaction.review(), revision, self.id)
         } else if let FlowState::Rejected(Rejection::Transaction(reason)) = flow.state() {

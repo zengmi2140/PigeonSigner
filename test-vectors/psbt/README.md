@@ -45,3 +45,8 @@ R="${OMS_DEV_TOOLS:-$HOME/.local/share/oms-dev}/references"
 - BIP174 的"Fails Signer checks"四例针对 P2PKH / P2SH / P2WSH 输入，第一版不签这些类型，只记录不测试。
 - BIP143 只取 Native P2WPKH 示例；P2SH-P2WPKH 与 P2WSH 示例不适用。
 - ShieldSigner 的多签向量、其余 v2 孪生向量与时间锁提示向量不适用，原因写在 `shieldsigner.json` 的 `not_applicable`。
+
+
+## 受限多签
+
+A-125 向量包括 `multisig-core.json`（Bitcoin Core 31.1 禁网 regtest 和固定 Ian Coleman 0.5.6 bitcoinjs）与 `multisig-sparrow.json`（Sparrow 2.5.2 随包 Drongo 实际重新导出的带校验和文本、首个收款和找零地址）。使用公开测试种子，不可用于资金。Core 向量用 `python3 ci/regtest-multisig.py` 生成并裁定，生成的交易随临时链变化。拒绝预期按 BIP174、BIP67 与 04 第 3.3 节，由 Rust 测试对这些公开向量作变形。Sparrow 提取入口为 `ci/sparrow-multisig/Oms70Sparrow.java`。

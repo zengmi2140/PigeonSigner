@@ -10,6 +10,9 @@ import com.sparrowwallet.hummingbird.registry.pathcomponent.IndexPathComponent
 import org.oms.signer.bindings.AccountExportView
 import org.oms.signer.bindings.AccountType
 
+internal val AccountType.isMultisig: Boolean
+    get() = this == AccountType.P2SH_MULTISIG || this == AccountType.P2SH_P2WSH || this == AccountType.P2WSH
+
 /** Registry mapping of already confirmed core account data, never an import path. */
 fun accountCbor(account:AccountExportView):ByteArray {
     val origin=CryptoKeypath(listOf(IndexPathComponent(account.purpose.toInt(),true),IndexPathComponent(account.coinType.toInt(),true),
@@ -21,6 +24,7 @@ fun accountCbor(account:AccountExportView):ByteArray {
         AccountType.P2SH_P2WPKH -> listOf(ScriptExpression.SCRIPT_HASH,ScriptExpression.WITNESS_PUBLIC_KEY_HASH)
         AccountType.P2WPKH -> listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH)
         AccountType.P2TR -> listOf(ScriptExpression.TAPROOT)
+        else -> error("Multisig cosigners use origin and xpub text")
     }
     return CryptoAccount(account.fingerprint,listOf(CryptoOutput(expressions,key))).toUR().cborBytes
 }

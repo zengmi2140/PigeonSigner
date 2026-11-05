@@ -217,3 +217,66 @@ fn independent_thread_can_cancel_while_native_callback_is_in_flight() {
     assert_eq!(tx.status().unwrap().state, SignState::Closed);
     assert!(tx.signed_psbt().is_err());
 }
+
+#[test]
+fn confirming_a_multisig_policy_invalidates_previews_and_pending_signing() {
+    let entry = SeedEntry::new();
+    for index in oms_signer_seed_testing::TEST_WORD_INDICES {
+        entry.push_word(index).expect("public test word");
+    }
+    entry.finish_words().expect("test seed checksum");
+    let fingerprint = entry
+        .choose_passphrase(vec![])
+        .expect("test seed fingerprint");
+    let wallet = entry
+        .confirm(fingerprint, AppNetwork::Signet, 0)
+        .expect("test wallet");
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/multisig-core.json"
+    ))
+    .unwrap();
+    let case = &vectors["cases"][0];
+    let policy = case["policy"].as_str().unwrap().to_owned();
+    let bytes = case["psbt"].as_str().unwrap().as_bytes().to_vec();
+    wallet
+        .change_account_type(0, oms_ffi::AccountType::P2shMultisig)
+        .unwrap();
+    assert!(wallet.snapshot().unwrap().descriptor.is_empty());
+
+    let stale = wallet.preview_multisig(policy.clone()).unwrap();
+    let refused = wallet.clone().import_transaction(bytes.clone()).unwrap();
+    assert!(matches!(
+        refused.review(),
+        Err(oms_ffi::SessionError::ReviewRejected { code, .. }) if code == "policy_required"
+    ));
+    assert_eq!(
+        wallet.confirm_multisig(stale),
+        Err(oms_ffi::SessionError::InvalidState)
+    );
+    let preview = wallet.preview_multisig(policy.clone()).unwrap();
+    wallet.confirm_multisig(preview).unwrap();
+
+    let old = wallet.clone().import_transaction(bytes.clone()).unwrap();
+    let id = old.review().unwrap().transaction_id;
+    let preview = wallet.preview_multisig(policy).unwrap();
+    wallet.confirm_multisig(preview).unwrap();
+    assert!(old.sign(id, Box::new(NoEvents)).is_err());
+
+    let current = wallet.clone().import_transaction(bytes).unwrap();
+    let review = current.review().unwrap();
+    assert_eq!(review.multisig_threshold, Some(2));
+    let events = Arc::new(Mutex::new(vec![]));
+    current
+        .sign(
+            review.transaction_id,
+            Box::new(Observer {
+                transaction: current.clone(),
+                wallet,
+                events: events.clone(),
+                cancel: false,
+            }),
+        )
+        .unwrap();
+    assert_eq!(events.lock().unwrap().len(), 2);
+    assert!(!current.signed_psbt().unwrap().is_empty());
+}

@@ -1,8 +1,9 @@
 //! The current wallet: trust root for ownership, change and address checks (docs/04 section 3.3).
 //!
-//! A wallet comes only from a backend's `get_account` plus the user's
-//! fingerprint confirmation. There is deliberately no constructor from a
-//! descriptor string, QR code, PSBT or file.
+//! The local account comes from the backend. A multisig wallet additionally
+//! needs a separately confirmed public policy.
+
+pub(crate) mod multisig;
 
 use std::fmt;
 use std::str::FromStr;
@@ -21,14 +22,23 @@ pub enum AccountType {
     #[default]
     P2wpkh,
     P2tr,
+    P2shMultisig,
+    P2shP2wsh,
+    P2wsh,
 }
 impl AccountType {
+    pub fn is_multisig(self) -> bool {
+        matches!(self, Self::P2shMultisig | Self::P2shP2wsh | Self::P2wsh)
+    }
+
     pub fn purpose(self) -> u32 {
         match self {
             Self::P2pkh => 44,
             Self::P2shP2wpkh => 49,
             Self::P2wpkh => 84,
             Self::P2tr => 86,
+            Self::P2shMultisig => 45,
+            Self::P2shP2wsh | Self::P2wsh => 48,
         }
     }
     pub fn script_type(self) -> ScriptType {
@@ -37,6 +47,8 @@ impl AccountType {
             Self::P2shP2wpkh => ScriptType::P2shP2wpkh,
             Self::P2wpkh => ScriptType::P2wpkh,
             Self::P2tr => ScriptType::P2tr,
+            // Multisig uses the same backend capability for raw ECDSA digests.
+            Self::P2shMultisig | Self::P2shP2wsh | Self::P2wsh => ScriptType::P2wpkh,
         }
     }
 }
@@ -46,12 +58,20 @@ pub fn account_path(
     account: u32,
 ) -> Result<DerivationPath, WalletError> {
     let hardened = |index| ChildNumber::hardened(index).map_err(|_| WalletError::AccountOutOfRange);
-    DerivationPath::new(vec![
-        hardened(kind.purpose())?,
-        hardened(network.coin_type())?,
-        hardened(account)?,
-    ])
-    .map_err(|_| WalletError::AccountOutOfRange)
+    let mut path = vec![hardened(kind.purpose())?];
+    if kind == AccountType::P2shMultisig {
+        if account != 0 {
+            return Err(WalletError::AccountOutOfRange);
+        }
+    } else {
+        path.extend([hardened(network.coin_type())?, hardened(account)?]);
+        match kind {
+            AccountType::P2shP2wsh => path.push(hardened(1)?),
+            AccountType::P2wsh => path.push(hardened(2)?),
+            _ => {}
+        }
+    }
+    DerivationPath::new(path).map_err(|_| WalletError::AccountOutOfRange)
 }
 
 /// Networks a wallet can be on. The app offers `Bitcoin` and `Signet`;
@@ -119,6 +139,12 @@ pub enum WalletError {
     IndexOutOfRange,
     #[error("text is not a Bitcoin address")]
     InvalidAddress,
+    #[error("confirm the multisig wallet configuration first")]
+    PolicyRequired,
+    #[error("invalid or unsupported multisig wallet configuration")]
+    InvalidPolicy,
+    #[error("multisig policy does not contain exactly one matching local account")]
+    LocalAccountMissing,
     #[error("descriptor could not be built: {0}")]
     Descriptor(String),
 }
@@ -181,7 +207,7 @@ pub struct CurrentWallet {
     account_type: AccountType,
     account_number: u32,
     account: AccountInfo,
-    descriptor: Descriptor<DescriptorPublicKey>,
+    descriptor: Option<Descriptor<DescriptorPublicKey>>,
 }
 
 /// Public single-signature account transport data, from the confirmed backend only.
@@ -237,7 +263,11 @@ impl CurrentWallet {
         if account.master_fingerprint != confirmed_fingerprint {
             return Err(WalletError::FingerprintMismatch);
         }
-        let descriptor = build_descriptor(&account, network, account_type)?;
+        let descriptor = if account_type.is_multisig() {
+            None
+        } else {
+            Some(build_descriptor(&account, network, account_type)?)
+        };
         Ok(Self {
             network,
             account_type,
@@ -293,8 +323,8 @@ impl CurrentWallet {
         &self.account.path
     }
 
-    pub fn descriptor(&self) -> &Descriptor<DescriptorPublicKey> {
-        &self.descriptor
+    pub fn descriptor(&self) -> Option<&Descriptor<DescriptorPublicKey>> {
+        self.descriptor.as_ref()
     }
 
     pub fn export_account(&self) -> Result<AccountExport, WalletError> {
@@ -398,9 +428,13 @@ impl CurrentWallet {
         Ok(AddressLookup::NotFound)
     }
 
-    fn single(&self, chain: Chain) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+    pub(crate) fn single(
+        &self,
+        chain: Chain,
+    ) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
         self.descriptor
             .clone()
+            .ok_or(WalletError::PolicyRequired)?
             .into_single_descriptors()
             .map_err(|e| WalletError::Descriptor(e.to_string()))?
             .into_iter()
@@ -427,7 +461,7 @@ impl fmt::Debug for CurrentWallet {
         f.debug_struct("CurrentWallet")
             .field("network", &self.network)
             .field("account_number", &self.account_number)
-            .field("descriptor", &self.descriptor.to_string())
+            .field("descriptor", &self.descriptor)
             .finish()
     }
 }
@@ -449,6 +483,7 @@ fn build_descriptor(
         AccountType::P2shP2wpkh => format!("sh(wpkh({key}))"),
         AccountType::P2wpkh => format!("wpkh({key})"),
         AccountType::P2tr => format!("tr({key})"),
+        _ => return Err(WalletError::PolicyRequired),
     };
     let descriptor = Descriptor::<DescriptorPublicKey>::from_str(&text)
         .map_err(|e| WalletError::Descriptor(e.to_string()))?;

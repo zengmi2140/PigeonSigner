@@ -348,9 +348,44 @@ impl WalletSession {
             },
             account: wallet.account_number(),
             path: wallet.account_path().to_string(),
-            descriptor: wallet.descriptor().to_string(),
+            descriptor: wallet
+                .descriptor()
+                .map_or_else(String::new, ToString::to_string),
         })
     }
+    pub fn preview_multisig(&self, text: String) -> Result<crate::MultisigPreview, SessionError> {
+        let guard = self.lock()?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        if state.running {
+            return Err(SessionError::Busy);
+        }
+        Ok(crate::MultisigPreview {
+            session_id: self.id,
+            revision: self.revision.load(Ordering::SeqCst),
+            descriptor: state.wallet.preview_multisig(&text)?,
+        })
+    }
+
+    pub fn confirm_multisig(&self, preview: crate::MultisigPreview) -> Result<(), SessionError> {
+        let mut guard = self.lock()?;
+        let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
+        if state.running {
+            return Err(SessionError::Busy);
+        }
+        if self.id != preview.session_id || self.revision.load(Ordering::SeqCst) != preview.revision
+        {
+            return Err(SessionError::InvalidState);
+        }
+        let mut wallet = state.wallet.clone();
+        wallet.confirm_multisig(&preview.descriptor)?;
+        self.bump_revision()?;
+        if let Some(cancel) = state.active.take() {
+            cancel.cancel();
+        }
+        state.wallet = wallet;
+        Ok(())
+    }
+
     pub fn export_account(&self) -> Result<crate::AccountExportView, SessionError> {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
@@ -481,6 +516,7 @@ fn account_types(signer: &dyn oms_signer_api::Signer) -> Vec<crate::AccountType>
         AccountType::P2shP2wpkh,
         AccountType::P2wpkh,
         AccountType::P2tr,
+        AccountType::P2wsh,
     ]
     .into_iter()
     .filter(|kind| caps.script_types.contains(&kind.script_type()))

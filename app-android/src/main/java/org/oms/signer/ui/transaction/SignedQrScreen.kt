@@ -39,6 +39,12 @@ import org.oms.signer.ui.qrSize
         state.signProgress?.let {
             Tiny("已验证 ${it.completed} / ${it.total} 条签名", center = true)
         }
+        state.review?.let { review ->
+            if (review.multisigThreshold != null) {
+                Tiny("已核验 ${review.thresholdMetAfterSigning} / ${review.inputCount} 个输入满足多签门限。", center = true)
+                Tiny("请在 Sparrow 合并并最终化。", center = true)
+            }
+        }
         PigeonMessenger("信鸽正在送信")
         if (failed) {
             Sub("二维码生成失败。请尝试更高密度，或返回钱包重新处理交易。")

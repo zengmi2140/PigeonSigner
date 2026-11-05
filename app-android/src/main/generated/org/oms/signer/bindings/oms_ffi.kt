@@ -946,6 +946,8 @@ external fun uniffi_oms_ffi_checksum_method_transaction_status(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_import_unverified_multisig(
+): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_address(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
@@ -953,6 +955,8 @@ external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
 external fun uniffi_oms_ffi_checksum_method_walletsession_change_account_type(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_confirm_multisig(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_end_session(
 ): Int
@@ -967,6 +971,8 @@ external fun uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin(
 external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_preview_multisig(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
 ): Int
@@ -1319,6 +1325,8 @@ external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authoriza
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_method_walletsession_import_unverified_multisig(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
@@ -1326,6 +1334,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`
 external fun uniffi_oms_ffi_fn_method_walletsession_change_account_type(`ptr`: Long,`account`: Int,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_confirm_multisig(`ptr`: Long,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_end_session(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1341,6 +1351,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(`
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization_with_session_pin(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_preview_multisig(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_verify_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1772,6 +1784,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_transaction() != 19401) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_unverified_multisig() != 25909) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_address() != 25734) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1782,6 +1797,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization() != 2013) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_confirm_multisig() != 15118) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_end_session() != 886) {
@@ -1803,6 +1821,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin() != 23810) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_preview_multisig() != 40062) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_snapshot() != 65239) {
@@ -7380,6 +7401,8 @@ public interface WalletSessionInterface {
 
     fun `importTransaction`(`bytes`: kotlin.ByteArray): Transaction
 
+    fun `importUnverifiedMultisig`(`bytes`: kotlin.ByteArray): Transaction
+
     fun `address`(`chain`: AddressChain, `index`: kotlin.UInt): kotlin.String
 
     fun `changeAccount`(`account`: kotlin.UInt)
@@ -7390,6 +7413,8 @@ public interface WalletSessionInterface {
      * Revokes the active card tap without ending the wallet or transaction flow.
      */
     fun `closeCardAuthorization`()
+
+    fun `confirmMultisig`(`preview`: MultisigPreview)
 
     fun `endSession`()
 
@@ -7420,6 +7445,8 @@ public interface WalletSessionInterface {
      * anything when no session PIN is held.
      */
     fun `installCardAuthorizationWithSessionPin`(`channel`: CardChannelAdapter)
+
+    fun `previewMultisig`(`text`: kotlin.String): MultisigPreview
 
     fun `snapshot`(): WalletSnapshot
 
@@ -7539,6 +7566,20 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
+    @Throws(SessionException::class)override fun `importUnverifiedMultisig`(`bytes`: kotlin.ByteArray): Transaction {
+            return FfiConverterTypeTransaction.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_import_unverified_multisig(
+        it,
+        FfiConverterByteArray.lower(`bytes`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(SessionException::class)override fun `address`(`chain`: AddressChain, `index`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
@@ -7589,6 +7630,19 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(
         it,
         _status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `confirmMultisig`(`preview`: MultisigPreview)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_confirm_multisig(
+        it,
+        FfiConverterTypeMultisigPreview.lower(`preview`),_status)
 }
     }
 
@@ -7700,6 +7754,20 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 }
     }
 
+
+
+
+    @Throws(SessionException::class)override fun `previewMultisig`(`text`: kotlin.String): MultisigPreview {
+            return FfiConverterTypeMultisigPreview.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_preview_multisig(
+        it,
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
 
 
 
@@ -8125,6 +8193,49 @@ public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
 
 
 
+data class MultisigPreview (
+    var `sessionId`: kotlin.ULong
+    ,
+    var `revision`: kotlin.ULong
+    ,
+    var `descriptor`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMultisigPreview: FfiConverterRustBuffer<MultisigPreview> {
+    override fun read(buf: ByteBuffer): MultisigPreview {
+        return MultisigPreview(
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MultisigPreview) = (
+            FfiConverterULong.allocationSize(value.`sessionId`) +
+            FfiConverterULong.allocationSize(value.`revision`) +
+            FfiConverterString.allocationSize(value.`descriptor`)
+    )
+
+    override fun write(value: MultisigPreview, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`sessionId`, buf)
+            FfiConverterULong.write(value.`revision`, buf)
+            FfiConverterString.write(value.`descriptor`, buf)
+    }
+}
+
+
+
 data class PaymentView (
     var `output`: kotlin.UInt
     ,
@@ -8261,6 +8372,10 @@ data class ReviewSnapshot (
     ,
     var `signedInputs`: List<kotlin.UInt>
     ,
+    var `multisigThreshold`: kotlin.UInt?
+    ,
+    var `thresholdMetAfterSigning`: kotlin.UInt
+    ,
     var `payments`: List<PaymentView>
     ,
     var `change`: List<ChangeView>
@@ -8294,6 +8409,8 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
             FfiConverterSequenceUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterSequenceTypePaymentView.read(buf),
             FfiConverterSequenceTypeChangeView.read(buf),
             FfiConverterSequenceTypeWarningView.read(buf),
@@ -8313,6 +8430,8 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.allocationSize(value.`feeRateTenths`) +
             FfiConverterString.allocationSize(value.`feeRate`) +
             FfiConverterSequenceUInt.allocationSize(value.`signedInputs`) +
+            FfiConverterOptionalUInt.allocationSize(value.`multisigThreshold`) +
+            FfiConverterUInt.allocationSize(value.`thresholdMetAfterSigning`) +
             FfiConverterSequenceTypePaymentView.allocationSize(value.`payments`) +
             FfiConverterSequenceTypeChangeView.allocationSize(value.`change`) +
             FfiConverterSequenceTypeWarningView.allocationSize(value.`warnings`)
@@ -8331,6 +8450,8 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.write(value.`feeRateTenths`, buf)
             FfiConverterString.write(value.`feeRate`, buf)
             FfiConverterSequenceUInt.write(value.`signedInputs`, buf)
+            FfiConverterOptionalUInt.write(value.`multisigThreshold`, buf)
+            FfiConverterUInt.write(value.`thresholdMetAfterSigning`, buf)
             FfiConverterSequenceTypePaymentView.write(value.`payments`, buf)
             FfiConverterSequenceTypeChangeView.write(value.`change`, buf)
             FfiConverterSequenceTypeWarningView.write(value.`warnings`, buf)
@@ -8537,7 +8658,10 @@ enum class AccountType {
     P2PKH,
     P2SH_P2WPKH,
     P2WPKH,
-    P2TR;
+    P2TR,
+    P2SH_MULTISIG,
+    P2SH_P2WSH,
+    P2WSH;
 
 
 

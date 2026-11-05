@@ -6,6 +6,8 @@
 //! a claim naming the wallet's fingerprint must hold exactly, otherwise the PSBT
 //! is lying about the wallet and is refused.
 
+mod multisig;
+
 use std::fmt;
 
 use crate::wallet::AccountType;
@@ -170,6 +172,8 @@ pub struct TransactionReview {
     change: Vec<Change>,
     warnings: Vec<Warning>,
     owned: Vec<OwnedInput>,
+    multisig_threshold: Option<u32>,
+    threshold_met_after_signing: u32,
 }
 
 impl TransactionReview {
@@ -231,6 +235,15 @@ impl TransactionReview {
         self.owned.iter().map(|owned| owned.input).collect()
     }
 
+    pub fn multisig_threshold(&self) -> Option<u32> {
+        self.multisig_threshold
+    }
+
+    /// Number of inputs whose threshold is verified or will be met by this plan.
+    pub fn threshold_met_after_signing(&self) -> u32 {
+        self.threshold_met_after_signing
+    }
+
     pub(crate) fn owned_inputs(&self) -> &[OwnedInput] {
         &self.owned
     }
@@ -245,7 +258,20 @@ pub fn format_btc(sat: u64) -> String {
 pub(crate) fn review(
     psbt: &Psbt,
     wallet: &CurrentWallet,
+    allow_unverified: bool,
 ) -> Result<TransactionReview, TransactionRejection> {
+    let kind = wallet.account_type();
+    let unverified =
+        allow_unverified && kind == AccountType::P2wsh && wallet.descriptor().is_none();
+    let multisig_threshold = if kind.is_multisig() && !unverified {
+        let (_, threshold, _) = wallet
+            .descriptor()
+            .and_then(crate::wallet::multisig::policy_parts)
+            .ok_or(TransactionRejection::PolicyRequired)?;
+        Some(count(threshold)?)
+    } else {
+        None
+    };
     let tx = &psbt.unsigned_tx;
     if tx.input.is_empty() {
         return Err(TransactionRejection::NoInputs);
@@ -255,6 +281,9 @@ pub(crate) fn review(
 
     let mut cache = SighashCache::new(tx);
     let mut owned = Vec::new();
+    let mut max_owned_index = None;
+    let mut foreign = 0;
+    let mut threshold_met_after_signing = 0;
     let mut input_sat = Amount::ZERO;
     let mut witness_wu = 0;
     let prevouts: Vec<TxOut> = (0..psbt.inputs.len())
@@ -265,8 +294,89 @@ pub(crate) fn review(
         let spent = spent_output(psbt, position, index)?;
         input_sat = add_amount(input_sat, spent.value)?;
         let location = Location::Input(index);
+        if unverified {
+            let Some((chain, key_index)) = claim(&input.bip32_derivation, wallet, location)? else {
+                foreign += 1;
+                witness_wu += estimated_satisfaction_wu(&spent.script_pubkey);
+                continue;
+            };
+            let local = wallet
+                .public_key(chain, key_index)
+                .map_err(|_| TransactionRejection::ForgedClaim(location))?;
+            let (script, threshold, keys) =
+                multisig::unverified_script(input, index, &spent, local)?;
+            let sighash = cache
+                .p2wsh_signature_hash(position, script, spent.value, EcdsaSighashType::All)
+                .map_err(|_| TransactionRejection::UnexpectedScript { input: index })?
+                .to_byte_array();
+            let (already_signed, signatures) =
+                multisig::verify_signatures(input, index, &keys, sighash, local)?;
+            if !already_signed && signatures < threshold {
+                owned.push(OwnedInput {
+                    input: index,
+                    chain,
+                    index: key_index,
+                    sighash,
+                    tap_sighash: None,
+                });
+            }
+            witness_wu += estimated_satisfaction_wu(&spent.script_pubkey);
+            max_owned_index =
+                Some(max_owned_index.map_or(key_index, |max: u32| max.max(key_index)));
+            continue;
+        }
+        if kind.is_multisig() {
+            let Some((chain, key_index, descriptor)) =
+                multisig::claimed_policy(wallet, &input.bip32_derivation, location)?
+            else {
+                foreign += 1;
+                witness_wu += estimated_satisfaction_wu(&spent.script_pubkey);
+                continue;
+            };
+            if descriptor.script_pubkey() != spent.script_pubkey {
+                return Err(TransactionRejection::ForgedClaim(location));
+            }
+            let (script, threshold) = multisig::check_input(input, index, &descriptor, kind)?;
+            let sighash = if kind == AccountType::P2shMultisig {
+                cache
+                    .legacy_signature_hash(position, &script, EcdsaSighashType::All.to_u32())
+                    .ok()
+                    .map(|hash| hash.to_byte_array())
+            } else {
+                cache
+                    .p2wsh_signature_hash(position, &script, spent.value, EcdsaSighashType::All)
+                    .ok()
+                    .map(|hash| hash.to_byte_array())
+            }
+            .ok_or(TransactionRejection::Malformed("无法计算签名哈希".into()))?;
+            let local = wallet
+                .public_key(chain, key_index)
+                .map_err(|_| TransactionRejection::ForgedClaim(location))?;
+            let (already_signed, signatures) =
+                multisig::existing_signatures(input, index, &descriptor, sighash, local)?;
+            let sign = !already_signed && signatures < threshold;
+            if sign {
+                owned.push(OwnedInput {
+                    input: index,
+                    chain,
+                    index: key_index,
+                    sighash,
+                    tap_sighash: None,
+                });
+            }
+            threshold_met_after_signing += u32::from(signatures + usize::from(sign) >= threshold);
+            witness_wu += descriptor
+                .max_weight_to_satisfy()
+                .map_err(|_| TransactionRejection::UnexpectedScript { input: index })?
+                .to_wu();
+            max_owned_index =
+                Some(max_owned_index.map_or(key_index, |max: u32| max.max(key_index)));
+            continue;
+        }
         match input_claim(input, wallet, location)? {
             Some((chain, key_index)) => {
+                max_owned_index =
+                    Some(max_owned_index.map_or(key_index, |max: u32| max.max(key_index)));
                 check_owned_input(input, index, wallet)?;
                 if wallet_script(wallet, chain, key_index, location)? != spent.script_pubkey {
                     return Err(TransactionRejection::ForgedClaim(location));
@@ -313,6 +423,7 @@ pub(crate) fn review(
                         )
                         .ok()
                         .map(|h| h.to_byte_array()),
+                    _ => None,
                 }
                 .ok_or(TransactionRejection::Malformed("无法计算签名哈希".into()))?;
                 owned.push(OwnedInput {
@@ -327,7 +438,10 @@ pub(crate) fn review(
                     witness_wu += 1;
                 }
             }
-            None => witness_wu += estimated_satisfaction_wu(&spent.script_pubkey),
+            None => {
+                foreign += 1;
+                witness_wu += estimated_satisfaction_wu(&spent.script_pubkey);
+            }
         }
     }
 
@@ -364,7 +478,29 @@ pub(crate) fn review(
             .map_err(|_| TransactionRejection::UndisplayableOutput { output: index })?
             .to_string();
         let location = Location::Output(index);
-        let proven = if wallet.account_type() == AccountType::P2tr {
+        let proven = if unverified {
+            None
+        } else if wallet.account_type().is_multisig() {
+            let policy = multisig::claimed_policy(wallet, &output.bip32_derivation, location)?;
+            if let Some((chain, key_index, descriptor)) = policy {
+                let (redeem, witness) = multisig::scripts(&descriptor, wallet.account_type())
+                    .ok_or(TransactionRejection::ForgedClaim(location))?;
+                if output
+                    .redeem_script
+                    .as_ref()
+                    .is_some_and(|script| Some(script) != redeem.as_ref())
+                    || output
+                        .witness_script
+                        .as_ref()
+                        .is_some_and(|script| Some(script) != witness.as_ref())
+                {
+                    return Err(TransactionRejection::ForgedClaim(location));
+                }
+                Some((chain, key_index))
+            } else {
+                None
+            }
+        } else if wallet.account_type() == AccountType::P2tr {
             if output.tap_tree.is_some() {
                 None
             } else {
@@ -395,9 +531,12 @@ pub(crate) fn review(
         }
     }
 
-    let Some(max_owned_index) = owned.iter().map(|owned| owned.index).max() else {
+    let Some(max_owned_index) = max_owned_index else {
         return Err(TransactionRejection::NotOwned);
     };
+    if owned.is_empty() {
+        return Err(TransactionRejection::NoSignableInputs);
+    }
     let fee = input_sat
         .checked_sub(output_sat)
         .ok_or(TransactionRejection::NegativeFee)?
@@ -405,7 +544,6 @@ pub(crate) fn review(
     let vsize = estimated_vsize(tx.weight().to_wu(), witness_wu, &prevouts);
 
     let mut warnings = Vec::new();
-    let foreign = input_count - count(owned.len())?;
     if foreign > 0 {
         warnings.push(Warning::ForeignInputs(foreign));
     }
@@ -439,6 +577,8 @@ pub(crate) fn review(
         change,
         warnings,
         owned,
+        multisig_threshold,
+        threshold_met_after_signing,
     })
 }
 

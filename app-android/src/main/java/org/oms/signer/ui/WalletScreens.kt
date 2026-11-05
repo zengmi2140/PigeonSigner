@@ -1,5 +1,9 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.qr.isMultisig
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
 import org.oms.signer.session.HostState
@@ -48,6 +54,9 @@ internal fun accountTypeName(kind: AccountType) = when(kind) {
     AccountType.P2SH_P2WPKH -> "嵌套隔离见证"
     AccountType.P2WPKH -> "原生隔离见证"
     AccountType.P2TR -> "Taproot"
+    AccountType.P2SH_MULTISIG -> "传统多签 P2SH"
+    AccountType.P2SH_P2WSH -> "嵌套多签 P2SH-P2WSH"
+    AccountType.P2WSH -> "原生隔离见证 P2WSH"
 }
 
 private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
@@ -56,8 +65,12 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 
 @Composable internal fun WalletScreen(state: HostState, session: SessionController) {
     val wallet = state.wallet ?: return
+    val policyRequired = wallet.accountType.isMultisig && wallet.descriptor.isEmpty()
+    var showRisk by remember(wallet) { mutableStateOf(false) }
     Page(foot = {
-        Primary("扫描交易", enabled = !state.busy, onClick = session::showPsbtScanner)
+        Primary("扫描交易", enabled = !state.busy) {
+            if (policyRequired) showRisk = true else session.showPsbtScanner()
+        }
     }) {
         Kicker("YOUR WALLET")
         Title("当前钱包")
@@ -73,16 +86,36 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Spacer(Modifier.height(12.dp))
         Column {
             Divider()
-            ListRow(IconKind.LIST, "收款地址", "查看与核验钱包地址", enabled = !state.busy, onClick = session::showAddress)
-            ListRow(IconKind.QR, "导出账户", "在桌面钱包中导入", enabled = !state.busy, onClick = session::showAccountQr)
-            ListRow(IconKind.SETTINGS, "账户设置", "账户 ${wallet.account} · ${accountTypeName(wallet.accountType)}",
-                enabled = !state.busy, onClick = session::showAccountSettings)
+            if (wallet.accountType.isMultisig) {
+                ListRow(IconKind.QR, "导出多签公钥", "在 Sparrow 组建多签钱包", enabled = !state.busy, onClick = session::showAccountQr)
+                ListRow(IconKind.QR, "导入描述符", "扫描并确认多签钱包配置", enabled = !state.busy, onClick = session::showMultisigScanner)
+                if (!policyRequired) ListRow(IconKind.LIST, "显示钱包地址", "查看与核验钱包地址", enabled = !state.busy, onClick = session::showAddress)
+            } else {
+                ListRow(IconKind.LIST, "收款地址", "查看与核验钱包地址", enabled = !state.busy, onClick = session::showAddress)
+                ListRow(IconKind.QR, "导出账户", "在桌面钱包中导入", enabled = !state.busy, onClick = session::showAccountQr)
+            }
+            if (!wallet.accountType.isMultisig) {
+                ListRow(IconKind.SETTINGS, "账户设置",
+                    "账户 ${wallet.account} · ${accountTypeName(wallet.accountType)}",
+                    enabled = !state.busy, onClick = session::showAccountSettings)
+            }
         }
         if (state.cardMode) {
             Spacer(Modifier.height(8.dp))
             CardWalletIdentity(state)
         }
         Spacer(Modifier.height(12.dp))
+    }
+    if (showRisk && state.foreground && policyRequired) {
+        Sheet(onDismiss = { showRisk = false }) {
+            Title("尚未验证多签钱包")
+            Sub("尚未导入描述符。本机无法核验交易是否属于你预期的多签钱包，也无法识别找零。请逐项核对交易输出。")
+            Primary("了解风险，继续扫描") {
+                showRisk = false
+                session.scanAfterMultisigRiskConfirmation()
+            }
+            Quiet("取消", onClick = { showRisk = false })
+        }
     }
 }
 
@@ -95,12 +128,15 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     val firstCardSelection = state.cardMode && !state.editingAccount
     var account by remember(wallet.account) { mutableStateOf(wallet.account) }
     var kind by remember(wallet.accountType, firstCardSelection) {
-        mutableStateOf<AccountType?>(if (firstCardSelection) null else wallet.accountType)
+        mutableStateOf(wallet.accountType)
     }
-    val changed = kind != null && (account != wallet.account || kind != wallet.accountType)
+    var multisig by remember(wallet.accountType) { mutableStateOf(wallet.accountType.isMultisig) }
+    val legacy = kind == AccountType.P2SH_MULTISIG
+    val selectedAccount = if (legacy) 0u else account
+    val changed = selectedAccount != wallet.account || kind != wallet.accountType
     Page(foot = {
         Primary(if (state.cardMode && changed && !firstCardSelection) "应用并贴卡" else "应用",
-            enabled = !state.busy && kind != null) { kind?.let { onApply(account, it) } }
+            enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
         Kicker("ACCOUNT")
         Title(if (firstCardSelection) "选择地址类型" else "账户设置")
@@ -114,30 +150,57 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
         }
         Spacer(Modifier.height(16.dp))
+        Segmented(listOf("单签", "多签"), if (multisig) 1 else 0, enabled = !state.busy) { tab ->
+            val selected = tab == 1
+            if (selected != multisig) {
+                multisig = selected
+                kind = if (selected) AccountType.P2WSH else AccountType.P2WPKH
+            }
+        }
         Label("地址类型")
-        wallet.accountTypes.forEach { option ->
-            ListRow(IconKind.LIST, accountTypeName(option), if (kind == option) "已选择" else "选择此类型", enabled = !state.busy, onClick = { kind = option })
+        Column(Modifier.selectableGroup()) {
+            wallet.accountTypes.filter { it.isMultisig == multisig }.forEach { option ->
+                val selected = kind == option
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(selected, enabled = !state.busy, role = Role.RadioButton) { kind = option },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    RadioButton(selected = selected, onClick = null, enabled = !state.busy,
+                        colors = RadioButtonDefaults.colors(selectedColor = Ink))
+                    Column {
+                        Text(accountTypeName(option), color = Ink, fontSize = 16.sp)
+                        if (option == AccountType.P2WSH) {
+                            val coinType = if (wallet.network == AppNetwork.BITCOIN) 0 else 1
+                            Tiny("m/48h/${coinType}h/${selectedAccount}h/2h")
+                        }
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(12.dp))
-        Label("账户编号")
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            StepButton("−", "账户编号减一", !state.busy && account > 0u) { account -= 1u }
-            Text(
-                account.toString(),
-                modifier = Modifier.width(120.dp),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 32.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = Ink,
-            )
-            StepButton("+", "账户编号加一", !state.busy && account < 0x7fffffffu) { account += 1u }
+        if (legacy) Tiny("传统多签使用 m/45h。") else {
+            Label("账户编号")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                StepButton("−", "账户编号减一", !state.busy && account > 0u) { account -= 1u }
+                Text(
+                    account.toString(),
+                    modifier = Modifier.width(120.dp),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 32.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = Ink,
+                )
+                StepButton("+", "账户编号加一", !state.busy && account < 0x7fffffffu) { account += 1u }
+            }
+            Tiny("默认账户为 0，与桌面钱包使用的账户保持一致。", center = true)
         }
-        Tiny("默认账户为 0，与桌面钱包使用的账户保持一致。", center = true)
         if (state.cardMode) {
             Spacer(Modifier.height(8.dp))
             Tiny(if (firstCardSelection) "选择其他类型或编号时需要重新贴卡；本会话已验证过 PIN 时无需重新输入。"
@@ -177,16 +240,20 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 
 @Composable internal fun AccountExportScreen(state: HostState, session: SessionController, visible: Boolean) {
     val data = state.accountExport ?: return
-    var textMode by remember(data) { mutableStateOf(false) }
+    var textMode by remember(data) { mutableStateOf(data.accountType.isMultisig) }
     var density by remember(data) { mutableStateOf(30) }
     var interval by remember(data) { mutableStateOf(200L) }
     var paused by remember(data) { mutableStateOf(false) }
     var failed by remember(data) { mutableStateOf(false) }
-    val cbor = remember(data) { accountCbor(data) }
+    val cbor = remember(data) { if (data.accountType.isMultisig) null else accountCbor(data) }
     Page(spacing = 6.dp, foot = { Ghost("完成", onClick = session::returnToWallet) }) {
         val height = qrSize(320.dp * LocalDensity.current.fontScale)
-        Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
+        if (!data.accountType.isMultisig) Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
             textMode = it == 1; paused = false
+        }
+        if (data.accountType.isMultisig) {
+            Sub("${accountTypeName(data.accountType)} · ${data.origin}")
+            Tiny("此账户只代表本机共同签名者。", center = true)
         }
         PigeonMessenger("信鸽正在送信")
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
@@ -204,6 +271,28 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                 Tiny("扫码困难可调整密度、速度或距离。", center = true)
             }
         }
+    }
+}
+
+@Composable internal fun MultisigReviewScreen(state: HostState, session: SessionController) {
+    val preview = state.multisigPreview ?: return
+    val wallet = state.wallet ?: return
+    val scroll = LocalPageScroll.current
+    val atEnd by remember(scroll) { derivedStateOf {
+        scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue
+    } }
+    Page(foot = {
+        Primary("确认多签钱包", enabled = !state.busy && atEnd, onClick = session::confirmMultisig)
+        if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
+        Ghost("返回钱包", onClick = session::returnToWallet)
+    }) {
+        Title("核对多签钱包")
+        Sub("请按每位共同签名者独立提供的信息核对门限、完整 origin 与 xpub。")
+        KeyValue("网络", networkName(wallet.network), mono = false)
+        KeyValue("脚本", accountTypeName(wallet.accountType), mono = false)
+        KeyValue("描述符校验和", preview.descriptor.substringAfterLast('#'))
+        Text(preview.descriptor.replace(",", ",\n"), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        Tiny("校验和用于检错。确认后的配置仅用于当前会话。")
     }
 }
 

@@ -32,7 +32,8 @@ fn cli() -> Command {
         .subcommand_required(true)
         .subcommand(add_backend_arguments(
             Command::new("account")
-                .about("Print the single-signature account descriptor and its first addresses")
+                .about("Export the local account and show addresses for a confirmed wallet")
+                .arg(policy_arg())
                 .arg(
                     Arg::new("network")
                         .long("network")
@@ -48,7 +49,8 @@ fn cli() -> Command {
         ))
         .subcommand(add_backend_arguments(
             Command::new("sign")
-                .arg(Arg::new("type").long("type").value_parser(["p2pkh", "p2sh-p2wpkh", "p2wpkh", "p2tr"]).default_value("p2wpkh"))
+                .arg(Arg::new("type").long("type").value_parser(["p2pkh", "p2sh-p2wpkh", "p2wpkh", "p2tr", "p2sh-multisig", "p2sh-p2wsh", "p2wsh"]).default_value("p2wpkh"))
+                .arg(policy_arg())
                 .about("Review a PSBT and sign the current wallet's inputs")
                 .arg(
                     Arg::new("psbt")
@@ -60,7 +62,7 @@ fn cli() -> Command {
                     Arg::new("out")
                         .long("out")
                         .required(true)
-                        .help("Output file for the signatures-only PSBT (base64)"),
+                        .help("Output PSBT file (base64)"),
                 )
                 .arg(
                     Arg::new("network")
@@ -243,6 +245,9 @@ fn parse_account_type(text: &str) -> Result<AccountType, String> {
         "p2sh-p2wpkh" => Ok(AccountType::P2shP2wpkh),
         "p2wpkh" => Ok(AccountType::P2wpkh),
         "p2tr" => Ok(AccountType::P2tr),
+        "p2sh-multisig" => Ok(AccountType::P2shMultisig),
+        "p2sh-p2wsh" => Ok(AccountType::P2shP2wsh),
+        "p2wsh" => Ok(AccountType::P2wsh),
         _ => Err("unsupported account type".into()),
     }
 }
@@ -250,24 +255,22 @@ fn parse_typed_account(
     path: &DerivationPath,
     network: Network,
 ) -> Result<(AccountType, u32), String> {
-    if let [
-        ChildNumber::Hardened(purpose),
-        _,
-        ChildNumber::Hardened(account),
-    ] = path.children()
-    {
-        let kind = match purpose {
-            44 => AccountType::P2pkh,
-            49 => AccountType::P2shP2wpkh,
-            84 => AccountType::P2wpkh,
-            86 => AccountType::P2tr,
-            _ => return Err("unsupported account purpose".into()),
-        };
-        if account_path(kind, network, *account).map_err(|e| e.to_string())? == *path {
-            return Ok((kind, *account));
-        }
+    use ChildNumber::Hardened as H;
+    let (kind, account) = match path.children() {
+        [H(45)] => (AccountType::P2shMultisig, 0),
+        [H(48), _, H(account), H(1)] => (AccountType::P2shP2wsh, *account),
+        [H(48), _, H(account), H(2)] => (AccountType::P2wsh, *account),
+        [H(44), _, H(account)] => (AccountType::P2pkh, *account),
+        [H(49), _, H(account)] => (AccountType::P2shP2wpkh, *account),
+        [H(84), _, H(account)] => (AccountType::P2wpkh, *account),
+        [H(86), _, H(account)] => (AccountType::P2tr, *account),
+        _ => return Err("unsupported account path".into()),
+    };
+    if account_path(kind, network, account).map_err(|e| e.to_string())? == *path {
+        Ok((kind, account))
+    } else {
+        Err("account path must match purpose, network and hardened account".into())
     }
-    Err("account path must match purpose, network and hardened account".into())
 }
 
 /// Accepts only `m/84h/<coin>h/<account>h` with the coin type of `network`.
@@ -613,6 +616,26 @@ fn confirmed_master_fingerprint(
     }
 }
 
+fn policy_arg() -> Arg {
+    Arg::new("confirmed-policy")
+        .long("confirmed-policy")
+        .help("File containing the public multisig descriptors you have independently confirmed")
+}
+
+fn apply_confirmed_policy(args: &ArgMatches, wallet: &mut CurrentWallet) -> Result<(), String> {
+    if let Some(path) = args.get_one::<String>("confirmed-policy") {
+        use std::io::Read;
+        let mut policy = String::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(2049).read_to_string(&mut policy))
+            .map_err(|error| format!("cannot read public policy: {error}"))?;
+        wallet
+            .confirm_multisig(&policy)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 fn account(args: &ArgMatches) -> Result<(), String> {
     let network_name = args
         .get_one::<String>("network")
@@ -623,27 +646,32 @@ fn account(args: &ArgMatches) -> Result<(), String> {
         .ok_or("missing --path")?
         .parse()
         .map_err(|e| format!("invalid --path: {e}"))?;
-    let account_number = parse_typed_account(&path, network)?.1;
+    let (kind, account_number) = parse_typed_account(&path, network)?;
 
     let backend = backend_config(args)?;
     let signer = backend.open()?;
     let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
-    let wallet = CurrentWallet::establish_typed(
-        &signer,
-        fingerprint,
-        network,
-        account_number,
-        parse_typed_account(&path, network)?.0,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut wallet =
+        CurrentWallet::establish_typed(&signer, fingerprint, network, account_number, kind)
+            .map_err(|e| e.to_string())?;
 
+    apply_confirmed_policy(args, &mut wallet)?;
     println!("network: {network_name}");
     println!(
         "master fingerprint: {}",
         hex::encode(wallet.master_fingerprint())
     );
     println!("account path: {}", wallet.account_path());
-    println!("descriptor: {}", wallet.descriptor());
+    if wallet.account_type().is_multisig() {
+        println!(
+            "cosigner: {}",
+            wallet.export_account().map_err(|e| e.to_string())?.text
+        );
+    }
+    let Some(descriptor) = wallet.descriptor() else {
+        return Ok(());
+    };
+    println!("descriptor: {descriptor}");
     for (chain, label, count) in [
         (Chain::Receive, "receive", RECEIVE_COUNT),
         (Chain::Change, "change", CHANGE_COUNT),
@@ -679,7 +707,7 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     let backend = backend_config(args)?;
     let mut signer = backend.open()?;
     let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
-    let wallet = CurrentWallet::establish_typed(
+    let mut wallet = CurrentWallet::establish_typed(
         &signer,
         fingerprint,
         network,
@@ -697,6 +725,7 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
         wallet.account_path()
     );
 
+    apply_confirmed_policy(args, &mut wallet)?;
     let mut flow = Flow::new(wallet);
     flow.import(&data).map_err(|e| e.to_string())?;
     if let FlowState::Rejected(rejection) = flow.state() {
@@ -933,7 +962,7 @@ mod tests {
         assert_eq!(hex::encode(fingerprint), "64d6b690");
         let wallet =
             CurrentWallet::establish(&signer, fingerprint, Network::Signet, 0).expect("wallet");
-        assert!(wallet.descriptor().to_string().contains("tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S"));
+        assert!(wallet.descriptor().unwrap().to_string().contains("tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S"));
         assert!(
             cli()
                 .try_get_matches_from([

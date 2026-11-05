@@ -20,6 +20,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var coldSuite = false
     private var lifecyclePhase = 0
     private var lifecycleOperation = "retain"
+    private var multisigSuite = false
     private var singleSigCase = -1
     private var signingSuite = false
     private var signingMulti = false
@@ -39,6 +40,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardAccountSelectionSuite = false
     override fun onCreate(arguments: Bundle?) {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
+        multisigSuite = arguments?.getString("suite") == "multisig"
         entryUiSuite = arguments?.getString("suite") == "entryui"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
@@ -74,6 +76,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
+            if (multisigSuite) {checkMultisigUi(this);return}
             if (singleSigCase >= 0) {checkSingleSigUi(this,singleSigCase);return}
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
