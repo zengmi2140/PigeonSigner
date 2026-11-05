@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     CardProfile, ConfirmedCardIdentity, SatochipError, SatochipSigner, profile::CardStatus,
 };
-use oms_signer_api::Signer;
+use oms_signer_api::{ScriptType, Signer};
 use sha2::{Digest, Sha256};
 
 fn vectors() -> Value {
@@ -81,6 +81,7 @@ fn item() -> SigningItem {
             .try_into()
             .unwrap(),
         algorithm: SignatureAlgorithm::Ecdsa,
+        bip86_output_key: None,
     }
 }
 fn plan() -> SigningPlan {
@@ -489,5 +490,41 @@ fn status_words_keep_command_context_and_fail_closed() {
             SatochipError::from_protocol(ProtocolError::StatusWord(sw)),
             expected
         );
+    }
+}
+
+#[test]
+fn schnorr_policy_disabled_or_blocked_refuses_before_derivation() {
+    for policy in [1, 2] {
+        let mut replies = prefix();
+        let mut status = bytes(&["status_supported"]);
+        status[13] = policy;
+        replies[0] = Ok(with_status(status, 0x9000));
+        let card = Arc::new(FakeChannel::new(replies));
+        let (signer, _) = SatochipSigner::authorize_first_use_for_profile_with_random(
+            card.clone(),
+            crate::SecretPin::new(b"1234".to_vec()).unwrap(),
+            CardProfile::V0_16,
+            &mut random("first-tap"),
+        )
+        .unwrap();
+        assert!(
+            !signer
+                .capabilities()
+                .script_types
+                .contains(&ScriptType::P2tr)
+        );
+        let mut item = item();
+        item.algorithm = SignatureAlgorithm::Schnorr;
+        item.bip86_output_key = Some([1; 32]);
+        let listener = RecordingListener::default();
+        signer
+            .sign(
+                &SigningPlan::new(vec![item]).unwrap(),
+                &listener,
+                &CancellationToken::new(),
+            )
+            .unwrap();
+        assert_eq!(card.commands().len(), 4);
     }
 }

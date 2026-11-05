@@ -250,6 +250,7 @@ fn receive_item(signer: &SeedSigner, id: u32, index: u32, sighash: [u8; 32]) -> 
         sighash,
         expected_public_key: key,
         algorithm: SignatureAlgorithm::Ecdsa,
+        bip86_output_key: None,
     }
 }
 
@@ -413,7 +414,18 @@ fn capabilities_declare_ecdsa_p2wpkh() {
     let (_, signer) = bip84_vector_signer();
     let caps = signer.capabilities();
     assert_eq!(caps.backend_id, "seed");
-    assert_eq!(caps.algorithms, [SignatureAlgorithm::Ecdsa]);
-    assert_eq!(caps.script_types, [ScriptType::P2wpkh]);
+    assert_eq!(
+        caps.algorithms,
+        [SignatureAlgorithm::Ecdsa, SignatureAlgorithm::Schnorr]
+    );
+    assert_eq!(
+        caps.script_types,
+        [
+            ScriptType::P2pkh,
+            ScriptType::P2shP2wpkh,
+            ScriptType::P2wpkh,
+            ScriptType::P2tr
+        ]
+    );
     assert!(DerivationPath::from_str("m/84h/0h/0h").is_ok());
 }

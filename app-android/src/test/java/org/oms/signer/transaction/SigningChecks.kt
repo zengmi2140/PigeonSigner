@@ -73,5 +73,29 @@ fun main()=runBlocking {
         withTimeout(10000){while(exits==0)delay(1)}
         check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.signedPsbt==null)
     }
+    for((kind,label,sighash) in listOf(
+        Triple(AccountType.P2PKH,"p2pkh","ALL"),Triple(AccountType.P2SH_P2WPKH,"p2sh-p2wpkh","ALL"),
+        Triple(AccountType.P2WPKH,"p2wpkh","ALL"),Triple(AccountType.P2TR,"p2tr","DEFAULT"),Triple(AccountType.P2TR,"p2tr","ALL"))) {
+        var exits=0
+        val host=SessionController(true,dispatcher,{exits++})
+        suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
+        host.beginImport();idle();host.showSeedScanner()
+        val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
+        host.acceptScannedSeed(entry);host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle();host.changeAccount(0u,kind);idle()
+        check(host.state.value.wallet?.accountType==kind)
+        val bytes=File("build/generated/binding-fixtures/single-sig-$label-3-$sighash.psbt").readBytes()
+        host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()
+        val review=checkNotNull(host.state.value.review)
+        host.confirmAndSign(review.sessionId,review.transactionId);idle()
+        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.signProgress?.completed==3u)
+        val signed=checkNotNull(host.state.value.signedPsbt)
+        val encoder=UrEncoder("crypto-psbt",cborBytes(signed),30);val decoder=URDecoder()
+        repeat(encoder.partCount*3){if(decoder.result==null)decoder.receivePart(encoder.nextPart())};encoder.close()
+        check(decoder.result.ur.cborBytes.contentEquals(cborBytes(signed)))
+        host.finishTransaction();idle();host.showAccountSettings();host.changeAccount(1u,AccountType.P2WPKH);idle()
+        check(host.state.value.review==null && host.state.value.signedPsbt==null && host.state.value.wallet?.account==1u)
+        host.confirmAndSign(review.sessionId,review.transactionId);idle();check(host.state.value.page==HostPage.WALLET)
+        host.endSession();withTimeout(10000){while(exits==0)delay(1)}
+    }
     println("PASS: one/multiple verified signatures, explicit current confirmation, one-step confirm-and-sign binding, 3 fountain densities beyond first cycle, consecutive transactions, cancel/background drains without export")
 }

@@ -65,3 +65,59 @@ fn ffi_resume_retains_verified_prefix_and_reauthorizes_with_live_wallet() {
     assert_eq!((events[0].completed, events[0].total), (2, 2));
     assert!(!tx.signed_psbt().unwrap().is_empty());
 }
+
+#[test]
+fn account_type_switch_invalidates_old_review_and_export() {
+    let entry = SeedEntry::new();
+    for index in oms_signer_seed_testing::TEST_WORD_INDICES {
+        entry.push_word(index).unwrap();
+    }
+    entry.finish_words().unwrap();
+    let fp = entry.choose_passphrase(vec![]).unwrap();
+    let wallet = entry.confirm(fp, AppNetwork::Signet, 0).unwrap();
+    let cases: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/psbt/single-sig-core.json"
+    ))
+    .unwrap();
+    let mut previous = None;
+    for (kind, label) in [
+        (crate::AccountType::P2wpkh, "p2wpkh"),
+        (crate::AccountType::P2tr, "p2tr"),
+        (crate::AccountType::P2pkh, "p2pkh"),
+        (crate::AccountType::P2shP2wpkh, "p2sh-p2wpkh"),
+    ] {
+        wallet.change_account_type(0, kind).unwrap();
+        if let Some(tx) = previous.take() {
+            let tx: Arc<crate::Transaction> = tx;
+            assert!(tx.signed_psbt().is_err());
+            assert_eq!(tx.status().unwrap().state, SignState::Closed);
+            assert!(
+                tx.sign(
+                    tx.revision,
+                    Box::new(Observer(Arc::new(Mutex::new(vec![]))))
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(wallet.snapshot().unwrap().account_type, kind);
+        let case = cases["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["type"] == label)
+            .unwrap();
+        let tx = wallet
+            .clone()
+            .import_transaction(case["psbt"].as_str().unwrap().as_bytes().to_vec())
+            .unwrap();
+        let events = Arc::new(Mutex::new(vec![]));
+        tx.sign(tx.revision, Box::new(Observer(events))).unwrap();
+        assert!(tx.signed_psbt().is_ok());
+        previous = Some(tx);
+    }
+    wallet
+        .change_account_type(1, crate::AccountType::P2tr)
+        .unwrap();
+    assert_eq!(wallet.snapshot().unwrap().path, "m/86h/1h/1h");
+    assert!(previous.unwrap().signed_psbt().is_err());
+}

@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use oms_core::{
-    Chain, CurrentWallet, Destination, Flow, FlowState, Network, TransactionReview,
-    bip84_account_path, format_btc, read_master_fingerprint, to_base64,
+    AccountType, Chain, CurrentWallet, Destination, Flow, FlowState, Network, TransactionReview,
+    account_path, bip84_account_path, format_btc, read_master_fingerprint, to_base64,
 };
 use oms_pcsc::{PcscChannel, list_readers};
 use oms_signer_api::{
@@ -32,7 +32,7 @@ fn cli() -> Command {
         .subcommand_required(true)
         .subcommand(add_backend_arguments(
             Command::new("account")
-                .about("Print the BIP84 account descriptor and its first addresses")
+                .about("Print the single-signature account descriptor and its first addresses")
                 .arg(
                     Arg::new("network")
                         .long("network")
@@ -43,11 +43,12 @@ fn cli() -> Command {
                     Arg::new("path")
                         .long("path")
                         .required(true)
-                        .help("BIP84 account path, for example m/84h/1h/0h"),
+                        .help("Single-signature account path, for example m/84h/1h/0h"),
                 ),
         ))
         .subcommand(add_backend_arguments(
             Command::new("sign")
+                .arg(Arg::new("type").long("type").value_parser(["p2pkh", "p2sh-p2wpkh", "p2wpkh", "p2tr"]).default_value("p2wpkh"))
                 .about("Review a PSBT and sign the current wallet's inputs")
                 .arg(
                     Arg::new("psbt")
@@ -72,7 +73,7 @@ fn cli() -> Command {
                         .long("account")
                         .value_parser(clap::value_parser!(u32))
                         .default_value("0")
-                        .help("BIP84 account number"),
+                        .help("Account number"),
                 )
                 .arg(
                     Arg::new("fail-at")
@@ -234,6 +235,39 @@ fn parse_network(name: &str) -> Result<Network, String> {
         "regtest" => Ok(Network::Regtest),
         other => Err(format!("unsupported network {other}")),
     }
+}
+
+fn parse_account_type(text: &str) -> Result<AccountType, String> {
+    match text {
+        "p2pkh" => Ok(AccountType::P2pkh),
+        "p2sh-p2wpkh" => Ok(AccountType::P2shP2wpkh),
+        "p2wpkh" => Ok(AccountType::P2wpkh),
+        "p2tr" => Ok(AccountType::P2tr),
+        _ => Err("unsupported account type".into()),
+    }
+}
+fn parse_typed_account(
+    path: &DerivationPath,
+    network: Network,
+) -> Result<(AccountType, u32), String> {
+    if let [
+        ChildNumber::Hardened(purpose),
+        _,
+        ChildNumber::Hardened(account),
+    ] = path.children()
+    {
+        let kind = match purpose {
+            44 => AccountType::P2pkh,
+            49 => AccountType::P2shP2wpkh,
+            84 => AccountType::P2wpkh,
+            86 => AccountType::P2tr,
+            _ => return Err("unsupported account purpose".into()),
+        };
+        if account_path(kind, network, *account).map_err(|e| e.to_string())? == *path {
+            return Ok((kind, *account));
+        }
+    }
+    Err("account path must match purpose, network and hardened account".into())
 }
 
 /// Accepts only `m/84h/<coin>h/<account>h` with the coin type of `network`.
@@ -589,13 +623,19 @@ fn account(args: &ArgMatches) -> Result<(), String> {
         .ok_or("missing --path")?
         .parse()
         .map_err(|e| format!("invalid --path: {e}"))?;
-    let account_number = parse_account_number(&path, network)?;
+    let account_number = parse_typed_account(&path, network)?.1;
 
     let backend = backend_config(args)?;
     let signer = backend.open()?;
     let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
-    let wallet = CurrentWallet::establish(&signer, fingerprint, network, account_number)
-        .map_err(|e| e.to_string())?;
+    let wallet = CurrentWallet::establish_typed(
+        &signer,
+        fingerprint,
+        network,
+        account_number,
+        parse_typed_account(&path, network)?.0,
+    )
+    .map_err(|e| e.to_string())?;
 
     println!("network: {network_name}");
     println!(
@@ -639,8 +679,18 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     let backend = backend_config(args)?;
     let mut signer = backend.open()?;
     let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
-    let wallet = CurrentWallet::establish(&signer, fingerprint, network, account)
-        .map_err(|e| e.to_string())?;
+    let wallet = CurrentWallet::establish_typed(
+        &signer,
+        fingerprint,
+        network,
+        account,
+        parse_account_type(
+            args.get_one::<String>("type")
+                .map(String::as_str)
+                .unwrap_or("p2wpkh"),
+        )?,
+    )
+    .map_err(|e| e.to_string())?;
     println!(
         "wallet: {} {}",
         hex::encode(wallet.master_fingerprint()),

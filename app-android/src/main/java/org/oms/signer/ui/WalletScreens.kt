@@ -35,12 +35,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+
+internal fun accountTypeName(kind: AccountType) = when(kind) {
+    AccountType.P2PKH -> "传统 P2PKH"
+    AccountType.P2SH_P2WPKH -> "嵌套隔离见证"
+    AccountType.P2WPKH -> "原生隔离见证"
+    AccountType.P2TR -> "Taproot"
+}
 
 private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
 private fun networkCode(network: AppNetwork) = if (network == AppNetwork.SIGNET) "SIGNET" else "MAINNET"
@@ -67,7 +75,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             Divider()
             ListRow(IconKind.LIST, "收款地址", "查看与核验钱包地址", enabled = !state.busy, onClick = session::showAddress)
             ListRow(IconKind.QR, "导出账户", "在桌面钱包中导入", enabled = !state.busy, onClick = session::showAccountQr)
-            ListRow(IconKind.SETTINGS, "账户设置", "账户 ${wallet.account} · P2WPKH",
+            ListRow(IconKind.SETTINGS, "账户设置", "账户 ${wallet.account} · ${accountTypeName(wallet.accountType)}",
                 enabled = !state.busy, onClick = session::showAccountSettings)
         }
         if (state.cardMode) {
@@ -79,23 +87,39 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 }
 
 @Composable internal fun AccountScreen(state: HostState, session: SessionController) {
+    AccountScreen(state, session::changeAccount)
+}
+
+@Composable internal fun AccountScreen(state: HostState, onApply: (UInt, AccountType) -> Unit) {
     val wallet = state.wallet ?: return
+    val firstCardSelection = state.cardMode && !state.editingAccount
     var account by remember(wallet.account) { mutableStateOf(wallet.account) }
-    val changed = account != wallet.account
+    var kind by remember(wallet.accountType, firstCardSelection) {
+        mutableStateOf<AccountType?>(if (firstCardSelection) null else wallet.accountType)
+    }
+    val changed = kind != null && (account != wallet.account || kind != wallet.accountType)
     Page(foot = {
-        Primary(if (state.cardMode && changed) "应用并贴卡" else "应用", enabled = !state.busy) { session.changeAccount(account) }
+        Primary(if (state.cardMode && changed && !firstCardSelection) "应用并贴卡" else "应用",
+            enabled = !state.busy && kind != null) { kind?.let { onApply(account, it) } }
     }) {
         Kicker("ACCOUNT")
-        Title("账户设置")
+        Title(if (firstCardSelection) "选择地址类型" else "账户设置")
         Sub("账户编号需与桌面钱包保持一致。")
-        Spacer(Modifier.height(12.dp))
-        SubtleCard {
-            KeyValue("网络", networkName(wallet.network), mono = false)
-            KeyValue("地址类型", "P2WPKH", mono = false)
-            KeyValue("派生路径", wallet.path)
+        if (!firstCardSelection) {
+            Spacer(Modifier.height(12.dp))
+            SubtleCard {
+                KeyValue("网络", networkName(wallet.network), mono = false)
+                KeyValue("地址类型", accountTypeName(wallet.accountType), mono = false)
+                KeyValue("派生路径", wallet.path)
+            }
         }
         Spacer(Modifier.height(16.dp))
-        Label("BIP84 账户编号")
+        Label("地址类型")
+        wallet.accountTypes.forEach { option ->
+            ListRow(IconKind.LIST, accountTypeName(option), if (kind == option) "已选择" else "选择此类型", enabled = !state.busy, onClick = { kind = option })
+        }
+        Spacer(Modifier.height(12.dp))
+        Label("账户编号")
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -116,7 +140,8 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Tiny("默认账户为 0，与桌面钱包使用的账户保持一致。", center = true)
         if (state.cardMode) {
             Spacer(Modifier.height(8.dp))
-            Tiny("卡片钱包更改账户需要重新贴卡；本会话已验证过 PIN 时无需重新输入。")
+            Tiny(if (firstCardSelection) "选择其他类型或编号时需要重新贴卡；本会话已验证过 PIN 时无需重新输入。"
+                else "卡片钱包更改账户需要重新贴卡；本会话已验证过 PIN 时无需重新输入。")
         }
     }
 }

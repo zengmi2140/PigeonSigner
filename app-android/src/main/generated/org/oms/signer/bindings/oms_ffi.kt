@@ -950,6 +950,8 @@ external fun uniffi_oms_ffi_checksum_method_walletsession_address(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_change_account(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_change_account_type(
+): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_end_session(
@@ -1320,6 +1322,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Lo
 external fun uniffi_oms_ffi_fn_method_walletsession_address(`ptr`: Long,`chain`: RustBuffer.ByValue,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_change_account(`ptr`: Long,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_change_account_type(`ptr`: Long,`account`: Int,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_close_card_authorization(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1772,6 +1776,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_change_account() != 19259) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_change_account_type() != 6549) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_close_card_authorization() != 2013) {
@@ -7377,6 +7384,8 @@ public interface WalletSessionInterface {
 
     fun `changeAccount`(`account`: kotlin.UInt)
 
+    fun `changeAccountType`(`account`: kotlin.UInt, `kind`: AccountType)
+
     /**
      * Revokes the active card tap without ending the wallet or transaction flow.
      */
@@ -7551,6 +7560,19 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_change_account(
         it,
         FfiConverterUInt.lower(`account`),_status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `changeAccountType`(`account`: kotlin.UInt, `kind`: AccountType)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_change_account_type(
+        it,
+        FfiConverterUInt.lower(`account`),FfiConverterTypeAccountType.lower(`kind`),_status)
 }
     }
 
@@ -7763,6 +7785,16 @@ public object FfiConverterTypeWalletSession: FfiConverter<WalletSession, Long> {
 
 
 data class AccountExportView (
+    var `accountType`: AccountType
+    ,
+    var `purpose`: kotlin.UInt
+    ,
+    var `depth`: kotlin.UByte
+    ,
+    var `origin`: kotlin.String
+    ,
+    var `xpub`: kotlin.String
+    ,
     var `fingerprint`: kotlin.ByteArray
     ,
     var `parentFingerprint`: kotlin.ByteArray
@@ -7792,6 +7824,11 @@ data class AccountExportView (
 public object FfiConverterTypeAccountExportView: FfiConverterRustBuffer<AccountExportView> {
     override fun read(buf: ByteBuffer): AccountExportView {
         return AccountExportView(
+            FfiConverterTypeAccountType.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterByteArray.read(buf),
             FfiConverterByteArray.read(buf),
             FfiConverterByteArray.read(buf),
@@ -7803,6 +7840,11 @@ public object FfiConverterTypeAccountExportView: FfiConverterRustBuffer<AccountE
     }
 
     override fun allocationSize(value: AccountExportView) = (
+            FfiConverterTypeAccountType.allocationSize(value.`accountType`) +
+            FfiConverterUInt.allocationSize(value.`purpose`) +
+            FfiConverterUByte.allocationSize(value.`depth`) +
+            FfiConverterString.allocationSize(value.`origin`) +
+            FfiConverterString.allocationSize(value.`xpub`) +
             FfiConverterByteArray.allocationSize(value.`fingerprint`) +
             FfiConverterByteArray.allocationSize(value.`parentFingerprint`) +
             FfiConverterByteArray.allocationSize(value.`publicKey`) +
@@ -7813,6 +7855,11 @@ public object FfiConverterTypeAccountExportView: FfiConverterRustBuffer<AccountE
     )
 
     override fun write(value: AccountExportView, buf: ByteBuffer) {
+            FfiConverterTypeAccountType.write(value.`accountType`, buf)
+            FfiConverterUInt.write(value.`purpose`, buf)
+            FfiConverterUByte.write(value.`depth`, buf)
+            FfiConverterString.write(value.`origin`, buf)
+            FfiConverterString.write(value.`xpub`, buf)
             FfiConverterByteArray.write(value.`fingerprint`, buf)
             FfiConverterByteArray.write(value.`parentFingerprint`, buf)
             FfiConverterByteArray.write(value.`publicKey`, buf)
@@ -8384,6 +8431,10 @@ public object FfiConverterTypeSignSnapshot: FfiConverterRustBuffer<SignSnapshot>
 
 
 data class WalletSnapshot (
+    var `accountType`: AccountType
+    ,
+    var `accountTypes`: List<AccountType>
+    ,
     var `fingerprint`: kotlin.ByteArray
     ,
     var `network`: AppNetwork
@@ -8409,6 +8460,8 @@ data class WalletSnapshot (
 public object FfiConverterTypeWalletSnapshot: FfiConverterRustBuffer<WalletSnapshot> {
     override fun read(buf: ByteBuffer): WalletSnapshot {
         return WalletSnapshot(
+            FfiConverterTypeAccountType.read(buf),
+            FfiConverterSequenceTypeAccountType.read(buf),
             FfiConverterByteArray.read(buf),
             FfiConverterTypeAppNetwork.read(buf),
             FfiConverterUInt.read(buf),
@@ -8418,6 +8471,8 @@ public object FfiConverterTypeWalletSnapshot: FfiConverterRustBuffer<WalletSnaps
     }
 
     override fun allocationSize(value: WalletSnapshot) = (
+            FfiConverterTypeAccountType.allocationSize(value.`accountType`) +
+            FfiConverterSequenceTypeAccountType.allocationSize(value.`accountTypes`) +
             FfiConverterByteArray.allocationSize(value.`fingerprint`) +
             FfiConverterTypeAppNetwork.allocationSize(value.`network`) +
             FfiConverterUInt.allocationSize(value.`account`) +
@@ -8426,6 +8481,8 @@ public object FfiConverterTypeWalletSnapshot: FfiConverterRustBuffer<WalletSnaps
     )
 
     override fun write(value: WalletSnapshot, buf: ByteBuffer) {
+            FfiConverterTypeAccountType.write(value.`accountType`, buf)
+            FfiConverterSequenceTypeAccountType.write(value.`accountTypes`, buf)
             FfiConverterByteArray.write(value.`fingerprint`, buf)
             FfiConverterTypeAppNetwork.write(value.`network`, buf)
             FfiConverterUInt.write(value.`account`, buf)
@@ -8471,6 +8528,42 @@ public object FfiConverterTypeWarningView: FfiConverterRustBuffer<WarningView> {
             FfiConverterString.write(value.`message`, buf)
     }
 }
+
+
+
+
+enum class AccountType {
+
+    P2PKH,
+    P2SH_P2WPKH,
+    P2WPKH,
+    P2TR;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAccountType: FfiConverterRustBuffer<AccountType> {
+    override fun read(buf: ByteBuffer) = try {
+        AccountType.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AccountType) = 4UL
+
+    override fun write(value: AccountType, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -11511,6 +11604,34 @@ public object FfiConverterSequenceTypeWarningView: FfiConverterRustBuffer<List<W
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeWarningView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<AccountType>> {
+    override fun read(buf: ByteBuffer): List<AccountType> {
+        val len = buf.getInt()
+        return List<AccountType>(len) {
+            FfiConverterTypeAccountType.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<AccountType>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeAccountType.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<AccountType>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeAccountType.write(it, buf)
         }
     }
 }

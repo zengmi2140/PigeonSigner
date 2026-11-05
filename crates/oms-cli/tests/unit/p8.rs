@@ -69,6 +69,7 @@ fn judge(
             sighash: digest,
             expected_public_key: account.public_key,
             algorithm: SignatureAlgorithm::Ecdsa,
+            bip86_output_key: None,
         });
     }
     let results = Results::default();

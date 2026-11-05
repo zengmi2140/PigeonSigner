@@ -258,6 +258,6 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         KeyValue("卡片身份", shortKey(state.cardAuthentikey))
     }
     Disclosure("卡片身份不能替代钱包指纹", listOf(
-        "本会话锁定的卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}。上方主密钥指纹来自当前 BIP84 账户，两者不可互相替代。",
+        "本会话锁定的卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}。上方主密钥指纹来自当前账户，两者不可互相替代。",
     ) + cardTrustDisclosure)
 }

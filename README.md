@@ -44,9 +44,11 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 | [scripts/](scripts/) | Android 原生库与绑定构建 |
 | [docs/reports/](docs/reports/README.md) | 审批、历史报告与证据入口；原始历史证据和旧工具另存 `archive` 分支 |
 
+当前开发候选扩展 P2PKH、P2SH-P2WPKH 及 BIP86 P2TR 单签（Taproot 仅种子与 0.16），默认 P2WPKH；手机、Sparrow 实扫与真卡验收待执行，证据范围见[当前状态](docs/06-当前状态与待办.md)。
+
 ## 未来方向
 
-多签 / miniscript、iOS、Taproot 输入签名、种子工具（SeedQR 导出、种子模式生成与备份校验、掷骰子／拍照熵、BIP85）、其他卡种（如 Keycard）及 Satochip 出厂证书验证。它们不因维护工作自动启动，Rust 核心保留跨平台复用目标，不承诺交付日期或启动顺序。
+多签 / miniscript、iOS、Taproot 脚本路径、种子工具（SeedQR 导出、种子模式生成与备份校验、掷骰子／拍照熵、BIP85）、其他卡种（如 Keycard）及 Satochip 出厂证书验证。它们不因维护工作自动启动，Rust 核心保留跨平台复用目标，不承诺交付日期或启动顺序。
 
 iOS 需要可用 iPhone 与付费 Apple 开发者账号，App Store 加密货币应用上架的组织身份等平台要求需启动时核实；出厂证书验证需正品卡样本或实测证据及证书解析依赖审批。真实资产使用前置条件与公开发布前要求分别见[后续事项](docs/06-当前状态与待办.md#4-后续事项)，不以是否发布代替资产使用要求。
 

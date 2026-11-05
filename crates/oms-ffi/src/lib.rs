@@ -28,8 +28,8 @@ pub use secret::{
     CardSetupSession, PendingCardPin, SeedEntry, Transaction, WalletSession,
 };
 pub use types::{
-    AccountExportView, AddressChain, AddressMatch, AddressResult, AppNetwork, CardProfile,
-    CardRandomAvailability, ImportStep, SessionError, WalletSnapshot,
+    AccountExportView, AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork,
+    CardProfile, CardRandomAvailability, ImportStep, SessionError, WalletSnapshot,
 };
 
 use zeroizing_alloc::ZeroAlloc;

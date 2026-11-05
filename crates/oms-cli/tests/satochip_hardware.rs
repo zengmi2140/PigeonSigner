@@ -260,6 +260,7 @@ fn satochip_fresh_channels_account_and_digest_signature() -> Result<(), Box<dyn 
         sighash: digest,
         expected_public_key: public_key.serialize(),
         algorithm: SignatureAlgorithm::Ecdsa,
+        bip86_output_key: None,
     };
     let plan = SigningPlan::new(vec![item])?;
     let listener = Results::default();

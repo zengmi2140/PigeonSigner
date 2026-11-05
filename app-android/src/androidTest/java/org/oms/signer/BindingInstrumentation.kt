@@ -20,6 +20,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var coldSuite = false
     private var lifecyclePhase = 0
     private var lifecycleOperation = "retain"
+    private var singleSigCase = -1
     private var signingSuite = false
     private var signingMulti = false
     private var reviewSuite = false
@@ -35,15 +36,18 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardResetScenario = 0
     private var entryUiSuite = false
     private var wordLayoutSuite = false
+    private var cardAccountSelectionSuite = false
     override fun onCreate(arguments: Bundle?) {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         entryUiSuite = arguments?.getString("suite") == "entryui"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
+        cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
         if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
         lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
         lifecycleOperation = arguments?.getString("operation") ?: "retain"
+        if (arguments?.getString("suite") == "singlesig") singleSigCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         signingSuite = arguments?.getString("suite") == "signing"
         signingMulti = arguments?.getString("start_case") == "1"
         reviewSuite = arguments?.getString("suite") == "review"
@@ -65,10 +69,12 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
+            if (singleSigCase >= 0) {checkSingleSigUi(this,singleSigCase);return}
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
             if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }

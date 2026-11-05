@@ -24,6 +24,10 @@ public final class SatochipSimBridge {
                 Class.forName(appletClass).asSubclass(javacard.framework.Applet.class);
         // The project selects the 8-byte "SatoChip" AID; jCardSim matches longer instance AIDs by prefix.
         simulator.installApplet(AIDUtil.create(aid), applet);
+        if (args.length > 0 && appletClass.equals("org.satochip.applet.Satochip")) {
+            boolean adapted = SatochipSimRsaCipher.installIfNeeded();
+            System.err.println("SIMULATOR RSA squaring adapter: " + adapted);
+        }
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII));
         protocol.println("READY");
         String line;

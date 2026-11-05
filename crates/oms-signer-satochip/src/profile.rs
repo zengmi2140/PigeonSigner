@@ -23,6 +23,7 @@ pub(crate) struct CardStatus {
     pub(crate) secure_channel: bool,
     pub(crate) nfc_policy: u8,
     pub(crate) random_policy: u8,
+    pub(crate) schnorr_policy: u8,
 }
 
 impl CardStatus {
@@ -58,6 +59,7 @@ impl CardStatus {
             secure_channel: bytes[11] != 0,
             nfc_policy: if length == 18 { bytes[12] } else { 0 },
             random_policy: if length == 18 { bytes[17] } else { 0 },
+            schnorr_policy: if length == 18 { bytes[13] } else { 1 },
         })
     }
 
