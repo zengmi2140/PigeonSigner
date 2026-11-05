@@ -44,9 +44,9 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 | [scripts/](scripts/) | Android 原生库与绑定构建 |
 | [docs/reports/](docs/reports/README.md) | 审批、历史报告与证据入口；原始历史证据和旧工具另存 `archive` 分支 |
 
-当前开发候选扩展 P2PKH、P2SH-P2WPKH 及 BIP86 P2TR 单签（Taproot 仅种子与 0.16），默认 P2WPKH；手机、Sparrow 实扫与真卡验收待执行，证据范围见[当前状态](docs/06-当前状态与待办.md)。
+当前开发候选支持 P2PKH、P2SH-P2WPKH、P2WPKH 及 BIP86 P2TR 单签（Taproot 仅种子与 0.16），默认 P2WPKH。Seeker USB 定点检查已执行；物理扫码、真卡签名及掉卡续签仍待验收，证据范围见[当前状态](docs/06-当前状态与待办.md)。
 
-当前开发候选加入原生 P2WSH 的受限 ECDSA 多签。完整配置须核对全部共同签名者和门限。软件证据与手机待测范围见[当前状态](docs/06-当前状态与待办.md)。
+当前开发候选在 Android 提供原生 P2WSH 多签。完整配置须核对全部共同签名者和门限；无描述符时须确认风险后才能继续签名。软件、Seeker 定点检查、负责人贴卡反馈及待测范围见[当前状态](docs/06-当前状态与待办.md)。
 
 ## 未来方向
 
