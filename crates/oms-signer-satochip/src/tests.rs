@@ -1597,6 +1597,7 @@ fn signer_vector_item(id: u32) -> SigningItem {
             .try_into()
             .expect("expected public key"),
         algorithm: SignatureAlgorithm::Ecdsa,
+        bip86_output_key: None,
     }
 }
 

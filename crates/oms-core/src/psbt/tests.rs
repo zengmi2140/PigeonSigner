@@ -134,3 +134,44 @@ fn bip143_native_p2wpkh_sighash_and_signature() {
     );
     assert_eq!(p2wpkh_sighash(&mut cache, 5, &script, amount), None);
 }
+
+#[test]
+fn bip341_official_key_path_sighashes() {
+    use bitcoin::sighash::{Prevouts, TapSighashType};
+    let vectors: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../test-vectors/psbt/bip341.json")).unwrap();
+    for case in vectors["keyPathSpending"].as_array().unwrap() {
+        let tx: Transaction =
+            deserialize_hex(case["given"]["rawUnsignedTx"].as_str().unwrap()).unwrap();
+        let prevouts: Vec<bitcoin::TxOut> = case["given"]["utxosSpent"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| bitcoin::TxOut {
+                value: Amount::from_sat(u["amountSats"].as_u64().unwrap()),
+                script_pubkey: ScriptBuf::from_hex(u["scriptPubKey"].as_str().unwrap()).unwrap(),
+            })
+            .collect();
+        let mut cache = SighashCache::new(&tx);
+        let mut checked = 0;
+        for entry in case["inputSpending"].as_array().unwrap() {
+            let hash_type = entry["given"]["hashType"].as_u64().unwrap() as u8;
+            if hash_type > 1 {
+                continue;
+            }
+            let digest = cache
+                .taproot_key_spend_signature_hash(
+                    entry["given"]["txinIndex"].as_u64().unwrap() as usize,
+                    &Prevouts::All(&prevouts),
+                    TapSighashType::from_consensus_u8(hash_type).unwrap(),
+                )
+                .unwrap();
+            assert_eq!(
+                digest.to_string(),
+                entry["intermediary"]["sigHash"].as_str().unwrap()
+            );
+            checked += 1;
+        }
+        assert!(checked >= 2);
+    }
+}

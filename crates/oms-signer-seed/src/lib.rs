@@ -120,8 +120,13 @@ impl Signer for SeedSigner {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             backend_id: BACKEND_ID,
-            algorithms: vec![SignatureAlgorithm::Ecdsa],
-            script_types: vec![ScriptType::P2wpkh],
+            algorithms: vec![SignatureAlgorithm::Ecdsa, SignatureAlgorithm::Schnorr],
+            script_types: vec![
+                ScriptType::P2pkh,
+                ScriptType::P2shP2wpkh,
+                ScriptType::P2wpkh,
+                ScriptType::P2tr,
+            ],
         }
     }
 
@@ -138,7 +143,7 @@ impl Signer for SeedSigner {
     ) -> Result<SignOutcome, SignerError> {
         let seed = self.current_seed()?;
         on_secret_thread(|| {
-            let secp = Secp256k1::signing_only();
+            let secp = Secp256k1::new();
             for item in plan.items() {
                 if cancel.is_cancelled() {
                     return Ok(SignOutcome::Cancelled);
@@ -194,27 +199,49 @@ fn derive_account(seed: &Seed, path: &DerivationPath) -> Result<AccountInfo, Sig
     })
 }
 
-fn sign_item<C: Signing>(
+fn sign_item<C: Signing + bitcoin::secp256k1::Verification>(
     secp: &Secp256k1<C>,
     seed: &Seed,
     item: &SigningItem,
 ) -> Result<Signature, ItemFailure> {
-    if item.algorithm != SignatureAlgorithm::Ecdsa {
-        return Err(ItemFailure::UnsupportedAlgorithm);
-    }
     let (mut xpriv, _) = derive_xpriv(secp, seed, &item.path).map_err(|_| ItemFailure::Internal)?;
     let public_key = PublicKey::from_secret_key(secp, &xpriv.private_key);
     if public_key.serialize() != item.expected_public_key {
         xpriv.private_key.non_secure_erase();
         return Err(ItemFailure::PublicKeyMismatch);
     }
-    // libsecp256k1 uses RFC 6979 nonces and always returns low-S signatures.
-    let signature = secp.sign_ecdsa(&Message::from_digest(item.sighash), &xpriv.private_key);
+    use bitcoin::key::TapTweak;
+    let result = match (item.algorithm, item.bip86_output_key) {
+        // libsecp256k1 supplies RFC 6979 nonces and low-S normalization.
+        (SignatureAlgorithm::Ecdsa, None) => Ok(Signature {
+            algorithm: SignatureAlgorithm::Ecdsa,
+            bytes: secp
+                .sign_ecdsa(&Message::from_digest(item.sighash), &xpriv.private_key)
+                .serialize_der()
+                .to_vec(),
+        }),
+        (SignatureAlgorithm::Schnorr, Some(expected)) => {
+            let mut pair = bitcoin::secp256k1::Keypair::from_secret_key(secp, &xpriv.private_key);
+            let mut tweaked = pair.tap_tweak(secp, None).to_keypair();
+            pair.non_secure_erase();
+            let result = if tweaked.x_only_public_key().0.serialize() != expected {
+                Err(ItemFailure::PublicKeyMismatch)
+            } else {
+                Ok(Signature {
+                    algorithm: SignatureAlgorithm::Schnorr,
+                    bytes: secp
+                        .sign_schnorr_no_aux_rand(&Message::from_digest(item.sighash), &tweaked)
+                        .as_ref()
+                        .to_vec(),
+                })
+            };
+            tweaked.non_secure_erase();
+            result
+        }
+        _ => Err(ItemFailure::UnsupportedAlgorithm),
+    };
     xpriv.private_key.non_secure_erase();
-    Ok(Signature {
-        algorithm: SignatureAlgorithm::Ecdsa,
-        bytes: signature.serialize_der().to_vec(),
-    })
+    result
 }
 
 #[cfg(test)]

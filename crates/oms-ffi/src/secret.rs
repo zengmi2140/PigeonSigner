@@ -15,6 +15,7 @@ pub struct SeedEntry {
 }
 
 pub(crate) struct WalletState {
+    pub(crate) account_types: Vec<crate::AccountType>,
     pub backend: SessionBackend,
     pub wallet: CurrentWallet,
     pub active: Option<oms_signer_api::CancellationToken>,

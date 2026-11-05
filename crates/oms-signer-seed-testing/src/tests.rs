@@ -41,6 +41,7 @@ fn plan(signer: &TestSeedSigner, count: u32) -> SigningPlan {
                 path,
                 sighash: [9; 32],
                 algorithm: SignatureAlgorithm::Ecdsa,
+                bip86_output_key: None,
             }
         })
         .collect();

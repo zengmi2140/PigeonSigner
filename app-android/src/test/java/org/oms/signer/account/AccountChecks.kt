@@ -74,7 +74,7 @@ fun main()=runBlocking {
     val expected=URDecoder();for(frame in frames)check(expected.receivePart(frame))
     val restored=expected.result.ur.decodeFromRegistry() as CryptoAccount
     val legacyKey=restored.outputDescriptors[0].hdKey
-    val legacy=AccountExportView(restored.masterFingerprint,legacyKey.parentFingerprint,legacyKey.key,legacyKey.chainCode,1u,0u,text)
+    val legacy=AccountExportView(org.oms.signer.bindings.AccountType.P2WPKH,84u,3u,"m/84h/1h/0h","",restored.masterFingerprint,legacyKey.parentFingerprint,legacyKey.key,legacyKey.chainCode,1u,0u,text)
     check(accountCbor(legacy).contentEquals(expected.result.ur.cborBytes)) {"registry mapping differs from external Sparrow-accepted payload"}
     check(restored.outputDescriptors.size==1)
     check(restored.outputDescriptors[0].scriptExpressions==listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH))
@@ -102,8 +102,31 @@ fun main()=runBlocking {
             check(host.state.value.addressRows.take(3)==(if(chain==AddressChain.RECEIVE)case.receive else case.change))
         }
     }
+    DataInputStream(FileInputStream("build/generated/qr-fixtures/single-sig-accounts.bin")).use { input ->
+        fun text():String = input.readUTF()
+        repeat(input.readInt()) {
+            val network=if(text()=="bitcoin")AppNetwork.BITCOIN else AppNetwork.SIGNET
+            val purpose=input.readInt();val account=input.readInt().toUInt()
+            val fp=text();val expectedText=text();val parent=text();val chainCode=text();val publicKey=text()
+            val receive=List(3){text()};val change=List(3){text()}
+            val kind=when(purpose){44->AccountType.P2PKH;49->AccountType.P2SH_P2WPKH;84->AccountType.P2WPKH;86->AccountType.P2TR;else->error("purpose")}
+            if(host.state.value.wallet?.network!=network)restartWallet(network)
+            host.returnToWallet();host.showAccountSettings();host.changeAccount(account,kind);idle()
+            check(host.state.value.wallet?.accountType==kind)
+            host.showAccountQr();idle();val value=checkNotNull(host.state.value.accountExport)
+            check(value.text==expectedText && hex(value.publicKey)==publicKey && hex(value.chainCode)==chainCode && hex(value.parentFingerprint)==parent && hex(value.fingerprint)==fp)
+            check(value.depth==3.toUByte() && value.purpose==purpose.toUInt())
+            val recovered=com.sparrowwallet.hummingbird.UR("crypto-account",accountCbor(value)).decodeFromRegistry() as CryptoAccount
+            val expressions=when(kind){AccountType.P2PKH->listOf(ScriptExpression.PUBLIC_KEY_HASH);AccountType.P2SH_P2WPKH->listOf(ScriptExpression.SCRIPT_HASH,ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2WPKH->listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2TR->listOf(ScriptExpression.TAPROOT)}
+            check(recovered.outputDescriptors.single().scriptExpressions==expressions)
+            check(recovered.outputDescriptors.single().hdKey.origin.path=="${purpose}'/${if(network==AppNetwork.BITCOIN)0 else 1}'/${account}'")
+            host.returnToWallet();host.showAddress();idle()
+            check(host.state.value.addressRows.take(3)==receive)
+            host.showAddressPage(AddressChain.CHANGE,0);idle();check(host.state.value.addressRows.take(3)==change)
+        }
+    }
     if(host.state.value.wallet?.network!=AppNetwork.SIGNET) restartWallet(AppNetwork.SIGNET)
-    host.returnToWallet();host.showAccountSettings();host.changeAccount(0u);idle()
+    host.returnToWallet();host.showAccountSettings();host.changeAccount(0u,AccountType.P2WPKH);idle()
     host.returnToWallet()
     check(host.state.value.accountExport==null)
     host.showAddress();idle()

@@ -125,6 +125,7 @@ pub struct SatochipSigner {
     channel: Arc<dyn oms_signer_api::CardChannel>,
     authentikey: PublicKey,
     session: Mutex<SessionState>,
+    schnorr: bool,
 }
 
 impl SatochipSigner {
@@ -172,7 +173,7 @@ impl SatochipSigner {
         pin: SecretPin,
         random: &mut dyn RandomSource,
     ) -> Result<CardIdentity, SatochipError> {
-        let (mut secure_channel, authentikey) =
+        let (mut secure_channel, authentikey, _schnorr) =
             read_unbound_identity(channel, pin, random, CardProfile::V0_12)?;
         secure_channel.close(channel);
         Ok(CardIdentity {
@@ -204,7 +205,7 @@ impl SatochipSigner {
         profile: CardProfile,
         random: &mut dyn RandomSource,
     ) -> Result<(Self, ConfirmedCardIdentity), SatochipError> {
-        let (mut secure_channel, authentikey) =
+        let (mut secure_channel, authentikey, schnorr) =
             read_unbound_identity(channel.as_ref(), pin, random, profile)?;
         secure_channel
             .bind_identity(channel.as_ref(), &authentikey)
@@ -216,6 +217,7 @@ impl SatochipSigner {
             Self {
                 channel,
                 authentikey,
+                schnorr,
                 session: Mutex::new(SessionState {
                     secure_channel,
                     ended: false,
@@ -234,10 +236,14 @@ impl SatochipSigner {
         identity: ConfirmedCardIdentity,
         random: &mut dyn RandomSource,
     ) -> Result<Self, SatochipError> {
-        if let Err(error) = select_and_validate(channel.as_ref(), identity.profile) {
-            channel.close();
-            return Err(error);
-        }
+        let status = match select_and_validate(channel.as_ref(), identity.profile) {
+            Ok(status) => status,
+            Err(error) => {
+                channel.close();
+                return Err(error);
+            }
+        };
+        let schnorr = status.profile == CardProfile::V0_16 && status.schnorr_policy == 0;
 
         let (mut secure_channel, handshake) = SecureChannel::open_for_profile(
             channel.as_ref(),
@@ -273,6 +279,7 @@ impl SatochipSigner {
         Ok(Self {
             channel,
             authentikey,
+            schnorr,
             session: Mutex::new(SessionState {
                 secure_channel,
                 ended: false,
@@ -361,6 +368,56 @@ impl SatochipSigner {
             return Err(SatochipError::PublicKeyMismatch);
         }
 
+        if item.algorithm == SignatureAlgorithm::Schnorr {
+            if !self.schnorr {
+                return Err(SatochipError::InvalidSignature);
+            }
+            let output = item
+                .bip86_output_key
+                .ok_or(SatochipError::PublicKeyMismatch)?;
+            // Stage a fresh no-tree tweak for every signature, including after reconnection.
+            let tweak = CommandApdu::new(apdu::CLA_SATOCHIP, 0x7C, 0xFF, 0, &[0]);
+            let response = state
+                .secure_channel
+                .transact(self.channel.as_ref(), &tweak)
+                .map_err(SatochipError::from_protocol)?;
+            let bytes = response.as_slice();
+            if bytes.len() < 2 + 65 + 2 || bytes[..2] != [0, 65] {
+                return Err(SatochipError::InvalidResponse);
+            }
+            let public =
+                PublicKey::from_slice(&bytes[2..67]).map_err(|_| SatochipError::InvalidResponse)?;
+            let length = read_signature_length(bytes, 67)?;
+            if bytes.len() != 69 + length {
+                return Err(SatochipError::InvalidResponse);
+            }
+            verify_signature(&bytes[..67], &bytes[69..], &self.authentikey)
+                .map_err(SatochipError::from_protocol)?;
+            if public.x_only_public_key().0.serialize() != output {
+                return Err(SatochipError::PublicKeyMismatch);
+            }
+            let command = CommandApdu::new(apdu::CLA_SATOCHIP, 0x7B, 0, 0, &item.sighash);
+            let response = state
+                .secure_channel
+                .transact(self.channel.as_ref(), &command)
+                .map_err(SatochipError::from_protocol)?;
+            let signature = bitcoin::secp256k1::schnorr::Signature::from_slice(response.as_slice())
+                .map_err(|_| SatochipError::InvalidSignature)?;
+            bitcoin::secp256k1::Secp256k1::verification_only()
+                .verify_schnorr(
+                    &signature,
+                    &bitcoin::secp256k1::Message::from_digest(item.sighash),
+                    &public.x_only_public_key().0,
+                )
+                .map_err(|_| SatochipError::InvalidSignature)?;
+            return Ok(Signature {
+                algorithm: SignatureAlgorithm::Schnorr,
+                bytes: response.as_slice().to_vec(),
+            });
+        }
+        if item.bip86_output_key.is_some() {
+            return Err(SatochipError::PublicKeyMismatch);
+        }
         let command = CommandApdu::new(
             apdu::CLA_SATOCHIP,
             apdu::INS_SIGN_TRANSACTION_HASH,
@@ -411,8 +468,22 @@ impl Signer for SatochipSigner {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             backend_id: "satochip",
-            algorithms: vec![SignatureAlgorithm::Ecdsa],
-            script_types: vec![ScriptType::P2wpkh],
+            algorithms: if self.schnorr {
+                vec![SignatureAlgorithm::Ecdsa, SignatureAlgorithm::Schnorr]
+            } else {
+                vec![SignatureAlgorithm::Ecdsa]
+            },
+            script_types: {
+                let mut types = vec![
+                    ScriptType::P2pkh,
+                    ScriptType::P2shP2wpkh,
+                    ScriptType::P2wpkh,
+                ];
+                if self.schnorr {
+                    types.push(ScriptType::P2tr);
+                }
+                types
+            },
         }
     }
 
@@ -447,7 +518,7 @@ impl Signer for SatochipSigner {
                 state.close(self.channel.as_ref());
                 return Ok(SignOutcome::Interrupted(InterruptReason::Disconnected));
             }
-            if item.algorithm != SignatureAlgorithm::Ecdsa {
+            if item.algorithm == SignatureAlgorithm::Schnorr && !self.schnorr {
                 listener.on_item(ItemResult {
                     id: item.id,
                     outcome: Err(ItemFailure::UnsupportedAlgorithm),
@@ -517,11 +588,15 @@ fn read_unbound_identity(
     pin: SecretPin,
     random: &mut dyn RandomSource,
     profile: CardProfile,
-) -> Result<(SecureChannel, PublicKey), SatochipError> {
-    if let Err(error) = select_and_validate(channel, profile) {
-        channel.close();
-        return Err(error);
-    }
+) -> Result<(SecureChannel, PublicKey, bool), SatochipError> {
+    let status = match select_and_validate(channel, profile) {
+        Ok(status) => status,
+        Err(error) => {
+            channel.close();
+            return Err(error);
+        }
+    };
+    let schnorr = status.profile == CardProfile::V0_16 && status.schnorr_policy == 0;
 
     let (mut secure_channel, handshake) =
         SecureChannel::open_for_profile(channel, random, None, profile)
@@ -563,7 +638,7 @@ fn read_unbound_identity(
         .transact(channel, &command)
         .map_err(SatochipError::from_protocol)?;
     match parse_authentikey_response(response.as_slice()) {
-        Ok(authentikey) => Ok((secure_channel, authentikey)),
+        Ok(authentikey) => Ok((secure_channel, authentikey, schnorr)),
         Err(error) => {
             secure_channel.close(channel);
             Err(error)
@@ -574,8 +649,10 @@ fn read_unbound_identity(
 fn select_and_validate(
     channel: &dyn oms_signer_api::CardChannel,
     profile: CardProfile,
-) -> Result<(), SatochipError> {
-    crate::profile::select(channel, profile)?.validate_signing()
+) -> Result<crate::profile::CardStatus, SatochipError> {
+    let status = crate::profile::select(channel, profile)?;
+    status.validate_signing()?;
+    Ok(status)
 }
 
 #[cfg(test)]

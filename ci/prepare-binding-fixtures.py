@@ -61,3 +61,10 @@ for source, cases in [(vectors, vectors['cases']), (shield, shield['cases'])]:
         for warning in warnings:
             text(warning)
 (output / 'reviews.bin').write_bytes(matrix.getvalue())
+
+# A-120 Core-produced PSBT v0 fixtures, never product assets.
+for case in json.loads((root / "test-vectors/psbt/single-sig-core.json").read_text())["cases"]:
+    if not case["mixed"]:
+        payload = base64.b64decode(case["psbt"], validate=True)
+        assert payload.startswith(b"psbt\xff")
+        (output / f'single-sig-{case["type"]}-{case["inputs"]}-{case["sighash"]}.psbt').write_bytes(payload)

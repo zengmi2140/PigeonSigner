@@ -65,3 +65,19 @@ for case in native:
             output += text(address)
 (ROOT / 'app-android/build/generated/qr-fixtures/native-accounts.bin').write_bytes(output)
 print('checked and packaged four independently derived native account goldens')
+
+# Externally derived single-sig four-type accounts; public test data only.
+source_path = ROOT / 'test-vectors/bip/single-sig-accounts.json'
+source_index = json.loads((ROOT / 'test-vectors/bip/single-sig-sources.json').read_text())
+assert hashlib.sha256(source_path.read_bytes()).hexdigest() == source_index['accounts_sha256']
+cases = json.loads(source_path.read_text())['cases']
+assert len(cases) == 16
+output = bytearray(struct.pack('>I', len(cases)))
+for case in cases:
+    output += text(case['network']) + struct.pack('>II', case['purpose'], case['account'])
+    for key in ('fingerprint', 'text_qr', 'parent_fingerprint', 'chain_code', 'public_key'):
+        output += text(case[key])
+    for chain in ('receive', 'change'):
+        for address in case[chain]: output += text(address)
+(ROOT / 'app-android/build/generated/qr-fixtures/single-sig-accounts.bin').write_bytes(output)
+print('checked and packaged sixteen external single-signature account goldens')

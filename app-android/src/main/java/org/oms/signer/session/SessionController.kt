@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.AccountExportView
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AddressMatch
 import org.oms.signer.input.EnteredWords
@@ -159,6 +160,7 @@ class SessionController(
     private var cardTapAuthorization: CardTapAuthorization? = null
     private var cardProfile = CardProfile.V0_12
     private var pendingCardAccount: UInt? = null
+    private var pendingCardAccountType: AccountType? = null
     private var pendingCardSigning: PendingCardSigning? = null
     private var cardReturnPage: HostPage? = null
     private val secretCleanups = mutableSetOf<() -> Unit>()
@@ -860,7 +862,7 @@ class SessionController(
         }
     }
 
-    fun changeAccount(account: UInt) {
+    fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) {
         checkOwner()
         if (!available() || requireSessionNetwork() == null) return
         if (account >= 0x80000000u) {
@@ -869,12 +871,13 @@ class SessionController(
         }
         val current = state.value.wallet
         if (state.value.cardMode && current != null) {
-            if (current.account == account) {
+            if (current.account == account && current.accountType == accountType) {
                 update { it.copy(page = HostPage.WALLET, editingAccount = false, error = null) }
                 return
             }
             if (!available() || state.value.page != HostPage.ACCOUNT) return
             pendingCardAccount = account
+            pendingCardAccountType = accountType
             cardReturnPage = HostPage.ACCOUNT
             val currentWallet = wallet ?: return
             submit(work = {
@@ -892,7 +895,6 @@ class SessionController(
                     cardSessionPin = sessionPin,
                     cardAttemptToken = token,
                     cardPinRevision = it.cardPinRevision + 1,
-                    editingAccount = false,
                     review = null,
                     rejection = null,
                     reviewConfirmed = false,
@@ -912,7 +914,7 @@ class SessionController(
         }
         submit(work = {
             transaction?.close(); transaction=null
-            requireNotNull(wallet).changeAccount(account)
+            requireNotNull(wallet).changeAccountType(account, accountType)
             Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
         }) { result -> if (checkWalletNetwork(result.first)) update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1) } }
     }
@@ -1172,6 +1174,7 @@ class SessionController(
         val pin = takePendingCardPin()
         val useSessionPin = pin == null && state.value.cardMode && state.value.cardSessionPin
         val target = pendingCardAccount
+        val targetType = pendingCardAccountType
         val currentWallet = wallet
         if (state.value.cardMode && target != null && currentWallet != null) {
             if (pin == null && !useSessionPin) {
@@ -1182,13 +1185,14 @@ class SessionController(
             submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
                 onFailure = { failure -> forgetSessionPinUnlessKept(failure) }, work = {
                 installCardTap(currentWallet, channel, pin)
-                currentWallet.changeAccount(target)
+                currentWallet.changeAccountType(target, requireNotNull(targetType))
                 Pair(currentWallet.snapshot(), currentWallet.address(AddressChain.RECEIVE, 0u))
             }) { result ->
                 if (!checkWalletNetwork(result.first)) return@submitCardFlow
                 transaction?.close()
                 transaction = null
                 pendingCardAccount = null
+                pendingCardAccountType = null
                 cardReturnPage = null
                 update { it.copy(page = HostPage.WALLET,
                     cardSessionPin = true,
@@ -1323,6 +1327,7 @@ class SessionController(
         wallet?.closeCardAuthorization()
         val returnPage = cardReturnPage ?: HostPage.WALLET
         pendingCardAccount = null
+        pendingCardAccountType = null
         pendingCardSigning = null
         cardReturnPage = null
         update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
@@ -1453,6 +1458,7 @@ class SessionController(
         if (closing) return
         closing = true
         pendingCardAccount = null
+        pendingCardAccountType = null
         pendingCardSigning = null
         cardReturnPage = null
         clearInputBuffers()

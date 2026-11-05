@@ -24,7 +24,7 @@ javac -nowarn -encoding UTF-8 -source 11 -target 11 -cp "$out/jcardsim" -d "$out
     "$applet_src/Biginteger.java" "$applet_src/HmacSha160.java" "$applet_src/HmacSha512.java" \
     "$applet_src/SharedMemory.java" >"$sim/build-v016.log" 2>&1
 javac -nowarn -encoding UTF-8 -cp "$out/jcardsim:$deps" -d "$out/check-v016" \
-    "$here/SatochipSimBridge.java" "$here/SatochipSimCheckV016.java" >>"$sim/build-v016.log" 2>&1
+    "$here/SatochipSimBridge.java" "$here/SatochipSimRsaCipher.java" "$here/SatochipSimCheckV016.java" >>"$sim/build-v016.log" 2>&1
 printf '%s\n' "$out/check-v016:$out/applet-v016:$out/jcardsim:$deps" > "$sim/classpath-v016.txt"
 echo "Satochip 0.16 simulator ready: OMS_SATOCHIP_SIM_CLASSPATH=\$(cat $sim/classpath-v016.txt)"
 echo "Bridge: java -cp \"\$OMS_SATOCHIP_SIM_CLASSPATH\" SatochipSimBridge org.satochip.applet.Satochip 5361746F4368697000"

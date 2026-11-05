@@ -508,7 +508,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Title("选择你的卡片钱包")
         Sub(cardEntryMessage(nfc) ?: "选择与 Pigeon Signer 配合使用的硬件卡类型")
         Spacer(Modifier.height(12.dp))
-        ModeCard("Satochip", "支持 BIP84 交易签名与卡内密钥隔离", badge = "已适配", accented = true,
+        ModeCard("Satochip", "多种单签账户与卡内密钥隔离", badge = "已适配", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
             onClick = session::showCardVersions)
         ModeCard("Keycard", "Status Network 开源硬件安全卡", badge = "尚未支持", enabled = false) { }
@@ -520,10 +520,10 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Spacer(Modifier.height(12.dp))
         Title("选择 Satochip 版本")
         Sub(cardEntryMessage(nfc) ?: "以下版本号指 Satochip 协议版本。")
-        ModeCard("Satochip 0.12", "Applet 0.5 · BIP84 交易签名与独立验签", badge = "当前支持", accented = true,
+        ModeCard("Satochip 0.12", "Applet 0.5 · 三种 ECDSA 单签账户", badge = "当前支持", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
             onClick = { session.showCardActions(org.oms.signer.bindings.CardProfile.V0_12) })
-        ModeCard("Satochip 0.16", "Applet 0.1 · BIP84 交易签名与独立验签", badge = "当前支持", accented = true,
+        ModeCard("Satochip 0.16", "Applet 0.1 · ECDSA 与 Taproot 单签", badge = "当前支持", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
             onClick = { session.showCardActions(org.oms.signer.bindings.CardProfile.V0_16) })
     }

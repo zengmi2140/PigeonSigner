@@ -85,6 +85,7 @@ impl SeedEntry {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
             state: Mutex::new(Some(WalletState {
+                account_types: account_types(&signer),
                 backend: SessionBackend::Seed(Arc::new(signer)),
                 wallet,
                 active: None,
@@ -163,12 +164,14 @@ impl WalletSession {
         };
         // The setup tap proves the current account but is not retained for a
         // later transaction; each signing attempt requires a fresh tap.
+        let supported_types = account_types(authorization.signer.as_ref());
         authorization.close(true);
         let backend = CardBackend::with_profile(authentikey, pin, profile);
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
             state: Mutex::new(Some(WalletState {
+                account_types: supported_types,
                 backend: SessionBackend::Card(backend),
                 wallet,
                 active: None,
@@ -335,6 +338,8 @@ impl WalletSession {
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
         let wallet = &state.wallet;
         Ok(WalletSnapshot {
+            account_type: wallet.account_type().into(),
+            account_types: state.account_types.clone(),
             fingerprint: wallet.master_fingerprint().to_vec(),
             network: if wallet.network() == oms_core::Network::Bitcoin {
                 AppNetwork::Bitcoin
@@ -352,6 +357,14 @@ impl WalletSession {
         Ok(state.wallet.export_account()?.into())
     }
     pub fn change_account(&self, account: u32) -> Result<(), SessionError> {
+        let kind = self.snapshot()?.account_type;
+        self.change_account_type(account, kind)
+    }
+    pub fn change_account_type(
+        &self,
+        account: u32,
+        kind: crate::AccountType,
+    ) -> Result<(), SessionError> {
         let (current_wallet, lease, revision) = {
             let mut guard = self.lock()?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
@@ -367,15 +380,20 @@ impl WalletSession {
             )
         };
         let _operation = WalletOperation::new(self);
-        let wallet = current_wallet
-            .change_account(lease.signer.as_ref(), current_wallet.network(), account)
-            .map_err(|error| {
-                if lease.is_card() {
-                    map_card_wallet_error(error)
-                } else {
-                    SessionError::from(error)
-                }
-            })?;
+        let wallet = CurrentWallet::establish_typed(
+            lease.signer.as_ref(),
+            current_wallet.master_fingerprint(),
+            current_wallet.network(),
+            account,
+            kind.into(),
+        )
+        .map_err(|error| {
+            if lease.is_card() {
+                map_card_wallet_error(error)
+            } else {
+                SessionError::from(error)
+            }
+        })?;
         if !lease.is_current() {
             return Err(SessionError::InvalidState);
         }
@@ -453,4 +471,19 @@ impl WalletSession {
     fn lock(&self) -> Result<MutexGuard<'_, Option<WalletState>>, SessionError> {
         self.state.lock().map_err(|_| SessionError::Internal)
     }
+}
+
+fn account_types(signer: &dyn oms_signer_api::Signer) -> Vec<crate::AccountType> {
+    use oms_core::AccountType;
+    let caps = signer.capabilities();
+    [
+        AccountType::P2pkh,
+        AccountType::P2shP2wpkh,
+        AccountType::P2wpkh,
+        AccountType::P2tr,
+    ]
+    .into_iter()
+    .filter(|kind| caps.script_types.contains(&kind.script_type()))
+    .map(Into::into)
+    .collect()
 }

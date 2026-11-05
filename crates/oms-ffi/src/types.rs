@@ -2,6 +2,33 @@ use oms_core::{Chain, Network, WalletError};
 use oms_signer_seed::{ImportError, SeedError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AccountType {
+    P2pkh,
+    P2shP2wpkh,
+    P2wpkh,
+    P2tr,
+}
+impl From<AccountType> for oms_core::AccountType {
+    fn from(value: AccountType) -> Self {
+        match value {
+            AccountType::P2pkh => Self::P2pkh,
+            AccountType::P2shP2wpkh => Self::P2shP2wpkh,
+            AccountType::P2wpkh => Self::P2wpkh,
+            AccountType::P2tr => Self::P2tr,
+        }
+    }
+}
+impl From<oms_core::AccountType> for AccountType {
+    fn from(value: oms_core::AccountType) -> Self {
+        match value {
+            oms_core::AccountType::P2pkh => Self::P2pkh,
+            oms_core::AccountType::P2shP2wpkh => Self::P2shP2wpkh,
+            oms_core::AccountType::P2wpkh => Self::P2wpkh,
+            oms_core::AccountType::P2tr => Self::P2tr,
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CardProfile {
     V0_12,
     V0_16,
@@ -86,6 +113,8 @@ pub enum ImportStep {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct WalletSnapshot {
+    pub account_type: AccountType,
+    pub account_types: Vec<AccountType>,
     pub fingerprint: Vec<u8>,
     pub network: AppNetwork,
     pub account: u32,
@@ -95,6 +124,11 @@ pub struct WalletSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AccountExportView {
+    pub account_type: AccountType,
+    pub purpose: u32,
+    pub depth: u8,
+    pub origin: String,
+    pub xpub: String,
     pub fingerprint: Vec<u8>,
     pub parent_fingerprint: Vec<u8>,
     pub public_key: Vec<u8>,
@@ -106,6 +140,11 @@ pub struct AccountExportView {
 impl From<oms_core::AccountExport> for AccountExportView {
     fn from(data: oms_core::AccountExport) -> Self {
         Self {
+            account_type: data.account_type.into(),
+            purpose: data.account_type.purpose(),
+            depth: data.depth,
+            origin: data.origin,
+            xpub: data.xpub,
             fingerprint: data.fingerprint.to_vec(),
             parent_fingerprint: data.parent_fingerprint.to_vec(),
             public_key: data.public_key.to_vec(),

@@ -72,6 +72,6 @@ javac -nowarn -encoding UTF-8 -source 11 -target 11 \
 java -cp "$out/jcardsim:$deps" com.licel.jcardsim.utils.JavaCardApiProcessor "$out/jcardsim" >>"$sim/build.log" 2>&1
 javac -nowarn -encoding UTF-8 -source 11 -target 11 -cp "$out/jcardsim" -d "$out/applet" \
     "$sim"/src/SatochipApplet/src/org/satochip/applet/*.java >>"$sim/build.log" 2>&1
-javac -nowarn -encoding UTF-8 -cp "$out/jcardsim:$deps" -d "$out/bridge" "$here/SatochipSimBridge.java" >>"$sim/build.log" 2>&1
+javac -nowarn -encoding UTF-8 -cp "$out/jcardsim:$deps" -d "$out/bridge" "$here/SatochipSimBridge.java" "$here/SatochipSimRsaCipher.java" >>"$sim/build.log" 2>&1
 printf '%s\n' "$out/bridge:$out/applet:$out/jcardsim:$deps" > "$sim/classpath.txt"
 echo "Satochip simulator ready: OMS_SATOCHIP_SIM_CLASSPATH=\$(cat $sim/classpath.txt)"

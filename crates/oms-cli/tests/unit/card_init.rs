@@ -1,6 +1,8 @@
 use super::*;
 #[path = "p8.rs"]
 mod p8;
+#[path = "single_sig.rs"]
+mod single_sig;
 use oms_ffi::inspect_initialization_card;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

@@ -83,7 +83,7 @@ pub enum TransactionRejection {
     AmountOutOfRange,
     #[error("输出总额大于输入总额")]
     NegativeFee,
-    #[error("{}要求的签名类型不是 SIGHASH_ALL", Location::Input(*.input))]
+    #[error("{}要求的签名类型不受支持（ECDSA 仅 ALL，Taproot 仅 DEFAULT/ALL）", Location::Input(*.input))]
     UnsupportedSighash { input: u32 },
     #[error("{0}声称属于当前钱包，但派生路径不在当前钱包账户的收款链或找零链上")]
     PathOutsideWallet(Location),
@@ -91,7 +91,7 @@ pub enum TransactionRejection {
     ForgedClaim(Location),
     #[error("{0}为当前钱包声明了多个派生路径")]
     DuplicateClaim(Location),
-    #[error("{}带有本钱包 P2WPKH 输入不应有的脚本", Location::Input(*.input))]
+    #[error("{}带有当前账户类型不应有的脚本", Location::Input(*.input))]
     UnexpectedScript { input: u32 },
     #[error("{}已经最终化", Location::Input(*.input))]
     AlreadyFinalized { input: u32 },
@@ -220,6 +220,7 @@ pub fn to_base64(psbt: &[u8]) -> String {
 /// like SeedSigner's `PSBTParser.trim`: the desktop wallet already holds every
 /// other field and combines this file with its own copy. Signatures are DER
 /// (already low-S); each is written as DER + SIGHASH_ALL under its key.
+#[cfg(test)]
 pub(crate) fn signatures_only<'a>(
     unsigned: &Transaction,
     signatures: impl IntoIterator<Item = (u32, [u8; 33], &'a [u8])>,

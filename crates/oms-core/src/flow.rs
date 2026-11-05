@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 
+use crate::wallet::AccountType;
+use bitcoin::key::TapTweak;
 use bitcoin::secp256k1::{Message, PublicKey, Secp256k1, ecdsa};
 use oms_signer_api::{
     CancellationToken, InterruptReason, ItemFailure, ItemResult, SignOutcome, SignProgressListener,
@@ -72,7 +74,25 @@ fn for_wallet_keys(wallet: &CurrentWallet, owned: &[OwnedInput]) -> Result<Signi
             path: wallet.key_path(input.chain, input.index)?,
             sighash: input.sighash,
             expected_public_key: wallet.public_key(input.chain, input.index)?,
-            algorithm: SignatureAlgorithm::Ecdsa,
+            algorithm: if wallet.account_type() == AccountType::P2tr {
+                SignatureAlgorithm::Schnorr
+            } else {
+                SignatureAlgorithm::Ecdsa
+            },
+            bip86_output_key: if wallet.account_type() == AccountType::P2tr {
+                Some(
+                    PublicKey::from_slice(&wallet.public_key(input.chain, input.index)?)
+                        .map_err(|_| FlowError::InvalidPlan)?
+                        .x_only_public_key()
+                        .0
+                        .tap_tweak(&Secp256k1::verification_only(), None)
+                        .0
+                        .to_x_only_public_key()
+                        .serialize(),
+                )
+            } else {
+                None
+            },
         });
     }
     SigningPlan::new(items).map_err(|_| FlowError::InvalidPlan)
@@ -290,17 +310,44 @@ impl Flow {
             .transaction
             .as_ref()
             .ok_or_else(|| FlowError::InvalidTransition(self.state.clone()))?;
-        let keys: BTreeMap<u32, [u8; 33]> = transaction
-            .plan
-            .items()
-            .iter()
-            .map(|item| (item.id, item.expected_public_key))
-            .collect();
-        let signatures = self.verified.iter().filter_map(|(id, signature)| {
-            keys.get(id)
-                .map(|key| (*id, *key, signature.bytes.as_slice()))
-        });
-        psbt::signatures_only(&transaction.psbt.unsigned_tx, signatures).ok_or(FlowError::Export)
+        let mut output = bitcoin::Psbt::from_unsigned_tx(transaction.psbt.unsigned_tx.clone())
+            .map_err(|_| FlowError::Export)?;
+        for item in transaction.plan.items() {
+            let signature = self.verified.get(&item.id).ok_or(FlowError::Export)?;
+            let slot = output
+                .inputs
+                .get_mut(item.id as usize)
+                .ok_or(FlowError::Export)?;
+            match signature.algorithm {
+                SignatureAlgorithm::Ecdsa => {
+                    slot.partial_sigs.insert(
+                        bitcoin::PublicKey::from_slice(&item.expected_public_key)
+                            .map_err(|_| FlowError::Export)?,
+                        bitcoin::ecdsa::Signature {
+                            signature: ecdsa::Signature::from_der(&signature.bytes)
+                                .map_err(|_| FlowError::Export)?,
+                            sighash_type: bitcoin::sighash::EcdsaSighashType::All,
+                        },
+                    );
+                }
+                SignatureAlgorithm::Schnorr => {
+                    let owned = transaction
+                        .review
+                        .owned_inputs()
+                        .iter()
+                        .find(|i| i.input == item.id)
+                        .ok_or(FlowError::Export)?;
+                    slot.tap_key_sig = Some(bitcoin::taproot::Signature {
+                        signature: bitcoin::secp256k1::schnorr::Signature::from_slice(
+                            &signature.bytes,
+                        )
+                        .map_err(|_| FlowError::Export)?,
+                        sighash_type: owned.tap_sighash.ok_or(FlowError::Export)?,
+                    });
+                }
+            }
+        }
+        Ok(psbt::encode(&output))
     }
 
     /// Interrupted → Authorizing; the next `sign` only covers unfinished items.
@@ -450,7 +497,18 @@ impl SignProgressListener for Collector<'_> {
 
 /// Returns the low-S DER signature if it verifies against the plan's expected key.
 fn verify(item: &SigningItem, signature: &Signature) -> Option<Signature> {
-    if item.algorithm != SignatureAlgorithm::Ecdsa || signature.algorithm != item.algorithm {
+    if signature.algorithm != item.algorithm {
+        return None;
+    }
+    if item.algorithm == SignatureAlgorithm::Schnorr {
+        let key = bitcoin::secp256k1::XOnlyPublicKey::from_slice(&item.bip86_output_key?).ok()?;
+        let parsed = bitcoin::secp256k1::schnorr::Signature::from_slice(&signature.bytes).ok()?;
+        Secp256k1::verification_only()
+            .verify_schnorr(&parsed, &Message::from_digest(item.sighash), &key)
+            .ok()?;
+        return Some(signature.clone());
+    }
+    if item.bip86_output_key.is_some() {
         return None;
     }
     let mut parsed = ecdsa::Signature::from_der(&signature.bytes).ok()?;
@@ -500,6 +558,7 @@ mod tests {
             sighash,
             expected_public_key: key.inner.serialize(),
             algorithm: SignatureAlgorithm::Ecdsa,
+            bip86_output_key: None,
         };
         let der = signature.signature.serialize_der().to_vec();
         (item, decoded, der)
@@ -641,5 +700,58 @@ mod tests {
             .next()
             .expect("sig");
         assert_eq!(written.to_vec().last(), Some(&0x01), "DER + SIGHASH_ALL");
+    }
+}
+
+#[cfg(test)]
+mod single_sig_verification_tests {
+    use super::*;
+    #[test]
+    fn official_taproot_signature_requires_the_output_key_and_exact_digest() {
+        let vectors: serde_json::Value =
+            serde_json::from_str(include_str!("../../../test-vectors/psbt/bip341.json")).unwrap();
+        let case = &vectors["keyPathSpending"][0]["inputSpending"][0];
+        let public = vectors["scriptPubKey"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| {
+                v["given"]["internalPubkey"] == case["intermediary"]["internalPubkey"]
+                    && v["given"]["scriptTree"].is_null()
+            })
+            .unwrap();
+        let key = hex::decode(case["intermediary"]["internalPubkey"].as_str().unwrap()).unwrap();
+        let mut compressed = [0; 33];
+        compressed[0] = 2;
+        compressed[1..].copy_from_slice(&key);
+        let mut item = SigningItem {
+            id: 0,
+            path: "m/86h/0h/0h/0/0".parse().unwrap(),
+            sighash: hex::decode(case["intermediary"]["sigHash"].as_str().unwrap())
+                .unwrap()
+                .try_into()
+                .unwrap(),
+            expected_public_key: compressed,
+            algorithm: SignatureAlgorithm::Schnorr,
+            bip86_output_key: Some(
+                hex::decode(public["intermediary"]["tweakedPubkey"].as_str().unwrap())
+                    .unwrap()
+                    .try_into()
+                    .unwrap(),
+            ),
+        };
+        let signature = Signature {
+            algorithm: SignatureAlgorithm::Schnorr,
+            bytes: hex::decode(case["expected"]["witness"][0].as_str().unwrap()).unwrap()[..64]
+                .to_vec(),
+        };
+        assert!(verify(&item, &signature).is_some());
+        item.sighash[0] ^= 1;
+        assert!(verify(&item, &signature).is_none());
+        item.sighash[0] ^= 1;
+        item.bip86_output_key = Some(key.try_into().unwrap());
+        assert!(verify(&item, &signature).is_none());
+        item.bip86_output_key = None;
+        assert!(verify(&item, &signature).is_none());
     }
 }

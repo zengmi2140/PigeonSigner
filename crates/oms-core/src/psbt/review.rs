@@ -8,9 +8,11 @@
 
 use std::fmt;
 
+use crate::wallet::AccountType;
+use bitcoin::hashes::Hash;
 use bitcoin::psbt::{Input, Psbt, PsbtSighashType};
 use bitcoin::secp256k1::PublicKey;
-use bitcoin::sighash::{EcdsaSighashType, SighashCache};
+use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
 use bitcoin::{Address, Amount, Script, TxOut, bip32};
 
 use super::{Location, TransactionRejection, p2wpkh_sighash};
@@ -151,6 +153,7 @@ pub(crate) struct OwnedInput {
     pub chain: Chain,
     pub index: u32,
     pub sighash: [u8; 32],
+    pub tap_sighash: Option<TapSighashType>,
 }
 
 /// The review data of a PSBT that passed every rule. Built only by [`review`].
@@ -254,27 +257,75 @@ pub(crate) fn review(
     let mut owned = Vec::new();
     let mut input_sat = Amount::ZERO;
     let mut witness_wu = 0;
+    let prevouts: Vec<TxOut> = (0..psbt.inputs.len())
+        .map(|i| spent_output(psbt, i, count(i)?))
+        .collect::<Result<_, _>>()?;
     for (position, input) in psbt.inputs.iter().enumerate() {
         let index = count(position)?;
         let spent = spent_output(psbt, position, index)?;
         input_sat = add_amount(input_sat, spent.value)?;
         let location = Location::Input(index);
-        match claim(&input.bip32_derivation, wallet, location)? {
+        match input_claim(input, wallet, location)? {
             Some((chain, key_index)) => {
-                check_owned_input(input, index)?;
+                check_owned_input(input, index, wallet)?;
                 if wallet_script(wallet, chain, key_index, location)? != spent.script_pubkey {
                     return Err(TransactionRejection::ForgedClaim(location));
                 }
-                let sighash =
-                    p2wpkh_sighash(&mut cache, position, &spent.script_pubkey, spent.value)
-                        .ok_or(TransactionRejection::Malformed("无法计算签名哈希".into()))?;
+                let tap_sighash = if wallet.account_type() == AccountType::P2tr {
+                    Some(
+                        input
+                            .sighash_type
+                            .map(|s| s.taproot_hash_ty())
+                            .transpose()
+                            .map_err(|_| TransactionRejection::UnsupportedSighash { input: index })?
+                            .unwrap_or(TapSighashType::Default),
+                    )
+                } else {
+                    None
+                };
+                let sighash = match wallet.account_type() {
+                    AccountType::P2pkh => cache
+                        .legacy_signature_hash(
+                            position,
+                            &spent.script_pubkey,
+                            EcdsaSighashType::All.to_u32(),
+                        )
+                        .ok()
+                        .map(|h| h.to_byte_array()),
+                    AccountType::P2shP2wpkh => p2wpkh_sighash(
+                        &mut cache,
+                        position,
+                        input
+                            .redeem_script
+                            .as_ref()
+                            .ok_or(TransactionRejection::UnexpectedScript { input: index })?,
+                        spent.value,
+                    ),
+                    AccountType::P2wpkh => {
+                        p2wpkh_sighash(&mut cache, position, &spent.script_pubkey, spent.value)
+                    }
+                    AccountType::P2tr => cache
+                        .taproot_key_spend_signature_hash(
+                            position,
+                            &Prevouts::All(&prevouts),
+                            tap_sighash
+                                .ok_or(TransactionRejection::UnsupportedSighash { input: index })?,
+                        )
+                        .ok()
+                        .map(|h| h.to_byte_array()),
+                }
+                .ok_or(TransactionRejection::Malformed("无法计算签名哈希".into()))?;
                 owned.push(OwnedInput {
                     input: index,
                     chain,
                     index: key_index,
                     sighash,
+                    tap_sighash,
                 });
-                witness_wu += P2WPKH_WITNESS_WU;
+                witness_wu += estimated_satisfaction_wu(&spent.script_pubkey);
+                if tap_sighash == Some(TapSighashType::All) {
+                    witness_wu += 1;
+                }
             }
             None => witness_wu += estimated_satisfaction_wu(&spent.script_pubkey),
         }
@@ -313,7 +364,15 @@ pub(crate) fn review(
             .map_err(|_| TransactionRejection::UndisplayableOutput { output: index })?
             .to_string();
         let location = Location::Output(index);
-        let proven = claim(&output.bip32_derivation, wallet, location)?;
+        let proven = if wallet.account_type() == AccountType::P2tr {
+            if output.tap_tree.is_some() {
+                None
+            } else {
+                tap_claim(&output.tap_key_origins, wallet, location)?
+            }
+        } else {
+            claim(&output.bip32_derivation, wallet, location)?
+        };
         if let Some((chain, key_index)) = proven
             && wallet_script(wallet, chain, key_index, location)? != *script
         {
@@ -343,7 +402,7 @@ pub(crate) fn review(
         .checked_sub(output_sat)
         .ok_or(TransactionRejection::NegativeFee)?
         .to_sat();
-    let vsize = estimated_vsize(tx.weight().to_wu(), witness_wu, owned.len(), psbt);
+    let vsize = estimated_vsize(tx.weight().to_wu(), witness_wu, &prevouts);
 
     let mut warnings = Vec::new();
     let foreign = input_count - count(owned.len())?;
@@ -466,6 +525,66 @@ fn claim(
     Ok(Some((chain, index)))
 }
 
+fn tap_claim(
+    origins: &std::collections::BTreeMap<
+        bitcoin::secp256k1::XOnlyPublicKey,
+        (Vec<bitcoin::taproot::TapLeafHash>, bip32::KeySource),
+    >,
+    wallet: &CurrentWallet,
+    location: Location,
+) -> Result<Option<(Chain, u32)>, TransactionRejection> {
+    let mut mapped = std::collections::BTreeMap::new();
+    for (key, (leaves, source)) in origins {
+        if source.0 != bip32::Fingerprint::from(wallet.master_fingerprint()) {
+            continue;
+        }
+        if !leaves.is_empty() {
+            return Err(TransactionRejection::ForgedClaim(location));
+        }
+        // claim validates path and key before this hint can establish ownership.
+        mapped.insert(
+            key.public_key(bitcoin::secp256k1::Parity::Even),
+            source.clone(),
+        );
+    }
+    let mut normalized = std::collections::BTreeMap::new();
+    for (key, source) in mapped {
+        let path = source.1.as_ref();
+        let full = if path.len() == 5 {
+            let chain = match u32::from(path[3]) {
+                0 => Chain::Receive,
+                1 => Chain::Change,
+                _ => return Err(TransactionRejection::PathOutsideWallet(location)),
+            };
+            let expected = wallet
+                .public_key(chain, u32::from(path[4]))
+                .map_err(|_| TransactionRejection::PathOutsideWallet(location))?;
+            let full = PublicKey::from_slice(&expected)
+                .map_err(|_| TransactionRejection::ForgedClaim(location))?;
+            if full.x_only_public_key().0 != key.x_only_public_key().0 {
+                return Err(TransactionRejection::ForgedClaim(location));
+            }
+            full
+        } else {
+            key
+        };
+        normalized.insert(full, source);
+    }
+    claim(&normalized, wallet, location)
+}
+
+fn input_claim(
+    input: &Input,
+    wallet: &CurrentWallet,
+    location: Location,
+) -> Result<Option<(Chain, u32)>, TransactionRejection> {
+    if wallet.account_type() == AccountType::P2tr {
+        tap_claim(&input.tap_key_origins, wallet, location)
+    } else {
+        claim(&input.bip32_derivation, wallet, location)
+    }
+}
+
 fn wallet_script(
     wallet: &CurrentWallet,
     chain: Chain,
@@ -479,17 +598,84 @@ fn wallet_script(
 }
 
 /// Fields a wallet-owned P2WPKH input must not carry.
-fn check_owned_input(input: &Input, index: u32) -> Result<(), TransactionRejection> {
+fn check_owned_input(
+    input: &Input,
+    index: u32,
+    wallet: &CurrentWallet,
+) -> Result<(), TransactionRejection> {
     if input.final_script_sig.is_some() || input.final_script_witness.is_some() {
         return Err(TransactionRejection::AlreadyFinalized { input: index });
     }
-    if input.redeem_script.is_some() || input.witness_script.is_some() {
-        return Err(TransactionRejection::UnexpectedScript { input: index });
+    let unexpected = || TransactionRejection::UnexpectedScript { input: index };
+    if input.witness_script.is_some() {
+        return Err(unexpected());
     }
-    if let Some(sighash) = input.sighash_type
-        && sighash != PsbtSighashType::from(EcdsaSighashType::All)
-    {
-        return Err(TransactionRejection::UnsupportedSighash { input: index });
+    if wallet.account_type() == AccountType::P2tr {
+        if input.redeem_script.is_some()
+            || input.tap_merkle_root.is_some()
+            || !input.tap_scripts.is_empty()
+            || !input.tap_script_sigs.is_empty()
+            || !input.bip32_derivation.is_empty()
+        {
+            return Err(unexpected());
+        }
+        let Some((chain, key_index)) = input_claim(input, wallet, Location::Input(index))? else {
+            return Err(unexpected());
+        };
+        let expected = PublicKey::from_slice(
+            &wallet
+                .public_key(chain, key_index)
+                .map_err(|_| unexpected())?,
+        )
+        .map_err(|_| unexpected())?
+        .x_only_public_key()
+        .0;
+        if input.tap_internal_key.is_some_and(|key| key != expected) {
+            return Err(unexpected());
+        }
+        if input.sighash_type.is_some_and(|s| {
+            s != PsbtSighashType::from(TapSighashType::Default)
+                && s != PsbtSighashType::from(TapSighashType::All)
+        }) {
+            return Err(TransactionRejection::UnsupportedSighash { input: index });
+        }
+    } else {
+        if input.tap_internal_key.is_some()
+            || input.tap_merkle_root.is_some()
+            || !input.tap_scripts.is_empty()
+            || input.tap_key_sig.is_some()
+            || !input.tap_script_sigs.is_empty()
+        {
+            return Err(unexpected());
+        }
+        if wallet.account_type() == AccountType::P2pkh && input.non_witness_utxo.is_none() {
+            return Err(TransactionRejection::MissingUtxo { input: index });
+        }
+        if wallet.account_type() == AccountType::P2shP2wpkh {
+            let Some((chain, key_index)) =
+                claim(&input.bip32_derivation, wallet, Location::Input(index))?
+            else {
+                return Err(unexpected());
+            };
+            let key = bitcoin::CompressedPublicKey::from_slice(
+                &wallet
+                    .public_key(chain, key_index)
+                    .map_err(|_| unexpected())?,
+            )
+            .map_err(|_| unexpected())?;
+            let expected = bitcoin::ScriptBuf::new_p2wpkh(&key.wpubkey_hash());
+            if input.redeem_script.as_ref() != Some(&expected) {
+                return Err(unexpected());
+            }
+        } else if input.redeem_script.is_some() {
+            return Err(unexpected());
+        }
+        if input
+            .sighash_type
+            .is_some_and(|s| s != PsbtSighashType::from(EcdsaSighashType::All))
+        {
+            return Err(TransactionRejection::UnsupportedSighash { input: index });
+        }
     }
     Ok(())
 }
@@ -512,10 +698,19 @@ fn estimated_satisfaction_wu(script: &Script) -> u64 {
 
 /// Virtual size after signing: the unsigned weight plus each input's
 /// satisfaction, plus the segwit marker and flag once any input has a witness.
-fn estimated_vsize(base_wu: u64, satisfaction_wu: u64, owned: usize, psbt: &Psbt) -> u64 {
-    let has_witness = owned > 0 || psbt.inputs.iter().any(|input| input.witness_utxo.is_some());
-    let marker = if has_witness { 2 } else { 0 };
-    (base_wu + satisfaction_wu + marker).div_ceil(4)
+fn estimated_vsize(base_wu: u64, satisfaction_wu: u64, prevouts: &[TxOut]) -> u64 {
+    let witnessed = prevouts
+        .iter()
+        .any(|out| out.script_pubkey.is_witness_program() || out.script_pubkey.is_p2sh());
+    let marker_and_empty = if witnessed {
+        2 + prevouts
+            .iter()
+            .filter(|out| out.script_pubkey.is_p2pkh())
+            .count() as u64
+    } else {
+        0
+    };
+    (base_wu + satisfaction_wu + marker_and_empty).div_ceil(4)
 }
 
 /// SeedSigner `has_high_fee`: strictly above the threshold, never when every output is change.

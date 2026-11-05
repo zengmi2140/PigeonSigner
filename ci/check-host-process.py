@@ -13,7 +13,7 @@ application_id, _ = application_ids()
 component = instrumentation_component()
 
 mode = sys.argv[1]
-suites = ('camera', 'account', 'review', 'signing', 'cardinit', 'cardreset')
+suites = ('camera', 'account', 'review', 'signing', 'singlesig', 'cardinit', 'cardreset')
 assert mode in ('exit', 'background', 'typed', 'matrix') + suites
 adb = ['adb', '-d']
 start_case = sys.argv[2] if len(sys.argv) > 2 else '0'

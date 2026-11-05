@@ -111,7 +111,7 @@ impl Signer for RecordingAccountSigner {
         Capabilities {
             backend_id: "public-account-fixture",
             algorithms: vec![],
-            script_types: vec![],
+            script_types: vec![oms_signer_api::ScriptType::P2wpkh],
         }
     }
 
@@ -251,6 +251,7 @@ fn wallet_with_card_backend_on_network(
         CurrentWallet::establish(seed, fingerprint, network, 0).expect("wallet matches backend");
     Arc::new(WalletSession {
         state: Mutex::new(Some(WalletState {
+            account_types: vec![crate::AccountType::P2wpkh],
             backend: SessionBackend::Card(backend),
             wallet,
             active: None,
