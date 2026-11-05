@@ -81,3 +81,21 @@ for case in cases:
         for address in case[chain]: output += text(address)
 (ROOT / 'app-android/build/generated/qr-fixtures/single-sig-accounts.bin').write_bytes(output)
 print('checked and packaged sixteen external single-signature account goldens')
+
+
+# The legacy fixture uses the same test-network address encoding on Signet and regtest.
+psbt_vectors = ROOT / 'test-vectors/psbt'
+multisig = json.loads((psbt_vectors / 'multisig-sparrow.json').read_text())['cases'][0]
+core = json.loads((psbt_vectors / 'multisig-core.json').read_text())['cases'][0]
+assert multisig['type'] == core['type'] == 'p2sh-multisig'
+assert multisig['receive'] == core['receive'][0] and multisig['change'] == core['change'][0]
+output = b''.join(text(value) for value in (
+    multisig['policy'], multisig['receive'], multisig['change'], core['cosigner']))
+(ROOT / 'app-android/build/generated/qr-fixtures/multisig-account.bin').write_bytes(output)
+
+
+# The native P2WSH test uses the regtest PSBT on Signet and checks change by index.
+native = json.loads((psbt_vectors / 'multisig-core.json').read_text())['cases'][2]
+assert native['type'] == 'p2wsh' and native['account'] == 0
+output = b''.join(text(native[key]) for key in ('policy', 'cosigner', 'psbt'))
+(ROOT / 'app-android/build/generated/qr-fixtures/multisig-native.bin').write_bytes(output)

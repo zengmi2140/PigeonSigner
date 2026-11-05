@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.oms.signer.bindings.MultisigPreview
+import org.oms.signer.qr.isMultisig
 import org.oms.signer.bindings.AccountExportView
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
@@ -40,7 +42,7 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
 data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
@@ -96,6 +98,7 @@ data class HostState(
     val unicodeDigits: Int = 0,
     val passphraseUsed: Boolean = false,
     val receiveAddress: String? = null,
+    val multisigPreview: MultisigPreview? = null,
     val accountExport: AccountExportView? = null,
     val addressChain: AddressChain = AddressChain.RECEIVE,
     val addressPage: Int = 0,
@@ -112,6 +115,7 @@ data class HostState(
     val cardSessionPin: Boolean = false,
     val cardPinRevision: Int = 0,
     val cardAttemptToken: Long = 0,
+    val unverifiedMultisigScan: Boolean = false,
     val scanRevision: Long = 0,
     val scanError: String? = null,
     val scanPercent: Int = 0,
@@ -334,15 +338,22 @@ class SessionController(
         checkOwner()
         if (available() && state.value.page == HostPage.IMPORT) update { it.copy(page=HostPage.SEED_SCAN,scanError=null,scanRevision=it.scanRevision+1) }
     }
-    fun showPsbtScanner() {
+    fun showPsbtScanner() = openPsbtScanner(false)
+
+    fun scanAfterMultisigRiskConfirmation() = openPsbtScanner(true)
+
+    private fun openPsbtScanner(allowUnverified: Boolean) {
         checkOwner()
-        if (available() && state.value.page == HostPage.WALLET) {
-            update { it.copy(page=HostPage.PSBT_SCAN,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
-        }
+        val current = state.value.wallet ?: return
+        val unverified = current.accountType == AccountType.P2WSH && current.descriptor.isEmpty()
+        if (!available() || state.value.page != HostPage.WALLET) return
+        if (current.descriptor.isEmpty() && !(allowUnverified && unverified)) return
+        update { it.copy(page = HostPage.PSBT_SCAN, unverifiedMultisigScan = unverified,
+            scanError = null, scanPercent = 0, receivedPsbtBytes = 0, scanRevision = it.scanRevision + 1) }
     }
     fun restartScanner() {
         checkOwner()
-        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN)) {
+        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN)) {
             update { it.copy(scanError=null,scanPercent=0,scanRevision=it.scanRevision+1) }
         }
     }
@@ -351,7 +362,7 @@ class SessionController(
         if (!available()) return
         val page=when(state.value.page) {
             HostPage.SEED_SCAN -> HostPage.IMPORT
-            HostPage.PSBT_SCAN -> HostPage.WALLET
+            HostPage.PSBT_SCAN, HostPage.POLICY_SCAN -> HostPage.WALLET
             HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
             else -> return
         }
@@ -377,6 +388,14 @@ class SessionController(
     fun publicScanResult(result:org.oms.signer.camera.PublicScanResult) {
         checkOwner()
         if (!available()) return
+        if (state.value.page == HostPage.POLICY_SCAN) {
+            when (result) {
+                is org.oms.signer.camera.PublicScanResult.Address -> previewMultisig(result.text)
+                is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
+                else -> Unit
+            }
+            return
+        }
         if(state.value.page==HostPage.ADDRESS_SCAN) {
             when(result) {
                 is org.oms.signer.camera.PublicScanResult.Address -> lookupScannedAddress(result.text)
@@ -397,10 +416,11 @@ class SessionController(
     }
 
     private fun importTransaction(bytes: ByteArray) {
-        // The only transaction parser and policy authority is Rust Flow::import.
+        val unverified = state.value.unverifiedMultisigScan
         submit(work = {
             transaction?.close()
-            val current = requireNotNull(wallet).importTransaction(bytes)
+            val session = requireNotNull(wallet)
+            val current = if (unverified) session.importUnverifiedMultisig(bytes) else session.importTransaction(bytes)
             transaction = current
             try { Pair(current.review(), null) }
             catch (failure: SessionException.ReviewRejected) {
@@ -865,16 +885,16 @@ class SessionController(
     fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) {
         checkOwner()
         if (!available() || requireSessionNetwork() == null) return
-        if (account >= 0x80000000u) {
+        if (account >= 0x80000000u || (accountType == AccountType.P2SH_MULTISIG && account != 0u)) {
             update { it.copy(error = HostError.INVALID_ACCOUNT) }
             return
         }
         val current = state.value.wallet
+        if (current?.account == account && current.accountType == accountType) {
+            update { it.copy(page = HostPage.WALLET, editingAccount = false, error = null) }
+            return
+        }
         if (state.value.cardMode && current != null) {
-            if (current.account == account && current.accountType == accountType) {
-                update { it.copy(page = HostPage.WALLET, editingAccount = false, error = null) }
-                return
-            }
             if (!available() || state.value.page != HostPage.ACCOUNT) return
             pendingCardAccount = account
             pendingCardAccountType = accountType
@@ -915,7 +935,9 @@ class SessionController(
         submit(work = {
             transaction?.close(); transaction=null
             requireNotNull(wallet).changeAccountType(account, accountType)
-            Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
+            val currentWallet = requireNotNull(wallet)
+            val snapshot = currentWallet.snapshot()
+            Pair(snapshot, if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u))
         }) { result -> if (checkWalletNetwork(result.first)) update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1) } }
     }
 
@@ -978,6 +1000,41 @@ class SessionController(
             cardMessage = "账户读取未完成；请重新贴卡并输入 PIN。") }
     }
 
+    fun showMultisigScanner() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.WALLET && state.value.wallet?.accountType?.isMultisig == true) {
+            update { it.copy(page = HostPage.POLICY_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
+        }
+    }
+
+    private fun previewMultisig(text: String) {
+        submit(work = {
+            try { requireNotNull(wallet).previewMultisig(text) }
+            catch (_: SessionException) { null }
+        }) { preview ->
+            if (preview == null) {
+                update { it.copy(scanError = "配置无效，或与本机账户、脚本类型及网络不一致。") }
+            } else {
+                update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null) }
+            }
+        }
+    }
+
+    fun confirmMultisig() {
+        checkOwner()
+        val preview = state.value.multisigPreview ?: return
+        if (!available() || state.value.page != HostPage.POLICY_REVIEW) return
+        submit(work = {
+            val current = requireNotNull(wallet)
+            current.confirmMultisig(preview)
+            transaction?.close()
+            transaction = null
+            Pair(current.snapshot(), current.address(AddressChain.RECEIVE, 0u))
+        }) { (snapshot, address) ->
+            update { it.copy(page = HostPage.WALLET, wallet = snapshot, receiveAddress = address, multisigPreview = null) }
+        }
+    }
+
     fun showAccountQr() {
         checkOwner()
         if(state.value.page!=HostPage.WALLET)return
@@ -987,13 +1044,13 @@ class SessionController(
     }
     fun returnToWallet() {
         checkOwner()
-        if(available() && state.value.page in listOf(HostPage.ACCOUNT_QR,HostPage.ADDRESS,HostPage.ADDRESS_SCAN,HostPage.ADDRESS_RESULT)) {
-            update {it.copy(page=HostPage.WALLET,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1)}
+        if(available() && state.value.page in listOf(HostPage.ACCOUNT_QR,HostPage.POLICY_REVIEW,HostPage.ADDRESS,HostPage.ADDRESS_SCAN,HostPage.ADDRESS_RESULT)) {
+            update {it.copy(page=HostPage.WALLET,multisigPreview=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1)}
         }
     }
     fun showAddress() {
         checkOwner()
-        if(state.value.page==HostPage.WALLET)loadAddressPage(AddressChain.RECEIVE,0)
+        if(state.value.page==HostPage.WALLET && !state.value.wallet?.descriptor.isNullOrEmpty())loadAddressPage(AddressChain.RECEIVE,0)
     }
     fun showAddressPage(chain:AddressChain,page:Int) {
         checkOwner()
@@ -1186,7 +1243,8 @@ class SessionController(
                 onFailure = { failure -> forgetSessionPinUnlessKept(failure) }, work = {
                 installCardTap(currentWallet, channel, pin)
                 currentWallet.changeAccountType(target, requireNotNull(targetType))
-                Pair(currentWallet.snapshot(), currentWallet.address(AddressChain.RECEIVE, 0u))
+                val snapshot = currentWallet.snapshot()
+                Pair(snapshot, if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u))
             }) { result ->
                 if (!checkWalletNetwork(result.first)) return@submitCardFlow
                 transaction?.close()

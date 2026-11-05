@@ -19,7 +19,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await { activity.hasWindowFocus() }
-    val types = listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH)
+    val types = listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2WSH)
     val wallet = WalletSnapshot(AccountType.P2WPKH, types, byteArrayOf(1, 2, 3, 4),
         AppNetwork.SIGNET, 0u, "m/84h/1h/0h", "")
     val state = HostState(page = HostPage.ACCOUNT, wallet = wallet, cardMode = true)
@@ -37,12 +37,9 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     test.waitForIdleSync()
     ui.seek("选择地址类型")
     ui.onScreen("选择地址类型")
-    val apply = ui.seek("应用")
-    check(!apply.isEnabled || apply.parent?.isEnabled == false) { "apply must start disabled" }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "派生路径") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "网络") == null)
     UiSnapshots.capture(test, "card-first-account-selection-initial")
-    ui.click("原生隔离见证")
     ui.click("应用")
     check(applied == (0u to AccountType.P2WPKH))
     ui.click("传统 P2PKH")
@@ -53,5 +50,12 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     ui.click("应用")
     check(applied == (0u to AccountType.P2PKH))
     UiSnapshots.capture(test, "card-first-account-selection")
+    ui.click("多签")
+    UiSnapshots.capture(test, "card-multisig-default")
+    ui.click("应用")
+    check(applied == (0u to AccountType.P2WSH))
+    ui.click("单签")
+    ui.click("应用")
+    check(applied == (0u to AccountType.P2WPKH))
     return "PASS: card first account selection UI with public fixture"
 }

@@ -117,7 +117,7 @@ fun main()=runBlocking {
             check(value.text==expectedText && hex(value.publicKey)==publicKey && hex(value.chainCode)==chainCode && hex(value.parentFingerprint)==parent && hex(value.fingerprint)==fp)
             check(value.depth==3.toUByte() && value.purpose==purpose.toUInt())
             val recovered=com.sparrowwallet.hummingbird.UR("crypto-account",accountCbor(value)).decodeFromRegistry() as CryptoAccount
-            val expressions=when(kind){AccountType.P2PKH->listOf(ScriptExpression.PUBLIC_KEY_HASH);AccountType.P2SH_P2WPKH->listOf(ScriptExpression.SCRIPT_HASH,ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2WPKH->listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2TR->listOf(ScriptExpression.TAPROOT)}
+            val expressions=when(kind){AccountType.P2PKH->listOf(ScriptExpression.PUBLIC_KEY_HASH);AccountType.P2SH_P2WPKH->listOf(ScriptExpression.SCRIPT_HASH,ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2WPKH->listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2TR->listOf(ScriptExpression.TAPROOT);else->error("single-signature fixture")}
             check(recovered.outputDescriptors.single().scriptExpressions==expressions)
             check(recovered.outputDescriptors.single().hdKey.origin.path=="${purpose}'/${if(network==AppNetwork.BITCOIN)0 else 1}'/${account}'")
             host.returnToWallet();host.showAddress();idle()
@@ -166,8 +166,43 @@ fun main()=runBlocking {
     repeat(encoder.partCount) {decoder.receivePart(encoder.nextPart())};encoder.close()
     val mainKey=(decoder.result.ur.decodeFromRegistry() as CryptoAccount).outputDescriptors[0].hdKey
     check(mainKey.useInfo==null || mainKey.useInfo.network==CryptoCoinInfo.Network.MAINNET)
+    restartWallet(AppNetwork.SIGNET)
+    DataInputStream(FileInputStream("build/generated/qr-fixtures/multisig-account.bin")).use { fixture ->
+        val descriptor = fixture.readUTF()
+        val receiveAddress = fixture.readUTF()
+        val changeAddress = fixture.readUTF()
+        val cosigner = fixture.readUTF()
+        host.showAccountSettings()
+        host.changeAccount(0u, AccountType.P2SH_MULTISIG)
+        idle()
+        check(host.state.value.wallet?.descriptor == "")
+        host.showPsbtScanner()
+        host.showAddress()
+        check(host.state.value.page == HostPage.WALLET)
+        host.showAccountQr()
+        idle()
+        check(host.state.value.accountExport?.text == cosigner)
+        host.returnToWallet()
+        host.showMultisigScanner()
+        host.publicScanResult(PublicScanResult.Address(descriptor.substringBefore('#')))
+        idle()
+        check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError != null)
+        host.restartScanner()
+        host.publicScanResult(PublicScanResult.Address(descriptor))
+        idle()
+        check(host.state.value.page == HostPage.POLICY_REVIEW && host.state.value.wallet?.descriptor == "")
+        host.confirmMultisig()
+        idle()
+        check(host.state.value.page == HostPage.WALLET && host.state.value.multisigPreview == null)
+        host.showAddress()
+        idle()
+        check(host.state.value.addressRows.first() == receiveAddress)
+        host.showAddressPage(AddressChain.CHANGE, 0)
+        idle()
+        check(host.state.value.addressRows.first() == changeAddress)
+    }
     val prior=exits
     host.endSession();withTimeout(5000){while(exits==prior)delay(1)}
     check(host.state.value.accountExport==null)
-    println("PASS: four external account exports and Sparrow-accepted registry mapping; 24 independent addresses; paged lists; bounded scan lookup with URI/network/invalid cases; account invalidation and session close")
+    println("PASS: four external account exports and Sparrow-accepted registry mapping; 24 independent addresses; paged lists; bounded scan lookup with URI/network/invalid cases; account invalidation, multisig configuration confirmation and session close")
 }

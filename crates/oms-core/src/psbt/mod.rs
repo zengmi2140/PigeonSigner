@@ -28,7 +28,7 @@ pub fn review_psbt(
     wallet: &CurrentWallet,
     data: &[u8],
 ) -> Result<TransactionReview, TransactionRejection> {
-    review::review(&decode(data)?, wallet)
+    review::review(&decode(data)?, wallet, false)
 }
 /// Largest binary PSBT accepted. Previous transactions of many inputs can be
 /// large, but a phone-sized review has to stop somewhere.
@@ -99,6 +99,12 @@ pub enum TransactionRejection {
     NonzeroOpReturn { output: u32 },
     #[error("{}的锁定脚本无法以地址展示", Location::Output(*.output))]
     UndisplayableOutput { output: u32 },
+    #[error("请先确认多签钱包配置")]
+    PolicyRequired,
+    #[error("本机没有需要新增的部分签名")]
+    NoSignableInputs,
+    #[error("{}含有无效或不属于当前策略的部分签名", Location::Input(*.input))]
+    InvalidPartialSignature { input: u32 },
     #[error("这笔交易不属于当前钱包")]
     NotOwned,
 }
@@ -125,6 +131,9 @@ impl TransactionRejection {
             Self::AlreadyFinalized { .. } => "already_finalized",
             Self::NonzeroOpReturn { .. } => "nonzero_op_return",
             Self::UndisplayableOutput { .. } => "undisplayable_output",
+            Self::PolicyRequired => "policy_required",
+            Self::NoSignableInputs => "no_signable_inputs",
+            Self::InvalidPartialSignature { .. } => "invalid_partial_signature",
             Self::NotOwned => "not_owned",
         }
     }
@@ -136,6 +145,7 @@ impl TransactionRejection {
             | Self::UtxoMismatch { input }
             | Self::UnsupportedSighash { input }
             | Self::UnexpectedScript { input }
+            | Self::InvalidPartialSignature { input }
             | Self::AlreadyFinalized { input } => Some(Location::Input(*input)),
             Self::NonzeroOpReturn { output } | Self::UndisplayableOutput { output } => {
                 Some(Location::Output(*output))

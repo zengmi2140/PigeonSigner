@@ -46,9 +46,13 @@ pub struct ReviewedTransaction {
 }
 
 impl ReviewedTransaction {
-    fn from_psbt(wallet: &CurrentWallet, data: &[u8]) -> Result<Self, TransactionRejection> {
+    fn from_psbt(
+        wallet: &CurrentWallet,
+        data: &[u8],
+        allow_unverified: bool,
+    ) -> Result<Self, TransactionRejection> {
         let psbt = psbt::decode(data)?;
-        let review = psbt::review::review(&psbt, wallet)?;
+        let review = psbt::review::review(&psbt, wallet, allow_unverified)?;
         let plan = for_wallet_keys(wallet, review.owned_inputs())
             .map_err(|_| TransactionRejection::NotOwned)?;
         Ok(Self { psbt, review, plan })
@@ -195,7 +199,17 @@ impl Flow {
     /// moves the flow to `Rejected` with the reason; it is not an error.
     pub fn import(&mut self, psbt: &[u8]) -> Result<(), FlowError> {
         self.require(&FlowState::Import)?;
-        match ReviewedTransaction::from_psbt(&self.wallet, psbt) {
+        self.import_with_policy(psbt, false)
+    }
+
+    /// The caller must obtain explicit acknowledgement for this transaction.
+    pub fn import_unverified_multisig(&mut self, psbt: &[u8]) -> Result<(), FlowError> {
+        self.require(&FlowState::Import)?;
+        self.import_with_policy(psbt, true)
+    }
+
+    fn import_with_policy(&mut self, psbt: &[u8], allow_unverified: bool) -> Result<(), FlowError> {
+        match ReviewedTransaction::from_psbt(&self.wallet, psbt, allow_unverified) {
             Ok(transaction) => {
                 self.transaction = Some(transaction);
                 self.state = FlowState::Review;
@@ -310,8 +324,12 @@ impl Flow {
             .transaction
             .as_ref()
             .ok_or_else(|| FlowError::InvalidTransition(self.state.clone()))?;
-        let mut output = bitcoin::Psbt::from_unsigned_tx(transaction.psbt.unsigned_tx.clone())
-            .map_err(|_| FlowError::Export)?;
+        let mut output = if self.wallet.account_type().is_multisig() {
+            transaction.psbt.clone()
+        } else {
+            bitcoin::Psbt::from_unsigned_tx(transaction.psbt.unsigned_tx.clone())
+                .map_err(|_| FlowError::Export)?
+        };
         for item in transaction.plan.items() {
             let signature = self.verified.get(&item.id).ok_or(FlowError::Export)?;
             let slot = output

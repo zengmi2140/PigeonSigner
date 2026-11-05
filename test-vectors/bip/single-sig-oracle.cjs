@@ -8,7 +8,20 @@ block=block.replace('},{},[1])(1)});','},{},[])(99)});');
 const context={module:{exports:{}},console:{warn(){},log(){}},setTimeout,clearTimeout};
 vm.runInNewContext(block,context,{timeout:10000});
 const bitcoin=context.libs||context.module.exports;
-const seed=JSON.parse(fs.readFileSync(0,'utf8')).seed;
+const request=JSON.parse(fs.readFileSync(0,'utf8'));
+if(request.accounts) {
+ const output=request.accounts.map(({seed,path,mainnet,include_private})=>{
+  const root=bitcoin.HDNode.fromSeedHex(seed,mainnet?bitcoin.networks.bitcoin:bitcoin.networks.testnet);
+  const account=root.derivePath(path.replace(/h/g,"'"));
+  const fingerprint=root.getFingerprint().toString('hex');
+  const result={fingerprint,xpub:account.neutered().toBase58()};
+  if(include_private)result.xprv=account.toBase58();
+  return result;
+ });
+ process.stdout.write(JSON.stringify(output));
+ return;
+}
+const seed=request.seed;
 const cases=[];
 for(const [network,coin] of [['bitcoin',0],['signet',1]])for(const account of [0,1]) for(const purpose of [44,49,84,86]) {
  const parameters=coin===0?bitcoin.networks.bitcoin:bitcoin.networks.testnet;

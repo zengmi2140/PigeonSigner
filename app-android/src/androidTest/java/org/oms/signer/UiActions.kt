@@ -40,14 +40,14 @@ class UiActions(private val test: Instrumentation) {
         for(i in 0 until node.childCount)if(scroll(node.getChild(i),action))return true
         return false
     }
-    fun scrollToBottom() {
+    fun scrollToBottom(confirmText: String = "确认并签名") {
         val metrics=DisplayMetrics()
         @Suppress("DEPRECATION")
         test.targetContext.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
         var swipes=0
         while(swipes++<12) {
             test.waitForIdleSync()
-            var action=find(test.uiAutomation.rootInActiveWindow,"确认并签名")
+            var action=find(test.uiAutomation.rootInActiveWindow,confirmText)
             while(action!=null && !action.isClickable)action=action.parent
             if(action?.isEnabled==true)return
             val x=metrics.widthPixels/2f
@@ -69,7 +69,7 @@ class UiActions(private val test: Instrumentation) {
             inject(SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,toY)
             SystemClock.sleep(180)
         }
-        error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,"确认并签名")?.parent?.isEnabled}")
+        error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,confirmText)?.parent?.isEnabled}")
     }
     fun seek(text:String):AccessibilityNodeInfo {
         test.waitForIdleSync()

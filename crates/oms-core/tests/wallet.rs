@@ -36,7 +36,7 @@ fn establishes_bip84_wallet_matching_the_official_vector() {
         base58::decode_check(vector["account_zpub"].as_str().expect("zpub")).expect("b58");
     raw[..4].copy_from_slice(&XPUB_VERSION);
     let xpub = base58::encode_check(&raw);
-    let text = wallet.descriptor().to_string();
+    let text = wallet.descriptor().unwrap().to_string();
     assert!(
         text.starts_with(&format!("wpkh([73c5da0a/84'/0'/0']{xpub}/<0;1>/*)#")),
         "{text}"
@@ -71,7 +71,7 @@ fn test_networks_use_coin_type_one_and_test_addresses() {
     let signer = TestSeedSigner::new();
     let wallet = wallet(&signer, Network::Signet, 0);
     assert_eq!(wallet.account_path().to_string(), "m/84h/1h/0h");
-    assert!(wallet.descriptor().to_string().contains("]tpub"));
+    assert!(wallet.descriptor().unwrap().to_string().contains("]tpub"));
     let address = wallet
         .address(Chain::Receive, 0)
         .expect("address")
