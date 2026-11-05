@@ -160,11 +160,13 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
         }
         Spacer(Modifier.height(16.dp))
-        Segmented(listOf("单签", "多签"), if (multisig) 1 else 0, enabled = !state.busy) { tab ->
-            val selected = tab == 1
-            if (selected != multisig) {
-                multisig = selected
-                kind = if (selected) AccountType.P2WSH else AccountType.P2WPKH
+        if (!state.editingAccount) {
+            Segmented(listOf("单签", "多签"), if (multisig) 1 else 0, enabled = !state.busy) { tab ->
+                val selected = tab == 1
+                if (selected != multisig) {
+                    multisig = selected
+                    kind = if (selected) AccountType.P2WSH else AccountType.P2WPKH
+                }
             }
         }
         Label("地址类型")

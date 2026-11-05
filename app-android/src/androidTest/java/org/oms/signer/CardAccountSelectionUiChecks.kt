@@ -57,5 +57,26 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     ui.click("单签")
     ui.click("应用")
     check(applied == (0u to AccountType.P2WPKH))
-    return "PASS: card first account selection UI with public fixture"
+    for (cardMode in listOf(false, true)) {
+        applied = null
+        val editing = state.copy(cardMode = cardMode, editingAccount = true)
+        test.runOnMainSync {
+            activity.setContent {
+                androidx.compose.runtime.key(cardMode) {
+                    CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {
+                        AccountScreen(editing) { account, kind -> applied = account to kind }
+                    }
+                }
+            }
+        }
+        ui.seek("账户设置")
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)
+        ui.click("传统 P2PKH")
+        ui.click("账户编号加一")
+        ui.click(if (cardMode) "应用并贴卡" else "应用")
+        check(applied == (1u to AccountType.P2PKH))
+        UiSnapshots.capture(test, if (cardMode) "card-single-account-settings" else "seed-single-account-settings")
+    }
+    return "PASS: first wallet selection and single-signature account settings"
 }
