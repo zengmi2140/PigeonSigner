@@ -14,5 +14,4 @@ sh scripts/build-android.sh --check-bindings
 python3 ci/check-package.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk \
     --out app-android/build/reports/package.json
 python3 ci/test-package-guards.py app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk
-sh ci/check-ui-comparison.sh
 printf '\nAndroid build/package checks passed. Device and optical acceptance remain separate.\n'

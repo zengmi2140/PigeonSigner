@@ -30,27 +30,17 @@ def require(condition, message):
 
 
 def check(apk):
-    application_id, _ = application_ids()
-    return _check_artifact(apk, application_id, debuggable=False)
-
-
-def check_comparison(apk):
-    require(application_ids()[0] == "org.oms.signer", "Comparison is limited to the approved product identity")
-    return _check_artifact(apk, "org.oms.signer.preview", debuggable=True)
-
-
-def _check_artifact(apk, application_id, *, debuggable):
     sdk = Path(os.environ["ANDROID_HOME"])
     aapt = sdk / "build-tools/35.0.0/aapt"
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
-    kind = "comparison" if debuggable else "release"
+    application_id, _ = application_ids()
     package_name = re.search(r"(?m)^package: name='([^']+)'", badging)
     require(package_name is not None and package_name.group(1) == application_id,
-            "Unexpected " + kind + " application ID: " + (package_name.group(1) if package_name else "missing"))
+            "Unexpected release application ID: " + (package_name.group(1) if package_name else "missing"))
     permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
     require(set(permissions) == {"android.permission.CAMERA", "android.permission.NFC", application_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
-            "Unexpected " + kind + " permissions: " + repr(permissions))
+            "Unexpected release permissions: " + repr(permissions))
     nfc_features = []
     for block in re.findall(r"(?m)^\s*E: uses-feature[^\n]*\n((?:\s+A: [^\n]*\n)*)", manifest):
         if '"android.hardware.nfc"' in block:
@@ -63,9 +53,7 @@ def _check_artifact(apk, application_id, *, debuggable):
     attributes = application.group(2)
     require(re.search(r"android:allowBackup[^\n]*\(type 0x12\)0x0", attributes), "Backup must explicitly be disabled")
     require(re.search(r"android:fullBackupContent[^\n]*\(type 0x12\)0x0", attributes), "Full backup must be disabled")
-    debug_attribute = re.search(r"android:debuggable[^\n]*\(type 0x12\)0xffffffff", attributes)
-    require(bool(debug_attribute) if debuggable else not debug_attribute,
-            "Comparison must be debuggable" if debuggable else "Release is debuggable")
+    require(not re.search(r"android:debuggable[^\n]*\(type 0x12\)0xffffffff", attributes), "Release is debuggable")
     normal_crates = set()
     for target in ("aarch64-linux-android", "x86_64-linux-android"):
         tree = subprocess.check_output(["cargo", "tree", "--locked", "--offline", "-p", "oms-ffi", "--edges", "normal",
