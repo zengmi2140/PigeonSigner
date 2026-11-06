@@ -104,7 +104,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     test.runOnMainSync { host.cardReset.confirm() }
     check(host.state.value.cardReset?.stage == CardResetStage.CONFIRM) { "backup must be acknowledged before confirmation" }
     ui.seek("确认重置卡片")
-    ui.seek("恢复原钱包需要助记词，以及曾使用过的附加密码。")
+    ui.seek("恢复原钱包需要助记词，以及曾使用过的密码短语。")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
     UiSnapshots.capture(test,"15-reset-confirm")
     ui.click("我已备份，继续")

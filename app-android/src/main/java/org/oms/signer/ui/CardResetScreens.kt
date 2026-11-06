@@ -40,7 +40,7 @@ import org.oms.signer.bindings.CardResetOutcome
         when (view.stage) {
             CardResetStage.IDENTIFY -> {
                 Sub("重置会清除卡片中的钱包、PIN 和标签，操作无法撤销。")
-                HintCard("恢复原钱包需要助记词，以及曾使用过的附加密码。", kind = HintKind.DANGER)
+                HintCard("恢复原钱包需要助记词，以及曾使用过的密码短语。", kind = HintKind.DANGER)
                 SubtleCard {
                     Text("开始之前", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
                     Sub("先贴卡识别，只读取状态，不会清除内容，也不会发送 PIN。")
@@ -49,7 +49,7 @@ import org.oms.signer.bindings.CardResetOutcome
             }
             CardResetStage.CONFIRM -> {
                 Sub("重置会清除卡片中的钱包、PIN 和标签，操作无法撤销。")
-                HintCard("恢复原钱包需要助记词，以及曾使用过的附加密码。", kind = HintKind.DANGER)
+                HintCard("恢复原钱包需要助记词，以及曾使用过的密码短语。", kind = HintKind.DANGER)
                 SubtleCard {
                     Text("开始之前", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
                     Sub("请确认你已安全备份，并且正在使用正确的卡片。")

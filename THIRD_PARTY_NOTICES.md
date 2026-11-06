@@ -68,3 +68,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## 卡片品牌标志
+
+Android卡片选择页使用Satochip与Keycard官方公开图形，仅用于识别对应产品，不表示合作、授权认证或品牌方背书。品牌标志及商标属于各自权利人，不随本项目MIT/Apache-2.0许可重新授权。原色与形状不修改，来源、下载地址及文件摘要见`brandkit/card-wallet-logos.json`。
+
+Satochip标志来自 https://satochip.io/media-kit/ ，使用须遵循其品牌规则；采用官方黑色透明图形，不是将彩色图自行转为单色。Keycard标志来自 https://keycard.tech/en/developers/brand-assets ，采用其官方橙色图形。公开分发时仍应遵守权利人的品牌使用条款。

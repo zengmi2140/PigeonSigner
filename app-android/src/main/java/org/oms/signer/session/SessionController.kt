@@ -98,6 +98,8 @@ data class HostState(
     val prefixLength: Int = 0,
     val inputRevision: Long = 0,
     val passphraseLength: Int = 0,
+    val passphraseRevision: ULong = 0uL,
+    val passphraseReviewing: Boolean = false,
     val unicodeDigits: Int = 0,
     val passphraseUsed: Boolean = false,
     val receiveAddress: String? = null,
@@ -329,7 +331,7 @@ class SessionController(
             entry?.endImport()
             entry?.close()
             entry = SeedEntry()
-        }) { update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null, prefixLength = 0, inputRevision = it.inputRevision + 1, passphraseLength = 0, unicodeDigits = 0, passphraseUsed = false, error = null) } }
+        }) { update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null, prefixLength = 0, inputRevision = it.inputRevision + 1, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, passphraseUsed = false, error = null) } }
     }
 
     /** Only a completion handle is retained; camera/lifecycle owners stay in the UI. */
@@ -604,7 +606,7 @@ class SessionController(
         typedPassphrase?.close()
         typedPassphrase = SecretPassphrase()
         resetUnicode()
-        update { it.copy(page = HostPage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0) }
+        update { it.copy(page = HostPage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
     }
     fun startWords(total: Int, words: List<String>) {
         checkOwner()
@@ -747,26 +749,27 @@ class SessionController(
         checkOwner()
         if (!available() || state.value.page != HostPage.PASSPHRASE) return
         val input = requireNotNull(typedPassphrase)
-        if (input.appendScalar(point)) update { it.copy(passphraseLength = input.characterCount) }
+        if (state.value.passphraseReviewing) return
+        if (input.appendScalar(point)) update { it.copy(passphraseLength = input.characterCount, passphraseRevision = input.revision) }
         else update { it.copy(error = HostError.INVALID_CODEPOINT) }
     }
     fun deleteScalar() {
         checkOwner()
-        if (available() && state.value.page == HostPage.PASSPHRASE) {
+        if (available() && state.value.page == HostPage.PASSPHRASE && !state.value.passphraseReviewing) {
             typedPassphrase?.deleteLast()
-            update { it.copy(passphraseLength = typedPassphrase?.characterCount ?: 0) }
+            update { it.copy(passphraseLength = typedPassphrase?.characterCount ?: 0, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
         }
     }
     fun typeUnicodeDigit(digit: Int) {
         checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || digit !in 0..15 || unicodeLength == 6) return
+        if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.passphraseReviewing || digit !in 0..15 || unicodeLength == 6) return
         unicodeScalar = (unicodeScalar shl 4) or digit
         unicodeLength++
         update { it.copy(unicodeDigits = unicodeLength) }
     }
     fun deleteUnicodeDigit() {
         checkOwner()
-        if (available() && unicodeLength > 0) {
+        if (available() && !state.value.passphraseReviewing && unicodeLength > 0) {
             unicodeScalar = unicodeScalar ushr 4
             unicodeLength--
             update { it.copy(unicodeDigits = unicodeLength) }
@@ -784,20 +787,38 @@ class SessionController(
         if (!available()) return
         typedPassphrase?.clear()
         resetUnicode()
-        update { it.copy(passphraseLength = 0, unicodeDigits = 0) }
+        update { it.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
     }
     fun backToPassphraseChoice() {
         checkOwner()
         if (!available() || state.value.page != HostPage.PASSPHRASE) return
         typedPassphrase?.close(); typedPassphrase = null
         resetUnicode()
-        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, unicodeDigits = 0) }
+        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
+    }
+    fun readPassphrase(position: Int, revision: ULong): Int {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE) return -1
+        return typedPassphrase?.read(position, revision) ?: -1
     }
     fun submitTypedPassphrase() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.passphraseLength == 0 || unicodeLength != 0) return
+        if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.passphraseLength == 0 || unicodeLength != 0 || state.value.passphraseReviewing) return
+        requireNotNull(typedPassphrase).beginReview()
+        update { it.copy(passphraseReviewing = true, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
+    }
+    fun resumePassphraseEditing() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.passphraseReviewing) return
+        typedPassphrase?.resumeEditing()
+        update { it.copy(passphraseReviewing = false, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
+    }
+    fun confirmTypedPassphrase() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.passphraseReviewing) return
         val bytes = requireNotNull(typedPassphrase).takeBytes()
-        update { it.copy(passphraseLength = 0) }
+        typedPassphrase?.close(); typedPassphrase = null
+        update { it.copy(passphraseLength = 0, passphraseReviewing = false, passphraseRevision = 0uL) }
         choosePassphrase(bytes)
     }
     private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
@@ -870,7 +891,7 @@ class SessionController(
         clearInputBuffers()
         fingerprint = publicFingerprint
         val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
-        update { it.copy(page = HostPage.FINGERPRINT, fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, unicodeDigits = 0) }
+        update { it.copy(page = HostPage.FINGERPRINT, fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
     }
 
     fun confirmFingerprint() {

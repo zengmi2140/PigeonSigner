@@ -1,0 +1,18 @@
+[
+  {
+    "file": "brand_satochip.png",
+    "owner": "Satochip",
+    "official_page": "https://satochip.io/media-kit/",
+    "download": "https://drive.google.com/uc?export=download&id=1XB0A8OzHWbGvqx3ykkuCFlBcUvvb_hC1",
+    "sha256": "59424fb3083de62ea806a7d9f0627d297cd8483db8461e9464790074de85f632",
+    "handling": "Original pixels and colors, lossless PNG re-encoding only; displayed with equal-aspect scaling"
+  },
+  {
+    "file": "brand_keycard.png",
+    "owner": "Keycard",
+    "official_page": "https://keycard.tech/en/developers/brand-assets",
+    "download": "https://drive.google.com/uc?export=download&id=1l_h9UKrv9lPKhMMQjx8R9trSBXCcHZvf",
+    "sha256": "d4712528344f7d751368aaaa3ec6b63f3aae4c4f3c1ad1924688a470c77a7e3b",
+    "handling": "Original pixels and colors, lossless PNG re-encoding only; displayed with equal-aspect scaling"
+  }
+]

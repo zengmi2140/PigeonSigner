@@ -1,69 +1,57 @@
 package org.oms.signer.input
 
-/** Only mutable arrays carry input. Unicode normalization belongs to the Rust backend. */
+import org.oms.signer.bindings.PassphraseInput
+import org.oms.signer.bindings.SessionException
+
+/** Rust owns the input. The shell carries only scalar values and public progress. */
 internal class SecretPassphrase : AutoCloseable {
-    private var storage = ByteArray(64)
+    private val input = PassphraseInput()
     private var closed = false
-    var byteCount: Int = 0
-        private set
-    var characterCount: Int = 0
-        private set
+    private var reviewToken: ULong? = null
+    val characterCount: Int get() = if (closed) 0 else input.characterCount().toInt()
+    val revision: ULong get() = if (closed) 0uL else input.revision()
+    val reviewing: Boolean get() = reviewToken != null && !closed
 
     fun appendScalar(point: Int): Boolean {
         check(!closed) { "Input is closed" }
-        if (!Character.isValidCodePoint(point) || point in 0xd800..0xdfff) return false
-        val count = when {
-            point <= 0x7f -> 1
-            point <= 0x7ff -> 2
-            point <= 0xffff -> 3
-            else -> 4
-        }
-        val required = Math.addExact(byteCount, count)
-        if (required > storage.size) {
-            val capacity = maxOf(required, (storage.size.toLong() * 2).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-            val next = ByteArray(capacity)
-            System.arraycopy(storage, 0, next, 0, byteCount)
-            storage.fill(0)
-            storage = next
-        }
-        // Byte-only UTF-8 transport avoids creating secret UTF-16 arrays in the shell.
-        when (count) {
-            1 -> put(point)
-            2 -> { put(0xc0 or (point ushr 6)); put(0x80 or (point and 0x3f)) }
-            3 -> {
-                put(0xe0 or (point ushr 12)); put(0x80 or ((point ushr 6) and 0x3f))
-                put(0x80 or (point and 0x3f))
-            }
-            4 -> {
-                put(0xf0 or (point ushr 18)); put(0x80 or ((point ushr 12) and 0x3f))
-                put(0x80 or ((point ushr 6) and 0x3f)); put(0x80 or (point and 0x3f))
-            }
-        }
-        characterCount++
-        return true
+        if (point !in 0..0x10ffff || point in 0xd800..0xdfff || reviewing) return false
+        return try { input.appendScalar(point.toUInt()); true } catch (_: SessionException) { false }
     }
-    private fun put(value: Int) { storage[byteCount++] = value.toByte() }
-
     fun deleteLast(): Boolean {
         check(!closed) { "Input is closed" }
-        if (byteCount == 0) return false
-        var start = byteCount - 1
-        while (start > 0 && (storage[start].toInt() and 0xc0) == 0x80) start--
-        java.util.Arrays.fill(storage, start, byteCount, 0.toByte())
-        byteCount = start
-        characterCount--
-        return true
+        if (characterCount == 0 || reviewing) return false
+        return try { input.deleteLast(); true } catch (_: SessionException) { false }
     }
-    /** Explicit ownership transfer; the caller must clear the returned array in finally. */
+    fun read(position: Int, expectedRevision: ULong): Int {
+        if (closed || position < 0) return -1
+        return input.readScalar(position.toUInt(), expectedRevision)?.toInt() ?: -1
+    }
+    fun beginReview() {
+        check(!closed) { "Input is closed" }
+        reviewToken = input.beginReview()
+    }
+    fun resumeEditing() {
+        if (closed) return
+        input.resumeEditing()
+        reviewToken = null
+    }
+    /** One reviewed revision transfers ownership. The caller must fill(0) in finally. */
     fun takeBytes(): ByteArray {
         check(!closed) { "Input is closed" }
-        return try { storage.copyOf(byteCount) } finally { clear() }
+        val token = checkNotNull(reviewToken) { "Input must be reviewed" }
+        return try { input.takeConfirmed(token) } finally { reviewToken = null }
     }
     fun clear() {
-        storage.fill(0)
-        byteCount = 0
-        characterCount = 0
+        if (closed) return
+        input.clear()
+        reviewToken = null
     }
-    override fun close() { clear(); closed = true }
+    override fun close() {
+        if (closed) return
+        input.endInput()
+        input.destroy()
+        reviewToken = null
+        closed = true
+    }
     override fun toString(): String = "<redacted>"
 }

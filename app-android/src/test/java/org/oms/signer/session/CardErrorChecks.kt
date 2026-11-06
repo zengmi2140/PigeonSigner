@@ -73,6 +73,6 @@ fun main() {
     check(!cardSigningPrompt(resume = true, sessionPin = false).contains("无需"))
 
     check(hostErrorFor(SessionException.InvalidPassphrase(), cardContext = false) == HostError.INVALID_PASSPHRASE)
-    check(hostErrorMessage(HostError.INVALID_PASSPHRASE).contains("Passphrase"))
+    check(hostErrorMessage(HostError.INVALID_PASSPHRASE).contains("密码短语"))
     println("PASS: card error matrix, safe action policy, NFC availability and seed error copy")
 }

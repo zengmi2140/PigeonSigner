@@ -178,7 +178,7 @@ open class HostInstrumentation : Instrumentation() {
                 await { val s = current.session.state.value; !s.busy && s.wordCount == 12 }
                 typedClick(current, "确认并校验")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "输入附加密码")
+                typedClick(current, "输入密码短语")
                 await { current.session.state.value.page == HostPage.PASSPHRASE }
                 typedClick(current, "键 a")
                 await { current.session.state.value.passphraseLength == 1 }
@@ -302,7 +302,7 @@ open class HostInstrumentation : Instrumentation() {
                 typedClick(current, "确认并校验")
                 await { !current.session.state.value.busy && current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
                 if (points.isEmpty()) typedClick(current, "不使用") else {
-                    typedClick(current, "输入附加密码")
+                    typedClick(current, "输入密码短语")
                     typedClick(current, "Unicode 码点")
                     for (index in 0 until points.size) {
                         val point = points[index]
@@ -313,7 +313,7 @@ open class HostInstrumentation : Instrumentation() {
                         typedClick(current, "确认码点")
                         await { current.session.state.value.passphraseLength == index + 1 }
                     }
-                    typedClick(current, "提交 passphrase")
+                    typedClick(current, "核对密码短语")
                 }
                 await { !current.session.state.value.busy && current.session.state.value.page == HostPage.FINGERPRINT }
                 check(current.session.state.value.fingerprint == fingerprint) { "external fingerprint mismatch: $id" }

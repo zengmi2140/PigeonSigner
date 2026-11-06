@@ -461,6 +461,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     badge: String? = null,
     icon: String? = null,
     appIcon: IconKind? = null,
+    brandResource: Int? = null,
     accented: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -480,6 +481,10 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        brandResource?.let {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(it), contentDescription = null,
+                modifier = Modifier.size(36.dp), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        }
         icon?.let { ModeIcon(it, enabled) }
         appIcon?.let {
             Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Icon(it, AirmailBlue, size = 22.dp) }
@@ -844,12 +849,17 @@ enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, CARD,
                 drawRect(color, Offset(15.5f * u, 15.5f * u), Size(2.5f * u, 2.5f * u))
             }
             IconKind.SETTINGS -> {
-                drawCircle(color, 2.8f * u, Offset(10 * u, 10 * u), style = stroke)
-                for (angle in 0 until 8) {
-                    val r = Math.toRadians(angle * 45.0)
-                    val c = Math.cos(r).toFloat(); val s = Math.sin(r).toFloat()
-                    drawLine(color, Offset((10 + 5.5f * c) * u, (10 + 5.5f * s) * u), Offset((10 + 8f * c) * u, (10 + 8f * s) * u), 1.7f * u)
+                val gear = Path()
+                for (i in 0 until 32) {
+                    val radius = if (i % 4 in 1..2) 8.5f else 6.6f
+                    val angle = Math.toRadians(i * 360.0 / 32 - 90)
+                    val x = (10 + radius * Math.cos(angle).toFloat()) * u
+                    val y = (10 + radius * Math.sin(angle).toFloat()) * u
+                    if (i == 0) gear.moveTo(x, y) else gear.lineTo(x, y)
                 }
+                gear.close()
+                drawPath(gear, color, style = stroke)
+                drawCircle(color, 2.8f * u, Offset(10 * u, 10 * u), style = stroke)
             }
         }
     }

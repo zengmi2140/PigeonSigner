@@ -127,10 +127,19 @@ fun checkTypedSession() = runBlocking {
     check(session.state.value.passphraseLength == 6)
     session.dismissError()
     session.submitTypedPassphrase(); idle()
+    check(session.state.value.page == HostPage.PASSPHRASE && session.state.value.passphraseReviewing)
+    val lockedRevision = session.state.value.passphraseRevision
+    session.typeScalar(0x41)
+    check(session.state.value.passphraseLength == 6)
+    session.resumePassphraseEditing()
+    check(!session.state.value.passphraseReviewing && session.state.value.passphraseLength == 6)
+    check(session.readPassphrase(0, lockedRevision) == -1)
+    session.submitTypedPassphrase()
+    session.confirmTypedPassphrase(); idle()
     val secretFingerprint = session.state.value.fingerprint
     checkNotNull(secretFingerprint)
     check(secretFingerprint.length == 8 && secretFingerprint.all { it in "0123456789abcdef" })
-    check(secretFingerprint != "73c5da0a" && session.state.value.passphraseUsed)
+    check(secretFingerprint == "b4e3f5ed" && session.state.value.passphraseUsed) { "fingerprint differs from fixed external seed-ui TREZOR vector" }
     session.beginImport(); idle()
     check(session.state.value.page == HostPage.IMPORT && session.state.value.wordCount == 0)
 
@@ -146,9 +155,9 @@ fun checkTypedSession() = runBlocking {
     session.deleteScalar()
     check(session.state.value.passphraseLength == 0)
     session.typeScalar(0x42)
-    val abandoned = privateBuffer(session, "typedPassphrase")
+    val abandoned = privatePassphrase(session)
     session.backToPassphraseChoice()
-    check(abandoned.all { it == 0.toByte() })
+    check(abandoned.characterCount == 0)
     check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && session.state.value.passphraseLength == 0)
     session.choosePassphrase(byteArrayOf()); idle()
     check(session.state.value.fingerprint == "73c5da0a" && !session.state.value.passphraseUsed)
@@ -171,10 +180,14 @@ fun checkTypedSession() = runBlocking {
         if (points.isEmpty()) session.choosePassphrase(byteArrayOf()) else {
             session.showPassphraseEntry()
             for (point in points) session.typeScalar(point)
-            val buffer = privateBuffer(session, "typedPassphrase")
-            check(buffer.any { it != 0.toByte() })
+            val buffer = privatePassphrase(session)
+            check(buffer.characterCount == points.size)
+            val revision = session.state.value.passphraseRevision
+            points.forEachIndexed { index, point -> check(session.readPassphrase(index, revision) == point) }
             session.submitTypedPassphrase()
-            check(buffer.all { it == 0.toByte() }) { "transfer retained input" }
+            check(session.state.value.passphraseReviewing && buffer.characterCount == points.size)
+            session.confirmTypedPassphrase()
+            check(buffer.characterCount == 0) { "confirmed transfer retained input" }
         }
         idle()
         check(session.state.value.fingerprint == fingerprint) { "external fingerprint: $id" }
@@ -195,21 +208,21 @@ fun checkTypedSession() = runBlocking {
     session.startWords(12, words); idle()
     repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle(); session.confirmWords(); idle()
     session.showPassphraseEntry(); session.typeScalar(0x41); session.typeUnicodeDigit(15)
-    val ended = privateBuffer(session, "typedPassphrase")
+    val ended = privatePassphrase(session)
     exited = false; session.endSession()
-    check(ended.all { it == 0.toByte() })
+    check(ended.characterCount == 0 && ended.read(0, 0uL) == -1)
     withTimeout(5000) { while (!exited) delay(1) }
     session = SessionController(true, dispatcher, { exited = true })
     session.beginImport(); idle(); session.startWords(12, words); idle()
     repeat(11) { session.selectWord(0); idle() }; session.selectWord(3); idle(); session.confirmWords(); idle()
     session.showPassphraseEntry(); session.typeScalar(65)
-    val failedBuffer = privateBuffer(session, "typedPassphrase")
+    val failedBuffer = privatePassphrase(session)
     val entry = SessionController::class.java.getDeclaredField("entry").apply { isAccessible = true }.get(session)
         as org.oms.signer.bindings.SeedEntry
     entry.endImport()
-    session.submitTypedPassphrase(); idle()
+    session.submitTypedPassphrase(); session.confirmTypedPassphrase(); idle()
     check(session.state.value.error == HostError.INTERNAL) // Native InvalidState after test-only early close.
-    check(session.state.value.passphraseLength == 0 && failedBuffer.all { it == 0.toByte() })
+    check(session.state.value.passphraseLength == 0 && failedBuffer.characterCount == 0)
     session.endSession()
     withTimeout(5000) { while (session.state.value.busy) delay(1) }
     println("PASS: 7 external seed UI fingerprint/address vectors, NFKD, 12/24 checksums, positional corrections, confirm-then-validate, count switch, transfer/cancel/restart/end wiping")
@@ -234,3 +247,6 @@ private fun checkPublicStateHoldsNoWords() {
         check(field.type !in setOf(IntArray::class.java, ShortArray::class.java, CharArray::class.java)) { "array field ${field.name}" }
     }
 }
+
+private fun privatePassphrase(session: SessionController): org.oms.signer.input.SecretPassphrase =
+    SessionController::class.java.getDeclaredField("typedPassphrase").apply { isAccessible = true }.get(session) as org.oms.signer.input.SecretPassphrase

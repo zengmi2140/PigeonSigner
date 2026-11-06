@@ -272,7 +272,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     check(host.cardInit.displayedWord(0) == -1)
-    ui.click("不使用 passphrase")
+    ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
     if (UiSnapshots.enabled) {
         val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
@@ -364,7 +364,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
     ui.click("确认并校验")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
-    ui.click("不使用 passphrase")
+    ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek("64d6b690")
     ui.click("一致，继续")

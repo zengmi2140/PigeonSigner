@@ -8,6 +8,7 @@ mod factory_reset;
 mod generation;
 mod identity;
 mod initialization;
+mod newpassphrase;
 mod review;
 mod secret;
 mod session;
@@ -25,7 +26,7 @@ pub use initialization::{
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,
-    CardSetupSession, PendingCardPin, SeedEntry, Transaction, WalletSession,
+    CardSetupSession, PassphraseInput, PendingCardPin, SeedEntry, Transaction, WalletSession,
 };
 pub use types::{
     AccountExportView, AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork,
@@ -71,3 +72,7 @@ pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};
 #[cfg(test)]
 #[path = "../tests/unit/entropy.rs"]
 mod entropy_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/passphrase.rs"]
+mod passphrase_tests;

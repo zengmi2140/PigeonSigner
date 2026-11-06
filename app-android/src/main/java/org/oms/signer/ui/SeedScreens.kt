@@ -255,12 +255,12 @@ internal class WordEntryControls(
 /** K4: passphrase is an explicit step; skipping submits an empty passphrase. */
 @Composable internal fun PassphraseChoice(state: HostState, session: SessionController) {
     Page {
-        Sub("附加密码会创建不同的钱包。恢复钱包时，需要使用相同的附加密码。")
-        Tiny("请妥善保管附加密码，遗忘后无法找回对应的钱包。", center = true)
+        Sub("密码短语会创建不同的钱包。恢复钱包时，需要使用相同的密码短语。")
+        Tiny("请妥善保管密码短语，遗忘后无法找回对应的钱包。", center = true)
         ModeCard("不使用", "继续使用助记词钱包", enabled = !state.busy, icon = "○") {
             session.choosePassphrase(ByteArray(0))
         }
-        ModeCard("输入附加密码", "使用已有的 passphrase", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
+        ModeCard("输入密码短语", "使用已有的密码短语", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
     }
 }
 
@@ -276,27 +276,48 @@ internal class PassphraseKeys(
     val commitUnicode: () -> Unit,
     val clear: () -> Unit,
     val back: () -> Unit,
+    val inputContext: Any? = null,
+    val revision: ULong = 0uL,
+    val read: (Int, ULong) -> Int = { _, _ -> -1 },
 )
 
-/** K5: only wipeable UTF-8 bytes enter Rust; nothing typed is ever rendered as content. */
+/** Input is owned by Rust; the panel confirms the frozen revision before derivation. */
 @Composable internal fun PassphraseKeyboard(state: HostState, session: SessionController) {
     Page(compactHeight = 660.dp * LocalDensity.current.fontScale, foot = {
-        PassphraseKeypad(PassphraseKeys(state.passphraseLength, state.unicodeDigits, !state.busy,
+        PassphraseKeypad(PassphraseKeys(state.passphraseLength, state.unicodeDigits, !state.busy && !state.passphraseReviewing,
             session::typeScalar, session::deleteScalar, session::typeUnicodeDigit, session::deleteUnicodeDigit,
-            session::commitUnicode, session::clearPassphrase, session::backToPassphraseChoice))
-        Primary("提交 passphrase", enabled = !state.busy && state.passphraseLength > 0 && state.unicodeDigits == 0,
+            session::commitUnicode, session::clearPassphrase, session::backToPassphraseChoice,
+            revision = state.passphraseRevision, read = session::readPassphrase))
+        Primary("核对密码短语", enabled = !state.busy && !state.passphraseReviewing && state.passphraseLength > 0 && state.unicodeDigits == 0,
             onClick = session::submitTypedPassphrase)
     }) {
-        Sub("内容不会显示，只在本次会话中使用。")
+        Sub("密码短语不保存到本机，仅用于本次会话。")
+    }
+    if (state.passphraseReviewing && state.foreground) PassphraseReviewPanel(state.passphraseLength, state.passphraseRevision,
+        session::readPassphrase, !state.busy, session::resumePassphraseEditing, session::confirmTypedPassphrase)
+}
+
+@Composable internal fun PassphraseReviewPanel(length: Int, revision: ULong, read: (Int, ULong) -> Int,
+    enabled: Boolean, edit: () -> Unit, confirm: () -> Unit) {
+    Sheet(onDismiss = edit) {
+        Title("核对密码短语")
+        PassphraseDisplay(length, revision, true, read)
+        Tiny("空格以 ␣ 标记，不可见字符与组合标记显示码点。标记不会写入密码短语。")
+        Sub("请核对大小写、空格和符号。恢复钱包时需要使用相同的密码短语，请另行可靠备份。")
+        Primary("确认并继续", enabled = enabled, onClick = confirm)
+        Ghost("返回修改", enabled = enabled, onClick = edit)
     }
 }
 
 @Composable internal fun ColumnScope.PassphraseKeypad(keys: PassphraseKeys) {
     var tab by remember { mutableStateOf(0) }
-    Text(if (keys.length == 0) "未输入" else "●".repeat(keys.length.coerceAtMost(40)) +
-        if (keys.length > 40) "…" else "", Modifier.padding(top = 6.dp),
-        fontFamily = FontFamily.Monospace, fontSize = 20.sp, color = if (keys.length == 0) Faint else Ink)
-    Tiny("${keys.length} 个字符 · 内容不显示")
+    var revealed by remember(keys.inputContext, keys.length == 0) { mutableStateOf(false) }
+    if (keys.length == 0) Tiny("未输入")
+    PassphraseDisplay(keys.length, keys.revision, revealed, keys.read)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Tiny("${keys.length} 个字符", Modifier.weight(1f))
+        Chip(if (revealed) "隐藏密码短语" else "显示密码短语", enabled = keys.enabled && keys.length > 0) { revealed = !revealed }
+    }
     Divider()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth < 450.dp * LocalDensity.current.fontScale) {
@@ -366,7 +387,7 @@ internal class PassphraseKeys(
         Tiny("主密钥指纹", center = true)
         Spacer(Modifier.height(8.dp))
         Tiny("确认一致后，继续设置账户。", center = true)
-        if (state.passphraseUsed) Tiny("已使用 passphrase", center = true)
+        if (state.passphraseUsed) Tiny("已使用密码短语", center = true)
     }
 }
 

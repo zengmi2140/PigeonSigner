@@ -102,7 +102,7 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
 internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
     HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
-    HostError.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
+    HostError.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
     HostError.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
     HostError.INVALID_CARD_IDENTITY -> "卡片身份校验失败：与本会话锁定的卡片不一致，或卡片返回的身份与本次握手不符，可能存在中间人。通道已关闭，不会接受新的卡片身份。若发生在会话首次贴卡，本次 PIN 可能已暴露。如需换卡，请结束会话后重新开始。"

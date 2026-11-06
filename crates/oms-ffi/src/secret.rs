@@ -7,7 +7,7 @@ use std::{
     fmt,
     sync::{Arc, Mutex, Weak, atomic::AtomicBool},
 };
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 #[derive(uniffi::Object)]
 pub struct SeedEntry {
@@ -51,6 +51,52 @@ impl SessionPin {
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
         self.0.as_slice() == other.0.as_slice()
+    }
+}
+
+/// Secret passphrase input kept as Unicode scalar values until one confirmed
+/// revision is exported as UTF-8 bytes.
+#[derive(uniffi::Object)]
+pub struct PassphraseInput {
+    pub(crate) state: Mutex<PassphraseState>,
+}
+
+pub(crate) struct PassphraseState {
+    pub(crate) scalars: Zeroizing<Vec<u32>>,
+    pub(crate) length: usize,
+    pub(crate) status: PassphraseStatus,
+    pub(crate) revision: u64,
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) enum PassphraseStatus {
+    Editing,
+    Reviewing,
+    Consumed,
+    Closed,
+}
+
+impl PassphraseState {
+    pub(crate) fn new() -> Self {
+        Self {
+            scalars: Zeroizing::new(vec![0; 32]),
+            length: 0,
+            status: PassphraseStatus::Editing,
+            revision: 0,
+        }
+    }
+
+    pub(crate) fn bump_revision(&mut self) {
+        match self.revision.checked_add(1) {
+            Some(next) => self.revision = next,
+            None => self.close(),
+        }
+    }
+
+    pub(crate) fn close(&mut self) {
+        self.scalars.as_mut_slice().zeroize();
+        self.length = 0;
+        self.status = PassphraseStatus::Closed;
     }
 }
 
@@ -179,6 +225,21 @@ impl fmt::Debug for SessionPin {
         f.write_str("<redacted>")
     }
 }
+impl fmt::Debug for PassphraseInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for PassphraseState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+impl fmt::Debug for PassphraseStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
 impl fmt::Debug for WalletState {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
@@ -249,6 +310,14 @@ impl Drop for WalletSession {
 impl Drop for PendingCardPin {
     fn drop(&mut self) {
         self.pin.get_mut().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+impl Drop for PassphraseInput {
+    fn drop(&mut self) {
+        self.state
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .close();
     }
 }
 

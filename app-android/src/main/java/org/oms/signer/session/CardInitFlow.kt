@@ -145,6 +145,8 @@ data class CardInitView(
     val prefixLength: Int = 0,
     val inputRevision: Long = 0,
     val passphraseLength: Int = 0,
+    val passphraseRevision: ULong = 0uL,
+    val passphraseReviewing: Boolean = false,
     val unicodeDigits: Int = 0,
     val passphraseUsed: Boolean = false,
     val account: CardInitAccount? = null,
@@ -599,7 +601,7 @@ class CardInitFlow internal constructor(
         if (!ready(CardInitStage.PASSPHRASE_CHOICE)) return
         closeDrafts()
         draft = SecretPassphrase()
-        publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0, notice = null))
+        publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, notice = null))
     }
 
     private fun activeDraft(): SecretPassphrase? = when (view.stage) {
@@ -608,19 +610,20 @@ class CardInitFlow internal constructor(
         else -> null
     }
 
-    private fun passphraseInput() = ready(CardInitStage.PASSPHRASE) || ready(CardInitStage.PASSPHRASE_REPEAT)
+    private fun passphraseStage() = ready(CardInitStage.PASSPHRASE) || ready(CardInitStage.PASSPHRASE_REPEAT)
+    private fun passphraseInput() = passphraseStage() && !view.passphraseReviewing
 
     fun typeScalar(point: Int) {
         if (!passphraseInput()) return
         val input = activeDraft() ?: return
-        if (input.appendScalar(point)) publish(view.copy(passphraseLength = input.characterCount, notice = null))
+        if (input.appendScalar(point)) publish(view.copy(passphraseLength = input.characterCount, passphraseRevision = input.revision, notice = null))
         else publish(view.copy(notice = CardInitNotice(CardInitProblem.INVALID_CODEPOINT)))
     }
 
     fun deleteScalar() {
         if (!passphraseInput()) return
         activeDraft()?.deleteLast()
-        publish(view.copy(passphraseLength = activeDraft()?.characterCount ?: 0))
+        publish(view.copy(passphraseLength = activeDraft()?.characterCount ?: 0, passphraseRevision = activeDraft()?.revision ?: 0uL))
     }
 
     fun typeUnicodeDigit(digit: Int) {
@@ -649,28 +652,42 @@ class CardInitFlow internal constructor(
         if (!passphraseInput()) return
         activeDraft()?.clear()
         resetUnicode()
-        publish(view.copy(passphraseLength = 0, unicodeDigits = 0))
+        publish(view.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0))
     }
 
+    fun readPassphrase(position: Int, revision: ULong): Int {
+        if (!passphraseStage()) return -1
+        return activeDraft()?.read(position, revision) ?: -1
+    }
     fun submitPassphrase() {
         if (!passphraseInput() || view.passphraseLength == 0 || unicodeLength != 0) return
+        activeDraft()?.beginReview() ?: return
+        publish(view.copy(passphraseReviewing = true, passphraseRevision = activeDraft()?.revision ?: 0uL))
+    }
+    fun resumePassphraseEditing() {
+        if (!passphraseStage() || !view.passphraseReviewing) return
+        activeDraft()?.resumeEditing()
+        publish(view.copy(passphraseReviewing = false, passphraseRevision = activeDraft()?.revision ?: 0uL))
+    }
+    fun confirmPassphrase() {
+        if (!passphraseStage() || !view.passphraseReviewing || view.passphraseLength == 0 || unicodeLength != 0) return
         if (view.stage == CardInitStage.PASSPHRASE && view.source == CardInitSource.GENERATE) {
             repeatDraft?.close()
             repeatDraft = SecretPassphrase()
-            publish(view.copy(stage = CardInitStage.PASSPHRASE_REPEAT, passphraseLength = 0, unicodeDigits = 0, notice = null))
+            publish(view.copy(stage = CardInitStage.PASSPHRASE_REPEAT, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, notice = null))
             return
         }
         if (view.stage == CardInitStage.PASSPHRASE_REPEAT) {
             val first = requireNotNull(draft).takeBytes()
             val second = try { requireNotNull(repeatDraft).takeBytes() } catch (failure: Exception) { first.fill(0); throw failure }
             closeDrafts()
-            publish(view.copy(passphraseLength = 0))
+            publish(view.copy(passphraseLength = 0, passphraseReviewing = false))
             finishGeneration(first, second)
             return
         }
         val bytes = requireNotNull(draft).takeBytes()
         closeDrafts()
-        publish(view.copy(passphraseLength = 0))
+        publish(view.copy(passphraseLength = 0, passphraseReviewing = false))
         chooseBackupPassphrase(bytes)
     }
 
@@ -698,7 +715,7 @@ class CardInitFlow internal constructor(
     private fun reenterPassphrase(problem: CardInitProblem) {
         closeDrafts()
         draft = SecretPassphrase()
-        publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0,
+        publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0,
             notice = CardInitNotice(problem)))
     }
 
@@ -722,7 +739,7 @@ class CardInitFlow internal constructor(
             stop(IllegalStateException("Initialization account does not match the session"))
             return
         }
-        publish(view.copy(stage = next, account = account, passphraseUsed = used, passphraseLength = 0,
+        publish(view.copy(stage = next, account = account, passphraseUsed = used, passphraseLength = 0, passphraseReviewing = false,
             unicodeDigits = 0, notice = null))
         if (next == CardInitStage.IDENTIFY && profile == CardProfile.V0_16) prepareWrite()
     }
@@ -732,11 +749,11 @@ class CardInitFlow internal constructor(
             ready(CardInitStage.PASSPHRASE_REPEAT) -> {
                 closeDrafts()
                 draft = SecretPassphrase()
-                publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, unicodeDigits = 0))
+                publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0))
             }
             ready(CardInitStage.PASSPHRASE) -> {
                 closeDrafts()
-                publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, passphraseLength = 0, unicodeDigits = 0))
+                publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0))
             }
         }
     }
@@ -1302,8 +1319,8 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notic
     CardInitProblem.INVALID_CHECKSUM -> "词数或校验和不正确，已清除已输入的词。请核对备份后重新输入。"
     CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
     CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
-    CardInitProblem.INVALID_PASSPHRASE -> "Passphrase 编码无效，请使用内置键盘重新输入。"
-    CardInitProblem.PASSPHRASE_MISMATCH -> "两次输入的 passphrase 不一致，已清除。请重新输入两次。"
+    CardInitProblem.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
+    CardInitProblem.PASSPHRASE_MISMATCH -> "两次输入的密码短语不一致，已清除。请重新输入两次。"
     CardInitProblem.INVALID_PIN -> "PIN 必须是 4 到 16 位数字，请重新输入。"
     CardInitProblem.PIN_MISMATCH -> "两次输入的新 PIN 不一致，已清除。请重新设置。"
     CardInitProblem.WRONG_PIN -> if (notice.detail >= 0) "卡片拒绝了这个 PIN，没有自动重试。剩余 ${notice.detail} 次机会；次数用完卡片会锁定。"

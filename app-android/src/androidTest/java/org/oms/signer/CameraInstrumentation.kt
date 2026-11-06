@@ -78,18 +78,18 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.IMPORT}
     repeat(3) {
         click("扫描种子二维码")
-        await {activity.session.state.value.page==HostPage.SEED_SCAN && node("相机已开启")!=null}
+        await {activity.session.state.value.page==HostPage.SEED_SCAN && activity.session.state.value.scanCameraRunning}
         // No image is captured or interpreted as an acceptance vector here.
         click("返回")
         await {activity.session.state.value.page==HostPage.IMPORT}
     }
     click("扫描种子二维码")
-    await {activity.session.state.value.page==HostPage.SEED_SCAN && node("相机已开启")!=null}
+    await {activity.session.state.value.page==HostPage.SEED_SCAN && activity.session.state.value.scanCameraRunning}
     UiSnapshots.capture(test,"06-seed-scan")
     // External Home/resume now terminates the process and is covered by LifecycleUiChecks.
     test.runOnMainSync { activity.session.requestEnd() }
     click("继续使用")
-    await {activity.session.state.value.foreground && node("相机已开启")!=null}
+    await {activity.session.state.value.foreground && activity.session.state.value.scanCameraRunning}
     if(accountSuite) {
         val candidate=org.oms.signer.bindings.SeedEntry()
         repeat(11) {candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
@@ -118,9 +118,9 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("继续")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
     click("扫描交易")
-    await {activity.session.state.value.page==HostPage.PSBT_SCAN && node("相机已开启")!=null}
+    await {activity.session.state.value.page==HostPage.PSBT_SCAN && activity.session.state.value.scanCameraRunning}
     click("重新开始")
-    await {node("相机已开启")!=null}
+    await {activity.session.state.value.scanCameraRunning}
     click("返回")
     await {activity.session.state.value.page==HostPage.WALLET}
     UiSnapshots.capture(test,"18-wallet")

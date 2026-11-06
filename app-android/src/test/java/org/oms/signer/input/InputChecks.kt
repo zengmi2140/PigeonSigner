@@ -58,13 +58,22 @@ fun main() {
             val input = SecretPassphrase()
             check(input.appendScalar(point))
             check(input.characterCount == 1)
-            val before = storage(input)
+            val revision = input.revision
+            check(input.read(0, revision) == point)
+            var unreviewed = false
+            try { input.takeBytes() } catch (_: IllegalStateException) { unreviewed = true }
+            check(unreviewed && input.characterCount == 1)
+            input.beginReview()
+            check(!input.appendScalar(0x41) && !input.deleteLast())
+            input.resumeEditing()
+            check(input.read(0, revision) == -1 && input.characterCount == 1)
+            input.beginReview()
             val owned = input.takeBytes()
-            check(owned.contentEquals(expected))
-            check(before.all { it == 0.toByte() })
-            owned.fill(0)
+            try { check(owned.contentEquals(expected)) } finally { owned.fill(0) }
+            check(input.characterCount == 0)
+            input.clear()
             check(input.appendScalar(point) && input.deleteLast())
-            check(input.byteCount == 0 && input.characterCount == 0 && storage(input).all { it == 0.toByte() })
+            check(input.characterCount == 0)
             input.close()
         }
     } finally { fixture.close() }
@@ -72,21 +81,19 @@ fun main() {
     val input = SecretPassphrase()
     check(input.toString() == "<redacted>")
     check(!input.appendScalar(-1) && !input.appendScalar(0xd800) && !input.appendScalar(0xdfff) && !input.appendScalar(0x110000))
-    val first = storage(input)
     repeat(80) { check(input.appendScalar(0x41)) }
     check(input.toString() == "<redacted>")
-    check(first.all { it == 0.toByte() })
     check(input.appendScalar(0x10348))
-    val current = storage(input)
-    check(input.deleteLast() && input.characterCount == 80 && input.byteCount == 80)
-    check((80 until 84).all { current[it] == 0.toByte() })
+    check(input.deleteLast() && input.characterCount == 80)
+    input.beginReview()
     val owned = input.takeBytes()
-    check(owned.size == 80 && owned.all { it == 65.toByte() })
-    check(current.all { it == 0.toByte() } && input.characterCount == 0)
-    owned.fill(0)
+    try { check(owned.size == 80 && owned.all { it == 65.toByte() }) } finally { owned.fill(0) }
+    check(input.characterCount == 0)
+    input.clear()
     check(input.appendScalar(0))
+    val oldRevision = input.revision
     input.close()
-    check(storage(input).all { it == 0.toByte() })
+    check(input.characterCount == 0 && input.read(0, oldRevision) == -1)
     input.close()
     var rejected = false
     try { input.appendScalar(0x41) } catch (_: IllegalStateException) { rejected = true }
@@ -94,21 +101,20 @@ fun main() {
     val combining = SecretPassphrase()
     check(combining.appendScalar(0x65) && combining.appendScalar(0x301))
     check(combining.characterCount == 2 && combining.deleteLast())
+    combining.beginReview()
     val unnormalized = combining.takeBytes()
-    check(unnormalized.contentEquals(byteArrayOf(0x65)))
-    unnormalized.fill(0)
+    try { check(unnormalized.contentEquals(byteArrayOf(0x65))) } finally { unnormalized.fill(0) }
     combining.close()
-    val broken = SecretPassphrase()
-    check(broken.appendScalar(0x41))
-    val abandonedStorage = storage(broken)
-    // Test-only corruption makes the standard-library copy fail before returning ownership.
-    val count = broken.javaClass.getDeclaredField("byteCount")
-    count.isAccessible = true
-    count.setInt(broken, -1)
-    var copyFailed = false
-    try { broken.takeBytes() } catch (_: NegativeArraySizeException) { copyFailed = true }
-    check(copyFailed && abandonedStorage.all { it == 0.toByte() })
-    broken.close()
+    val cleared = SecretPassphrase()
+    check(cleared.appendScalar(0x41))
+    cleared.beginReview()
+    val frozen = cleared.revision
+    cleared.clear()
+    check(cleared.characterCount == 0 && !cleared.reviewing && cleared.read(0, frozen) == -1)
+    var stale = false
+    try { cleared.takeBytes() } catch (_: IllegalStateException) { stale = true }
+    check(stale)
+    cleared.close()
     checkTypedSession()
-    println("PASS: official wordlist, prefix constraints, 17 independent UTF-8 boundary vectors, erased growth/delete/transfer/close and redacted diagnostics")
+    println("PASS: official wordlist, prefix constraints, 17 independent UTF-8 boundary vectors, Rust-owned growth/delete/review/transfer/close and redacted diagnostics")
 }

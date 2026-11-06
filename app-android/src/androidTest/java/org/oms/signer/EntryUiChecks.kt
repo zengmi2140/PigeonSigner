@@ -55,9 +55,11 @@ fun checkEntryUi(test: Instrumentation): String {
     checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
     check(window.bottom-warning.bottom <= 80*test.targetContext.resources.displayMetrics.density){"home warning is not at the bottom"}
     ui.click("应用设置")
-    ui.seek("应用设置")
-    ui.seek("本应用检查系统设置，不能证明射频硬件已关闭。")
-    ui.click("返回首页")
+    ui.seek("设置")
+    ui.click("安全说明")
+    ui.seek("离线不等于设备可信")
+    ui.click("返回")
+    ui.click("返回")
     UiSnapshots.capture(test,"02-home-signet")
     ui.click("主网")
     ui.await { selected("主网") && !selected("Signet") }
@@ -108,7 +110,7 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
     ui.await { host.state.value.page == HostPage.IMPORT }
     ui.seek("导入助记词")
-    ui.seek("助记词仅在本次会话中使用，离开应用时会结束会话。")
+    ui.seek("助记词仅用于本次会话。离开应用时，会话结束，并自动清除本次导入的数据。")
     ui.seek("扫描种子二维码")
     ui.seek("输入助记词")
     UiSnapshots.capture(test,"05-import")

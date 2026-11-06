@@ -48,7 +48,7 @@ private val riskDetails = listOf(
     "卡片身份核验只证明本会话一直在与同一张卡通信，不能证明这张卡来自可信来源，也不能排除被改过的 Applet。",
     "本流程生成或输入的助记词只在本次会话的 Rust 内存中使用，写入后即擦除；手机不保存任何备份。",
     "PIN 无法找回，本应用不设置也不使用 PUK。PIN 次数用完卡片锁定，只能按卡片自身规则重置。",
-    "Passphrase 已经并入种子：卡片保存的是含 passphrase 的种子，之后使用卡片不需要再输入 passphrase。",
+    "密码短语已经并入种子：卡片保存的是含密码短语的种子，之后使用卡片不需要再输入密码短语。",
 )
 
 internal fun fingerprintHex(account: CardInitAccount?): String =
@@ -66,9 +66,9 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
     CardInitStage.BACKUP_ENTRY -> "输入已有备份"
     CardInitStage.BACKUP_WORDS -> "输入助记词"
     CardInitStage.BACKUP_SCAN -> "扫描 SeedQR"
-    CardInitStage.PASSPHRASE_CHOICE -> "使用附加密码？"
-    CardInitStage.PASSPHRASE -> "输入附加密码"
-    CardInitStage.PASSPHRASE_REPEAT -> "再次输入附加密码"
+    CardInitStage.PASSPHRASE_CHOICE -> "使用密码短语？"
+    CardInitStage.PASSPHRASE -> "输入密码短语"
+    CardInitStage.PASSPHRASE_REPEAT -> "再次输入密码短语"
     CardInitStage.FINGERPRINT -> "核对指纹"
     CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) "初始化卡片" else "识别卡片"
     CardInitStage.SEEDED -> "这张卡已有种子"
@@ -207,7 +207,6 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
                 onClick = if (cameraPermission.blocked) openSettings else requestCamera)
             Ghost("重新开始", enabled = enabled, onClick = flow::restartScanner)
         }) {
-            Sub("请只展示一个种子二维码。")
             if (!cameraPermission.granted) {
                 Sub("需要相机权限，画面不会保存。")
             } else if (view.scanError != null) {
@@ -219,29 +218,33 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
                     onRunning = session::scanCameraRunning, onDrain = session::trackCameraDrain,
                     registerCleanup = session::registerSecretCleanup, onInitSeed = session::acceptScannedInitBackup)
             }
-            if (state.scanCameraRunning) Tiny("相机已开启")
+            Tiny("将二维码放入取景框内。", center = true)
+            Tiny("请只展示一个种子二维码。", center = true)
         }
         CardInitStage.PASSPHRASE_CHOICE -> InitPage(foot = {
-            Primary("不使用 passphrase", enabled = enabled, onClick = flow::skipPassphrase)
-            Ghost("输入 passphrase", enabled = enabled, onClick = flow::enterPassphrase)
+            Primary("不使用密码短语", enabled = enabled, onClick = flow::skipPassphrase)
+            Ghost("输入密码短语", enabled = enabled, onClick = flow::enterPassphrase)
         }) {
-            Sub("Passphrase 会和助记词一起算出写入卡片的种子，写入后固定在卡里，不是卡片的第二道锁。")
-            Sub("以后从备份恢复时，必须同时有助记词和同一个 passphrase；忘记 passphrase 将无法恢复这个钱包。")
-            if (view.source == CardInitSource.GENERATE) Tiny("输入 passphrase 需要输入两次。")
+            Sub("密码短语会和助记词一起算出写入卡片的种子，写入后固定在卡里，不是卡片的第二道锁。")
+            Sub("以后从备份恢复时，必须同时有助记词和同一个密码短语；忘记密码短语将无法恢复这个钱包。")
+            if (view.source == CardInitSource.GENERATE) Tiny("输入密码短语需要输入两次。")
         }
         CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> {
             val repeat = view.stage == CardInitStage.PASSPHRASE_REPEAT
             Page(compactHeight = 700.dp * LocalDensity.current.fontScale, foot = {
-                PassphraseKeypad(PassphraseKeys(view.passphraseLength, view.unicodeDigits, enabled,
+                PassphraseKeypad(PassphraseKeys(view.passphraseLength, view.unicodeDigits, enabled && !view.passphraseReviewing,
                     flow::typeScalar, flow::deleteScalar, flow::typeUnicodeDigit, flow::deleteUnicodeDigit,
-                    flow::commitUnicode, flow::clearPassphrase, flow::backFromPassphrase))
-                Primary(if (repeat || view.source == CardInitSource.BACKUP) "提交 passphrase" else "下一步：再次输入",
-                    enabled = enabled && view.passphraseLength > 0 && view.unicodeDigits == 0, onClick = flow::submitPassphrase)
+                    flow::commitUnicode, flow::clearPassphrase, flow::backFromPassphrase, inputContext = view.stage, revision = view.passphraseRevision, read = flow::readPassphrase))
+                Primary("核对密码短语",
+                    enabled = enabled && !view.passphraseReviewing && view.passphraseLength > 0 && view.unicodeDigits == 0, onClick = flow::submitPassphrase)
             }) {
-                Tiny(if (repeat) "再次输入同一个附加密码" else "输入附加密码")
+                Tiny(if (repeat) "再次输入同一个密码短语" else "输入密码短语")
                 view.notice?.let { Sub(cardInitNoticeMessage(it)) }
+                Sub("密码短语不保存到本机，仅用于本次会话。")
                 CardInitPhase(view)
             }
+            if (view.passphraseReviewing && state.foreground) PassphraseReviewPanel(view.passphraseLength, view.passphraseRevision,
+                flow::readPassphrase, enabled, flow::resumePassphraseEditing, flow::confirmPassphrase)
         }
         CardInitStage.FINGERPRINT -> InitPage(foot = {
             Primary("一致，继续", enabled = enabled, onClick = flow::confirmFingerprint)
@@ -251,7 +254,7 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
             Spacer(Modifier.height(24.dp))
             Fingerprint(fingerprintHex(view.account))
             Tiny("主密钥指纹")
-            Tiny(if (view.passphraseUsed) "已使用 passphrase" else "未使用 passphrase")
+            Tiny(if (view.passphraseUsed) "已使用密码短语" else "未使用密码短语")
         }
         CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) {
             Page(spacing = 12.dp, foot = {
@@ -317,7 +320,7 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
             Column {
                 KeyValue("主密钥指纹", fingerprintHex(view.account))
                 KeyValue("卡片状态", if (view.cardState == CardInitCardState.NEEDS_SETUP) "未设置，将设置新 PIN" else "已设置 PIN，未写种子", mono = false)
-                KeyValue("Passphrase", if (view.passphraseUsed) "已并入种子，不能更改" else "未使用", mono = false)
+                KeyValue("密码短语", if (view.passphraseUsed) "已并入种子，不能更改" else "未使用", mono = false)
             }
             Sub("PIN 无法找回，本应用不提供 PUK。")
             Sub(if (view.setupComplete) "已有种子的卡会被拒绝写入。写入后读回账户与备份核对。"

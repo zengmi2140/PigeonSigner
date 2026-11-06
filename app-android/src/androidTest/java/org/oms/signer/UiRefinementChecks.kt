@@ -14,17 +14,33 @@ fun checkUiRefinement(test: Instrumentation): String {
     check(host.state.value.page == HostPage.HOME)
     check(UiSnapshots.enabled) { "blank-state UI checks require Debug capture_ui=true" }
     val original = host.state.value
+    ui.click("应用设置")
+    ui.seek("设置")
+    ui.seek("简体中文")
+    ui.click("安全说明")
+    ui.seek("当前使用范围")
+    ui.click("返回")
+    ui.click("使用须知")
+    ui.seek("准备专用离线手机")
+    ui.click("返回")
+    ui.click("关于信鸽")
+    ui.seek("开源许可")
+    UiSnapshots.capture(test, "settings-about")
+    ui.click("返回")
+    UiSnapshots.capture(test, "settings-root")
+    ui.click("返回")
+    ui.seek("选择你的\n签名方式")
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE), "refinement-passphrase-blank") {
-        ui.seek("输入附加密码")
-        val bounds = ui.onScreen("输入附加密码")
+        ui.seek("输入密码短语")
+        val bounds = ui.onScreen("输入密码短语")
         val window = android.graphics.Rect()
         checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
         check(kotlin.math.abs(bounds.centerX() - window.centerX()) <= 3) { "passphrase title is not centered" }
-        ui.seek("提交 passphrase")
+        ui.seek("核对密码短语")
         ui.seek("键 z")
         ui.click("数字与符号")
         ui.seek("键 ~")
-        ui.seek("提交 passphrase")
+        ui.seek("核对密码短语")
         UiSnapshots.capture(test, "refinement-passphrase-symbols")
         ui.click("Unicode 码点")
         ui.seek("码点 F")
@@ -40,7 +56,52 @@ fun checkUiRefinement(test: Instrumentation): String {
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE_CHOICE), "refinement-passphrase-choice") {
         ui.seek("不使用")
-        ui.seek("输入附加密码")
+        ui.seek("输入密码短语")
     }
-    return "PASS: blank passphrase modes, all keys reachable, fingerprint and unique titles; no secret entered"
+    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE, passphraseLength = 3, passphraseReviewing = true), "refinement-passphrase-review") {
+        ui.seek("确认并继续")
+        ui.seek("返回修改")
+        ui.seek("密码短语已显示，请在屏幕上核对")
+    }
+    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE_CHOICE), "refinement-passphrase-reviewed-public-fixture") {
+        test.runOnMainSync {
+            host.showPassphraseEntry()
+            for (point in intArrayOf(0x41, 0x20, 0x4e2d, 0x1f642, 0x301)) host.typeScalar(point)
+        }
+        try {
+            ui.seek("显示密码短语")
+            ui.click("显示密码短语")
+            ui.seek("隐藏密码短语")
+            check(ui.find(test.uiAutomation.rootInActiveWindow, "A 中") == null) { "secret input entered semantics" }
+            UiSnapshots.capture(test, "refinement-passphrase-visible-public-fixture")
+            ui.click("核对密码短语")
+            ui.seek("确认并继续")
+            ui.seek("返回修改")
+            UiSnapshots.capture(test, "refinement-passphrase-confirm-public-fixture")
+            ui.click("返回修改")
+            test.runOnMainSync { check(!host.state.value.passphraseReviewing && host.state.value.passphraseLength == 5) }
+            ui.click("清空")
+            ui.seek("显示密码短语")
+            test.runOnMainSync { host.typeScalar(0x42) }
+            ui.seek("显示密码短语")
+            check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏密码短语") == null)
+        } finally { test.runOnMainSync { host.backToPassphraseChoice() } }
+    }
+    UiSnapshots.state(test, activity, original.copy(page = HostPage.CARD_ACTIONS), "refinement-card-entry-public-fixture") {
+        test.runOnMainSync { host.beginCardInit(test.targetContext.assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }) }
+        try {
+            val firstInput = host.state.value.copy(page = HostPage.CARD_INIT,
+                cardInit = org.oms.signer.session.CardInitView(stage = org.oms.signer.session.CardInitStage.PASSPHRASE, passphraseLength = 3))
+            UiSnapshots.state(test, activity, firstInput, "refinement-card-passphrase-first-public-fixture") {
+                ui.click("显示密码短语")
+                ui.seek("隐藏密码短语")
+                UiSnapshots.state(test, activity, firstInput.copy(cardInit = firstInput.cardInit?.copy(stage = org.oms.signer.session.CardInitStage.PASSPHRASE_REPEAT)),
+                    "refinement-card-passphrase-repeat-public-fixture") {
+                    ui.seek("显示密码短语")
+                    check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏密码短语") == null)
+                }
+            }
+        } finally { test.runOnMainSync { host.cancelCardInit() } }
+    }
+    return "PASS: settings navigation and language, blank passphrase modes, all keys reachable, fingerprint and unique titles; no secret entered"
 }

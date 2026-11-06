@@ -72,14 +72,28 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             if (policyRequired) showRisk = true else session.showPsbtScanner()
         }
     }) {
-        Sub(if (state.cardMode) "本次会话 · Satochip 卡片" else "本次会话 · 临时助记词")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(20.dp)) {
-            Text("主密钥指纹", color = Color(0xffb7c2d2), fontSize = 12.sp)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("主密钥指纹", Modifier.weight(1f), color = Color(0xffb7c2d2), fontSize = 12.sp)
+                Text(
+                    if (state.cardMode) "本次会话 · Satochip 卡片" else "本次会话 · 临时助记词",
+                    Modifier.weight(1f),
+                    color = Color(0xffb7c2d2),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    softWrap = true,
+                    textAlign = TextAlign.End,
+                )
+            }
             Text((state.fingerprint ?: "").uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
-                Modifier.padding(vertical = 12.dp).semantics { contentDescription = state.fingerprint ?: "" },
+                Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = state.fingerprint ?: "" },
                 color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 28.sp, letterSpacing = 2.sp)
-            Text("${networkCode(wallet.network)} · ${wallet.path}", color = Color(0xffc0c9d3),
-                fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
+            Text("${networkCode(wallet.network)} · ${wallet.path}", Modifier.fillMaxWidth(), color = Color(0xffc0c9d3),
+                fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp, softWrap = true)
             if (wallet.accountType.isMultisig) {
                 Spacer(Modifier.height(12.dp))
                 Text(if (policyRequired) "尚未导入描述符，无法完整验证钱包" else "钱包描述符已验证",
@@ -139,7 +153,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     val legacy = kind == AccountType.P2SH_MULTISIG
     val selectedAccount = if (legacy) 0u else account
     val changed = selectedAccount != initialAccount || kind != initialType
-    Page(foot = {
+    Page(spacing = 8.dp, foot = {
         Primary(if (firstSelection) "继续" else if (state.cardMode && changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
@@ -164,7 +178,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
         }
         Label("地址类型")
-        Column(Modifier.selectableGroup()) {
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             types.filter { it.isMultisig == multisig }.forEach { option ->
                 val selected = kind == option
                 Row(
@@ -274,10 +288,6 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         if (!data.accountType.isMultisig) Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
             textMode = it == 1; paused = false
         }
-        val network = state.wallet?.network ?: AppNetwork.BITCOIN
-        Sub("${networkName(network)} · 账户 ${data.account}")
-        Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
-        if (data.accountType.isMultisig) Tiny("此账户只代表本机共同签名者。", center = true)
         PigeonMessenger("信鸽正在送信")
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
         else if (visible && state.foreground) {
@@ -287,10 +297,12 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
         }
         if (data.accountType.isMultisig) {
+            Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
+            Tiny("此账户只代表本机共同签名者。", center = true)
             Tiny("单帧文本二维码", center = true)
             Tiny("请用电脑钱包扫描", center = true)
         } else {
-            Tiny(if (textMode) "文本账户码" else "${if (paused) "已暂停" else "正在播放"} · UR crypto-account", center = true)
+            Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (!textMode) {
                     QrControls(density, paused, interval, onDensity = { density = it },
