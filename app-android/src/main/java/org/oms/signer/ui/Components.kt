@@ -3,6 +3,8 @@ package org.oms.signer.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -79,6 +83,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 // 1. Core warm paper and dark navy ink palette
 private val ContentGap = 14.dp
@@ -444,6 +449,24 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     }
 }
 
+@Composable internal fun CardWorkflowProgress(active: Int) {
+    val names = listOf("设置卡片", "准备备份", "写入卡片")
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        contentDescription = "初始化进度：第 ${active.coerceIn(1, 3)} 步，共 3 步：设置卡片、准备备份、写入卡片。"
+    }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        names.forEachIndexed { index, name ->
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+                    .background(if (index < active.coerceIn(1, 3)) DeepInk else Line))
+                Text("${index + 1} $name", Modifier.fillMaxWidth(), fontSize = 14.sp, lineHeight = 18.sp,
+                    maxLines = 2, textAlign = TextAlign.Center,
+                    fontWeight = if (index == active - 1) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (index <= active - 1) Ink else Faint)
+            }
+        }
+    }
+}
+
 @Composable internal fun RoundIllustration(symbol: String, success: Boolean = false, danger: Boolean = false) {
     val color = if (success) OfflineGreen else if (danger) Color(0xff97463d) else AirmailBlue
     Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
@@ -623,7 +646,8 @@ enum class HintKind { WARNING, DANGER, INFO }
     message: String,
     modifier: Modifier = Modifier,
     details: List<String> = emptyList(),
-    kind: HintKind = HintKind.WARNING
+    kind: HintKind = HintKind.WARNING,
+    fontSize: TextUnit = 13.sp,
 ) {
     val (bg, border, textCol) = when (kind) {
         HintKind.WARNING -> Triple(Color(0xfff4e6cc), Color(0xffead8bb), Color(0xff765833))
@@ -641,14 +665,14 @@ enum class HintKind { WARNING, DANGER, INFO }
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(message, fontSize = 13.sp, lineHeight = 20.sp, color = textCol)
+        Text(message, fontSize = fontSize, lineHeight = fontSize * 1.5f, color = textCol)
         if (details.isNotEmpty()) {
             TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
                 Text(if (expanded) "收起详情" else "查看详情", fontSize = 13.sp, color = textCol)
             }
         }
         if (expanded) for (line in details) {
-            Text(line, fontSize = 13.sp, lineHeight = 20.sp, color = textCol)
+            Text(line, fontSize = fontSize, lineHeight = fontSize * 1.5f, color = textCol)
         }
     }
 }
@@ -751,22 +775,85 @@ internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWith
     }
 }
 
-@Composable internal fun CardTapScene() {
-    val drift = if (!LocalReducedMotion.current) {
-        val transition = rememberInfiniteTransition(label = "card placement")
-        transition.animateFloat(38f, 0f, infiniteRepeatable(tween(2000), RepeatMode.Reverse), label = "card approach")
-    } else null
-    Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
+
+/** The diagram is visual guidance only; NFC callbacks remain the source of actual card state. */
+@Composable internal fun CardTapScene(
+    placement: CardTapPlacement = CardTapPlacement.APPROACH,
+    animate: Boolean = true,
+) {
+    val target = when (placement) {
+        CardTapPlacement.APPROACH, CardTapPlacement.ATTACHED -> 0f
+        CardTapPlacement.READY -> 38f
+        CardTapPlacement.AWAY -> 62f
+    }
+    val movement = remember { Animatable(if (placement == CardTapPlacement.APPROACH) 38f else target) }
+    val reducedMotion = LocalReducedMotion.current || !animate
+    LaunchedEffect(placement, reducedMotion) {
+        if (reducedMotion) {
+            movement.snapTo(target)
+        } else if (placement == CardTapPlacement.APPROACH) {
+            movement.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
+            while (true) {
+                delay(1700)
+                movement.animateTo(4f, tween(340, easing = FastOutSlowInEasing))
+                movement.animateTo(0f, tween(440, easing = FastOutSlowInEasing))
+            }
+        } else {
+            movement.animateTo(target, tween(420, easing = FastOutSlowInEasing))
+        }
+    }
+    val description = when (placement) {
+        CardTapPlacement.APPROACH -> "贴卡示意：将卡片靠近手机背面"
+        CardTapPlacement.ATTACHED -> "贴卡示意：保持卡片贴合"
+        CardTapPlacement.AWAY -> "贴卡示意：请移开卡片"
+        CardTapPlacement.READY -> "贴卡示意：准备贴回同一张卡"
+    }
+    Box(Modifier.fillMaxWidth().height(190.dp).semantics(mergeDescendants = true) {
+        contentDescription = description
+    }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(width = 84.dp, height = 144.dp).border(2.dp, Line, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center) {
             Text("NFC", color = Mid, fontSize = 12.sp)
         }
         Box(Modifier.size(width = 88.dp, height = 56.dp)
-            .graphicsLayer { translationX = (drift?.value ?: 12f) * density; rotationZ = -12f }
+            .graphicsLayer { translationX = movement.value * density; rotationZ = -12f }
             .clip(RoundedCornerShape(8.dp)).background(DeepInk).border(1.dp, AirmailBlue, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center) {
             Icon(IconKind.CARD, color = PaperWhite, size = 24.dp)
         }
+    }
+}
+
+@Composable internal fun CardActionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, fontSize = 22.sp, lineHeight = 29.sp,
+        fontWeight = FontWeight.SemiBold, color = DeepInk)
+}
+
+@Composable internal fun CardInstruction(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, fontSize = 17.sp, lineHeight = 26.sp, color = Ink)
+}
+
+@Composable internal fun CardNumberedList(items: List<String>) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        items.forEachIndexed { index, item ->
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                contentDescription = "第 ${index + 1} 条：$item"
+            }, verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(28.dp).clip(CircleShape).background(Soft), contentAlignment = Alignment.Center) {
+                    Text((index + 1).toString(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DeepInk)
+                }
+                CardInstruction(item, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable internal fun CardResultLine(text: String, kind: IconKind, color: Color = OfflineGreen) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = text },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(kind, color, size = 22.dp)
+        CardInstruction(text)
     }
 }
 

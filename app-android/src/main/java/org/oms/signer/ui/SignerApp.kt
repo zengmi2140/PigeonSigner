@@ -106,6 +106,7 @@ internal fun SignerApp(
     val appVersion = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val pageScroll = rememberScrollState()
     var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
+    var startupRiskAcknowledged by remember { mutableStateOf(false) }
     val returnFromSettings = { settingsPage = settingsPage?.parent() }
     BackHandler(enabled = settingsPage != null) { returnFromSettings() }
     LaunchedEffect(settingsPage) { pageScroll.scrollTo(0) }
@@ -216,19 +217,30 @@ internal fun SignerApp(
                         Title("请在前台单窗口使用")
                         Sub("秘密输入或钱包会话离开前台即结束，清理后退出。")
                     }
-                    state.page == HostPage.HOME && !cameraPermission.granted -> Page {
+                    state.page == HostPage.HOME && !cameraPermission.granted && !gated -> Page {
+                        if (!startupRiskAcknowledged) StartupRiskNotice(appVersion) { startupRiskAcknowledged = true }
                         Title("先准备相机权限")
                         Sub("导入前允许相机用于二维码。离开应用或打开系统设置会结束已开始的秘密会话。")
                         Primary(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
-                            onClick = if (cameraPermission.blocked) openSettings else requestCamera)
+                            onClick = {
+                                startupRiskAcknowledged = true
+                                if (cameraPermission.blocked) openSettings() else requestCamera()
+                            })
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings)
                     state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                     settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(requireNotNull(settingsPage), appVersion, state.homeNetwork, !state.busy, session::selectHomeNetwork) { settingsPage = it }
                     else -> when (state.page) {
-                        HostPage.GUIDE -> GuidePage(session)
-                        HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings, completeGuide)
-                        HostPage.HOME -> HomePage(state, session, nfcState.availability)
+                        HostPage.GUIDE -> GuidePage(version = appVersion, showStartupRisk = !startupRiskAcknowledged,
+                            onAcknowledge = { startupRiskAcknowledged = true },
+                            startCameraCheck = { startupRiskAcknowledged = true; session.showCameraCheck() })
+                        HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings) {
+                            startupRiskAcknowledged = true
+                            completeGuide()
+                        }
+                        HostPage.HOME -> HomePage(state, session, nfcState.availability, appVersion,
+                            showStartupRisk = !startupRiskAcknowledged,
+                            onDismissRisk = { startupRiskAcknowledged = true })
                         HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
@@ -298,7 +310,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.PASSPHRASE -> "输入密码短语"
     HostPage.FINGERPRINT, HostPage.CARD_FINGERPRINT -> "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
-        if (state.cardWaitingForTap || state.busy) "贴卡" else "输入卡片 PIN"
+        if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "钱包地址"
     HostPage.ADDRESS_SCAN -> "扫描地址二维码"
@@ -314,19 +326,7 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.SIGNED_QR -> if (state.unverifiedMultisigScan || state.review?.multisigThreshold != null) "本机签名已完成" else "已签交易"
     HostPage.REJECTED -> "交易未签名"
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
-    HostPage.CARD_RESET -> state.cardReset?.let { view -> when (view.stage) {
-        org.oms.signer.session.CardResetStage.IDENTIFY -> "重置卡片"
-        org.oms.signer.session.CardResetStage.CONFIRM -> "确认重置卡片"
-        org.oms.signer.session.CardResetStage.ROUNDS -> when {
-            state.busy -> "保持贴合"
-            view.waitingForTap -> "贴回同一张卡"
-            !view.removed -> "请移开卡片"
-            else -> "可以继续下一轮"
-        }
-        org.oms.signer.session.CardResetStage.VERIFY -> "检查卡片状态"
-        org.oms.signer.session.CardResetStage.RESULT -> if (view.alreadyBlank) "卡片尚未设置" else "恢复出厂完成"
-        org.oms.signer.session.CardResetStage.STOPPED -> "操作已停止"
-    } }
+    HostPage.CARD_RESET -> cardResetPageTitle(state.cardReset)
     else -> null
 }
 
@@ -468,8 +468,30 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun GuidePage(session: SessionController) {
-    Page(foot = { Primary("开始相机检查", onClick = session::showCameraCheck) }) {
+@Composable private fun StartupRiskNotice(version: String, onAcknowledge: () -> Unit) {
+    SubtleCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(IconKind.WARNING, AirmailRed, 22.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("当前为内部候选版", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DeepInk)
+                Text("当前版本：$version", fontSize = 16.sp, color = Ink)
+                Text("独立安全审计尚未完成，请勿用于真实资产。", fontSize = 16.sp, lineHeight = 24.sp, color = AirmailRed)
+            }
+        }
+        TextButton(onClick = onAcknowledge, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(0.dp)) {
+            Text("我已了解", fontSize = 15.sp, color = DeepInk)
+        }
+    }
+}
+
+@Composable private fun GuidePage(
+    version: String,
+    showStartupRisk: Boolean,
+    onAcknowledge: () -> Unit,
+    startCameraCheck: () -> Unit,
+) {
+    Page(foot = { Primary("开始相机检查", onClick = startCameraCheck) }) {
+        if (showStartupRisk) StartupRiskNotice(version, onAcknowledge)
         Title("准备专用离线手机")
         Sub("本机负责解析交易、显示收款信息并签名。")
         Column {
@@ -477,11 +499,6 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             KeyValue("数据交换", "只用二维码", mono = false)
             KeyValue("备份", "与手机分开保管", mono = false)
         }
-        Disclosure("独立安全审计完成前，请勿用于真实资产", listOf(
-            "种子模式的安全性弱于 SeedSigner 等专用设备。种子只在会话内存中使用，本机不保存钱包；操作系统被攻破仍可能泄露私钥。",
-            "自有秘密缓冲区会擦除，结束会话后退出进程；上游、系统与硬件中的副本无法保证全部清除。智能卡模式将减少私钥在手机内存中的暴露。",
-            "每次启动会检查飞行模式、Wi-Fi 与蓝牙；这只读取系统设置，不能证明射频硬件已关闭。",
-        ))
     }
 }
 
@@ -512,15 +529,29 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun HomePage(state: HostState, session: SessionController, nfc: NfcAvailability) {
-    Page(modifier = Modifier.paperSurface(), foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
+@Composable private fun HomePage(
+    state: HostState,
+    session: SessionController,
+    nfc: NfcAvailability,
+    version: String,
+    showStartupRisk: Boolean,
+    onDismissRisk: () -> Unit,
+) {
+    Page(modifier = Modifier.paperSurface()) {
+        if (showStartupRisk) StartupRiskNotice(version, onDismissRisk)
         Spacer(Modifier.height(12.dp))
         HomeMessenger()
         Spacer(Modifier.height(12.dp))
         ModeCard("卡片钱包", cardEntryMessage(nfc) ?: "贴卡签名，私钥不离开卡片",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD, onClick = session::showCardTypes)
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD) {
+            onDismissRisk()
+            session.showCardTypes()
+        }
         ModeCard("临时助记词", "仅在当次会话载入手机内存，切出应用即结束会话",
-            enabled = !state.busy, appIcon = IconKind.SEED, onClick = session::beginImport)
+            enabled = !state.busy, appIcon = IconKind.SEED) {
+            onDismissRisk()
+            session.beginImport()
+        }
 
     }
 }
@@ -554,7 +585,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 
 @Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>) {
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
-    Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
+    Page {
         Title("接下来做什么？")
         cardEntryMessage(nfc)?.let { Sub(it) }
         ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)

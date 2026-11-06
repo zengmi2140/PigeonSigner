@@ -138,7 +138,8 @@ internal class WordEntryControls(
 
 /** Only the word grid scrolls; candidate rows, keyboard and actions stay on screen. */
 @Composable internal fun WordEntryLayout(controls: WordEntryControls, grid: WordGridState, keys: WordKeys,
-    words: List<String>, notice: String?, foot: @Composable ColumnScope.() -> Unit) {
+    words: List<String>, notice: String?, header: @Composable ColumnScope.() -> Unit = {},
+    foot: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     val rowHeight = with(LocalDensity.current) { 44.dp.toPx() }
     LaunchedEffect(keys.position, controls.target, scroll.maxValue) {
@@ -146,6 +147,7 @@ internal class WordEntryControls(
     }
     Column(Modifier.fillMaxSize().paperSurface().padding(horizontal = 26.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        header()
         Tiny("请在无人窥视的环境中操作。")
         Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
             enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }

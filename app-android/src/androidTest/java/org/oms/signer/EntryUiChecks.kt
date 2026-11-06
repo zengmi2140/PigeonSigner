@@ -48,12 +48,17 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.seek("测试网模式 · Signet")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "主网") == null)
     ui.onScreen("选择你的\n签名方式")
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。")==null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"A LITTLE OFFLINE MESSENGER")==null)
-    val warning=ui.onScreen("独立安全审计完成前，请勿用于真实资产")
-    val window=android.graphics.Rect()
-    checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
-    check(window.bottom-warning.bottom <= 80*test.targetContext.resources.displayMetrics.density){"home warning is not at the bottom"}
+    val warning = ui.onScreen("当前为内部候选版")
+    val homeTitle = ui.onScreen("选择你的\n签名方式")
+    check(warning.top < homeTitle.top) { "startup risk warning is not prominent at the top" }
+    @Suppress("DEPRECATION")
+    val version = test.targetContext.packageManager.getPackageInfo(test.targetContext.packageName, 0).versionName.orEmpty()
+    ui.onScreen("当前版本：$version")
+    ui.onScreen("独立安全审计尚未完成，请勿用于真实资产。")
+    ui.click("我已了解")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
     ui.click("应用设置")
     ui.seek("设置")
     ui.click("安全说明")
@@ -71,6 +76,7 @@ fun checkEntryUi(test: Instrumentation): String {
     UiSnapshots.capture(test,"02-home-signet")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
     ui.seek("选择你的卡片钱包")
     requireDisabled("Keycard，Status Network 开源硬件安全卡")
     UiSnapshots.capture(test,"03-card-types")
@@ -91,6 +97,7 @@ fun checkEntryUi(test: Instrumentation): String {
     UiSnapshots.capture(test,"03B-card-version")
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
     ui.seek("接下来做什么？")
     ui.seek("签名交易，进入钱包，核对并签署交易")
     ui.seek("初始化卡片")

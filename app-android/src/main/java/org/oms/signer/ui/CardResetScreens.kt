@@ -1,10 +1,7 @@
 package org.oms.signer.ui
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
@@ -13,9 +10,26 @@ import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.cardResetOutcomeMessage
 import org.oms.signer.session.CardResetStage
+import org.oms.signer.session.CardResetView
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.bindings.CardResetOutcome
+
+private fun resetTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
+    NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。"
+    NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭，请开启后重新开始。"
+    NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的卡片。"
+    NfcReaderStatus.CONNECTION_FAILED -> "连接失败，请移开卡片后重试。"
+    NfcReaderStatus.CONNECTING -> "已发现卡片，正在连接。"
+    NfcReaderStatus.CONNECTED -> "正在读取卡片状态。"
+    NfcReaderStatus.IDLE, NfcReaderStatus.SCANNING -> "等待卡片。"
+}
+
+internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
+    if (it.stage != CardResetStage.RESULT) "重置卡片"
+    else if (it.alreadyBlank) "卡片尚未设置" else "卡片已重置"
+}
 
 @Composable internal fun CardResetScreen(state: HostState, session: SessionController, nfc: NfcReaderState, words: List<String>) {
     val flow = session.cardReset
@@ -36,70 +50,94 @@ import org.oms.signer.bindings.CardResetOutcome
             CardResetStage.STOPPED -> Unit
         }
     }) {
-        CardResetPhase(view)
         when (view.stage) {
             CardResetStage.IDENTIFY -> {
-                Sub("重置会清除卡片中的钱包、PIN 和标签，操作无法撤销。")
-                HintCard("恢复原钱包需要助记词，以及曾使用过的密码短语。", kind = HintKind.DANGER)
-                SubtleCard {
-                    Text("开始之前", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    Sub("先贴卡识别，只读取状态，不会清除内容，也不会发送 PIN。")
+                if (view.waitingForTap) {
+                    TapWaiting(resetTapMessage(nfc), title = "贴卡识别",
+                        instruction = "先读取卡片状态；不清除内容，也不发送 PIN。",
+                        animate = state.foreground && !state.endConfirmation)
+                } else {
+                    CardActionTitle("先识别卡片")
+                    CardTapScene(CardTapPlacement.APPROACH, animate = false)
+                    CardInstruction("读取状态，不会清除卡片或发送 PIN。")
+                    CardInstruction("只贴一张卡，移开其他卡片。")
                 }
-                Tiny("请只准备一张无资金测试卡，并将其他卡移离手机。仅支持当前兼容版本，未开启 2FA。")
+                if (nfc.availability != NfcAvailability.ENABLED) cardEntryMessage(nfc.availability)?.let {
+                    HintCard(it, fontSize = 16.sp)
+                }
             }
             CardResetStage.CONFIRM -> {
-                Sub("重置会清除卡片中的钱包、PIN 和标签，操作无法撤销。")
-                HintCard("恢复原钱包需要助记词，以及曾使用过的密码短语。", kind = HintKind.DANGER)
-                SubtleCard {
-                    Text("开始之前", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    Sub("请确认你已安全备份，并且正在使用正确的卡片。")
-                }
-                Tiny(if (view.totalSteps == 1) "接下来需要将同一张卡移开并贴回一次，重置后会在同次贴卡中读取状态。" else "接下来需要将同一张卡移开并贴回 5 次。")
-                Disclosure("重置说明", listOf("无需输入旧 PIN。", "标签标识只用于防止普通误换卡，不能认证卡片身份。请一直使用刚才识别的卡。"))
+                CardActionTitle("操作须知")
+                CardNumberedList(listOf(
+                    "无法撤销，会清除钱包、PIN 和标签。",
+                    "恢复原钱包需要助记词和原密码短语（如使用）。",
+                    "请使用刚才识别的同一张卡。",
+                    if (view.totalSteps == 1) "0.16：先移开，再贴回一次。"
+                    else "0.12：移开并贴回五次，最后贴卡检查状态。",
+                ))
             }
             CardResetStage.ROUNDS -> {
-
-                Sub(if (state.busy) "正在执行，请保持卡片贴合。" else if (view.waitingForTap) "请贴回同一张卡。" else if (!view.removed) "将卡片完全移开手机，等待确认。" else "已确认移卡。点击继续，再贴回同一张卡。")
-                Text(if (view.rounds == 0) "等待第 1 / ${view.totalSteps} 次" else "第 ${view.rounds} / ${view.totalSteps} 次",
-                    Modifier.fillMaxWidth(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
-                Tiny("确认移卡后，点击继续并再次贴卡。", center = true)
-                HintCard("中途结束不会撤销已执行的卡片操作。")
+                val placement = when {
+                    view.waitingForTap -> CardTapPlacement.APPROACH
+                    state.busy -> CardTapPlacement.ATTACHED
+                    !view.removed -> CardTapPlacement.AWAY
+                    else -> CardTapPlacement.READY
+                }
+                val action = when {
+                    state.busy -> "保持贴合"
+                    view.waitingForTap -> "贴回同一张卡"
+                    !view.removed -> "请移开卡片"
+                    else -> "可以继续"
+                }
+                if (view.waitingForTap) {
+                    TapWaiting(resetTapMessage(nfc), title = action,
+                        instruction = "将刚才识别的同一张卡贴近手机背面，保持不动。", placement = placement,
+                        animate = state.foreground && !state.endConfirmation)
+                } else {
+                    CardActionTitle(action)
+                    CardTapScene(placement)
+                    CardInstruction(when {
+                        state.busy -> "正在重置，请保持卡片贴合。"
+                        !view.removed -> "将卡片完全移开手机背面，等待确认。"
+                        else -> "点击下方继续，再贴回同一张卡。"
+                    })
+                }
+                if (view.totalSteps > 1) Text("已完成 ${view.rounds} / ${view.totalSteps} 次",
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Ink)
             }
             CardResetStage.VERIFY -> {
-                HintCard(if (view.outcome == CardResetOutcome.RESET_REPORTED) "卡片已报告重置完成。请移开后重新贴卡，核实卡片已回到未设置状态。" else "操作结果尚未核实。接下来只读取卡片状态，不会重发重置命令。")
-                if (!view.removed && !view.waitingForTap) Sub("请先将卡片完全移开手机。")
+                if (view.waitingForTap || state.busy) {
+                    TapWaiting(resetTapMessage(nfc), title = if (state.busy) "正在读取状态" else "贴卡检查结果",
+                        instruction = "只读取卡片状态，不会再次执行重置。",
+                        placement = if (state.busy) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
+                        animate = state.foreground && !state.endConfirmation)
+                } else if (!view.removed) {
+                    CardActionTitle("请移开卡片")
+                    CardTapScene(CardTapPlacement.AWAY)
+                    CardInstruction("移开后贴回同一张卡，检查重置状态。不会再次重置。")
+                } else {
+                    CardActionTitle("贴卡检查结果")
+                    CardTapScene(CardTapPlacement.READY)
+                    CardInstruction("点击下方按钮，再贴回同一张卡。只读取状态。")
+                }
+                HintCard(if (view.outcome == CardResetOutcome.RESET_REPORTED)
+                    "重置命令已返回完成；还需检查卡片状态。"
+                    else "结果未知，重置可能已执行，也可能尚未完成。请保留备份；重新贴卡只检查状态，不会重发重置命令。",
+                    kind = if (view.outcome == CardResetOutcome.RESET_REPORTED) HintKind.INFO else HintKind.DANGER,
+                    fontSize = 16.sp)
             }
             CardResetStage.RESULT -> {
-                RoundIllustration("✓", success = true)
-                Sub(if (view.alreadyBlank) "这张卡已经是未设置状态，本次没有发送重置命令。" else if (view.totalSteps == 1) "已读取卡片状态：未设置 PIN、没有种子、未开启 2FA。" else "已重新读取卡片状态：未设置 PIN、没有种子、未开启 2FA。")
-                Tiny("这是卡片返回的状态，不是物理完全擦除证明。")
-                Sub("现在可以重新设置 PIN，并生成或导入助记词。")
-                if (!view.removed) Tiny("请先移开卡片，再进入初始化。")
+                CardResultLine(if (view.alreadyBlank) "卡片原本已是未设置状态，本次没有执行重置。"
+                    else "卡片返回未设置状态。", IconKind.CHECK)
+                CardResultLine("可以重新设置 PIN，再创建或导入备份。", IconKind.CHEVRON, AirmailBlue)
+                Text("只核对卡片返回状态，不代表硬件已物理擦除。", fontSize = 16.sp, lineHeight = 24.sp, color = Mid)
+                if (!view.removed) CardInstruction("请先移开卡片，再进入初始化。")
             }
             CardResetStage.STOPPED -> {
                 BigMark(Mark.ALERT)
-                HintCard(cardResetOutcomeMessage(view.outcome))
+                HintCard(cardResetOutcomeMessage(view.outcome), fontSize = 16.sp)
             }
         }
-        view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
-        if (view.waitingForTap) Sub(when (nfc.status) {
-            NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。"
-            NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭，请结束会话后开启 NFC。"
-            NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是 ISO-DEP 卡。"
-            NfcReaderStatus.CONNECTION_FAILED -> "卡片连接失败，请结束会话后重新识别。"
-            else -> "请将同一张卡贴近手机背部；本流程不发送 PIN。"
-        })
+        view.notice?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 16.sp) }
     }
-}
-
-@Composable private fun CardResetPhase(view: org.oms.signer.session.CardResetView) {
-    val label = when (view.stage) {
-        CardResetStage.IDENTIFY -> "恢复出厂 · 识别"
-        CardResetStage.CONFIRM -> "恢复出厂 · 确认"
-        CardResetStage.ROUNDS -> return
-        CardResetStage.VERIFY -> "恢复出厂 · 只读核实"
-        CardResetStage.RESULT -> "恢复出厂 · 结果"
-        CardResetStage.STOPPED -> "恢复出厂 · 已停止"
-    }
-    Tiny(label, center = true)
 }

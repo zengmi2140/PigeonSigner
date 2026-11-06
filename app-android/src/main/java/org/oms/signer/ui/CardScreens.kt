@@ -152,10 +152,17 @@ import org.oms.signer.session.cardTrustDisclosure
 }
 
 /** Placement animation never changes the actual NFC state. */
-@Composable internal fun ColumnScope.TapWaiting(message: String, title: String = "贴卡", instruction: String = "将卡片贴在手机背面，保持不动。") {
-    if (title != "贴卡") Sub(title)
-    Sub(instruction)
-    HintCard(message, kind = HintKind.INFO)
+@Composable internal fun ColumnScope.TapWaiting(
+    message: String,
+    title: String = "贴卡",
+    instruction: String = "将卡片贴近手机背面，保持不动。",
+    placement: CardTapPlacement = CardTapPlacement.APPROACH,
+    animate: Boolean = true,
+) {
+    CardActionTitle(title)
+    CardTapScene(placement, animate)
+    CardInstruction(instruction)
+    HintCard(message, kind = HintKind.INFO, fontSize = 16.sp)
 }
 
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
@@ -188,13 +195,22 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     if (!firstUse && state.cardMode && state.cardSessionPin) {
         if (state.cardWaitingForTap) {
-            Page(foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) { TapWaiting(tapMessage) }
+            Page(foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
+                TapWaiting(tapMessage, title = if (state.busy) "保持贴合" else "重新贴卡",
+                    instruction = "贴回本会话已核对的同一张卡。",
+                    animate = state.foreground && !state.endConfirmation)
+            }
         } else {
             Page(foot = {
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
-                HintCard(summary, details = details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。")
+                HintCard(summary,
+                    details = details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。",
+                    fontSize = 16.sp)
             }) {
-                Sub("本会话已验证过 PIN，无需重新输入。")
+                CardActionTitle("重新贴卡")
+                CardTapScene(CardTapPlacement.READY)
+                CardInstruction("本会话已验证 PIN，无需重新输入。")
+                CardInstruction("贴回已核对的同一张卡；身份通过后再发送 PIN。")
                 Context()
             }
         }
@@ -210,9 +226,15 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             notice = {
                 Context()
                 if (!firstUse && !state.cardMode) Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
-                HintCard(summary, details = details, kind = if (firstUse) HintKind.DANGER else HintKind.INFO)
+                HintCard(summary, details = details,
+                    kind = if (firstUse) HintKind.DANGER else HintKind.INFO, fontSize = 16.sp)
             },
-            waiting = { TapWaiting(tapMessage) },
+            waiting = {
+                TapWaiting(tapMessage, title = if (firstUse) "贴卡验证" else "重新贴卡",
+                    instruction = if (firstUse) "贴回刚才识别的卡片，保持不动。"
+                    else "贴回本会话已核对的同一张卡。",
+                    animate = state.foreground && !state.endConfirmation)
+            },
         )
     }
 }

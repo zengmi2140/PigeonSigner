@@ -144,6 +144,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     tap(V016StatusChannel())
     run {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.SETUP_DONE }
+        ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
         if (scenario == 6) {
             test.sendStatus(1, Bundle().apply {
                 putString("cardinit_checks", "PASS: 0.16 setup cancellation exits the process")
@@ -154,9 +155,10 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
             SystemClock.sleep(15000)
             error("card init process survived setup cancellation")
         }
-        ui.click("继续准备种子")
+        ui.click("准备备份")
     }
     ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE }
+    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
     check(setup.fetches == 0)
     ui.click("创建新备份")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
@@ -174,6 +176,8 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
     check(host.state.value.cardInit?.wordCount == 24)
+    ui.seek("本次随机数来源：${if (scenario == 3) "仅手机" else "手机 + 卡片"}。")
+    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示助记词。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "换一组助记词") == null)
     if (scenario == 2) {
@@ -242,6 +246,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     fun tap(channel: CardChannel = V016StatusChannel()) {
         ui.await { host.state.value.cardReset?.waitingForTap == true }
         val token = checkNotNull(host.state.value.cardReset).tapToken
+        ui.seek("贴卡示意：将卡片靠近手机背面")
         test.runOnMainSync { host.cardReset.onChannel(channel, byteArrayOf(1), token) }
         ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
         test.runOnMainSync { host.cardReset.onRemoved(true, token) }
@@ -257,11 +262,12 @@ fun checkCardV016ResetUi(test: Instrumentation) {
             "busy=${host.state.value.busy}, fakeInspections=${port.inspections}, " +
             "channelCommands=${inspectionChannel.commands}, channelClosed=${inspectionChannel.closed}"
     }
-    ui.seek("接下来需要将同一张卡移开并贴回一次，重置后会在同次贴卡中读取状态。")
+    ui.seek("第 4 条：0.16：先移开，再贴回一次。")
     ui.click("我已备份，继续")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.ROUNDS }
     ui.click("贴卡重置"); tap()
     ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.RESULT }
+    ui.seek("卡片已重置")
     check(port.writes == 1 && port.verifications == 0)
     test.sendStatus(1, Bundle().apply { putString("cardreset_checks", "PASS: 0.16 single-tap reset navigation with scripted port"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardreset") })
     ui.click("结束会话")

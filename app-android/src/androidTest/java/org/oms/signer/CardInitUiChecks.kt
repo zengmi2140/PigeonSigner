@@ -15,6 +15,7 @@ import org.oms.signer.session.FfiCardInitPorts
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
+import org.oms.signer.ui.CARD_INIT_RISK
 
 /** Only the setup tap is substituted in the test APK; production generation and seed entry use Rust. */
 private class SetupTestPort : CardSetupPort {
@@ -179,7 +180,8 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     ui.click("初始化卡片")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
-    ui.seek("设置卡片");ui.seek("准备备份");ui.seek("写入种子")
+    ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用于无真实资金") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
     UiSnapshots.capture(test,"12-initialization")
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
@@ -188,17 +190,26 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     ui.click("开始设置")
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
     ui.await { stage(host) == CardInitStage.PIN }
+    val pinProgress = ui.onScreen("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    val pinKey = ui.onScreen("数字键 1")
+    check(pinProgress.bottom < pinKey.top) { "initialization progress must stay above the pinned PIN keypad" }
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("下一步")
     ui.await { host.state.value.cardInit?.pinConfirming == true }
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
+    ui.seek("第 1 条：本次只设置 PIN，不会写入钱包。")
+    ui.seek("第 2 条：PIN 遗忘或锁定后无法解锁，请妥善保管备份。")
+    ui.seek("第 3 条：$CARD_INIT_RISK")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "PUK") == null)
     ui.click("我已了解，贴卡设置")
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
     ui.await { stage(host) == CardInitStage.SETUP_DONE }
-    ui.click("继续准备种子")
+    ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    ui.click("准备备份")
     ui.await { stage(host) == CardInitStage.SOURCE }
+    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
     UiSnapshots.capture(test,"13-backup-source")
     return activity
 }
@@ -208,6 +219,7 @@ private fun stage(host: SessionController): CardInitStage? = host.state.value.ca
 private fun tap(test: Instrumentation, ui: UiActions, host: SessionController, vararg channels: CardChannel) {
     ui.await { host.state.value.cardInit?.waitingForTap == true }
     val token = checkNotNull(host.state.value.cardInit).tapToken
+    ui.seek("贴卡示意：将卡片靠近手机背面")
     UiSnapshots.capture(test,"11-card-tap-guidance")
     test.runOnMainSync { for (channel in channels) host.cardInit.onChannel(channel, token) }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
@@ -239,6 +251,10 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.await { stage(host) == CardInitStage.WORD_COUNT }
     ui.click("24 个词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
+    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    ui.seek("第 1 条：按编号抄在纸上，不要拍照或保存到设备。")
+    ui.seek("第 2 条：抄完后按顺序重新输入全部词。")
+    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示助记词。")
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     UiSnapshots.capture(test,"14-backup-24-public")
@@ -272,6 +288,8 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     check(host.cardInit.displayedWord(0) == -1)
+    ui.seek("第 1 条：密码短语会与助记词共同生成钱包种子；恢复时必须使用同一个短语。")
+    ui.seek("第 2 条：写入后，日常贴卡只需 PIN。")
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
     if (UiSnapshots.enabled) {
@@ -306,9 +324,10 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
-    ui.seek("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试")
-    ui.seek("查看详情")
-    ui.seek("PIN 无法找回，本应用不提供 PUK。")
+    ui.seek("第 1 条：将备份写入卡片并核对账户。")
+    ui.seek("第 2 条：请使用刚才识别的同一张卡。")
+    ui.seek("第 3 条：$CARD_INIT_RISK")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "查看详情") == null)
 
     // Two clicks on the same node before recomposition: the second must not start anything.
     var accept: AccessibilityNodeInfo? = ui.seek("我已了解，贴卡写入")
