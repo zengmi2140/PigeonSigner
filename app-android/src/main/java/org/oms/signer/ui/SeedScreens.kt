@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,12 +26,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -235,7 +236,7 @@ internal class WordEntryControls(
 @Composable internal fun Candidate(word: String, modifier: Modifier, description: String, enabled: Boolean, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, enabled = enabled,
         modifier = modifier.heightIn(min = 44.dp).semantics { contentDescription = description },
-        shape = RoundedCornerShape(22.dp), border = BorderStroke(1.5.dp, Ink),
+        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Line),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)) {
         // Draw a public dictionary label without putting the narrowed candidate in semantics.
         Canvas(Modifier.fillMaxWidth().height(22.dp)) {
@@ -254,10 +255,7 @@ internal class WordEntryControls(
 /** K4: passphrase is an explicit step; skipping submits an empty passphrase. */
 @Composable internal fun PassphraseChoice(state: HostState, session: SessionController) {
     Page {
-        Kicker("PASSPHRASE")
-        Title("使用附加密码？")
         Sub("附加密码会创建不同的钱包。恢复钱包时，需要使用相同的附加密码。")
-        RoundIllustration("✳")
         Tiny("请妥善保管附加密码，遗忘后无法找回对应的钱包。", center = true)
         ModeCard("不使用", "继续使用助记词钱包", enabled = !state.busy, icon = "○") {
             session.choosePassphrase(ByteArray(0))
@@ -282,13 +280,14 @@ internal class PassphraseKeys(
 
 /** K5: only wipeable UTF-8 bytes enter Rust; nothing typed is ever rendered as content. */
 @Composable internal fun PassphraseKeyboard(state: HostState, session: SessionController) {
-    Page(foot = {
-        Primary("提交 passphrase", enabled = !state.busy && state.passphraseLength > 0 && state.unicodeDigits == 0,
-            onClick = session::submitTypedPassphrase)
-    }) {
+    Page(compactHeight = 660.dp * LocalDensity.current.fontScale, foot = {
         PassphraseKeypad(PassphraseKeys(state.passphraseLength, state.unicodeDigits, !state.busy,
             session::typeScalar, session::deleteScalar, session::typeUnicodeDigit, session::deleteUnicodeDigit,
             session::commitUnicode, session::clearPassphrase, session::backToPassphraseChoice))
+        Primary("提交 passphrase", enabled = !state.busy && state.passphraseLength > 0 && state.unicodeDigits == 0,
+            onClick = session::submitTypedPassphrase)
+    }) {
+        Sub("内容不会显示，只在本次会话中使用。")
     }
 }
 
@@ -297,13 +296,22 @@ internal class PassphraseKeys(
     Text(if (keys.length == 0) "未输入" else "●".repeat(keys.length.coerceAtMost(40)) +
         if (keys.length > 40) "…" else "", Modifier.padding(top = 6.dp),
         fontFamily = FontFamily.Monospace, fontSize = 20.sp, color = if (keys.length == 0) Faint else Ink)
-    Tiny("${keys.length} 个字符 · 内容不显示，只用应用内置键盘")
+    Tiny("${keys.length} 个字符 · 内容不显示")
     Divider()
-    Segmented(listOf("小写", "大写", "数字与符号", "Unicode 码点"), tab) { tab = it }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 300.dp * LocalDensity.current.fontScale) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Segmented(listOf("小写", "大写"), if (tab < 2) tab else -1) { tab = it }
+                Segmented(listOf("数字与符号", "Unicode 码点"), if (tab >= 2) tab - 2 else -1) { tab = it + 2 }
+            }
+        } else {
+            Segmented(listOf("小写", "大写", "数字与符号", "Unicode 码点"), tab) { tab = it }
+        }
+    }
     when (tab) {
-        0 -> KeyRows("abcdefghijklmnopqrstuvwxyz".chunked(7), keys)
-        1 -> KeyRows("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunked(7), keys)
-        2 -> KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(7), keys)
+        0 -> KeyRows("abcdefghijklmnopqrstuvwxyz".chunked(8), keys)
+        1 -> KeyRows("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunked(8), keys)
+        2 -> KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(8), keys)
         3 -> {
             Tiny("逐位输入码点的十六进制数字，然后确认。已输入 ${keys.unicodeDigits}/6 位。")
             for (row in "0123456789ABCDEF".chunked(6)) {
@@ -338,7 +346,7 @@ internal class PassphraseKeys(
                 val name = if (symbol == ' ') "空格" else symbol.toString()
                 Key(Modifier.weight(1f), name, "键 $name", keys.enabled, small = symbol == ' ') { keys.typeScalar(symbol.code) }
             }
-            repeat(7 - row.length) { Spacer(Modifier.weight(1f)) }
+            repeat(8 - row.length) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -349,14 +357,11 @@ internal class PassphraseKeys(
         Primary("一致，继续", enabled = !state.busy, onClick = session::confirmFingerprint)
         Quiet("不一致，返回检查", enabled = !state.busy, onClick = session::beginImport)
     }) {
-        Kicker("YOUR WALLET")
-        Title("核对钱包指纹")
         Sub("请与备份记录或桌面钱包中的指纹核对。")
         Spacer(Modifier.height(24.dp))
         Fingerprint(state.fingerprint ?: "")
         Tiny("主密钥指纹", center = true)
         Spacer(Modifier.height(8.dp))
-        Divider()
         Tiny("确认一致后，继续设置账户。", center = true)
         if (state.passphraseUsed) Tiny("已使用 passphrase", center = true)
     }

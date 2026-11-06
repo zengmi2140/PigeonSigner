@@ -15,6 +15,11 @@ fun checkReviewUi(test: Instrumentation) {
     val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await{activity.hasWindowFocus()}
     val host=activity.session
+    fun confirmationEnabled(): Boolean {
+        var node: AccessibilityNodeInfo? = ui.seek("确认并签名")
+        while (node != null && !node.isClickable) node = node.parent
+        return node?.isEnabled == true
+    }
     if(host.state.value.page==HostPage.GUIDE) {
         ui.click("开始相机检查")
         ui.await{host.state.value.page==HostPage.CAMERA_CHECK}
@@ -26,7 +31,7 @@ fun checkReviewUi(test: Instrumentation) {
     }
     check(host.state.value.page==HostPage.HOME)
     ui.click("主网")
-    ui.click("Temporary seed 临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
+    ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.IMPORT}
     test.runOnMainSync{host.showSeedScanner()}
     val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
@@ -51,6 +56,10 @@ fun checkReviewUi(test: Instrumentation) {
                 ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
                 val review=checkNotNull(host.state.value.review)
                 UiSnapshots.capture(test,"23-review-"+UiSnapshots.safeName(name))
+                val enabledAtStart = confirmationEnabled()
+                val endVisible = ui.find(test.uiAutomation.rootInActiveWindow,
+                    "请核对每个付款输出的完整地址、金额及全部警告后再确认。") != null
+                if (!endVisible) check(!enabledAtStart) { "long review enabled confirmation before its end: $name" }
                 ui.seek("审核交易");ui.seek("${review.inputCount} / ${review.outputCount}")
                 ui.seek("${review.feeSat} sat");ui.seek("${review.feeRate} sat/vB")
                 if(review.lockTime!=0u){ui.seek("nLockTime");ui.seek(review.lockTime.toString())}
@@ -60,13 +69,20 @@ fun checkReviewUi(test: Instrumentation) {
                     when(val destination=payment.destination) {
                         is PaymentDestination.Address -> {
                             ui.seek(destination.address)
+                            val addressBounds = ui.onScreen(destination.address)
+                            val beforeDetail = confirmationEnabled()
                             ui.click("逐字符核对付款输出 ${payment.output}")
                             ui.await{host.state.value.page==HostPage.ADDRESS_DETAIL}
                             ui.seek(destination.address)
                             UiSnapshots.capture(test,"25-address-detail")
+                            ui.click("展开逐字符视图")
                             ui.seek("第 ${destination.address.length} 位")
                             ui.seek(destination.address[destination.address.length-1].toString())
                             ui.click("返回交易审核");ui.await{host.state.value.page==HostPage.REVIEW}
+                            test.waitForIdleSync()
+                            ui.await { ui.find(test.uiAutomation.rootInActiveWindow, destination.address) != null }
+                            check(ui.onScreen(destination.address) == addressBounds) { "address panel reset the review scroll" }
+                            check(confirmationEnabled() == beforeDetail) { "address panel changed the confirmation gate" }
                         }
                         is PaymentDestination.Data -> ui.seek("OP_RETURN 数据（十六进制，保留全部字节）")
                     }

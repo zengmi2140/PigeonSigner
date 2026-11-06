@@ -97,9 +97,9 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     isolateCardUiNfc(test, activity)
-    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
-    ui.click("Satochip 0.16，Applet 0.1 · BIP84 交易签名与独立验签")
+    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，多种单签账户与卡内密钥隔离")
+    ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
     ui.click("初始化卡片")
     ui.await { host.state.value.page == HostPage.CARD_INIT }
     val setup = V016Setup(scenario)
@@ -229,9 +229,9 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     isolateCardUiNfc(test, activity)
-    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
-    ui.click("Satochip 0.16，Applet 0.1 · BIP84 交易签名与独立验签")
+    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，多种单签账户与卡内密钥隔离")
+    ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
     val port = V016ResetPort()
     val factory = host.cardReset.javaClass.getDeclaredField("create").apply { isAccessible = true }
     val replacement: () -> org.oms.signer.session.CardResetPort = { port }

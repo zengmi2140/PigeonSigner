@@ -18,16 +18,13 @@ import androidx.compose.ui.unit.dp
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
-import org.oms.signer.ui.Ghost
 import org.oms.signer.ui.HintCard
-import org.oms.signer.ui.Kicker
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Progress
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.Tiny
-import org.oms.signer.ui.Title
 import org.oms.signer.ui.RoundIllustration
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.Mark
@@ -40,9 +37,7 @@ import org.oms.signer.ui.Mark
             Primary("继续签名", enabled = !state.busy) { session.resumeSigning(review.sessionId, review.transactionId) }
         }
     }) {
-        Kicker(if (interrupted) "SIGNING PAUSED" else "SIGNING")
         if (interrupted) BigMark(Mark.PAUSE)
-        Title(if (interrupted) "签名已暂停" else "正在签名")
         Sub(if (interrupted) "卡片连接中断。已验证的签名进度已保留在当前会话。" else if (state.cardMode) "请保持卡片贴合手机。" else "每条签名验证通过后才计入进度。")
         Spacer(Modifier.height(8.dp))
         if (!interrupted) RoundIllustration("▣")

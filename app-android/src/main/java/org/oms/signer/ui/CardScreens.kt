@@ -18,15 +18,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,28 +90,14 @@ import org.oms.signer.session.cardTrustDisclosure
         return
     }
     Page(foot = {
-        Primary(submitLabel, enabled = submitEnabled && length in 4..16) {
-            val bytes = input.takeValidatedBytes() ?: return@Primary
-            length = input.length
-            try {
-                submitted = onSubmit(bytes)
-            } finally {
-                bytes.fill(0)
-            }
-        }
-    }) {
-        Kicker("SATOCHIP · 签名交易")
-        Title(title)
-        Sub("请使用应用内键盘输入。")
-        notice()
-        Row(Modifier.fillMaxWidth().padding(top = 46.dp, bottom = 18.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
             horizontalArrangement = Arrangement.Center) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 repeat(if (length > 8) 2 else 1) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(if (length <= 4) 32.dp else 16.dp, Alignment.CenterHorizontally)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(if (length <= 4) 20.dp else 12.dp, Alignment.CenterHorizontally)) {
                         repeat(if (length > 8) 8 else maxOf(length, 4)) { column ->
                             val index = row * 8 + column
-                            Box(Modifier.size(if (length > 8) 14.dp else 22.dp).clip(CircleShape).background(if (index < length) Ink else PaperWhite)
+                            Box(Modifier.size(12.dp).clip(CircleShape).background(if (index < length) Ink else PaperWhite)
                                 .border(1.5.dp, Ink, CircleShape))
                         }
                     }
@@ -139,6 +125,17 @@ import org.oms.signer.session.cardTrustDisclosure
                 length = input.length
             }
         }
+        Primary(submitLabel, enabled = submitEnabled && length in 4..16) {
+            val bytes = input.takeValidatedBytes() ?: return@Primary
+            length = input.length
+            try {
+                submitted = onSubmit(bytes)
+            } finally {
+                bytes.fill(0)
+            }
+        }
+    }) {
+        notice()
     }
 }
 
@@ -156,17 +153,9 @@ import org.oms.signer.session.cardTrustDisclosure
 
 /** Placement animation never changes the actual NFC state. */
 @Composable internal fun ColumnScope.TapWaiting(message: String, title: String = "贴卡", instruction: String = "将卡片贴在手机背面，保持不动。") {
-    Kicker("SATOCHIP / NFC")
-    Title(title)
+    if (title != "贴卡") Sub(title)
     Sub(instruction)
-    RoundIllustration("▣")
     HintCard(message, kind = HintKind.INFO)
-}
-
-private fun shortKey(key: String?): String = when {
-    key == null -> "未设置"
-    key.length <= 12 -> key
-    else -> key.take(4) + "…" + key.takeLast(4)
 }
 
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
@@ -186,7 +175,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         "PIN 通过后，Rust 用卡片身份补验本次握手并锁定这张卡，同一贴卡继续读取钱包主密钥指纹。之后本会话只接受同一张卡，换卡需要结束会话。",
     ) + cardTrustDisclosure else listOfNotNull(
         "将用本会话首次贴卡时锁定的卡片身份验证新握手。身份不一致时，Rust 会在发送 PIN 前拒绝并关闭通道。",
-        state.cardAuthentikey?.let { "本会话锁定的 Authentikey：$it（不是 BIP32 主密钥指纹）" },
+        "本会话已锁定卡片身份，仅用于内部核验，不替代 BIP32 主密钥指纹。",
         if (accountChange) "旧交易已清除；授权成功且账户读取通过后才会切换钱包。"
         else if (state.cardMode) "core 会再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡并明确选择续签。" else null,
     )
@@ -205,7 +194,6 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
                 HintCard(summary, details = details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。")
             }) {
-                Title("贴卡继续")
                 Sub("本会话已验证过 PIN，无需重新输入。")
                 Context()
             }
@@ -234,30 +222,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         Primary("一致，建立钱包", enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
-        Kicker("YOUR WALLET")
-        Title("核对钱包指纹")
         Sub("请与备份记录或桌面钱包中的指纹核对。")
         Spacer(Modifier.height(24.dp))
         Fingerprint(state.cardFingerprintPreview ?: "")
-        Tiny("主密钥指纹 · ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount ?: 0u}", center = true)
-        Divider()
-        Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
-        Spacer(Modifier.height(16.dp))
-        Column {
-            KeyValue("卡片身份", shortKey(state.cardAuthentikey))
+        SubtleCard {
+            KeyValue("网络", networkName(state.homeNetwork), mono = false)
+            KeyValue("账户", (state.cardTargetAccount ?: 0u).toString(), mono = false)
         }
-        Disclosure("卡片身份不能替代钱包指纹", listOf(
-            "卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}（首次贴卡时未经认证）。",
-            "确认后将使用本次贴卡读取的账户。",
-        ))
+        Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
     }
-}
-
-@Composable internal fun CardWalletIdentity(state: HostState) {
-    Column {
-        KeyValue("卡片身份", shortKey(state.cardAuthentikey))
-    }
-    Disclosure("卡片身份不能替代钱包指纹", listOf(
-        "本会话锁定的卡片身份 Authentikey：${state.cardAuthentikey ?: "未设置"}。上方主密钥指纹来自当前账户，两者不可互相替代。",
-    ) + cardTrustDisclosure)
 }

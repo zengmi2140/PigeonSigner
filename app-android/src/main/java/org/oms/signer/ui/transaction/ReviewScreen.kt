@@ -14,15 +14,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
@@ -38,16 +40,11 @@ import org.oms.signer.bindings.PaymentDestination
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
-import org.oms.signer.ui.Bar
 import org.oms.signer.ui.HintCard
-import org.oms.signer.ui.Divider
 import org.oms.signer.ui.BigMark
-import org.oms.signer.ui.Faint
 import org.oms.signer.ui.Ghost
 import org.oms.signer.ui.GroupedAddress
-import org.oms.signer.ui.Hair
 import org.oms.signer.ui.Ink
-import org.oms.signer.ui.Kicker
 import org.oms.signer.ui.Line
 import org.oms.signer.ui.LocalPageScroll
 import org.oms.signer.ui.Mark
@@ -56,11 +53,11 @@ import org.oms.signer.ui.Page
 import org.oms.signer.ui.PaperWhite
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Quiet
-import org.oms.signer.ui.Soft
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
+import org.oms.signer.ui.Sheet
 
 /** Presentation only. Amounts, categories, warnings and fee formatting come from core. */
 fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList {
@@ -76,13 +73,12 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     val pageScroll = LocalPageScroll.current
 
     var hasScrolledToBottom by remember(review.transactionId) { mutableStateOf(false) }
+    var bodyLaidOut by remember(review.transactionId) { mutableStateOf(false) }
 
     LaunchedEffect(review.transactionId, pageScroll) {
-        if (pageScroll.maxValue == 0) {
-            hasScrolledToBottom = true
-        }
         snapshotFlow {
-            pageScroll.maxValue == 0 || (pageScroll.maxValue > 0 && pageScroll.value >= pageScroll.maxValue - 10)
+            bodyLaidOut && (pageScroll.maxValue == 0 || (pageScroll.maxValue != Int.MAX_VALUE &&
+                pageScroll.value >= pageScroll.maxValue - 10))
         }.collect { reachedBottom ->
             if (reachedBottom) {
                 hasScrolledToBottom = true
@@ -92,7 +88,8 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
     val canConfirm = !state.busy && hasScrolledToBottom
 
-    Page(head = if (state.unverifiedMultisigScan) {{
+    key(review.transactionId) {
+    Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = if (state.unverifiedMultisigScan) {{
         HintCard("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
     }} else null, foot = {
         Primary(
@@ -107,8 +104,6 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         }
         Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
     }) {
-        Kicker("REVIEW THE LETTER")
-        Title("审核交易")
         Sub("请核对每一笔付款和全部警告。")
         if (state.unverifiedMultisigScan) {
             for (index in 0u until review.inputCount) {
@@ -133,7 +128,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 payment.ownReceiveIndex?.let { Tiny("本钱包收款地址 · 索引 $it；此输出按付款展示") }
                 when (val destination = payment.destination) {
                     is PaymentDestination.Address -> {
-                        GroupedAddress(destination.address, size = 11.5.sp)
+                        GroupedAddress(destination.address, size = 14.sp)
                         CheckLink("逐字符核对付款输出 ${payment.output}") { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
@@ -153,7 +148,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 OutputHeading("找零 ${number + 1} · 已核验", "交易输出 ${change.output} · 索引 ${change.index}")
                 Tiny("已由本钱包描述符验证")
                 Amount(change.amountBtc, large = false)
-                GroupedAddress(change.address, size = 11.5.sp)
+                GroupedAddress(change.address, size = 14.sp)
                 CheckLink("逐字符核对找零输出 ${change.output}") { session.showTransactionAddress(change.address) }
             }
         }
@@ -163,10 +158,10 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                     Text(label, fontSize = 14.sp, color = Mid)
                     Text(value, fontSize = 13.sp, color = Ink, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
                 }
-                Divider()
             }
         }
         Tiny("请核对每个付款输出的完整地址、金额及全部警告后再确认。")
+    }
     }
 }
 
@@ -187,8 +182,8 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
 @Composable private fun OutputHeading(title: String, detail: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 12.sp, color = Mid, fontWeight = FontWeight.SemiBold)
-        Text(detail, Modifier.weight(1f), fontSize = 11.sp, color = Faint, textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Text(title, fontSize = 14.sp, color = Ink, fontWeight = FontWeight.SemiBold)
+        Text(detail, Modifier.weight(1f), fontSize = 12.sp, color = Mid, textAlign = androidx.compose.ui.text.style.TextAlign.End)
     }
 }
 
@@ -196,7 +191,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     Text(androidx.compose.ui.text.buildAnnotatedString {
         append(btc)
         withStyle(androidx.compose.ui.text.SpanStyle(fontSize = 13.sp)) { append(" BTC") }
-    }, fontFamily = FontFamily.Serif, fontSize = if (large) 26.sp else 22.sp,
+    }, fontFamily = FontFamily.SansSerif, fontSize = if (large) 27.sp else 23.sp,
         lineHeight = if (large) 34.sp else 30.sp, fontWeight = FontWeight.SemiBold, color = Ink)
 }
 
@@ -206,21 +201,20 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         modifier = Modifier.semantics { contentDescription = description },
         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
     ) {
-        Text("逐字核对地址 ↗", fontSize = 13.sp, color = Ink, textDecoration = TextDecoration.Underline)
+        Text("核对完整地址", fontSize = 13.sp, color = Ink, textDecoration = TextDecoration.Underline)
     }
 }
 
 @Composable fun AddressDetailScreen(address: String, onBack: () -> Unit) {
-    Page(foot = { Ghost("返回交易审核", onClick = onBack) }) {
-        Kicker("CHECK THE ADDRESS")
-        Title("逐字核对地址")
-        Sub("从第 1 个字符开始，依次与桌面钱包核对。")
-        Spacer(Modifier.height(8.dp))
-        SubtleCard {
-            GroupedAddress(address, size = 15.sp, center = true)
+    var expanded by remember(address) { mutableStateOf(false) }
+    Sheet(onDismiss = onBack) {
+        Title("核对完整地址")
+        GroupedAddress(address, size = 20.sp)
+        Sub("依次与电脑钱包核对全部字符。")
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "收起逐字符视图" else "展开逐字符视图", fontSize = 13.sp, color = Ink)
         }
-        Spacer(Modifier.height(12.dp))
-        for (start in address.indices step 4) {
+        if (expanded) for (start in address.indices step 4) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (index in start until minOf(start + 4, address.length)) {
                     Box(
@@ -233,7 +227,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("第 ${index + 1} 位", fontSize = 11.sp, color = Faint)
+                            Text("第 ${index + 1} 位", fontSize = 12.sp, color = Mid)
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 address[index].toString(),
@@ -251,14 +245,13 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             }
             Spacer(Modifier.height(8.dp))
         }
+        Ghost("返回交易审核", onClick = onBack)
     }
 }
 
 @Composable fun RejectionScreen(state: HostState, session: SessionController) {
     Page(foot = { Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction) }) {
-        Kicker("TRANSACTION NOT SIGNED")
         BigMark(Mark.BAD)
-        Title("交易未签名")
         state.rejection?.let {
             Sub(it.reason)
             SubtleCard { Sub("请在电脑上检查钱包和账户，然后重新扫描交易。") }

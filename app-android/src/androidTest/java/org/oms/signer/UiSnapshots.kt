@@ -15,7 +15,7 @@ internal object UiSnapshots {
     fun safeName(name: String): String =
         java.util.regex.Pattern.compile("[^a-zA-Z0-9_-]").matcher(name).replaceAll("_")
 
-    fun state(test: Instrumentation, activity: MainActivity, value: org.oms.signer.session.HostState, name: String) {
+    fun state(test: Instrumentation, activity: MainActivity, value: org.oms.signer.session.HostState, name: String, inspect: () -> Unit = {}) {
         if (!enabled) return
         val host = activity.session
         val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
@@ -24,6 +24,9 @@ internal object UiSnapshots {
         val original = state.value
         try {
             test.runOnMainSync { state.value = value }
+            test.waitForIdleSync()
+            SystemClock.sleep(250)
+            inspect()
             capture(test, name)
         } finally { test.runOnMainSync { state.value = original } }
     }

@@ -1,14 +1,13 @@
 package org.oms.signer.ui.transaction
 
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -17,14 +16,12 @@ import org.oms.signer.qr.cborBytes
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.ui.AirmailFrame
-import org.oms.signer.ui.Kicker
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PigeonMessenger
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.QrControls
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.Tiny
-import org.oms.signer.ui.Title
 import org.oms.signer.ui.qrSize
 
 @Composable fun SignedQrScreen(state: HostState, session: SessionController, visible: Boolean) {
@@ -35,7 +32,7 @@ import org.oms.signer.ui.qrSize
     var paused by remember(bytes) { mutableStateOf(false) }
     var failed by remember(bytes) { mutableStateOf(false) }
     Page(spacing = 6.dp, foot = { Primary("完成", onClick = session::finishTransaction) }) {
-        val height = qrSize(260.dp * LocalDensity.current.fontScale)
+        val height = qrSize(300.dp * LocalDensity.current.fontScale)
         state.signProgress?.let {
             Tiny("已验证 ${it.completed} / ${it.total} 条签名", center = true)
         }

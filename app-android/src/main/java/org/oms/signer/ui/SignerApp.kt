@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,27 +18,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -100,7 +101,12 @@ internal fun SignerApp(
     completeGuide: () -> Unit,
     back: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    @Suppress("DEPRECATION")
+    val appVersion = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val pageScroll = rememberScrollState()
+    var appInfoOpen by remember { mutableStateOf(false) }
+    BackHandler(enabled = appInfoOpen) { appInfoOpen = false }
     var lastReviewTxId by remember { mutableStateOf<ULong?>(null) }
     var lastReviewScroll by remember { mutableStateOf(0) }
     var previousPage by remember { mutableStateOf<HostPage?>(null) }
@@ -160,7 +166,9 @@ internal fun SignerApp(
     LaunchedEffect(state.page, state.error, state.addressPage, state.addressChain, initView?.stage, initView?.position) {
         val returningFromDetail = state.page == HostPage.REVIEW && previousPage == HostPage.ADDRESS_DETAIL &&
             state.review?.transactionId == lastReviewTxId
-        if (returningFromDetail) {
+        if (state.page == HostPage.ADDRESS_DETAIL) {
+            // The full-address panel covers the same review; keep its scroll and confirmation gate.
+        } else if (returningFromDetail) {
             pageScroll.scrollTo(lastReviewScroll)
         } else {
             pageScroll.scrollTo(0)
@@ -183,23 +191,20 @@ internal fun SignerApp(
             val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
             if (network == AppNetwork.SIGNET && !paused && state.page !in setOf(HostPage.CARD_INIT, HostPage.CARD_RESET, HostPage.ENDED)) {
                 Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                    Text("测试网模式 · Signet", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = SignetOchre)
+                    Text("测试网模式 · Signet", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
                 }
             }
             TopBar(
                 title = if (paused || gated || state.error != null) null else barTitle(state),
                 showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
                     (state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages),
-                chip = state.wallet?.let { if (it.network == AppNetwork.SIGNET) "signet" else "主网" } ?: if (state.connectivity.offline) "离线" else "未断网",
-                sessionLabel = if (state.wallet != null) (if (state.cardMode) "卡片会话" else "种子会话")
-                    else if (state.page == HostPage.CARD_INIT) "Pigeon Signer"
-                    else if (state.page == HostPage.CARD_RESET) "Pigeon Signer" else null,
+                offline = state.connectivity.offline,
+                home = state.page == HostPage.HOME && !paused && !gated && state.error == null,
                 showEnd = inSession && !paused,
                 busy = state.busy,
                 onBack = back,
                 onEnd = session::requestEnd,
-                network = if (state.page == HostPage.HOME && !paused && !gated && state.error == null) state.homeNetwork else null,
-                onNetwork = session::selectHomeNetwork,
+                onInfo = { appInfoOpen = true },
             )
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
             Box(Modifier.weight(1f)) {
@@ -231,10 +236,16 @@ internal fun SignerApp(
                         HostPage.IMPORT -> ImportPage(state, session, wordList)
                         HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN ->
                             ScanPage(state, session, visible, cameraPermission, requestCamera, openSettings)
-                        HostPage.REVIEW -> ReviewScreen(state, session)
+                        HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> {
+                            Box(Modifier.then(if (state.page == HostPage.ADDRESS_DETAIL) Modifier.clearAndSetSemantics {} else Modifier)) {
+                                ReviewScreen(state, session)
+                            }
+                            if (state.page == HostPage.ADDRESS_DETAIL) state.detailAddress?.let {
+                                AddressDetailScreen(it, session::returnToReview)
+                            }
+                        }
                         HostPage.SIGNING, HostPage.INTERRUPTED -> SigningScreen(state, session)
                         HostPage.SIGNED_QR -> SignedQrScreen(state, session, visible)
-                        HostPage.ADDRESS_DETAIL -> state.detailAddress?.let { AddressDetailScreen(it, session::returnToReview) }
                         HostPage.REJECTED -> RejectionScreen(state, session)
                         HostPage.WORDS -> WordKeyboard(state, session, wordList)
                         HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
@@ -249,11 +260,24 @@ internal fun SignerApp(
                         HostPage.ENDED -> EndedPage(state)
                     }
                 }
+                if (appInfoOpen && state.page == HostPage.HOME && !paused && !gated) {
+                    Sheet(onDismiss = { appInfoOpen = false }) {
+                        Title("应用设置")
+                        Sub("Pigeon Signer · 信鸽")
+                        Tiny("在电脑与离线签名设备之间，用二维码传递账户与交易。")
+                        Label("离线要求")
+                        Tiny("开启飞行模式，关闭 Wi-Fi 与蓝牙；使用已拔除 SIM 的专用手机。")
+                        Tiny("本应用检查系统设置，不能证明射频硬件已关闭。")
+                        Label("使用边界")
+                        Tiny("独立安全审计完成前，请勿用于真实资产。手机不保存钱包或秘密，会话结束后退出应用。")
+                        Tiny("版本 $appVersion")
+                        Ghost("返回首页", onClick = { appInfoOpen = false })
+                    }
+                }
                 if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {
                     // The page underneath keeps its camera/QR state; cover it so it cannot be used.
                     Box(Modifier.fillMaxSize().background(PaperColor))
                     Sheet(onDismiss = session::keepSession) {
-                        Kicker("END SESSION")
                         Title("结束本次会话？")
                         Sub(when (state.page) {
                             HostPage.CARD_RESET -> "将停止恢复出厂并退出；已发送的卡片命令无法撤销。结果未知时请保留备份，重新识别并检查卡片。"
@@ -274,95 +298,103 @@ internal fun SignerApp(
 }
 
 private fun barTitle(state: HostState): String? = when (state.page) {
-    HostPage.CAMERA_CHECK -> "相机检查"
-    HostPage.CARD_TYPES -> "选择卡片"
-    HostPage.CARD_VERSION -> "Satochip 协议"
-    HostPage.CARD_ACTIONS -> "Satochip"
-    HostPage.IMPORT -> null
-    HostPage.SEED_SCAN -> null
+    HostPage.CAMERA_CHECK -> "检查相机"
+    HostPage.CARD_TYPES, HostPage.CARD_VERSION -> null
+    HostPage.CARD_ACTIONS -> null
+    HostPage.IMPORT -> "导入助记词"
+    HostPage.SEED_SCAN -> "扫描种子二维码"
     HostPage.WORDS -> "输入助记词"
-    HostPage.PASSPHRASE_CHOICE, HostPage.PASSPHRASE -> "Passphrase"
-    HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE -> null
-    HostPage.PSBT_SCAN -> null
-    HostPage.ADDRESS -> "地址"
-    HostPage.ADDRESS_SCAN -> null
+    HostPage.PASSPHRASE_CHOICE -> "使用附加密码？"
+    HostPage.PASSPHRASE -> "输入附加密码"
+    HostPage.FINGERPRINT, HostPage.CARD_FINGERPRINT -> "核对钱包指纹"
+    HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
+        if (state.cardWaitingForTap || state.busy) "贴卡" else "输入卡片 PIN"
+    HostPage.PSBT_SCAN -> "扫描交易"
+    HostPage.ADDRESS -> "钱包地址"
+    HostPage.ADDRESS_SCAN -> "扫描地址二维码"
     HostPage.ADDRESS_RESULT -> "核验结果"
-    HostPage.ACCOUNT_QR -> "导出账户"
-    HostPage.ACCOUNT -> null
-    HostPage.WALLET -> null
-    HostPage.SIGNED_QR -> if (state.unverifiedMultisigScan || state.review?.multisigThreshold != null) "本机已签完" else "交易已签名"
-    HostPage.ADDRESS_DETAIL -> "逐字核对"
-    HostPage.REJECTED -> null
+    HostPage.POLICY_SCAN -> "扫描多签配置"
+    HostPage.POLICY_REVIEW -> "核对多签钱包"
+    HostPage.ACCOUNT_QR -> if (state.wallet?.accountType in setOf(org.oms.signer.bindings.AccountType.P2WSH, org.oms.signer.bindings.AccountType.P2SH_MULTISIG, org.oms.signer.bindings.AccountType.P2SH_P2WSH)) "导出多签公钥" else "导出账户"
+    HostPage.ACCOUNT -> if (state.wallet == null) "选择地址类型" else "账户设置"
+    HostPage.WALLET -> "当前钱包"
+    HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> "审核交易"
+    HostPage.SIGNING -> "正在签名"
+    HostPage.INTERRUPTED -> "签名已暂停"
+    HostPage.SIGNED_QR -> if (state.unverifiedMultisigScan || state.review?.multisigThreshold != null) "本机签名已完成" else "已签交易"
+    HostPage.REJECTED -> "交易未签名"
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
-    HostPage.CARD_RESET -> null
+    HostPage.CARD_RESET -> state.cardReset?.let { view -> when (view.stage) {
+        org.oms.signer.session.CardResetStage.IDENTIFY -> "重置卡片"
+        org.oms.signer.session.CardResetStage.CONFIRM -> "确认重置卡片"
+        org.oms.signer.session.CardResetStage.ROUNDS -> when {
+            state.busy -> "保持贴合"
+            view.waitingForTap -> "贴回同一张卡"
+            !view.removed -> "请移开卡片"
+            else -> "可以继续下一轮"
+        }
+        org.oms.signer.session.CardResetStage.VERIFY -> "检查卡片状态"
+        org.oms.signer.session.CardResetStage.RESULT -> if (view.alreadyBlank) "卡片尚未设置" else "恢复出厂完成"
+        org.oms.signer.session.CardResetStage.STOPPED -> "操作已停止"
+    } }
     else -> null
 }
 
 @Composable private fun TopBar(
-    title: String?, showBack: Boolean, chip: String, sessionLabel: String?, showEnd: Boolean, busy: Boolean,
-    onBack: () -> Unit, onEnd: () -> Unit, network: AppNetwork?, onNetwork: (AppNetwork) -> Unit,
+    title: String?, showBack: Boolean, offline: Boolean, home: Boolean, showEnd: Boolean, busy: Boolean,
+    onBack: () -> Unit, onEnd: () -> Unit, onInfo: () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).background(PaperColor)
-        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(Modifier.fillMaxWidth().heightIn(min = 58.dp).background(PaperColor)
+        .padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {
-                Box(Modifier.size(36.dp).clickable(enabled = !busy, role = Role.Button, onClick = onBack)
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = !busy, role = Role.Button, onClick = onBack)
                     .semantics { contentDescription = "返回" }, contentAlignment = Alignment.Center) {
-                    Text("‹", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = DeepInk)
+                    Icon(IconKind.BACK, DeepInk, size = 22.dp)
                 }
-            }
-            if (title == null && !showBack) Text(sessionLabel ?: "Pigeon Signer", fontSize = 12.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = DeepInk, maxLines = 1)
+            } else if (home) Text("Pigeon Signer", Modifier.padding(start = 12.dp), fontSize = 17.sp,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = DeepInk)
+            else Spacer(Modifier.size(48.dp))
             Spacer(Modifier.weight(1f))
-            TopChip(chip)
-            if (network != null) NetworkSwitch(network, !busy, onNetwork)
+            if (offline) Row(Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {
+                contentDescription = "离线设置符合要求"
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(IconKind.AIRPLANE, OfflineGreen, size = 18.dp)
+                if (home) Text("离线", fontSize = 12.sp, color = OfflineGreen)
+            }
+            else Text("未断网", fontSize = 12.sp, color = AirmailRed)
+            if (home) Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = !busy, role = Role.Button, onClick = onInfo)
+                .semantics { contentDescription = "应用设置" }, contentAlignment = Alignment.Center) {
+                Icon(IconKind.SETTINGS, size = 20.dp)
+            }
             if (showEnd) TextButton(onClick = onEnd,
-                modifier = Modifier.semantics { contentDescription = "结束会话" },
-                contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("结束", fontSize = 13.sp, color = Mid)
-            } else Box(Modifier.size(8.dp))
+                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "结束会话" },
+                contentPadding = PaddingValues(horizontal = 8.dp)) { Text("结束", fontSize = 13.sp, color = Mid) }
+            else if (!home) Spacer(Modifier.size(12.dp))
         }
-        if (title != null) Text(title, Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 102.dp),
-            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DeepInk, maxLines = 1,
+        if (title != null) Text(title, Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 82.dp),
+            fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = DeepInk,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
 @Composable private fun NetworkSwitch(network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Soft).padding(2.dp),
+    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Soft).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        NetworkSegment("主网", network == AppNetwork.BITCOIN, AirmailBlue, enabled) { onNetwork(AppNetwork.BITCOIN) }
+        NetworkSegment("主网", network == AppNetwork.BITCOIN, DeepInk, enabled) { onNetwork(AppNetwork.BITCOIN) }
         NetworkSegment("Signet", network == AppNetwork.SIGNET, SignetOchre, enabled) { onNetwork(AppNetwork.SIGNET) }
     }
 }
 
 @Composable private fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 18.dp).clip(RoundedCornerShape(18.dp))
+    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
         .background(if (active) color else Color.Transparent)
         .clickable(enabled = enabled && !active, role = Role.Tab, onClick = onClick)
         .semantics { selected = active }
-        .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
-    }
-}
-
-@Composable private fun TopChip(chip: String) {
-    when (chip) {
-        "离线" -> StatusBadge("● 离线", color = OfflineGreen, backgroundColor = OfflineBg, borderColor = Color(0xffbedfd3))
-        "未断网" -> StatusBadge("未断网", color = AirmailRed, backgroundColor = Color(0xfff9e6e0), borderColor = Color(0xffefd0c8))
-        "signet" -> StatusBadge("● SIGNET", color = SignetOchre, backgroundColor = SignetBg, borderColor = SignetBannerBorder)
-        "主网" -> StatusBadge("● 主网", color = Color(0xff1f4679), backgroundColor = Color(0xffe0e9f5), borderColor = Color(0xffbcd0ea))
-        else -> Text(
-            chip,
-            Modifier
-                .border(1.dp, Line, RoundedCornerShape(20.dp))
-                .background(PaperWhite)
-                .padding(horizontal = 9.dp, vertical = 2.dp),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = DeepInk
-        )
+        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
     }
 }
 
@@ -371,7 +403,6 @@ private fun barTitle(state: HostState): String? = when (state.page) {
         Primary("打开系统设置", onClick = openSystemSettings)
         Tiny("返回后自动重新检测", center = true)
     }) {
-        Kicker("BEFORE YOU BEGIN")
         Title("保持离线")
         Sub("在使用 Pigeon Signer 前，请调整以下设置。")
         RoundIllustration("✈")
@@ -397,7 +428,6 @@ private fun barTitle(state: HostState): String? = when (state.page) {
             }
             Text(if (pass) "✓" else "!", fontSize = 20.sp, color = Mid)
         }
-        Divider()
     }
 }
 
@@ -481,7 +511,6 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             Primary("画面正常，开始使用", enabled = running && state.connectivity.offline, onClick = completeGuide)
         }
     }) {
-        Title("检查相机")
         Sub("确认下方能看到清晰的相机画面。")
         if (permission.granted) {
             if (visible && !failed) CameraCheckPreview(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(22.dp)),
@@ -494,12 +523,20 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 }
 
 @Composable private fun HomePage(state: HostState, session: SessionController, nfc: NfcAvailability) {
-    Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
+    Page(modifier = Modifier.paperSurface(), foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
+        Spacer(Modifier.height(12.dp))
         HomeMessenger()
-        ModeCard("Java Card 卡片", cardEntryMessage(nfc) ?: "贴卡签名，私钥不离开卡片",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED, icon = "▣", onClick = session::showCardTypes)
-        ModeCard("Temporary seed 临时助记词", "仅在当次会话载入手机内存，切出应用即结束会话",
-            enabled = !state.busy, icon = "✳", onClick = session::beginImport)
+        Spacer(Modifier.height(12.dp))
+        ModeCard("卡片钱包", cardEntryMessage(nfc) ?: "贴卡签名，私钥不离开卡片",
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD, onClick = session::showCardTypes)
+        ModeCard("临时助记词", "仅在当次会话载入手机内存，切出应用即结束会话",
+            enabled = !state.busy, appIcon = IconKind.SEED, onClick = session::beginImport)
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("当前网络", fontSize = 13.sp, color = Mid)
+            NetworkSwitch(state.homeNetwork, !state.busy, session::selectHomeNetwork)
+        }
     }
 }
 
@@ -535,8 +572,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     Page(foot = { Tiny("独立安全审计完成前，请勿用于真实资产", center = true) }) {
         Title("接下来做什么？")
         cardEntryMessage(nfc)?.let { Sub(it) }
-        ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, icon = "↗", onClick = session::showCardAccountSelection)
-        Divider()
+        ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)
         SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = { session.beginCardInit(wordList) })
         SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = session::beginCardReset)
     }
@@ -544,15 +580,13 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 
 @Composable private fun ImportPage(state: HostState, session: SessionController, wordList: List<String>) {
     Page {
-        Kicker("TEMPORARY SEED")
-        Title("导入助记词")
         Sub("请在无人窥视的环境中操作。")
         ModeCard("扫描种子二维码", "SeedQR、CompactSeedQR 或助记词文本", enabled = !state.busy,
             appIcon = IconKind.SCAN, onClick = session::showSeedScanner)
         ModeCard("输入助记词", "使用应用内键盘逐词输入", enabled = !state.busy, appIcon = IconKind.LIST) {
             session.startWords(12, wordList)
         }
-        HintCard("助记词仅在本次会话中使用，离开应用时会结束会话。")
+        HintCard("助记词仅在本次会话中使用，离开应用时会结束会话。", kind = HintKind.INFO)
     }
 }
 
@@ -568,15 +602,13 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             onClick = if (permission.blocked) openSettings else requestCamera)
         Primary("重新开始", onClick = session::restartScanner)
     }) {
-        Kicker(if (seed) "TEMPORARY SEED" else if (address) "ADDRESS CHECK" else "RECEIVE THE LETTER")
-        Title(if (seed) "扫描种子二维码" else if (address) "扫描地址二维码" else if (policy) "扫描多签配置" else "扫描交易")
         Sub(when {
             seed -> "将二维码放入取景框内。"
             address -> "将桌面钱包的地址放入取景框内。"
             policy -> "请扫描含完整带校验和描述符的文本二维码。"
             else -> "将电脑上的二维码放入取景框内。"
         })
-        PigeonMessenger("信鸽正在收信", large = true)
+        PigeonMessenger("信鸽正在收信")
         if (!permission.granted) {
             Sub(if (permission.blocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。")
         } else if (state.scanError != null) {
@@ -592,7 +624,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
                 )
             }
         }
-        Tiny(if (seed) "请只展示一个种子二维码。" else if (address) "对准桌面钱包的地址二维码。" else "将电脑上的二维码放入取景框内。", center = true)
+        if (seed) Tiny("请只展示一个种子二维码。", center = true)
         if (state.scanCameraRunning) {
             Spacer(Modifier.height(4.dp))
             Tiny("相机已开启", center = true)

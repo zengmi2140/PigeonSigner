@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import org.oms.signer.card.NfcAvailability
@@ -20,7 +21,7 @@ import org.oms.signer.bindings.CardResetOutcome
     val flow = session.cardReset
     val view = state.cardReset ?: return
     val enabled = !state.busy && state.foreground
-    Page(foot = {
+    Page(spacing = 12.dp, foot = {
         when (view.stage) {
             CardResetStage.IDENTIFY -> Primary(if (view.waitingForTap) "等待贴卡" else "贴卡识别",
                 enabled = enabled && !view.waitingForTap && nfc.availability == NfcAvailability.ENABLED, onClick = flow::waitForTap)
@@ -35,16 +36,9 @@ import org.oms.signer.bindings.CardResetOutcome
             CardResetStage.STOPPED -> Unit
         }
     }) {
-        Kicker(when (view.stage) {
-            CardResetStage.ROUNDS -> "CARD RESET · ${view.rounds.toString().padStart(2, '0')} / ${view.totalSteps.toString().padStart(2, '0')}"
-            CardResetStage.VERIFY -> "CARD RESET · 只读核实"
-            CardResetStage.RESULT -> "CARD RESET · COMPLETE"
-            CardResetStage.STOPPED -> "CARD RESET · 已停止"
-            else -> "CARD RESET"
-        })
+        CardResetPhase(view)
         when (view.stage) {
             CardResetStage.IDENTIFY -> {
-                Title("重置卡片")
                 Sub("重置会清除卡片中的钱包、PIN 和标签，操作无法撤销。")
                 HintCard("恢复原钱包需要助记词，以及曾使用过的附加密码。", kind = HintKind.DANGER)
                 SubtleCard {
@@ -52,10 +46,8 @@ import org.oms.signer.bindings.CardResetOutcome
                     Sub("先贴卡识别，只读取状态，不会清除内容，也不会发送 PIN。")
                 }
                 Tiny("请只准备一张无资金测试卡，并将其他卡移离手机。仅支持当前兼容版本，未开启 2FA。")
-                if (view.waitingForTap) RoundIllustration("▣")
             }
             CardResetStage.CONFIRM -> {
-                Title("确认重置卡片")
                 Sub("重置会清除卡片中的钱包、PIN 和标签，操作无法撤销。")
                 HintCard("恢复原钱包需要助记词，以及曾使用过的附加密码。", kind = HintKind.DANGER)
                 SubtleCard {
@@ -66,28 +58,19 @@ import org.oms.signer.bindings.CardResetOutcome
                 Disclosure("重置说明", listOf("无需输入旧 PIN。", "标签标识只用于防止普通误换卡，不能认证卡片身份。请一直使用刚才识别的卡。"))
             }
             CardResetStage.ROUNDS -> {
-                Title(when {
-                    state.busy -> "保持贴合"
-                    view.waitingForTap -> "贴回同一张卡"
-                    !view.removed -> "请移开卡片"
-                    else -> "可以继续下一轮"
-                })
+
                 Sub(if (state.busy) "正在执行，请保持卡片贴合。" else if (view.waitingForTap) "请贴回同一张卡。" else if (!view.removed) "将卡片完全移开手机，等待确认。" else "已确认移卡。点击继续，再贴回同一张卡。")
-                RoundIllustration(if (state.busy || view.waitingForTap) "▣" else "↗")
                 Text(if (view.rounds == 0) "等待第 1 / ${view.totalSteps} 次" else "第 ${view.rounds} / ${view.totalSteps} 次",
-                    Modifier.fillMaxWidth(), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
+                    Modifier.fillMaxWidth(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink, textAlign = TextAlign.Center)
                 Tiny("确认移卡后，点击继续并再次贴卡。", center = true)
                 HintCard("中途结束不会撤销已执行的卡片操作。")
             }
             CardResetStage.VERIFY -> {
-                Title(if (view.outcome == CardResetOutcome.RESET_REPORTED) "检查重置结果" else "需要检查卡片")
                 HintCard(if (view.outcome == CardResetOutcome.RESET_REPORTED) "卡片已报告重置完成。请移开后重新贴卡，核实卡片已回到未设置状态。" else "操作结果尚未核实。接下来只读取卡片状态，不会重发重置命令。")
-                RoundIllustration("▣")
                 if (!view.removed && !view.waitingForTap) Sub("请先将卡片完全移开手机。")
             }
             CardResetStage.RESULT -> {
                 RoundIllustration("✓", success = true)
-                Title(if (view.alreadyBlank) "卡片尚未设置" else "恢复出厂完成")
                 Sub(if (view.alreadyBlank) "这张卡已经是未设置状态，本次没有发送重置命令。" else if (view.totalSteps == 1) "已读取卡片状态：未设置 PIN、没有种子、未开启 2FA。" else "已重新读取卡片状态：未设置 PIN、没有种子、未开启 2FA。")
                 Tiny("这是卡片返回的状态，不是物理完全擦除证明。")
                 Sub("现在可以重新设置 PIN，并生成或导入助记词。")
@@ -95,7 +78,6 @@ import org.oms.signer.bindings.CardResetOutcome
             }
             CardResetStage.STOPPED -> {
                 BigMark(Mark.ALERT)
-                Title("操作已停止")
                 HintCard(cardResetOutcomeMessage(view.outcome))
             }
         }
@@ -108,4 +90,16 @@ import org.oms.signer.bindings.CardResetOutcome
             else -> "请将同一张卡贴近手机背部；本流程不发送 PIN。"
         })
     }
+}
+
+@Composable private fun CardResetPhase(view: org.oms.signer.session.CardResetView) {
+    val label = when (view.stage) {
+        CardResetStage.IDENTIFY -> "恢复出厂 · 识别"
+        CardResetStage.CONFIRM -> "恢复出厂 · 确认"
+        CardResetStage.ROUNDS -> return
+        CardResetStage.VERIFY -> "恢复出厂 · 只读核实"
+        CardResetStage.RESULT -> "恢复出厂 · 结果"
+        CardResetStage.STOPPED -> "恢复出厂 · 已停止"
+    }
+    Tiny(label, center = true)
 }

@@ -54,13 +54,17 @@ fun checkEntryUi(test: Instrumentation): String {
     val window=android.graphics.Rect()
     checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
     check(window.bottom-warning.bottom <= 80*test.targetContext.resources.displayMetrics.density){"home warning is not at the bottom"}
+    ui.click("应用设置")
+    ui.seek("应用设置")
+    ui.seek("本应用检查系统设置，不能证明射频硬件已关闭。")
+    ui.click("返回首页")
     UiSnapshots.capture(test,"02-home-signet")
     ui.click("主网")
     ui.await { selected("主网") && !selected("Signet") }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null }
     ui.click("Signet")
     ui.await { selected("Signet") && !selected("主网") }
-    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
+    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     ui.seek("选择你的卡片钱包")
     requireDisabled("Keycard，Status Network 开源硬件安全卡")
@@ -101,7 +105,7 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS && host.state.value.wallet == null }
     repeat(3) { ui.click("返回") }
     ui.await { host.state.value.page == HostPage.HOME }
-    ui.click("Temporary seed 临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
+    ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
     ui.await { host.state.value.page == HostPage.IMPORT }
     ui.seek("导入助记词")
     ui.seek("助记词仅在本次会话中使用，离开应用时会结束会话。")
@@ -147,7 +151,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val host=activity.session
     ui.await{activity.hasWindowFocus()}
-    ui.click("Temporary seed 临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
+    ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
     ui.click("输入助记词")
     ui.await{host.state.value.page==HostPage.WORDS}
     UiSnapshots.capture(test,"07-word-entry-initial")

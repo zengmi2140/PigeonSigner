@@ -21,12 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +60,7 @@ internal fun accountTypeName(kind: AccountType) = when(kind) {
 }
 
 private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
-private fun networkCode(network: AppNetwork) = if (network == AppNetwork.SIGNET) "SIGNET" else "MAINNET"
+private fun networkCode(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
 private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE) 0 else 1
 
 @Composable internal fun WalletScreen(state: HostState, session: SessionController) {
@@ -72,8 +72,6 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             if (policyRequired) showRisk = true else session.showPsbtScanner()
         }
     }) {
-        Kicker("YOUR WALLET")
-        Title("当前钱包")
         Sub(if (state.cardMode) "本次会话 · Satochip 卡片" else "本次会话 · 临时助记词")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(20.dp)) {
             Text("主密钥指纹", color = Color(0xffb7c2d2), fontSize = 12.sp)
@@ -81,17 +79,16 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                 Modifier.padding(vertical = 12.dp).semantics { contentDescription = state.fingerprint ?: "" },
                 color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 28.sp, letterSpacing = 2.sp)
             Text("${networkCode(wallet.network)} · ${wallet.path}", color = Color(0xffc0c9d3),
-                fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 19.sp)
+                fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
             if (wallet.accountType.isMultisig) {
                 Spacer(Modifier.height(12.dp))
-                Text(if (policyRequired) "⚠ 尚未导入描述符，无法完整验证钱包" else "✓ 钱包描述符已验证",
+                Text(if (policyRequired) "尚未导入描述符，无法完整验证钱包" else "钱包描述符已验证",
                     color = if (policyRequired) Color(0xffffd28a) else Color(0xffb6dec0),
                     fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
         Spacer(Modifier.height(12.dp))
         Column {
-            Divider()
             if (wallet.accountType.isMultisig) {
                 ListRow(IconKind.QR, "导出多签公钥", "在 Sparrow 组建多签钱包", enabled = !state.busy, onClick = session::showAccountQr)
                 ListRow(IconKind.QR, "导入描述符", "扫描并确认多签钱包配置", enabled = !state.busy, onClick = session::showMultisigScanner)
@@ -105,10 +102,6 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                     "账户 ${wallet.account} · ${accountTypeName(wallet.accountType)}",
                     enabled = !state.busy, onClick = session::showAccountSettings)
             }
-        }
-        if (state.cardMode) {
-            Spacer(Modifier.height(8.dp))
-            CardWalletIdentity(state)
         }
         Spacer(Modifier.height(12.dp))
     }
@@ -150,15 +143,14 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Primary(if (firstSelection) "继续" else if (state.cardMode && changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
-        Kicker("ACCOUNT")
-        Title(if (firstSelection) "选择地址类型" else "账户设置")
         Sub("账户编号需与桌面钱包保持一致。")
+        if (firstSelection) Tiny(networkName(network))
         if (!firstSelection && wallet != null) {
             Spacer(Modifier.height(12.dp))
             SubtleCard {
-                KeyValue("网络", networkName(wallet.network), mono = false)
-                KeyValue("地址类型", accountTypeName(wallet.accountType), mono = false)
-                KeyValue("派生路径", wallet.path)
+                SummaryValue("网络", networkName(wallet.network), mono = false)
+                SummaryValue("地址类型", accountTypeName(wallet.accountType), mono = false)
+                SummaryValue("派生路径", wallet.path)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -222,6 +214,24 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     }
 }
 
+@Composable private fun SummaryValue(label: String, value: String, mono: Boolean = true) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 14.sp, color = Mid)
+        Text(
+            value,
+            Modifier.weight(1f),
+            fontSize = 13.5.sp,
+            color = DeepInk,
+            textAlign = TextAlign.End,
+            fontFamily = if (mono) FontFamily.Monospace else null,
+        )
+    }
+}
+
 @Composable private fun StepButton(label: String, description: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
@@ -264,10 +274,10 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         if (!data.accountType.isMultisig) Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
             textMode = it == 1; paused = false
         }
-        if (data.accountType.isMultisig) {
-            Sub("${accountTypeName(data.accountType)} · ${data.origin}")
-            Tiny("此账户只代表本机共同签名者。", center = true)
-        }
+        val network = state.wallet?.network ?: AppNetwork.BITCOIN
+        Sub("${networkName(network)} · 账户 ${data.account}")
+        Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
+        if (data.accountType.isMultisig) Tiny("此账户只代表本机共同签名者。", center = true)
         PigeonMessenger("信鸽正在送信")
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
         else if (visible && state.foreground) {
@@ -276,12 +286,17 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                     density, paused, interval, onFrame = {}, onFailure = { failed = true }, height = height)
             }
         }
-        Tiny(if (textMode) "文本账户码" else "${if (paused) "已暂停" else "正在播放"} · UR crypto-account", center = true)
-        Column(Modifier.fillMaxWidth().heightIn(min = 120.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!textMode) {
-                QrControls(density, paused, interval, onDensity = { density = it },
-                    onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
-                Tiny("扫码困难可调整密度、速度或距离。", center = true)
+        if (data.accountType.isMultisig) {
+            Tiny("单帧文本二维码", center = true)
+            Tiny("请用电脑钱包扫描", center = true)
+        } else {
+            Tiny(if (textMode) "文本账户码" else "${if (paused) "已暂停" else "正在播放"} · UR crypto-account", center = true)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (!textMode) {
+                    QrControls(density, paused, interval, onDensity = { density = it },
+                        onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
+                    Tiny("扫码困难可调整密度、速度或距离。", center = true)
+                }
             }
         }
     }
@@ -299,7 +314,6 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
         Ghost("返回钱包", onClick = session::returnToWallet)
     }) {
-        Title("核对多签钱包")
         Sub("请按每位共同签名者独立提供的信息核对门限、完整 origin 与 xpub。")
         KeyValue("网络", networkName(wallet.network), mono = false)
         KeyValue("脚本", accountTypeName(wallet.accountType), mono = false)
@@ -320,13 +334,12 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             Segmented(listOf("收款地址", "找零地址"), chain, enabled = !state.busy) {
                 session.showAddressPage(if (it == 0) AddressChain.RECEIVE else AddressChain.CHANGE, 0)
             }
-            Column {
-                Divider()
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 for ((offset, address) in state.addressRows.withIndex()) {
                     val index = first + offset
                     val formattedIndex = index.toString().padStart(2, '0')
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -334,17 +347,17 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                             formattedIndex,
                             modifier = Modifier.width(28.dp),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             color = Faint,
                             textAlign = TextAlign.End,
                         )
-                        GroupedAddress(address, Modifier.weight(1f), size = 12.5.sp)
+                        GroupedAddress(address, Modifier.weight(1f), size = 14.sp)
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(PaperWhite)
-                                .border(1.dp, Line, RoundedCornerShape(8.dp))
+                                .border(1.dp, Line, RoundedCornerShape(10.dp))
                                 .clickable(enabled = !state.busy, role = Role.Button) { session.showAddressQr(index.toUInt()) }
                                 .semantics { contentDescription = "显示地址 $index 二维码" },
                             contentAlignment = Alignment.Center,
@@ -352,7 +365,6 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                             Icon(IconKind.QR, size = 18.dp)
                         }
                     }
-                    Divider()
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -400,16 +412,15 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Primary("再扫一个", enabled = !state.busy, onClick = session::showAddressScanner)
         Quiet("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
     }) {
-        Kicker("ADDRESS CHECK")
         val match = lookup?.match
         when {
             lookup == null -> {
-                Title("地址核验")
+                Text("地址核验", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Sub(if (state.busy) "正在查找…" else "未能完成查找，请重新扫描。")
             }
             lookup.invalid -> {
                 BigMark(Mark.BAD)
-                Title("不是有效的地址")
+                Text("不是有效的地址", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Sub("请扫描比特币地址或 bitcoin: URI。")
                 if (lookup.scanned.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -419,7 +430,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
             match != null -> {
                 BigMark(Mark.OK)
-                Title("属于当前钱包")
+                Text("属于当前钱包", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Sub("已匹配当前账户派生地址。")
                 Spacer(Modifier.height(8.dp))
                 SubtleCard {
@@ -433,7 +444,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
             else -> {
                 BigMark(Mark.BAD)
-                Title("未在已查范围内找到")
+                Text("未在已查范围内找到", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Sub("已检查当前账户（${wallet?.path ?: "当前账户"}）收款与找零地址索引 0–199。该地址可能属于其他账户或更高索引，但在未独立核实前请勿向此地址收款。")
                 Spacer(Modifier.height(12.dp))
                 Label("扫描到的地址")

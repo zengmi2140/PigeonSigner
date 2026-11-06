@@ -54,14 +54,33 @@ private val riskDetails = listOf(
 internal fun fingerprintHex(account: CardInitAccount?): String =
     account?.masterFingerprint?.joinToString("") { "%02x".format(it) } ?: ""
 
-internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
-    CardInitStage.SHOW_WORD -> null
+internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
+    CardInitStage.SOURCE -> "准备你的备份"
+    CardInitStage.SETUP_DONE -> "卡片 PIN 已设置"
+    CardInitStage.CARD_ENTROPY -> "贴卡生成助记词"
+    CardInitStage.CARD_ENTROPY_NOTICE -> "卡片随机数不可用"
+    CardInitStage.WORD_COUNT -> "选择词数"
+    CardInitStage.COPY_GUIDE -> "准备抄写 ${view.wordCount} 个词"
+    CardInitStage.SHOW_WORD -> "抄写助记词"
     CardInitStage.REENTER -> "核对第 ${view.position + 1} / ${view.wordCount} 词"
+    CardInitStage.BACKUP_ENTRY -> "输入已有备份"
     CardInitStage.BACKUP_WORDS -> "输入助记词"
-    CardInitStage.BACKUP_SCAN -> "扫描备份"
-    CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "Passphrase"
-    CardInitStage.RESULT, CardInitStage.STOPPED -> null
-    else -> null
+    CardInitStage.BACKUP_SCAN -> "扫描 SeedQR"
+    CardInitStage.PASSPHRASE_CHOICE -> "使用附加密码？"
+    CardInitStage.PASSPHRASE -> "输入附加密码"
+    CardInitStage.PASSPHRASE_REPEAT -> "再次输入附加密码"
+    CardInitStage.FINGERPRINT -> "核对指纹"
+    CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) "初始化卡片" else "识别卡片"
+    CardInitStage.SEEDED -> "这张卡已有种子"
+    CardInitStage.PIN -> when {
+        view.pinKind != CardInitPinKind.NEW -> "输入这张卡已有的 PIN"
+        view.pinConfirming -> "再次输入新 PIN"
+        else -> "设置新 PIN"
+    }
+    CardInitStage.CONFIRM -> if (view.setupComplete) "写入前确认" else "设置卡片前确认"
+    CardInitStage.WRITE -> if (view.setupComplete) "写入种子" else "设置卡片"
+    CardInitStage.RESULT -> "卡片已准备好"
+    CardInitStage.STOPPED -> if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) "写入结果未知" else "初始化已停止"
 }
 
 @Composable internal fun CardInitScreen(
@@ -79,14 +98,13 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
     val enabled = !state.busy
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     @Composable fun InitPage(foot: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit) {
-        Page(foot = foot) {
+        Page(spacing = 12.dp, foot = foot) {
             CardInitPhase(view)
             body()
         }
     }
     when (view.stage) {
         CardInitStage.SOURCE -> InitPage {
-            Title("准备你的备份")
             Sub("选择创建新备份，或使用已有备份。")
             PhaseSteps(2)
             ModeCard("创建新备份", "生成助记词，抄写后完整核对", enabled = enabled, icon = "✳", onClick = flow::chooseGenerate)
@@ -97,7 +115,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Primary("继续准备种子", enabled = enabled, onClick = flow::continueToSeed)
         }) {
             BigMark(Mark.OK)
-            Title("卡片 PIN 已设置")
             Sub("卡片已设置 PIN，目前没有种子。接下来可以生成或导入助记词。")
             HintCard(if (view.profile == org.oms.signer.bindings.CardProfile.V0_16)
                 "卡片通道已关闭。PIN 仅保留在本次前台会话，生成与写卡时贴同一张卡即可继续。"
@@ -107,7 +124,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.CARD_ENTROPY -> InitPage(foot = {
             if (!view.waitingForTap && !view.writing) Primary("贴卡获取随机数", enabled = enabled, onClick = flow::waitForTap)
         }) {
-            Title("贴卡生成助记词")
             Sub("请将刚才设置的同一张卡贴近手机背部，读取本次生成需要的随机数。")
             Tiny(if (view.writing) "正在获取随机数，请保持卡片贴合。" else "每次生成都会重新获取手机与卡片随机数。")
         }
@@ -117,7 +133,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
                 Ghost(if (view.waitingForTap) "等待贴卡" else "重新贴卡获取", enabled = enabled && !view.waitingForTap && !view.writing, onClick = flow::retryCardRandom)
             }
         }) {
-            Title("卡片随机数不可用")
             Sub(when (view.cardRandom) {
                 org.oms.signer.bindings.CardRandomAvailability.DISABLED -> "卡片报告随机数功能已关闭，可用外部工具重新启用。"
                 org.oms.signer.bindings.CardRandomAvailability.BLOCKED -> "卡片报告随机数功能已封锁，只能恢复出厂后恢复。"
@@ -130,10 +145,8 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             if (view.writing) Tiny("正在获取随机数，请保持卡片贴合。")
         }
         CardInitStage.WORD_COUNT -> InitPage {
-            Title("选择词数")
             Sub("生成后请完整抄写，之后需要按顺序全部重新输入核对。")
             Column {
-                Divider()
                 ListRow(IconKind.LIST, "12 个词", enabled = enabled) { flow.chooseWordCount(12) }
                 ListRow(IconKind.LIST, "24 个词", enabled = enabled) { flow.chooseWordCount(24) }
             }
@@ -142,7 +155,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
             if (view.profile == org.oms.signer.bindings.CardProfile.V0_12) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
         }) {
-            Title("准备抄写 ${view.wordCount} 个词")
             if (view.profile == org.oms.signer.bindings.CardProfile.V0_16) Tiny(if (view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.COLLECTED) "随机数来源：手机 + 卡片" else "随机数来源：仅手机")
             Sub("接下来会同时显示全部词。请按编号顺序抄在纸上，不要拍照、截图或存进任何设备。")
             Sub("抄完后需要按顺序把全部词重新输入一遍；任何一个不一致都要从头核对。")
@@ -151,7 +163,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.SHOW_WORD -> InitPage(foot = {
             Primary("已全部抄写，开始核对", enabled = enabled, onClick = flow::nextWord)
         }) {
-            Title("抄写助记词")
             Sub("按编号顺序抄写在纸上，不要拍照。")
             key(view.wordRevision) { DisplayedWords(flow, words, view.wordCount) }
         }
@@ -164,11 +175,9 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
                 flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord), words)
         }
         CardInitStage.BACKUP_ENTRY -> InitPage {
-            Title("输入已有备份")
             Sub("请在无人窥视的环境中操作。")
             view.notice?.let { Sub(cardInitNoticeMessage(it)) }
             Column {
-                Divider()
                 ListRow(IconKind.SCAN, "扫描 SeedQR", "SeedQR 或 CompactSeedQR",
                     enabled = enabled && cameraPermission.granted, onClick = flow::showScanner)
                 ListRow(IconKind.LIST, "输入助记词", "使用应用内键盘逐词输入", enabled = enabled) { flow.startBackupWords(12) }
@@ -198,7 +207,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
                 onClick = if (cameraPermission.blocked) openSettings else requestCamera)
             Ghost("重新开始", enabled = enabled, onClick = flow::restartScanner)
         }) {
-            Title("扫描 SeedQR")
             Sub("请只展示一个种子二维码。")
             if (!cameraPermission.granted) {
                 Sub("需要相机权限，画面不会保存。")
@@ -217,29 +225,28 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Primary("不使用 passphrase", enabled = enabled, onClick = flow::skipPassphrase)
             Ghost("输入 passphrase", enabled = enabled, onClick = flow::enterPassphrase)
         }) {
-            Title("使用 passphrase？")
             Sub("Passphrase 会和助记词一起算出写入卡片的种子，写入后固定在卡里，不是卡片的第二道锁。")
             Sub("以后从备份恢复时，必须同时有助记词和同一个 passphrase；忘记 passphrase 将无法恢复这个钱包。")
             if (view.source == CardInitSource.GENERATE) Tiny("输入 passphrase 需要输入两次。")
         }
         CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> {
             val repeat = view.stage == CardInitStage.PASSPHRASE_REPEAT
-            InitPage(foot = {
-                Primary(if (repeat || view.source == CardInitSource.BACKUP) "提交 passphrase" else "下一步：再次输入",
-                    enabled = enabled && view.passphraseLength > 0 && view.unicodeDigits == 0, onClick = flow::submitPassphrase)
-            }) {
-                Tiny(if (repeat) "再次输入同一个 passphrase" else "输入 passphrase")
-                view.notice?.let { Sub(cardInitNoticeMessage(it)) }
+            Page(compactHeight = 700.dp * LocalDensity.current.fontScale, foot = {
                 PassphraseKeypad(PassphraseKeys(view.passphraseLength, view.unicodeDigits, enabled,
                     flow::typeScalar, flow::deleteScalar, flow::typeUnicodeDigit, flow::deleteUnicodeDigit,
                     flow::commitUnicode, flow::clearPassphrase, flow::backFromPassphrase))
+                Primary(if (repeat || view.source == CardInitSource.BACKUP) "提交 passphrase" else "下一步：再次输入",
+                    enabled = enabled && view.passphraseLength > 0 && view.unicodeDigits == 0, onClick = flow::submitPassphrase)
+            }) {
+                Tiny(if (repeat) "再次输入同一个附加密码" else "输入附加密码")
+                view.notice?.let { Sub(cardInitNoticeMessage(it)) }
+                CardInitPhase(view)
             }
         }
         CardInitStage.FINGERPRINT -> InitPage(foot = {
             Primary("一致，继续", enabled = enabled, onClick = flow::confirmFingerprint)
             Quiet("不一致，重新输入备份", enabled = enabled, onClick = flow::rejectFingerprint)
         }) {
-            Title("核对指纹")
             Sub("与备份记录或桌面钱包显示的一致才继续。")
             Spacer(Modifier.height(24.dp))
             Fingerprint(fingerprintHex(view.account))
@@ -247,14 +254,12 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Tiny(if (view.passphraseUsed) "已使用 passphrase" else "未使用 passphrase")
         }
         CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) {
-            Page(spacing = 8.dp, foot = {
+            Page(spacing = 12.dp, foot = {
                 Primary("开始设置", enabled = enabled && nfcReady, onClick = flow::waitForTap)
             }) {
-                Kicker("CARD SETUP")
-                Title("初始化卡片")
                 Sub("准备一张兼容的空白卡片。")
                 PhaseSteps(1)
-                Kicker("01 / 03 · 卡片设置")
+                Tiny("第 1 / 3 步 · 卡片设置", center = true)
                 Column {
                     SymbolRow("01", "设置卡片", "识别卡片并设置或验证 PIN")
                     SymbolRow("02", "准备备份", "创建新备份或导入已有备份")
@@ -276,7 +281,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Primary("换一张卡识别", enabled = enabled, onClick = flow::identifyAgain)
         }) {
             BigMark(Mark.ALERT)
-            Title("这张卡已有种子")
             Sub("本应用拒绝向已有种子的卡写入，也不会重置它。")
             Sub("如需查看这张卡的账户，请结束本会话，在首页选择“Satochip 卡片”贴卡，然后在钱包页导出账户到 Sparrow 核对。")
         }
@@ -310,7 +314,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Quiet("取消", enabled = enabled, onClick = flow::declineRisk)
             HintCard(CARD_INIT_RISK, details = riskDetails)
         }) {
-            Title(if (view.setupComplete) "写入前确认" else "设置卡片前确认")
             Column {
                 KeyValue("主密钥指纹", fingerprintHex(view.account))
                 KeyValue("卡片状态", if (view.cardState == CardInitCardState.NEEDS_SETUP) "未设置，将设置新 PIN" else "已设置 PIN，未写种子", mono = false)
@@ -322,7 +325,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
             Tiny(CARD_INIT_CANCEL_NOTE)
         }
         CardInitStage.WRITE -> if (view.writing) InitPage {
-            Title(if (view.setupComplete) "正在写入" else "正在设置卡片")
             Sub("请保持卡片贴在手机背面，不要移动。")
             LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
             Tiny(if (view.setupComplete) "依次核验卡片身份、验证 PIN、写入种子并读回账户。"
@@ -336,7 +338,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.RESULT -> InitPage {
             RoundIllustration("✓", success = true)
-            Title("卡片已准备好")
             Sub(cardInitOutcomeMessage(view.outcome))
             SubtleCard {
                 KeyValue("网络", if (view.account?.network == org.oms.signer.bindings.AppNetwork.BITCOIN) "比特币主网" else "Signet 测试网", mono = false)
@@ -349,7 +350,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.STOPPED -> InitPage {
             BigMark(Mark.ALERT)
-            Title(if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) "写入结果未知" else "初始化已停止")
             if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) {
                 Sub("卡片可能已经写入种子，也可能尚未完成。")
                 HintCard("请保留你的备份。重新使用卡片前核对当前状态，不要销毁助记词。", kind = HintKind.DANGER)
@@ -380,7 +380,6 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
     }
     Page(foot = { Primary(action, enabled = enabled && nfcReady, onClick = flow::waitForTap) }) {
         CardInitPhase(view)
-        Title(title)
         view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER) }
         nfcHint?.let { Sub(it) }
         content()
@@ -388,15 +387,17 @@ internal fun cardInitTitle(view: CardInitView): String? = when (view.stage) {
 }
 
 @Composable private fun CardInitPhase(view: CardInitView) {
-    Kicker(when {
-        view.stage == CardInitStage.STOPPED -> if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) "CARD SETUP" else "CARD SETUP · 已停止"
-        view.stage == CardInitStage.RESULT -> "CARD SETUP · COMPLETE"
-        view.stage == CardInitStage.SHOW_WORD -> "CARD SETUP · 备份"
-        view.stage == CardInitStage.SETUP_DONE -> "CARD SETUP · 01 / 03"
-        view.setupComplete && view.stage in setOf(CardInitStage.IDENTIFY, CardInitStage.PIN, CardInitStage.CONFIRM, CardInitStage.WRITE) -> "CARD SETUP · 03 / 03"
-        view.setupComplete -> "CARD SETUP · 02 / 03"
-        else -> "CARD SETUP · 01 / 03"
-    })
+    val label = when {
+        view.stage == CardInitStage.STOPPED -> if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) "初始化 · 结果未知" else "初始化 · 已停止"
+        view.stage == CardInitStage.RESULT -> "初始化 · 已完成"
+        view.stage == CardInitStage.SEEDED -> "初始化 · 卡片已有种子"
+        view.stage == CardInitStage.SHOW_WORD -> "第 2 / 3 步 · 备份核对"
+        view.stage == CardInitStage.SETUP_DONE -> "第 1 / 3 步 · 卡片设置"
+        view.setupComplete && view.stage in setOf(CardInitStage.IDENTIFY, CardInitStage.PIN, CardInitStage.CONFIRM, CardInitStage.WRITE) -> "第 3 / 3 步 · 写入与核对"
+        view.setupComplete -> "第 2 / 3 步 · 准备备份"
+        else -> "第 1 / 3 步 · 卡片设置"
+    }
+    Tiny(label, center = true)
 }
 
 /** Drawn on a canvas so no word text enters the semantics tree, saved state or a Kotlin String field. */

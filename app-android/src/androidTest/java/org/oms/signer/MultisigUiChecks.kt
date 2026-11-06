@@ -42,7 +42,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("继续")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-before")
-    ui.seek("⚠ 尚未导入描述符，无法完整验证钱包")
+    ui.seek("尚未导入描述符，无法完整验证钱包")
     ui.seek("导入描述符")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
@@ -87,7 +87,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("确认多签钱包")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-verified")
-    ui.seek("✓ 钱包描述符已验证")
+    ui.seek("钱包描述符已验证")
     ui.click("显示钱包地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
     check(host.state.value.addressRows.first().startsWith("tb1q"))

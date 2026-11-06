@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -37,13 +36,13 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,15 +65,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.res.painterResource
 import org.oms.signer.R
 import androidx.compose.ui.unit.Dp
@@ -83,26 +81,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // 1. Core warm paper and dark navy ink palette
-private val ContentGap = 8.dp
+private val ContentGap = 14.dp
 
 internal val PaperColor = Color(0xfff6f1e6)         // Warm beige paper background
 internal val PaperWhite = Color(0xfffcfaf5)         // Clean warm paper card white
 internal val DeepInk = Color(0xff0f1830)            // Official website deep navy ink
 internal val Ink = Color(0xff1a2643)                // Main text ink
 internal val Mid = Color(0xff5e6878)                // Secondary / muted text
-internal val Faint = Color(0xff8a8d91)              // Light annotation / placeholder
+internal val Faint = Color(0xff68717e)              // Light annotation / placeholder
 internal val Line = Color(0xffd8d2c5)               // Subtle border and separator line
 internal val Hair = Color(0xffe4dbcb)               // Very fine divider line
 internal val Soft = Color(0xffece7dc)               // Soft control surface background
 internal val Disabled = Color(0xffd7d5ce)           // Disabled button container
-internal val DisabledText = Color(0xff8e9297)       // Disabled button text
+internal val DisabledText = Color(0xff686d75)       // Disabled button text
 
 // 2. Airmail and status distinctive tones
 internal val AirmailRed = Color(0xffd0473f)         // Airmail stripe red
 internal val AirmailBlue = Color(0xff3a6fb5)        // Airmail stripe blue
 internal val OfflineGreen = Color(0xff2c705e)       // Offline badge green
 internal val OfflineBg = Color(0xffdcefe7)          // Offline badge background
-internal val SignetOchre = Color(0xffa8721a)        // Signet network ochre yellow
+internal val SignetOchre = Color(0xff78541c)        // Signet network ochre yellow
 internal val SignetBg = Color(0xfff7ead0)           // Signet banner background
 internal val SignetBannerBorder = Color(0xffeed5a2) // Signet banner bottom border
 
@@ -119,22 +117,24 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 @Composable internal fun Page(
     modifier: Modifier = Modifier,
     spacing: Dp = ContentGap,
+    compactHeight: Dp = 460.dp,
+    bodyModifier: Modifier = Modifier,
     head: (@Composable ColumnScope.() -> Unit)? = null,
     foot: @Composable ColumnScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = LocalPageScroll.current
-    BoxWithConstraints(modifier.fillMaxSize().paperSurface()) {
-        val compact = maxHeight < 460.dp
+    BoxWithConstraints(modifier.fillMaxSize().background(PaperColor)) {
+        val compact = maxHeight < compactHeight
         CompositionLocalProvider(LocalViewport provides maxHeight) {
             Column(Modifier.fillMaxSize()) {
-            if (head != null) Column(Modifier.fillMaxWidth().padding(horizontal = 26.dp, vertical = 8.dp), content = head)
+            if (head != null) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), content = head)
             if (compact) {
                 Column(
                     Modifier
                         .weight(1f).fillMaxWidth()
-                        .verticalScroll(scroll)
-                        .padding(horizontal = 26.dp, vertical = 8.dp),
+                        .verticalScroll(scroll).then(bodyModifier)
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(spacing)
                 ) {
                     body()
@@ -146,8 +146,8 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                         CompositionLocalProvider(LocalViewport provides maxHeight) {
                             Column(
-                                Modifier.fillMaxSize().verticalScroll(scroll)
-                                    .padding(horizontal = 26.dp, vertical = 8.dp),
+                                Modifier.fillMaxSize().verticalScroll(scroll).then(bodyModifier)
+                                    .padding(horizontal = 24.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(spacing),
                                 content = body
                             )
@@ -157,7 +157,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                         Modifier
                             .fillMaxWidth()
                             .background(PaperColor)
-                            .padding(start = 26.dp, end = 26.dp, top = 8.dp, bottom = 16.dp),
+                            .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         content = foot
                     )
@@ -171,27 +171,14 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
 @Composable internal fun qrSize(reservedHeight: Dp = 40.dp): Dp =
     minOf(280.dp, LocalViewport.current - reservedHeight).coerceAtLeast(120.dp)
 
-/** Category / section kicker tag in uppercase monospace (e.g. CARD SETUP, YOUR WALLET). */
-@Composable internal fun Kicker(text: String, modifier: Modifier = Modifier, color: Color = Color(0xffb8352e)) {
-    Text(
-        text = text.uppercase(),
-        modifier = modifier.padding(top = 4.dp, bottom = 2.dp),
-        fontFamily = FontFamily.Monospace,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.75.sp,
-        color = color
-    )
-}
-
 @Composable internal fun Title(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         modifier = modifier,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
+        fontSize = 27.sp,
+        lineHeight = 36.sp,
         fontWeight = FontWeight.SemiBold,
-        fontFamily = FontFamily.Serif,
+        fontFamily = FontFamily.SansSerif,
         color = DeepInk
     )
 }
@@ -204,8 +191,8 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
     Text(
         text = text,
         modifier = if (center) modifier.fillMaxWidth() else modifier,
-        fontSize = 11.5.sp,
-        lineHeight = 17.5.sp,
+        fontSize = 13.sp,
+        lineHeight = 20.sp,
         color = Mid,
         textAlign = if (center) TextAlign.Center else null,
         fontFamily = if (mono) FontFamily.Monospace else null
@@ -216,9 +203,9 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
     Text(
         text = text,
         modifier = modifier.padding(top = 6.dp),
-        fontSize = 11.sp,
-        fontFamily = FontFamily.Monospace,
-        letterSpacing = 0.5.sp,
+        fontSize = 13.sp,
+        fontFamily = FontFamily.SansSerif,
+        letterSpacing = 0.sp,
         color = Faint,
         fontWeight = FontWeight.SemiBold
     )
@@ -239,23 +226,23 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
         text = text.uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
         modifier = modifier.padding(vertical = 10.dp).fillMaxWidth().semantics { contentDescription = text },
         fontFamily = FontFamily.Monospace,
-        fontSize = 36.sp,
-        lineHeight = 44.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 3.sp,
+        fontSize = 32.sp,
+        lineHeight = 42.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 1.5.sp,
         textAlign = TextAlign.Center,
         color = DeepInk
     )
 }
 
-private val pillShape = RoundedCornerShape(24.dp)
+private val actionShape = RoundedCornerShape(12.dp)
 
 @Composable internal fun Primary(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).describe(description),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
         enabled = enabled,
-        shape = pillShape,
+        shape = actionShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = DeepInk,
             contentColor = Color.White,
@@ -270,9 +257,9 @@ private val pillShape = RoundedCornerShape(24.dp)
 @Composable internal fun Ghost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).describe(description),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
         enabled = enabled,
-        shape = pillShape,
+        shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) Color(0xffa9b0b6) else Hair),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = if (enabled) Ink else Line)
     ) {
@@ -283,7 +270,7 @@ private val pillShape = RoundedCornerShape(24.dp)
 @Composable internal fun Quiet(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).describe(description),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).describe(description),
         enabled = enabled
     ) {
         Text(text, fontSize = 13.5.sp, color = if (enabled) Mid else Line)
@@ -301,9 +288,9 @@ private val pillShape = RoundedCornerShape(24.dp)
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 38.dp).describe(description),
+        modifier = modifier.heightIn(min = 48.dp).describe(description),
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(9.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) DeepInk else Color.Transparent,
             contentColor = if (selected) Color.White else Ink,
@@ -313,7 +300,7 @@ private val pillShape = RoundedCornerShape(24.dp)
         border = if (selected) null else BorderStroke(1.dp, Line),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
     ) {
-        Text(text, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(text, fontSize = 12.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, textAlign = TextAlign.Center)
     }
 }
 
@@ -321,23 +308,23 @@ private fun Modifier.describe(description: String?): Modifier =
     if (description == null) this else semantics { contentDescription = description }
 
 @Composable internal fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xffe8e1d3)).padding(3.dp)) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Soft).padding(4.dp)) {
         for ((index, option) in options.withIndex()) {
             val on = index == selected
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 38.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (on) PaperWhite else Color.Transparent)
-                    .then(if (on) Modifier.border(0.5.dp, Line, RoundedCornerShape(8.dp)) else Modifier)
+                    .semantics { this.selected = on }
                     .clickable(enabled = enabled && !on, role = Role.Tab) { onSelect(index) },
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     option,
-                    fontSize = 13.sp,
-                    color = if (on) DeepInk else Color(0xff78828f),
+                    fontSize = 14.sp,
+                    color = if (on) DeepInk else Mid,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
@@ -346,16 +333,15 @@ private fun Modifier.describe(description: String?): Modifier =
 }
 
 /**
- * Address in space-separated 4-character groups counted from the start, with exactly the first and
- * last 8 characters bold; semantics expose the exact address without the display spaces.
+ * Address in space-separated 4-character groups counted from the start, with
+ * no first/last emphasis; semantics expose the exact address without the display spaces.
  */
 @Composable internal fun GroupedAddress(address: String, modifier: Modifier = Modifier, size: TextUnit = 13.5.sp, center: Boolean = false) {
     val text = remember(address) {
         buildAnnotatedString {
             address.forEachIndexed { index, char ->
                 if (index > 0 && index % 4 == 0) append(' ')
-                if (index < 8 || index >= address.length - 8) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(char) }
-                else append(char)
+                append(char)
             }
         }
     }
@@ -364,7 +350,7 @@ private fun Modifier.describe(description: String?): Modifier =
         modifier.clearAndSetSemantics { this.text = AnnotatedString(address) },
         fontFamily = FontFamily.Monospace,
         fontSize = size,
-        lineHeight = size * 1.6f,
+        lineHeight = size * 1.8f,
         color = Ink,
         textAlign = if (center) TextAlign.Center else null
     )
@@ -377,7 +363,6 @@ private fun Modifier.describe(description: String?): Modifier =
             Text(value, Modifier.weight(1f), fontSize = 13.5.sp, color = DeepInk, textAlign = TextAlign.End,
                 fontFamily = if (mono) FontFamily.Monospace else null)
         }
-        Divider()
     }
 }
 
@@ -415,26 +400,20 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 }
 
 @Composable internal fun ListRow(icon: IconKind, title: String, subtitle: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
-    Column {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = title }
-                .padding(vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(Soft).border(1.dp, Line, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
-                Icon(icon, if (enabled) DeepInk else Line)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (enabled) DeepInk else Line)
-                subtitle?.let { Text(it, fontSize = 12.sp, color = Mid) }
-            }
-            Text("›", fontSize = 20.sp, color = Faint)
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = title }.padding(vertical = 17.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        Box(Modifier.size(35.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, if (enabled) AirmailBlue else Mid, size = 22.dp)
         }
-        Divider()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DeepInk else Mid)
+            subtitle?.let { Text(it, fontSize = 13.sp, lineHeight = 20.sp, color = Mid) }
+        }
+        Icon(IconKind.CHEVRON, Mid, size = 18.dp)
     }
 }
 
@@ -449,11 +428,10 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             ModeIcon(symbol, enabled)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) Ink else Faint)
-                Text(detail, fontSize = 12.sp, lineHeight = 18.sp, color = Mid)
+                Text(detail, fontSize = 13.sp, lineHeight = 20.sp, color = Mid)
             }
-            if (onClick != null) Text("›", fontSize = 20.sp, color = Faint)
+            if (onClick != null) Icon(IconKind.CHEVRON, Mid, size = 18.dp)
         }
-        Divider()
     }
 }
 
@@ -467,13 +445,11 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 }
 
 @Composable internal fun RoundIllustration(symbol: String, success: Boolean = false, danger: Boolean = false) {
-    Box(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 12.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(148.dp).clip(CircleShape).background(Color(0xffe5ebdf)), contentAlignment = Alignment.Center) {
-            Box(Modifier.size(118.dp).clip(CircleShape)
-                .background(if (success) Color(0xffe1f0e5) else if (danger) Color(0xfff7e8e2) else Color(0xfff7f8f2))
-                .border(1.dp, Color(0xffaebec5), CircleShape), contentAlignment = Alignment.Center) {
-                Text(symbol, fontSize = 42.sp, color = if (success) OfflineGreen else if (danger) Color(0xffb14e45) else Color(0xff426479))
-            }
+    val color = if (success) OfflineGreen else if (danger) Color(0xff97463d) else AirmailBlue
+    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(80.dp).clip(RoundedCornerShape(18.dp))
+            .background(if (danger) Color(0xfff9e6e0) else Soft), contentAlignment = Alignment.Center) {
+            SymbolIcon(symbol, color, 34.dp)
         }
     }
 }
@@ -491,12 +467,12 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(if (enabled) PaperWhite else Color(0xfff1efeb))
-            .then(if (enabled) Modifier.border(if (accented) 2.dp else 1.dp,
-                if (accented) Color(0xffb4c9e8) else Line, RoundedCornerShape(16.dp)) else Modifier.drawBehind {
+            .then(if (enabled) Modifier.border(1.dp,
+                if (accented) Color(0xffb4c9e8) else Line, RoundedCornerShape(14.dp)) else Modifier.drawBehind {
                 drawRoundRect(Color(0xffd9d9d9), cornerRadius = CornerRadius(16.dp.toPx()),
-                    style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
+                    style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()))))
             })
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title，$detail" }
@@ -506,13 +482,12 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     ) {
         icon?.let { ModeIcon(it, enabled) }
         appIcon?.let {
-            Box(Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(Soft)
-                .border(1.dp, Line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(it) }
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Icon(it, AirmailBlue, size = 22.dp) }
         }
         Column(Modifier.weight(1f)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, Modifier.weight(1f, fill = false), fontSize = 17.sp, lineHeight = 23.sp,
-                    fontWeight = FontWeight.Bold, color = if (enabled) DeepInk else Mid)
+                    fontWeight = FontWeight.SemiBold, color = if (enabled) DeepInk else Mid)
                 badge?.let {
                     Text(
                         it,
@@ -520,22 +495,16 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (enabled) OfflineBg else Color(0xffe7e9eb))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
-                        fontSize = 9.5.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (enabled) OfflineGreen else Mid
                     )
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(detail, fontSize = 12.sp, lineHeight = 18.sp, color = Mid)
+            Text(detail, fontSize = 13.sp, lineHeight = 20.sp, color = Mid)
         }
-        Text(
-            if (enabled) "›" else "HOLD",
-            fontSize = if (enabled) 20.sp else 11.sp,
-            fontFamily = if (enabled) null else FontFamily.Monospace,
-            fontWeight = if (enabled) FontWeight.Normal else FontWeight.Bold,
-            color = if (enabled) Color(0xff84909e) else Color(0xffa3adc2)
-        )
+        if (enabled) Icon(IconKind.CHEVRON, Mid, size = 18.dp)
     }
 }
 
@@ -549,7 +518,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 @Composable internal fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(
         Modifier.fillMaxSize().background(Color(0x59000000))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClickLabel = "关闭面板", onClick = onDismiss)
+            .semantics { contentDescription = "关闭面板" },
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
@@ -558,8 +529,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                 .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                 .background(PaperWhite)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .heightIn(max = LocalViewport.current.coerceAtLeast(200.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(start = 26.dp, end = 26.dp, top = 10.dp, bottom = 22.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Line))
@@ -664,21 +636,14 @@ enum class HintKind { WARNING, DANGER, INFO }
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(buildAnnotatedString {
-            append(message)
-            if (details.isNotEmpty()) {
-                append(" ")
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) {
-                    append(if (expanded) "收起" else "查看详情")
-                }
+        Text(message, fontSize = 13.sp, lineHeight = 20.sp, color = textCol)
+        if (details.isNotEmpty()) {
+            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                Text(if (expanded) "收起详情" else "查看详情", fontSize = 13.sp, color = textCol)
             }
-        }, modifier = if (details.isNotEmpty()) Modifier.clickable(role = Role.Button) { expanded = !expanded } else Modifier,
-            fontSize = 12.sp, lineHeight = 18.sp, color = textCol)
-        if (expanded && details.isNotEmpty()) {
-            Spacer(Modifier.height(2.dp))
-            for (line in details) {
-                Text(line, fontSize = 11.5.sp, lineHeight = 17.sp, color = textCol)
-            }
+        }
+        if (expanded) for (line in details) {
+            Text(line, fontSize = 13.sp, lineHeight = 20.sp, color = textCol)
         }
     }
 }
@@ -718,7 +683,7 @@ enum class HintKind { WARNING, DANGER, INFO }
     ) {
         PigeonArt(Modifier.size(width = if (large) 76.dp else 46.dp, height = if (large) 56.dp else 34.dp), flying = true)
         Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = 11.sp, color = Color(0xff9c7770))
+        Text(text, fontSize = 12.sp, color = Color(0xff795a50))
     }
 }
 
@@ -739,10 +704,28 @@ internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWith
 }
 
 @Composable internal fun ModeIcon(symbol: String, enabled: Boolean = true) {
-    Box(Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(PaperWhite)
-        .border(1.dp, Line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-        Text(symbol, color = if (enabled) Color(0xff2a5a9c) else Faint, fontSize = if (symbol.length > 1) 18.sp else 24.sp)
+    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+        SymbolIcon(symbol, if (enabled) AirmailBlue else Mid, 22.dp)
     }
+}
+
+@Composable private fun SymbolIcon(symbol: String, color: Color, size: Dp) {
+    val kind = when (symbol) {
+        "▣" -> IconKind.CARD
+        "✳", "✦", "✧" -> IconKind.SEED
+        "↗" -> IconKind.SIGN
+        "↺" -> IconKind.RESET
+        "✈" -> IconKind.AIRPLANE
+        "✓" -> IconKind.CHECK
+        "!" -> IconKind.WARNING
+        "Ⅱ" -> IconKind.PAUSE
+        "○" -> IconKind.CIRCLE
+        "✉" -> IconKind.MAIL
+        "⌨" -> IconKind.KEYBOARD
+        else -> null
+    }
+    if (kind != null) Icon(kind, color, size)
+    else Text(symbol, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = color)
 }
 
 @Composable internal fun PigeonArt(modifier: Modifier = Modifier, flying: Boolean = false) {
@@ -769,7 +752,7 @@ internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWith
         transition.animateFloat(38f, 0f, infiniteRepeatable(tween(2000), RepeatMode.Reverse), label = "card approach")
     } else null
     Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(width = 84.dp, height = 144.dp).border(2.dp, Line, RoundedCornerShape(16.dp)),
+        Box(Modifier.size(width = 84.dp, height = 144.dp).border(2.dp, Line, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center) {
             Text("NFC", color = Mid, fontSize = 12.sp)
         }
@@ -777,12 +760,12 @@ internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWith
             .graphicsLayer { translationX = (drift?.value ?: 12f) * density; rotationZ = -12f }
             .clip(RoundedCornerShape(8.dp)).background(DeepInk).border(1.dp, AirmailBlue, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center) {
-            Text("▣", color = PaperWhite, fontSize = 24.sp)
+            Icon(IconKind.CARD, color = PaperWhite, size = 24.dp)
         }
     }
 }
 
-enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH }
+enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, CARD, SEED, SIGN, RESET, CHEVRON, BACK, CHECK, WARNING, PAUSE, CIRCLE, MAIL, KEYBOARD }
 @Composable internal fun Icon(kind: IconKind, color: Color = Ink, size: Dp = 20.dp) {
     Canvas(Modifier.size(size)) {
         val u = this.size.width / 20f
@@ -816,6 +799,42 @@ enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH }
                     lineTo(10*u,2*u); lineTo(14*u,6*u); lineTo(5*u,15*u)
                 }
                 drawPath(bluetooth, color, style = Stroke(1.7f*u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            IconKind.CARD, IconKind.MAIL, IconKind.KEYBOARD -> {
+                drawRoundRect(color, Offset(2*u,4*u), Size(16*u,12*u), CornerRadius(2*u), style = stroke)
+                when (kind) {
+                    IconKind.CARD -> { drawRect(color, Offset(5*u,8*u), Size(4*u,4*u), style = stroke); drawLine(color, Offset(12*u,9*u), Offset(15*u,9*u), 1.7f*u) }
+                    IconKind.MAIL -> { drawLine(color, Offset(2*u,5*u), Offset(10*u,11*u), 1.7f*u); drawLine(color, Offset(18*u,5*u), Offset(10*u,11*u), 1.7f*u) }
+                    else -> { for (y in listOf(8f,11f)) for (x in listOf(5f,8f,11f,14f)) drawCircle(color,.7f*u,Offset(x*u,y*u)); drawLine(color,Offset(6*u,14*u),Offset(14*u,14*u),1.2f*u) }
+                }
+            }
+            IconKind.CHEVRON, IconKind.BACK -> {
+                val x = if (kind == IconKind.BACK) 12f else 8f
+                val mid = if (kind == IconKind.BACK) 7f else 13f
+                drawLine(color, Offset(x*u,5*u), Offset(mid*u,10*u), 1.7f*u, StrokeCap.Round)
+                drawLine(color, Offset(mid*u,10*u), Offset(x*u,15*u), 1.7f*u, StrokeCap.Round)
+            }
+            IconKind.CHECK -> {
+                drawLine(color, Offset(4*u,10*u), Offset(8*u,14*u), 1.7f*u, StrokeCap.Round)
+                drawLine(color, Offset(8*u,14*u), Offset(16*u,5*u), 1.7f*u, StrokeCap.Round)
+            }
+            IconKind.WARNING -> {
+                val path = Path().apply { moveTo(10*u,2*u); lineTo(19*u,18*u); lineTo(1*u,18*u); close() }
+                drawPath(path,color,style=stroke); drawLine(color,Offset(10*u,7*u),Offset(10*u,12*u),1.7f*u); drawCircle(color,.8f*u,Offset(10*u,15*u))
+            }
+            IconKind.PAUSE -> for (x in listOf(7f,13f)) drawLine(color,Offset(x*u,4*u),Offset(x*u,16*u),2*u,StrokeCap.Round)
+            IconKind.CIRCLE -> drawCircle(color,7*u,Offset(10*u,10*u),style=stroke)
+            IconKind.SEED -> {
+                val leaf = Path().apply { moveTo(10*u,15*u); cubicTo(3*u,15*u,3*u,10*u,3*u,6*u); cubicTo(9*u,6*u,10*u,10*u,10*u,15*u); moveTo(10*u,11*u); cubicTo(10*u,4*u,15*u,3*u,18*u,3*u); cubicTo(18*u,8*u,15*u,11*u,10*u,11*u) }
+                drawPath(leaf,color,style=stroke); drawLine(color,Offset(10*u,11*u),Offset(10*u,19*u),1.7f*u)
+            }
+            IconKind.SIGN -> {
+                val pen = Path().apply { moveTo(3*u,16*u); lineTo(4*u,12*u); lineTo(14*u,2*u); lineTo(18*u,6*u); lineTo(8*u,16*u); close() }
+                drawPath(pen,color,style=stroke); drawLine(color,Offset(3*u,19*u),Offset(17*u,19*u),1.7f*u)
+            }
+            IconKind.RESET -> {
+                drawArc(color,215f,300f,false,Offset(3*u,3*u),Size(14*u,14*u),style=stroke)
+                drawLine(color,Offset(3*u,3*u),Offset(3*u,8*u),1.7f*u); drawLine(color,Offset(3*u,8*u),Offset(8*u,8*u),1.7f*u)
             }
             IconKind.SCAN -> scanIcon(u, color)
             IconKind.LIST -> for (y in listOf(5f, 10f, 15f)) drawLine(color, Offset(3 * u, y * u), Offset((if (y == 15f) 12f else 17f) * u, y * u), 1.7f * u)

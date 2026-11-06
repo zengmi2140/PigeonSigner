@@ -174,9 +174,9 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val host = activity.session
     isolateCardUiNfc(test, activity)
     check(host.state.value.page == HostPage.HOME) { "card init UI checks start from the home page" }
-    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
-    ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
+    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，多种单签账户与卡内密钥隔离")
+    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     ui.click("初始化卡片")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
     ui.seek("设置卡片");ui.seek("准备备份");ui.seek("写入种子")
@@ -306,7 +306,8 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
-    ui.seek("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试 查看详情")
+    ui.seek("本 App 不验证卡片来源（不论正品还是自刷），只用于无资金测试")
+    ui.seek("查看详情")
     ui.seek("PIN 无法找回，本应用不提供 PUK。")
 
     // Two clicks on the same node before recomposition: the second must not start anything.

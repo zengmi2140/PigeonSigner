@@ -87,9 +87,9 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val host = activity.session
     check(host.state.value.page == HostPage.HOME)
     resetPlatform = isolateCardUiNfc(test, activity)
-    ui.click("Java Card 卡片，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，支持 BIP84 交易签名与卡内密钥隔离")
-    ui.click("Satochip 0.12，Applet 0.5 · BIP84 交易签名与独立验签")
+    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，多种单签账户与卡内密钥隔离")
+    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     ui.click("重置卡片")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
     UiSnapshots.capture(test,"15-reset-entry")
