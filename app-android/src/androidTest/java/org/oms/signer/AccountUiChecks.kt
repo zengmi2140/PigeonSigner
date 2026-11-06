@@ -123,7 +123,11 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {state().page==HostPage.ADDRESS}
     click("返回")
     await {state().page==HostPage.WALLET}
-    click("账户设置");click("账户编号加一");click("应用")
+    click("账户设置")
+    await {!state().busy && state().page==HostPage.ACCOUNT && state().wallet!=null && state().accountSelection==null}
+    await {layout.find(test.uiAutomation.rootInActiveWindow,"账户编号需与桌面钱包保持一致。")!=null}
+    UiSnapshots.capture(test,"wallet-account-settings")
+    click("账户编号加一");click("应用")
     await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}
     check(state().accountExport==null && state().addressLookup==null)
     click("导出账户")
