@@ -21,6 +21,21 @@ require(omsApplicationId.isNotBlank()) {
     "The Android application ID must be configured"
 }
 
+val uiComparison = (providers.gradleProperty("oms.uiComparison").orNull ?: "false").toBooleanStrict()
+require(!uiComparison || !providers.gradleProperty("oms.releaseTest").isPresent) {
+    "UI comparison is Debug-only and cannot use releaseTest"
+}
+if (uiComparison) {
+    gradle.taskGraph.whenReady {
+        require(allTasks.none { it.name.contains("Release", ignoreCase = true) }) {
+            "UI comparison cannot run Release tasks"
+        }
+        require(allTasks.none { it.name.contains("Debug", ignoreCase = true) && !it.name.contains("UiComparison", ignoreCase = true) }) {
+            "UI comparison cannot run regular Debug tasks"
+        }
+    }
+}
+
 val prepareBindingFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("/usr/bin/python3", "ci/prepare-binding-fixtures.py")
@@ -54,7 +69,7 @@ android {
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
         applicationId = omsApplicationId
-        testApplicationId = "$omsApplicationId.test"
+        testApplicationId = if (uiComparison) "$omsApplicationId.preview.test" else "$omsApplicationId.test"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
@@ -70,8 +85,17 @@ android {
                 signingConfig = signingConfigs.getByName("debug")
             }
         }
+        if (uiComparison) {
+            create("uiComparison") {
+                initWith(getByName("debug"))
+                applicationIdSuffix = ".preview"
+                versionNameSuffix = "-ui-preview"
+                matchingFallbacks += listOf("debug")
+                resValue("string", "app_name", "Pigeon Signer · UI 对照")
+            }
+        }
     }
-    testBuildType = if (providers.gradleProperty("oms.releaseTest").isPresent) "release" else "debug"
+    testBuildType = if (uiComparison) "uiComparison" else if (providers.gradleProperty("oms.releaseTest").isPresent) "release" else "debug"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

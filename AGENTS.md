@@ -26,7 +26,7 @@
 
 ## Android 产品身份
 
-只维护当前重设计后的 Pigeon Signer，产品包名由 `ci/android-package-id.txt` 配置为 `org.oms.signer`，测试包为 `org.oms.signer.test`。`org.oms.signer.redesign` 已退役，不再构建或安装并存版本；并存期报告仅作历史参考，当前安装与测试规则见[手机交接](docs/development/界面重设计手机验收交接.md)。
+正式产品只维护当前重设计后的 Pigeon Signer，产品包名由 `ci/android-package-id.txt` 配置为 `org.oms.signer`，测试包为 `org.oms.signer.test`。`org.oms.signer.redesign` 已退役。UI 精修按负责人 A-134 临时允许独立 UI 对照包；构建、校验、保护旧版及确认后收敛规则见[手机交接](docs/development/界面重设计手机验收交接.md#临时ui对照包)。其余并存期报告仅作历史参考。
 
 ## 依赖与秘密
 

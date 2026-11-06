@@ -299,7 +299,7 @@ internal class PassphraseKeys(
     Tiny("${keys.length} 个字符 · 内容不显示")
     Divider()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 300.dp * LocalDensity.current.fontScale) {
+        if (maxWidth < 450.dp * LocalDensity.current.fontScale) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Segmented(listOf("小写", "大写"), if (tab < 2) tab else -1) { tab = it }
                 Segmented(listOf("数字与符号", "Unicode 码点"), if (tab >= 2) tab - 2 else -1) { tab = it + 2 }
@@ -326,11 +326,14 @@ internal class PassphraseKeys(
             }
         }
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (tab == 3) {
+    if (tab == 3) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip("删除一位码点", Modifier.weight(1f), enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.deleteUnicodeDigit)
             Chip("确认码点", Modifier.weight(1f), selected = true, enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.commitUnicode)
-        } else {
+        }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (tab != 3) {
             Chip("删除字符", Modifier.weight(1f), enabled = keys.enabled && keys.length > 0, onClick = keys.deleteScalar)
         }
         Chip("清空", Modifier.weight(1f), enabled = keys.enabled && (keys.length > 0 || keys.unicodeDigits > 0),
