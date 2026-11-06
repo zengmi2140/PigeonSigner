@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 
 fun main() = runBlocking {
@@ -55,8 +56,14 @@ fun main() = runBlocking {
     check(controller.state.value.fingerprint == "73c5da0a")
     controller.confirmFingerprint(); idle()
     check(controller.state.value.page == HostPage.ACCOUNT)
-    check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
-    controller.changeAccount(0u); idle()
+    check(controller.state.value.wallet == null)
+    check(controller.state.value.accountSelection?.types?.contains(AccountType.P2TR) == true)
+    controller.leaveAccountSelection()
+    check(controller.state.value.page == HostPage.FINGERPRINT && controller.state.value.accountSelection == null)
+    controller.confirmFingerprint()
+    controller.applyAccountSelection(0x80000000u, AccountType.P2WPKH)
+    check(controller.state.value.page == HostPage.ACCOUNT && controller.state.value.wallet == null)
+    controller.applyAccountSelection(0u, AccountType.P2WPKH); idle()
     check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
     controller.showAccountSettings()
     check(controller.state.value.editingAccount)
@@ -196,6 +203,7 @@ fun main() = runBlocking {
             host.confirmFingerprint()
         } else {
             host.confirmFingerprint(); waitHost()
+            host.applyAccountSelection(0u, AccountType.P2WPKH); waitHost()
             check(host.state.value.wallet?.network == AppNetwork.BITCOIN)
             network.set(host, AppNetwork.SIGNET)
             host.changeAccount(1u)

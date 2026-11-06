@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.WalletSnapshot
+import org.oms.signer.session.AccountSelection
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.ui.AccountScreen
@@ -22,7 +23,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     val types = listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2WSH)
     val wallet = WalletSnapshot(AccountType.P2WPKH, types, byteArrayOf(1, 2, 3, 4),
         AppNetwork.SIGNET, 0u, "m/84h/1h/0h", "")
-    val state = HostState(page = HostPage.ACCOUNT, wallet = wallet, cardMode = true)
+    val state = HostState(page = HostPage.ACCOUNT, accountSelection = AccountSelection(HostPage.CARD_ACTIONS, types))
     UiSnapshots.state(test, activity, state, "card-first-account-product-shell")
     var applied: Pair<UInt, AccountType>? = null
     test.runOnMainSync {
@@ -40,26 +41,26 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "派生路径") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "网络") == null)
     UiSnapshots.capture(test, "card-first-account-selection-initial")
-    ui.click("应用")
+    ui.click("继续")
     check(applied == (0u to AccountType.P2WPKH))
     ui.click("传统 P2PKH")
     ui.click("账户编号加一")
-    ui.click("应用")
+    ui.click("继续")
     check(applied == (1u to AccountType.P2PKH))
     ui.click("账户编号减一")
-    ui.click("应用")
+    ui.click("继续")
     check(applied == (0u to AccountType.P2PKH))
     UiSnapshots.capture(test, "card-first-account-selection")
     ui.click("多签")
     UiSnapshots.capture(test, "card-multisig-default")
-    ui.click("应用")
+    ui.click("继续")
     check(applied == (0u to AccountType.P2WSH))
     ui.click("单签")
-    ui.click("应用")
+    ui.click("继续")
     check(applied == (0u to AccountType.P2WPKH))
     for (cardMode in listOf(false, true)) {
         applied = null
-        val editing = state.copy(cardMode = cardMode, editingAccount = true)
+        val editing = state.copy(wallet = wallet, accountSelection = null, cardMode = cardMode, editingAccount = true)
         test.runOnMainSync {
             activity.setContent {
                 androidx.compose.runtime.key(cardMode) {

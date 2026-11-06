@@ -135,11 +135,7 @@ class MainActivity : ComponentActivity() {
                     HostPage.ADDRESS_DETAIL -> session.returnToReview()
                     HostPage.ADDRESS -> if (state.addressQr != null) session.hideAddressQr() else session.returnToWallet()
                     HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW -> session.returnToWallet()
-                    HostPage.ACCOUNT -> when {
-                        state.cardSetupTypes != null -> session.cancelCardAccountSelection()
-                        state.editingAccount -> session.keepAccount()
-                        else -> session.returnToWallet()
-                    }
+                    HostPage.ACCOUNT -> session.leaveAccountSelection()
                     HostPage.WALLET -> session.requestEnd()
                     else -> session.requestEnd()
                 }

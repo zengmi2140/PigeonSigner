@@ -9,6 +9,26 @@ fn entry() -> std::sync::Arc<SeedEntry> {
 }
 
 #[test]
+fn seed_establishes_the_selected_multisig_account_directly() {
+    let seed = entry();
+    seed.finish_words().unwrap();
+    let fingerprint = seed.choose_passphrase(vec![]).unwrap();
+    let wallet = seed
+        .confirm_with_type(
+            fingerprint,
+            AppNetwork::Signet,
+            3,
+            oms_ffi::AccountType::P2wsh,
+        )
+        .unwrap();
+    let snapshot = wallet.snapshot().unwrap();
+    assert_eq!(snapshot.account_type, oms_ffi::AccountType::P2wsh);
+    assert_eq!(snapshot.account, 3);
+    assert_eq!(snapshot.path, "m/48h/1h/3h/2h");
+    assert!(snapshot.descriptor.is_empty());
+}
+
+#[test]
 fn changing_account_preserves_the_session_network() {
     for network in [AppNetwork::Bitcoin, AppNetwork::Signet] {
         let seed = entry();

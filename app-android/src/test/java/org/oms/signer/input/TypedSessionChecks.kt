@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.HostError
 import org.oms.signer.session.HostPage
@@ -178,7 +179,7 @@ fun checkTypedSession() = runBlocking {
         idle()
         check(session.state.value.fingerprint == fingerprint) { "external fingerprint: $id" }
         session.confirmFingerprint(); idle()
-        session.changeAccount(0u); idle()
+        session.applyAccountSelection(0u, AccountType.P2WPKH); idle()
         check(session.state.value.receiveAddress == address) { "external address: $id" }
         // A new isolated host is used for the next wallet; changing seeds requires ending the session.
         session.endSession()

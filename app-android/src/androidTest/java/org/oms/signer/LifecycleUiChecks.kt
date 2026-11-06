@@ -125,7 +125,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
         ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
         ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-        ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+        ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         val source=test.context.assets.open("review.psbt");val bytes=ByteArray(source.available())
         try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
         test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes))}

@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.*
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.*
@@ -54,7 +55,7 @@ fun main()=runBlocking {
     host.beginImport();idle()
     for(word in words){host.pushWord(word.toUShort());idle()}
     host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
-    host.changeAccount(0u);idle()
+    host.applyAccountSelection(0u, AccountType.P2WPKH);idle()
     val bytes=java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()
     suspend fun scan(payload:ByteArray) {
         host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload));idle()

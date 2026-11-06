@@ -74,13 +74,29 @@ impl SeedEntry {
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<WalletSession>, SessionError> {
+        self.confirm_with_type(fingerprint, network, account, crate::AccountType::P2wpkh)
+    }
+
+    pub fn confirm_with_type(
+        &self,
+        fingerprint: Vec<u8>,
+        network: AppNetwork,
+        account: u32,
+        kind: crate::AccountType,
+    ) -> Result<Arc<WalletSession>, SessionError> {
         let mut entry = self.lock()?;
         let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
             entry.close();
             return Err(SessionError::FingerprintMismatch);
         };
         let signer = entry.confirm_fingerprint(fingerprint)?;
-        let wallet = CurrentWallet::establish(&signer, fingerprint, network.into(), account)?;
+        let wallet = CurrentWallet::establish_typed(
+            &signer,
+            fingerprint,
+            network.into(),
+            account,
+            kind.into(),
+        )?;
         Ok(Arc::new(WalletSession {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),

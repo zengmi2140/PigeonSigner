@@ -53,8 +53,8 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     if(purpose!=84)ui.click(typeLabel)
     UiSnapshots.capture(test,"issue69-$name-settings")
-    ui.seek("应用");ui.onScreen("应用")
-    ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+    ui.seek("继续");ui.onScreen("继续")
+    ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     check(host.state.value.wallet?.accountType==kind)
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")

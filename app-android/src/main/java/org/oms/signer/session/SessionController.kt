@@ -43,6 +43,7 @@ import org.oms.signer.bindings.PendingCardPin
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
 data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
@@ -87,7 +88,7 @@ data class HostState(
     val connectivity: Connectivity = Connectivity(airplane = true, wifi = false, bluetooth = false),
     val endConfirmation: Boolean = false,
     val editingAccount: Boolean = false,
-    val cardSetupTypes: List<AccountType>? = null,
+    val accountSelection: AccountSelection? = null,
     val targetWords: Int = 12,
     /** Public position being corrected; the word itself stays in Rust and the display buffer. */
     val editingWord: Int? = null,
@@ -875,14 +876,24 @@ class SessionController(
     fun confirmFingerprint() {
         checkOwner()
         if (!available() || state.value.page != HostPage.FINGERPRINT) return
+        if (requireSessionNetwork() == null) return
+        showAccountSelection(HostPage.FINGERPRINT, supportsTaproot = true)
+    }
+
+    private fun establishSeedWallet(account: UInt, type: AccountType) {
         val network = requireSessionNetwork() ?: return
         submit(work = {
-            wallet = requireEntry().confirm(requireNotNull(fingerprint), network, 0u)
+            val established = requireEntry().confirmWithType(requireNotNull(fingerprint), network, account, type)
+            wallet = established
             entry?.close()
             entry = null
-            Pair(requireNotNull(wallet).snapshot(), requireNotNull(wallet).address(AddressChain.RECEIVE, 0u))
-        }) { result ->
-            if (checkWalletNetwork(result.first)) update { it.copy(page = HostPage.ACCOUNT, wallet = result.first, receiveAddress = result.second, wordCount = 0, cardMode = false, cardAuthentikey = null) }
+            val snapshot = established.snapshot()
+            Pair(snapshot, if (snapshot.descriptor.isEmpty()) null else established.address(AddressChain.RECEIVE, 0u))
+        }) { (snapshot, address) ->
+            if (checkWalletNetwork(snapshot)) {
+                update { it.copy(page = HostPage.WALLET, accountSelection = null, wallet = snapshot,
+                    receiveAddress = address, wordCount = 0, cardMode = false, cardAuthentikey = null) }
+            }
         }
     }
 
@@ -1073,21 +1084,30 @@ class SessionController(
         checkOwner()
         if (!available() || !cameraPermissionGranted || state.value.page !in cardEntryPages ||
             !state.value.connectivity.offline || state.value.wallet != null) return
-        val types = buildList {
-            addAll(listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH))
-            if (cardProfile == CardProfile.V0_16) add(AccountType.P2TR)
-            add(AccountType.P2WSH)
-        }
-        update { it.copy(page = HostPage.ACCOUNT, cardSetupTypes = types) }
+        showAccountSelection(HostPage.CARD_ACTIONS, supportsTaproot = cardProfile == CardProfile.V0_16)
     }
 
-    fun applyCardAccountSelection(account: UInt, type: AccountType) {
+    private fun showAccountSelection(returnPage: HostPage, supportsTaproot: Boolean) {
+        val types = buildList {
+            addAll(listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH))
+            if (supportsTaproot) add(AccountType.P2TR)
+            add(AccountType.P2WSH)
+        }
+        update { it.copy(page = HostPage.ACCOUNT, accountSelection = AccountSelection(returnPage, types)) }
+    }
+
+    fun applyAccountSelection(account: UInt, type: AccountType) {
         checkOwner()
-        if (!available() || state.value.page != HostPage.ACCOUNT ||
-            state.value.cardSetupTypes?.contains(type) != true || account >= 0x80000000u) return
-        cardSetupAccount = account
-        cardSetupType = type
-        showCardFirstTap()
+        if (!available() || state.value.page != HostPage.ACCOUNT) return
+        val selection = state.value.accountSelection ?: return
+        if (type !in selection.types || account >= 0x80000000u) return
+        if (selection.returnPage == HostPage.FINGERPRINT) {
+            establishSeedWallet(account, type)
+        } else {
+            cardSetupAccount = account
+            cardSetupType = type
+            showCardFirstTap()
+        }
     }
 
     fun reselectCardAccount() {
@@ -1097,23 +1117,30 @@ class SessionController(
         showCardAccountSelection()
     }
 
-    fun cancelCardAccountSelection() {
+    fun leaveAccountSelection() {
         checkOwner()
-        if (state.value.page == HostPage.ACCOUNT && state.value.cardSetupTypes != null) {
-            update { it.copy(page = HostPage.CARD_ACTIONS, cardSetupTypes = null) }
+        if (!available() || state.value.page != HostPage.ACCOUNT) return
+        val selection = state.value.accountSelection
+        if (selection == null) {
+            keepAccount()
+        } else {
+            update { it.copy(page = selection.returnPage, accountSelection = null) }
         }
     }
 
     /** Starts a card session; its first tap will lock the card identity for this session. */
     fun showCardFirstTap() {
         checkOwner()
-        if (!available() || !cameraPermissionGranted || (state.value.page !in cardEntryPages && state.value.cardSetupTypes == null) ||
+        val current = state.value
+        val selectingCard = current.page == HostPage.ACCOUNT &&
+            current.accountSelection?.returnPage == HostPage.CARD_ACTIONS
+        if (!available() || !cameraPermissionGranted || (current.page !in cardEntryPages && !selectingCard) ||
             state.value.wallet != null || !state.value.connectivity.offline) return
         if (!freezeNetwork()) return
         clearCardIdentityFlow()
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
-        update { it.copy(page = HostPage.CARD_FIRST_TAP, cardSetupTypes = null, cardAuthentikey = null,
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null, cardAuthentikey = null,
             cardFingerprintPreview = null, cardTargetAccount = null,
             cardMode = false, cardMessage = null, cardWaitingForTap = false,
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.*
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.*
@@ -32,7 +33,7 @@ fun main()=runBlocking {
             val input=DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())
             try{repeat(12){host.pushWord(input.readUnsignedShort().toUShort());idle()}}finally{input.close()}
             host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
-            host.changeAccount(0u);idle();host.showPsbtScanner()
+            host.applyAccountSelection(0u, AccountType.P2WPKH);idle();host.showPsbtScanner()
             if(phase!="scan") {
                 host.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes()));idle()
                 val review=checkNotNull(host.state.value.review)

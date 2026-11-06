@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.*
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.accountCbor
@@ -58,7 +59,7 @@ fun main()=runBlocking {
         repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
         host.acceptScannedSeed(candidate);host.choosePassphrase(byteArrayOf());idle()
         check(host.state.value.fingerprint==fingerprint)
-        host.confirmFingerprint();idle();host.changeAccount(0u);idle()
+        host.confirmFingerprint();idle();host.applyAccountSelection(0u, AccountType.P2WPKH);idle()
         check(host.state.value.wallet?.network==network)
     }
     suspend fun restartWallet(network:AppNetwork) {
@@ -74,7 +75,7 @@ fun main()=runBlocking {
     val expected=URDecoder();for(frame in frames)check(expected.receivePart(frame))
     val restored=expected.result.ur.decodeFromRegistry() as CryptoAccount
     val legacyKey=restored.outputDescriptors[0].hdKey
-    val legacy=AccountExportView(org.oms.signer.bindings.AccountType.P2WPKH,84u,3u,"m/84h/1h/0h","",restored.masterFingerprint,legacyKey.parentFingerprint,legacyKey.key,legacyKey.chainCode,1u,0u,text)
+    val legacy=AccountExportView(AccountType.P2WPKH,84u,3u,"m/84h/1h/0h","",restored.masterFingerprint,legacyKey.parentFingerprint,legacyKey.key,legacyKey.chainCode,1u,0u,text)
     check(accountCbor(legacy).contentEquals(expected.result.ur.cborBytes)) {"registry mapping differs from external Sparrow-accepted payload"}
     check(restored.outputDescriptors.size==1)
     check(restored.outputDescriptors[0].scriptExpressions==listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH))

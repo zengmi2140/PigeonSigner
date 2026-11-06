@@ -130,17 +130,16 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 }
 
 @Composable internal fun AccountScreen(state: HostState, session: SessionController) {
-    AccountScreen(state, if (state.cardSetupTypes != null) session::applyCardAccountSelection else session::changeAccount)
+    AccountScreen(state, if (state.accountSelection != null) session::applyAccountSelection else session::changeAccount)
 }
 
 @Composable internal fun AccountScreen(state: HostState, onApply: (UInt, AccountType) -> Unit) {
     val wallet = state.wallet
-    val setupTypes = state.cardSetupTypes
-    val types = setupTypes ?: wallet?.accountTypes ?: return
+    val firstSelection = state.accountSelection != null
+    val types = state.accountSelection?.types ?: wallet?.accountTypes ?: return
     val network = wallet?.network ?: state.homeNetwork
     val initialAccount = wallet?.account ?: 0u
     val initialType = wallet?.accountType ?: AccountType.P2WPKH
-    val firstCardSelection = setupTypes != null || (state.cardMode && !state.editingAccount)
     var account by remember(initialAccount) { mutableStateOf(initialAccount) }
     var kind by remember(initialType) { mutableStateOf(initialType) }
     var multisig by remember(initialType) { mutableStateOf(initialType.isMultisig) }
@@ -148,13 +147,13 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     val selectedAccount = if (legacy) 0u else account
     val changed = selectedAccount != initialAccount || kind != initialType
     Page(foot = {
-        Primary(if (setupTypes != null) "继续输入 PIN" else if (state.cardMode && changed && !firstCardSelection) "应用并贴卡" else "应用",
+        Primary(if (firstSelection) "继续" else if (state.cardMode && changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
         Kicker("ACCOUNT")
-        Title(if (firstCardSelection) "选择地址类型" else "账户设置")
+        Title(if (firstSelection) "选择地址类型" else "账户设置")
         Sub("账户编号需与桌面钱包保持一致。")
-        if (!firstCardSelection && wallet != null) {
+        if (!firstSelection && wallet != null) {
             Spacer(Modifier.height(12.dp))
             SubtleCard {
                 KeyValue("网络", networkName(wallet.network), mono = false)
@@ -163,7 +162,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
         }
         Spacer(Modifier.height(16.dp))
-        if (!state.editingAccount) {
+        if (firstSelection) {
             Segmented(listOf("单签", "多签"), if (multisig) 1 else 0, enabled = !state.busy) { tab ->
                 val selected = tab == 1
                 if (selected != multisig) {
@@ -216,7 +215,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
             Tiny("默认账户为 0，与桌面钱包使用的账户保持一致。", center = true)
         }
-        if (state.cardMode && !firstCardSelection) {
+        if (state.cardMode && !firstSelection) {
             Spacer(Modifier.height(8.dp))
             Tiny("卡片钱包更改账户需要重新贴卡；本会话已验证过 PIN 时无需重新输入。")
         }

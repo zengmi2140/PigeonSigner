@@ -39,7 +39,7 @@ fun checkMultisigUi(test: Instrumentation) {
     UiSnapshots.capture(test, "issue70-single-options")
     ui.click("多签")
     UiSnapshots.capture(test, "issue70-multisig-options")
-    ui.click("应用")
+    ui.click("继续")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-before")
     ui.seek("⚠ 尚未导入描述符，无法完整验证钱包")

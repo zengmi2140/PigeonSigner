@@ -213,9 +213,8 @@ open class HostInstrumentation : Instrumentation() {
                 val expectedAddress = typedMatrix(current)
                 typedClick(current, "一致，继续")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.ACCOUNT }
-                val receiveAddress = current.session.state.value.receiveAddress
-                checkNotNull(receiveAddress)
-                typedClick(current, "应用")
+                check(current.session.state.value.wallet == null)
+                typedClick(current, "继续")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.WALLET }
                 check(current.session.state.value.receiveAddress == expectedAddress) { "external wallet address mismatch" }
                 await { hasText(current.session.state.value.fingerprint ?: "missing") }

@@ -3,6 +3,8 @@ package org.oms.signer
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
+import org.oms.signer.bindings.AccountType
+import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.session.HostPage
 
 /** Exercise the prototype entry flow without entering secrets or touching a real card. */
@@ -23,10 +25,18 @@ fun checkEntryUi(test: Instrumentation): String {
     fun selected(label: String): Boolean {
         var node: android.view.accessibility.AccessibilityNodeInfo? = ui.find(test.uiAutomation.rootInActiveWindow, label)
         while (node != null) {
-            if (node.isSelected) return true
+            if (node.isSelected || node.isChecked) return true
             node = node.parent
         }
         return false
+    }
+    fun checkSharedSelection() {
+        ui.seek("选择地址类型")
+        ui.onScreen("选择地址类型")
+        ui.seek("原生隔离见证")
+        ui.await { selected("原生隔离见证") }
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "派生路径") == null)
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
     }
     ui.await { activity.hasWindowFocus() }
     check(host.state.value.page == HostPage.HOME)
@@ -62,7 +72,9 @@ fun checkEntryUi(test: Instrumentation): String {
     val signingEntry = "签名交易，进入钱包，核对并签署交易"
     ui.click(signingEntry)
     ui.await { host.state.value.page == HostPage.ACCOUNT }
+    checkSharedSelection()
     ui.seek("Taproot")
+    UiSnapshots.capture(test, "card-016-address-type")
     ui.click("返回")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     ui.click("返回")
@@ -77,11 +89,13 @@ fun checkEntryUi(test: Instrumentation): String {
     UiSnapshots.capture(test,"04-card-actions")
     ui.click(signingEntry)
     ui.await { host.state.value.page == HostPage.ACCOUNT && host.state.value.wallet == null }
-    check(host.state.value.cardSetupTypes?.contains(org.oms.signer.bindings.AccountType.P2TR) == false)
+    checkSharedSelection()
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "Taproot") == null)
     ui.click("多签")
     ui.seek("原生隔离见证 P2WSH")
     ui.click("账户编号加一")
-    ui.click("继续输入 PIN")
+    ui.onScreen("选择地址类型")
+    ui.click("继续")
     ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP && !host.state.value.cardWaitingForTap }
     ui.click("返回")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS && host.state.value.wallet == null }
@@ -94,7 +108,35 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.seek("扫描种子二维码")
     ui.seek("输入助记词")
     UiSnapshots.capture(test,"05-import")
-    test.sendStatus(1, Bundle().apply { putString("entry_ui", "PASS: prototype labels, network switch, unsupported options, card actions and back navigation; no secrets or card operations") })
+    ui.click("扫描种子二维码")
+    ui.await { host.state.value.page == HostPage.SEED_SCAN }
+    val seed = SeedEntry()
+    repeat(11) { seed.pushWord(0u) }
+    seed.pushWord(3u)
+    seed.finishWords()
+    test.runOnMainSync { host.acceptScannedSeed(seed) }
+    ui.click("不使用")
+    ui.click("一致，继续")
+    ui.await { host.state.value.page == HostPage.ACCOUNT && host.state.value.wallet == null }
+    checkSharedSelection()
+    ui.seek("Taproot")
+    UiSnapshots.capture(test, "seed-address-type")
+    ui.click("多签")
+    ui.click("账户编号加一")
+    ui.click("返回")
+    ui.await { host.state.value.page == HostPage.FINGERPRINT }
+    ui.click("一致，继续")
+    checkSharedSelection()
+    ui.click("多签")
+    ui.await { selected("原生隔离见证 P2WSH") }
+    ui.click("账户编号加一")
+    ui.click("继续")
+    ui.await {
+        val state = host.state.value
+        state.page == HostPage.WALLET && state.wallet?.accountType == AccountType.P2WSH &&
+            state.wallet?.account == 1u
+    }
+    test.sendStatus(1, Bundle().apply { putString("entry_ui", "PASS: shared seed/card address type entry, back, PIN handoff and selected seed wallet") })
     return "PASS: prototype entry UI"
 }
 

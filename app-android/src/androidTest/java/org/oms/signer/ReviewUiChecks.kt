@@ -33,7 +33,7 @@ fun checkReviewUi(test: Instrumentation) {
     test.runOnMainSync{host.acceptScannedSeed(candidate)}
     ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
     ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-    test.runOnMainSync{host.changeAccount(0u)};ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+    ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val wanted=java.util.HashSet<String>()
     wanted.add("NORMAL-4_multi_input");wanted.add("TX-17");wanted.add("XTRAS.MIXED_INPUT_TYPES")
     wanted.add("XTRAS.OP_RETURN_DIRECT_PUSH");wanted.add("XTRAS.LOCKTIME_FUTURE");wanted.add("TX-11.v0_bech32m")

@@ -115,7 +115,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("一致，继续")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT}
     UiSnapshots.capture(test,"19-account-settings")
-    click("应用")
+    click("继续")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
     click("扫描交易")
     await {activity.session.state.value.page==HostPage.PSBT_SCAN && node("相机已开启")!=null}

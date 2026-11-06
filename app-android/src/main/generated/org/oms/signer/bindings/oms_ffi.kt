@@ -910,6 +910,8 @@ external fun uniffi_oms_ffi_checksum_method_seedentry_clear_words(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_confirm(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_confirm_with_type(
+): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_end_import(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_finish_words(
@@ -1280,6 +1282,8 @@ external fun uniffi_oms_ffi_fn_method_seedentry_choose_passphrase(`ptr`: Long,`b
 external fun uniffi_oms_ffi_fn_method_seedentry_clear_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_seedentry_confirm(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_seedentry_confirm_with_type(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_seedentry_end_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1732,6 +1736,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_confirm() != 6480) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_seedentry_confirm_with_type() != 38229) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_end_import() != 10941) {
@@ -6600,6 +6607,8 @@ public interface SeedEntryInterface {
 
     fun `confirm`(`fingerprint`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): WalletSession
 
+    fun `confirmWithType`(`fingerprint`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt, `kind`: AccountType): WalletSession
+
     fun `endImport`()
 
     fun `finishWords`()
@@ -6775,6 +6784,20 @@ open class SeedEntry: Disposable, AutoCloseable, SeedEntryInterface
     UniffiLib.uniffi_oms_ffi_fn_method_seedentry_confirm(
         it,
         FfiConverterByteArray.lower(`fingerprint`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `confirmWithType`(`fingerprint`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt, `kind`: AccountType): WalletSession {
+            return FfiConverterTypeWalletSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_seedentry_confirm_with_type(
+        it,
+        FfiConverterByteArray.lower(`fingerprint`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),FfiConverterTypeAccountType.lower(`kind`),_status)
 }
     }
     )

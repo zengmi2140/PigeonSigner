@@ -26,7 +26,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
     ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
     ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-    ui.click("应用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+    ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val source=test.context.assets.open("$name.psbt")
     val payload=ByteArray(source.available())
     try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
