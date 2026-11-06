@@ -46,7 +46,7 @@ fun checkEntryUi(test: Instrumentation): String {
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
     }
     ui.seek("测试网模式 · Signet")
-    ui.await { selected("Signet") && !selected("主网") }
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "主网") == null)
     ui.onScreen("选择你的\n签名方式")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。")==null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"A LITTLE OFFLINE MESSENGER")==null)
@@ -59,13 +59,16 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.click("安全说明")
     ui.seek("离线不等于设备可信")
     ui.click("返回")
-    ui.click("返回")
-    UiSnapshots.capture(test,"02-home-signet")
+    ui.seek("偏好设置")
+    ui.seek("网络")
+    ui.await { selected("Signet") && !selected("主网") }
     ui.click("主网")
     ui.await { selected("主网") && !selected("Signet") }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null }
     ui.click("Signet")
     ui.await { selected("Signet") && !selected("主网") }
+    ui.click("返回")
+    UiSnapshots.capture(test,"02-home-signet")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     ui.seek("选择你的卡片钱包")

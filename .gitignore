@@ -19,3 +19,7 @@ __pycache__/
 *.keystore
 *.apk
 *.aab
+
+# Local Manus task workspaces and generated working files; never commit.
+/.manus/
+/.work/

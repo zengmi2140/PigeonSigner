@@ -1,12 +1,17 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import org.oms.signer.bindings.AppNetwork
 
 internal enum class SettingsPage(val title: String) {
     ROOT("设置"), USAGE("使用须知"), SAFETY("安全说明"), ABOUT("关于信鸽"), LICENSES("开源许可");
@@ -17,8 +22,8 @@ internal enum class SettingsPage(val title: String) {
     }
 }
 
-/** Read-only, local help. No wallet, secret, system settings or network access. */
-@Composable internal fun SettingsScreen(page: SettingsPage, version: String, open: (SettingsPage) -> Unit) {
+/** Local preferences and help, without network access. */
+@Composable internal fun SettingsScreen(page: SettingsPage, version: String, network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit, open: (SettingsPage) -> Unit) {
     Page(spacing = 10.dp) {
         when (page) {
             SettingsPage.ROOT -> {
@@ -32,6 +37,10 @@ internal enum class SettingsPage(val title: String) {
                 SubtleCard {
                     KeyValue("语言", "简体中文", mono = false)
                     Tiny("目前仅支持简体中文。")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Label("网络")
+                        NetworkSwitch(network, enabled, onNetwork)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Label("关于")

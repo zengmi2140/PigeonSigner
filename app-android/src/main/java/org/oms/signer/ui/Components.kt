@@ -744,7 +744,7 @@ internal fun Modifier.paperSurface(): Modifier = background(PaperColor).drawWith
 }
 
 @Composable internal fun HomeMessenger() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Title("选择你的\n签名方式", Modifier.weight(1f))
         PigeonArt(Modifier.size(width = 136.dp, height = 116.dp))

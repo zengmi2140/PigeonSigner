@@ -224,7 +224,7 @@ internal fun SignerApp(
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings)
                     state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
-                    settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(requireNotNull(settingsPage), appVersion) { settingsPage = it }
+                    settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(requireNotNull(settingsPage), appVersion, state.homeNetwork, !state.busy, session::selectHomeNetwork) { settingsPage = it }
                     else -> when (state.page) {
                         HostPage.GUIDE -> GuidePage(session)
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings, completeGuide)
@@ -370,21 +370,21 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     }
 }
 
-@Composable private fun NetworkSwitch(network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Soft).padding(4.dp),
+@Composable internal fun NetworkSwitch(network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Soft).padding(2.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        NetworkSegment("主网", network == AppNetwork.BITCOIN, DeepInk, enabled) { onNetwork(AppNetwork.BITCOIN) }
+        NetworkSegment("主网", network == AppNetwork.BITCOIN, AirmailBlue, enabled) { onNetwork(AppNetwork.BITCOIN) }
         NetworkSegment("Signet", network == AppNetwork.SIGNET, SignetOchre, enabled) { onNetwork(AppNetwork.SIGNET) }
     }
 }
 
 @Composable private fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+    Box(Modifier.heightIn(min = 18.dp).clip(RoundedCornerShape(18.dp))
         .background(if (active) color else Color.Transparent)
         .clickable(enabled = enabled && !active, role = Role.Tab, onClick = onClick)
         .semantics { selected = active }
-        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
+        .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
     }
 }
 
@@ -521,12 +521,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD, onClick = session::showCardTypes)
         ModeCard("临时助记词", "仅在当次会话载入手机内存，切出应用即结束会话",
             enabled = !state.busy, appIcon = IconKind.SEED, onClick = session::beginImport)
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("当前网络", fontSize = 13.sp, color = Mid)
-            NetworkSwitch(state.homeNetwork, !state.busy, session::selectHomeNetwork)
-        }
+
     }
 }
 
