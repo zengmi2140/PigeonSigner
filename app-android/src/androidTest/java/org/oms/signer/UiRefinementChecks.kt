@@ -89,19 +89,17 @@ fun checkUiRefinement(test: Instrumentation): String {
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.CARD_ACTIONS), "refinement-card-entry-public-fixture") {
         test.runOnMainSync { host.beginCardInit(test.targetContext.assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }) }
-        try {
-            val firstInput = host.state.value.copy(page = HostPage.CARD_INIT,
-                cardInit = org.oms.signer.session.CardInitView(stage = org.oms.signer.session.CardInitStage.PASSPHRASE, passphraseLength = 3))
-            UiSnapshots.state(test, activity, firstInput, "refinement-card-passphrase-first-public-fixture") {
-                ui.click("显示密码短语")
-                ui.seek("隐藏密码短语")
-                UiSnapshots.state(test, activity, firstInput.copy(cardInit = firstInput.cardInit?.copy(stage = org.oms.signer.session.CardInitStage.PASSPHRASE_REPEAT)),
-                    "refinement-card-passphrase-repeat-public-fixture") {
-                    ui.seek("显示密码短语")
-                    check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏密码短语") == null)
-                }
+        val firstInput = host.state.value.copy(page = HostPage.CARD_INIT,
+            cardInit = org.oms.signer.session.CardInitView(stage = org.oms.signer.session.CardInitStage.PASSPHRASE, passphraseLength = 3))
+        UiSnapshots.state(test, activity, firstInput, "refinement-card-passphrase-first-public-fixture") {
+            ui.click("显示密码短语")
+            ui.seek("隐藏密码短语")
+            UiSnapshots.state(test, activity, firstInput.copy(cardInit = firstInput.cardInit?.copy(stage = org.oms.signer.session.CardInitStage.PASSPHRASE_REPEAT)),
+                "refinement-card-passphrase-repeat-public-fixture") {
+                ui.seek("显示密码短语")
+                check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏密码短语") == null)
             }
-        } finally { test.runOnMainSync { host.cancelCardInit() } }
+        }
     }
     return "PASS: settings navigation and language, blank passphrase modes, all keys reachable, fingerprint and unique titles; no secret entered"
 }

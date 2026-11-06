@@ -136,6 +136,7 @@ data class HostState(
     /** Card initialization progress; public values only (CardInitView). */
     val cardInit: CardInitView? = null,
     val cardReset: CardResetView? = null,
+    val cardInitFinished: Boolean = false,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -196,13 +197,7 @@ class SessionController(
             }
         }
         override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
-        override fun leave() {
-            activeCardInit?.close()?.forEach(CardInitFlow::dispose)
-            activeCardInit = null
-            nativeSessionStarted = false
-            sessionNetwork = null
-            update { it.copy(page = HostPage.CARD_ACTIONS, cardInit = null) }
-        }
+        override fun leave() = endSession()
         override fun end() = endSession()
     }
     /** Card initialization; Rust owns every secret, this flow only navigates. */
@@ -212,7 +207,53 @@ class SessionController(
     fun cancelCardInit() {
         checkOwner()
         if (state.value.page != HostPage.CARD_INIT) return
-        cardInitHost.leave()
+        if (state.value.cardInit?.stage == CardInitStage.RESULT) finishCardInit()
+        else endSession()
+    }
+
+    fun finishCardInit() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_INIT || !current.connectivity.offline) return
+        val flow = activeCardInit ?: return
+        if (flow.current.stage != CardInitStage.RESULT ||
+            flow.current.outcome != org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) return
+        update { it.copy(busy = true) }
+        generation++
+        scope.launch {
+            try {
+                operations.withLock {
+                    if (closing) return@launch
+                    clearInputBuffers()
+                    val handles = flow.close()
+                    val drains = cameraDrains.toList()
+                    cameraDrains.clear()
+                    withContext(Dispatchers.Default) {
+                        try {
+                            for (drain in drains) drain.get()
+                        } finally {
+                            check(CardInitFlow.disposeAllChecked(handles))
+                        }
+                    }
+                }
+                if (closing) return@launch
+                if (!state.value.foreground || !state.value.connectivity.offline) {
+                    endSession()
+                    return@launch
+                }
+                activeCardInit = null
+                nativeSessionStarted = false
+                sessionNetwork = null
+                update { it.copy(page = HostPage.CARD_ACTIONS, busy = false, cardInit = null, cardInitFinished = true) }
+            } catch (_: Exception) {
+                endSession(internalError = true)
+            }
+        }
+    }
+
+    fun dismissCardInitFinished() {
+        checkOwner()
+        update { it.copy(cardInitFinished = false) }
     }
 
     fun selectHomeNetwork(network: AppNetwork) {
@@ -266,7 +307,7 @@ class SessionController(
             !state.value.connectivity.offline) return
         clearInputBuffers()
         nativeSessionStarted = true
-        update { it.copy(page = HostPage.CARD_RESET, error = null) }
+        update { it.copy(page = HostPage.CARD_RESET, error = null, cardInitFinished = false) }
         cardReset.start()
     }
 
@@ -299,7 +340,7 @@ class SessionController(
         clearInputBuffers()
         nativeSessionStarted = true
         activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardProfile)
-        update { it.copy(page = HostPage.CARD_INIT, error = null) }
+        update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
         cardInit.start(words)
     }
 
@@ -1114,7 +1155,7 @@ class SessionController(
             if (supportsTaproot) add(AccountType.P2TR)
             add(AccountType.P2WSH)
         }
-        update { it.copy(page = HostPage.ACCOUNT, accountSelection = AccountSelection(returnPage, types)) }
+        update { it.copy(page = HostPage.ACCOUNT, accountSelection = AccountSelection(returnPage, types), cardInitFinished = false) }
     }
 
     fun applyAccountSelection(account: UInt, type: AccountType) {
@@ -1644,7 +1685,7 @@ class SessionController(
     private fun closeShownWords() { shownWords?.close(); shownWords = null }
     private fun navigate(page: HostPage, from: HostPage) {
         checkOwner()
-        if (available() && state.value.page == from) update { it.copy(page = page) }
+        if (available() && state.value.page == from) update { it.copy(page = page, cardInitFinished = false) }
     }
     /** `then` runs after busy is cleared, so it may start the next serialized operation. */
     private fun <T> submit(cleanup: () -> Unit = {}, work: () -> T, then: (() -> Unit)? = null, success: (T) -> Unit) {

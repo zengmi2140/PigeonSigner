@@ -84,10 +84,26 @@ class UiActions(private val test: Instrumentation) {
         while(SystemClock.elapsedRealtime()<deadline) {
             test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
             find(test.uiAutomation.rootInActiveWindow,text)?.let{return it}
+            if (text != "我已了解" && text != "当前为内部候选版") {
+                clickableMatch(test.uiAutomation.rootInActiveWindow, "我已了解")
+                    ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }
             scroll(test.uiAutomation.rootInActiveWindow,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             SystemClock.sleep(250)
         }
         error("review text not visible: $text")
+    }
+    private fun clickableMatch(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
+        if (node == null || !node.isVisibleToUser) return null
+        if (node.text?.toString() == text || node.contentDescription?.toString() == text) {
+            var candidate: AccessibilityNodeInfo? = node
+            while (candidate != null) {
+                if (candidate.isClickable && candidate.isEnabled) return candidate
+                candidate = candidate.parent
+            }
+        }
+        for (i in 0 until node.childCount) clickableMatch(node.getChild(i), text)?.let { return it }
+        return null
     }
     fun click(text:String) {
         seek(text)
@@ -95,7 +111,7 @@ class UiActions(private val test: Instrumentation) {
         var lastState="missing"
         while(SystemClock.elapsedRealtime()<deadline) {
             test.waitForIdleSync()
-            val target=find(test.uiAutomation.rootInActiveWindow,text)
+            val target=clickableMatch(test.uiAutomation.rootInActiveWindow,text) ?: find(test.uiAutomation.rootInActiveWindow,text)
             var node=target
             val chain=StringBuilder()
             while(node!=null) {

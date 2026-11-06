@@ -35,7 +35,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
     val flow = session.cardReset
     val view = state.cardReset ?: return
     val enabled = !state.busy && state.foreground
-    Page(spacing = 12.dp, foot = {
+    Page(spacing = 12.dp, centerBody = view.stage in setOf(CardResetStage.IDENTIFY, CardResetStage.ROUNDS, CardResetStage.VERIFY), foot = {
         when (view.stage) {
             CardResetStage.IDENTIFY -> Primary(if (view.waitingForTap) "等待贴卡" else "贴卡识别",
                 enabled = enabled && !view.waitingForTap && nfc.availability == NfcAvailability.ENABLED, onClick = flow::waitForTap)

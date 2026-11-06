@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
@@ -80,7 +81,7 @@ import org.oms.signer.session.cardTrustDisclosure
         }
     }
     if (submitted) {
-        Page(foot = {
+        Page(centerBody = true, foot = {
             Ghost("取消") {
                 input.close()
                 length = 0
@@ -159,10 +160,11 @@ import org.oms.signer.session.cardTrustDisclosure
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
-    CardActionTitle(title)
+    if (title.isNotEmpty()) Text(title, Modifier.fillMaxWidth(), fontSize = 22.sp, lineHeight = 29.sp,
+        fontWeight = FontWeight.SemiBold, color = DeepInk, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     CardTapScene(placement, animate)
-    CardInstruction(instruction)
-    HintCard(message, kind = HintKind.INFO, fontSize = 16.sp)
+    if (instruction.isNotEmpty()) CardInstruction(instruction)
+    if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO, fontSize = 16.sp)
 }
 
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
@@ -195,13 +197,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     if (!firstUse && state.cardMode && state.cardSessionPin) {
         if (state.cardWaitingForTap) {
-            Page(foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
+            Page(centerBody = true, foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
                 TapWaiting(tapMessage, title = if (state.busy) "保持贴合" else "重新贴卡",
                     instruction = "贴回本会话已核对的同一张卡。",
                     animate = state.foreground && !state.endConfirmation)
             }
         } else {
-            Page(foot = {
+            Page(centerBody = true, foot = {
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
                 HintCard(summary,
                     details = details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。",

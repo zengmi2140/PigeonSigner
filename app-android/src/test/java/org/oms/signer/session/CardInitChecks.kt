@@ -789,6 +789,82 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
 }
 
 
+private fun finishInitializationChecks(words: List<String>) = runBlocking {
+    val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    for (route in listOf("button", "back", "background", "unknown")) {
+        var exits = 0
+        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+        controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+        controller.foreground()
+        controller.beginCardInit(words)
+        val flow = controller.cardInit
+        val result = flow.current.copy(
+            stage = if (route == "unknown") CardInitStage.STOPPED else CardInitStage.RESULT,
+            outcome = if (route == "unknown") CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP else CardInitOutcome.READBACK_MATCHED,
+        )
+        // Seed the cleanup boundary with public words and a real Rust PIN handle.
+        val backup = FfiCardInitPorts.backupEntry()
+        backup.beginWords(12)
+        repeat(11) { backup.pushWord(0) }
+        backup.pushWord(3)
+        backup.finishWords()
+        check(backup.wordCount() == 12)
+        var backupCleared = false
+        val observedBackup = object : CardInitBackupPort by backup {
+            override fun cancel() {
+                backup.cancel()
+                backupCleared = backup.wordCount() == 0
+            }
+        }
+        val displayedWords = ByteArray(24).apply { this[22] = 3 }
+        val digits = byteArrayOf(49, 50, 51, 52)
+        val pin = try { PendingCardPin(digits) } finally { digits.fill(0) }
+        fun attach(name: String, value: Any) {
+            CardInitFlow::class.java.getDeclaredField(name).apply { isAccessible = true }.set(flow, value)
+        }
+        attach("shownWords", displayedWords)
+        attach("backup", observedBackup)
+        attach("firstPin", pin)
+        // Only the result is synthetic. The host cleanup, camera drain and exit paths are real.
+        CardInitFlow::class.java.getDeclaredField("view").apply { isAccessible = true }.set(flow, result)
+        val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val state = stateField.get(controller) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+        state.value = state.value.copy(cardInit = result)
+        val drain = java.util.concurrent.CompletableFuture<Unit>()
+        controller.trackCameraDrain(drain)
+        if (route == "button") controller.finishCardInit() else controller.cancelCardInit()
+        check(!state.value.cardInitFinished)
+        if (route == "background") controller.background()
+        drain.complete(Unit)
+        withTimeout(5000) {
+            while (exits == 0 && state.value.page != HostPage.CARD_ACTIONS) delay(1)
+        }
+        check(backupCleared && displayedWords.all { it == 0.toByte() }) { "initialization words survived teardown: $route" }
+        val channel = FakeChannel()
+        try {
+            val failure = runCatching {
+                org.oms.signer.bindings.CardTapAuthorization.firstUse(
+                    org.oms.signer.bindings.CardChannelAdapter(channel), pin,
+                ).close()
+            }.exceptionOrNull()
+            check(failure is org.oms.signer.bindings.SessionException.InvalidState && channel.closes > 0) {
+                "initialization PIN remained consumable after teardown: $route"
+            }
+        } finally { pin.close() }
+        if (route == "button" || route == "back") {
+            check(exits == 0 && state.value.cardInitFinished && state.value.cardInit == null && state.value.wallet == null)
+            check(flow.displayedWord(0) == -1)
+            controller.dismissCardInitFinished()
+            check(!state.value.cardInitFinished)
+            controller.showCardAccountSelection()
+            check(state.value.page == HostPage.ACCOUNT)
+        } else {
+            check(exits == 1 && state.value.page == HostPage.ENDED && !state.value.cardInitFinished)
+        }
+    }
+}
+
 private fun v16SimulatorCheck(words: List<String>, classpath: String) {
     CardInitSimulator(classpath).use { simulator ->
         val host = FakeHost()
@@ -993,6 +1069,7 @@ fun main() {
     backupCorrections(words)
     sessionNetworksReachBothInitializationSources(words)
     sessionControllerEntry(words)
+    finishInitializationChecks(words)
     rustPorts(words)
     println("PASS: card init flow routing, single write, stale taps, material return, failure notices, buffer zeroing and Rust ports")
 }

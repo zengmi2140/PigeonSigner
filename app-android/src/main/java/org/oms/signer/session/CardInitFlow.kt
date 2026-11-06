@@ -1101,10 +1101,14 @@ class CardInitFlow internal constructor(
         sessionConnected = report.connected
         when {
             report.completed -> {
-                setupSession?.let(::dispose); setupSession = null
+                val handles = listOfNotNull(setupSession, current, material)
+                setupSession = null
                 session = null
-                dispose(current)
-                discardMaterial()
+                material = null
+                if (!disposeAllChecked(handles)) {
+                    host.end()
+                    return
+                }
                 publish(view.copy(stage = CardInitStage.RESULT, writing = false, outcome = report.outcome, notice = null))
             }
             report.retryTap -> {
@@ -1265,15 +1269,26 @@ class CardInitFlow internal constructor(
 
         /** Erases without freeing; safe while another call on the handle is still returning. */
         internal fun revoke(handle: AutoCloseable) {
-            runCatching {
-                when (handle) {
-                    is CardInitSessionPort -> handle.cancel()
-                    is CardSetupPort -> handle.cancel()
-                    is CardInitMaterialPort -> handle.cancel()
-                    is CardInitBackupPort -> handle.cancel()
-                    is CardInitGenerationPort -> handle.cancel()
-                }
+            runCatching { revokeChecked(handle) }
+        }
+
+        private fun revokeChecked(handle: AutoCloseable) {
+            when (handle) {
+                is CardInitSessionPort -> handle.cancel()
+                is CardSetupPort -> handle.cancel()
+                is CardInitMaterialPort -> handle.cancel()
+                is CardInitBackupPort -> handle.cancel()
+                is CardInitGenerationPort -> handle.cancel()
             }
+        }
+
+        internal fun disposeAllChecked(handles: List<AutoCloseable>): Boolean {
+            var clean = true
+            for (handle in handles) {
+                if (runCatching { revokeChecked(handle) }.isFailure) clean = false
+                if (runCatching { handle.close() }.isFailure) clean = false
+            }
+            return clean
         }
 
         internal fun dispose(handle: AutoCloseable) {

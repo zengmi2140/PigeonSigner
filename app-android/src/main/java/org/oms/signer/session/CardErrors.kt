@@ -135,7 +135,7 @@ internal fun cardNfcMessage(status: NfcReaderStatus): String = when (status) {
     NfcReaderStatus.IDLE -> "准备开启 NFC。保持本页，并将卡片贴近手机背部。"
     NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。请取消本次授权并使用支持 NFC 的设备。"
     NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭。开启 NFC 后重新输入 PIN 再贴卡。"
-    NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部。每次贴卡最多发送一次 PIN。"
+    NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部 NFC 区域。"
     NfcReaderStatus.CONNECTING -> "已发现卡片，正在建立本次 NFC 通道。"
     NfcReaderStatus.CONNECTED -> "卡片已连接，正在执行本次授权。"
     NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的 ISO-DEP 卡。通道已关闭；请更换兼容卡后再重新输入 PIN。"

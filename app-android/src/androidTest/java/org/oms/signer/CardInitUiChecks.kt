@@ -175,6 +175,8 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val host = activity.session
     isolateCardUiNfc(test, activity)
     check(host.state.value.page == HostPage.HOME) { "card init UI checks start from the home page" }
+    ui.seek("当前为内部候选版")
+    ui.click("我已了解")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
@@ -188,8 +190,11 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     ports.isAccessible = true
     ports.set(host.cardInit, TestPorts(test))
     ui.click("开始设置")
+    ui.seek("请将卡片贴近手机背部 NFC 区域")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "读取卡片状态；设置前不发送 PIN、不写入内容。") == null)
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
     ui.await { stage(host) == CardInitStage.PIN }
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") != null }
     val pinProgress = ui.onScreen("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
     val pinKey = ui.onScreen("数字键 1")
     check(pinProgress.bottom < pinKey.top) { "initialization progress must stay above the pinned PIN keypad" }
@@ -279,8 +284,13 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     }
     UiSnapshots.capture(test,"14-backup-12-public")
     ui.click("已全部抄写，开始核对")
+    var verificationKeys: android.graphics.Rect? = null
     for (position in 0 until 12) {
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
+        ui.seek("字母 q")
+        val keys = ui.onScreen("字母 q")
+        if (verificationKeys == null) { verificationKeys = keys; UiSnapshots.capture(test, "card-verify-keyboard-public") }
+        else check(verificationKeys == keys) { "verification keyboard moved between words" }
         assertNoWords(test, secret)
         typeWord(ui, words, shown[position], position)
     }
@@ -320,7 +330,9 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     tap(test, ui, host, identify)
     ui.await { stage(host) == CardInitStage.PIN }
     check(identify.instructions.size == 2 && identify.instructions[0] == 0xa4 && identify.instructions[1] == 0x3c && identify.closes == 1)
-    ui.seek("输入这张卡已有的 PIN")
+    ui.seek("输入 PIN")
+    ui.seek("输入这张卡片的 PIN，4～16 位。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
@@ -404,7 +416,9 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     val existing = StatusOnlyChannel(seeded = 0, setup = 1)
     tap(test, ui, host, existing)
     ui.await { stage(host) == CardInitStage.PIN }
-    ui.seek("输入这张卡已有的 PIN")
+    ui.seek("输入 PIN")
+    ui.seek("输入这张卡片的 PIN，4～16 位。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)
     finish(test, ui, host, "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel; seeded card refused; existing-PIN route")
 }
 
@@ -438,4 +452,43 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
     }
     SystemClock.sleep(15000)
     error("card init lifecycle process survived expected shutdown")
+}
+
+
+/** Public synthetic readback outcome exercises the real navigation and teardown. */
+fun checkCardInitFinishUi(test: Instrumentation): String {
+    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val ui = UiActions(test)
+    ui.await { activity.hasWindowFocus() }
+    isolateCardUiNfc(test, activity)
+    ui.click("我已了解")
+    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
+    ui.click("Satochip，多种单签账户与卡内密钥隔离")
+    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
+    val host = activity.session
+    val message = "初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。"
+    for (button in listOf(true, false)) {
+        ui.click("初始化卡片")
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
+        test.runOnMainSync {
+            val result = host.cardInit.current.copy(stage = CardInitStage.RESULT,
+                outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)
+            host.cardInit.javaClass.getDeclaredField("view").apply { isAccessible = true }.set(host.cardInit, result)
+            val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val state = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
+            state.value = state.value.copy(cardInit = result)
+        }
+        ui.seek("卡片已准备好")
+        if (button) ui.click("去签名交易") else test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        ui.seek("接下来做什么？")
+        ui.onScreen(message)
+        check(host.state.value.cardInit == null && host.state.value.wallet == null)
+        ui.await { !host.state.value.cardInitFinished }
+        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) == null }
+    }
+    ui.click("签名交易，进入钱包，核对并签署交易")
+    ui.seek("选择地址类型")
+    return "PASS: initialization button and back, cleanup notice and fresh signing entry"
 }

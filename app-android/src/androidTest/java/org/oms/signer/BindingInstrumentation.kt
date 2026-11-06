@@ -35,6 +35,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardInitScenario = 0
     private var cardResetSuite = false
     private var cardResetScenario = 0
+    private var cardInitFinishSuite = false
     private var entryUiSuite = false
     private var wordLayoutSuite = false
     private var cardAccountSelectionSuite = false
@@ -42,6 +43,7 @@ class BindingInstrumentation : HostInstrumentation() {
     override fun onCreate(arguments: Bundle?) {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
+        cardInitFinishSuite = arguments?.getString("suite") == "cardinitfinish"
         entryUiSuite = arguments?.getString("suite") == "entryui"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
@@ -75,6 +77,7 @@ class BindingInstrumentation : HostInstrumentation() {
         try {
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this));finish(Activity.RESULT_OK,result);return}
+            if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}

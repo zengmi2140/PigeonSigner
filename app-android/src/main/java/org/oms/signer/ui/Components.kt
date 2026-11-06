@@ -124,6 +124,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
     spacing: Dp = ContentGap,
     compactHeight: Dp = 460.dp,
     bodyModifier: Modifier = Modifier,
+    centerBody: Boolean = false,
     head: (@Composable ColumnScope.() -> Unit)? = null,
     foot: @Composable ColumnScope.() -> Unit = {},
     body: @Composable ColumnScope.() -> Unit,
@@ -153,7 +154,7 @@ internal val LocalReducedMotion = staticCompositionLocalOf { false }
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(scroll).then(bodyModifier)
                                     .padding(horizontal = 24.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(spacing),
+                                verticalArrangement = if (centerBody) Arrangement.Center else Arrangement.spacedBy(spacing),
                                 content = body
                             )
                         }

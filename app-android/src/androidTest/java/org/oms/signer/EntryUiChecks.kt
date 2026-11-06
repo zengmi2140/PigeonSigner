@@ -23,6 +23,7 @@ fun checkEntryUi(test: Instrumentation): String {
         check(disabled) { "unsupported option must be disabled: $label" }
     }
     fun selected(label: String): Boolean {
+        test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
         var node: android.view.accessibility.AccessibilityNodeInfo? = ui.find(test.uiAutomation.rootInActiveWindow, label)
         while (node != null) {
             if (node.isSelected || node.isChecked) return true
@@ -40,6 +41,16 @@ fun checkEntryUi(test: Instrumentation): String {
     }
     ui.await { activity.hasWindowFocus() }
     check(host.state.value.page == HostPage.HOME)
+    ui.seek("当前为内部候选版")
+    @Suppress("DEPRECATION")
+    val version = test.targetContext.packageManager.getPackageInfo(test.targetContext.packageName, 0).versionName.orEmpty()
+    ui.onScreen("当前版本：$version")
+    ui.onScreen("独立安全审计尚未完成，请勿用于真实资产。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "选择你的\n签名方式") == null)
+    test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+    ui.seek("当前为内部候选版")
+    ui.click("我已了解")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null }
     if (UiSnapshots.enabled) {
         isolateCardUiNfc(test, activity)
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
@@ -50,15 +61,6 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.onScreen("选择你的\n签名方式")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"A LITTLE OFFLINE MESSENGER")==null)
-    val warning = ui.onScreen("当前为内部候选版")
-    val homeTitle = ui.onScreen("选择你的\n签名方式")
-    check(warning.top < homeTitle.top) { "startup risk warning is not prominent at the top" }
-    @Suppress("DEPRECATION")
-    val version = test.targetContext.packageManager.getPackageInfo(test.targetContext.packageName, 0).versionName.orEmpty()
-    ui.onScreen("当前版本：$version")
-    ui.onScreen("独立安全审计尚未完成，请勿用于真实资产。")
-    ui.click("我已了解")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
     ui.click("应用设置")
     ui.seek("设置")
     ui.click("安全说明")
@@ -150,7 +152,7 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.await {
         val state = host.state.value
         state.page == HostPage.WALLET && state.wallet?.accountType == AccountType.P2WSH &&
-            state.wallet?.account == 1u
+            state.wallet?.let { it.account.toLong() == 1L } == true
     }
     test.sendStatus(1, Bundle().apply { putString("entry_ui", "PASS: shared seed/card address type entry, back, PIN handoff and selected seed wallet") })
     return "PASS: prototype entry UI"

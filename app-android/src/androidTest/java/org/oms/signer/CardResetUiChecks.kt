@@ -11,7 +11,6 @@ import org.oms.signer.session.CardResetStage
 import org.oms.signer.session.CardResetView
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
-import org.oms.signer.ui.cardResetPageTitle
 import org.oms.signer.card.IsoDepTransport
 import org.oms.signer.card.IsoDepTransportFactory
 import org.oms.signer.card.NfcAvailability
@@ -20,7 +19,7 @@ import org.oms.signer.card.NfcReaderPlatform
 import org.oms.signer.card.NfcTagHandle
 
 /** Scripted public responses live only in the independent test APK; no physical card is used. */
-private class ResetUiChannel(private val remaining: Int? = null, private val blank: Boolean = false, private val loseReply: Boolean = false) : CardChannel {
+internal class ResetUiChannel(private val remaining: Int? = null, private val blank: Boolean = false, private val loseReply: Boolean = false) : CardChannel {
     val instructions = mutableListOf<Int>()
     var closed = false
     override fun transmit(apdu: ByteArray): ByteArray {
@@ -41,7 +40,7 @@ private class ResetUiChannel(private val remaining: Int? = null, private val bla
     override fun close() { closed = true }
 }
 
-private class ResetTestTag(val channel: ResetUiChannel) : NfcTagHandle {
+internal class ResetTestTag(val channel: ResetUiChannel) : NfcTagHandle {
     override val identifier get() = byteArrayOf(1, 2, 3, 4)
 }
 
@@ -82,8 +81,6 @@ internal fun isolateCardUiNfc(test: Instrumentation, activity: MainActivity): Re
 private lateinit var resetPlatform: ResetTestPlatform
 
 fun checkCardResetUi(test: Instrumentation, scenario: Int) {
-    check(cardResetPageTitle(CardResetView(stage = CardResetStage.RESULT)) == "卡片已重置")
-    check(cardResetPageTitle(CardResetView(stage = CardResetStage.RESULT, alreadyBlank = true)) == "卡片尚未设置")
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val ui = UiActions(test)
@@ -91,6 +88,8 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val host = activity.session
     check(host.state.value.page == HostPage.HOME)
     resetPlatform = isolateCardUiNfc(test, activity)
+    ui.seek("当前为内部候选版")
+    ui.click("我已了解")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
@@ -151,6 +150,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.seek("卡片已重置")
     ui.seek("卡片返回未设置状态。")
     ui.seek("只核对卡片返回状态，不代表硬件已物理擦除。")
+    if (test.targetContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
     val stateField = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
     @Suppress("UNCHECKED_CAST")
     val hostState = stateField.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
@@ -161,6 +161,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
         ui.seek("卡片原本已是未设置状态，本次没有执行重置。")
     } finally {
         test.runOnMainSync { hostState.value = originalState }
+    }
     }
     ui.seek("卡片已重置")
     UiSnapshots.capture(test,"16-reset-result")

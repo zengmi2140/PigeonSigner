@@ -97,6 +97,8 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     isolateCardUiNfc(test, activity)
+    ui.seek("当前为内部候选版")
+    ui.click("我已了解")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
@@ -232,7 +234,9 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
-    isolateCardUiNfc(test, activity)
+    val platform = isolateCardUiNfc(test, activity)
+    ui.seek("当前为内部候选版")
+    ui.click("我已了解")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
@@ -243,24 +247,26 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     check(factory.get(host.cardReset) === replacement)
     ui.click("重置卡片")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
-    fun tap(channel: CardChannel = V016StatusChannel()) {
+    fun tap(channel: ResetUiChannel = ResetUiChannel()) {
         ui.await { host.state.value.cardReset?.waitingForTap == true }
-        val token = checkNotNull(host.state.value.cardReset).tapToken
         ui.seek("贴卡示意：将卡片靠近手机背面")
-        test.runOnMainSync { host.cardReset.onChannel(channel, byteArrayOf(1), token) }
+        ui.await { platform.discover != null }
+        test.runOnMainSync { checkNotNull(platform.discover).invoke(ResetTestTag(channel)) }
         ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
-        test.runOnMainSync { host.cardReset.onRemoved(true, token) }
+        ui.await { platform.removed != null }
+        test.runOnMainSync { val callback = checkNotNull(platform.removed); platform.removed = null; callback() }
+        ui.await { host.state.value.cardReset?.removed == true }
     }
-    val inspectionChannel = V016StatusChannel()
+    val inspectionChannel = ResetUiChannel()
     ui.click("贴卡识别"); tap(inspectionChannel)
     val confirmDeadline = SystemClock.elapsedRealtime() + 15000
     while (host.state.value.cardReset?.stage != org.oms.signer.session.CardResetStage.CONFIRM &&
         SystemClock.elapsedRealtime() < confirmDeadline) SystemClock.sleep(80)
-    check(port.inspections == 1 && inspectionChannel.closed && inspectionChannel.commands == 0 &&
+    check(port.inspections == 1 && inspectionChannel.closed && inspectionChannel.instructions.isEmpty() &&
         host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.CONFIRM) {
         "0.16 reset inspection did not reach confirmation: stage=${host.state.value.cardReset?.stage}, " +
-            "busy=${host.state.value.busy}, fakeInspections=${port.inspections}, " +
-            "channelCommands=${inspectionChannel.commands}, channelClosed=${inspectionChannel.closed}"
+            "busy=${host.state.value.busy}, notice=${host.state.value.cardReset?.notice}, fakeInspections=${port.inspections}, " +
+            "channelCommands=${inspectionChannel.instructions.size}, channelClosed=${inspectionChannel.closed}"
     }
     ui.seek("第 4 条：0.16：先移开，再贴回一次。")
     ui.click("我已备份，继续")
