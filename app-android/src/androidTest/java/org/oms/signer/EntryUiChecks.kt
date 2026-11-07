@@ -8,7 +8,7 @@ import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.session.HostPage
 
 /** Exercise the prototype entry flow without entering secrets or touching a real card. */
-fun checkEntryUi(test: Instrumentation): String {
+fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     val ui = UiActions(test)
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
@@ -40,17 +40,34 @@ fun checkEntryUi(test: Instrumentation): String {
         check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
     }
     ui.await { activity.hasWindowFocus() }
-    check(host.state.value.page == HostPage.HOME)
-    ui.seek("当前为内部候选版")
-    @Suppress("DEPRECATION")
-    val version = test.targetContext.packageManager.getPackageInfo(test.targetContext.packageName, 0).versionName.orEmpty()
-    ui.onScreen("当前版本：$version")
-    ui.onScreen("独立安全审计尚未完成，请勿用于真实资产。")
+    check(host.state.value.page == HostPage.HOME || (startupOnly && host.state.value.page == HostPage.GUIDE))
+    ui.seek("用前须知")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "选择你的\n签名方式") == null)
+    val titleBounds = ui.onScreen("用前须知")
+    val exitBounds = ui.onScreen("退出")
+    val continueBounds = ui.onScreen("我已了解，继续使用")
+    val windowBounds = android.graphics.Rect()
+    checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(windowBounds)
+    check(kotlin.math.abs(titleBounds.centerX() - windowBounds.centerX()) <= 3)
+    check(kotlin.math.abs(exitBounds.centerY() - continueBounds.centerY()) <= 3)
+    if (ui.find(test.uiAutomation.rootInActiveWindow, "请向下滑动，阅读完整内容") != null) {
+        requireDisabled("我已了解，继续使用")
+        ui.seek("1 · 使用专用离线手机")
+    }
     test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-    ui.seek("当前为内部候选版")
-    ui.click("我已了解")
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null }
+    ui.seek("用前须知")
+    ui.scrollToBottom("我已了解，继续使用")
+    ui.click("查看完整使用风险与责任说明 →")
+    ui.seek("使用风险与责任说明")
+    ui.seek("1 · 使用专用离线设备")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前使用范围") == null)
+    ui.seek("8 · 使用风险与责任")
+    ui.click("返回用前须知")
+    ui.seek("用前须知")
+    ui.click("我已了解，继续使用")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
+    if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
     if (UiSnapshots.enabled) {
         isolateCardUiNfc(test, activity)
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
@@ -64,7 +81,7 @@ fun checkEntryUi(test: Instrumentation): String {
     ui.click("应用设置")
     ui.seek("设置")
     ui.click("安全说明")
-    ui.seek("离线不等于设备可信")
+    ui.seek("1 · 使用专用离线设备")
     ui.click("返回")
     ui.seek("偏好设置")
     ui.seek("网络")
@@ -78,7 +95,7 @@ fun checkEntryUi(test: Instrumentation): String {
     UiSnapshots.capture(test,"02-home-signet")
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     ui.seek("选择你的卡片钱包")
     requireDisabled("Keycard，Status Network 开源硬件安全卡")
     UiSnapshots.capture(test,"03-card-types")
@@ -99,7 +116,7 @@ fun checkEntryUi(test: Instrumentation): String {
     UiSnapshots.capture(test,"03B-card-version")
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     ui.seek("接下来做什么？")
     ui.seek("签名交易，进入钱包，核对并签署交易")
     ui.seek("初始化卡片")

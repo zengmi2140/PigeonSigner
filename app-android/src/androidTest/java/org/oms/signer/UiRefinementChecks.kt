@@ -18,7 +18,7 @@ fun checkUiRefinement(test: Instrumentation): String {
     ui.seek("设置")
     ui.seek("简体中文")
     ui.click("安全说明")
-    ui.seek("当前使用范围")
+    ui.seek("1 · 使用专用离线设备")
     ui.click("返回")
     ui.click("使用须知")
     ui.seek("准备专用离线手机")

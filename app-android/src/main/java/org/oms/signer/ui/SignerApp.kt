@@ -300,7 +300,7 @@ internal fun SignerApp(
             }
         }
         if (showStartupRisk) {
-            StartupRiskNotice(appVersion) { startupRiskAcknowledged = true }
+            StartupRiskNotice(onExit = { session.endSession() }, onAcknowledge = { startupRiskAcknowledged = true })
         }
         }
         }
@@ -473,22 +473,6 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         BigMark(Mark.ALERT)
         Title("无法继续")
         Sub(hostErrorMessage(error))
-    }
-}
-
-@Composable private fun StartupRiskNotice(version: String, onAcknowledge: () -> Unit) {
-    BackHandler(enabled = true) { }
-    Box(Modifier.fillMaxSize().background(Color(0x99000000)).clickable(
-        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-        indication = null, onClick = {}), contentAlignment = Alignment.Center) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp).clip(RoundedCornerShape(20.dp)).background(PaperWhite).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(IconKind.WARNING, AirmailRed, 24.dp)
-            Title("当前为内部候选版")
-            Sub("当前版本：$version")
-            Text("独立安全审计尚未完成，请勿用于真实资产。", fontSize = 16.sp, lineHeight = 24.sp, color = AirmailRed)
-            Primary("我已了解", onClick = onAcknowledge)
-        }
     }
 }
 

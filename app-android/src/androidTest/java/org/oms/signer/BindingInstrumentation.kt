@@ -37,6 +37,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardResetScenario = 0
     private var cardInitFinishSuite = false
     private var entryUiSuite = false
+    private var startupUiSuite = false
     private var wordLayoutSuite = false
     private var cardAccountSelectionSuite = false
     private var refinementSuite = false
@@ -44,7 +45,8 @@ class BindingInstrumentation : HostInstrumentation() {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
         cardInitFinishSuite = arguments?.getString("suite") == "cardinitfinish"
-        entryUiSuite = arguments?.getString("suite") == "entryui"
+        startupUiSuite = arguments?.getString("suite") == "startupui"
+        entryUiSuite = startupUiSuite || arguments?.getString("suite") == "entryui"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
         refinementSuite = arguments?.getString("suite") == "uirefinement"
@@ -78,7 +80,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}
-            if (entryUiSuite) {result.putString("result",checkEntryUi(this));finish(Activity.RESULT_OK,result);return}
+            if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}

@@ -50,6 +50,10 @@ class UiActions(private val test: Instrumentation) {
             var action=find(test.uiAutomation.rootInActiveWindow,confirmText)
             while(action!=null && !action.isClickable)action=action.parent
             if(action?.isEnabled==true)return
+            if (scroll(test.uiAutomation.rootInActiveWindow, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+                SystemClock.sleep(180)
+                continue
+            }
             val x=metrics.widthPixels/2f
             val fromY=metrics.heightPixels*.78f
             val toY=metrics.heightPixels*.25f
@@ -71,6 +75,12 @@ class UiActions(private val test: Instrumentation) {
         }
         error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,confirmText)?.parent?.isEnabled}")
     }
+    fun acknowledgeStartup() {
+        seek("用前须知")
+        scrollToBottom("我已了解，继续使用")
+        click("我已了解，继续使用")
+        await { find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
+    }
     fun seek(text:String):AccessibilityNodeInfo {
         test.waitForIdleSync()
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
@@ -84,8 +94,8 @@ class UiActions(private val test: Instrumentation) {
         while(SystemClock.elapsedRealtime()<deadline) {
             test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
             find(test.uiAutomation.rootInActiveWindow,text)?.let{return it}
-            if (text != "我已了解" && text != "当前为内部候选版") {
-                clickableMatch(test.uiAutomation.rootInActiveWindow, "我已了解")
+            if (text != "我已了解，继续使用" && text != "用前须知") {
+                clickableMatch(test.uiAutomation.rootInActiveWindow, "我已了解，继续使用")
                     ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
             scroll(test.uiAutomation.rootInActiveWindow,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)

@@ -97,8 +97,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     isolateCardUiNfc(test, activity)
-    ui.seek("当前为内部候选版")
-    ui.click("我已了解")
+    ui.acknowledgeStartup()
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
@@ -243,8 +242,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     ui.await { activity.hasWindowFocus() }
     val host = activity.session
     val platform = isolateCardUiNfc(test, activity)
-    ui.seek("当前为内部候选版")
-    ui.click("我已了解")
+    ui.acknowledgeStartup()
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")

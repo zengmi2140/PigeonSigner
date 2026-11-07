@@ -1,0 +1,97 @@
+package org.oms.signer.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable internal fun StartupRiskNotice(onExit: () -> Unit, onAcknowledge: () -> Unit) {
+    var details by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
+    var readToEnd by remember { mutableStateOf(false) }
+    // Int.MAX_VALUE is the unmeasured ScrollState sentinel, not a readable body.
+    LaunchedEffect(scroll) {
+        snapshotFlow {
+            scroll.viewportSize > 0 && scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue
+        }.collect { if (it) readToEnd = true }
+    }
+    BackHandler { if (details) details = false }
+    Box(
+        Modifier.fillMaxSize().background(Color(0x99000000)).clickable(
+            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+            indication = null, onClick = {}
+        ).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(PaperWhite).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                if (details) "使用风险与责任说明" else "用前须知",
+                Modifier.fillMaxWidth(), fontSize = 24.sp, lineHeight = 32.sp,
+                fontWeight = FontWeight.SemiBold, color = Ink, textAlign = TextAlign.Center
+            )
+            if (details) {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(detailScroll),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) { SafetyDetails() }
+                Primary("返回用前须知") { details = false }
+            } else {
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(scroll),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Label("1 · 使用专用离线手机")
+                    Sub("请在来源可信的专用离线手机上使用本软件。与联网设备之间仅通过二维码交换数据。")
+                    Label("2 · 离线不等于设备可信")
+                    Sub("本应用只能检查部分系统连接设置，不能证明无线硬件已关闭，也无法确认系统或本应用未遭篡改。若设备或应用被攻破，交易信息可能显示错误，签名也可能授权非预期交易。")
+                    Label("3 · 保管备份，逐项核对交易")
+                    Sub("本应用不托管资金，不持久化存储助记词、种子或钱包信息。请妥善保管完整恢复资料；每次签名前，请在本机核对每笔付款的完整地址、金额和手续费。")
+                    Label("4 · 使用风险与责任")
+                    Sub("使用本软件的风险请自行承担。对于因使用本软件造成的资金损失或其他损害，开发者与贡献者不承担责任。若无法接受，请勿使用。")
+                    TextButton(onClick = { details = true }) { Text("查看完整使用风险与责任说明 →", color = Ink) }
+                }
+                if (!readToEnd) Text(
+                    "请向下滑动，阅读完整内容", Modifier.fillMaxWidth(),
+                    color = Mid, fontSize = 12.sp, textAlign = TextAlign.Center
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onExit) { Text("退出", color = Mid) }
+                    Box(Modifier.weight(1f)) {
+                        Primary("我已了解，继续使用", enabled = readToEnd, onClick = onAcknowledge)
+                    }
+                }
+            }
+        }
+    }
+}
