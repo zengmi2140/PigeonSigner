@@ -826,13 +826,14 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     }
 }
 
-@Composable internal fun CardActionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, fontSize = 22.sp, lineHeight = 29.sp,
-        fontWeight = FontWeight.SemiBold, color = DeepInk)
+@Composable internal fun CardActionTitle(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    Text(text, modifier = if (center) modifier.fillMaxWidth() else modifier, fontSize = 22.sp, lineHeight = 29.sp,
+        fontWeight = FontWeight.SemiBold, color = DeepInk, textAlign = if (center) TextAlign.Center else null)
 }
 
-@Composable internal fun CardInstruction(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, fontSize = 17.sp, lineHeight = 26.sp, color = Ink)
+@Composable internal fun CardInstruction(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    Text(text, modifier = if (center) modifier.fillMaxWidth() else modifier, fontSize = 17.sp, lineHeight = 26.sp,
+        color = Ink, textAlign = if (center) TextAlign.Center else null)
 }
 
 @Composable internal fun CardNumberedList(items: List<String>) {

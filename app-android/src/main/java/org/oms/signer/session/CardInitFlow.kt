@@ -760,11 +760,11 @@ class CardInitFlow internal constructor(
 
     fun confirmFingerprint() {
         if (!ready(CardInitStage.FINGERPRINT)) return
-        if (profile == CardProfile.V0_16) prepareWrite()
+        if (profile == CardProfile.V0_16) prepareWrite(confirmedWrite = true)
         else publish(view.copy(stage = CardInitStage.IDENTIFY, notice = null))
     }
 
-    private fun prepareWrite() {
+    private fun prepareWrite(confirmedWrite: Boolean = false) {
         val setup = setupSession ?: return
         val handle = material ?: return
         if (!setup.hasSessionPin()) {
@@ -775,7 +775,13 @@ class CardInitFlow internal constructor(
             result.onSuccess {
                 session = it
                 sessionConnected = false
-                publish(view.copy(stage = CardInitStage.CONFIRM, pinKind = CardInitPinKind.EXISTING, notice = null))
+                if (confirmedWrite) {
+                    tapCounter++
+                    publish(view.copy(stage = CardInitStage.WRITE, waitingForTap = true, tapToken = tapCounter,
+                        pinKind = CardInitPinKind.EXISTING, notice = null))
+                } else {
+                    publish(view.copy(stage = CardInitStage.CONFIRM, pinKind = CardInitPinKind.EXISTING, notice = null))
+                }
             }.onFailure(::stop)
         }
     }

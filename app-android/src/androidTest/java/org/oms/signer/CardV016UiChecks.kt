@@ -107,7 +107,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     val setup = V016Setup(scenario)
     val ports = host.cardInit.javaClass.getDeclaredField("ports").apply { isAccessible = true }
     ports.set(host.cardInit, V016Ports(setup))
-    ui.click("开始设置")
+    ui.click("开始识别")
     fun tap(channel: CardChannel) {
         ui.await { host.state.value.cardInit?.waitingForTap == true }
         val token = checkNotNull(host.state.value.cardInit).tapToken
@@ -164,6 +164,8 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     check(setup.fetches == 0)
     ui.click("创建新备份")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
+    ui.seek("获取随机数")
+    ui.seek("贴回同一张卡，读取卡内随机数")
     tap(V016StatusChannel())
     if (scenario == 3) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
@@ -178,7 +180,13 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
     check(host.state.value.cardInit?.wordCount == 24)
-    ui.seek("本次随机数来源：${if (scenario == 3) "仅手机" else "手机 + 卡片"}。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "共 24 个词") == null)
+    if (scenario == 3) {
+        ui.seek("本次仅用手机随机数生成助记词")
+    } else {
+        ui.seek("手机随机数 ＋ 卡内随机数")
+        ui.seek("混合后生成助记词")
+    }
     ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示助记词。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "换一组助记词") == null)
@@ -268,8 +276,8 @@ fun checkCardV016ResetUi(test: Instrumentation) {
             "busy=${host.state.value.busy}, notice=${host.state.value.cardReset?.notice}, fakeInspections=${port.inspections}, " +
             "channelCommands=${inspectionChannel.instructions.size}, channelClosed=${inspectionChannel.closed}"
     }
-    ui.seek("第 4 条：0.16：先移开，再贴回一次。")
-    ui.click("我已备份，继续")
+    ui.seek("重置会清除卡内钱包、PIN 和标签，无法撤销。")
+    ui.click("我已备份，开始重置")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.ROUNDS }
     ui.click("贴卡重置"); tap()
     ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.RESULT }

@@ -997,6 +997,25 @@ private fun v16InitializationChecks(words: List<String>) {
         flow.close().forEach(CardInitFlow::dispose)
         check(ports.setups.single().erased)
     }
+    run {
+        val (flow, _, host) = rig(CardRandomAvailability.COLLECTED)
+        flow.chooseBackup(); host.drain()
+        flow.showScanner()
+        flow.acceptScannedBackup(FakeBackup())
+        flow.skipPassphrase(); host.drain()
+        check(flow.current.stage == CardInitStage.FINGERPRINT && !flow.current.waitingForTap)
+        val previousToken = flow.current.tapToken
+        flow.confirmFingerprint()
+        flow.confirmFingerprint()
+        host.drain()
+        check(flow.current.stage == CardInitStage.WRITE && flow.current.waitingForTap)
+        check(flow.current.tapToken == previousToken + 1)
+        flow.stopWaiting()
+        val stale = FakeChannel()
+        flow.onChannel(stale, previousToken)
+        check(!flow.current.waitingForTap && stale.closes == 1)
+        flow.close().forEach(CardInitFlow::dispose)
+    }
     for (availability in listOf(CardRandomAvailability.DISABLED, CardRandomAvailability.BLOCKED, CardRandomAvailability.UNAVAILABLE)) {
         val (flow, ports, host) = rig(availability)
         flow.chooseGenerate(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()

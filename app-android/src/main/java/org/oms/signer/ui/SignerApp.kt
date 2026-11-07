@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -200,7 +201,7 @@ internal fun SignerApp(
         val showStartupRisk = !startupRiskAcknowledged && !paused && !gated && state.error == null &&
             state.page in setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
         Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().paperSurface().safeDrawingPadding()
+        Column(Modifier.fillMaxSize().background(PaperColor).statusBarsPadding().paperSurface().safeDrawingPadding()
             .then(if (showStartupRisk) Modifier.clearAndSetSemantics { } else Modifier)) {
             val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
             if (network == AppNetwork.SIGNET && !paused && state.page !in setOf(HostPage.CARD_INIT, HostPage.CARD_RESET, HostPage.ENDED)) {

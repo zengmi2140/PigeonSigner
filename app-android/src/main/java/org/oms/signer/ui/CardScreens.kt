@@ -60,6 +60,7 @@ import org.oms.signer.session.cardTrustDisclosure
     submitLabel: String = "确认并贴卡",
     notice: @Composable ColumnScope.() -> Unit = {},
     waiting: @Composable ColumnScope.() -> Unit = {},
+    inputPrompt: @Composable ColumnScope.() -> Unit = {},
 ) {
     val input = remember { PinInputBuffer() }
     var length by remember { mutableStateOf(0) }
@@ -91,6 +92,7 @@ import org.oms.signer.session.cardTrustDisclosure
         return
     }
     Page(foot = {
+        inputPrompt()
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
             horizontalArrangement = Arrangement.Center) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -160,10 +162,9 @@ import org.oms.signer.session.cardTrustDisclosure
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
-    if (title.isNotEmpty()) Text(title, Modifier.fillMaxWidth(), fontSize = 22.sp, lineHeight = 29.sp,
-        fontWeight = FontWeight.SemiBold, color = DeepInk, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    if (title.isNotEmpty()) CardActionTitle(title, center = true)
     CardTapScene(placement, animate)
-    if (instruction.isNotEmpty()) CardInstruction(instruction)
+    if (instruction.isNotEmpty()) CardInstruction(instruction, center = true)
     if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO, fontSize = 16.sp)
 }
 
@@ -209,10 +210,9 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     details = details + "本会话已验证过 PIN：Rust 先用锁定的卡片身份验证新握手，通过后才自动发送一次 PIN；卡片拒绝时会清除并改为手动输入。",
                     fontSize = 16.sp)
             }) {
-                CardActionTitle("重新贴卡")
-                CardTapScene(CardTapPlacement.READY)
-                CardInstruction("本会话已验证 PIN，无需重新输入。")
-                CardInstruction("贴回已核对的同一张卡；身份通过后再发送 PIN。")
+                TapWaiting("", title = "重新贴卡", placement = CardTapPlacement.READY,
+                    instruction = "贴回已核对的同一张卡；身份通过后再发送 PIN。")
+                Tiny("本会话已验证 PIN，无需重新输入。", center = true)
                 Context()
             }
         }

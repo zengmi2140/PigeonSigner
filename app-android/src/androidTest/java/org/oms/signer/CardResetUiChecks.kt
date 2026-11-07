@@ -107,16 +107,14 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.await { host.state.value.cardReset?.stage == CardResetStage.CONFIRM }
     test.runOnMainSync { host.cardReset.confirm() }
     check(host.state.value.cardReset?.stage == CardResetStage.CONFIRM) { "backup must be acknowledged before confirmation" }
-    ui.seek("重置卡片")
-    ui.seek("操作须知")
-    ui.seek("第 1 条：无法撤销，会清除钱包、PIN 和标签。")
-    ui.seek("第 2 条：恢复原钱包需要助记词和原密码短语（如使用）。")
-    ui.seek("第 3 条：请使用刚才识别的同一张卡。")
-    ui.seek("第 4 条：0.12：移开并贴回五次，最后贴卡检查状态。")
+    ui.seek("确认重置")
+    ui.seek("重置会清除卡内钱包、PIN 和标签，无法撤销。")
+    ui.seek("恢复原钱包需要助记词和原密码短语（如使用）。")
+    ui.seek("请使用刚才识别的同一张卡。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "确认重置卡片") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
     UiSnapshots.capture(test,"15-reset-confirm")
-    ui.click("我已备份，继续")
+    ui.click("我已备份，开始重置")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }
     if (scenario == 2) {
         readyReset(test, "PASS: reset session prepared; background must terminate it")
@@ -133,9 +131,10 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
         check(duplicate.instructions.isEmpty() && duplicate.closed)
     }
     ui.await { host.state.value.cardReset?.stage == CardResetStage.VERIFY }
+    ui.seek("检查重置结果")
     if (scenario == 1) {
         check(host.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
-        ui.seek("结果未知，重置可能已执行，也可能尚未完成。请保留备份；重新贴卡只检查状态，不会重发重置命令。")
+        ui.seek("重置结果未知，请保留备份。")
         ui.click("贴卡检查结果")
         val unverified = ResetUiChannel()
         tapReset(test, ui, host, unverified)
@@ -157,7 +156,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val originalState = hostState.value
     try {
         test.runOnMainSync { hostState.value = originalState.copy(cardReset = originalState.cardReset!!.copy(alreadyBlank = true)) }
-        ui.seek("卡片尚未设置")
+        ui.seek("卡片原本未设置")
         ui.seek("卡片原本已是未设置状态，本次没有执行重置。")
     } finally {
         test.runOnMainSync { hostState.value = originalState }

@@ -189,21 +189,35 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
     ports.isAccessible = true
     ports.set(host.cardInit, TestPorts(test))
-    ui.click("开始设置")
-    ui.seek("请将卡片贴近手机背部 NFC 区域")
+    ui.click("开始识别")
+    ui.seek("请将卡片贴近手机背部 NFC 区域。")
+    UiSnapshots.capture(test,"12a-initialization-tap")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "读取卡片状态；设置前不发送 PIN、不写入内容。") == null)
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
     ui.await { stage(host) == CardInitStage.PIN }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") != null }
+    ui.seek("设置 PIN")
+    ui.seek("设置新的 PIN")
+    ui.seek("4–16 位数字，遗忘或锁定后无法解锁。")
     val pinProgress = ui.onScreen("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
     val pinKey = ui.onScreen("数字键 1")
     check(pinProgress.bottom < pinKey.top) { "initialization progress must stay above the pinned PIN keypad" }
+    val prompt = ui.onScreen("设置新的 PIN")
+    val pinDots = ui.onScreen("PIN 长度 0 位")
+    check(prompt.bottom < pinDots.top && pinDots.top - prompt.bottom < prompt.top - pinProgress.bottom)
+    check(kotlin.math.abs(prompt.centerX() - pinDots.centerX()) <= 2) { "PIN prompt and dots must share a centerline" }
+    UiSnapshots.capture(test, "12b-new-pin")
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("下一步")
     ui.await { host.state.value.cardInit?.pinConfirming == true }
+    ui.seek("设置 PIN")
+    ui.seek("再次输入新 PIN")
+    check(ui.onScreen("数字键 1") == pinKey) { "PIN keypad moved on confirmation" }
+    UiSnapshots.capture(test, "12c-repeat-pin")
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
+    ui.seek("确认设置")
     ui.seek("第 1 条：本次只设置 PIN，不会写入钱包。")
     ui.seek("第 2 条：PIN 遗忘或锁定后无法解锁，请妥善保管备份。")
     ui.seek("第 3 条：$CARD_INIT_RISK")
@@ -263,6 +277,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     UiSnapshots.capture(test,"14-backup-24-public")
+    ui.seek("抄写助记词")
     val twentyFour = IntArray(24) { host.cardInit.displayedWord(it) }
     check(twentyFour.all { it in 0..2047 } && host.cardInit.displayedWord(24) == -1)
     assertNoWords(test, twentyFour.mapTo(java.util.HashSet()) { words[it] })
@@ -289,7 +304,12 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
         ui.seek("字母 q")
         val keys = ui.onScreen("字母 q")
-        if (verificationKeys == null) { verificationKeys = keys; UiSnapshots.capture(test, "card-verify-keyboard-public") }
+        if (verificationKeys == null) {
+            ui.seek("核对助记词")
+            ui.seek("第 1 / 12 词")
+            verificationKeys = keys
+            UiSnapshots.capture(test, "card-verify-keyboard-public")
+        }
         else check(verificationKeys == keys) { "verification keyboard moved between words" }
         assertNoWords(test, secret)
         typeWord(ui, words, shown[position], position)
@@ -300,6 +320,15 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     check(host.cardInit.displayedWord(0) == -1)
     ui.seek("第 1 条：密码短语会与助记词共同生成钱包种子；恢复时必须使用同一个短语。")
     ui.seek("第 2 条：写入后，日常贴卡只需 PIN。")
+    ui.click("输入密码短语")
+    ui.await { stage(host) == CardInitStage.PASSPHRASE }
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "0 个字符") != null }
+    val passphrasePrompt = ui.onScreen("输入密码短语")
+    val passphraseCount = ui.onScreen("0 个字符")
+    check(passphrasePrompt.bottom < passphraseCount.top) { "passphrase prompt must sit above the input" }
+    UiSnapshots.capture(test, "14a-passphrase-entry")
+    ui.click("返回选择")
+    ui.await { stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
     if (UiSnapshots.enabled) {
@@ -310,7 +339,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         try {
             test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
                 stage = CardInitStage.RESULT, outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)) }
-            ui.seek("卡片已准备好")
+            ui.seek("初始化完成")
             ui.onScreen("返回")
             check(ui.find(test.uiAutomation.rootInActiveWindow,"测试网模式 · Signet")==null)
             UiSnapshots.capture(test,"17-initialized-public-state-fixture")
@@ -331,14 +360,13 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.await { stage(host) == CardInitStage.PIN }
     check(identify.instructions.size == 2 && identify.instructions[0] == 0xa4 && identify.instructions[1] == 0x3c && identify.closes == 1)
     ui.seek("输入 PIN")
-    ui.seek("输入这张卡片的 PIN，4～16 位。")
+    ui.seek("输入这张卡片的 PIN，4–16 位数字。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
-    ui.seek("第 1 条：将备份写入卡片并核对账户。")
-    ui.seek("第 2 条：请使用刚才识别的同一张卡。")
-    ui.seek("第 3 条：$CARD_INIT_RISK")
+    ui.seek("贴回刚才识别的卡片。写入后会读回并核对账户。")
+    ui.seek(CARD_INIT_RISK)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "查看详情") == null)
 
     // Two clicks on the same node before recomposition: the second must not start anything.
@@ -370,7 +398,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
 private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
     ui.click("导入已有备份")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_ENTRY }
-    ui.seek("输入已有备份")
+    ui.seek("导入备份")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"输入 12 词")==null &&
         ui.find(test.uiAutomation.rootInActiveWindow,"输入 24 词")==null) { "backup import still has separate word-count entries" }
     UiSnapshots.capture(test,"backup-import-methods")
@@ -397,8 +425,11 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
+    ui.seek("写入助记词")
+    ui.seek("核对钱包指纹")
     ui.seek("64d6b690")
-    ui.click("一致，继续")
+    UiSnapshots.capture(test, "13a-verify-fingerprint")
+    ui.click("指纹一致，继续识别卡片")
     ui.await { stage(host) == CardInitStage.IDENTIFY }
     ui.click("贴卡识别")
     ui.await { host.state.value.cardInit?.waitingForTap == true }
@@ -409,7 +440,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     tap(test, ui, host, seeded)
     ui.await { stage(host) == CardInitStage.SEEDED }
     check(seeded.instructions.size == 2 && seeded.closes == 1)
-    ui.seek("这张卡已有种子")
+    ui.seek("这张卡已有钱包")
     ui.click("换一张卡识别")
     ui.await { stage(host) == CardInitStage.IDENTIFY }
     ui.click("贴卡识别")
@@ -417,7 +448,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     tap(test, ui, host, existing)
     ui.await { stage(host) == CardInitStage.PIN }
     ui.seek("输入 PIN")
-    ui.seek("输入这张卡片的 PIN，4～16 位。")
+    ui.seek("输入这张卡片的 PIN，4–16 位数字。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)
     finish(test, ui, host, "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel; seeded card refused; existing-PIN route")
 }
@@ -480,8 +511,8 @@ fun checkCardInitFinishUi(test: Instrumentation): String {
             val state = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
             state.value = state.value.copy(cardInit = result)
         }
-        ui.seek("卡片已准备好")
-        if (button) ui.click("去签名交易") else test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        ui.seek("初始化完成")
+        if (button) ui.click("返回卡片钱包") else test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         ui.seek("接下来做什么？")
         ui.onScreen(message)
         check(host.state.value.cardInit == null && host.state.value.wallet == null)
