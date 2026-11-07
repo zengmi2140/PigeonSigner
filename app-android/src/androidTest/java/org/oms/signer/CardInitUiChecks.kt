@@ -250,7 +250,7 @@ private fun finish(test: Instrumentation, ui: UiActions, host: SessionController
         putString("cardinit_checks", summary)
         putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit")
     })
-    ui.click("结束并退出")
+    ui.click("结束并返回")
     SystemClock.sleep(15000)
     error("card init process survived shutdown")
 }
@@ -492,13 +492,14 @@ fun checkCardInitFinishUi(test: Instrumentation): String {
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
     isolateCardUiNfc(test, activity)
-    ui.click("我已了解")
+    ui.acknowledgeStartup()
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     val host = activity.session
     val message = "初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。"
-    for (button in listOf(true, false)) {
+    for (index in 0..1) {
+        val button = index == 0
         ui.click("初始化卡片")
         ui.await { host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
         test.runOnMainSync {

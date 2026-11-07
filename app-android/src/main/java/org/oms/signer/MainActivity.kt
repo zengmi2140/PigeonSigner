@@ -23,6 +23,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import org.oms.signer.session.STARTUP_NOTICE_PREFERENCE
+import org.oms.signer.session.STARTUP_NOTICE_REVISION
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
@@ -37,11 +39,12 @@ import org.oms.signer.card.NfcReaderController
 import org.oms.signer.ui.CameraPermission
 import org.oms.signer.ui.SignerApp
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
     lateinit var session: SessionController
         private set
     private lateinit var nfcReader: NfcReaderController
     private var resumed = false
+    private var internalReturnProfile: org.oms.signer.bindings.CardProfile? = null
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -73,6 +76,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (this is InitializationReturnActivity && savedInstanceState == null) {
+            internalReturnProfile = when (intent.getIntExtra(RETURN_PROFILE, -1)) {
+                0 -> org.oms.signer.bindings.CardProfile.V0_12
+                1 -> org.oms.signer.bindings.CardProfile.V0_16
+                else -> null
+            }
+            intent.removeExtra(RETURN_PROFILE)
+        }
         // Debug permits UI screenshots; non-debuggable release windows remain protected (A-102).
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
@@ -88,7 +99,8 @@ class MainActivity : ComponentActivity() {
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
-                return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false)))!!
+                return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false),
+                    startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)))!!
             }
         })[SessionController::class.java]
         if (savedInstanceState != null) session.resetHomeNetworkAfterRecreation()
@@ -143,7 +155,37 @@ class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
+            androidx.compose.runtime.LaunchedEffect(state.initializationReturn) {
+                state.initializationReturn?.let { profile ->
+                    try {
+                        if (resumed && hasWindowFocus() && !isInMultiWindowMode && safeInitializationReturn()) {
+                            returnAfterInitialization(if (profile == org.oms.signer.bindings.CardProfile.V0_16) 1 else 0)
+                        }
+                    } finally {
+                        android.os.Process.killProcess(android.os.Process.myPid())
+                    }
+                }
+            }
             SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
+                acknowledgeStartupRisk = {
+                    session.saveStartupRisk {
+                        val previous = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)
+                        val written = runCatching {
+                            val editor = preferences.edit()
+                            editor.putInt(STARTUP_NOTICE_PREFERENCE, STARTUP_NOTICE_REVISION)
+                            val committed = editor.commit()
+                            committed
+                        }.getOrDefault(false)
+                        // commit updates the memory cache even if the disk write fails.
+                        if (!written) runCatching {
+                            val rollback = preferences.edit()
+                            rollback.putInt(STARTUP_NOTICE_PREFERENCE, previous)
+                            val restored = rollback.commit()
+                            restored
+                        }
+                        written
+                    }
+                },
                 requestCamera = { if (session.prepareExternalUi()) cameraRequest.launch(Manifest.permission.CAMERA) },
                 openSettings = {
                     if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
@@ -180,6 +222,10 @@ class MainActivity : ComponentActivity() {
         val interactive = getSystemService(PowerManager::class.java).isInteractive
         if (resumed && hasWindowFocus() && unlocked && interactive && !isInMultiWindowMode) {
             session.foreground()
+            internalReturnProfile?.let {
+                internalReturnProfile = null
+                session.restoreCardActions(it)
+            }
             contentVisible = true
             // Focus can return without onResume (notification shade, quick settings); the reader must leave background too.
             nfcReader.onForeground()
@@ -205,6 +251,7 @@ class MainActivity : ComponentActivity() {
         )
     }
     override fun onPause() {
+        internalReturnProfile = null
         resumed = false
         contentVisible = false
         session.pauseDisplay()

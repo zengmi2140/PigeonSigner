@@ -9,6 +9,10 @@ import org.oms.signer.session.HostPage
 
 /** Exercise the prototype entry flow without entering secrets or touching a real card. */
 fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
+    val preferences = test.targetContext.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
+    val editor = preferences.edit()
+    editor.remove("startup_notice_revision")
+    check(editor.commit())
     val ui = UiActions(test)
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
@@ -67,6 +71,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("用前须知")
     ui.click("我已了解，继续使用")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
+    check(preferences.getInt("startup_notice_revision", 0) == 1)
     if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
     if (UiSnapshots.enabled) {
         isolateCardUiNfc(test, activity)

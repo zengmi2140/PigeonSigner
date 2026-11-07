@@ -137,6 +137,10 @@ data class HostState(
     val cardInit: CardInitView? = null,
     val cardReset: CardResetView? = null,
     val cardInitFinished: Boolean = false,
+    val startupRiskAcknowledged: Boolean = false,
+    val startupRiskSavePending: Boolean = false,
+    val startupRiskSaveFailed: Boolean = false,
+    val initializationReturn: CardProfile? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -144,12 +148,14 @@ class SessionController(
     guideComplete: Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
+    startupNoticeRevision: Int = 0,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val operations = Mutex()
-    private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE))
+    private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE,
+        startupRiskAcknowledged = startupNoticeConfirmed(startupNoticeRevision)))
     val state = mutableState.asStateFlow()
     private val cameraDrains=mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
     @Volatile private var transaction: Transaction? = null
@@ -171,6 +177,7 @@ class SessionController(
     private var cardSetupAccount = 0u
     private var cardSetupType = AccountType.P2WPKH
     private var cardProfile = CardProfile.V0_12
+    private var initializationReturnRequested = false
     private var pendingCardAccount: UInt? = null
     private var pendingCardAccountType: AccountType? = null
     private var pendingCardSigning: PendingCardSigning? = null
@@ -197,7 +204,7 @@ class SessionController(
             }
         }
         override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
-        override fun leave() = endSession()
+        override fun leave() = endCardInitialization()
         override fun end() = endSession()
     }
     /** Card initialization; Rust owns every secret, this flow only navigates. */
@@ -208,7 +215,39 @@ class SessionController(
         checkOwner()
         if (state.value.page != HostPage.CARD_INIT) return
         if (state.value.cardInit?.stage == CardInitStage.RESULT) finishCardInit()
-        else endSession()
+        else endCardInitialization()
+    }
+
+    private fun endCardInitialization() {
+        if (state.value.page != HostPage.CARD_INIT || closing) return
+        initializationReturnRequested = state.value.foreground && state.value.connectivity.offline
+        endSession()
+    }
+
+    fun saveStartupRisk(write: () -> Boolean) {
+        if (!beginStartupRiskSave()) return
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching(write).getOrDefault(false) }
+            finishStartupRiskSave(saved)
+        }
+    }
+
+    fun beginStartupRiskSave(): Boolean {
+        if (closing || state.value.startupRiskSavePending || state.value.startupRiskAcknowledged) return false
+        update { it.copy(startupRiskSavePending = true, startupRiskSaveFailed = false) }
+        return true
+    }
+
+    fun finishStartupRiskSave(saved: Boolean) {
+        if (!closing) update { it.copy(startupRiskAcknowledged = saved, startupRiskSavePending = false,
+            startupRiskSaveFailed = !saved) }
+    }
+
+    fun restoreCardActions(profile: CardProfile) {
+        checkOwner()
+        if (closing || nativeSessionStarted || !state.value.connectivity.offline || !state.value.startupRiskAcknowledged) return
+        cardProfile = profile
+        update { it.copy(page = HostPage.CARD_ACTIONS) }
     }
 
     fun finishCardInit() {
@@ -1519,6 +1558,7 @@ class SessionController(
     fun dismissError() { checkOwner(); update { it.copy(error = null) } }
     /** Entry pages hold no wallet; anywhere else a lost offline condition ends the session. */
     fun updateConnectivity(value: Connectivity) {
+        if (!value.offline) initializationReturnRequested = false
         checkOwner()
         if (closing) return
         update { it.copy(connectivity = value) }
@@ -1573,7 +1613,13 @@ class SessionController(
 
     fun background() {
         checkOwner()
-        if (closing) return
+        initializationReturnRequested = false
+        if (closing) {
+            val ready = state.value.initializationReturn != null
+            update { it.copy(foreground = false, initializationReturn = null) }
+            if (ready) exitProcess()
+            return
+        }
         update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,
             scanCameraRunning = false, reviewConfirmed = false) }
         if (nativeSessionStarted) endSession()
@@ -1626,6 +1672,7 @@ class SessionController(
             }
         }
         scope.launch {
+            var cleaned = false
             try {
                 revoke.join()
                 operations.withLock {
@@ -1650,9 +1697,12 @@ class SessionController(
                         }
                     }
                 }
+                cleaned = true
             } finally {
-                update { it.copy(busy = false) }
-                try { exitProcess() } finally { scope.cancel() }
+                val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
+                    state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
+                update { it.copy(busy = false, initializationReturn = if (returnReady) cardProfile else null) }
+                try { if (!returnReady) exitProcess() } finally { scope.cancel() }
             }
         }
     }

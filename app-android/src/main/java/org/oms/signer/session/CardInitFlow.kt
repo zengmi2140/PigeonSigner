@@ -1149,8 +1149,8 @@ class CardInitFlow internal constructor(
         host.checkOwner()
         if (closed || inFlight || !host.available()) return true
         when (view.stage) {
-            CardInitStage.SOURCE -> if (profile == CardProfile.V0_16 && setupSession != null) host.end() else host.leave()
-            CardInitStage.SETUP_DONE -> if (profile == CardProfile.V0_16 && setupSession != null) host.end() else return false
+            CardInitStage.SOURCE -> host.leave()
+            CardInitStage.SETUP_DONE -> if (profile == CardProfile.V0_16 && setupSession != null) host.leave() else return false
             CardInitStage.CARD_ENTROPY_NOTICE -> {
                 if (view.waitingForTap) stopWaiting() else {
                     returnToSource()

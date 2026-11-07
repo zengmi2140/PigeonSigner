@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-@Composable internal fun StartupRiskNotice(onExit: () -> Unit, onAcknowledge: () -> Unit) {
+@Composable internal fun StartupRiskNotice(saving: Boolean, saveFailed: Boolean, onExit: () -> Unit, onAcknowledge: () -> Unit) {
     var details by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     val detailScroll = rememberScrollState()
@@ -85,10 +85,11 @@ import androidx.compose.ui.unit.sp
                     "请向下滑动，阅读完整内容", Modifier.fillMaxWidth(),
                     color = Mid, fontSize = 12.sp, textAlign = TextAlign.Center
                 )
+                if (saveFailed) Text("未能保存确认记录，请重试。", color = AirmailRed, fontSize = 13.sp)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onExit) { Text("退出", color = Mid) }
+                    TextButton(onClick = onExit, enabled = !saving) { Text("退出", color = Mid) }
                     Box(Modifier.weight(1f)) {
-                        Primary("我已了解，继续使用", enabled = readToEnd, onClick = onAcknowledge)
+                        Primary(if (saving) "正在保存…" else "我已了解，继续使用", enabled = readToEnd && !saving, onClick = onAcknowledge)
                     }
                 }
             }

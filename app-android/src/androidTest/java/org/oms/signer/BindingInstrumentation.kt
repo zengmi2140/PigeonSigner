@@ -38,6 +38,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardInitFinishSuite = false
     private var entryUiSuite = false
     private var startupUiSuite = false
+    private var startupPreferenceScenario: String? = null
     private var wordLayoutSuite = false
     private var cardAccountSelectionSuite = false
     private var refinementSuite = false
@@ -45,6 +46,7 @@ class BindingInstrumentation : HostInstrumentation() {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
         cardInitFinishSuite = arguments?.getString("suite") == "cardinitfinish"
+        if (arguments?.getString("suite") == "noticeprefs") startupPreferenceScenario = arguments.getString("scenario") ?: "unconfirmed"
         startupUiSuite = arguments?.getString("suite") == "startupui"
         entryUiSuite = startupUiSuite || arguments?.getString("suite") == "entryui"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
@@ -77,6 +79,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}

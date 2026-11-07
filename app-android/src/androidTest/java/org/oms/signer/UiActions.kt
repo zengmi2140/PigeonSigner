@@ -76,6 +76,8 @@ class UiActions(private val test: Instrumentation) {
         error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,confirmText)?.parent?.isEnabled}")
     }
     fun acknowledgeStartup() {
+        test.waitForIdleSync()
+        if (find(test.uiAutomation.rootInActiveWindow, "用前须知") == null) return
         seek("用前须知")
         scrollToBottom("我已了解，继续使用")
         click("我已了解，继续使用")

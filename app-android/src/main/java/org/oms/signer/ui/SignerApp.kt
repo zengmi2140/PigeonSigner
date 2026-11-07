@@ -96,6 +96,7 @@ internal fun SignerApp(
     visible: Boolean,
     cameraPermission: CameraPermission,
     wordList: List<String>,
+    acknowledgeStartupRisk: () -> Unit,
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
     openSystemSettings: () -> Unit,
@@ -107,7 +108,6 @@ internal fun SignerApp(
     val appVersion = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val pageScroll = rememberScrollState()
     var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
-    var startupRiskAcknowledged by remember { mutableStateOf(false) }
     LaunchedEffect(state.cardInitFinished) {
         if (state.cardInitFinished) {
             kotlinx.coroutines.delay(3000)
@@ -198,7 +198,7 @@ internal fun SignerApp(
             LocalPageScroll provides pageScroll,
             LocalReducedMotion provides !android.animation.ValueAnimator.areAnimatorsEnabled(),
         ) {
-        val showStartupRisk = !startupRiskAcknowledged && !paused && !gated && state.error == null &&
+        val showStartupRisk = !state.startupRiskAcknowledged && !paused && !gated && state.error == null &&
             state.page in setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(PaperColor).statusBarsPadding().paperSurface().safeDrawingPadding()
@@ -287,20 +287,23 @@ internal fun SignerApp(
                         Title("结束本次会话？")
                         Sub(when (state.page) {
                             HostPage.CARD_RESET -> "将停止恢复出厂并退出；已发送的卡片命令无法撤销。结果未知时请保留备份，重新识别并检查卡片。"
-                            HostPage.CARD_INIT -> CARD_INIT_CANCEL_NOTE
+                            HostPage.CARD_INIT -> "将清理本次初始化信息，并返回卡片操作页。" + CARD_INIT_CANCEL_NOTE
                             else -> "钱包与交易会从内存中销毁，应用随后退出。"
                         })
                         if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
                             HintCard(cardResetOutcomeMessage(it.outcome))
                         }
-                        Primary("结束并退出") { session.endSession() }
+                        Primary(if (state.page == HostPage.CARD_INIT) "结束并返回" else "结束并退出") {
+                            if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
+                        }
                         Quiet("继续使用", onClick = session::keepSession)
                     }
                 }
             }
         }
         if (showStartupRisk) {
-            StartupRiskNotice(onExit = { session.endSession() }, onAcknowledge = { startupRiskAcknowledged = true })
+            StartupRiskNotice(saving = state.startupRiskSavePending, saveFailed = state.startupRiskSaveFailed,
+                onExit = { session.endSession() }, onAcknowledge = acknowledgeStartupRisk)
         }
         }
         }

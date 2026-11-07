@@ -791,7 +791,7 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
 
 private fun finishInitializationChecks(words: List<String>) = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    for (route in listOf("button", "back", "background", "unknown")) {
+    for (route in listOf("button", "back", "background", "unknown", "cancel", "cancel-background", "cancel-offline")) {
         var exits = 0
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
         controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
@@ -799,7 +799,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         controller.beginCardInit(words)
         val flow = controller.cardInit
         val result = flow.current.copy(
-            stage = if (route == "unknown") CardInitStage.STOPPED else CardInitStage.RESULT,
+            stage = when { route == "unknown" -> CardInitStage.STOPPED; route.startsWith("cancel") -> CardInitStage.IDENTIFY; else -> CardInitStage.RESULT },
             outcome = if (route == "unknown") CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP else CardInitOutcome.READBACK_MATCHED,
         )
         // Seed the cleanup boundary with public words and a real Rust PIN handle.
@@ -835,10 +835,11 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         controller.trackCameraDrain(drain)
         if (route == "button") controller.finishCardInit() else controller.cancelCardInit()
         check(!state.value.cardInitFinished)
-        if (route == "background") controller.background()
+        if (route == "background" || route == "cancel-background") controller.background()
+        if (route == "cancel-offline") controller.updateConnectivity(Connectivity(false, true, false))
         drain.complete(Unit)
         withTimeout(5000) {
-            while (exits == 0 && state.value.page != HostPage.CARD_ACTIONS) delay(1)
+            while (exits == 0 && state.value.page != HostPage.CARD_ACTIONS && state.value.initializationReturn == null) delay(1)
         }
         check(backupCleared && displayedWords.all { it == 0.toByte() }) { "initialization words survived teardown: $route" }
         val channel = FakeChannel()
@@ -859,6 +860,10 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             check(!state.value.cardInitFinished)
             controller.showCardAccountSelection()
             check(state.value.page == HostPage.ACCOUNT)
+        } else if (route == "unknown" || route == "cancel") {
+            check(exits == 0 && state.value.initializationReturn == CardProfile.V0_12 && !state.value.busy)
+            controller.background()
+            check(exits == 1 && state.value.initializationReturn == null)
         } else {
             check(exits == 1 && state.value.page == HostPage.ENDED && !state.value.cardInitFinished)
         }
@@ -1052,7 +1057,47 @@ private fun v16InitializationChecks(words: List<String>) {
     }
 }
 
+private fun startupUseChecks() = runBlocking {
+    val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    val controller = SessionController(true, dispatcher, exitProcess = {})
+    check(!startupNoticeConfirmed(0))
+    check(startupNoticeConfirmed(STARTUP_NOTICE_REVISION))
+    check(!startupNoticeConfirmed(1, 2))
+    check(startupNoticeConfirmed(3, 2))
+    check(!startupNoticeConfirmed(-1))
+    controller.restoreCardActions(CardProfile.V0_16)
+    check(controller.state.value.page == HostPage.HOME && !controller.state.value.startupRiskAcknowledged)
+    check(controller.beginStartupRiskSave())
+    check(!controller.beginStartupRiskSave())
+    controller.finishStartupRiskSave(false)
+    check(!controller.state.value.startupRiskAcknowledged && controller.state.value.startupRiskSaveFailed)
+    check(controller.beginStartupRiskSave())
+    controller.finishStartupRiskSave(true)
+    controller.backToCardVersions()
+    controller.backToCardTypes()
+    controller.backToHome()
+    check(controller.state.value.page == HostPage.HOME && controller.state.value.startupRiskAcknowledged)
+    controller.restoreCardActions(CardProfile.V0_16)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.startupRiskAcknowledged)
+    controller.background()
+    check(controller.state.value.startupRiskAcknowledged)
+    controller.foreground()
+    check(controller.state.value.startupRiskAcknowledged)
+    val fresh = SessionController(true, dispatcher, exitProcess = {}, startupNoticeRevision = STARTUP_NOTICE_REVISION)
+    check(fresh.state.value.startupRiskAcknowledged)
+    val outdated = SessionController(true, dispatcher, exitProcess = {}, startupNoticeRevision = 0)
+    check(!outdated.state.value.startupRiskAcknowledged)
+    outdated.saveStartupRisk { error("simulated preference failure") }
+    withTimeout(5000) { while (outdated.state.value.startupRiskSavePending) delay(1) }
+    check(outdated.state.value.startupRiskSaveFailed && !outdated.state.value.startupRiskAcknowledged)
+    outdated.saveStartupRisk { true }
+    outdated.background()
+    withTimeout(5000) { while (outdated.state.value.startupRiskSavePending) delay(1) }
+    check(outdated.state.value.startupRiskAcknowledged)
+}
+
 fun main() {
+    startupUseChecks()
     val profilePorts = FakePorts()
     val profileHost = FakeHost()
     val profileFlow = CardInitFlow(profilePorts, profileHost, AppNetwork.SIGNET, CardProfile.V0_16)
