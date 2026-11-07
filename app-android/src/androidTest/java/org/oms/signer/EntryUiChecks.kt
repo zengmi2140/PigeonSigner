@@ -86,10 +86,10 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.click("应用设置")
     ui.seek("设置")
     ui.click("安全说明")
+    ui.click("使用专用离线设备")
     ui.seek("1 · 使用专用离线设备")
     ui.click("返回")
-    ui.seek("偏好设置")
-    ui.seek("网络")
+    ui.seek("比特币网络")
     ui.await { selected("Signet") && !selected("主网") }
     ui.click("主网")
     ui.await { selected("主网") && !selected("Signet") }

@@ -5,7 +5,7 @@ import android.content.Intent
 import org.oms.signer.session.HostPage
 
 /** Blank public UI states only; no secret values, product hooks, or backend operations. */
-fun checkUiRefinement(test: Instrumentation): String {
+fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): String {
     val ui = UiActions(test)
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
@@ -17,19 +17,31 @@ fun checkUiRefinement(test: Instrumentation): String {
     ui.click("应用设置")
     ui.seek("设置")
     ui.seek("简体中文")
+    ui.click("主网")
+    ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.BITCOIN }
+    ui.click("Signet")
+    ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.SIGNET }
     ui.click("安全说明")
+    ui.click("使用专用离线设备")
     ui.seek("1 · 使用专用离线设备")
     ui.click("返回")
-    ui.click("使用须知")
+    ui.click("使用指南")
     ui.seek("准备专用离线手机")
     ui.click("返回")
-    ui.click("关于信鸽")
+    ui.click("关于 PigeonSigner")
+    ui.click("开源许可")
+    ui.seek("点选组件查看随应用提供的完整许可与声明。")
+    ui.click("查看声明")
+    ui.seek("收起声明")
+    ui.click("收起声明")
+    ui.click("返回")
     ui.seek("开源许可")
     UiSnapshots.capture(test, "settings-about")
     ui.click("返回")
     UiSnapshots.capture(test, "settings-root")
     ui.click("返回")
     ui.seek("选择你的\n签名方式")
+    if (settingsOnly) return "PASS: settings root, safety directory, usage, about, license navigation and return"
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE), "refinement-passphrase-blank") {
         ui.seek("输入密码短语")
         val bounds = ui.onScreen("输入密码短语")

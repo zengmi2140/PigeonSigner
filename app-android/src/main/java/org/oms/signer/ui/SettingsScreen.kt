@@ -1,5 +1,15 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import org.oms.signer.bindings.AppNetwork
 
 internal enum class SettingsPage(val title: String) {
-    ROOT("设置"), USAGE("使用须知"), SAFETY("安全说明"), ABOUT("关于信鸽"), LICENSES("开源许可");
+    ROOT("设置"), USAGE("使用指南"), SAFETY("安全说明"), ABOUT("关于 PigeonSigner"), LICENSES("开源许可");
     fun parent(): SettingsPage? = when (this) {
         ROOT -> null
         LICENSES -> ABOUT
@@ -27,26 +37,32 @@ internal enum class SettingsPage(val title: String) {
     Page(spacing = 10.dp) {
         when (page) {
             SettingsPage.ROOT -> {
-                Label("使用与安全")
+                Label("通用")
                 SubtleCard {
-                    ListRow(IconKind.LIST, "使用须知", "离线准备、签名方式与备份", onClick = { open(SettingsPage.USAGE) })
-                    ListRow(IconKind.WARNING, "安全说明", "了解设备与钱包的安全边界", onClick = { open(SettingsPage.SAFETY) })
-                }
-                Spacer(Modifier.height(8.dp))
-                Label("偏好设置")
-                SubtleCard {
-                    KeyValue("语言", "简体中文", mono = false)
-                    Tiny("目前仅支持简体中文。")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Label("网络")
+                        Label("比特币网络")
                         NetworkSwitch(network, enabled, onNetwork)
                     }
+                    Tiny("本次使用生效，重新启动后恢复 Signet。")
+                    Divider()
+                    KeyValue("语言", "简体中文", mono = false)
+                }
+                Spacer(Modifier.height(8.dp))
+                Label("帮助与安全")
+                SubtleCard {
+                    ListRow(IconKind.LIST, "使用指南", onClick = { open(SettingsPage.USAGE) })
+                    Divider()
+                    ListRow(IconKind.WARNING, "安全说明", onClick = { open(SettingsPage.SAFETY) })
                 }
                 Spacer(Modifier.height(8.dp))
                 Label("关于")
-                ListRow(IconKind.MAIL, "关于信鸽", "版本、产品说明与开源许可", onClick = { open(SettingsPage.ABOUT) })
+                SubtleCard {
+                    ListRow(IconKind.MAIL, "关于 PigeonSigner", onClick = { open(SettingsPage.ABOUT) })
+                }
             }
             SettingsPage.USAGE -> {
+                Title("使用指南")
+                Sub("从准备离线设备到完成签名，了解使用 PigeonSigner 的基本步骤。")
                 Label("准备专用离线手机")
                 Sub("使用来源可信、相机正常的专用手机。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；卡片钱包还需要 NFC。")
                 Label("选择签名方式")
@@ -58,13 +74,16 @@ internal enum class SettingsPage(val title: String) {
                 Sub("助记词、密码短语与完整多签配置应另行可靠备份，和手机分开保管。手机不保存这些内容，不能替你找回密码短语。")
             }
             SettingsPage.SAFETY -> {
-                SafetyDetails()
+                SettingsSafetyContents()
             }
             SettingsPage.ABOUT -> {
-                Title("Pigeon Signer · 信鸽")
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    PigeonArt(Modifier.size(78.dp))
+                }
+                Title("PigeonSigner")
                 Sub("与联网钱包配合使用，在联网设备与离线签名设备之间，用二维码传递账户与交易。")
                 SubtleCard { KeyValue("版本", version, mono = false); KeyValue("许可", "MIT / Apache-2.0", mono = false) }
-                ListRow(IconKind.LIST, "开源许可", "查看随应用提供的许可与声明", onClick = { open(SettingsPage.LICENSES) })
+                SubtleCard { ListRow(IconKind.LIST, "开源许可", onClick = { open(SettingsPage.LICENSES) }) }
                 Tiny("Satochip 与 Keycard 标志归各自品牌方所有，使用其官方图形仅为识别产品，不表示合作或背书。")
             }
             SettingsPage.LICENSES -> LicenseContents()
@@ -109,21 +128,48 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         LicenseRead(sections, incomplete)
     }
     if (read.incomplete) HintCard("部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。")
-    read.sections.forEach { section -> Label(section.owners); Sub(section.text) }
+    Title("开源许可")
+    Sub("点选组件查看随应用提供的完整许可与声明。")
+    var expanded by remember { mutableStateOf<Int?>(null) }
+    read.sections.forEachIndexed { index, section ->
+        SubtleCard {
+            ListRow(IconKind.LIST, section.owners, if (expanded == index) "收起声明" else "查看声明",
+                onClick = { expanded = if (expanded == index) null else index })
+            if (expanded == index) Sub(section.text)
+        }
+    }
 }
 
-@Composable internal fun SafetyDetails() {
+@OptIn(ExperimentalFoundationApi::class)
+@Composable private fun SettingsSafetyContents() {
+    val headings = listOf("使用专用离线设备", "种子模式与卡片模式", "核验每次交易", "妥善保管完整恢复资料",
+        "卡片来源、PIN 与不可逆操作", "多签验证限制", "内存清理与会话结束", "使用风险与责任")
+    val anchors = remember { List(headings.size) { BringIntoViewRequester() } }
+    val scope = rememberCoroutineScope()
+    Title("安全说明")
+    SubtleCard {
+        Label("阅读目录")
+        headings.forEachIndexed { index, heading ->
+            ListRow(IconKind.LIST, heading, onClick = { scope.launch { anchors[index].bringIntoView() } })
+        }
+    }
+    SafetyDetails { index, text ->
+        Box(Modifier.bringIntoViewRequester(anchors[index])) { Title(text) }
+    }
+}
+
+@Composable internal fun SafetyDetails(sectionHeading: @Composable (Int, String) -> Unit = { _, text -> Label(text) }) {
     Sub("Pigeon Signer 是一款与联网钱包配合使用的比特币离线交易审核与签名工具。使用前，请阅读以下说明，了解应用的能力、限制以及你需要自行承担的风险。")
-    Label("1 · 使用专用离线设备")
+    sectionHeading(0, "1 · 使用专用离线设备")
     Sub("请在来源可信、状态可信的专用离线手机上使用本软件。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；与联网设备之间仅通过二维码交换数据。使用卡片功能时，按操作提示开启 NFC。")
     Sub("不要在日常联网手机上导入助记词或初始化卡片。请勿在处理秘密信息或签名时连接其他设备的 USB 数据接口，或启用无线调试。")
     Sub("离线不等于设备可信。本应用只能检查部分系统连接设置，不能证明无线硬件已关闭，也无法确认系统或本应用未遭篡改。来源不明的安装包、不可信的系统或被修改的设备，都可能破坏应用的安全边界。")
     Sub("若设备、系统或应用被攻破，助记词和私钥可能泄露，交易信息可能显示错误，签名也可能授权非预期交易。")
-    Label("2 · 种子模式与卡片模式")
+    sectionHeading(1, "2 · 种子模式与卡片模式")
     Sub("种子模式会在手机内存中处理种子和私钥。手机被攻破时，这些秘密可能被读取。")
     Sub("卡片模式在日常派生与签名时不向手机导出私钥，但交易解析和审核仍依赖手机。私钥不离开卡片，不代表手机被攻破后仍能安全签名。卡片可能按照被篡改的请求签署非预期交易。")
     Sub("初始化卡片时，种子的生成或导入、备份展示及写卡操作仍涉及手机内存。初始化过程同样需要可信的离线设备和操作环境。")
-    Label("3 · 核验每次交易")
+    sectionHeading(2, "3 · 核验每次交易")
     Sub("本应用会检查交易结构，并在具备完整钱包配置时核验输入与找零归属，但无法判断一笔付款是否符合你的真实意图。")
     Sub("每次签名前，请逐项核对：\n• 当前网络、钱包和账户是否正确。\n• 每笔付款的完整收款地址。\n• 每笔付款的金额。\n• 交易手续费及页面显示的其他风险提示。")
     Sub("请依据独立确认的收款信息核对交易，不要只与生成交易的联网钱包相互比对。联网设备或钱包软件被攻破时，其显示的收款信息与生成的交易可能同时被替换。")
@@ -134,7 +180,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Label("签名、广播与确认")
     Sub("本应用不广播交易。签名成功只表示生成了签名，不表示付款符合你的意图，也不表示交易已经广播或获得确认。")
     Sub("有效签名交付给联网钱包或其他人后，可能被用于广播交易。退出应用、结束会话或删除应用，都不能使已经交付的签名失效。本应用无法撤销已确认的链上交易。")
-    Label("4 · 妥善保管完整恢复资料")
+    sectionHeading(3, "4 · 妥善保管完整恢复资料")
     Sub("本应用不托管资金，不持久化存储助记词、种子或钱包信息，也不提供云端备份或找回服务。手机、卡片和应用都不能替代完整的恢复备份。")
     Sub("请根据实际使用方式保存恢复资料：")
     Sub("• 助记词或种子备份。SeedQR 同样包含敏感种子信息，应像助记词一样保护。不要拍照上传、存入联网云盘或发送给他人。")
@@ -144,7 +190,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Sub("输入错误的密码短语，也可能生成一个有效但不同的钱包。应用无法判断哪个钱包才是你原本想使用的钱包，请核对指纹和已知收款地址。")
     Sub("请将备份与手机、卡片分开保管，并实际演练从备份恢复及核对收款地址。仅完成抄写或应用内备份校验，不代表已经验证完整恢复流程。")
     Sub("公开账户信息和多签配置虽然不能直接用于签名，仍可能暴露地址、余额及交易关联，请按隐私信息保管。")
-    Label("5 · 卡片来源、PIN 与不可逆操作")
+    sectionHeading(4, "5 · 卡片来源、PIN 与不可逆操作")
     Sub("本应用目前不验证卡片的出厂证书或来源。成功读取卡片、显示指纹或核对会话内身份一致，都不代表已经认证卡片为正品。")
     Sub("首次发送 PIN 时，存在被近距离主动攻击者截获的风险；当前卡片通道响应也缺少完整性认证。请使用来源可信、型号及版本受支持的卡片，并在可信环境中操作。")
     Label("PIN 与卡片丢失")
@@ -154,17 +200,17 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Sub("初始化会修改卡片状态；恢复出厂会清除卡片中的钱包和相关设置。请在执行前确认目标卡片，并确保已有可用备份。")
     Sub("恢复出厂不能找回资金。如果清除了唯一可用的密钥且没有完整备份，对应资金可能永久无法使用。")
     Sub("写卡或重置过程中发生中断时，操作可能已经生效。取消流程、退出应用或移开卡片，不能撤销卡片上已经执行的命令。结果未知时，请保留备份并按应用提示核实状态，不要盲目重复写入或清除。")
-    Label("6 · 多签验证限制")
+    sectionHeading(5, "6 · 多签验证限制")
     Sub("多签钱包需要正确、完整的共同签名者配置。")
     Sub("未导入并确认完整多签描述符时，本应用只能执行有限验证，不能确认完整钱包归属、全部共同签名者或找零归属。此时所有输出按对外付款审核。")
     Sub("“疑似找零”只表示存在匹配线索，不代表已经验证为你的找零。请勿凭该标记跳过地址和金额核验。")
     Sub("即使完整配置已通过应用检查，也仍需由你确认共同签名者、签名门限及配置来源符合预期。多签只分散签名权限，不能消除设备被攻破、配置错误、备份丢失或共同签名者失误等风险。")
-    Label("7 · 内存清理与会话结束")
+    sectionHeading(6, "7 · 内存清理与会话结束")
     Sub("不持久化存储秘密，不代表秘密从未进入手机内存，也不代表使用后所有副本都能被证明已彻底擦除。")
     Sub("本应用会清理应用可控的秘密缓冲，但无法保证系统、编译器、相机或底层组件留下的所有副本均已擦除。能够读取设备内存的攻击者仍可能获取敏感信息。")
     Sub("秘密会话中切换应用、锁屏、离开前台或失去窗口焦点，会触发会话结束与清理。重新使用时需要重新导入或授权。正在执行的平台操作可能延迟资源释放和进程退出。")
     Sub("卡片初始化成功并完成规定的清理后，应用允许在同一进程中返回卡片操作页。此时仍不能保证所有系统或底层副本均已擦除；后续签名需要重新输入 PIN 并授权。")
-    Label("8 · 使用风险与责任")
+    sectionHeading(7, "8 · 使用风险与责任")
     Sub("本应用无法消除软件缺陷、设备故障、系统被攻破、恶意交易、备份泄露或丢失、配置错误及操作失误等风险，也不能保证避免资产损失。")
     Sub("本应用不提供资金托管、赔付或恢复保证，开发者与贡献者无法替你找回丢失的恢复资料，也无法撤销已经确认的链上交易。")
     Sub("使用本软件的风险请自行承担。对于因使用本软件造成的资金损失或其他损害，开发者与贡献者不承担责任。若无法接受，请勿使用。")

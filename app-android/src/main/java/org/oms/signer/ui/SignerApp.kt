@@ -390,12 +390,12 @@ private fun barTitle(state: HostState): String? = when (state.page) {
 }
 
 @Composable private fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 18.dp).clip(RoundedCornerShape(18.dp))
+    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
         .background(if (active) color else Color.Transparent)
         .clickable(enabled = enabled && !active, role = Role.Tab, onClick = onClick)
         .semantics { selected = active }
         .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
     }
 }
 

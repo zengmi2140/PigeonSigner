@@ -41,6 +41,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var startupPreferenceScenario: String? = null
     private var wordLayoutSuite = false
     private var cardAccountSelectionSuite = false
+    private var settingsSuite = false
     private var refinementSuite = false
     override fun onCreate(arguments: Bundle?) {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
@@ -51,7 +52,8 @@ class BindingInstrumentation : HostInstrumentation() {
         entryUiSuite = startupUiSuite || arguments?.getString("suite") == "entryui"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
-        refinementSuite = arguments?.getString("suite") == "uirefinement"
+        settingsSuite = arguments?.getString("suite") == "settings"
+        refinementSuite = settingsSuite || arguments?.getString("suite") == "uirefinement"
         if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
@@ -81,7 +83,7 @@ class BindingInstrumentation : HostInstrumentation() {
         try {
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
-            if (refinementSuite) {result.putString("result",checkUiRefinement(this));finish(Activity.RESULT_OK,result);return}
+            if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
