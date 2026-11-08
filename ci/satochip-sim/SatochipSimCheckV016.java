@@ -61,11 +61,11 @@ public final class SatochipSimCheckV016 {
 
         byte[] authentikey = handshake();
         byte[] pin = "1234".getBytes("US-ASCII");
-        // args[0]: SETUP APDU captured from the pinned pysatochip 0.18.5 encoder (PIN 1234, tries 5/1).
+        // args[0]: SETUP APDU captured from the encoder selected by the v0.16 source manifest (PIN 1234, tries 5/1).
         if (args.length != 1) {
             fail("usage: SatochipSimCheckV016 <setup apdu hex from init-vectors.json>");
         }
-        expectSecure("SETUP (pysatochip 0.18.5 encoding)", hex(args[0]), 0x9000, 0);
+        expectSecure("SETUP (v0.16 manifest-selected encoder)", hex(args[0]), 0x9000, 0);
         expectEqual("status after SETUP", expectOk("GET_STATUS", hex("b03c0000")),
                 hex("001000010501000000000101000000000000"));
         expectSecure("GET_RANDOM before PIN", apdu(0x30, 0x20, 0, new byte[0]), 0x9c06, -1);

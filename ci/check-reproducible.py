@@ -25,6 +25,7 @@ def main():
     args = parser.parse_args()
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=True)
+    toolchain = json.loads((ROOT / "ci/toolchain.json").read_text())
     subprocess.run(["python3", "ci/check-android-toolchain.py"], cwd=ROOT, check=True)
     candidate = ROOT / "app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk"
     assert candidate.is_file(), "Run check-android.sh first to produce the unsigned candidate"
@@ -43,7 +44,8 @@ def main():
             with (output / (name + ".log")).open("w") as log:
                 subprocess.run(["sh", "scripts/build-android.sh", "--native-only"], cwd=folder, env=env,
                                stdout=log, stderr=subprocess.STDOUT, check=True)
-                gradle = env.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev/gradle-8.13/bin/gradle"))
+                gradle = env.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev" /
+                                                    ("gradle-" + toolchain["gradle"] + "/bin/gradle")))
                 subprocess.run([gradle, "-p", "app-android", "--offline", "--no-build-cache", "--console=plain",
                                 "assembleRelease", "runtimeInventory"], cwd=folder, env=env,
                                stdout=log, stderr=subprocess.STDOUT, check=True)

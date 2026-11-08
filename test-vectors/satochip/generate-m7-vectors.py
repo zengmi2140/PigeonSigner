@@ -9,13 +9,30 @@ from pathlib import Path
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
-SOURCE_SHA256 = "469d752a475deb046acf440103b0bae86ab21ed7f5e1ee076d2d544c2d6e8d5b"
+SOURCES = json.loads((HERE / "sources.json").read_text())
+
+
+def source_sha256(project, path):
+    matches = [
+        item["sha256"]
+        for source in SOURCES["sources"]
+        if source["project"] == project
+        for item in source["files"]
+        if item["path"] == path
+    ]
+    if len(matches) != 1:
+        sys.exit(f"missing unique source digest for {project}:{path}")
+    return matches[0]
+
+
+card_edge_sha256 = source_sha256("SatochipApplet", "src/org/satochip/applet/CardEdge.java")
+card_connector_sha256 = source_sha256("pysatochip", "pysatochip/CardConnector.py")
 if len(sys.argv) not in (3, 4):
     sys.exit("usage: generate-m7-vectors.py <pinned CardEdge.java> <pinned CardConnector.py> [output.json]")
-if hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() != SOURCE_SHA256:
+if hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() != card_edge_sha256:
     sys.exit("CardEdge.java does not match sources.json")
 connector = Path(sys.argv[2]).read_bytes()
-if hashlib.sha256(connector).hexdigest() != "b48c69d6e748c30a3b9e79cec9ca5ec2c79cd1e2a63756681fa84987e7e68e78":
+if hashlib.sha256(connector).hexdigest() != card_connector_sha256:
     sys.exit("CardConnector.py does not match sources.json")
 
 # Run the pinned upstream encoder against a fake channel. No card is contacted.
@@ -45,7 +62,7 @@ wrong_length_authentikey = "001f" + "00" * (31 + 11)
 output = {
     "schema": "oms-satochip-m7-init-v1",
     "source_index": "sources.json",
-    "source_sha256": SOURCE_SHA256,
+    "source_sha256": card_edge_sha256,
     "scope": "Source-derived APDU facts and synthetic parser contracts; not a real-card test",
     "status_words": {"ok": "9000", "setup_not_done": "9c04", "setup_already_done": "9c07", "unauthorized": "9c06", "already_seeded": "9c17", "invalid_parameter": "9c0f", "incorrect_p1": "9c10", "incorrect_p2": "9c11", "wrong_length": "6700", "blocked": "9c0c"},
     "setup": {

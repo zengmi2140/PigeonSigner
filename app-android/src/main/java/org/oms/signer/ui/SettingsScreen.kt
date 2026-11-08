@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import org.oms.signer.bindings.AppNetwork
 
 internal enum class SettingsPage(val title: String) {
-    ROOT("设置"), USAGE("使用指南"), SAFETY("安全说明"), ABOUT("关于 PigeonSigner"), LICENSES("开源许可");
+    ROOT("设置"), USAGE("使用指南"), SAFETY("安全说明"), ABOUT("关于 Pigeon Signer"), LICENSES("开源许可");
     fun parent(): SettingsPage? = when (this) {
         ROOT -> null
         LICENSES -> ABOUT
@@ -57,12 +57,12 @@ internal enum class SettingsPage(val title: String) {
                 Spacer(Modifier.height(8.dp))
                 Label("关于")
                 SubtleCard {
-                    ListRow(IconKind.MAIL, "关于 PigeonSigner", onClick = { open(SettingsPage.ABOUT) })
+                    ListRow(IconKind.MAIL, "关于 Pigeon Signer", onClick = { open(SettingsPage.ABOUT) })
                 }
             }
             SettingsPage.USAGE -> {
                 Title("使用指南")
-                Sub("从准备离线设备到完成签名，了解使用 PigeonSigner 的基本步骤。")
+                Sub("从准备离线设备到完成签名，了解使用 Pigeon Signer 的基本步骤。")
                 Label("准备专用离线手机")
                 Sub("使用来源可信、相机正常的专用手机。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；卡片钱包还需要 NFC。")
                 Label("选择签名方式")
@@ -80,7 +80,7 @@ internal enum class SettingsPage(val title: String) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     PigeonArt(Modifier.size(78.dp))
                 }
-                Title("PigeonSigner")
+                Title("Pigeon Signer")
                 Sub("与联网钱包配合使用，在联网设备与离线签名设备之间，用二维码传递账户与交易。")
                 SubtleCard { KeyValue("版本", version, mono = false); KeyValue("许可", "MIT / Apache-2.0", mono = false) }
                 SubtleCard { ListRow(IconKind.LIST, "开源许可", onClick = { open(SettingsPage.LICENSES) }) }

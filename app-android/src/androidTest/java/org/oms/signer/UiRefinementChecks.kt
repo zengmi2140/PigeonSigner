@@ -28,7 +28,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.click("使用指南")
     ui.seek("准备专用离线手机")
     ui.click("返回")
-    ui.click("关于 PigeonSigner")
+    ui.click("关于 Pigeon Signer")
     ui.click("开源许可")
     ui.seek("点选组件查看随应用提供的完整许可与声明。")
     ui.click("查看声明")

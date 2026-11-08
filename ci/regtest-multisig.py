@@ -4,14 +4,25 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
-ROOT = Path(__file__).resolve().parent.parent
+CI_DIR = Path(__file__).resolve().parent
+if str(CI_DIR) not in sys.path:
+    sys.path.insert(0, str(CI_DIR))
+
+from external_fixture_sources import (  # noqa: E402
+    check_current_policy,
+    read_sources,
+    verify_bundle,
+)
+
+ROOT = CI_DIR.parent
 TOOLS = Path(os.environ.get("OMS_DEV_TOOLS", Path.home() / ".local/share/oms-dev"))
-BUNDLE_HASH = "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a"
 SEED = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4"
 CLI = ROOT / "target/debug/oms-cli"
 OUT = ROOT / "test-vectors/psbt/multisig-core.json"
@@ -22,25 +33,60 @@ POLICIES = {
 }
 
 
+def load_judge_versions():
+    try:
+        return json.loads((ROOT / "ci/toolchain.json").read_text())["judges"]
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"invalid judge toolchain configuration: {exc}") from exc
+
+
+def require_compatible_version(actual, expected, label):
+    pattern = re.compile(r"(?<![A-Za-z0-9_.+-])v?((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,2})(?![A-Za-z0-9_.+-])")
+    actual_tokens = pattern.findall(actual)
+    expected_tokens = pattern.findall(expected)
+    if len(actual_tokens) != 1 or len(expected_tokens) != 1:
+        raise SystemExit(f"{label} version must be a complete release version: {actual!r}")
+
+    def normalized(token):
+        values = [int(part) for part in token.split(".")]
+        while len(values) > 2 and values[-1] == 0:
+            values.pop()
+        return tuple(values)
+
+    if normalized(actual_tokens[0]) != normalized(expected_tokens[0]):
+        raise SystemExit(f"{label} version mismatch: expected {expected!r}, found {actual!r}")
+    return actual_tokens[0]
+
+
+def source_identity(sources):
+    tool = sources["tool"]
+    bundle = tool["bundle"]
+    name = tool["name"]
+    if name.endswith(" BIP39"):
+        name = name[:-len(" BIP39")]
+    return f'{name} {tool["version"]} SHA-256 {bundle["sha256"]}'
+
+
 def run(*args, **kwargs):
     return subprocess.check_output([str(arg) for arg in args], text=True, **kwargs).strip()
 
 
-def oracle_accounts(path, n, local_slot, mainnet=False, include_private=True):
+def oracle_accounts(path, n, local_slot, bundle, bundle_hash, mainnet=False, include_private=True):
     requests = []
     for slot in range(n):
         seed = SEED if slot == local_slot else hashlib.sha256(f"OMS #70 cosigner {slot}".encode()).hexdigest()
         requests.append(dict(seed=seed, path=path, mainnet=mainnet,
                              include_private=include_private and slot != local_slot))
     return json.loads(run("node", ROOT / "test-vectors/bip/single-sig-oracle.cjs",
-                          TOOLS / "bip39-0.5.6/bip39-standalone.html", BUNDLE_HASH,
+                          bundle, bundle_hash,
                           input=json.dumps(dict(accounts=requests))))
 
 
-def case(rpc, work, miner, name, kind, threshold, n, local_slot, account, mode):
+def case(rpc, work, miner, name, kind, threshold, n, local_slot, account, mode,
+         bundle, bundle_hash):
     wrap, pattern = POLICIES[kind]
     path = pattern.format(account=account)
-    accounts = oracle_accounts(path, n, local_slot)
+    accounts = oracle_accounts(path, n, local_slot, bundle, bundle_hash)
 
     def descriptor(branch, private_slot=None):
         keys = []
@@ -60,8 +106,8 @@ def case(rpc, work, miner, name, kind, threshold, n, local_slot, account, mode):
     cosigner = f'[{local["fingerprint"]}{path[1:]}]{local["xpub"]}'
     for network in ("bitcoin", "signet"):
         export_path = path.replace("/1h/", "/0h/", 1) if network == "bitcoin" else path
-        external = oracle_accounts(export_path, n, local_slot, mainnet=network == "bitcoin",
-                                   include_private=False)[local_slot]
+        external = oracle_accounts(export_path, n, local_slot, bundle, bundle_hash,
+                                   mainnet=network == "bitcoin", include_private=False)[local_slot]
         expected = f'[{external["fingerprint"]}{export_path[1:]}]{external["xpub"]}'
         assert f"cosigner: {expected}" in run(CLI, "account", "--network", network, "--path",
                                               export_path, "--test-seed")
@@ -130,9 +176,14 @@ def case(rpc, work, miner, name, kind, threshold, n, local_slot, account, mode):
 
 
 def main():
-    subprocess.run(["cargo", "build", "--locked", "-q", "-p", "oms-cli"], cwd=ROOT, check=True)
+    sources = read_sources(ROOT)
+    check_current_policy(ROOT, sources)
+    bundle = verify_bundle(TOOLS, sources)
+    bundle_hash = sources["tool"]["bundle"]["sha256"]
+    expected_core = load_judge_versions()["bitcoin_core"]
     version = run("bitcoind", "-nosettings", "-version").splitlines()[0]
-    assert "v31.1" in version
+    require_compatible_version(version, expected_core, "Bitcoin Core")
+    subprocess.run(["cargo", "build", "--locked", "-q", "-p", "oms-cli"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(prefix="oms-multisig-") as directory:
         work = Path(directory)
         with socket.socket() as sock:
@@ -166,6 +217,7 @@ def main():
             else:
                 raise RuntimeError("Core did not start")
             assert not status["networkactive"] and status["connections"] == 0
+            require_compatible_version(status["subversion"], expected_core, "Bitcoin Core")
             rpc("createwallet", wallet_name="miner")
             miner = rpc("getnewaddress", wallet="miner")
             rpc("generatetoaddress", nblocks=101, address=miner)
@@ -177,8 +229,9 @@ def main():
                 ("p2sh-multisig", 1, 2, 1, 0, "local-first"),
                 ("p2sh-p2wsh", 3, 3, 2, 1, "local-first"),
             ]
-            cases = [case(rpc, work, miner, str(i), *row) for i, row in enumerate(matrix)]
-            OUT.write_text(json.dumps(dict(source=version, account_source=f"Ian Coleman 0.5.6 SHA-256 {BUNDLE_HASH}",
+            cases = [case(rpc, work, miner, str(i), *row, bundle, bundle_hash)
+                     for i, row in enumerate(matrix)]
+            OUT.write_text(json.dumps(dict(source=version, account_source=source_identity(sources),
                                            networkactive=False, cases=cases), indent=2) + "\n")
         finally:
             node.terminate()

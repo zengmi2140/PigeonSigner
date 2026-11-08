@@ -17,6 +17,10 @@ def run(args, data=None):
     return subprocess.run([OPENSSL, *args], input=data, check=True, capture_output=True).stdout
 
 
+def openssl_version():
+    return subprocess.run([OPENSSL, "version"], check=True, capture_output=True, text=True).stdout.strip()
+
+
 def encrypt(key_hex, iv_hex, plaintext_hex):
     ciphertext = run(["enc", "-aes-128-cbc", "-K", key_hex, "-iv", iv_hex], bytes.fromhex(plaintext_hex))
     return iv_hex + len(ciphertext).to_bytes(2, "big").hex() + ciphertext.hex()
@@ -42,6 +46,7 @@ def fresh_authentikey_response():
 
 
 def main():
+    version = openssl_version()
     crypto = json.loads((HERE / "crypto-vectors.json").read_text())
     signer = json.loads((HERE / "signer-vectors.json").read_text())
     key = crypto["key_agreement_and_kdf"]["session_key"]
@@ -64,7 +69,7 @@ def main():
     vectors = {
         "schema": "oms-satochip-first-use-v1",
         "source": {
-            "generator": "test-vectors/satochip/generate-first-use-vectors.py using OpenSSL 3.6.3 enc/ecparam/dgst",
+            "generator": f"test-vectors/satochip/generate-first-use-vectors.py using {version} enc/ecparam/dgst",
             "reproduction_check": "Before emitting new values, the generator re-encrypts the approved root, Authentikey, input-key and signature responses and requires byte equality with signer-vectors.json.",
             "scope": "Synthetic responses for the session first-use channel after VERIFY_PIN (counter 1) and BIP32_GET_AUTHENTIKEY (counter 3/4). Not a BIP32 derivation or real-card oracle.",
             "negative_authentikey": "Fresh OpenSSL secp256k1 key; the private key was discarded after signing its X-only Authentikey response."

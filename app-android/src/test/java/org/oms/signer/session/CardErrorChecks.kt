@@ -25,6 +25,9 @@ fun main() {
         check(hostErrorFor(exception, cardContext = true) == expected) { exception.javaClass.simpleName }
         val message = hostErrorMessage(expected)
         check(message.isNotBlank()) { expected.name }
+        if (expected == HostError.CARD_UNINITIALIZED) {
+            check(message == "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。")
+        }
         check(!Regex("(?i)\\b0x[0-9a-f]{2,}\\b").containsMatchIn(message)) { expected.name }
         check(!Regex("\\b[0-9]+\\s*(次|tries)\\b").containsMatchIn(message)) { expected.name }
     }

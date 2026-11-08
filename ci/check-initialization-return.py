@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 import subprocess,time,xml.etree.ElementTree as E,re,json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android_device_config import application_ids
+
 a=['adb','-d']
+application_id, _ = application_ids()
+MAIN_ACTIVITY = 'org.oms.signer.MainActivity'
 def sh(*args):return subprocess.check_output(a+list(args),text=True)
 def snap():
  sh('shell','uiautomator','dump','/sdcard/pigeon-return-ui.xml')
@@ -14,7 +22,7 @@ def click(label):
  b=list(map(int,re.findall(r'\d+',n.attrib['bounds'])))
  sh('shell','input','tap',str((b[0]+b[2])//2),str((b[1]+b[3])//2))
 def pid():
- return subprocess.run(a+['shell','pidof','org.oms.signer'],capture_output=True,text=True).stdout.strip()
+ return subprocess.run(a+['shell','pidof',application_id],capture_output=True,text=True).stdout.strip()
 def ack():
  for _ in range(10):
   r=snap()
@@ -27,8 +35,8 @@ import argparse
 parser=argparse.ArgumentParser(description="Public UI initialization cancellation and process handoff check; no card commands.")
 parser.add_argument("--profile",type=int,choices=(0,1),required=True)
 profile=parser.parse_args().profile
-sh('shell','am','force-stop','org.oms.signer')
-sh('shell','am','start','-W','-n','org.oms.signer/.MainActivity')
+sh('shell','am','force-stop',application_id)
+sh('shell','am','start','-W','-n',application_id+'/'+MAIN_ACTIVITY)
 if find(snap(),'用前须知') is not None: ack()
 click('卡片钱包，贴卡签名，私钥不离开卡片')
 click('Satochip，多种单签账户与卡内密钥隔离')

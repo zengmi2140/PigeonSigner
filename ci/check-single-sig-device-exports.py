@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judge single-sig USB exports with installed Sparrow 2.5.2 and offline Core 31.1.
+"""Judge single-sig USB exports with the approved Sparrow and offline Core versions.
 
 Reads only public fixture exports. Sparrow's bundled JVM is launched through JNI
 because jpackage does not ship a java executable; no app UI or wallet is opened.
@@ -10,12 +10,42 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_judge_versions():
+    try:
+        return json.loads((ROOT/'ci/toolchain.json').read_text())['judges']
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        raise SystemExit(f'invalid judge toolchain configuration: {exc}') from exc
+
+
+def require_compatible_version(actual, expected, label):
+    pattern=re.compile(r'(?<![A-Za-z0-9_.+-])v?((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,2})(?![A-Za-z0-9_.+-])')
+    actual_tokens=pattern.findall(actual)
+    expected_tokens=pattern.findall(expected)
+    if len(actual_tokens)!=1 or len(expected_tokens)!=1:
+        raise SystemExit(f'{label} version must be a complete release version: {actual!r}')
+    def normalized(token):
+        values=[int(part) for part in token.split('.')]
+        while len(values)>2 and values[-1]==0: values.pop()
+        return tuple(values)
+    if normalized(actual_tokens[0])!=normalized(expected_tokens[0]):
+        raise SystemExit(f'{label} version mismatch: expected {expected!r}, found {actual!r}')
+    return actual_tokens[0]
+
+
+def read_sparrow_version(config):
+    matches=re.findall(r'(?<![A-Za-z0-9_-])app-version=(\d+(?:\.\d+)+)(?![A-Za-z0-9_.+-])', config.read_text())
+    if len(matches)!=1:
+        raise SystemExit(f'Sparrow version is missing or ambiguous in {config}')
+    return matches[0]
 
 
 def run(*args):
@@ -27,7 +57,17 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     parser.add_argument('--sparrow-app',type=Path,default=Path('/Applications/Sparrow.app'))
     parser.add_argument('logs',type=Path,nargs='+')
-    args=parser.parse_args();args.out.mkdir(parents=True,exist_ok=True)
+    args=parser.parse_args()
+    judges=load_judge_versions()
+    expected_sparrow=judges['sparrow']
+    actual_sparrow=read_sparrow_version(args.sparrow_app/'Contents/app/Sparrow.cfg')
+    require_compatible_version(actual_sparrow,expected_sparrow,'Sparrow')
+    bitcoind=shutil.which('bitcoind')
+    if not bitcoind:
+        raise SystemExit('bitcoind is required')
+    expected_core=judges['bitcoin_core']
+    core_version=run(bitcoind,'-nosettings','-version').splitlines()[0]
+    require_compatible_version(core_version,expected_core,'Bitcoin Core')
     fixtures=json.loads((ROOT/'test-vectors/psbt/single-sig-core.json').read_text())['cases']
     goldens=json.loads((ROOT/'test-vectors/bip/single-sig-accounts.json').read_text())['cases']
     cases=[]
@@ -45,11 +85,10 @@ def main():
         golden=next(c for c in goldens if c['network']=='signet' and c['account']==0 and c['purpose']==purpose)
         assert account[0]==golden['text_qr']
         cases.append((log,kind,sighash,sig[0],cbor[0],original,golden))
+    args.out.mkdir(parents=True,exist_ok=True)
     runtime=args.sparrow_app/'Contents/runtime/Contents/Home'
-    assert 'app-version=2.5.2' in (args.sparrow_app/'Contents/app/Sparrow.cfg').read_text()
     modules=runtime/'lib/modules'
-    report={'sparrow':'2.5.2','sparrow_modules_sha256':hashlib.sha256(modules.read_bytes()).hexdigest(),'core':run('bitcoind','-nosettings','-version').splitlines()[0],'exports':[]}
-    assert 'v31.1' in report['core']
+    report={'sparrow':actual_sparrow,'sparrow_modules_sha256':hashlib.sha256(modules.read_bytes()).hexdigest(),'core':core_version,'exports':[]}
     with tempfile.TemporaryDirectory(prefix='oms69-device-judge-') as tmp:
         work=Path(tmp);sources=ROOT/'ci/sparrow-single-sig'
         java_home=Path(run('/usr/libexec/java_home','-v','17'))
@@ -71,6 +110,7 @@ def main():
                 except subprocess.CalledProcessError:time.sleep(.1)
             else:raise RuntimeError('offline Core did not start')
             assert info['connections']==0 and info['networkactive'] is False
+            require_compatible_version(info['subversion'],expected_core,'Bitcoin Core')
             for number,(log,kind,sighash,sig,cbor,original,golden) in enumerate(cases):
                 raw=base64.b64decode(sig,validate=True);encoded=base64.b64decode(cbor,validate=True)
                 source=work/'original.psbt';signed=work/'signed.psbt';account=work/'account.cbor';expected=work/'account.properties'

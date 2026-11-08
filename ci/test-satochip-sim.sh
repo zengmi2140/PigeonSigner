@@ -1,6 +1,7 @@
 #!/bin/sh
 # Opt-in complete dual-profile P8 simulator run. Never accesses a physical card.
-# OMS_REFERENCE_PYTHON must provide ecdsa; PYTHONPATH selects pinned 0.12 pysatochip.
+# OMS_REFERENCE_PYTHON must provide ecdsa; each profile selects its pinned
+# pysatochip source through its own sources.json (0.12 via PYTHONPATH, 0.16 via cache).
 set -eu
 cd "$(dirname "$0")/.."
 if [ "${OMS_P8_PHYSICAL_CARD+x}" = x ]; then

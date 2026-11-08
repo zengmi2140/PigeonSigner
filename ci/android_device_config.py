@@ -1,4 +1,5 @@
 """Shared Android package identity for build and connected-device checks."""
+import json
 import os
 from pathlib import Path
 import re
@@ -6,6 +7,15 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTRUMENTATION_RUNNER = "org.oms.signer.BindingInstrumentation"
+
+
+def android_sdk_paths():
+    toolchain = json.loads((ROOT / "ci/toolchain.json").read_text())
+    sdk = Path(os.environ["ANDROID_HOME"])
+    build_tools = sdk / "build-tools" / toolchain["build_tools"]
+    platform = sdk / "platforms" / ("android-" + toolchain["compile_sdk"])
+    return {"aapt": build_tools / "aapt", "aapt2": build_tools / "aapt2",
+            "zipalign": build_tools / "zipalign", "android_jar": platform / "android.jar"}
 
 
 def application_ids():
@@ -21,8 +31,7 @@ def instrumentation_component():
 
 
 def package_id_from_apk(apk):
-    sdk = Path(os.environ["ANDROID_HOME"])
-    aapt = sdk / "build-tools/35.0.0/aapt"
+    aapt = android_sdk_paths()["aapt"]
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     match = re.search(r"(?m)^package: name='([^']+)'", badging)
     if not match:
@@ -31,8 +40,7 @@ def package_id_from_apk(apk):
 
 
 def instrumentation_info(apk):
-    sdk = Path(os.environ["ANDROID_HOME"])
-    aapt = sdk / "build-tools/35.0.0/aapt"
+    aapt = android_sdk_paths()["aapt"]
     manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
     blocks = re.findall(r"(?ms)^\s+E: instrumentation\b[^\n]*\n((?:^\s+A: [^\n]*\n)+)", manifest)
     if len(blocks) != 1:

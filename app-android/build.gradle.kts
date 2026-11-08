@@ -1,4 +1,4 @@
-// Versions follow the stage 0.5 approved toolchain (Gradle 8.13, AGP 8.13.2, Kotlin 2.3.20, JDK 17).
+// Tool versions are pinned by ci/toolchain.json and app-android/gradle/libs.versions.toml.
 plugins {
     alias(libs.plugins.android)
     alias(libs.plugins.kotlin)
@@ -35,6 +35,10 @@ val prepareQrFixtures by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("/usr/bin/python3", "ci/prepare-qr-fixtures.py")
     inputs.dir(rootDir.parentFile.resolve("test-vectors/qr"))
+    inputs.file(rootDir.parentFile.resolve("test-vectors/bip/bip84.json"))
+    inputs.file(rootDir.parentFile.resolve("test-vectors/seedqr/seedqr-cases.json"))
+    inputs.file(rootDir.parentFile.resolve("test-vectors/bip/single-sig-accounts.json"))
+    inputs.file(rootDir.parentFile.resolve("test-vectors/bip/single-sig-sources.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/multisig-core.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/multisig-sparrow.json"))
     inputs.file(rootDir.parentFile.resolve("ci/prepare-qr-fixtures.py"))

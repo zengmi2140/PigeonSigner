@@ -19,7 +19,7 @@ pub use path::{ChildNumber, DerivationPath, PathError};
 pub enum SignatureAlgorithm {
     /// ECDSA over secp256k1 with RFC 6979 nonces (or a hardware RNG on cards).
     Ecdsa,
-    /// BIP340 Schnorr (taproot roadmap).
+    /// BIP340 Schnorr for supported BIP86 Taproot key-path inputs.
     Schnorr,
 }
 

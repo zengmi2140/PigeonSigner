@@ -1681,13 +1681,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_account() != 46510) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin() != 60302) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin() != 26335) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile() != 10980) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup() != 52776) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup() != 10632) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel() != 28724) {
@@ -3812,8 +3812,10 @@ public interface CardInitMaterialInterface {
     fun `account`(): CardInitAccount
 
     /**
-     * Starts a card session with a copy of the seed. A new PIN needs a
-     * matching confirmation; an existing PIN takes none. Both PIN handles are
+     * Starts a card write session for a card that has already completed setup.
+     * This entry accepts only `CardInitPinKind::Existing`; a new PIN must be
+     * established in the setup phase first, then its setup authorization must
+     * be passed to `begin_with_setup` for the write phase. PIN handles are
      * consumed. The material stays available until the session's first tap
      * resolves, so a PIN mismatch, a card whose state changed since
      * identification, or a rejected existing PIN lets the user start again
@@ -3824,7 +3826,9 @@ public interface CardInitMaterialInterface {
     fun `beginForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardInitSession
 
     /**
-     * Move the same-card setup authorization into the write phase, without exposing PIN.
+     * Moves the same-card setup authorization into the write phase without exposing PIN.
+     * The caller must retain the setup session until this call completes; its
+     * authorization is consumed by the resulting write session.
      */
     fun `beginWithSetup`(`setup`: CardSetupSession): CardInitSession
 
@@ -3947,8 +3951,10 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
 
 
     /**
-     * Starts a card session with a copy of the seed. A new PIN needs a
-     * matching confirmation; an existing PIN takes none. Both PIN handles are
+     * Starts a card write session for a card that has already completed setup.
+     * This entry accepts only `CardInitPinKind::Existing`; a new PIN must be
+     * established in the setup phase first, then its setup authorization must
+     * be passed to `begin_with_setup` for the write phase. PIN handles are
      * consumed. The material stays available until the session's first tap
      * resolves, so a PIN mismatch, a card whose state changed since
      * identification, or a rejected existing PIN lets the user start again
@@ -3983,7 +3989,9 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
 
 
     /**
-     * Move the same-card setup authorization into the write phase, without exposing PIN.
+     * Moves the same-card setup authorization into the write phase without exposing PIN.
+     * The caller must retain the setup session until this call completes; its
+     * authorization is consumed by the resulting write session.
      */
     @Throws(CardInitException::class)override fun `beginWithSetup`(`setup`: CardSetupSession): CardInitSession {
             return FfiConverterTypeCardInitSession.lift(

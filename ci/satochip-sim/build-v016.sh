@@ -9,11 +9,35 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 sim=${OMS_SATOCHIP_SIM_DIR:-/tmp/pigeon-satochip-sim}
 upstream=${OMS_UPSTREAM_SRC_DIR:-$root/build/upstream-src}
-applet_src=$upstream/SatochipApplet-048d789/src/main/java/org/satochip/applet
+source_index=$root/test-vectors/satochip/v0.16/sources.json
 
 # Verifies the commit and every pinned digest before anything is compiled.
 OMS_UPSTREAM_SRC_DIR=$upstream sh "$root/ci/fetch-satochip-upstream.sh" >/dev/null
 sh "$here/build.sh" >/dev/null
+
+applet_subdir=$(python3 - "$source_index" <<'PY'
+import json
+import sys
+
+sources = [s for s in json.load(open(sys.argv[1]))["sources"] if s["project"] == "SatochipApplet"]
+if len(sources) != 1 or not sources[0].get("cache_subdir"):
+    raise SystemExit("expected one SatochipApplet cache_subdir")
+print(sources[0]["cache_subdir"])
+PY
+)
+applet_path=$(python3 - "$source_index" <<'PY'
+import json
+import sys
+
+sources = [s for s in json.load(open(sys.argv[1]))["sources"] if s["project"] == "SatochipApplet"]
+paths = [item["path"] for source in sources for item in source["files"]
+         if item["path"].endswith("/Satochip.java")]
+if len(sources) != 1 or len(paths) != 1:
+    raise SystemExit("expected one Satochip.java source path")
+print(paths[0])
+PY
+)
+applet_src=$upstream/$applet_subdir/$(dirname "$applet_path")
 
 out="$sim/classes"
 deps=$(ls "$sim"/jars/*.jar | tr '\n' ':')

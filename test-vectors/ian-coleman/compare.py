@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture offline Ian Coleman BIP39 0.5.6 output and compare it with oms-cli.
+"""Capture fixed offline Ian Coleman BIP39 output and compare it with oms-cli.
 
 Usage (from the repository root):
     python3 test-vectors/ian-coleman/compare.py
@@ -17,12 +17,15 @@ import pathlib
 import subprocess
 import sys
 
-from playwright.sync_api import sync_playwright
-
-TOOL = pathlib.Path(os.environ.get("OMS_DEV_TOOLS", pathlib.Path.home() / ".local/share/oms-dev")) / "bip39-0.5.6/bip39-standalone.html"
-TOOL_SHA256 = "129b03505824879b8a4429576e3de6951c8599644c1afcaae80840f79237695a"
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+CI = ROOT / "ci"
+if str(CI) not in sys.path:
+    sys.path.insert(0, str(CI))
+
+from external_fixture_sources import check_current_policy, read_sources, verify_bundle
+
+
 NETWORK_LABEL = "BTC - Bitcoin Testnet"
 TPUB_VERSION = bytes.fromhex("043587cf")
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -76,11 +79,33 @@ def read_rows(page, count):
     ]
 
 
-def capture(mnemonic):
-    digest = hashlib.sha256(TOOL.read_bytes()).hexdigest()
-    if digest != TOOL_SHA256:
-        sys.exit(f"tool digest mismatch: {digest}")
+def configured_tool_root():
+    return pathlib.Path(
+        os.environ.get("OMS_DEV_TOOLS", pathlib.Path.home() / ".local/share/oms-dev")
+    ).resolve()
+
+
+def prepare_sources():
+    sources = read_sources(ROOT)
+    check_current_policy(ROOT, sources)
+    bundle = verify_bundle(configured_tool_root(), sources)
+    return sources, bundle
+
+
+def _tool_label(sources):
+    tool = sources["tool"]
+    bundle_name = pathlib.PurePosixPath(tool["bundle"]["relative_path"]).name
+    return f"{tool['name']} {tool['version']} offline ({bundle_name})"
+
+
+def capture(mnemonic, prepared=None):
+    if prepared is None:
+        prepared = prepare_sources()
+    sources, tool = prepared
+    tool_sha256 = sources["tool"]["bundle"]["sha256"]
     external = []
+    from playwright.sync_api import sync_playwright
+
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True)
         context = browser.new_context(offline=True)
@@ -94,7 +119,7 @@ def capture(mnemonic):
 
         context.route("**/*", guard)
         page = context.new_page()
-        page.goto(TOOL.as_uri())
+        page.goto(tool.as_uri())
         page.select_option("#network-phrase", label=NETWORK_LABEL)
         page.fill("#phrase", mnemonic)
         page.click("#bip84-tab")
@@ -116,8 +141,8 @@ def capture(mnemonic):
         master_xpub = page.input_value("#extended-pub-key")
         browser.close()
     return {
-        "tool": "Ian Coleman BIP39 0.5.6 offline (bip39-standalone.html)",
-        "tool_sha256": TOOL_SHA256,
+        "tool": _tool_label(sources),
+        "tool_sha256": tool_sha256,
         "operated_by": "AI (Droid), headless system Chrome via Playwright, offline context",
         "external_requests": external,
         "network": NETWORK_LABEL,
@@ -131,8 +156,9 @@ def capture(mnemonic):
 
 
 def main():
+    prepared = prepare_sources()
     vector = json.loads((ROOT / "test-vectors/bip/bip84.json").read_text())
-    tool = capture(vector["mnemonic"])
+    tool = capture(vector["mnemonic"], prepared)
     (HERE / "ian-coleman-signet-84h-1h-0h.json").write_text(json.dumps(tool, indent=2) + "\n")
 
     cli = subprocess.run(

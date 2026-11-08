@@ -1,8 +1,19 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-bindgen="${OMS_BINDGEN:-$HOME/.local/share/oms-dev/uniffi-0.31.2/bin/uniffi-bindgen}"
-gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-8.13/bin/gradle}"
+toolchain_value() {
+    /usr/bin/python3 - "$1" <<'PY'
+import json
+import sys
+with open("ci/toolchain.json", encoding="utf-8") as stream:
+    print(json.load(stream)[sys.argv[1]])
+PY
+}
+bindgen_version="$(toolchain_value uniffi_bindgen)"
+gradle_version="$(toolchain_value gradle)"
+ndk_version="$(toolchain_value ndk)"
+bindgen="${OMS_BINDGEN:-$HOME/.local/share/oms-dev/uniffi-${bindgen_version}/bin/uniffi-bindgen}"
+gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-${gradle_version}/bin/gradle}"
 case "${1:-}" in
     ""|--native-only|--check-bindings) ;;
     *) printf 'Usage: %s [--native-only|--check-bindings]\n' "$0" >&2; exit 2 ;;
@@ -26,7 +37,7 @@ if [ "${1:-}" = --check-bindings ]; then
     diff -ru app-android/src/main/generated "$binding_out"
     exit 0
 fi
-test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" = 30.0.16248370
+test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" = "$ndk_version"
 # Panic source locations must not encode the checkout or registry cache path.
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/oms --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
     cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release --locked -p oms-ffi

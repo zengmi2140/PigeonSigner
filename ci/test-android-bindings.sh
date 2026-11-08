@@ -2,7 +2,16 @@
 # Run against exactly one USB device; test code lives in the separate test APK.
 set -eu
 cd "$(dirname "$0")/.."
-gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-8.13/bin/gradle}"
+toolchain_value() {
+    /usr/bin/python3 - "$1" <<'PY'
+import json
+import sys
+with open("ci/toolchain.json", encoding="utf-8") as stream:
+    print(json.load(stream)[sys.argv[1]])
+PY
+}
+gradle_version="$(toolchain_value gradle)"
+gradle="${OMS_GRADLE:-$HOME/.local/share/oms-dev/gradle-${gradle_version}/bin/gradle}"
 application_id="$(cat ci/android-package-id.txt)"
 test_application_id="${application_id}.test"
 component="${test_application_id}/org.oms.signer.BindingInstrumentation"

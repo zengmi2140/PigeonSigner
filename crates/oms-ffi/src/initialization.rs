@@ -472,8 +472,10 @@ impl CardInitMaterial {
         self.account.clone()
     }
 
-    /// Starts a card session with a copy of the seed. A new PIN needs a
-    /// matching confirmation; an existing PIN takes none. Both PIN handles are
+    /// Starts a card write session for a card that has already completed setup.
+    /// This entry accepts only `CardInitPinKind::Existing`; a new PIN must be
+    /// established in the setup phase first, then its setup authorization must
+    /// be passed to `begin_with_setup` for the write phase. PIN handles are
     /// consumed. The material stays available until the session's first tap
     /// resolves, so a PIN mismatch, a card whose state changed since
     /// identification, or a rejected existing PIN lets the user start again
@@ -512,7 +514,9 @@ impl CardInitMaterial {
         )
     }
 
-    /// Move the same-card setup authorization into the write phase, without exposing PIN.
+    /// Moves the same-card setup authorization into the write phase without exposing PIN.
+    /// The caller must retain the setup session until this call completes; its
+    /// authorization is consumed by the resulting write session.
     pub fn begin_with_setup(
         self: Arc<Self>,
         setup: Arc<CardSetupSession>,

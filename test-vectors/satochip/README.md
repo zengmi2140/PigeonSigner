@@ -2,15 +2,17 @@
 
 > **读者**：`oms-signer-satochip`、`oms-pcsc` 的实现者与独立复核者
 
-本目录固定与专用测试卡只读状态相符的 Satochip 协议 `0.12` / Applet `0.5` 来源，并整理可由解析器测试执行的公开协议事实。`sources.json` 记录精确 commit、文件摘要和许可证；本项目只记录字段与行为，不复制或翻译上游实现代码。此前开发准备文档固定的 Applet commit `048d789af6581d0391a1581358f28db0c4915230` 声明协议 `0.16` / Applet `0.1`，不能作为本测试卡的线格式依据。
+本目录固定与专用测试卡只读状态相符的 Satochip 协议 `0.12` / Applet `0.5` 来源，并整理可由解析器测试执行的公开协议事实。根 `sources.json` 记录精确 commit、tag、文件路径、摘要和许可证；`v0.16/sources.json` 是独立 profile，不能与根清单或缓存串用。本项目只记录字段与行为，不复制或翻译上游实现代码。此前开发准备文档固定的 Applet commit `048d789af6581d0391a1581358f28db0c4915230` 声明协议 `0.16` / Applet `0.1`，不能作为本测试卡的线格式依据。
 
 `protocol-facts.json` 收录字段顺序、长度约束、外层 SW、首次身份引导与首次通道绑定、账户派生响应、状态配置和签名命令形状。`crypto-vectors.json` 收录由 OpenSSL 3.6.3 与 CPython 标准库独立生成/复核的合成握手、ECDH、KDF、普通请求、首次 PIN 请求与响应预期；其中 PIN 字节和私钥值仅供公开单测，绝不可用于真实安全通道。`signer-vectors.json` 收录由 OpenSSL 3.6.3 和 CPython 标准库生成的合成 Authentikey、状态、派生响应及签名响应；仅验证解析、身份绑定、命令顺序和返回值映射，不代表真实 BIP32 派生或真卡结果，且不包含生成这些签名的私钥。上述文件不是生产密钥或固定安全通道密钥的来源。由于卡片响应没有 MAC，不得要求任意密文篡改都能被检测。真实随机通道绝不复用测试值。
+
+上述已提交向量中的 OpenSSL `3.6.3` 是生成时记录的历史来源事实。重新运行两个生成器时会读取并记录实际 `openssl version`，但本批没有把 OpenSSL 精确版本设为拒绝门；批准响应再加密和既有独立验签仍是生成前的护栏。
 
 安全边界：匹配卡片版本仅对客户端到卡片的安全通道请求验证 HMAC-SHA1；卡片返回的加密响应没有 MAC。不得将它描述为双向认证或响应完整性保护。首次没有可信 Authentikey 时，Applet 要求先验证 PIN 才能读取 Authentikey，因此首个 PIN 请求的对端身份未认证，主动中间人可能读取或篡改 PIN；实现与 UI 必须如实披露此风险。手机产品采用会话内首次信任（`docs/02-威胁模型与安全边界.md` 第 5 节）：首个通道在 PIN 后只允许一次 Authentikey 读取，再用该 Authentikey 补验本通道握手签名，通过后才允许派生或签名；同一会话的后续通道先按锁定的 Authentikey 验证握手再发送 PIN。补验只证明通道与卡片自报身份一致，不证明卡片真伪。桌面 CLI 与硬件测试仍可使用“引导后关闭、按独立参考重新握手”的路径。BIP32 钱包主指纹另由 core 核对，不能代替卡身份（见 `docs/04-接口与规范.md` 第 5 节）。握手与派生字段中的签名按固定源码格式验证；无效、截断、长度矛盾、异常填充和非成功 SW 必须失败关闭。GET STATUS 与外层 SW 未经认证，只能作为拒绝/提示信号。每条交易签名仍由 `oms-core` 用预期公钥独立验签。
 
 字段、SW 与支持格式以 `protocol-facts.json` 为当前机器可读合同；修改协议兼容范围须更新来源及审批记录。
 
-`m7-init-vectors.json` 固定初始化命令、状态、身份响应与错误分支。`generate-m7-vectors.py` 校验 Applet 与 pysatochip 0.12.6 源文件摘要，通过测试替身运行固定版本 pysatochip 的编码函数以捕获公开 SETUP / IMPORT APDU。有效身份响应复用已批准的 OpenSSL 合成样例；`wrong_authentikey_x_length` 提供满足解析器 44 字节最小长度的 31 字节零值坐标和零值尾部，在解析签名之前触发长度拒绝。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
+`m7-init-vectors.json` 固定初始化命令、状态、身份响应与错误分支。`generate-m7-vectors.py` 从对应根 `sources.json` 读取 `project`、`path` 与 `sha256`，核对 Applet 和 pysatochip（tag `v0.12.6`）源文件摘要，再通过测试替身运行清单指定版本 pysatochip 的编码函数以捕获公开 SETUP / IMPORT APDU；摘要不匹配时在发送或输出前拒绝。有效身份响应复用已批准的 OpenSSL 合成样例；`wrong_authentikey_x_length` 提供满足解析器 44 字节最小长度的 31 字节零值坐标和零值尾部，在解析签名之前触发长度拒绝。其余状态与 SW 来自固定 Applet 源码，客户端额外拒绝规则与卡片实际拒绝分开标记。样例中 PIN、种子、密钥全是公开测试数据。复现：
 
 ```bash
 python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固定CardConnector.py> [输出文件]
@@ -20,7 +22,7 @@ python3 test-vectors/satochip/generate-m7-vectors.py <固定CardEdge.java> <固�
 
 这不是模拟卡或真卡执行结果。首次握手身份不证明卡片来源；补验路径的源码分析及未测范围见 M7 7.1 报告。审批见 A-068。
 
-`first-use-vectors.json` 由同目录 `generate-first-use-vectors.py` 调用 OpenSSL 3.6.3 生成：先重新加密 `signer-vectors.json` 中已批准的根账户、Authentikey、输入公钥和签名响应并要求逐字节一致，再按首次通道的计数器布局输出账户读取与签名响应密文，以及一个未签署握手的合法自签名 Authentikey 反向样例（其私钥生成后即丢弃）。重新运行会换一个反向样例密钥，测试只读取已提交的文件。
+已提交的 `first-use-vectors.json` 由同目录 `generate-first-use-vectors.py` 调用当时的 OpenSSL 3.6.3 生成。当前重新运行会记录实际工具版本：先重新加密 `signer-vectors.json` 中已批准的根账户、Authentikey、输入公钥和签名响应并要求逐字节一致，再按首次通道的计数器布局输出账户读取与签名响应密文，以及一个未签署握手的合法自签名 Authentikey 反向样例（其私钥生成后即丢弃）。重新运行会换一个反向样例密钥，测试只读取已提交的文件。
 
 `android-integration.json` 是从项目 `02`、`04`、`06` 安全规则导出的 Android/FFI 行为合同，供 M5 的平台桥、PIN/身份交互与生命周期自动检查复用。它不含密码学预期值，不是 Satochip 协议或 Android NFC 的独立裁判，也不能证明 NFC 射频互通；真实协议事实仍以本目录固定的上游来源为准，手机硬件由 M6 实测。
 
@@ -38,6 +40,8 @@ python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 
 现有根目录向量继续只描述 0.12 / 0.5，不移动或改写预期值。0.16 / 0.1 使用独立 `v0.16/` 目录（A-107）：`sources.json` 固定 Applet `048d789` 与 pysatochip 0.18.5 `49d1100` 的 commit、文件摘要与许可证；源码不提交，由 `ci/fetch-satochip-upstream.sh` 取到忽略的 `build/upstream-src/`（或 `OMS_UPSTREAM_SRC_DIR`）并逐个核对摘要，见[实施计划第 3 节](../../docs/design/Satochip-0.16支持与卡内熵-实施计划.md#3-固定来源与获取方式)。
 
+0.16 的消费者从该 profile 的 `cache_subdir` 选择缓存，并按清单核对 Git commit 及每个声明文件的路径和摘要；`tag` 是清单记录的来源标签，不另以本地 Git 标签作为通过依据。不会回退到 0.12 的 `PYTHONPATH` 或把 0.12 缓存当作 0.16 来源。
+
 `v0.16/generate-v016-vectors.py` 先核对缓存 commit 与摘要，再一次输出四个文件，两次运行逐字节一致：
 
 | 文件 | 内容 |
@@ -47,11 +51,20 @@ python3 test-vectors/satochip/generate-m7-readback.py [输出文件]
 | `init-vectors.json` | 固定 pysatochip 0.18.5 编码器捕获的 SETUP / IMPORT APDU，第一段计数器布局、`GET_RANDOM` 成功与长度/填充错误响应、卡内随机数结果分支及 04 第 5.9.4 节第一段状态机合同 |
 | `factory-reset.json` | 一次贴卡重置的识别、锁定身份握手、包装后的 `B0 FD AA 55`（来自 `card_reset_factory_v3`）与同次读回，及掉卡、身份不符、非空响应、读回仍已设置等负向脚本 |
 
-合成密钥由公开标签经 SHA-256 推出，私钥标量不写入文件；签名用 OpenSSL 3 确定性 ECDSA（RFC 6979）并逐个复验，信封用 OpenSSL AES-128-CBC 与 CPython HMAC-SHA1。会话密钥字段标 `test_only`，只供解析与计数器单测。卡片响应仍无 MAC。这些文件不是模拟卡或真卡结果；`GET_RANDOM` 没有 pysatochip 封装，其事实只来自固定 Applet 源码与模拟器。复现：
+合成密钥由公开标签经 SHA-256 推出，私钥标量不写入文件；签名用 OpenSSL 确定性 ECDSA（RFC 6979）并逐个复验，信封用 OpenSSL AES-128-CBC 与 CPython HMAC-SHA1。生成记录包含实际 OpenSSL 版本，运行需要工具支持这些命令，但没有新增精确版本门。会话密钥字段标 `test_only`，只供解析与计数器单测。卡片响应仍无 MAC。这些文件不是模拟卡或真卡结果；`GET_RANDOM` 没有 pysatochip 封装，其事实只来自固定 Applet 源码与模拟器。复现：
 
 ```bash
 sh ci/fetch-satochip-upstream.sh
 python3 test-vectors/satochip/v0.16/generate-v016-vectors.py [输出目录]
 ```
+
+参考运行时可在不接触卡片的情况下只做来源检查：
+
+```bash
+PYTHONDONTWRITEBYTECODE=1 python3 ci/satochip-reference.py --profile 0.12 --check-runtime
+PYTHONDONTWRITEBYTECODE=1 python3 ci/satochip-reference.py --profile 0.16 --check-runtime
+```
+
+0.12 的命令要求 `PYTHONPATH` 指向根 `sources.json` 匹配的源码；0.16 的命令从 `OMS_UPSTREAM_SRC_DIR` 和 `v0.16/sources.json` 的 `cache_subdir` 选择缓存。两档都会拒绝 commit、路径或摘要不符，禁止 0.12 与 0.16 profile 串用；`--check-runtime` 不导入参考库，也不访问卡片。
 
 0.16 模拟器最小运行验证见 `ci/satochip-sim/build-v016.sh` 与[开发与验收报告](../../docs/reports/Satochip-0.16支持-开发与验收.md)。

@@ -6,11 +6,40 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
 import tempfile
 import time
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def load_judge_versions():
+    try:
+        return json.loads((ROOT / "ci/toolchain.json").read_text())["judges"]
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"invalid judge toolchain configuration: {exc}") from exc
+
+
+def require_compatible_version(actual, expected, label):
+    pattern = re.compile(r"(?<![A-Za-z0-9_.+-])v?((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,2})(?![A-Za-z0-9_.+-])")
+    actual_tokens = pattern.findall(actual)
+    expected_tokens = pattern.findall(expected)
+    if len(actual_tokens) != 1 or len(expected_tokens) != 1:
+        raise SystemExit(f"{label} version must be a complete release version: {actual!r}")
+
+    def normalized(token):
+        values = [int(part) for part in token.split(".")]
+        while len(values) > 2 and values[-1] == 0:
+            values.pop()
+        return tuple(values)
+
+    if normalized(actual_tokens[0]) != normalized(expected_tokens[0]):
+        raise SystemExit(f"{label} version mismatch: expected {expected!r}, found {actual!r}")
+    return actual_tokens[0]
 
 
 def free_port():
@@ -36,6 +65,10 @@ def main():
     bitcoind = shutil.which("bitcoind")
     if not bitcoin_cli or not bitcoind:
         raise SystemExit("bitcoind and bitcoin-cli are required")
+    expected_core = load_judge_versions()["bitcoin_core"]
+    core_version = subprocess.check_output(
+        [bitcoind, "-nosettings", "-version"], text=True).splitlines()[0]
+    require_compatible_version(core_version, expected_core, "Bitcoin Core")
 
     unsigned_bytes = unsigned_path.read_bytes()
     signed_bytes = signed_path.read_bytes()
@@ -79,8 +112,7 @@ def main():
             raise SystemExit("bitcoind did not start")
         if info["networkactive"] or info["connections"] != 0:
             raise SystemExit("Core judge must remain offline")
-        if info["subversion"] != "/Satoshi:31.1.0/":
-            raise SystemExit(f"expected Bitcoin Core 31.1, found {info['subversion']}")
+        actual_core = require_compatible_version(info["subversion"], expected_core, "Bitcoin Core")
 
         original_decoded = rpc("decodepsbt", psbt=unsigned)
         signed_decoded = rpc("decodepsbt", psbt=signed)
@@ -127,7 +159,7 @@ def main():
             "outputs": raw["vout"],
         }
         output_path.write_text(json.dumps(report, indent=2) + "\n")
-        print(f"PASS: Bitcoin Core 31.1 finalized {report['input_count']} input(s) offline; txid={expected_txid}")
+        print(f"PASS: Bitcoin Core {actual_core} finalized {report['input_count']} input(s) offline; txid={expected_txid}")
     finally:
         try:
             if node.poll() is None:

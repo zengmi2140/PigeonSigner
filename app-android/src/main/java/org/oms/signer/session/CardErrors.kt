@@ -109,7 +109,7 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.INVALID_PIN -> "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
     HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
     HostError.CARD_APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet。本次通道已关闭，尚未发送 PIN；请确认卡片型号与 Applet。"
-    HostError.CARD_UNINITIALIZED -> "卡片钱包尚未初始化或准备流程未完成。本应用不提供初始化或解锁；请按阶段 4 的外部准备步骤完成后再使用。"
+    HostError.CARD_UNINITIALIZED -> "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"
     HostError.CARD_UNSUPPORTED_PROFILE -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
     HostError.CARD_PROFILE_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
     HostError.CARD_NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"

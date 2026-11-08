@@ -6,7 +6,7 @@ public class SingleSigSparrowJudge {
   static {try {P=Class.forName("com.sparrowwallet.drongo.psbt.PSBT");}catch(Exception e){throw new RuntimeException(e);}}
   static Object read(byte[] raw)throws Exception{return P.getConstructor(byte[].class,boolean.class).newInstance(raw,false);}
   public static void main(String[] args)throws Exception {
-    if(args.length==0){System.out.println("Sparrow 2.5.2 PSBT parser loaded");return;}
+    if(args.length==0){System.out.println("Sparrow PSBT parser loaded");return;}
     Object original=read(Files.readAllBytes(Path.of(args[0])));
     Object signed=read(Files.readAllBytes(Path.of(args[1])));
     P.getMethod("combine",P).invoke(original,signed);
@@ -25,6 +25,6 @@ public class SingleSigSparrowJudge {
     boolean rejected=false;
     try {Object bad=read(Files.readAllBytes(Path.of(args[0])));P.getMethod("combine",P).invoke(bad,read(raw));P.getMethod("verifySignatures").invoke(bad);}catch(InvocationTargetException e){rejected=true;}
     if(!rejected)throw new AssertionError("corrupted signature accepted");
-    System.out.println("PASS Sparrow 2.5.2: "+inputs.size()+" signatures independently verified; corrupted signature rejected");
+    System.out.println("PASS Sparrow PSBT judge: "+inputs.size()+" signatures independently verified; corrupted signature rejected");
   }
 }

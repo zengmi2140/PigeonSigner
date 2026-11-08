@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -20,6 +21,31 @@ SPARROW_ACCOUNT = FIXTURES / "sparrow-observer.json"
 
 class RpcError(Exception):
     pass
+
+
+def load_judge_versions():
+    try:
+        return json.loads((ROOT / "ci/toolchain.json").read_text())["judges"]
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"invalid judge toolchain configuration: {exc}") from exc
+
+
+def require_compatible_version(actual, expected, label):
+    pattern = re.compile(r"(?<![A-Za-z0-9_.+-])v?((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){1,2})(?![A-Za-z0-9_.+-])")
+    actual_tokens = pattern.findall(actual)
+    expected_tokens = pattern.findall(expected)
+    if len(actual_tokens) != 1 or len(expected_tokens) != 1:
+        raise SystemExit(f"{label} version must be a complete release version: {actual!r}")
+
+    def normalized(token):
+        values = [int(part) for part in token.split(".")]
+        while len(values) > 2 and values[-1] == 0:
+            values.pop()
+        return tuple(values)
+
+    if normalized(actual_tokens[0]) != normalized(expected_tokens[0]):
+        raise SystemExit(f"{label} version mismatch: expected {expected!r}, found {actual!r}")
+    return actual_tokens[0]
 
 
 def free_port():
@@ -38,12 +64,16 @@ def main():
                         help="directory for the unsigned PSBT and Core metadata")
     args = parser.parse_args()
     output = args.out.resolve()
-    output.mkdir(parents=True, exist_ok=True)
 
     bitcoind = shutil.which("bitcoind")
     bitcoin_cli = shutil.which("bitcoin-cli")
     if not bitcoind or not bitcoin_cli:
         raise SystemExit("bitcoind and bitcoin-cli are required; load the approved local dev environment")
+    expected_core = load_judge_versions()["bitcoin_core"]
+    core_version = subprocess.check_output(
+        [bitcoind, "-nosettings", "-version"], text=True).splitlines()[0]
+    require_compatible_version(core_version, expected_core, "Bitcoin Core")
+    output.mkdir(parents=True, exist_ok=True)
 
     core_fixture = json.loads(CORE_RESULTS.read_text())
     account = core_fixture["unsigned"]["global_xpubs"][0]
@@ -93,6 +123,7 @@ def main():
             raise SystemExit("bitcoind did not start")
         if node_info["networkactive"] or node_info["connections"] != 0:
             raise SystemExit("regtest must remain offline")
+        require_compatible_version(node_info["subversion"], expected_core, "Bitcoin Core")
 
         requests = []
         descriptors = {}

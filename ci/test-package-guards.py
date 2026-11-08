@@ -11,7 +11,8 @@ import tempfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from android_device_config import application_ids
+import android_device_config
+from android_device_config import android_sdk_paths, application_ids
 
 spec = importlib.util.spec_from_file_location("package_check", Path(__file__).with_name("check-package.py"))
 guard = importlib.util.module_from_spec(spec)
@@ -24,6 +25,31 @@ def main():
     application_id, _ = application_ids()
     with tempfile.TemporaryDirectory(prefix="oms-package-negative-") as temporary:
         work = Path(temporary)
+        sdk_paths = android_sdk_paths()
+        toolchain = json.loads((guard.ROOT / "ci/toolchain.json").read_text())
+        sdk = Path(os.environ["ANDROID_HOME"])
+        assert sdk_paths == {
+            "aapt": sdk / "build-tools" / toolchain["build_tools"] / "aapt",
+            "aapt2": sdk / "build-tools" / toolchain["build_tools"] / "aapt2",
+            "zipalign": sdk / "build-tools" / toolchain["build_tools"] / "zipalign",
+            "android_jar": sdk / "platforms" / ("android-" + toolchain["compile_sdk"]) / "android.jar",
+        }
+        print("PASS config: Android SDK paths follow toolchain.json")
+        invalid_config = work / "invalid-config"
+        (invalid_config / "ci").mkdir(parents=True)
+        (invalid_config / "ci/android-package-id.txt").write_text("org.oms.signer-")
+        original_config_root = android_device_config.ROOT
+        android_device_config.ROOT = invalid_config
+        try:
+            try:
+                application_ids()
+            except ValueError as error:
+                assert "Invalid Android application ID" in str(error), str(error)
+                print("PASS negative config: invalid Android application ID rejected")
+            else:
+                raise AssertionError("Invalid Android application ID was accepted")
+        finally:
+            android_device_config.ROOT = original_config_root
         with zipfile.ZipFile(apk) as bundle:
             original = {name: bundle.read(name) for name in bundle.namelist()}
 
@@ -43,7 +69,6 @@ def main():
             else:
                 raise AssertionError("Violation accepted: " + label)
 
-        sdk = Path(os.environ["ANDROID_HOME"])
         for label, package_name, permission, backup, nfc_required, expected in [
             ("retired-package", "org.oms.signer.redesign", "", "false", "false", "Unexpected release application ID"),
             ("internet", application_id, '<uses-permission android:name="android.permission.INTERNET"/>', "false", "false", "Unexpected release permissions"),
@@ -58,7 +83,7 @@ def main():
                                 '<uses-feature android:name="android.hardware.nfc" android:required="' + nfc_required + '"/>'
                                 + permission + '<application android:allowBackup="' + backup + '" android:fullBackupContent="false"/></manifest>')
             compiled = work / (label + "-manifest.apk")
-            subprocess.run([str(sdk / "build-tools/35.0.0/aapt2"), "link", "-I", str(sdk / "platforms/android-36/android.jar"),
+            subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
                             "--manifest", str(manifest), "-o", str(compiled), "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
             with zipfile.ZipFile(compiled) as bundle:
                 reject(label, {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")}, expected)

@@ -4,9 +4,10 @@
 Facts come from the pinned SatochipApplet 048d789 and pysatochip 0.18.5 sources,
 verified against sources.json before use. SETUP / IMPORT_SEED / RESET_TO_FACTORY_V3
 APDUs are captured by running the pinned pysatochip encoders against a fake channel.
-Synthetic keys are derived from public labels; signatures use OpenSSL 3 deterministic
+Synthetic keys are derived from public labels; signatures use OpenSSL deterministic
 ECDSA (RFC 6979), envelopes use OpenSSL AES-128-CBC and CPython HMAC-SHA1. Every
 signature is re-verified with OpenSSL before output, so two runs are byte-identical.
+The actual OpenSSL version is recorded; no exact-version acceptance gate is added.
 No project code runs. All values are public test data; never use them on a real card.
 
 usage: generate-v016-vectors.py [output_dir]
@@ -30,6 +31,7 @@ SOURCES = json.loads((HERE / "sources.json").read_text())
 N = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
 LABEL = "PigeonSigner/test-vector/satochip-v0.16/"
 SPKI_PREFIX = bytes.fromhex("3036301006072a8648ce3d020106052b8104000a032200")
+OPENSSL = "openssl"
 
 
 def verify_sources():
@@ -48,7 +50,11 @@ def verify_sources():
 
 
 def openssl(args, data=None):
-    return subprocess.run(["openssl", *args], input=data, check=True, capture_output=True).stdout
+    return subprocess.run([OPENSSL, *args], input=data, check=True, capture_output=True).stdout
+
+
+def openssl_version():
+    return subprocess.run([OPENSSL, "version"], check=True, capture_output=True, text=True).stdout.strip()
 
 
 class Key:
@@ -90,7 +96,7 @@ def verify(pub_path, digest, sig):
     s = pub_path.parent / "verify-sig"
     d.write_bytes(digest)
     s.write_bytes(sig)
-    result = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey", str(pub_path),
+    result = subprocess.run([OPENSSL, "pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey", str(pub_path),
                              "-in", str(d), "-sigfile", str(s), "-pkeyopt", "digest:sha256"], capture_output=True)
     return result.returncode == 0
 
@@ -234,6 +240,7 @@ def status(pin=0, puk=0, two_fa=0, seeded=0, setup=0, nfc=0, features=(0, 0, 0, 
 
 def main():
     paths = verify_sources()
+    version = openssl_version()
     setup_apdu, import_apdu, reset_apdu = capture_pysatochip(paths[("pysatochip", "pysatochip/CardConnector.py")])
     out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE
     source_ref = {
@@ -241,6 +248,7 @@ def main():
         "applet_commit": SOURCES["sources"][0]["commit"],
         "pysatochip_commit": SOURCES["sources"][1]["commit"],
         "generator": "test-vectors/satochip/v0.16/generate-v016-vectors.py",
+        "openssl_version": version,
     }
 
     blank = status()
@@ -442,7 +450,7 @@ def main():
         # ---------------- signer-vectors.json ----------------
         signer = {
             "schema": "oms-satochip-v016-signer-v1",
-            "source": dict(source_ref, generation="OpenSSL 3 deterministic ECDSA (nonce-type:1), OpenSSL AES-128-CBC, CPython HMAC-SHA1; synthetic keys from public labels, private scalars not emitted"),
+            "source": dict(source_ref, generation=f"{version} deterministic ECDSA (nonce-type:1), OpenSSL AES-128-CBC, CPython HMAC-SHA1; synthetic keys from public labels, private scalars not emitted"),
             "scope": "Synthetic 0.16 signer-session responses: parser, identity binding, counter layout and high-S handling. Not a BIP32 derivation or real-card oracle.",
             "status_supported": seeded,
             "identity": {

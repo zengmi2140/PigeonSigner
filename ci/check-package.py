@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import struct
@@ -13,7 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
-from android_device_config import application_ids
+from android_device_config import android_sdk_paths, application_ids
 
 ABIS = {"arm64-v8a": 183, "x86_64": 62}
 LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
@@ -30,8 +29,8 @@ def require(condition, message):
 
 
 def check(apk):
-    sdk = Path(os.environ["ANDROID_HOME"])
-    aapt = sdk / "build-tools/35.0.0/aapt"
+    sdk_paths = android_sdk_paths()
+    aapt = sdk_paths["aapt"]
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
     manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(apk), "AndroidManifest.xml"], text=True)
     application_id, _ = application_ids()
@@ -113,7 +112,7 @@ def check(apk):
             require(hashlib.sha256(bundle.read(name)).hexdigest() == source["sha256"], "Upstream license differs: " + name)
         require({name for name in names if name.startswith("assets/licenses/")} == expected_notices,
                 "Unapproved license asset or missing notice")
-    subprocess.run([str(sdk / "build-tools/35.0.0/zipalign"), "-c", "-P", "16", "4", str(apk)], check=True)
+    subprocess.run([str(sdk_paths["zipalign"]), "-c", "-P", "16", "4", str(apk)], check=True)
     return {"apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "permissions": permissions,
             "entries": dict(sorted(entries.items())), "native": {k: sorted(v) for k, v in native.items()},
             "rust_license_count": len(index["rust"]), "maven_license_count": len(index["maven"]),

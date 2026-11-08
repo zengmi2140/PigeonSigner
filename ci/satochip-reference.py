@@ -15,25 +15,45 @@ from pathlib import Path
 
 import hashlib
 import logging
+import subprocess
 import sys
 import time
 
 logging.disable(logging.CRITICAL)
 
 
+def select_source(profile):
+    root = Path(__file__).resolve().parent.parent
+    manifest = (root / "test-vectors/satochip/v0.16/sources.json"
+                if profile == "0.16" else root / "test-vectors/satochip/sources.json")
+    sources = [s for s in json.loads(manifest.read_text())["sources"] if s["project"] == "pysatochip"]
+    if len(sources) != 1:
+        raise RuntimeError(f"expected one pysatochip source for profile {profile}")
+    return sources[0]
+
+
 def select_runtime(profile):
     root = Path(__file__).resolve().parent.parent
-    if profile == "0.16":
-        manifest = root / "test-vectors/satochip/v0.16/sources.json"
+    source = select_source(profile)
+    if "cache_subdir" in source:
         cache = Path(os.environ.get("OMS_UPSTREAM_SRC_DIR", root / "build/upstream-src"))
-        sys.path.insert(0, str(cache / "pysatochip-49d1100"))
-    else:
-        manifest = root / "test-vectors/satochip/sources.json"
-    source = next(s for s in json.loads(manifest.read_text())["sources"] if s["project"] == "pysatochip")
+        runtime_root = cache / source["cache_subdir"]
+        if not runtime_root.is_dir():
+            raise RuntimeError(f"pinned {profile} runtime cache not found: {runtime_root}")
+        sys.path.insert(0, str(runtime_root))
     package = importlib.machinery.PathFinder.find_spec("pysatochip", sys.path)
     if package is None or not package.submodule_search_locations:
         raise RuntimeError("pinned pysatochip runtime not found")
     directory = Path(next(iter(package.submodule_search_locations))).parent
+    if "cache_subdir" in source and directory.resolve() != runtime_root.resolve():
+        raise RuntimeError(f"pysatochip profile selected the wrong cache: {directory}")
+    git_dir = directory / ".git"
+    if not git_dir.exists():
+        raise RuntimeError("pinned pysatochip source metadata not found")
+    commit = subprocess.check_output(
+        ["git", "-C", str(directory), "rev-parse", "HEAD"], text=True).strip()
+    if commit != source["commit"]:
+        raise RuntimeError("pysatochip source commit mismatch")
     for entry in source["files"]:
         if hashlib.sha256((directory / entry["path"]).read_bytes()).hexdigest() != entry["sha256"]:
             raise RuntimeError("pysatochip source digest mismatch")

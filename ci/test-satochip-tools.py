@@ -15,6 +15,15 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class Tools(unittest.TestCase):
+    @staticmethod
+    def source_for(profile):
+        manifest = ROOT / ("test-vectors/satochip/v0.16/sources.json"
+                           if profile == "0.16" else "test-vectors/satochip/sources.json")
+        sources = [s for s in json.loads(manifest.read_text())["sources"] if s["project"] == "pysatochip"]
+        if len(sources) != 1:
+            raise AssertionError(f"expected one pysatochip source for {profile}")
+        return sources[0]
+
     def test_cleanup_binds_identity_and_never_replays_unknown_reset(self):
         spec = importlib.util.spec_from_file_location("reference", ROOT / "ci/satochip-reference.py")
         reference = importlib.util.module_from_spec(spec)
@@ -73,19 +82,29 @@ class Tools(unittest.TestCase):
 
     def test_runtime_selection_and_digest_rejection(self):
         script = ROOT / "ci/satochip-reference.py"
-        for profile, tag in [("0.12", "v0.12.6"), ("0.16", "v0.18.5")]:
+        for profile in ("0.12", "0.16"):
+            tag = self.source_for(profile)["tag"]
             result = subprocess.run([sys.executable, str(script), "--profile", profile, "--check-runtime"], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), f"REFERENCE_RUNTIME_PASS {profile} {tag}")
         with tempfile.TemporaryDirectory() as scratch:
             cache = Path(os.environ.get("OMS_UPSTREAM_SRC_DIR", ROOT / "build/upstream-src"))
-            target = Path(scratch) / "pysatochip-49d1100"
-            shutil.copytree(cache / "pysatochip-49d1100" / "pysatochip", target / "pysatochip")
+            modern = self.source_for("0.16")
+            target = Path(scratch) / modern["cache_subdir"]
+            shutil.copytree(cache / modern["cache_subdir"], target)
             with (target / "pysatochip/CardConnector.py").open("a") as stream:
                 stream.write("\n# digest rejection test\n")
             result = subprocess.run([sys.executable, str(script), "--profile", "0.16", "--check-runtime"], env={**os.environ, "OMS_UPSTREAM_SRC_DIR": scratch}, capture_output=True)
             self.assertEqual(result.returncode, 1)
             self.assertNotIn(b"REFERENCE_RUNTIME_PASS", result.stdout)
+        legacy = self.source_for("0.12")
+        modern_path = cache / modern["cache_subdir"] / "pysatochip"
+        result = subprocess.run(
+            [sys.executable, str(script), "--profile", "0.12", "--check-runtime"],
+            env={**os.environ, "PYTHONPATH": str(modern_path.parent)},
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 1, legacy["commit"])
 
     def test_reference_pin_is_explicit_once_and_channel_loss_never_retries(self):
         sys.dont_write_bytecode = True

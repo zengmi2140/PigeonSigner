@@ -7,34 +7,55 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
+import sys
+
+sys.path.insert(0, str(ROOT / "ci"))
+from android_device_config import android_sdk_paths
 
 
 def output(*command):
     return subprocess.check_output(command, stderr=subprocess.STDOUT, text=True)
 
 
+def version_from_output(name, text):
+    match = re.search(r"(?<![0-9A-Za-z.+-])([0-9]+\.[0-9]+\.[0-9]+)(?![0-9A-Za-z.+-])", text)
+    assert match, "Could not parse %s version from: %s" % (name, text.strip())
+    return match.group(1)
+
+
 def main():
     pinned = json.loads((ROOT / "ci/toolchain.json").read_text())
-    gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev/gradle-8.13/bin/gradle"))
-    bindgen = os.environ.get("OMS_BINDGEN", str(Path.home() / ".local/share/oms-dev/uniffi-0.31.2/bin/uniffi-bindgen"))
+    gradle = os.environ.get("OMS_GRADLE", str(Path.home() / ".local/share/oms-dev" /
+                                                ("gradle-" + pinned["gradle"] + "/bin/gradle")))
+    bindgen = os.environ.get("OMS_BINDGEN", str(Path.home() / ".local/share/oms-dev" /
+                                                 ("uniffi-" + pinned["uniffi_bindgen"] + "/bin/uniffi-bindgen")))
     for name, path, env in (("Gradle", gradle, "OMS_GRADLE"), ("uniffi-bindgen", bindgen, "OMS_BINDGEN")):
         assert os.access(path, os.X_OK), "%s not found at %s; set %s (see docs/development/快速开始.md)" % (name, path, env)
     actual = {"rust": output("rustc", "--version").split()[1],
               "java": re.search(r'version "([^"]+)"', output("java", "-version")).group(1),
               "gradle": re.search(r"^Gradle ([^\s]+)", output(gradle, "--version"), re.M).group(1),
-              "uniffi_bindgen": output(bindgen, "--version").strip().split()[-1]}
-    sdk = Path(os.environ["ANDROID_HOME"])
+              "uniffi_bindgen": output(bindgen, "--version").strip().split()[-1],
+              "cargo_ndk": version_from_output("cargo-ndk", output("cargo", "ndk", "--version")),
+              "cargo_deny": version_from_output("cargo-deny", output("cargo", "deny", "--version"))}
     actual["ndk"] = re.search(r"Pkg.Revision\s*=\s*(\S+)", (Path(os.environ["ANDROID_NDK_HOME"]) / "source.properties").read_text()).group(1)
     for key, value in actual.items():
         assert value == pinned[key], "Toolchain drift: %s expected %s, actual %s" % (key, pinned[key], value)
+    rust_toolchain = (ROOT / "rust-toolchain.toml").read_text()
+    channel = re.search(r'(?m)^channel\s*=\s*"([^"]+)"', rust_toolchain)
+    assert channel and channel.group(1) == pinned["rust"], \
+        "Rust toolchain channel drift: expected %s" % pinned["rust"]
     catalog = (ROOT / "app-android/gradle/libs.versions.toml").read_text()
     for key in ("agp", "kotlin"):
         assert re.search(r'^' + key + r' = "' + re.escape(pinned[key]) + r'"$', catalog, re.M), "Pinned plugin drift: " + key
-    assert (sdk / ("build-tools/" + pinned["build_tools"]) / "aapt").is_file()
-    assert (sdk / ("platforms/android-" + pinned["compile_sdk"]) / "android.jar").is_file()
+    sdk_paths = android_sdk_paths()
+    assert sdk_paths["aapt"].is_file()
+    assert sdk_paths["android_jar"].is_file()
     config = (ROOT / "app-android/build.gradle.kts").read_text()
     assert 'buildToolsVersion = "' + pinned["build_tools"] + '"' in config
     assert 'ndkVersion = "' + pinned["ndk"] + '"' in config
+    compile_sdk = re.search(r"(?m)^\s*compileSdk\s*=\s*([0-9]+)\s*$", config)
+    assert compile_sdk and compile_sdk.group(1) == pinned["compile_sdk"], \
+        "Android compileSdk drift: expected %s" % pinned["compile_sdk"]
     report = ROOT / "build/reports/android-toolchain.json"
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps(pinned, indent=2) + "\n")
