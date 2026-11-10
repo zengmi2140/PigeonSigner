@@ -528,3 +528,72 @@ fn schnorr_policy_disabled_or_blocked_refuses_before_derivation() {
         assert_eq!(card.commands().len(), 4);
     }
 }
+
+#[test]
+fn transport_failure_is_reported_internal_and_completes_instead_of_interrupting() {
+    // First item: the transport dies on the item's first derivation command,
+    // before the card can render any verdict. The classification is
+    // ItemFailure::Internal, not an interrupt, so the caller cannot resume.
+    let (signer, _, card) = authorize(vec![Err(ChannelError::Transport)]);
+    let listener = RecordingListener::default();
+    let mut second = item();
+    second.id = 2;
+    let two_items = SigningPlan::new(vec![item(), second]).unwrap();
+    assert_eq!(
+        signer
+            .sign(&two_items, &listener, &CancellationToken::new())
+            .unwrap(),
+        SignOutcome::Completed,
+        "a transport failure is classified as internal instead of an interruption"
+    );
+    assert!(
+        listener
+            .results()
+            .iter()
+            .all(|result| { result.outcome == Err(ItemFailure::Internal) }),
+        "both items report internal, one per delivered result"
+    );
+    assert_eq!(
+        card.commands().len(),
+        5,
+        "the transport dies on the first item derivation, the failed transmit included"
+    );
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+    assert!(signer.session_is_closed_and_zeroized());
+    assert_eq!(
+        signer.sign(&plan(), &listener, &CancellationToken::new()),
+        Err(SignerError::SessionEnded),
+        "either way the closed signer session needs a fresh authorization"
+    );
+    drop(signer);
+
+    // Middle item: the first signature is fully produced and delivered, then
+    // the second item's derivation loses the transport. The verified result is
+    // still reported, the remaining items become internal, and the outcome is
+    // still Completed rather than an interruption the flow could resume.
+    let (signer, _, card) = authorize(vec![
+        response(&["first_tap", "root_response_counter_6"]),
+        response(&["first_tap", "account_response_counter_8"]),
+        response(&["first_tap", "parent_response_counter_10"]),
+        response(&["first_tap", "input_key_response_counter_12"]),
+        response(&["first_tap", "signature_low_s_response_counter_14"]),
+        Err(ChannelError::Transport),
+    ]);
+    signer.get_account(&"m/84h/1h/0h".parse().unwrap()).unwrap();
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer
+            .sign(&two_items, &listener, &CancellationToken::new())
+            .unwrap(),
+        SignOutcome::Completed
+    );
+    assert_eq!(
+        listener.results()[0].outcome.as_ref().unwrap().bytes,
+        bytes(&["signing", "normalized_from_high_s"])
+    );
+    assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
+    assert_eq!(card.remaining_responses(), 0);
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+}

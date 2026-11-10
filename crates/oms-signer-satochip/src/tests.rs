@@ -1453,6 +1453,136 @@ fn signer_interrupts_without_current_callback_and_cancel_closes_between_items() 
     assert!(signer.session_is_closed_and_zeroized());
 }
 
+#[test]
+fn transport_failure_is_reported_internal_and_completes_instead_of_interrupting() {
+    use oms_signer_api::Signer;
+
+    // First item: the transport dies on the item's first derivation command,
+    // before the card can render any verdict. The classification is
+    // ItemFailure::Internal, not an interrupt, so the caller cannot resume.
+    let (signer, card) = authorized_signer(vec![Err(ChannelError::Transport)]);
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![signer_vector_item(0), signer_vector_item(1)])
+                .expect("two-item plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Completed),
+        "a transport failure is classified as internal instead of an interruption"
+    );
+    assert_eq!(listener.results()[0].id, 0);
+    assert_eq!(listener.results()[0].outcome, Err(ItemFailure::Internal));
+    assert_eq!(listener.results()[1].id, 1);
+    assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
+    assert_eq!(
+        card.commands().len(),
+        5,
+        "the transport dies on the first item derivation after the authorized prefix"
+    );
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+    assert!(signer.session_is_closed_and_zeroized());
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![signer_vector_item(0)]).expect("plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Err(SignerError::SessionEnded),
+        "either way the closed signer session needs a fresh authorization"
+    );
+    drop(signer);
+
+    // Middle item: the first signature is fully produced and delivered, then
+    // the second item's derivation loses the transport. The verified result is
+    // still reported, the remaining items become internal, and the outcome is
+    // still Completed rather than an interruption the flow could resume.
+    let responses = vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+        signer_vector_response(&["signing", "input_key_encrypted_response_counter_10"]),
+        signer_vector_response(&["signing", "signature_encrypted_response_counter_12"]),
+        Err(ChannelError::Transport),
+    ];
+    let (signer, card) = authorized_signer(responses);
+    let account_path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    signer.get_account(&account_path).expect("account check");
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(
+            &SigningPlan::new(vec![signer_vector_item(0), signer_vector_item(1)])
+                .expect("two-item plan"),
+            &listener,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    assert_eq!(
+        listener.results()[0]
+            .outcome
+            .as_ref()
+            .expect("first signature")
+            .bytes,
+        signer_vector_bytes(&["signing", "signature_der"])
+    );
+    assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
+    assert_eq!(card.remaining_responses(), 0);
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+}
+
+#[test]
+fn transport_during_the_account_check_is_internal_not_a_disconnect() {
+    use oms_signer_api::Signer;
+
+    // The renewal path hits the same classification: a transport failure while
+    // reading the account reports Internal, which the wallet session layer maps
+    // to a security failure (and erases the session PIN) rather than the
+    // communication-failure classification the same event gets during a tap.
+    let (signer, card) = authorized_signer(vec![Err(ChannelError::Transport)]);
+    let account_path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    assert_eq!(
+        signer.get_account(&account_path),
+        Err(SignerError::Internal),
+        "transport loss during the account check is not a resumable disconnect either"
+    );
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+}
+
+#[test]
+fn disconnected_mid_plan_interrupts_while_transport_completes_with_internal() {
+    use oms_signer_api::Signer;
+
+    // The same mid-tap loss of the card produces a resumable interruption when
+    // the channel reports Disconnected, but a terminal internal classification
+    // when it reports the generic Transport failure.
+    for (error, expected) in [
+        (
+            ChannelError::Disconnected,
+            SignOutcome::Interrupted(InterruptReason::Disconnected),
+        ),
+        (ChannelError::Transport, SignOutcome::Completed),
+    ] {
+        let (signer, card) = authorized_signer(vec![Err(error)]);
+        let listener = RecordingListener::default();
+        assert_eq!(
+            signer.sign(
+                &SigningPlan::new(vec![signer_vector_item(0), signer_vector_item(1)])
+                    .expect("two-item plan"),
+                &listener,
+                &CancellationToken::new(),
+            ),
+            Ok(expected)
+        );
+        assert!(!card.is_connected());
+        assert!(signer.session_is_closed_and_zeroized());
+    }
+}
+
 fn bootstrap_responses() -> Vec<Result<Vec<u8>, ChannelError>> {
     vec![
         Ok(with_status(Vec::new(), 0x9000)),

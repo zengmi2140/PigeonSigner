@@ -178,6 +178,47 @@ fn backend_refusal_rejects_the_flow() {
     );
 }
 
+/// I06 probe: the Satochip backend classifies a mid-plan transport failure as
+/// `ItemFailure::Internal` and reports `SignOutcome::Completed`. The rejection
+/// dominates the verified progress, so the flow ends terminally even though one
+/// signature already passed verification — unlike an interruption, there is no
+/// resume; recovery is a fresh flow from re-import.
+#[test]
+fn internal_failure_after_a_verified_signature_rejects_the_flow_without_resume() {
+    let signer = TestSeedSigner::new();
+    let mut flow = flow_at_signing(&signer, 2);
+    signer.set_faults(Faults {
+        fail_at: Some((1, ItemFailure::Internal)),
+        ..Faults::default()
+    });
+    flow.sign(&signer, &CancellationToken::new()).expect("sign");
+    assert_eq!(
+        flow.state(),
+        &FlowState::Rejected(Rejection::BackendRefused {
+            id: 1,
+            failure: ItemFailure::Internal
+        })
+    );
+    assert_eq!(
+        verified_ids(&flow),
+        [0],
+        "the verified signature is kept for the record but cannot be exported from here"
+    );
+    assert!(matches!(
+        flow.resume(),
+        Err(FlowError::InvalidTransition(FlowState::Rejected(_)))
+    ));
+    flow.close();
+    assert_eq!(flow.state(), &FlowState::Closed);
+
+    // The only recovery is a fresh flow: full re-import, review and confirm.
+    let mut fresh = flow_at_signing(&signer, 2);
+    fresh
+        .sign(&signer, &CancellationToken::new())
+        .expect("sign");
+    assert_eq!(fresh.state(), &FlowState::Export);
+}
+
 #[test]
 fn cancellation_closes_the_flow_and_drops_late_results() {
     let signer = TestSeedSigner::new();
