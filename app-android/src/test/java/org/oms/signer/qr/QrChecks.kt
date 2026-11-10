@@ -102,6 +102,19 @@ fun main() {
     check(bridge.receivePart(ur(FountainEncoder.Part(1,4096,4096,1,ByteArray(1)))) is CodecResult.Progress)
     bridge.startDecode(QrFormat.BBQR,qrBudget())
     check(bridge.receivePart("B\$2PZZZYAA") is CodecResult.Progress)
+    // A custom part budget is the codec's responsibility: the two-char header
+    // cannot exceed 1295, so only a smaller budget binds BBQr below that. The
+    // codec folds an over-budget part count into Malformed (the same bounded()
+    // guard as a bad index), while the core reports Specter's over-budget total
+    // as TooLarge; both fail closed, only the reported reason differs.
+    val twoParts=QrCodecBridge();twoParts.startDecode(QrFormat.BBQR,qrBudget().copy(maxParts=2u))
+    check(twoParts.receivePart("B\$2P0200AA") is CodecResult.Progress)
+    twoParts.startDecode(QrFormat.BBQR,qrBudget().copy(maxParts=2u))
+    check(twoParts.receivePart("B\$2P0300AA")==CodecResult.Malformed)
+    val belowFormatMax=QrCodecBridge();belowFormatMax.startDecode(QrFormat.BBQR,qrBudget().copy(maxParts=1294u))
+    check(belowFormatMax.receivePart("B\$2PZZZYAA")==CodecResult.Malformed)
+    val formatMax=QrCodecBridge();formatMax.startDecode(QrFormat.BBQR,qrBudget().copy(maxParts=4096u))
+    check(formatMax.receivePart("B\$2PZZZYAA") is CodecResult.Progress)
     val bomb=byteArrayOf(0x85.toByte(),1,2,0x18,100,1,0x5a,0x7f,-1,-1,-1)
     bridge.startDecode(QrFormat.UR,qrBudget())
     val malformed="ur:crypto-psbt/1-2/"+Bytewords.encode(bomb,Bytewords.Style.MINIMAL)

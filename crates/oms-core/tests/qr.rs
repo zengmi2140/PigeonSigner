@@ -338,6 +338,80 @@ fn cumulative_encoded_bytes_exact_limit_then_one_over() {
     );
 }
 #[test]
+fn specter_part_count_is_checked_by_the_core_at_the_budget_boundary() {
+    let max = QrLimits::default().max_parts as usize;
+    let (mut s, _) = scanner();
+    let g = s.restart(0);
+    // At the budget the header is accepted and counted; one part of 4096 is 0%.
+    assert_eq!(
+        s.receive(g, &format!("p1of{max} YQ=="), 0)
+            .expect("at the part budget"),
+        ScanEvent::Progress(0)
+    );
+    let g = s.restart(1);
+    assert_eq!(
+        s.receive(g, &format!("p1of{} YQ==", max + 1), 1),
+        Err(ScanError::TooLarge),
+        "one part over the budget is rejected before anything is cached"
+    );
+    // Header shapes that are malformed rather than over budget.
+    for frame in [
+        "p0of1 YQ==",
+        "p1of0 YQ==",
+        "p2of1 YQ==",
+        "pof1 YQ==",
+        "p1of YQ==",
+        "p1of2 ",
+        "p1of2 YQ==!",
+        "p1of2 YQ== YQ==",
+    ] {
+        let g = s.restart(2);
+        assert_eq!(s.receive(g, frame, 2), Err(ScanError::Malformed), "{frame}");
+    }
+}
+
+#[test]
+fn bbqr_total_is_bounded_by_its_two_char_header_and_checked_by_the_codec() {
+    // The BBQr header carries total and index in exactly two base36 characters,
+    // so the format's own maximum total is 1295 — below the core's 4096 part
+    // budget. The core therefore only sanity-checks the header, and a custom
+    // smaller part budget is enforced by the platform codec, which receives the
+    // limits in start_decode.
+    assert!(1295 < QrLimits::default().max_parts as usize);
+    let (mut s, _) = scanner();
+    let g = s.restart(0);
+    assert_eq!(
+        s.receive(g, "B$2PZZZYAA", 0)
+            .expect("format maximum total passes the core header check"),
+        ScanEvent::Progress(1)
+    );
+    // Header shapes the core rejects itself.
+    for frame in [
+        "B$2P0000AA",
+        "B$2P0101AA",
+        "B$2J0100AA",
+        "B$3P0100AA",
+        "B$2P",
+    ] {
+        let g = s.restart(1);
+        assert_eq!(s.receive(g, frame, 1), Err(ScanError::Malformed), "{frame}");
+    }
+    // A codec that reports more received parts than the core budget is a
+    // contract violation, not a slow scan.
+    let (mut s, c) = scanner();
+    let g = s.restart(0);
+    *c.next.lock().expect("test fixture or lock") = Some(Ok(PartProgress::InProgress {
+        percent: 50,
+        received: QrLimits::default().max_parts + 1,
+    }));
+    assert_eq!(
+        s.receive(g, "B$2P0200AA", 0),
+        Err(ScanError::Codec),
+        "the codec cannot exceed the core part budget"
+    );
+}
+
+#[test]
 fn ur_dedup_count_exact_limit_then_one_over() {
     let (mut s, _) = scanner();
     let g = s.restart(0);
