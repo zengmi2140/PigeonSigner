@@ -46,5 +46,24 @@ fun main() {
     }
     val closed=SeedFrameScanner();closed.close();val bytes=byteArrayOf(1,2,3)
     check(closed.scan(bytes,1,3)==SeedFrameResult.CLOSED);check(bytes.all {it==0.toByte()})
-    println("PASS: strided/cropped/rotated luma; success/error wiping; native seed image import and transfer/close isolation")
+    // The seed and card-initialization scanners are twins: same result mapping,
+    // same frame wipe and same closed behaviour. Keep them in step: a fix
+    // applied to one without the other must fail here.
+    for(frame in arrayOf(ByteArray(64),ByteArray(240*240) {0x7f})) {
+        val seed=SeedFrameScanner();val card=CardInitFrameScanner()
+        try {
+            val seedBytes=frame.copyOf();val cardBytes=frame.copyOf()
+            val seedResult=seed.scan(seedBytes,240,240)
+            val cardResult=card.scan(cardBytes,240,240)
+            check(seedResult==cardResult) { "twin scanners disagree: $seedResult vs $cardResult" }
+            check(seedResult==SeedFrameResult.NO_CODE||seedResult==SeedFrameResult.INVALID_FRAME) { "unexpected $seedResult" }
+            check(seedBytes.all { it==0.toByte() }) { "seed scanner left frame bytes" }
+            check(cardBytes.all { it==0.toByte() }) { "card init scanner left frame bytes" }
+        } finally {seed.close();card.close()}
+        val closedSeed=byteArrayOf(1,2,3);val closedCard=byteArrayOf(4,5,6)
+        check(seed.scan(closedSeed,1,3)==SeedFrameResult.CLOSED)
+        check(card.scan(closedCard,1,3)==SeedFrameResult.CLOSED)
+        check(closedSeed.all { it==0.toByte() }&&closedCard.all { it==0.toByte() })
+    }
+    println("PASS: strided/cropped/rotated luma; success/error wiping; native seed image import and transfer/close isolation; seed and card-init scanner parity")
 }
