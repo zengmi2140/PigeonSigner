@@ -274,8 +274,16 @@ impl WalletSession {
     }
 }
 
-/// Only transport loss may keep the session PIN; any card or protocol answer
-/// that rejected the tap erases it so the next tap requires explicit entry.
+/// Whether a failed authorization attempt may keep the retained session PIN.
+/// Errors that carry no card or protocol verdict on this tap keep the PIN:
+/// `CardChannelFailed` loses the channel before the verdict is known, `Busy`
+/// refuses before any PIN APDU is sent, and `InvalidState` / `SessionEnded`
+/// mark stale or finished attempts whose erase guards below (live session,
+/// current revision, same card, current generation) cannot apply, so a stale
+/// failure never erases a newer PIN and an ended session retains nothing
+/// usable. Any verdict on the PIN or the card identity — PIN rejected or
+/// blocked, identity, wallet or profile mismatch, security failure — erases
+/// the PIN so the next tap requires explicit entry.
 fn session_pin_survives(error: &SessionError) -> bool {
     matches!(
         error,

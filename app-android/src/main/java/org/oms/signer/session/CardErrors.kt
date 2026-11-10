@@ -64,7 +64,10 @@ internal val cardTrustDisclosure = listOf(
     "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。每个会话第一次贴卡时卡片身份未经认证，之后本会话只接受同一张卡。",
 )
 
-/** Mirrors Rust: only transport loss keeps the session PIN; anything else erases it. */
+/** Mirrors Rust `session_pin_survives`: failures with no card verdict on this tap keep the session
+ *  PIN — transport loss, a busy preflight before any PIN APDU, a stale `InvalidState`, or an ended
+ *  session whose erase guard cannot apply (an ended session retains nothing usable). Card verdicts
+ *  such as a PIN rejection or identity mismatch erase it, forcing explicit re-entry. */
 internal fun cardSessionPinKeptAfter(failure: Exception): Boolean = when (failure) {
     is SessionException.CardChannelFailed,
     is SessionException.Busy,
