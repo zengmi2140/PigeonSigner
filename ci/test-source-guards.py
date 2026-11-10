@@ -39,6 +39,8 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
             raise SystemExit(f"{name}: unexpected exit {result.returncode}\n{result.stdout}{result.stderr}")
         print(f"PASS {name}")
 
+    check("unmodified tree passes", {})
+
     entropy = "crates/oms-signer-seed/src/entropy.rs"
     denied = "getrandom outside oms-signer-satochip and the seed entropy entry point"
     check("approved entropy file", {entropy: "use getrandom;\n"})
@@ -53,6 +55,12 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     for trait in ("Clone", "Copy", "Debug"):
         check(f"single-line {trait} derive rejected", {secret: redacted + f"#[derive({trait})]\nstruct Probe;\n"}, derive_denied)
         check(f"multiline {trait} derive rejected", {secret: redacted + f"#[derive(\n    PartialEq,\n    {trait},\n)]\nstruct Probe;\n"}, derive_denied)
+    display_denied = "implements Clone/Display or calls to_string on secrets"
+    check("display impl outside secret module allowed", {"crates/oms-core/src/display_probe.rs": "impl std::fmt::Display for Probe {}\nfn probe(v: String) -> String { v.to_string() }\n"})
+    check("display impl in secret rejected", {secret: redacted + "impl std::fmt::Display for Probe {}\n"}, display_denied)
+    check("clone impl in secret rejected", {secret: redacted + "impl Clone for Probe {}\n"}, display_denied)
+    check("to_string call in secret rejected", {secret: redacted + "fn probe(v: &Probe) -> String { v.to_string() }\n"}, display_denied)
+    check("secret without redacted rejected", {secret: "pub struct Probe { value: Vec<u8> }\n"}, "has no redacted Debug output")
     label = '"PigeonSigner/bip39-entropy/phone+card/v1"'
     label_denied = "card entropy domain label outside seed entropy or secret"
     construction_denied = "direct ExternalEntropy construction outside seed entropy or secret"
@@ -76,3 +84,14 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"}, "card initialization seed transfer outside oms-ffi")
     check("qualified card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { T::into_card_initialization_seed(v); }\n"}, "card initialization seed transfer outside oms-ffi")
     check("card seed transfer reference in seed rejected", {"crates/oms-signer-seed/src/seed_transfer_probe.rs": "let callback = T::into_card_initialization_seed;\n"}, "card initialization seed transfer outside oms-ffi")
+
+    mnemonic_denied = "test mnemonic outside oms-signer-seed-testing"
+    fault_denied = "fault injection outside oms-signer-seed-testing"
+    check("test mnemonic in product src rejected", {"crates/oms-core/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'}, mnemonic_denied)
+    check("capitalized test mnemonic rejected", {"crates/oms-core/src/mnemonic_probe.rs": 'const WORD: &str = "Abandon";\n'}, mnemonic_denied)
+    check("fault type in product src rejected", {"crates/oms-core/src/fault_probe.rs": "struct FaultProbe;\n"}, fault_denied)
+    check("fail_at in product src rejected", {"crates/oms-core/src/fault_probe.rs": "fn fail_at() {}\n"}, fault_denied)
+    check("test mnemonic allowed in seed testing src", {"crates/oms-signer-seed-testing/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
+    check("fault injection allowed in seed testing src", {"crates/oms-signer-seed-testing/src/fault_probe.rs": "struct FaultProbe;\nfn fail_at() {}\n"})
+    check("test mnemonic allowed in oms-cli src", {"crates/oms-cli/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
+    check("test mnemonic allowed in crate tests", {"crates/oms-core/tests/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
