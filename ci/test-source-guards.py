@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise randomness source guardrails in a disposable source-tree copy."""
+"""Exercise source guardrails in a disposable source-tree copy."""
 
 import shutil
 import subprocess
@@ -47,6 +47,12 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("seed tests rejected", {"crates/oms-signer-seed/tests/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("rand rejected even in entropy", {entropy: "use rand::random;\n"}, "unapproved random number source")
     secret = "crates/oms-signer-seed/src/secret.rs"
+    redacted = 'const REDACTED: &str = "<redacted>";\n'
+    derive_denied = "derives Clone/Copy/Debug on a secret type"
+    check("allowed multiline derive", {secret: redacted + "#[derive(\n    PartialEq,\n    Eq,\n)]\nstruct Probe;\n"})
+    for trait in ("Clone", "Copy", "Debug"):
+        check(f"single-line {trait} derive rejected", {secret: redacted + f"#[derive({trait})]\nstruct Probe;\n"}, derive_denied)
+        check(f"multiline {trait} derive rejected", {secret: redacted + f"#[derive(\n    PartialEq,\n    {trait},\n)]\nstruct Probe;\n"}, derive_denied)
     label = '"PigeonSigner/bip39-entropy/phone+card/v1"'
     label_denied = "card entropy domain label outside seed entropy or secret"
     construction_denied = "direct ExternalEntropy construction outside seed entropy or secret"

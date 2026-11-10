@@ -70,7 +70,7 @@ fi
 # 4. Secret types live in `secret` modules: no Clone, no derived Debug, no to_string.
 secret_files=$(find crates -path '*/src/*' \( -name 'secret.rs' -o -path '*/src/secret/*' \) -name '*.rs' | sort)
 for file in $secret_files; do
-    if found '#\[derive\([^)]*\b(Clone|Copy|Debug)\b' "$file"; then
+    if found -U '#\[derive\([^)]*\b(Clone|Copy|Debug)\b' "$file"; then
         fail "$file derives Clone/Copy/Debug on a secret type"
     fi
     if found 'impl[^{]*\bClone\b for|\.to_string\(\)|impl[^{]*\bDisplay\b for' "$file"; then
