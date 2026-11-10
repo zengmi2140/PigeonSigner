@@ -60,6 +60,8 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
     val entered = IntArray(24) { -1 }
     val passphrases = mutableListOf<ByteArray>()
     var material: FakeMaterial? = null
+    /** Test probe: makes the material handed to the completion callback fail account(). */
+    var materialAccountFailure: Exception? = null
     override fun regenerate(wordCount: Int) {
         regenerations++
         count = wordCount
@@ -76,7 +78,7 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
         passphrases += confirmation
         check(network == expectedNetwork && account == 0u)
         if (!passphrase.contentEquals(confirmation)) throw CardInitException.PassphraseMismatch()
-        return FakeMaterial(network).also { material = it }
+        return FakeMaterial(network).also { material = it; it.accountFailure = materialAccountFailure }
     }
     override fun cancel() { cancels++ }
     companion object {
@@ -91,6 +93,9 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
     var passphrase: ByteArray? = null
     var checksumFails = false
     var finishes = 0
+    var material: FakeMaterial? = null
+    /** Test probe: makes the material handed to the completion callback fail account(). */
+    var materialAccountFailure: Exception? = null
     /** Shifts read-back values so checks can tell Rust's answer from the tapped candidate. */
     var readbackShift = 0
     var resultNetwork = expectedNetwork
@@ -115,7 +120,7 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
     override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
         this.passphrase = passphrase
         check(network == expectedNetwork && account == 0u)
-        return FakeMaterial(resultNetwork)
+        return FakeMaterial(resultNetwork).also { material = it; it.accountFailure = materialAccountFailure }
     }
     override fun cancel() { cancels++ }
 }
@@ -126,9 +131,14 @@ private class FakeMaterial(private val network: AppNetwork = AppNetwork.SIGNET) 
     val sessions = mutableListOf<FakeSession>()
     var nextSession: () -> FakeSession = { FakeSession() }
     var beginFailure: Exception? = null
+    /** Test probe: stands in for an abnormal FFI failure of the infallible Rust `account()`. */
+    var accountFailure: Exception? = null
     override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort = nextSession().also { sessions += it }
-    override fun account() = CardInitAccount(network, 0u, if (network == AppNetwork.BITCOIN) "m/84h/0h/0h" else "m/84h/1h/0h",
-        byteArrayOf(0x64, 0xd6.toByte(), 0xb6.toByte(), 0x90.toByte()), "tpub", ByteArray(33))
+    override fun account(): CardInitAccount {
+        accountFailure?.let { failure -> throw failure }
+        return CardInitAccount(network, 0u, if (network == AppNetwork.BITCOIN) "m/84h/0h/0h" else "m/84h/1h/0h",
+            byteArrayOf(0x64, 0xd6.toByte(), 0xb6.toByte(), 0x90.toByte()), "tpub", ByteArray(33))
+    }
     override fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort {
         beginFailure?.let { beginFailure = null; throw it }
         kinds += kind
@@ -1138,6 +1148,73 @@ private fun startupUseChecks() = runBlocking {
     check(outdated.state.value.startupRiskAcknowledged)
 }
 
+/** An abnormal account() failure escapes the completion dispatch; the flow keeps the material until it is closed. */
+private fun generationAccountFailureEscapesTheDispatch(words: List<String>) {
+    val rig = Rig(words)
+    rig.generateAndVerify()
+    val generation = rig.generation()
+    generation.materialAccountFailure = IllegalStateException("account probe")
+    val publishes = rig.host.publishes
+    val failure = runCatching { rig.flow.skipPassphrase(); rig.host.drain() }.exceptionOrNull()
+    check(failure is IllegalStateException) { "the callback exception escapes the dispatch, as the production host would crash on it" }
+    check(rig.host.publishes == publishes && rig.view.stage == CardInitStage.PASSPHRASE_CHOICE) { "no stage is published and the flow stays on the pre-material stage" }
+    check(generation.erased && generation.closes == 1) { "the generation entry is disposed before the failing callback" }
+    val material = checkNotNull(generation.material)
+    check(material.cancels == 0 && material.closes == 0) { "the material handle is retained undisposed in flow state" }
+    // The derivation cannot rerun: without the generation entry, re-entry words are ignored.
+    check(rig.flow.back()) { "back leaves the passphrase choice for re-entry" }
+    check(rig.view.stage == CardInitStage.REENTER)
+    rig.enterWord(0)
+    check(rig.view.position == 0 && rig.host.queue.isEmpty()) { "re-entry cannot rerun the derivation without the generation entry" }
+    // Leaving the page hands the retained material to the controller for revoke and close.
+    val handles = rig.flow.close()
+    check(handles == listOf<AutoCloseable>(material)) { "close() still owns the retained material" }
+    check(CardInitFlow.disposeAllChecked(handles)) { "the retained material revokes and closes cleanly" }
+    check(material.erased && material.closes == 1)
+}
+
+/** The backup path has no back route off the passphrase choice after an account() failure. */
+private fun backupAccountFailureEscapesTheDispatch(words: List<String>) {
+    val rig = Rig(words)
+    rig.flow.chooseBackup(); rig.host.drain()
+    val entry = rig.ports.backups.single()
+    rig.flow.startBackupWords(12); rig.host.drain()
+    for (position in 0 until 12) rig.enterWord(position * 3)
+    rig.flow.confirmBackupWords(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE)
+    entry.materialAccountFailure = IllegalStateException("account probe")
+    val publishes = rig.host.publishes
+    val failure = runCatching { rig.flow.skipPassphrase(); rig.host.drain() }.exceptionOrNull()
+    check(failure is IllegalStateException) { "the callback exception escapes the dispatch, as the production host would crash on it" }
+    check(rig.host.publishes == publishes && rig.view.stage == CardInitStage.PASSPHRASE_CHOICE) { "no stage is published and the flow stays on the pre-material stage" }
+    check(entry.erased && entry.closes == 1) { "Rust ends the entry whether or not derivation succeeds" }
+    check(entry.passphrase?.all { it == 0.toByte() } == true) { "the passphrase scratch is zeroed by cleanup even when the callback fails" }
+    val material = checkNotNull(entry.material)
+    check(material.cancels == 0 && material.closes == 0) { "the material handle is retained undisposed in flow state" }
+    check(!rig.flow.back()) { "the backup source has no back route off the passphrase choice" }
+    rig.flow.skipPassphrase()
+    check(rig.host.queue.isEmpty()) { "a rerun without the entry is a no-op" }
+    val handles = rig.flow.close()
+    check(handles == listOf<AutoCloseable>(material)) { "close() still owns the retained material" }
+    check(CardInitFlow.disposeAllChecked(handles)) { "the retained material revokes and closes cleanly" }
+    check(material.erased && material.closes == 1)
+}
+
+/** A result that arrives after the flow closed is discarded and disposed, never reaching account(). */
+private fun accountFailureIsMootAfterTheFlowCloses(words: List<String>) {
+    val rig = Rig(words)
+    rig.generateAndVerify()
+    val generation = rig.generation()
+    generation.materialAccountFailure = IllegalStateException("account probe")
+    rig.flow.skipPassphrase()
+    val handles = rig.flow.close()
+    check(generation in handles) { "the in-flight generation is handed to the controller" }
+    check(CardInitFlow.disposeAllChecked(handles)) { "the controller revokes and closes the in-flight handles" }
+    rig.host.drain()
+    check(generation.material?.erased == true && generation.material?.closes == 1) { "the late material is disposed on the discard path" }
+    check(rig.flow.close().isEmpty()) { "a second close owns nothing" }
+}
+
 fun main() {
     startupUseChecks()
     val profilePorts = FakePorts()
@@ -1162,6 +1239,9 @@ fun main() {
         println("PASS: Android flow and FFI with 0.16 simulator")
     }
     generatedWriteCompletes(words)
+    generationAccountFailureEscapesTheDispatch(words)
+    backupAccountFailureEscapesTheDispatch(words)
+    accountFailureIsMootAfterTheFlowCloses(words)
     reentryMismatchBlocks(words)
     regenerationInvalidatesReentry(words)
     randomFailureStops(words)
