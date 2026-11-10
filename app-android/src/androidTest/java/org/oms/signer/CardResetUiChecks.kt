@@ -166,9 +166,8 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.click("初始化这张卡")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardReset == null }
     readyReset(test, "PASS: reset confirmation, five rounds, duplicate tap, read-only verification and initialization routing; scenario=$scenario")
-    ui.click("结束会话")
-    ui.await { host.state.value.endConfirmation }
-    ui.click("结束并退出")
+    // Initialization returns through a new process; verify that route separately.
+    test.runOnMainSync { host.background() }
     SystemClock.sleep(15000)
     error("reset UI process survived shutdown")
 }
