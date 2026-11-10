@@ -67,7 +67,11 @@ mod initialization_tests;
 mod factory_reset_tests;
 
 mod qr;
-pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate};
+pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate, qr_budget};
+
+#[cfg(test)]
+#[path = "../tests/unit/qr.rs"]
+mod qr_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/entropy.rs"]

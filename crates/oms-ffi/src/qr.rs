@@ -45,7 +45,7 @@ pub trait QrCodec: Send + Sync {
     fn next_ur_part(&self) -> Option<String>;
     fn stop_ur_encode(&self);
 }
-struct Adapter(Box<dyn QrCodec>);
+pub(crate) struct Adapter(pub(crate) Box<dyn QrCodec>);
 impl CoreCodec for Adapter {
     fn start_decode(&self, f: oms_core::MultiPartFormat, l: oms_core::QrLimits) {
         self.0.start_decode(
