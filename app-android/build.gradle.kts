@@ -115,6 +115,10 @@ val buildRust by tasks.registering(Exec::class) {
     inputs.file(rootDir.parentFile.resolve("Cargo.lock"))
     inputs.file(rootDir.parentFile.resolve("Cargo.toml"))
     inputs.file(rootDir.parentFile.resolve("scripts/build-android.sh"))
+    // The script reads tool versions (bindgen, NDK) and cargo reads the pinned
+    // toolchain; both must re-run the native build when they change.
+    inputs.file(rootDir.parentFile.resolve("ci/toolchain.json"))
+    inputs.file(rootDir.parentFile.resolve("rust-toolchain.toml"))
     outputs.dir("src/main/generated")
     outputs.dir("src/main/jniLibs")
 }
