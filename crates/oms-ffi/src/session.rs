@@ -328,6 +328,7 @@ impl WalletSession {
         let _operation = WalletOperation::new(self);
         previous.close(true);
 
+        let mut entered = entered;
         let mut pending_authorization: Option<Arc<CardAuthorization>> = None;
         let result = (|| {
             let (_, identity) = card_identity(&backend.trusted_authentikey, backend.profile)?;
@@ -352,6 +353,9 @@ impl WalletSession {
                 .install_authorization(generation, authorization)
                 .map_err(|_| SessionError::InvalidState)?;
             pending_authorization = None;
+            if let Some(pin) = entered.take() {
+                backend.remember_pin(pin);
+            }
             Ok(())
         })();
         if let Some(authorization) = pending_authorization {
@@ -359,10 +363,21 @@ impl WalletSession {
         } else if result.is_err() {
             oms_signer_api::CardChannel::close(channel.as_ref());
         }
-        match (&result, entered) {
-            (Ok(()), Some(pin)) => backend.remember_pin(pin),
-            (Err(error), None) if !session_pin_survives(error) => backend.forget_pin(),
-            _ => {}
+        if let Err(error) = &result
+            && !session_pin_survives(error)
+        {
+            let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(state) = guard.as_ref()
+                && state.running
+                && self.revision.load(Ordering::SeqCst) == revision
+                && state
+                    .backend
+                    .card()
+                    .is_ok_and(|card| Arc::ptr_eq(&card, &backend))
+                && backend.is_generation_current(generation)
+            {
+                backend.forget_pin();
+            }
         }
         result
     }

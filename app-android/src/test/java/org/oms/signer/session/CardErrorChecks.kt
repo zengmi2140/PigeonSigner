@@ -60,6 +60,9 @@ fun main() {
     check(cardTrustDisclosure.none { it.contains("真实资产安全") || it.contains("资金安全") })
 
     check(cardSessionPinKeptAfter(SessionException.CardChannelFailed())) { "a lost tag keeps the session PIN" }
+    check(cardSessionPinKeptAfter(SessionException.Busy()))
+    check(cardSessionPinKeptAfter(SessionException.InvalidState()))
+    check(cardSessionPinKeptAfter(SessionException.SessionEnded()))
     for (failure in listOf(
         SessionException.CardPinRejected(),
         SessionException.CardPinBlocked(),

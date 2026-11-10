@@ -106,6 +106,89 @@ struct RecordingAccountSigner {
     paths: Mutex<Vec<DerivationPath>>,
 }
 
+struct AccountGateSigner {
+    seed: TestSeedSigner,
+    started: Mutex<Option<mpsc::Sender<()>>>,
+    release: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl Signer for AccountGateSigner {
+    fn capabilities(&self) -> Capabilities {
+        self.seed.capabilities()
+    }
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        if let Some(started) = self.started.lock().unwrap().take() {
+            started.send(()).unwrap();
+            let (lock, wake) = &*self.release;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                released = wake.wait(released).unwrap();
+            }
+        }
+        self.seed.get_account(path)
+    }
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        self.seed.sign(plan, listener, cancel)
+    }
+}
+
+#[test]
+fn cancelled_card_account_change_depends_on_commit_order() {
+    let seed = TestSeedSigner::new();
+    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    let wallet = wallet_with_card_backend(&seed, Arc::clone(&backend));
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let signer = Arc::new(AccountGateSigner {
+        seed: TestSeedSigner::new(),
+        started: Mutex::new(Some(started_tx)),
+        release: Arc::clone(&release),
+    });
+    let channel = Arc::new(ProbeState::default());
+    install_fake_authorization(
+        &backend,
+        signer,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&channel)))),
+        || {},
+    );
+    let worker_wallet = Arc::clone(&wallet);
+    let worker = std::thread::spawn(move || worker_wallet.change_account(1));
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("account derivation started");
+    assert_eq!(wallet.snapshot().unwrap().account, 0);
+    wallet.close_card_authorization().unwrap();
+    assert!(channel.closed.load(Ordering::SeqCst));
+    let (lock, wake) = &*release;
+    *lock.lock().unwrap() = true;
+    wake.notify_one();
+    assert!(worker.join().unwrap().is_err());
+    assert_eq!(
+        wallet.snapshot().unwrap().account,
+        0,
+        "revocation before commit preserves account"
+    );
+
+    install_fake_authorization(
+        &backend,
+        Arc::new(TestSeedSigner::new()),
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::new(ProbeState::default())))),
+        || {},
+    );
+    wallet.change_account(1).unwrap();
+    wallet.close_card_authorization().unwrap();
+    assert_eq!(
+        wallet.snapshot().unwrap().account,
+        1,
+        "revocation after commit does not undo the account change"
+    );
+}
+
 impl Signer for RecordingAccountSigner {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
@@ -1403,6 +1486,168 @@ fn session_pin_tap_without_a_session_pin_sends_nothing() {
     );
     assert_eq!(state.transmits.load(Ordering::SeqCst), 0);
     assert!(state.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn pin_retention_depends_on_error_and_entered_pin() {
+    let seed = TestSeedSigner::new();
+    for (entered, error, retained) in [
+        (false, crate::SessionError::CardChannelFailed, true),
+        (false, crate::SessionError::CardPinRejected, false),
+        (false, crate::SessionError::CardWalletMismatch, false),
+        (true, crate::SessionError::CardChannelFailed, true),
+        (true, crate::SessionError::CardPinRejected, false),
+        (true, crate::SessionError::CardWalletMismatch, false),
+    ] {
+        let (wallet, _) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+        let (channel, adapter) = probe_adapter();
+        let expected = error.clone();
+        let provided = entered.then(session_pin);
+        assert_eq!(
+            wallet.install_card_authorization_using(adapter, provided, |_, _, _| Err(error)),
+            Err(expected)
+        );
+        assert!(channel.closed.load(Ordering::SeqCst));
+        assert_eq!(
+            channel.transmits.load(Ordering::SeqCst),
+            0,
+            "injected error does not simulate APDUs"
+        );
+        assert_eq!(
+            wallet.has_card_session_pin(),
+            Ok(retained),
+            "entered={entered}"
+        );
+    }
+}
+
+#[test]
+fn busy_preflight_does_not_consume_existing_session_pin() {
+    let seed = TestSeedSigner::new();
+    let (wallet, _) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    wallet.state.lock().unwrap().as_mut().unwrap().running = true;
+    let (channel, adapter) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization_using(adapter, None, |_, _, _| panic!(
+            "busy must reject before authorization"
+        )),
+        Err(crate::SessionError::Busy)
+    );
+    assert!(channel.closed.load(Ordering::SeqCst));
+    assert_eq!(channel.transmits.load(Ordering::SeqCst), 0);
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    wallet.state.lock().unwrap().as_mut().unwrap().running = false;
+    wallet.end_session();
+    assert_eq!(
+        wallet.has_card_session_pin(),
+        Err(crate::SessionError::SessionEnded)
+    );
+}
+
+#[test]
+fn revoked_inflight_authorization_keeps_existing_pin_without_installing_result() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (probe, adapter) = probe_adapter();
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let worker_release = Arc::clone(&release);
+    let worker_wallet = Arc::clone(&wallet);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization_using(adapter, None, |channel, _, _| {
+            started_tx.send(()).unwrap();
+            let (lock, wake) = &*worker_release;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                released = wake.wait(released).unwrap();
+            }
+            Ok(CardAuthorization::new(seed, channel, || {}))
+        })
+    });
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    wallet.close_card_authorization().unwrap();
+    assert!(probe.closed.load(Ordering::SeqCst));
+    let (lock, wake) = &*release;
+    *lock.lock().unwrap() = true;
+    wake.notify_one();
+    assert_eq!(
+        worker.join().unwrap(),
+        Err(crate::SessionError::InvalidState)
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    assert_eq!(probe.transmits.load(Ordering::SeqCst), 0);
+    assert!(backend.lease().is_err());
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
+}
+
+#[test]
+fn late_authorization_failure_does_not_clear_newer_pin() {
+    let seed = TestSeedSigner::new();
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (_, adapter) = probe_adapter();
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let worker_release = Arc::clone(&release);
+    let worker_wallet = Arc::clone(&wallet);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization_using(adapter, Some(session_pin()), |_, _, _| {
+            started_tx.send(()).unwrap();
+            let (lock, wake) = &*worker_release;
+            let mut ready = lock.lock().unwrap();
+            while !*ready {
+                ready = wake.wait(ready).unwrap();
+            }
+            Err(crate::SessionError::CardPinRejected)
+        })
+    });
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    wallet.close_card_authorization().unwrap();
+    backend.remember_pin(session_pin());
+    let (lock, wake) = &*release;
+    *lock.lock().unwrap() = true;
+    wake.notify_one();
+    assert_eq!(
+        worker.join().unwrap(),
+        Err(crate::SessionError::CardPinRejected)
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
+}
+
+#[test]
+fn late_success_after_session_end_cannot_restore_pin() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (_, adapter) = probe_adapter();
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let worker_release = Arc::clone(&release);
+    let worker_wallet = Arc::clone(&wallet);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization_using(
+            adapter,
+            Some(session_pin()),
+            |channel, _, _| {
+                started_tx.send(()).unwrap();
+                let (lock, wake) = &*worker_release;
+                let mut ready = lock.lock().unwrap();
+                while !*ready {
+                    ready = wake.wait(ready).unwrap();
+                }
+                Ok(CardAuthorization::new(seed, channel, || {}))
+            },
+        )
+    });
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
+    let (lock, wake) = &*release;
+    *lock.lock().unwrap() = true;
+    wake.notify_one();
+    assert!(worker.join().unwrap().is_err());
+    assert!(!backend.has_session_pin());
 }
 
 #[test]

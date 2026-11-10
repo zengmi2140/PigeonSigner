@@ -100,7 +100,10 @@ open class MainActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false),
-                    startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)))!!
+                    startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
+                    onAccountRestartRequired = {
+                        android.widget.Toast.makeText(applicationContext, "账户状态已变化，会话已结束。请重新打开应用。", android.widget.Toast.LENGTH_LONG).show()
+                    }))!!
             }
         })[SessionController::class.java]
         if (savedInstanceState != null) session.resetHomeNetworkAfterRecreation()

@@ -8,6 +8,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.AccountType
+import org.oms.signer.bindings.CardProfile
 
 private class StaleCardChannel : CardChannel {
     var calls = 0
@@ -125,5 +126,139 @@ fun main() = runBlocking {
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {
         "session end must reject a late first-tap callback before APDU transmission"
     }
+    System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let { identityAccountRace(it, dispatcher) }
     println("PASS: session first-tap entry, malformed-status rejection before PIN, cancel/background/end PIN wiping, and late callback rejection")
+}
+
+private suspend fun identityAccountRace(classpath: String, dispatcher: CoroutineDispatcher) {
+    val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
+    CardInitSimulator(classpath).use { simulator ->
+        val host = object : CardInitHost {
+            val queue = ArrayDeque<() -> Unit>()
+            override fun checkOwner() = Unit
+            override fun available() = true
+            override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) { queue.add { done(runCatching(work)) } }
+            override fun publish(view: CardInitView) = Unit
+            override fun leave() = Unit
+            override fun end() = Unit
+            fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
+        }
+        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        flow.start(words); flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
+        flow.acceptRisk(); host.drain(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+        flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain(); flow.startDisplay(); host.drain()
+        val indices = IntArray(24) { flow.displayedWord(it) }
+        flow.nextWord()
+        for (index in indices) { words[index].take(4).forEach(flow::typeLetter); flow.selectWord(index, flow.current.inputRevision); host.drain() }
+        indices.fill(0); flow.skipPassphrase(); host.drain(); flow.acceptRisk(); host.drain()
+        flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.RESULT)
+        flow.close().forEach(CardInitFlow::dispose)
+
+        var raceExits = 0
+        var restartNotices = 0
+        val controller = SessionController(true, dispatcher, { raceExits++ }, onAccountRestartRequired = { restartNotices++ })
+        controller.showCardTypes(); controller.showCardVersions(); controller.showCardActions(CardProfile.V0_16)
+        controller.showCardFirstTap(); check(controller.submitCardPin("123456".toByteArray()))
+        controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardAttemptToken)
+        withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+        check(controller.state.value.page == HostPage.CARD_FINGERPRINT)
+        controller.confirmCardWalletFingerprint()
+        check(controller.state.value.wallet!!.account == 0u)
+        val walletField = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
+        val wallet = walletField.get(controller) as org.oms.signer.bindings.WalletSession
+        controller.showAccountSettings(); controller.changeAccount(1u)
+        withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+        check(controller.state.value.page == HostPage.CARD_REAUTHORIZE)
+        val earlyEntered = java.util.concurrent.CountDownLatch(1)
+        val earlyRelease = java.util.concurrent.CountDownLatch(1)
+        val earlyDone = java.util.concurrent.CountDownLatch(1)
+        val delegate = simulator.tap()
+        val blocked = object : CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray {
+                earlyEntered.countDown()
+                try {
+                    check(earlyRelease.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    return delegate.transmit(apdu)
+                } finally { earlyDone.countDown() }
+            }
+            override fun isConnected() = delegate.isConnected()
+            override fun setTimeout(timeoutMs: UInt) = delegate.setTimeout(timeoutMs)
+            override fun close() = delegate.close()
+        }
+        controller.authorizeCardIdentity(blocked, controller.state.value.cardAttemptToken)
+        withTimeout(10000) { while (earlyEntered.count > 0) delay(1) }
+        controller.cancelCardIdentityFlow()
+        check(controller.state.value.busy)
+        earlyRelease.countDown()
+        withTimeout(10000) { while (earlyDone.count > 0) delay(1) }
+        withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+        check(controller.state.value.page == HostPage.ACCOUNT && restartNotices == 0 && raceExits == 0)
+        check(wallet.snapshot().account == 0u && controller.state.value.wallet!!.account == 0u)
+        println("OBSERVED: cancelled during first authorization APDU; Rust account=0, UI account=0")
+        controller.changeAccount(1u)
+        withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+        check(controller.state.value.page == HostPage.CARD_REAUTHORIZE)
+        check(controller.submitCardPin("123456".toByteArray()))
+        val malformed = StaleCardChannel()
+        controller.authorizeCardIdentity(malformed, controller.state.value.cardAttemptToken)
+        withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+        check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE)
+        check(!controller.state.value.cardSessionPin && !wallet.hasCardSessionPin())
+        check(malformed.calls == 2 && malformed.closes >= 1)
+        println("PASS: entered PIN and rejected card status; Rust and UI both clear session PIN")
+        controller.dismissError()
+        check(controller.submitCardPin("123456".toByteArray()))
+        controller.authorizeCardIdentity(simulator.tap(), controller.state.value.cardAttemptToken)
+        kotlinx.coroutines.yield()
+        val changed = java.util.concurrent.CountDownLatch(1)
+        val monitor = Thread {
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+            while (System.nanoTime() < deadline) {
+                if (wallet.snapshot().account == 1u) { changed.countDown(); return@Thread }
+                Thread.yield()
+            }
+        }
+        monitor.start()
+        check(changed.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "account change did not commit" }
+        check(controller.state.value.wallet!!.account == 0u && controller.state.value.busy)
+        controller.cancelCardIdentityFlow()
+        check(controller.state.value.busy)
+        withTimeout(10000) { while (raceExits == 0) delay(1) }
+        check(raceExits == 1 && restartNotices == 1)
+        check(controller.state.value.page == HostPage.ENDED && controller.state.value.wallet == null)
+        check(runCatching { wallet.snapshot() }.isFailure)
+        println("PASS: cancelled after commit; session ended and restart notice requested")
+
+        var backgroundExits = 0
+        val background = SessionController(true, dispatcher, { backgroundExits++ })
+        background.showCardTypes(); background.showCardVersions(); background.showCardActions(CardProfile.V0_16)
+        background.showCardFirstTap(); check(background.submitCardPin("123456".toByteArray()))
+        background.authorizeCardFirstUse(simulator.tap(), background.state.value.cardAttemptToken)
+        withTimeout(10000) { while (background.state.value.busy) delay(1) }
+        background.confirmCardWalletFingerprint(); background.showAccountSettings(); background.changeAccount(1u)
+        withTimeout(10000) { while (background.state.value.busy) delay(1) }
+        val started = java.util.concurrent.CountDownLatch(1)
+        val unblock = java.util.concurrent.CountDownLatch(1)
+        val blockedDelegate = simulator.tap()
+        val backgroundChannel = object : CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray {
+                started.countDown()
+                check(unblock.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                return blockedDelegate.transmit(apdu)
+            }
+            override fun isConnected() = blockedDelegate.isConnected()
+            override fun setTimeout(timeoutMs: UInt) = blockedDelegate.setTimeout(timeoutMs)
+            override fun close() = blockedDelegate.close()
+        }
+        background.authorizeCardIdentity(backgroundChannel, background.state.value.cardAttemptToken)
+        withTimeout(10000) { while (started.count > 0) delay(1) }
+        background.cancelCardIdentityFlow(); background.background()
+        check(background.state.value.page == HostPage.ENDED && backgroundExits == 0)
+        unblock.countDown()
+        withTimeout(10000) { while (backgroundExits == 0) delay(1) }
+        check(backgroundExits == 1 && background.state.value.page == HostPage.ENDED)
+    }
 }

@@ -149,6 +149,7 @@ class SessionController(
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
     startupNoticeRevision: Int = 0,
+    private val onAccountRestartRequired: () -> Unit = {},
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
@@ -179,6 +180,7 @@ class SessionController(
     private var cardProfile = CardProfile.V0_12
     private var initializationReturnRequested = false
     private var resetReturnPending = false
+    private var accountCancelPending = false
     private var pendingCardAccount: UInt? = null
     private var pendingCardAccountType: AccountType? = null
     private var pendingCardSigning: PendingCardSigning? = null
@@ -1525,7 +1527,7 @@ class SessionController(
 
     fun cancelCardIdentityFlow() {
         checkOwner()
-        if (state.value.page !in cardPages) return
+        if (state.value.page !in cardPages || accountCancelPending) return
         clearCardIdentityFlow()
         val cardWalletActive = state.value.cardMode && wallet != null
         if (!cardWalletActive) {
@@ -1536,6 +1538,42 @@ class SessionController(
                 cardFingerprintPreview = null, cardTargetAccount = null, cardAuthentikey = null,
                 cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
                 error = null, busy = false) }
+            return
+        }
+        if (pendingCardAccount != null && state.value.busy) {
+            val currentWallet = requireNotNull(wallet)
+            val original = state.value.wallet
+            val returnPage = cardReturnPage ?: HostPage.ACCOUNT
+            accountCancelPending = true
+            runCatching { currentWallet.closeCardAuthorization() }
+            pendingCardAccount = null
+            pendingCardAccountType = null
+            cardReturnPage = null
+            update { it.copy(cardWaitingForTap = false, cardAttemptToken = cardAttemptGate.invalidate(),
+                cardPinRevision = it.cardPinRevision + 1, error = null) }
+            scope.launch {
+                val unchanged = try {
+                    operations.withLock {
+                        withContext(Dispatchers.Default) {
+                            currentWallet.closeCardAuthorization()
+                            val actual = currentWallet.snapshot()
+                            original != null && actual.account == original.account &&
+                                actual.accountType == original.accountType && actual.network == original.network &&
+                                actual.path == original.path && actual.descriptor == original.descriptor &&
+                                actual.fingerprint.contentEquals(original.fingerprint)
+                        }
+                    }
+                } catch (_: Exception) { false }
+                accountCancelPending = false
+                if (!closing) {
+                    if (!unchanged) {
+                        try { onAccountRestartRequired() } finally { endSession() }
+                    } else {
+                        update { it.copy(page = returnPage, busy = false, cardMessage = null,
+                            cardWaitingForTap = false, cardTargetAccount = null, error = null) }
+                    }
+                }
+            }
             return
         }
         val cardSignCancelled = pendingCardSigning != null
