@@ -115,6 +115,21 @@ fun main() {
     check(belowFormatMax.receivePart("B\$2PZZZYAA")==CodecResult.Malformed)
     val formatMax=QrCodecBridge();formatMax.startDecode(QrFormat.BBQR,qrBudget().copy(maxParts=4096u))
     check(formatMax.receivePart("B\$2PZZZYAA") is CodecResult.Progress)
+    // Decompression probes: a small compressed frame may inflate to the
+    // payload budget, and the bounded inflater must stop at the limit instead of
+    // materializing a larger payload.
+    fun used():Long { val runtime=Runtime.getRuntime(); return runtime.totalMemory()-runtime.freeMemory() }
+    val big=ByteArray(4*1024*1024).also { it[0]=1 }
+    val packedBig=deflate(big)
+    System.gc();val before=used();val started=System.nanoTime()
+    val inflated=bbqr("B\$ZP0100"+base32(packedBig)) as CodecResult.Complete
+    val elapsed=(System.nanoTime()-started)/1_000_000
+    check(inflated.bytes.size==big.size)
+    println("bbqr inflate at limit: ${packedBig.size} compressed -> ${inflated.bytes.size} bytes, ${elapsed} ms, heap delta ${(used()-before)/1024} KiB (indicative)")
+    val double=deflate(ByteArray(8*1024*1024))
+    System.gc();val beforeDouble=used();val startedDouble=System.nanoTime()
+    check(bbqr("B\$ZP0100"+base32(double))==CodecResult.TooLarge)
+    println("bbqr inflate over limit: ${double.size} compressed -> bounded at 4 MiB, ${(System.nanoTime()-startedDouble)/1_000_000} ms, heap delta ${(used()-beforeDouble)/1024} KiB (indicative)")
     val bomb=byteArrayOf(0x85.toByte(),1,2,0x18,100,1,0x5a,0x7f,-1,-1,-1)
     bridge.startDecode(QrFormat.UR,qrBudget())
     val malformed="ur:crypto-psbt/1-2/"+Bytewords.encode(bomb,Bytewords.Style.MINIMAL)
