@@ -1687,7 +1687,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile() != 10980) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup() != 10632) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup() != 53425) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_cancel() != 28724) {
@@ -3827,8 +3827,9 @@ public interface CardInitMaterialInterface {
 
     /**
      * Moves the same-card setup authorization into the write phase without exposing PIN.
-     * The caller must retain the setup session until this call completes; its
-     * authorization is consumed by the resulting write session.
+     * Its authorization is consumed by the resulting write session. The caller
+     * must retain the setup session throughout the write session's lifetime:
+     * cancelling or dropping setup revokes the live write session as well.
      */
     fun `beginWithSetup`(`setup`: CardSetupSession): CardInitSession
 
@@ -3990,8 +3991,9 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
 
     /**
      * Moves the same-card setup authorization into the write phase without exposing PIN.
-     * The caller must retain the setup session until this call completes; its
-     * authorization is consumed by the resulting write session.
+     * Its authorization is consumed by the resulting write session. The caller
+     * must retain the setup session throughout the write session's lifetime:
+     * cancelling or dropping setup revokes the live write session as well.
      */
     @Throws(CardInitException::class)override fun `beginWithSetup`(`setup`: CardSetupSession): CardInitSession {
             return FfiConverterTypeCardInitSession.lift(

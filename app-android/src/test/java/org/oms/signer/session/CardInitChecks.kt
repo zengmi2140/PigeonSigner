@@ -870,6 +870,48 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
     }
 }
 
+private fun v16SetupOwnershipCheck(classpath: String) {
+    for (releaseSetup in listOf(false, true)) {
+        CardInitSimulator(classpath).use { simulator ->
+            fun testPin(): PendingCardPin {
+                val bytes = "123456".toByteArray()
+                return try { PendingCardPin(bytes) } finally { bytes.fill(0) }
+            }
+            val pin = testPin()
+            val confirmation = testPin()
+            val setup = try {
+                FfiCardInitPorts.setupForProfile(pin, confirmation, CardInitPinKind.NEW, CardProfile.V0_16)
+            } finally { pin.close(); confirmation.close() }
+            val backup = FfiCardInitPorts.backupEntry()
+            try {
+                setup.confirmRisk(true)
+                check(setup.connect(simulator.tap()) == CardInitStep.AWAITING_IDENTITY)
+                check(setup.verifyIdentity() == CardInitStep.COMPLETED)
+                repeat(11) { backup.pushWord(0) }
+                backup.pushWord(3)
+                backup.finishWords()
+                val material = backup.choosePassphrase(byteArrayOf(), AppNetwork.SIGNET, 0u)
+                try {
+                    val child = material.beginWithSetup(setup)
+                    try {
+                        check(child.progress() == CardInitStep.AWAITING_CARD)
+                        check(child.connect(simulator.tap()) == CardInitStep.AWAITING_RISK_CONFIRMATION)
+                        if (releaseSetup) setup.close() else setup.cancel()
+                        check(child.progress() == CardInitStep.ENDED)
+                        var commands = 0
+                        val channel = simulator.tap()
+                        val counted = object : CardChannel by channel {
+                            override fun transmit(apdu: ByteArray): ByteArray { commands++; return channel.transmit(apdu) }
+                        }
+                        check(runCatching { child.connect(counted) }.isFailure)
+                        check(commands == 0) { "a revoked write session must not send card commands" }
+                    } finally { child.close() }
+                } finally { material.close() }
+            } finally { backup.close(); if (!releaseSetup) setup.close() }
+        }
+    }
+}
+
 private fun v16SimulatorCheck(words: List<String>, classpath: String) {
     CardInitSimulator(classpath).use { simulator ->
         val host = FakeHost()
@@ -1114,7 +1156,11 @@ fun main() {
     check(cardInitNoticeMessage(noticeFor(CardInitException.CardNfcDisabled())).contains("读卡器"))
     val words = dictionary()
     v16InitializationChecks(words)
-    System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let { v16SimulatorCheck(words, it); println("PASS: Android flow and FFI with 0.16 simulator") }
+    System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let {
+        v16SetupOwnershipCheck(it)
+        v16SimulatorCheck(words, it)
+        println("PASS: Android flow and FFI with 0.16 simulator")
+    }
     generatedWriteCompletes(words)
     reentryMismatchBlocks(words)
     regenerationInvalidatesReentry(words)

@@ -515,8 +515,9 @@ impl CardInitMaterial {
     }
 
     /// Moves the same-card setup authorization into the write phase without exposing PIN.
-    /// The caller must retain the setup session until this call completes; its
-    /// authorization is consumed by the resulting write session.
+    /// Its authorization is consumed by the resulting write session. The caller
+    /// must retain the setup session throughout the write session's lifetime:
+    /// cancelling or dropping setup revokes the live write session as well.
     pub fn begin_with_setup(
         self: Arc<Self>,
         setup: Arc<CardSetupSession>,

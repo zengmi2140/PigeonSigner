@@ -469,6 +469,167 @@ fn seed_retained(material: &CardInitMaterial) -> bool {
 }
 
 #[test]
+fn public_pin_entries_consume_rejected_handles_without_consuming_material() {
+    for profile in [crate::CardProfile::V0_12, crate::CardProfile::V0_16] {
+        let material = backup_material();
+        let new_pin = pin(b"1234");
+        let confirmation = pin(b"1234");
+        assert_eq!(
+            material
+                .clone()
+                .begin_for_profile(
+                    new_pin.clone(),
+                    Some(confirmation.clone()),
+                    CardInitPinKind::New,
+                    profile
+                )
+                .unwrap_err(),
+            CardInitError::CardStateChanged
+        );
+        assert!(new_pin.pin.lock().unwrap().is_none());
+        assert!(confirmation.pin.lock().unwrap().is_none());
+        assert!(seed_retained(&material));
+
+        let existing = pin(b"1234");
+        let unexpected_confirmation = pin(b"1234");
+        assert_eq!(
+            material
+                .clone()
+                .begin_for_profile(
+                    existing.clone(),
+                    Some(unexpected_confirmation.clone()),
+                    CardInitPinKind::Existing,
+                    profile
+                )
+                .unwrap_err(),
+            CardInitError::InvalidState
+        );
+        assert!(existing.pin.lock().unwrap().is_none());
+        assert!(unexpected_confirmation.pin.lock().unwrap().is_none());
+        assert!(seed_retained(&material));
+        let valid = pin(b"1234");
+        let session = material
+            .clone()
+            .begin_for_profile(valid.clone(), None, CardInitPinKind::Existing, profile)
+            .expect("material remains available for a valid PIN");
+        assert!(valid.pin.lock().unwrap().is_none());
+        assert!(seed_retained(&material));
+        drop(session);
+        assert!(!seed_retained(&material));
+    }
+}
+
+#[test]
+fn setup_entry_rejects_invalid_pin_combinations_and_consumes_handles() {
+    for (kind, confirmation, expected) in [
+        (CardInitPinKind::New, None, CardInitError::PinMismatch),
+        (
+            CardInitPinKind::New,
+            Some(b"4321".as_slice()),
+            CardInitError::PinMismatch,
+        ),
+        (
+            CardInitPinKind::Existing,
+            Some(b"1234".as_slice()),
+            CardInitError::InvalidState,
+        ),
+    ] {
+        let entered = pin(b"1234");
+        let confirmed = confirmation.map(pin);
+        assert_eq!(
+            CardSetupSession::new(entered.clone(), confirmed.clone(), kind).unwrap_err(),
+            expected
+        );
+        assert!(entered.pin.lock().unwrap().is_none());
+        if let Some(confirmed) = confirmed {
+            assert!(confirmed.pin.lock().unwrap().is_none());
+        }
+    }
+    let consumed = pin(b"1234");
+    consumed.cancel();
+    assert_eq!(
+        CardSetupSession::new(consumed, None, CardInitPinKind::Existing).unwrap_err(),
+        CardInitError::InvalidPin
+    );
+    let entered = pin(b"1234");
+    let consumed_confirmation = pin(b"1234");
+    consumed_confirmation.cancel();
+    assert_eq!(
+        CardSetupSession::new(
+            entered.clone(),
+            Some(consumed_confirmation),
+            CardInitPinKind::New
+        )
+        .unwrap_err(),
+        CardInitError::InvalidPin
+    );
+    assert!(entered.pin.lock().unwrap().is_none());
+}
+
+#[test]
+fn cancelled_or_unready_setup_rejects_write_before_card_commands() {
+    for cancelled in [false, true] {
+        let setup = CardSetupSession::new_for_profile(
+            pin(b"1234"),
+            None,
+            CardInitPinKind::Existing,
+            crate::CardProfile::V0_16,
+        )
+        .unwrap();
+        if cancelled {
+            setup.cancel();
+        }
+        let material = backup_material();
+        let result = material.clone().begin_with_setup(setup.clone());
+        assert_eq!(
+            result.unwrap_err(),
+            if cancelled {
+                CardInitError::Ended
+            } else {
+                CardInitError::NotReady
+            }
+        );
+        assert!(!setup.setup_sent());
+        assert_eq!(seed_retained(&material), cancelled);
+    }
+}
+
+#[test]
+fn setup_weak_child_is_revoked_on_cancel_or_drop_without_extending_child_lifetime() {
+    for drop_setup in [false, true] {
+        let setup = CardSetupSession::new(pin(b"1234"), None, CardInitPinKind::Existing).unwrap();
+        let material = backup_material();
+        let (child, record) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
+        let child = child.unwrap();
+        setup.entropy.lock().unwrap().write_session = Some(Arc::downgrade(&child));
+        if drop_setup {
+            drop(setup);
+        } else {
+            setup.cancel();
+        }
+        assert_eq!(child.progress(), Ok(CardInitStep::Ended));
+        assert!(!seed_retained(&material));
+        assert_eq!(record.lock().unwrap().cancels, 1);
+    }
+    let setup = CardSetupSession::new(pin(b"1234"), None, CardInitPinKind::Existing).unwrap();
+    let (child, _) = begin_fake(
+        &backup_material(),
+        pin(b"1234"),
+        None,
+        CardInitPinKind::Existing,
+    );
+    let child = child.unwrap();
+    let weak = Arc::downgrade(&child);
+    setup.entropy.lock().unwrap().write_session = Some(weak.clone());
+    drop(child);
+    assert!(
+        weak.upgrade().is_none(),
+        "setup must not keep its child alive"
+    );
+    setup.cancel();
+}
+
+#[test]
 fn material_survives_only_first_taps_that_allow_choosing_the_pin_again() {
     let material = backup_material();
     for (error, kept) in [
