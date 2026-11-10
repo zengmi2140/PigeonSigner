@@ -73,7 +73,7 @@ for file in $secret_files; do
     if found -U '#\[derive\([^)]*\b(Clone|Copy|Debug)\b' "$file"; then
         fail "$file derives Clone/Copy/Debug on a secret type"
     fi
-    if found 'impl[^{]*\bClone\b for|\.to_string\(\)|impl[^{]*\bDisplay\b for' "$file"; then
+    if found -U 'impl[^{]*\b(?:Clone|Display)\b\s*for|\.to_string\(\)' "$file"; then
         fail "$file implements Clone/Display or calls to_string on secrets"
     fi
     grep -q '"<redacted>"' "$file" || fail "$file has no redacted Debug output"

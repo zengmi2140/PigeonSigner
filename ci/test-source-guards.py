@@ -60,6 +60,8 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("display impl in secret rejected", {secret: redacted + "impl std::fmt::Display for Probe {}\n"}, display_denied)
     check("clone impl in secret rejected", {secret: redacted + "impl Clone for Probe {}\n"}, display_denied)
     check("to_string call in secret rejected", {secret: redacted + "fn probe(v: &Probe) -> String { v.to_string() }\n"}, display_denied)
+    check("multiline display impl in secret rejected", {secret: redacted + "impl std::fmt::Display\n    for Probe {}\n"}, display_denied)
+    check("multiline clone impl in secret rejected", {secret: redacted + "impl Clone\n    for Probe {}\n"}, display_denied)
     check("secret without redacted rejected", {secret: "pub struct Probe { value: Vec<u8> }\n"}, "has no redacted Debug output")
     label = '"PigeonSigner/bip39-entropy/phone+card/v1"'
     label_denied = "card entropy domain label outside seed entropy or secret"
