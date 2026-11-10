@@ -206,8 +206,73 @@ fun main() {
     removalFlow.close()?.cancel()
 
     sessionLifecycleChecks()
+    returnDuringResetChecks()
 
     println("PASS: reset confirmation, five rounds, removal gate, duplicate/late taps, unknown result and read-only resolution")
+}
+
+private fun returnDuringResetChecks() {
+    for (phase in listOf("before", "inflight", "returned")) {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val base = ResetPort()
+        val writes = java.util.concurrent.atomic.AtomicInteger()
+        val cancels = java.util.concurrent.atomic.AtomicInteger()
+        val closes = java.util.concurrent.atomic.AtomicInteger()
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean()
+        val outcome = java.util.concurrent.atomic.AtomicReference(CardResetOutcome.NOT_SENT)
+        val port = object : CardResetPort by base {
+            override fun resetTap(channel: CardChannel, tagId: ByteArray): CardResetProgress {
+                if (cancelled.get()) throw CardResetException.Ended()
+                writes.incrementAndGet()
+                outcome.set(CardResetOutcome.RESULT_UNKNOWN)
+                entered.countDown()
+                check(release.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                channel.close()
+                throw CardResetException.ChannelFailed()
+            }
+            override fun outcome() = outcome.get()
+            override fun cancel(): CardResetOutcome {
+                cancels.incrementAndGet()
+                cancelled.set(true)
+                return outcome.get()
+            }
+            override fun close() { closes.incrementAndGet() }
+        }
+        val host = object : CardResetHost {
+            var work: (() -> Unit)? = null
+            val callback = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>()
+            var publishes = 0
+            override fun checkOwner() = Unit
+            override fun available() = true
+            override fun publish(view: CardResetView) { publishes++ }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
+                this.work = {
+                    val result = runCatching(work)
+                    callback.set { done(result) }
+                }
+            }
+            fun runNow() { requireNotNull(work).invoke(); requireNotNull(callback.getAndSet(null)).invoke() }
+        }
+        val flow = CardResetFlow({ port }, host)
+        flow.start(); flow.waitForTap()
+        flow.onChannel(ResetChannel(), byteArrayOf(1), flow.view.tapToken)
+        flow.onRemoved(true, flow.view.tapToken)
+        host.runNow()
+        flow.setBackupConfirmed(true); flow.confirm(); host.runNow()
+        flow.waitForTap()
+        flow.onChannel(ResetChannel(), byteArrayOf(1), flow.view.tapToken)
+        val worker = if (phase != "before") Thread { requireNotNull(host.work).invoke() }.also { it.start() } else null
+        if (worker != null) check(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        if (phase == "returned") { release.countDown(); worker!!.join(5000); check(!worker.isAlive) }
+        val cancelledOutcome = flow.close()!!.let { it.cancel().also { _ -> it.close() } }
+        val published = host.publishes
+        if (phase == "before") requireNotNull(host.work).invoke() else { release.countDown(); worker!!.join(5000); check(!worker.isAlive) }
+        requireNotNull(host.callback.getAndSet(null)).invoke()
+        check(cancels.get() == 1 && closes.get() == 1 && host.publishes == published)
+        check(writes.get() == if (phase == "before") 0 else 1)
+        check(cancelledOutcome == if (phase == "before") CardResetOutcome.NOT_SENT else CardResetOutcome.RESULT_UNKNOWN)
+    }
 }
 
 private fun sessionLifecycleChecks() = runBlocking {
@@ -255,4 +320,102 @@ private fun sessionLifecycleChecks() = runBlocking {
     val fresh = SessionController(true, dispatcher, {})
     check(fresh.state.value.cardReset == null && fresh.state.value.page == HostPage.HOME)
     fresh.endSession()
+
+    var returnExits = 0
+    val returning = SessionController(true, dispatcher, { returnExits++ })
+    val returnEntered = java.util.concurrent.CountDownLatch(1)
+    val returnRelease = java.util.concurrent.CountDownLatch(1)
+    val returnChannel = object : CardChannel {
+        val closed = java.util.concurrent.atomic.AtomicBoolean()
+        override fun transmit(apdu: ByteArray): ByteArray {
+            returnEntered.countDown()
+            check(returnRelease.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            throw org.oms.signer.bindings.CardChannelException.Disconnected()
+        }
+        override fun isConnected() = !closed.get()
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() { closed.set(true) }
+    }
+    returning.beginCardReset(); returning.cardReset.waitForTap()
+    returning.cardReset.onChannel(returnChannel, byteArrayOf(1), returning.state.value.cardReset!!.tapToken)
+    withTimeout(5000) { while (returnEntered.count > 0) delay(1) }
+    returning.cancelCardReset()
+    check(returnChannel.closed.get())
+    check(returning.state.value.page == HostPage.CARD_RESET)
+    check(returning.state.value.busy)
+    returning.beginCardReset()
+    check(returning.state.value.page == HostPage.CARD_RESET)
+    check(returnExits == 0)
+    returnRelease.countDown()
+    withTimeout(5000) { while (returning.state.value.busy) delay(1) }
+    check(returning.state.value.page == HostPage.CARD_ACTIONS && returning.state.value.cardReset == null)
+    returning.endSession()
+
+    var backgroundExits = 0
+    val pending = SessionController(true, dispatcher, { backgroundExits++ })
+    val pendingEntered = java.util.concurrent.CountDownLatch(1)
+    val pendingRelease = java.util.concurrent.CountDownLatch(1)
+    val pendingChannel = object : CardChannel {
+        override fun transmit(apdu: ByteArray): ByteArray {
+            pendingEntered.countDown()
+            check(pendingRelease.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            throw org.oms.signer.bindings.CardChannelException.Disconnected()
+        }
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    pending.beginCardReset(); pending.cardReset.waitForTap()
+    pending.cardReset.onChannel(pendingChannel, byteArrayOf(1), pending.state.value.cardReset!!.tapToken)
+    withTimeout(5000) { while (pendingEntered.count > 0) delay(1) }
+    pending.cancelCardReset(); pending.background()
+    check(pending.state.value.page == HostPage.ENDED && backgroundExits == 0)
+    pendingRelease.countDown()
+    withTimeout(5000) { while (backgroundExits == 0) delay(1) }
+    check(backgroundExits == 1 && pending.state.value.page == HostPage.ENDED)
+
+    val reset = SessionController(true, dispatcher, {})
+    val inspectReplies = java.util.ArrayDeque(listOf(
+        byteArrayOf(0x90.toByte(), 0),
+        byteArrayOf(0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90.toByte(), 0),
+    ))
+    val inspectChannel = object : CardChannel {
+        override fun transmit(apdu: ByteArray) = inspectReplies.removeFirst()
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    reset.beginCardReset(); reset.cardReset.waitForTap()
+    var token = reset.state.value.cardReset!!.tapToken
+    reset.cardReset.onChannel(inspectChannel, byteArrayOf(1), token)
+    reset.cardReset.onRemoved(true, token)
+    withTimeout(5000) { while (reset.state.value.busy) delay(1) }
+    reset.cardReset.setBackupConfirmed(true); reset.cardReset.confirm()
+    withTimeout(5000) { while (reset.state.value.busy) delay(1) }
+    reset.cardReset.waitForTap(); token = reset.state.value.cardReset!!.tapToken
+    val resetEntered = java.util.concurrent.CountDownLatch(1)
+    val resetRelease = java.util.concurrent.CountDownLatch(1)
+    val resetChannel = object : CardChannel {
+        var calls = 0
+        override fun transmit(apdu: ByteArray): ByteArray {
+            if (calls++ == 0) return byteArrayOf(0x90.toByte(), 0)
+            resetEntered.countDown()
+            check(resetRelease.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            throw org.oms.signer.bindings.CardChannelException.Disconnected()
+        }
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    reset.cardReset.onChannel(resetChannel, byteArrayOf(1), token)
+    withTimeout(5000) { while (resetEntered.count > 0) delay(1) }
+    reset.cancelCardReset()
+    check(reset.state.value.busy && reset.state.value.page == HostPage.CARD_RESET)
+    resetRelease.countDown()
+    withTimeout(5000) { while (reset.state.value.busy) delay(1) }
+    check(reset.state.value.cardReset?.stage == CardResetStage.STOPPED)
+    check(reset.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
+    reset.cancelCardReset()
+    check(reset.state.value.page == HostPage.CARD_ACTIONS)
+    reset.endSession()
 }

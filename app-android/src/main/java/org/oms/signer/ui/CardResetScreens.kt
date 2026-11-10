@@ -57,7 +57,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                 if (!view.removed) Tiny("请先移开卡片，再进入初始化。", center = true)
                 Primary("初始化这张卡", enabled = enabled && view.removed) { session.initializeAfterReset(words) }
             }
-            CardResetStage.STOPPED -> Unit
+            CardResetStage.STOPPED -> Primary("返回卡片操作", enabled = enabled, onClick = session::cancelCardReset)
         }
     }) {
         when (view.stage) {

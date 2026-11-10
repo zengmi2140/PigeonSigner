@@ -178,6 +178,7 @@ class SessionController(
     private var cardSetupType = AccountType.P2WPKH
     private var cardProfile = CardProfile.V0_12
     private var initializationReturnRequested = false
+    private var resetReturnPending = false
     private var pendingCardAccount: UInt? = null
     private var pendingCardAccountType: AccountType? = null
     private var pendingCardSigning: PendingCardSigning? = null
@@ -333,7 +334,7 @@ class SessionController(
                     Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
                 } catch (failure: Exception) { Result.failure(failure) }
                 if (!closing && generation == started) {
-                    update { it.copy(busy = false) }
+                    if (!resetReturnPending) update { it.copy(busy = false) }
                     done(result)
                 }
             }
@@ -352,11 +353,38 @@ class SessionController(
 
     fun cancelCardReset() {
         checkOwner()
-        if (state.value.page != HostPage.CARD_RESET) return
-        cardReset.close()?.let { it.cancel(); it.close() }
-        nativeSessionStarted = false
-        sessionNetwork = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
+        if (state.value.page != HostPage.CARD_RESET || resetReturnPending) return
+        val handle = cardReset.close()
+        if (handle == null) {
+            nativeSessionStarted = false
+            sessionNetwork = null
+            update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
+            return
+        }
+        resetReturnPending = true
+        handle.cancel()
+        update { it.copy(busy = true, cardReset = CardResetView(stage = CardResetStage.STOPPED,
+            outcome = org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN,
+            notice = "正在停止操作，请等待卡片连接关闭。")) }
+        scope.launch {
+            try {
+                val outcome = operations.withLock { withContext(Dispatchers.Default) { handle.outcome() } }
+                if (!closing) {
+                    if (outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT ||
+                        outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK) {
+                        nativeSessionStarted = false
+                        sessionNetwork = null
+                        update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
+                    } else {
+                        update { it.copy(cardReset = CardResetView(stage = CardResetStage.STOPPED, outcome = outcome)) }
+                    }
+                }
+            } finally {
+                handle.close()
+                resetReturnPending = false
+                if (!closing) update { it.copy(busy = false) }
+            }
+        }
     }
 
     fun initializeAfterReset(words: List<String>) {

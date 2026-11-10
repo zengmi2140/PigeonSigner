@@ -201,8 +201,8 @@ internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
 
 internal fun cardResetOutcomeMessage(outcome: CardResetOutcome): String = when (outcome) {
     CardResetOutcome.NOT_SENT -> "本次没有发送重置命令。"
-    CardResetOutcome.COUNTDOWN_STARTED -> "已开始卡内重置计数，结束不会撤销已执行的操作。"
-    CardResetOutcome.RESET_REPORTED -> "卡片报告重置完成，但后续只读核实尚未完成。"
+    CardResetOutcome.COUNTDOWN_STARTED -> "已开始卡内重置计数，结束不会撤销已执行的操作。请保留备份并检查卡片状态。"
+    CardResetOutcome.RESET_REPORTED -> "卡片报告重置完成，但后续只读核实尚未完成。请保留备份并检查卡片状态。"
     CardResetOutcome.VERIFIED_BLANK -> "已读到未设置状态。"
     CardResetOutcome.RESULT_UNKNOWN -> "卡片可能已经被修改，重置结果未知。请保留备份并检查卡片。"
 }
