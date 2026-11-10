@@ -734,14 +734,20 @@ class CardInitFlow internal constructor(
 
     private fun acceptMaterial(handle: CardInitMaterialPort, used: Boolean, next: CardInitStage) {
         material = handle
-        val account = handle.account()
-        if (account.network != network || account.account != ACCOUNT) {
-            stop(IllegalStateException("Initialization account does not match the session"))
-            return
-        }
-        publish(view.copy(stage = next, account = account, passphraseUsed = used, passphraseLength = 0, passphraseReviewing = false,
-            unicodeDigits = 0, notice = null))
-        if (next == CardInitStage.IDENTIFY && profile == CardProfile.V0_16) prepareWrite()
+        // B04/A-154: account() is an infallible clone on the Rust side, so an exception here is an
+        // abnormal FFI failure; stop the flow like the account mismatch branch instead of letting
+        // the exception escape the completion dispatch.
+        runCatching { handle.account() }
+            .onFailure(::stop)
+            .onSuccess { account ->
+                if (account.network != network || account.account != ACCOUNT) {
+                    stop(IllegalStateException("Initialization account does not match the session"))
+                    return
+                }
+                publish(view.copy(stage = next, account = account, passphraseUsed = used, passphraseLength = 0, passphraseReviewing = false,
+                    unicodeDigits = 0, notice = null))
+                if (next == CardInitStage.IDENTIFY && profile == CardProfile.V0_16) prepareWrite()
+            }
     }
 
     fun backFromPassphrase() {

@@ -1148,33 +1148,26 @@ private fun startupUseChecks() = runBlocking {
     check(outdated.state.value.startupRiskAcknowledged)
 }
 
-/** An abnormal account() failure escapes the completion dispatch; the flow keeps the material until it is closed. */
-private fun generationAccountFailureEscapesTheDispatch(words: List<String>) {
+/** B04/A-154: an abnormal account() failure stops the flow instead of escaping the completion dispatch. */
+private fun generationAccountFailureStopsTheFlow(words: List<String>) {
     val rig = Rig(words)
     rig.generateAndVerify()
     val generation = rig.generation()
     generation.materialAccountFailure = IllegalStateException("account probe")
-    val publishes = rig.host.publishes
-    val failure = runCatching { rig.flow.skipPassphrase(); rig.host.drain() }.exceptionOrNull()
-    check(failure is IllegalStateException) { "the callback exception escapes the dispatch, as the production host would crash on it" }
-    check(rig.host.publishes == publishes && rig.view.stage == CardInitStage.PASSPHRASE_CHOICE) { "no stage is published and the flow stays on the pre-material stage" }
+    rig.flow.skipPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.INTERNAL) { "the flow stops with an internal notice instead of letting the exception escape the dispatch" }
+    check(rig.view.account == null) { "no account is published for the failing material" }
     check(generation.erased && generation.closes == 1) { "the generation entry is disposed before the failing callback" }
     val material = checkNotNull(generation.material)
-    check(material.cancels == 0 && material.closes == 0) { "the material handle is retained undisposed in flow state" }
-    // The derivation cannot rerun: without the generation entry, re-entry words are ignored.
-    check(rig.flow.back()) { "back leaves the passphrase choice for re-entry" }
-    check(rig.view.stage == CardInitStage.REENTER)
-    rig.enterWord(0)
-    check(rig.view.position == 0 && rig.host.queue.isEmpty()) { "re-entry cannot rerun the derivation without the generation entry" }
-    // Leaving the page hands the retained material to the controller for revoke and close.
-    val handles = rig.flow.close()
-    check(handles == listOf<AutoCloseable>(material)) { "close() still owns the retained material" }
-    check(CardInitFlow.disposeAllChecked(handles)) { "the retained material revokes and closes cleanly" }
-    check(material.erased && material.closes == 1)
+    check(material.cancels == 1 && material.closes == 1) { "stop() revokes and closes the material handle" }
+    check(!rig.flow.back()) { "back is a no-op on the stopped flow" }
+    rig.flow.skipPassphrase()
+    check(rig.host.queue.isEmpty()) { "a rerun on the stopped flow is a no-op" }
+    check(rig.flow.close().isEmpty()) { "close() owns nothing after stop() discarded the material" }
 }
 
-/** The backup path has no back route off the passphrase choice after an account() failure. */
-private fun backupAccountFailureEscapesTheDispatch(words: List<String>) {
+/** B04/A-154: the backup path stops the flow the same way and still zeroes the passphrase scratch. */
+private fun backupAccountFailureStopsTheFlow(words: List<String>) {
     val rig = Rig(words)
     rig.flow.chooseBackup(); rig.host.drain()
     val entry = rig.ports.backups.single()
@@ -1183,21 +1176,17 @@ private fun backupAccountFailureEscapesTheDispatch(words: List<String>) {
     rig.flow.confirmBackupWords(); rig.host.drain()
     check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE)
     entry.materialAccountFailure = IllegalStateException("account probe")
-    val publishes = rig.host.publishes
-    val failure = runCatching { rig.flow.skipPassphrase(); rig.host.drain() }.exceptionOrNull()
-    check(failure is IllegalStateException) { "the callback exception escapes the dispatch, as the production host would crash on it" }
-    check(rig.host.publishes == publishes && rig.view.stage == CardInitStage.PASSPHRASE_CHOICE) { "no stage is published and the flow stays on the pre-material stage" }
+    rig.flow.skipPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.INTERNAL) { "the flow stops with an internal notice instead of letting the exception escape the dispatch" }
+    check(rig.view.account == null) { "no account is published for the failing material" }
     check(entry.erased && entry.closes == 1) { "Rust ends the entry whether or not derivation succeeds" }
     check(entry.passphrase?.all { it == 0.toByte() } == true) { "the passphrase scratch is zeroed by cleanup even when the callback fails" }
     val material = checkNotNull(entry.material)
-    check(material.cancels == 0 && material.closes == 0) { "the material handle is retained undisposed in flow state" }
-    check(!rig.flow.back()) { "the backup source has no back route off the passphrase choice" }
+    check(material.cancels == 1 && material.closes == 1) { "stop() revokes and closes the material handle" }
+    check(!rig.flow.back()) { "back is a no-op on the stopped flow" }
     rig.flow.skipPassphrase()
-    check(rig.host.queue.isEmpty()) { "a rerun without the entry is a no-op" }
-    val handles = rig.flow.close()
-    check(handles == listOf<AutoCloseable>(material)) { "close() still owns the retained material" }
-    check(CardInitFlow.disposeAllChecked(handles)) { "the retained material revokes and closes cleanly" }
-    check(material.erased && material.closes == 1)
+    check(rig.host.queue.isEmpty()) { "a rerun on the stopped flow is a no-op" }
+    check(rig.flow.close().isEmpty()) { "close() owns nothing after stop() discarded the material" }
 }
 
 /** A result that arrives after the flow closed is discarded and disposed, never reaching account(). */
@@ -1239,8 +1228,8 @@ fun main() {
         println("PASS: Android flow and FFI with 0.16 simulator")
     }
     generatedWriteCompletes(words)
-    generationAccountFailureEscapesTheDispatch(words)
-    backupAccountFailureEscapesTheDispatch(words)
+    generationAccountFailureStopsTheFlow(words)
+    backupAccountFailureStopsTheFlow(words)
     accountFailureIsMootAfterTheFlowCloses(words)
     reentryMismatchBlocks(words)
     regenerationInvalidatesReentry(words)
