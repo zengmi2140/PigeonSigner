@@ -1,10 +1,10 @@
-//! Official BIP32 / BIP39 / BIP84 vectors and signing behavior.
+//! Official BIP32 / BIP39 / BIP84 / BIP86 vectors and signing behavior.
 
 use std::str::FromStr;
 use std::sync::Mutex;
 
 use bitcoin::bip32::{ChainCode, Fingerprint, Xpub};
-use bitcoin::secp256k1::{self, ecdsa};
+use bitcoin::secp256k1::{self, XOnlyPublicKey, ecdsa, schnorr};
 use bitcoin::{Address, CompressedPublicKey, Network};
 use oms_signer_api::{ChildNumber, PlanError};
 use serde_json::Value;
@@ -14,6 +14,7 @@ use super::*;
 const BIP32: &str = include_str!("../../../test-vectors/bip/bip32.json");
 const BIP39: &str = include_str!("../../../test-vectors/bip/bip39.json");
 const BIP84: &str = include_str!("../../../test-vectors/bip/bip84.json");
+const BIP86: &str = include_str!("../../../test-vectors/bip/bip86.json");
 const ZPUB_VERSION: [u8; 4] = [0x04, 0xb2, 0x47, 0x46];
 
 fn json(text: &str) -> Value {
@@ -428,4 +429,184 @@ fn capabilities_declare_ecdsa_p2wpkh() {
         ]
     );
     assert!(DerivationPath::from_str("m/84h/0h/0h").is_ok());
+}
+
+fn bip86_vector_signer() -> (Value, SeedSigner) {
+    let vector = json(BIP86);
+    let words = words_from_phrase(vector["mnemonic"].as_str().expect("mnemonic"));
+    let signer = SeedSigner::new(&words, Passphrase::none()).expect("valid mnemonic");
+    (vector, signer)
+}
+
+fn output_key_of(entry: &Value) -> [u8; 32] {
+    hex::decode(entry["output_key_hex"].as_str().expect("output key"))
+        .expect("hex")
+        .try_into()
+        .expect("32 bytes")
+}
+
+fn schnorr_item(
+    signer: &SeedSigner,
+    id: u32,
+    index: u32,
+    sighash: [u8; 32],
+    output_key: [u8; 32],
+) -> SigningItem {
+    let p = path("m/86h/0h/0h/0")
+        .child(ChildNumber::normal(index).expect("index"))
+        .expect("path");
+    let key = signer.get_account(&p).expect("key").public_key;
+    SigningItem {
+        id,
+        path: p,
+        sighash,
+        expected_public_key: key,
+        algorithm: SignatureAlgorithm::Schnorr,
+        bip86_output_key: Some(output_key),
+    }
+}
+
+#[test]
+fn bip86_vectors_match_internal_keys_output_keys_and_addresses() {
+    let (vector, signer) = bip86_vector_signer();
+    let account_path = path(vector["account_path"].as_str().expect("path"));
+    let account = signer.get_account(&account_path).expect("account");
+    assert_eq!(
+        xpub_of(&account).to_string(),
+        vector["account_xpub"].as_str().expect("xpub")
+    );
+    let secp = Secp256k1::verification_only();
+    for entry in vector["addresses"].as_array().expect("addresses") {
+        let p = path(entry["path"].as_str().expect("path"));
+        let key = signer.get_account(&p).expect("leaf key");
+        assert_eq!(
+            hex::encode(&key.public_key[1..]),
+            entry["internal_key_hex"].as_str().expect("internal key"),
+            "{p}"
+        );
+        // The bitcoin crate applies the BIP341 key-path tweak independently of
+        // the backend; the spec vector fixes the expected result, which encodes
+        // the tweaked output key inside the bech32m address.
+        let internal = XOnlyPublicKey::from_slice(&key.public_key[1..]).expect("x-only key");
+        let address = Address::p2tr(&secp, internal, None, Network::Bitcoin).to_string();
+        assert_eq!(address, entry["address"].as_str().expect("address"), "{p}");
+    }
+}
+
+#[test]
+fn bip86_key_path_signs_verifiable_schnorr() {
+    let (vector, signer) = bip86_vector_signer();
+    let output_key = output_key_of(&vector["addresses"][0]);
+    let plan = plan(vec![schnorr_item(&signer, 9, 0, [7; 32], output_key)]).expect("plan");
+    let listener = Collect::default();
+    assert_eq!(
+        signer.sign(&plan, &listener, &CancellationToken::new()),
+        Ok(SignOutcome::Completed)
+    );
+    let results = listener.take();
+    assert_eq!(results.len(), 1);
+    let signature = results[0].outcome.as_ref().expect("signed");
+    assert_eq!(signature.algorithm, SignatureAlgorithm::Schnorr);
+    assert_eq!(signature.bytes.len(), 64);
+
+    // Independent BIP340 verification against the vector's output key, proving
+    // the backend's tweak equals the externally fixed expectation.
+    let secp = Secp256k1::verification_only();
+    let key = XOnlyPublicKey::from_slice(&output_key).expect("output key");
+    secp.verify_schnorr(
+        &schnorr::Signature::from_slice(&signature.bytes).expect("64-byte signature"),
+        &Message::from_digest([7; 32]),
+        &key,
+    )
+    .expect("signature verifies against the tweaked output key");
+
+    // Signing without aux rand is deterministic; the retry must repeat bytes.
+    let listener = Collect::default();
+    signer
+        .sign(&plan, &listener, &CancellationToken::new())
+        .expect("second run");
+    let results = listener.take();
+    assert_eq!(
+        results[0].outcome.as_ref().expect("signed").bytes,
+        signature.bytes
+    );
+}
+
+#[test]
+fn wrong_bip86_output_key_and_ecdsa_claims_are_rejected_per_item() {
+    let (vector, signer) = bip86_vector_signer();
+    let addresses = vector["addresses"].as_array().expect("addresses");
+    let good = schnorr_item(&signer, 0, 0, [8; 32], output_key_of(&addresses[0]));
+    // Same leaf path, but the item claims the second address's output key.
+    let wrong_key = schnorr_item(&signer, 1, 0, [8; 32], output_key_of(&addresses[1]));
+    // ECDSA items may not claim a BIP86 output key at all.
+    let mut ecdsa_claim = receive_item(&signer, 2, 0, [8; 32]);
+    ecdsa_claim.bip86_output_key = Some(output_key_of(&addresses[0]));
+    let listener = Collect::default();
+    assert_eq!(
+        signer.sign(
+            &plan(vec![good, wrong_key, ecdsa_claim]).expect("plan"),
+            &listener,
+            &CancellationToken::new()
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    let results = listener.take();
+    assert!(results[0].outcome.is_ok());
+    assert_eq!(results[1].outcome, Err(ItemFailure::PublicKeyMismatch));
+    assert_eq!(results[2].outcome, Err(ItemFailure::UnsupportedAlgorithm));
+}
+
+#[test]
+fn cancellation_boundaries_around_signing() {
+    let (vector, signer) = bip86_vector_signer();
+    let addresses = vector["addresses"].as_array().expect("addresses");
+    let ecdsa_item = receive_item(&signer, 0, 0, [9; 32]);
+    let first = schnorr_item(&signer, 1, 0, [9; 32], output_key_of(&addresses[0]));
+    let second = schnorr_item(&signer, 2, 1, [9; 32], output_key_of(&addresses[1]));
+
+    // Cancelling before the plan runs touches no item, Schnorr included.
+    let token = CancellationToken::new();
+    token.cancel();
+    let listener = Collect::default();
+    assert_eq!(
+        signer.sign(
+            &plan(vec![first.clone(), second.clone()]).expect("plan"),
+            &listener,
+            &token
+        ),
+        Ok(SignOutcome::Cancelled)
+    );
+    assert!(listener.take().is_empty());
+
+    // Cancelling after a completed item stops before the next one, whether or
+    // not the remaining items are Schnorr.
+    let listener = CancelAfterFirst {
+        inner: Collect::default(),
+        token: CancellationToken::new(),
+    };
+    assert_eq!(
+        signer.sign(
+            &plan(vec![ecdsa_item, first.clone(), second.clone()]).expect("plan"),
+            &listener,
+            &listener.token.clone()
+        ),
+        Ok(SignOutcome::Cancelled)
+    );
+    assert_eq!(listener.inner.take().len(), 1);
+
+    // A cancellation arriving after the last callback cannot retract the plan.
+    let listener = CancelAfterFirst {
+        inner: Collect::default(),
+        token: CancellationToken::new(),
+    };
+    assert_eq!(
+        signer.sign(
+            &plan(vec![first]).expect("plan"),
+            &listener,
+            &listener.token.clone()
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    assert_eq!(listener.inner.take().len(), 1);
 }

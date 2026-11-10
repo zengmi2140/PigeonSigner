@@ -11,6 +11,7 @@
 | `bip32.json` | bitcoin/bips `bip-0032.mediawiki` 测试向量 1–4 | commit `c0c5aea4`，文件 sha256 `e5e00a82…f11f` |
 | `bip39.json` | trezor/python-mnemonic `vectors.json` 英文部分（BIP39 "Test vectors" 一节指向此文件），passphrase 均为 `TREZOR` | commit `b57a5ad7`，文件 sha256 `fa3b937b…7993` |
 | `bip84.json` | bitcoin/bips `bip-0084.mediawiki` 测试向量 | commit `c0c5aea4`，文件 sha256 `1900feec…e627` |
+| `bip86.json` | bitcoin/bips `bip-0086.mediawiki` 测试向量（internal key、output key、bech32m 地址） | commit `c0c5aea4`，文件 sha256 `d8d01dee…f5b0` |
 
 完整 commit 与摘要写在各 JSON 的 `source_commit`、`source_sha256` 字段和 `extract.py` 中。
 
