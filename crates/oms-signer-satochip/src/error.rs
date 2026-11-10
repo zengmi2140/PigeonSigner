@@ -91,9 +91,9 @@ impl SatochipError {
 
     pub(crate) fn signer_error(self) -> SignerError {
         match self {
-            Self::Channel(ChannelError::NotConnected | ChannelError::Disconnected) => {
-                SignerError::Disconnected
-            }
+            Self::Channel(
+                ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
+            ) => SignerError::Disconnected,
             Self::Channel(ChannelError::Timeout) => SignerError::Timeout,
             Self::AuthorizationRequired | Self::WrongPin | Self::PinBlocked => {
                 SignerError::AuthorizationRequired
@@ -107,9 +107,9 @@ impl SatochipError {
 
     pub(crate) fn interrupt_reason(self) -> Option<InterruptReason> {
         match self {
-            Self::Channel(ChannelError::NotConnected | ChannelError::Disconnected) => {
-                Some(InterruptReason::Disconnected)
-            }
+            Self::Channel(
+                ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
+            ) => Some(InterruptReason::Disconnected),
             Self::Channel(ChannelError::Timeout) => Some(InterruptReason::Timeout),
             Self::AuthorizationRequired | Self::WrongPin | Self::PinBlocked => {
                 Some(InterruptReason::AuthorizationRequired)

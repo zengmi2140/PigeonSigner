@@ -530,10 +530,11 @@ fn schnorr_policy_disabled_or_blocked_refuses_before_derivation() {
 }
 
 #[test]
-fn transport_failure_is_reported_internal_and_completes_instead_of_interrupting() {
+fn transport_failure_interrupts_the_plan_instead_of_completing_with_internal() {
     // First item: the transport dies on the item's first derivation command,
-    // before the card can render any verdict. The classification is
-    // ItemFailure::Internal, not an interrupt, so the caller cannot resume.
+    // before the card can render any verdict. A transport failure means the
+    // tap's channel is gone, so the plan interrupts like a lost tag and the
+    // caller can resume with only the unfinished items.
     let (signer, _, card) = authorize(vec![Err(ChannelError::Transport)]);
     let listener = RecordingListener::default();
     let mut second = item();
@@ -543,15 +544,12 @@ fn transport_failure_is_reported_internal_and_completes_instead_of_interrupting(
         signer
             .sign(&two_items, &listener, &CancellationToken::new())
             .unwrap(),
-        SignOutcome::Completed,
-        "a transport failure is classified as internal instead of an interruption"
+        SignOutcome::Interrupted(InterruptReason::Disconnected),
+        "a transport failure interrupts the plan instead of completing it with internal failures"
     );
     assert!(
-        listener
-            .results()
-            .iter()
-            .all(|result| { result.outcome == Err(ItemFailure::Internal) }),
-        "both items report internal, one per delivered result"
+        listener.results().is_empty(),
+        "the interrupt path delivers no per-item result"
     );
     assert_eq!(
         card.commands().len(),
@@ -564,14 +562,14 @@ fn transport_failure_is_reported_internal_and_completes_instead_of_interrupting(
     assert_eq!(
         signer.sign(&plan(), &listener, &CancellationToken::new()),
         Err(SignerError::SessionEnded),
-        "either way the closed signer session needs a fresh authorization"
+        "the closed signer session still needs a fresh authorization to resume"
     );
     drop(signer);
 
     // Middle item: the first signature is fully produced and delivered, then
-    // the second item's derivation loses the transport. The verified result is
-    // still reported, the remaining items become internal, and the outcome is
-    // still Completed rather than an interruption the flow could resume.
+    // the second item's derivation loses the transport. The delivered result
+    // stands, nothing else is reported, and the plan interrupts so the flow
+    // keeps the verified progress and signs only the unfinished item.
     let (signer, _, card) = authorize(vec![
         response(&["first_tap", "root_response_counter_6"]),
         response(&["first_tap", "account_response_counter_8"]),
@@ -586,13 +584,17 @@ fn transport_failure_is_reported_internal_and_completes_instead_of_interrupting(
         signer
             .sign(&two_items, &listener, &CancellationToken::new())
             .unwrap(),
-        SignOutcome::Completed
+        SignOutcome::Interrupted(InterruptReason::Disconnected)
+    );
+    assert_eq!(
+        listener.results().len(),
+        1,
+        "only the finished item reports"
     );
     assert_eq!(
         listener.results()[0].outcome.as_ref().unwrap().bytes,
         bytes(&["signing", "normalized_from_high_s"])
     );
-    assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
     assert_eq!(card.remaining_responses(), 0);
     assert!(!card.is_connected());
     assert!(signer.session_is_closed_and_zeroized());
