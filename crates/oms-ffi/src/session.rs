@@ -1,7 +1,5 @@
-use crate::backend::{
-    CardAuthorization, CardBackend, SessionBackend, authorize_card, card_identity,
-    map_card_wallet_error,
-};
+use crate::backend::{CardAuthorization, CardBackend, SessionBackend, map_card_wallet_error};
+use crate::card_family::{authorize_card, card_identity};
 use crate::secret::{SessionPin, WalletOperation, WalletState};
 use crate::{
     AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization,

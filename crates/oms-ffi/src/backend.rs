@@ -2,12 +2,12 @@
 
 use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, CardProfile, SessionError};
+use oms_signer_api::CardChannel as _;
 use oms_signer_api::{
-    AccountInfo, CancellationToken, Capabilities, CardChannel as SignerCardChannel, ChannelError,
-    DerivationPath, InterruptReason, ItemResult, SignOutcome, SignProgressListener, Signer,
-    SignerError, SigningPlan,
+    AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemResult,
+    SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_satochip::{ConfirmedCardIdentity, SatochipError, SatochipSigner, SecretPin};
+use oms_signer_satochip::SecretPin;
 use oms_signer_seed::SeedSigner;
 use std::sync::{
     Arc, Mutex,
@@ -351,114 +351,6 @@ impl SignProgressListener for GenerationBoundListener<'_> {
         if self.epoch.is_current() {
             self.inner.on_item(result);
         }
-    }
-}
-
-pub(crate) fn authorize_card(
-    channel: Arc<CardChannelAdapter>,
-    pin: SecretPin,
-    identity: ConfirmedCardIdentity,
-) -> Result<Arc<CardAuthorization>, SessionError> {
-    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let signer = match SatochipSigner::authorize(signer_channel, pin, identity) {
-        Ok(signer) => Arc::new(signer),
-        Err(error) => {
-            channel.close();
-            return Err(map_locked_authorization_error(error));
-        }
-    };
-    let signer_for_close = Arc::clone(&signer);
-    let signer: Arc<dyn Signer> = signer;
-    Ok(CardAuthorization::new(signer, channel, move || {
-        signer_for_close.end_session();
-    }))
-}
-
-pub(crate) fn authorize_card_first_use(
-    channel: Arc<CardChannelAdapter>,
-    pin: SecretPin,
-    profile: CardProfile,
-) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
-    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let (signer, identity) = match SatochipSigner::authorize_first_use_for_profile(
-        signer_channel,
-        pin,
-        profile.into(),
-    ) {
-        Ok((signer, identity)) => (Arc::new(signer), identity),
-        Err(error) => {
-            channel.close();
-            return Err(map_card_error(error));
-        }
-    };
-    let signer_for_close = Arc::clone(&signer);
-    let signer: Arc<dyn Signer> = signer;
-    Ok((
-        CardAuthorization::new(signer, channel, move || {
-            signer_for_close.end_session();
-        }),
-        identity.authentikey(),
-    ))
-}
-
-pub(crate) fn card_identity(
-    trusted_authentikey: &[u8],
-    profile: CardProfile,
-) -> Result<([u8; 33], ConfirmedCardIdentity), SessionError> {
-    let bytes =
-        <[u8; 33]>::try_from(trusted_authentikey).map_err(|_| SessionError::InvalidCardIdentity)?;
-    let identity =
-        ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&bytes, profile.into())
-            .map_err(map_card_error)?;
-    Ok((bytes, identity))
-}
-
-/// Before the PIN, a locked authorization checks only the handshake signature
-/// against the locked Authentikey, so a signature failure there means the
-/// presented card is not the locked one.
-pub(crate) fn map_locked_authorization_error(error: SatochipError) -> SessionError {
-    match error {
-        SatochipError::InvalidSignature => SessionError::InvalidCardIdentity,
-        other => map_card_error(other),
-    }
-}
-
-pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
-    match error {
-        SatochipError::InvalidPinLength => SessionError::InvalidPin,
-        SatochipError::AppletUnavailable => SessionError::CardAppletUnavailable,
-        SatochipError::InvalidAuthentikey | SatochipError::IdentityMismatch => {
-            SessionError::InvalidCardIdentity
-        }
-        SatochipError::Uninitialized | SatochipError::SetupIncomplete => {
-            SessionError::CardUninitialized
-        }
-        SatochipError::ProfileMismatch => SessionError::CardProfileMismatch,
-        SatochipError::NfcDisabled => SessionError::CardNfcDisabled,
-        SatochipError::UnsupportedApplet
-        | SatochipError::UnsupportedProtocol
-        | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedProfile,
-        SatochipError::TwoFactorEnabled => SessionError::CardTwoFactorEnabled,
-        SatochipError::WrongPin => SessionError::CardPinRejected,
-        SatochipError::PinBlocked => SessionError::CardPinBlocked,
-        SatochipError::AuthorizationRequired => SessionError::CardAuthorizationRequired,
-        SatochipError::Channel(
-            ChannelError::NotConnected
-            | ChannelError::Disconnected
-            | ChannelError::Timeout
-            | ChannelError::Transport,
-        ) => SessionError::CardChannelFailed,
-        SatochipError::DerivedKeyExpired
-        | SatochipError::DeprecatedCommand
-        | SatochipError::InvalidExtendedKey
-        | SatochipError::InvalidSignature
-        | SatochipError::PublicKeyMismatch
-        | SatochipError::InvalidResponse
-        | SatochipError::CardRejected(_)
-        | SatochipError::Random
-        | SatochipError::UnsupportedAlgorithm => SessionError::CardSecurityFailure,
-        SatochipError::SessionEnded => SessionError::SessionEnded,
-        _ => SessionError::CardAuthorizationFailed,
     }
 }
 

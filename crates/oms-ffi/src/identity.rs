@@ -1,9 +1,7 @@
 //! Session-only Satochip identity and tap authorization handles.
 
-use crate::backend::{
-    CardAuthorization, authorize_card, authorize_card_first_use, map_card_error,
-    map_card_signer_error,
-};
+use crate::backend::{CardAuthorization, map_card_signer_error};
+use crate::card_family::{authorize_card, authorize_card_first_use, map_card_error};
 use crate::secret::SessionPin;
 use crate::{AppNetwork, CardChannelAdapter, CardProfile, PendingCardPin, SessionError};
 use oms_core::bip84_account_path;

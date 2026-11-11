@@ -342,7 +342,7 @@ fn ffi_selected_profile_mismatch_is_rejected_before_handshake_or_pin() {
         oms_signer_satochip::SatochipError::NfcDisabled,
     ] {
         assert!(matches!(
-            crate::backend::map_card_error(error),
+            crate::card_family::map_card_error(error),
             SessionError::CardProfileMismatch | SessionError::CardNfcDisabled
         ));
         assert!(matches!(

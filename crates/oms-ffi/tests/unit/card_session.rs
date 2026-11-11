@@ -1575,7 +1575,7 @@ fn card_failures_keep_safe_categories_for_the_android_error_matrix() {
     ];
 
     for (failure, expected) in cases {
-        assert_eq!(crate::backend::map_card_error(failure), expected);
+        assert_eq!(crate::card_family::map_card_error(failure), expected);
     }
 }
 
@@ -2595,12 +2595,18 @@ fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
             crate::SessionError::CardSecurityFailure,
         ),
     ] {
-        assert_eq!(crate::backend::map_card_error(error), expected, "{error:?}");
+        assert_eq!(
+            crate::card_family::map_card_error(error),
+            expected,
+            "{error:?}"
+        );
     }
     // Before the PIN, the locked handshake signature is the only signature a
     // locked authorization checks, so its failure means a different card.
     assert_eq!(
-        crate::backend::map_locked_authorization_error(SatochipError::InvalidSignature),
+        crate::card_family::satochip::map_locked_authorization_error(
+            SatochipError::InvalidSignature
+        ),
         crate::SessionError::InvalidCardIdentity
     );
     for error in [
@@ -2610,8 +2616,8 @@ fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
         SatochipError::InvalidResponse,
     ] {
         assert_eq!(
-            crate::backend::map_locked_authorization_error(error),
-            crate::backend::map_card_error(error),
+            crate::card_family::satochip::map_locked_authorization_error(error),
+            crate::card_family::map_card_error(error),
             "{error:?}"
         );
     }

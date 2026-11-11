@@ -4,6 +4,7 @@ uniffi::setup_scaffolding!();
 
 mod backend;
 mod card;
+mod card_family;
 mod factory_reset;
 mod generation;
 mod identity;
