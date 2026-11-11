@@ -183,11 +183,13 @@ pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
         SatochipError::Uninitialized | SatochipError::SetupIncomplete => {
             SessionError::CardUninitialized
         }
-        SatochipError::ProfileMismatch => SessionError::CardProfileMismatch,
+        // The backend keeps its own `ProfileMismatch` name; the FFI reports the user-visible
+        // condition, a card version that differs from the one selected.
+        SatochipError::ProfileMismatch => SessionError::CardVersionMismatch,
         SatochipError::NfcDisabled => SessionError::CardNfcDisabled,
         SatochipError::UnsupportedApplet
         | SatochipError::UnsupportedProtocol
-        | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedProfile,
+        | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedVersion,
         SatochipError::TwoFactorEnabled => SessionError::CardTwoFactorEnabled,
         SatochipError::WrongPin => SessionError::CardPinRejected,
         SatochipError::PinBlocked => SessionError::CardPinBlocked,

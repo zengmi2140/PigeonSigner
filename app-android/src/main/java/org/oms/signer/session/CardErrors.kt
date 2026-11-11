@@ -17,8 +17,8 @@ enum class HostError {
     FINGERPRINT_MISMATCH,
     CARD_APPLET_UNAVAILABLE,
     CARD_UNINITIALIZED,
-    CARD_UNSUPPORTED_PROFILE,
-    CARD_PROFILE_MISMATCH,
+    CARD_UNSUPPORTED_VERSION,
+    CARD_VERSION_MISMATCH,
     CARD_NFC_DISABLED,
     CARD_TWO_FACTOR,
     CARD_PIN_REJECTED,
@@ -43,8 +43,8 @@ internal fun hostErrorFor(failure: Exception, cardContext: Boolean): HostError =
         if (cardContext) HostError.CARD_WALLET_MISMATCH else HostError.FINGERPRINT_MISMATCH
     is SessionException.CardAppletUnavailable -> HostError.CARD_APPLET_UNAVAILABLE
     is SessionException.CardUninitialized -> HostError.CARD_UNINITIALIZED
-    is SessionException.CardUnsupportedProfile -> HostError.CARD_UNSUPPORTED_PROFILE
-    is SessionException.CardProfileMismatch -> HostError.CARD_PROFILE_MISMATCH
+    is SessionException.CardUnsupportedVersion -> HostError.CARD_UNSUPPORTED_VERSION
+    is SessionException.CardVersionMismatch -> HostError.CARD_VERSION_MISMATCH
     is SessionException.CardNfcDisabled -> HostError.CARD_NFC_DISABLED
     is SessionException.CardTwoFactorEnabled -> HostError.CARD_TWO_FACTOR
     is SessionException.CardPinRejected -> HostError.CARD_PIN_REJECTED
@@ -82,8 +82,8 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
     HostError.INVALID_CARD_IDENTITY -> CardErrorAction("结束会话并退出", CardErrorActionKind.END_SESSION)
     HostError.CARD_APPLET_UNAVAILABLE,
     HostError.CARD_UNINITIALIZED,
-    HostError.CARD_UNSUPPORTED_PROFILE,
-    HostError.CARD_PROFILE_MISMATCH,
+    HostError.CARD_UNSUPPORTED_VERSION,
+    HostError.CARD_VERSION_MISMATCH,
     HostError.CARD_NFC_DISABLED,
     HostError.CARD_TWO_FACTOR,
     HostError.CARD_WALLET_MISMATCH -> CardErrorAction("关闭卡片流程", CardErrorActionKind.CLOSE_FLOW)
@@ -108,8 +108,8 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"
-    HostError.CARD_UNSUPPORTED_PROFILE -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
-    HostError.CARD_PROFILE_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
+    HostError.CARD_UNSUPPORTED_VERSION -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
+    HostError.CARD_VERSION_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
     HostError.CARD_NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
     HostError.CARD_TWO_FACTOR -> "当前卡片启用了 2FA，本应用不支持此配置。通道已关闭；请停止本次操作。"
     HostError.CARD_PIN_REJECTED -> "卡片拒绝了本次 PIN，通道已关闭且不会自动重试；本会话保留的 PIN 已清除。核对后如继续，必须明确重新输入 PIN 并开始新授权。"

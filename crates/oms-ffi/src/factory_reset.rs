@@ -47,8 +47,8 @@ pub enum CardResetError {
     TargetUnavailable,
     TargetChanged,
     AppletUnavailable,
-    UnsupportedProfile,
-    ProfileMismatch,
+    UnsupportedVersion,
+    VersionMismatch,
     NfcDisabled,
     IdentityMismatch,
     TwoFactorEnabled,
@@ -223,8 +223,10 @@ impl From<FactoryResetError> for CardResetError {
             FactoryResetError::Ended => Self::Ended,
             FactoryResetError::Declined => Self::Declined,
             FactoryResetError::AppletUnavailable => Self::AppletUnavailable,
-            FactoryResetError::UnsupportedProfile => Self::UnsupportedProfile,
-            FactoryResetError::ProfileMismatch => Self::ProfileMismatch,
+            // The backend keeps its own profile names; the FFI reports the user-visible
+            // condition, a card version or configuration that does not match.
+            FactoryResetError::UnsupportedProfile => Self::UnsupportedVersion,
+            FactoryResetError::ProfileMismatch => Self::VersionMismatch,
             FactoryResetError::NfcDisabled => Self::NfcDisabled,
             FactoryResetError::IdentityMismatch => Self::IdentityMismatch,
             FactoryResetError::TwoFactorEnabled => Self::TwoFactorEnabled,

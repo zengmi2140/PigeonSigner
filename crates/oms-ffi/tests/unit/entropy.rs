@@ -300,7 +300,7 @@ impl CardChannel for StatusTap {
 }
 
 #[test]
-fn ffi_selected_profile_mismatch_is_rejected_before_handshake_or_pin() {
+fn ffi_selected_version_mismatch_is_rejected_before_handshake_or_pin() {
     let data: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../test-vectors/satochip/v0.16/protocol-facts.json"
     ))
@@ -328,7 +328,7 @@ fn ffi_selected_profile_mismatch_is_rejected_before_handshake_or_pin() {
     let pin = PendingCardPin::new_for_model(b"1234".to_vec(), CardModel::SatochipV0_12).unwrap();
     assert!(matches!(
         CardTapAuthorization::first_use_for_model(tap, pin, CardModel::SatochipV0_12),
-        Err(SessionError::CardProfileMismatch)
+        Err(SessionError::CardVersionMismatch)
     ));
     assert_eq!(commands.load(Ordering::SeqCst), 1);
     assert!(closed.load(Ordering::SeqCst));
@@ -342,7 +342,7 @@ fn ffi_selected_profile_mismatch_is_rejected_before_handshake_or_pin() {
     )
     .unwrap();
     setup.confirm_risk(true).unwrap();
-    assert_eq!(setup.connect(tap), Err(CardInitError::CardProfileMismatch));
+    assert_eq!(setup.connect(tap), Err(CardInitError::CardVersionMismatch));
     assert_eq!(commands.load(Ordering::SeqCst), 1);
     assert!(closed.load(Ordering::SeqCst));
     for error in [
@@ -351,11 +351,11 @@ fn ffi_selected_profile_mismatch_is_rejected_before_handshake_or_pin() {
     ] {
         assert!(matches!(
             crate::card_family::map_card_error(error),
-            SessionError::CardProfileMismatch | SessionError::CardNfcDisabled
+            SessionError::CardVersionMismatch | SessionError::CardNfcDisabled
         ));
         assert!(matches!(
             CardInitError::from(oms_signer_satochip::InitializationError::Backend(error)),
-            CardInitError::CardProfileMismatch | CardInitError::CardNfcDisabled
+            CardInitError::CardVersionMismatch | CardInitError::CardNfcDisabled
         ));
     }
 }

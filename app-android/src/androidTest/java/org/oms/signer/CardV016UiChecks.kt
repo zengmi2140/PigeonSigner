@@ -116,7 +116,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     if (scenario == 5) {
         val legacy = LegacyAppletStatusChannel()
         tap(legacy)
-        ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.PROFILE_MISMATCH }
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.VERSION_MISMATCH }
         check(host.state.value.cardInit?.stage == CardInitStage.IDENTIFY)
         check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
             legacy.instructions[1] == 0x3c && legacy.closed)

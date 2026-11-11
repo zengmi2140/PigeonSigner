@@ -626,10 +626,10 @@ fn simulator_v016_generates_24_words_with_card_entropy() {
 }
 
 #[test]
-fn profile_mismatch_and_nfc_disabled_have_specific_cli_errors() {
-    assert!(describe(&CardInitError::CardProfileMismatch).contains("--card-profile"));
+fn version_mismatch_and_nfc_disabled_have_specific_cli_errors() {
+    assert!(describe(&CardInitError::CardVersionMismatch).contains("--card-profile"));
     assert!(describe(&CardInitError::CardNfcDisabled).contains("external tools"));
-    assert!(describe(&CardInitError::CardUnsupportedProfile).contains("0.16"));
+    assert!(describe(&CardInitError::CardUnsupportedVersion).contains("0.16"));
 }
 
 // The simulator provides crypto; this byte transport only injects public failure conditions.

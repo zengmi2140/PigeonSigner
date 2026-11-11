@@ -97,8 +97,8 @@ pub enum CardInitError {
     WrongPin { remaining: u8 },
     RiskDeclined,
     CardAppletUnavailable,
-    CardUnsupportedProfile,
-    CardProfileMismatch,
+    CardUnsupportedVersion,
+    CardVersionMismatch,
     CardNfcDisabled,
     CardTwoFactorEnabled,
     CardPinRejected,
@@ -193,8 +193,10 @@ fn map_satochip_error(error: SatochipError) -> CardInitError {
         SatochipError::AppletUnavailable => CardInitError::CardAppletUnavailable,
         SatochipError::UnsupportedApplet
         | SatochipError::UnsupportedProtocol
-        | SatochipError::SecureChannelNotRequired => CardInitError::CardUnsupportedProfile,
-        SatochipError::ProfileMismatch => CardInitError::CardProfileMismatch,
+        | SatochipError::SecureChannelNotRequired => CardInitError::CardUnsupportedVersion,
+        // The backend keeps its own `ProfileMismatch` name; the FFI reports the user-visible
+        // condition, a card version that differs from the one selected.
+        SatochipError::ProfileMismatch => CardInitError::CardVersionMismatch,
         SatochipError::NfcDisabled => CardInitError::CardNfcDisabled,
         SatochipError::TwoFactorEnabled => CardInitError::CardTwoFactorEnabled,
         SatochipError::WrongPin => CardInitError::CardPinRejected,

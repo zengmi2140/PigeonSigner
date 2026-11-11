@@ -493,11 +493,11 @@ pub(crate) fn describe(error: &CardInitError) -> String {
             "card identity check failed; the card was not trusted".to_owned()
         }
         CardInitError::CardChannelFailed => "card connection failed".to_owned(),
-        CardInitError::CardUnsupportedProfile => {
+        CardInitError::CardUnsupportedVersion => {
             "unsupported card (requires Satochip protocol 0.12 / applet 0.5 or 0.16 / applet 0.1 with secure channel)"
                 .to_owned()
         }
-        CardInitError::CardProfileMismatch => "card version differs from --card-profile; no PIN was sent".to_owned(),
+        CardInitError::CardVersionMismatch => "card version differs from --card-profile; no PIN was sent".to_owned(),
         CardInitError::CardNfcDisabled => "card NFC is unavailable; use a reader and external tools".to_owned(),
         CardInitError::CardTwoFactorEnabled => "the card has 2FA enabled".to_owned(),
         CardInitError::CardAppletUnavailable => "no Satochip applet on the card".to_owned(),

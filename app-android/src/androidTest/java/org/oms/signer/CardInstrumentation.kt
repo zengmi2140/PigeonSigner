@@ -51,7 +51,7 @@ fun checkCardDeviceFfi() {
     val errorCases = arrayOf(
         CardErrorExpectation(SessionException.CardAppletUnavailable(), HostError.CARD_APPLET_UNAVAILABLE),
         CardErrorExpectation(SessionException.CardUninitialized(), HostError.CARD_UNINITIALIZED),
-        CardErrorExpectation(SessionException.CardUnsupportedProfile(), HostError.CARD_UNSUPPORTED_PROFILE),
+        CardErrorExpectation(SessionException.CardUnsupportedVersion(), HostError.CARD_UNSUPPORTED_VERSION),
         CardErrorExpectation(SessionException.CardTwoFactorEnabled(), HostError.CARD_TWO_FACTOR),
         CardErrorExpectation(SessionException.CardPinRejected(), HostError.CARD_PIN_REJECTED),
         CardErrorExpectation(SessionException.CardPinBlocked(), HostError.CARD_PIN_BLOCKED),
@@ -121,7 +121,7 @@ fun checkCardDeviceFfi() {
     try {
         CardTapAuthorization.firstUseForModel(mismatchAdapter, mismatchPin, CardModel.SATOCHIP_V0_16)
         error("0.12 card accepted as 0.16")
-    } catch (_: SessionException.CardProfileMismatch) {
+    } catch (_: SessionException.CardVersionMismatch) {
         check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
             legacy.instructions[1] == 0x3c && legacy.closed)
     } finally {

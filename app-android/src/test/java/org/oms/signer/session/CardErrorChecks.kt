@@ -9,8 +9,8 @@ fun main() {
     val matrix = listOf(
         SessionException.CardAppletUnavailable() to HostError.CARD_APPLET_UNAVAILABLE,
         SessionException.CardUninitialized() to HostError.CARD_UNINITIALIZED,
-        SessionException.CardUnsupportedProfile() to HostError.CARD_UNSUPPORTED_PROFILE,
-        SessionException.CardProfileMismatch() to HostError.CARD_PROFILE_MISMATCH,
+        SessionException.CardUnsupportedVersion() to HostError.CARD_UNSUPPORTED_VERSION,
+        SessionException.CardVersionMismatch() to HostError.CARD_VERSION_MISMATCH,
         SessionException.CardNfcDisabled() to HostError.CARD_NFC_DISABLED,
         SessionException.CardTwoFactorEnabled() to HostError.CARD_TWO_FACTOR,
         SessionException.CardPinRejected() to HostError.CARD_PIN_REJECTED,

@@ -9726,13 +9726,13 @@ sealed class CardInitException: kotlin.Exception() {
             get() = ""
     }
 
-    class CardUnsupportedProfile(
+    class CardUnsupportedVersion(
         ) : CardInitException() {
         override val message
             get() = ""
     }
 
-    class CardProfileMismatch(
+    class CardVersionMismatch(
         ) : CardInitException() {
         override val message
             get() = ""
@@ -9839,8 +9839,8 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
                 )
             29 -> CardInitException.RiskDeclined()
             30 -> CardInitException.CardAppletUnavailable()
-            31 -> CardInitException.CardUnsupportedProfile()
-            32 -> CardInitException.CardProfileMismatch()
+            31 -> CardInitException.CardUnsupportedVersion()
+            32 -> CardInitException.CardVersionMismatch()
             33 -> CardInitException.CardNfcDisabled()
             34 -> CardInitException.CardTwoFactorEnabled()
             35 -> CardInitException.CardPinRejected()
@@ -9977,11 +9977,11 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is CardInitException.CardUnsupportedProfile -> (
+            is CardInitException.CardUnsupportedVersion -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is CardInitException.CardProfileMismatch -> (
+            is CardInitException.CardVersionMismatch -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -10144,11 +10144,11 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
                 buf.putInt(30)
                 Unit
             }
-            is CardInitException.CardUnsupportedProfile -> {
+            is CardInitException.CardUnsupportedVersion -> {
                 buf.putInt(31)
                 Unit
             }
-            is CardInitException.CardProfileMismatch -> {
+            is CardInitException.CardVersionMismatch -> {
                 buf.putInt(32)
                 Unit
             }
@@ -10422,13 +10422,13 @@ sealed class CardResetException: kotlin.Exception() {
             get() = ""
     }
 
-    class UnsupportedProfile(
+    class UnsupportedVersion(
         ) : CardResetException() {
         override val message
             get() = ""
     }
 
-    class ProfileMismatch(
+    class VersionMismatch(
         ) : CardResetException() {
         override val message
             get() = ""
@@ -10496,8 +10496,8 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
             5 -> CardResetException.TargetUnavailable()
             6 -> CardResetException.TargetChanged()
             7 -> CardResetException.AppletUnavailable()
-            8 -> CardResetException.UnsupportedProfile()
-            9 -> CardResetException.ProfileMismatch()
+            8 -> CardResetException.UnsupportedVersion()
+            9 -> CardResetException.VersionMismatch()
             10 -> CardResetException.NfcDisabled()
             11 -> CardResetException.IdentityMismatch()
             12 -> CardResetException.TwoFactorEnabled()
@@ -10538,11 +10538,11 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is CardResetException.UnsupportedProfile -> (
+            is CardResetException.UnsupportedVersion -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is CardResetException.ProfileMismatch -> (
+            is CardResetException.VersionMismatch -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -10603,11 +10603,11 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
                 buf.putInt(7)
                 Unit
             }
-            is CardResetException.UnsupportedProfile -> {
+            is CardResetException.UnsupportedVersion -> {
                 buf.putInt(8)
                 Unit
             }
-            is CardResetException.ProfileMismatch -> {
+            is CardResetException.VersionMismatch -> {
                 buf.putInt(9)
                 Unit
             }
@@ -11292,13 +11292,13 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
-    class CardUnsupportedProfile(
+    class CardUnsupportedVersion(
         ) : SessionException() {
         override val message
             get() = ""
     }
 
-    class CardProfileMismatch(
+    class CardVersionMismatch(
         ) : SessionException() {
         override val message
             get() = ""
@@ -11392,8 +11392,8 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             22 -> SessionException.Internal()
             23 -> SessionException.CardAppletUnavailable()
             24 -> SessionException.CardUninitialized()
-            25 -> SessionException.CardUnsupportedProfile()
-            26 -> SessionException.CardProfileMismatch()
+            25 -> SessionException.CardUnsupportedVersion()
+            26 -> SessionException.CardVersionMismatch()
             27 -> SessionException.CardNfcDisabled()
             28 -> SessionException.CardTwoFactorEnabled()
             29 -> SessionException.CardPinRejected()
@@ -11505,11 +11505,11 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is SessionException.CardUnsupportedProfile -> (
+            is SessionException.CardUnsupportedVersion -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
-            is SessionException.CardProfileMismatch -> (
+            is SessionException.CardVersionMismatch -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -11644,11 +11644,11 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(24)
                 Unit
             }
-            is SessionException.CardUnsupportedProfile -> {
+            is SessionException.CardUnsupportedVersion -> {
                 buf.putInt(25)
                 Unit
             }
-            is SessionException.CardProfileMismatch -> {
+            is SessionException.CardVersionMismatch -> {
                 buf.putInt(26)
                 Unit
             }

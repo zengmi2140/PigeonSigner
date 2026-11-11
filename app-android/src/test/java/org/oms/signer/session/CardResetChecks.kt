@@ -160,7 +160,7 @@ fun main() {
     tap(v16FailureFlow, v16FailureHost)
     check(v16FailureFlow.view.stage == CardResetStage.RESULT && v16Failure.writes == 1)
     v16FailureFlow.close()?.cancel()
-    check(resetErrorMessage(CardResetException.ProfileMismatch()).contains("版本"))
+    check(resetErrorMessage(CardResetException.VersionMismatch()).contains("版本"))
     check(resetErrorMessage(CardResetException.NfcDisabled()).contains("读卡器"))
 
     val failed = ResetPort().also { it.failure = CardResetException.ChannelFailed(); it.blank = false }

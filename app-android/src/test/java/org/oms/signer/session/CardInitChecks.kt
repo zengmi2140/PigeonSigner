@@ -488,7 +488,7 @@ private fun cardStatesRouteBeforePin(words: List<String>) {
     // Unsupported profile, 2FA or a missing applet keep the identify page; no PIN has been asked for.
     for ((failure, problem) in listOf(
         CardInitException.CardTwoFactorEnabled() to CardInitProblem.TWO_FACTOR,
-        CardInitException.CardUnsupportedProfile() to CardInitProblem.UNSUPPORTED_PROFILE,
+        CardInitException.CardUnsupportedVersion() to CardInitProblem.UNSUPPORTED_VERSION,
         CardInitException.CardAppletUnavailable() to CardInitProblem.APPLET_UNAVAILABLE,
     )) {
         rig.ports.nextState = { throw failure }
@@ -1216,9 +1216,9 @@ fun main() {
     modelFlow.submitPin("1234".toByteArray()); modelFlow.submitPin("1234".toByteArray()); modelHost.drain()
     check(modelPorts.setupModels == listOf(CardModel.SATOCHIP_V0_16))
     modelFlow.close().forEach(CardInitFlow::dispose)
-    check(noticeFor(CardInitException.CardProfileMismatch()).problem == CardInitProblem.PROFILE_MISMATCH)
+    check(noticeFor(CardInitException.CardVersionMismatch()).problem == CardInitProblem.VERSION_MISMATCH)
     check(noticeFor(CardInitException.CardNfcDisabled()).problem == CardInitProblem.NFC_DISABLED)
-    check(cardInitNoticeMessage(noticeFor(CardInitException.CardProfileMismatch())).contains("没有发送 PIN"))
+    check(cardInitNoticeMessage(noticeFor(CardInitException.CardVersionMismatch())).contains("没有发送 PIN"))
     check(cardInitNoticeMessage(noticeFor(CardInitException.CardNfcDisabled())).contains("读卡器"))
     val words = dictionary()
     v16InitializationChecks(words)

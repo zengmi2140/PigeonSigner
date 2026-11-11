@@ -119,7 +119,7 @@ enum class CardInitProblem {
     RANDOM_UNAVAILABLE, BACKUP_MISMATCH, INVALID_CHECKSUM, INVALID_WORD, INVALID_CODEPOINT,
     INVALID_PASSPHRASE, PASSPHRASE_MISMATCH, INVALID_PIN, PIN_MISMATCH, WRONG_PIN, PIN_BLOCKED,
     CARD_STATE_CHANGED, CHANNEL_LOST, ALREADY_SEEDED, PARTIAL_SETUP, READBACK_MISMATCH,
-    IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_PROFILE, PROFILE_MISMATCH, NFC_DISABLED, TWO_FACTOR, SECURITY_FAILURE,
+    IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_VERSION, VERSION_MISMATCH, NFC_DISABLED, TWO_FACTOR, SECURITY_FAILURE,
     RISK_DECLINED, SETUP_RESULT_UNKNOWN, INTERNAL,
 }
 
@@ -1331,8 +1331,8 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
     is CardInitException.ReadbackMismatch -> CardInitNotice(CardInitProblem.READBACK_MISMATCH)
     is CardInitException.InvalidCardIdentity -> CardInitNotice(CardInitProblem.IDENTITY_FAILED)
     is CardInitException.CardAppletUnavailable -> CardInitNotice(CardInitProblem.APPLET_UNAVAILABLE)
-    is CardInitException.CardUnsupportedProfile -> CardInitNotice(CardInitProblem.UNSUPPORTED_PROFILE)
-    is CardInitException.CardProfileMismatch -> CardInitNotice(CardInitProblem.PROFILE_MISMATCH)
+    is CardInitException.CardUnsupportedVersion -> CardInitNotice(CardInitProblem.UNSUPPORTED_VERSION)
+    is CardInitException.CardVersionMismatch -> CardInitNotice(CardInitProblem.VERSION_MISMATCH)
     is CardInitException.CardNfcDisabled -> CardInitNotice(CardInitProblem.NFC_DISABLED)
     is CardInitException.CardTwoFactorEnabled -> CardInitNotice(CardInitProblem.TWO_FACTOR)
     is CardInitException.CardSecurityFailure -> CardInitNotice(CardInitProblem.SECURITY_FAILURE)
@@ -1360,8 +1360,8 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notic
     CardInitProblem.READBACK_MISMATCH -> "卡片读回的账户与备份派生的不一致。请不要使用这张卡。"
     CardInitProblem.IDENTITY_FAILED -> "卡片身份核验失败，没有写入种子，通道已关闭。"
     CardInitProblem.APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet，没有发送 PIN。"
-    CardInitProblem.UNSUPPORTED_PROFILE -> "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5 或协议 0.16 / Applet 0.1），没有发送 PIN。"
-    CardInitProblem.PROFILE_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
+    CardInitProblem.UNSUPPORTED_VERSION -> "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5 或协议 0.16 / Applet 0.1），没有发送 PIN。"
+    CardInitProblem.VERSION_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
     CardInitProblem.NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
     CardInitProblem.TWO_FACTOR -> "卡片启用了 2FA，本应用不支持，没有发送 PIN。"
     CardInitProblem.SECURITY_FAILURE -> "卡片响应或安全通道校验失败，通道已关闭。"

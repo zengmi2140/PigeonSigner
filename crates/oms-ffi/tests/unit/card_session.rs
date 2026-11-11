@@ -1671,11 +1671,11 @@ fn card_failures_keep_safe_categories_for_the_android_error_matrix() {
         ),
         (
             SatochipError::UnsupportedApplet,
-            crate::SessionError::CardUnsupportedProfile,
+            crate::SessionError::CardUnsupportedVersion,
         ),
         (
             SatochipError::UnsupportedProtocol,
-            crate::SessionError::CardUnsupportedProfile,
+            crate::SessionError::CardUnsupportedVersion,
         ),
         (
             SatochipError::TwoFactorEnabled,
@@ -2151,8 +2151,8 @@ fn expected_session_pin_retention(error: &crate::SessionError) -> bool {
         | Internal
         | CardAppletUnavailable
         | CardUninitialized
-        | CardUnsupportedProfile
-        | CardProfileMismatch
+        | CardUnsupportedVersion
+        | CardVersionMismatch
         | CardNfcDisabled
         | CardTwoFactorEnabled
         | CardPinRejected
@@ -2193,8 +2193,8 @@ fn every_session_error() -> Vec<crate::SessionError> {
         Internal,
         CardAppletUnavailable,
         CardUninitialized,
-        CardUnsupportedProfile,
-        CardProfileMismatch,
+        CardUnsupportedVersion,
+        CardVersionMismatch,
         CardNfcDisabled,
         CardTwoFactorEnabled,
         CardPinRejected,
@@ -2600,7 +2600,7 @@ fn first_use_rejects_a_card_of_the_other_version_before_the_pin() {
                 selected.model(),
             )
             .err(),
-            Some(crate::SessionError::CardProfileMismatch),
+            Some(crate::SessionError::CardVersionMismatch),
             "selected {selected:?}, presented {presented:?}"
         );
         assert_eq!(state.commands().len(), presented.select_commands());
@@ -2622,7 +2622,7 @@ fn locked_session_rejects_a_card_of_the_other_version_before_the_pin() {
             let case = format!("{entry:?}, locked {locked:?}, presented {presented:?}");
             assert_eq!(
                 result,
-                Err(crate::SessionError::CardProfileMismatch),
+                Err(crate::SessionError::CardVersionMismatch),
                 "{case}"
             );
             assert_eq!(
@@ -2720,7 +2720,7 @@ fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
     for (error, expected) in [
         (
             SatochipError::ProfileMismatch,
-            crate::SessionError::CardProfileMismatch,
+            crate::SessionError::CardVersionMismatch,
         ),
         (
             SatochipError::IdentityMismatch,

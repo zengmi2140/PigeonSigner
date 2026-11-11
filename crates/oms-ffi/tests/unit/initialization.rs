@@ -829,7 +829,7 @@ fn initialization_failures_keep_specific_categories() {
         ),
         (
             SatochipError::UnsupportedApplet.into(),
-            CardInitError::CardUnsupportedProfile,
+            CardInitError::CardUnsupportedVersion,
         ),
         (
             SatochipError::Channel(oms_signer_api::ChannelError::Timeout).into(),
