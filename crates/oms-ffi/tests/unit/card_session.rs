@@ -585,6 +585,95 @@ fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vect
     assert!(wallet_state.closed.load(Ordering::SeqCst));
 }
 
+/// Account field a decoy card reports differently while keeping this wallet's
+/// master fingerprint, the shape a coerced card would present.
+#[derive(Clone, Copy, Debug)]
+enum AccountLie {
+    PublicKey,
+    ChainCode,
+}
+
+/// Answers with another wallet's account data under the honest master
+/// fingerprint and path.
+struct DecoyAccountSigner {
+    inner: TestSeedSigner,
+    decoy: TestSeedSigner,
+    lie: AccountLie,
+}
+
+impl Signer for DecoyAccountSigner {
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        let mut account = self.inner.get_account(path)?;
+        let decoy = self.decoy.get_account(path)?;
+        match self.lie {
+            AccountLie::PublicKey => {
+                account.parent_fingerprint = decoy.parent_fingerprint;
+                account.chain_code = decoy.chain_code;
+                account.public_key = decoy.public_key;
+            }
+            AccountLie::ChainCode => account.chain_code = decoy.chain_code,
+        }
+        Ok(account)
+    }
+
+    fn sign(
+        &self,
+        _: &SigningPlan,
+        _: &dyn SignProgressListener,
+        _: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        Err(SignerError::Unsupported)
+    }
+}
+
+#[test]
+fn first_wallet_creation_cannot_detect_a_same_fingerprint_account_swap() {
+    // Records a limitation, not a desired property: the setup tap has no earlier
+    // account to compare, and `CurrentWallet::read_typed` only checks the
+    // confirmed master fingerprint, so a card that keeps the fingerprint and
+    // swaps the account is accepted and its descriptor is used. Closing this
+    // needs a product decision (compare the full account across the setup tap
+    // reads, or confirm the account export), not another test.
+    let path = bip84_account_path(Network::Signet, 0).expect("account path");
+    let honest = Arc::new(TestSeedSigner::new());
+    let fingerprint = honest
+        .get_account(&path)
+        .expect("account data")
+        .master_fingerprint;
+    let honest_wallet = WalletSession::new_card_from_authorization(
+        fake_card_tap_authorization(honest, Arc::new(ProbeState::default())),
+        fingerprint.to_vec(),
+        AppNetwork::Signet,
+        0,
+    )
+    .expect("honest wallet");
+    let honest_descriptor = honest_wallet.snapshot().expect("snapshot").descriptor;
+    for lie in [AccountLie::PublicKey, AccountLie::ChainCode] {
+        let decoy = Arc::new(DecoyAccountSigner {
+            inner: TestSeedSigner::new(),
+            decoy: TestSeedSigner::with_passphrase(b"decoy account"),
+            lie,
+        });
+        let wallet = WalletSession::new_card_from_authorization(
+            fake_card_tap_authorization(decoy, Arc::new(ProbeState::default())),
+            fingerprint.to_vec(),
+            AppNetwork::Signet,
+            0,
+        )
+        .expect("only the confirmed fingerprint is checked");
+        let snapshot = wallet.snapshot().expect("snapshot");
+        assert_eq!(snapshot.fingerprint, fingerprint.to_vec(), "{lie:?}");
+        assert_ne!(
+            snapshot.descriptor, honest_descriptor,
+            "the wallet is built from the swapped account: {lie:?}"
+        );
+    }
+}
+
 #[test]
 fn card_wallet_construction_requires_a_fresh_tap_before_signing() {
     let (indices, psbt) = fixture();
