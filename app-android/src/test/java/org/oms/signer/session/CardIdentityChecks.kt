@@ -138,8 +138,95 @@ fun main() = runBlocking {
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {
         "session end must reject a late first-tap callback before APDU transmission"
     }
-    System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let { identityAccountRace(it, dispatcher) }
+    System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let {
+        identityAccountRace(it, dispatcher)
+        signingSessionPin(it, dispatcher)
+    }
     println("PASS: session first-tap entry, malformed-status rejection before PIN, cancel/background/end PIN wiping, and late callback rejection")
+}
+
+/** Writes the public review fixture seed so the fixture PSBT belongs to the card wallet. */
+private fun importReviewFixture(simulator: CardInitSimulator) {
+    fun pin(): org.oms.signer.bindings.PendingCardPin {
+        val bytes = "123456".toByteArray()
+        return try { org.oms.signer.bindings.PendingCardPin.newForModel(bytes, CardModel.SATOCHIP_V0_16) } finally { bytes.fill(0) }
+    }
+    fun tap() = org.oms.signer.bindings.CardChannelAdapter(simulator.tap())
+    val setup = org.oms.signer.bindings.CardSetupSession.newForModel(pin(), pin(),
+        org.oms.signer.bindings.CardInitPinKind.NEW, CardModel.SATOCHIP_V0_16)
+    setup.confirmRisk(true)
+    check(setup.connect(tap()) == org.oms.signer.bindings.CardInitStep.AWAITING_IDENTITY)
+    setup.verifyIdentity()
+    setup.finishSetupForImport()
+    val entry = org.oms.signer.bindings.CardInitBackupEntry()
+    val words = java.io.DataInputStream(java.io.File("build/generated/binding-fixtures/review-words.bin").inputStream())
+    try { repeat(12) { entry.pushWord(words.readUnsignedShort().toUShort()) } } finally { words.close() }
+    entry.finishWords()
+    val material = entry.choosePassphrase(byteArrayOf(), AppNetwork.SIGNET, 0u)
+    val session = material.beginWithSetup(setup)
+    var step = session.connect(tap())
+    if (step == org.oms.signer.bindings.CardInitStep.AWAITING_IDENTITY) step = session.verifyIdentity()
+    if (step == org.oms.signer.bindings.CardInitStep.AWAITING_RISK_CONFIRMATION) session.confirmRisk(true)
+    check(session.writeAndVerify() == org.oms.signer.bindings.CardInitStep.COMPLETED)
+    session.close(); material.close(); entry.close(); setup.close()
+}
+
+/** The signing entry also takes the session PIN state from Rust after a failed tap. */
+private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDispatcher) {
+    CardInitSimulator(classpath).use { simulator ->
+        importReviewFixture(simulator)
+        var exits = 0
+        val controller = SessionController(true, dispatcher, { exits++ })
+        suspend fun idle() = withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+        controller.showCardTypes(); controller.showCardVersions(); controller.showCardActions(CardModel.SATOCHIP_V0_16)
+        controller.showCardAccountSelection(); controller.applyAccountSelection(0u, AccountType.P2WPKH)
+        check(controller.submitCardPin("123456".toByteArray()))
+        controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardAttemptToken); idle()
+        check(controller.state.value.page == HostPage.CARD_FINGERPRINT)
+        controller.confirmCardWalletFingerprint()
+        val wallet = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
+            .get(controller) as org.oms.signer.bindings.WalletSession
+        val psbt = java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()
+        controller.showPsbtScanner(); controller.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); idle()
+        val review = checkNotNull(controller.state.value.review) { "fixture PSBT must belong to the card wallet" }
+        controller.confirmReview(review.sessionId, review.transactionId); idle()
+        controller.startSigning(review.sessionId, review.transactionId); idle()
+        check(controller.state.value.page == HostPage.CARD_REAUTHORIZE && controller.state.value.cardSessionPin &&
+            controller.state.value.cardWaitingForTap)
+
+        val dropped = object : CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray = throw org.oms.signer.bindings.CardChannelException.Disconnected()
+            override fun isConnected() = false
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() = Unit
+        }
+        controller.authorizeCardIdentity(dropped, controller.state.value.cardAttemptToken); idle()
+        check(controller.state.value.error == HostError.CARD_CHANNEL_FAILED &&
+            controller.state.value.page == HostPage.CARD_REAUTHORIZE)
+        check(wallet.hasCardSessionPin() && controller.state.value.cardSessionPin) {
+            "a dropped signing tap keeps the session PIN in Rust and in the UI"
+        }
+        println("PASS: signing tap dropped; Rust and UI both keep session PIN")
+
+        controller.dismissError(); controller.waitForCardWithSessionPin()
+        val malformed = StaleCardChannel()
+        controller.authorizeCardIdentity(malformed, controller.state.value.cardAttemptToken); idle()
+        check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE &&
+            controller.state.value.page == HostPage.CARD_REAUTHORIZE)
+        check(!wallet.hasCardSessionPin() && !controller.state.value.cardSessionPin) {
+            "a rejected card status during signing clears the session PIN in Rust and in the UI"
+        }
+        println("PASS: signing tap rejected; Rust and UI both clear session PIN")
+
+        controller.dismissError()
+        check(controller.submitCardPin("123456".toByteArray()))
+        controller.authorizeCardIdentity(simulator.tap(), controller.state.value.cardAttemptToken); idle()
+        check(controller.state.value.page == HostPage.SIGNED_QR && controller.state.value.cardSessionPin &&
+            controller.state.value.signProgress?.let { it.completed == it.total } == true)
+        println("PASS: typed PIN after the rejection signs the fixture and restores the session PIN")
+        controller.endSession()
+        withTimeout(10000) { while (exits == 0) delay(1) }
+    }
 }
 
 private suspend fun identityAccountRace(classpath: String, dispatcher: CoroutineDispatcher) {

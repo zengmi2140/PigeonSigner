@@ -172,7 +172,7 @@ registerJvmChecks("lifecycleChecks", "org.oms.signer.transaction.LifecycleChecks
 registerJvmChecks("cardChannelChecks", "org.oms.signer.card.CardChannelChecksKt")
 registerJvmChecks("nfcChecks", "org.oms.signer.card.NfcChecksKt")
 registerJvmChecks("pinChecks", "org.oms.signer.session.PinChecksKt")
-registerJvmChecks("cardIdentityChecks", "org.oms.signer.session.CardIdentityChecksKt")
+registerJvmChecks("cardIdentityChecks", "org.oms.signer.session.CardIdentityChecksKt", prepareBindingFixtures, inProjectDir = true)
 registerJvmChecks("cardErrorChecks", "org.oms.signer.session.CardErrorChecksKt")
 registerJvmChecks("cardInitChecks", "org.oms.signer.session.CardInitChecksKt", inProjectDir = true)
 registerJvmChecks("cardResetChecks", "org.oms.signer.session.CardResetChecksKt")
