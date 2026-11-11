@@ -48,6 +48,7 @@ import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.cardSessionLabel
 
 internal fun accountTypeName(kind: AccountType) = when(kind) {
     AccountType.P2PKH -> "传统 P2PKH"
@@ -80,7 +81,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             ) {
                 Text("主密钥指纹", Modifier.weight(1f), color = Color(0xffb7c2d2), fontSize = 12.sp)
                 Text(
-                    if (state.cardMode) "本次会话 · Satochip 卡片" else "本次会话 · 临时助记词",
+                    if (state.cardMode) cardSessionLabel(session.selectedCardModel) else "本次会话 · 临时助记词",
                     Modifier.weight(1f),
                     color = Color(0xffb7c2d2),
                     fontSize = 12.sp,

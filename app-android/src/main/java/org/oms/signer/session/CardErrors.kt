@@ -1,5 +1,6 @@
 package org.oms.signer.session
 
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
 import org.oms.signer.card.NfcAvailability
@@ -60,11 +61,6 @@ internal fun hostErrorFor(failure: Exception, cardContext: Boolean): HostError =
 internal enum class CardErrorActionKind { RETURN_TO_FLOW, CLOSE_FLOW, END_SESSION }
 internal data class CardErrorAction(val label: String, val kind: CardErrorActionKind)
 
-internal val cardTrustDisclosure = listOf(
-    "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。每个会话第一次贴卡时卡片身份未经认证，之后本会话只接受同一张卡。",
-)
-
 /** Rust alone decides whether a session PIN survives a failed tap; a query that cannot be answered
  *  (for example an ended session) counts as no PIN, so the next tap asks for explicit entry. */
 internal fun cardSessionPinRetained(wallet: WalletSession): Boolean = try {
@@ -99,7 +95,9 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
     else -> null
 }
 
-internal fun hostErrorMessage(error: HostError): String = when (error) {
+/** Card copy that names a card family comes from [cardAppletUnavailableMessage]; [model] is the
+ *  card type the session is running, so a seed-mode page simply never reaches that branch. */
+internal fun hostErrorMessage(error: HostError, model: CardModel): String = when (error) {
     HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
     HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
     HostError.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
@@ -108,7 +106,7 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.INVALID_CARD_IDENTITY -> "卡片身份校验失败：与本会话锁定的卡片不一致，或卡片返回的身份与本次握手不符，可能存在中间人。通道已关闭，不会接受新的卡片身份。若发生在会话首次贴卡，本次 PIN 可能已暴露。如需换卡，请结束会话后重新开始。"
     HostError.INVALID_PIN -> "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
     HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
-    HostError.CARD_APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet。本次通道已关闭，尚未发送 PIN；请确认卡片型号与 Applet。"
+    HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"
     HostError.CARD_UNSUPPORTED_PROFILE -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
     HostError.CARD_PROFILE_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
@@ -125,8 +123,8 @@ internal fun hostErrorMessage(error: HostError): String = when (error) {
     HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束当前会话后重新开始。"
 }
 
-internal fun cardEntryMessage(availability: NfcAvailability): String? = when (availability) {
-    NfcAvailability.NO_HARDWARE -> "此手机没有 NFC 硬件；Satochip 卡片模式不可用，种子模式仍可使用。"
+internal fun cardEntryMessage(availability: NfcAvailability, model: CardModel?): String? = when (availability) {
+    NfcAvailability.NO_HARDWARE -> cardModeUnavailableMessage(model)
     NfcAvailability.DISABLED -> "NFC 已关闭；开启 NFC 后才能开始卡片模式，种子模式仍可使用。"
     NfcAvailability.ENABLED -> null
 }

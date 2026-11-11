@@ -62,7 +62,7 @@ fun checkCardDeviceFfi() {
     )
     for (expectation in errorCases) {
         check(hostErrorFor(expectation.failure, cardContext = true) == expectation.expected)
-        check(hostErrorMessage(expectation.expected).length > 0)
+        check(hostErrorMessage(expectation.expected, CardModel.SATOCHIP_V0_12).length > 0)
     }
     check(cardErrorAction(HostError.CARD_PIN_BLOCKED)?.kind == CardErrorActionKind.END_SESSION)
     check(cardErrorAction(HostError.CARD_SECURITY_FAILURE)?.kind == CardErrorActionKind.END_SESSION)

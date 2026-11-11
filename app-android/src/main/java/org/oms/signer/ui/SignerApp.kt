@@ -475,7 +475,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }) {
         BigMark(Mark.ALERT)
         Title("无法继续")
-        Sub(hostErrorMessage(error))
+        Sub(hostErrorMessage(error, session.selectedCardModel))
     }
 }
 
@@ -527,7 +527,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Spacer(Modifier.height(12.dp))
         HomeMessenger()
         Spacer(Modifier.height(12.dp))
-        ModeCard("卡片钱包", cardEntryMessage(nfc) ?: "贴卡签名，私钥不离开卡片",
+        ModeCard("卡片钱包", cardEntryMessage(nfc, null) ?: "贴卡签名，私钥不离开卡片",
             enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD) {
             session.showCardTypes()
         }
@@ -543,7 +543,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     Page {
         Spacer(Modifier.height(12.dp))
         Title("选择你的卡片钱包")
-        Sub(cardEntryMessage(nfc) ?: "选择与 Pigeon Signer 配合使用的硬件卡类型")
+        Sub(cardEntryMessage(nfc, null) ?: "选择与 Pigeon Signer 配合使用的硬件卡类型")
         Spacer(Modifier.height(12.dp))
         ModeCard("Satochip", "多种单签账户与卡内密钥隔离", badge = "已适配", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
@@ -556,7 +556,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     Page {
         Spacer(Modifier.height(12.dp))
         Title("选择 Satochip 版本")
-        Sub(cardEntryMessage(nfc) ?: "以下版本号指 Satochip 协议版本。")
+        Sub(cardEntryMessage(nfc, null) ?: "以下版本号指 Satochip 协议版本。")
         ModeCard("Satochip 0.12", "Applet 0.5 · 三种 ECDSA 单签账户", badge = "当前支持", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
             onClick = { session.showCardActions(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) })
@@ -574,7 +574,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         }
     }) {
         Title("接下来做什么？")
-        cardEntryMessage(nfc)?.let { Sub(it) }
+        cardEntryMessage(nfc, session.selectedCardModel)?.let { Sub(it) }
         ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)
         SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = { session.beginCardInit(wordList) })
         SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = session::beginCardReset)

@@ -70,7 +70,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                     TapWaiting("", title = "贴卡识别", animate = false,
                         instruction = "只贴一张卡。这一步仅读取状态。")
                 }
-                if (nfc.availability != NfcAvailability.ENABLED) cardEntryMessage(nfc.availability)?.let {
+                if (nfc.availability != NfcAvailability.ENABLED) cardEntryMessage(nfc.availability, view.model)?.let {
                     HintCard(it, fontSize = 16.sp)
                 }
             }

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
@@ -44,8 +45,11 @@ import org.oms.signer.session.HostState
 import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
+import org.oms.signer.session.cardFirstTapDetails
+import org.oms.signer.session.cardFirstTapSummary
+import org.oms.signer.session.cardLockedTapDetails
+import org.oms.signer.session.cardLockedTapSummary
 import org.oms.signer.session.cardNfcMessage
-import org.oms.signer.session.cardTrustDisclosure
 
 /**
  * PIN-only keypad. It never creates a text field, String value, or saveable secret state. After
@@ -178,24 +182,18 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     nfcState: NfcReaderState,
     firstUse: Boolean,
 ) {
+    val model = session.selectedCardModel
+    val rules = remember(model) { cardModelInfo(model) }
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
-    val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability) ?: "" else cardNfcMessage(nfcState.status)
+    val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability, model) ?: "" else cardNfcMessage(nfcState.status)
     val accountChange = state.cardMode && state.cardTargetAccount != null
-    val details = if (firstUse) listOf(
-        "本会话首次贴卡时，Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以 PIN 会在尚未确认对端身份的通道中发送。",
-        "附近如有中继设备冒充卡片，可能读到这次 PIN，并在贴卡期间让真卡签署交易。请只在可信环境中贴卡。",
-        "PIN 通过后，Rust 用卡片身份补验本次握手并锁定这张卡，同一贴卡继续读取钱包主密钥指纹。之后本会话只接受同一张卡，换卡需要结束会话。",
-    ) + cardTrustDisclosure else listOfNotNull(
-        "将用本会话首次贴卡时锁定的卡片身份验证新握手。身份不一致时，Rust 会在发送 PIN 前拒绝并关闭通道。",
-        "本会话已锁定卡片身份，仅用于内部核验，不替代 BIP32 主密钥指纹。",
-        if (accountChange) "旧交易已清除；授权成功且账户读取通过后才会切换钱包。"
-        else if (state.cardMode) "core 会再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡并明确选择续签。" else null,
-    )
-    val summary = if (firstUse) "首次输入 PIN 前，卡片身份尚未验证，存在 PIN 被截获的风险。请在可信环境中操作。" else "新的贴卡会先核对本会话锁定的卡片身份"
+    val details = if (firstUse) cardFirstTapDetails(model, rules)
+        else cardLockedTapDetails(model, accountChange, state.cardMode)
+    val summary = if (firstUse) cardFirstTapSummary(model, rules) else cardLockedTapSummary(model)
     @Composable fun ColumnScope.Context() {
         if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
         state.cardMessage?.let { Sub(it) }
-        if (!nfcReady) cardEntryMessage(nfcState.availability)?.let { Sub(it) }
+        if (!nfcReady) cardEntryMessage(nfcState.availability, model)?.let { Sub(it) }
         else if (nfcState.status in setOf(NfcReaderStatus.UNSUPPORTED_TAG, NfcReaderStatus.CONNECTION_FAILED)) Sub(cardNfcMessage(nfcState.status))
     }
     if (!firstUse && state.cardMode && state.cardSessionPin) {

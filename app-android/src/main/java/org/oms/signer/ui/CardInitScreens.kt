@@ -296,7 +296,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 CardInstruction("准备一张来自可信来源的兼容空白卡。")
                 HintCard("本应用不验证卡片来源。", fontSize = 16.sp)
                 view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
-                if (!nfcReady) cardEntryMessage(nfcState.availability)?.let { HintCard(it, fontSize = 16.sp) }
+                if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, fontSize = 16.sp) }
             }
         } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别", "请将卡片贴近手机背部 NFC 区域。",
             animate = visible && state.foreground && !state.endConfirmation)
@@ -396,7 +396,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
     view: CardInitView, nfcState: NfcReaderState, flow: CardInitFlow, enabled: Boolean, nfcReady: Boolean,
     action: String, instruction: String, animate: Boolean,
 ) {
-    val nfcHint = if (!nfcReady) cardEntryMessage(nfcState.availability) else null
+    val nfcHint = if (!nfcReady) cardEntryMessage(nfcState.availability, view.model) else null
     if (view.waitingForTap) {
         Page(centerBody = true, head = { CardInitProgress(view) }, foot = { Ghost("取消", enabled = enabled, onClick = flow::stopWaiting) }) {
             val message = nfcHint ?: if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status)
