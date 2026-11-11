@@ -518,7 +518,7 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
     let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
     let authorization = oms_ffi::CardTapAuthorization::first_use_for_model(
         tap(),
-        PendingCardPin::new(b"123456".to_vec()).unwrap(),
+        PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap(),
         CardModel::SatochipV0_16,
     )
     .unwrap();
@@ -541,7 +541,10 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
         .unwrap();
     wallet.close_card_authorization().unwrap();
     let again = identity
-        .authorize(tap(), PendingCardPin::new(b"123456".to_vec()).unwrap())
+        .authorize(
+            tap(),
+            PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap(),
+        )
         .unwrap();
     assert_eq!(
         again
@@ -671,7 +674,8 @@ impl CardChannel for RandomTap {
 }
 
 fn setup_v016() -> Arc<CardSetupSession> {
-    let pin = || PendingCardPin::new(b"123456".to_vec()).unwrap();
+    let pin =
+        || PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap();
     let setup = CardSetupSession::new_for_model(
         pin(),
         Some(pin()),
@@ -712,7 +716,10 @@ fn simulator_v016_ffi_random_retry_preserves_pin_only_after_transport_loss() {
         if failure.is_none() {
             assert_eq!(setup.retry_card_random(tap()), Err(CardInitError::NotReady));
             setup
-                .set_card_random_retry_pin(PendingCardPin::new(b"123456".to_vec()).unwrap())
+                .set_card_random_retry_pin(
+                    PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16)
+                        .unwrap(),
+                )
                 .unwrap();
         }
         assert_eq!(setup.retry_card_random(tap()), Ok(CardInitStep::Completed));
@@ -925,7 +932,7 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
         .unwrap();
     let mut console = ScriptedConsole::new(&[b"123456"], &["retry", "", "retry", ""]);
     let mut cards = ResetCards { simulator, taps: 2 };
-    let handle = choose_entropy(&mut console, &mut cards, &setup)
+    let handle = choose_entropy(&mut console, &mut cards, &setup, CardModel::SatochipV0_16)
         .unwrap()
         .unwrap();
     assert_eq!(cards.taps, 4);

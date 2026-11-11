@@ -1,6 +1,7 @@
 package org.oms.signer.session
 
 import org.oms.signer.bindings.SessionException
+import org.oms.signer.bindings.WalletSession
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderStatus
 
@@ -64,16 +65,12 @@ internal val cardTrustDisclosure = listOf(
     "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。每个会话第一次贴卡时卡片身份未经认证，之后本会话只接受同一张卡。",
 )
 
-/** Mirrors Rust `session_pin_survives`: failures with no card verdict on this tap keep the session
- *  PIN — transport loss, a busy preflight before any PIN APDU, a stale `InvalidState`, or an ended
- *  session whose erase guard cannot apply (an ended session retains nothing usable). Card verdicts
- *  such as a PIN rejection or identity mismatch erase it, forcing explicit re-entry. */
-internal fun cardSessionPinKeptAfter(failure: Exception): Boolean = when (failure) {
-    is SessionException.CardChannelFailed,
-    is SessionException.Busy,
-    is SessionException.InvalidState,
-    is SessionException.SessionEnded -> true
-    else -> false
+/** Rust alone decides whether a session PIN survives a failed tap; a query that cannot be answered
+ *  (for example an ended session) counts as no PIN, so the next tap asks for explicit entry. */
+internal fun cardSessionPinRetained(wallet: WalletSession): Boolean = try {
+    wallet.hasCardSessionPin()
+} catch (_: Exception) {
+    false
 }
 
 internal fun cardSigningPrompt(resume: Boolean, sessionPin: Boolean): String = when {

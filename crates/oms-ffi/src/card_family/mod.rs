@@ -22,12 +22,6 @@ pub(crate) enum CardIdentity {
     },
 }
 
-/// PIN format checked when the user submits a PIN without naming the card
-/// model. The legacy constructor keeps the Satochip rule until P2 removes it.
-pub(crate) fn check_pending_pin(pin: &[u8]) -> Result<(), SessionError> {
-    check_pin_for(CardModel::SatochipV0_12, pin)
-}
-
 /// PIN format for a named card model.
 pub(crate) fn check_pin_for(model: CardModel, pin: &[u8]) -> Result<(), SessionError> {
     match model {

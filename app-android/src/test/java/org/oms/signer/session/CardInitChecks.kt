@@ -828,7 +828,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         }
         val displayedWords = ByteArray(24).apply { this[22] = 3 }
         val digits = byteArrayOf(49, 50, 51, 52)
-        val pin = try { PendingCardPin(digits) } finally { digits.fill(0) }
+        val pin = try { PendingCardPin.newForModel(digits, CardModel.SATOCHIP_V0_12) } finally { digits.fill(0) }
         fun attach(name: String, value: Any) {
             CardInitFlow::class.java.getDeclaredField(name).apply { isAccessible = true }.set(flow, value)
         }
@@ -885,7 +885,7 @@ private fun v16SetupOwnershipCheck(classpath: String) {
         CardInitSimulator(classpath).use { simulator ->
             fun testPin(): PendingCardPin {
                 val bytes = "123456".toByteArray()
-                return try { PendingCardPin(bytes) } finally { bytes.fill(0) }
+                return try { PendingCardPin.newForModel(bytes, CardModel.SATOCHIP_V0_16) } finally { bytes.fill(0) }
             }
             val pin = testPin()
             val confirmation = testPin()

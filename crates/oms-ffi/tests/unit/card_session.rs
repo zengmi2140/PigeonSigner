@@ -456,7 +456,7 @@ fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
     let tap = fake_card_tap_authorization(Arc::clone(&signer), Arc::new(ProbeState::default()));
     let identity = tap.identity();
     assert_eq!(format!("{identity:?}"), "CardSessionIdentity(<public key>)");
-    assert_eq!(identity.authentikey(), TEST_AUTHENTIKEY.to_vec());
+    assert_eq!(identity.identity_public_key(), TEST_AUTHENTIKEY.to_vec());
     let wallet = WalletSession::new_card_from_authorization(
         tap,
         fingerprint.to_vec(),
@@ -846,19 +846,6 @@ fn pending_card_pin_is_redacted_single_use_and_cancelable() {
 }
 
 #[test]
-fn pending_card_pin_rejects_wrong_length_and_non_ascii_digits() {
-    assert!(matches!(
-        PendingCardPin::new(vec![1, 2, 3]),
-        Err(crate::SessionError::InvalidPin)
-    ));
-    assert!(matches!(
-        PendingCardPin::new(vec![b'1', b'2', b'3', b'a']),
-        Err(crate::SessionError::InvalidPin)
-    ));
-    assert!(PendingCardPin::new(vec![b'0'; 16]).is_ok());
-}
-
-#[test]
 fn pending_card_pin_for_model_keeps_the_satochip_rule_for_every_model() {
     for model in [
         crate::CardModel::SatochipV0_12,
@@ -1004,11 +991,10 @@ fn session_identity_reports_its_model_and_a_display_only_public_key() {
     let identity = tap.identity();
     assert_eq!(identity.model(), crate::CardModel::SatochipV0_16);
     assert_eq!(identity.identity_public_key(), TEST_AUTHENTIKEY.to_vec());
-    assert_eq!(identity.authentikey(), identity.identity_public_key());
 }
 
 fn pin_request(bytes: Vec<u8>) -> Arc<PendingCardPin> {
-    PendingCardPin::new(bytes).expect("valid test PIN")
+    PendingCardPin::new_for_model(bytes, crate::CardModel::SatochipV0_12).expect("valid test PIN")
 }
 
 struct IgnoreEvents;

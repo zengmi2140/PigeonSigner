@@ -76,14 +76,14 @@ fun main() = runBlocking {
     controller.selectHomeNetwork(AppNetwork.SIGNET)
     check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
-    check(controller.state.value.cardAuthentikey == null && !controller.state.value.cardMode)
+    check(controller.state.value.cardIdentityKey == null && !controller.state.value.cardMode)
     val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(submittedPin))
     check(submittedPin.all { it == 0.toByte() })
     val staleToken = controller.state.value.cardAttemptToken
     controller.cancelCardIdentityFlow()
     check(controller.state.value.page == HostPage.CARD_ACTIONS)
-    check(controller.state.value.cardAuthentikey == null)
+    check(controller.state.value.cardIdentityKey == null)
     check(controller.state.value.cardFingerprintPreview == null)
     check(controller.state.value.review == null && controller.state.value.signProgress == null)
     check(controller.state.value.signedPsbt == null && controller.state.value.accountExport == null)
@@ -103,7 +103,7 @@ fun main() = runBlocking {
         "first use must stop after SELECT and GET_STATUS when the status is malformed"
     }
     check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE)
-    check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardAuthentikey == null)
+    check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardIdentityKey == null)
     check(!controller.state.value.cardWaitingForTap)
     controller.dismissError()
     controller.cancelCardIdentityFlow()
@@ -272,5 +272,48 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         unblock.countDown()
         withTimeout(10000) { while (backgroundExits == 0) delay(1) }
         check(backgroundExits == 1 && background.state.value.page == HostPage.ENDED)
+
+        // The UI session PIN flag follows Rust's answer after a failed tap, not the error type.
+        var pinExits = 0
+        val pinFlow = SessionController(true, dispatcher, { pinExits++ })
+        pinFlow.showCardTypes(); pinFlow.showCardVersions(); pinFlow.showCardActions(CardModel.SATOCHIP_V0_16)
+        pinFlow.showCardFirstTap(); check(pinFlow.submitCardPin("123456".toByteArray()))
+        pinFlow.authorizeCardFirstUse(simulator.tap(), pinFlow.state.value.cardAttemptToken)
+        withTimeout(10000) { while (pinFlow.state.value.busy) delay(1) }
+        pinFlow.confirmCardWalletFingerprint()
+        val pinWallet = walletField.get(pinFlow) as org.oms.signer.bindings.WalletSession
+        pinFlow.showAccountSettings(); pinFlow.changeAccount(1u)
+        withTimeout(10000) { while (pinFlow.state.value.busy) delay(1) }
+        check(pinFlow.state.value.page == HostPage.CARD_REAUTHORIZE && pinFlow.state.value.cardSessionPin &&
+            pinFlow.state.value.cardWaitingForTap)
+        val dropped = object : CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray = throw org.oms.signer.bindings.CardChannelException.Disconnected()
+            override fun isConnected() = false
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() = Unit
+        }
+        pinFlow.authorizeCardIdentity(dropped, pinFlow.state.value.cardAttemptToken)
+        withTimeout(10000) { while (pinFlow.state.value.busy) delay(1) }
+        check(pinFlow.state.value.error == HostError.CARD_CHANNEL_FAILED)
+        check(pinWallet.hasCardSessionPin() && pinFlow.state.value.cardSessionPin) {
+            "a dropped tap keeps the session PIN in Rust and in the UI"
+        }
+        println("PASS: dropped tap; Rust and UI both keep session PIN")
+
+        pinFlow.dismissError(); pinFlow.waitForCardWithSessionPin()
+        check(pinFlow.state.value.cardWaitingForTap)
+        pinWallet.endSession()
+        val endedTap = simulator.tap()
+        pinFlow.authorizeCardIdentity(endedTap, pinFlow.state.value.cardAttemptToken)
+        withTimeout(10000) { while (pinFlow.state.value.busy) delay(1) }
+        // The removed Kotlin mirror kept the flag on SessionEnded; Rust now answers "no PIN".
+        check(pinFlow.state.value.error == HostError.SESSION_ENDED && !pinFlow.state.value.cardSessionPin)
+        check(runCatching { pinWallet.hasCardSessionPin() }.exceptionOrNull() is org.oms.signer.bindings.SessionException.SessionEnded)
+        pinFlow.endSession()
+        withTimeout(10000) { while (pinExits == 0) delay(1) }
+        val ended = pinFlow.state.value
+        check(ended.page == HostPage.ENDED && ended.error == null && !ended.cardSessionPin && !ended.cardMode &&
+            ended.wallet == null && ended.cardIdentityKey == null) { "session end resets the whole card UI" }
+        println("PASS: SessionEnded clears the UI session PIN; ending the session resets the card UI")
     }
 }

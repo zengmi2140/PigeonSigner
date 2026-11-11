@@ -1,6 +1,8 @@
 package org.oms.signer.session
 
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SessionException
+import org.oms.signer.bindings.cardModelInfo
 
 private fun pinStorage(input: PinInputBuffer): ByteArray {
     val field = input.javaClass.getDeclaredField("storage")
@@ -9,7 +11,17 @@ private fun pinStorage(input: PinInputBuffer): ByteArray {
 }
 
 fun main() {
-    val input = PinInputBuffer()
+    // The keypad takes its bounds from Rust for every model; Satochip stays 4–16 digits.
+    for (model in CardModel.entries) {
+        val rules = cardModelInfo(model)
+        pinInputBufferFor(model).use { sized ->
+            check(sized.lengths == rules.pinMinLength.toInt()..rules.pinMaxLength.toInt())
+            check(pinStorage(sized).size == rules.pinMaxLength.toInt())
+        }
+    }
+    val model = CardModel.SATOCHIP_V0_12
+    val input = pinInputBufferFor(model)
+    check(input.lengths == 4..16)
     check(input.toString() == "<redacted>")
     check(!input.appendDigit(-1) && !input.appendDigit(10) && input.length == 0)
     repeat(3) { check(input.appendDigit(it)) }
@@ -23,7 +35,7 @@ fun main() {
     val submitted = input.takeValidatedBytes() ?: error("four digits must be accepted")
     check(submitted.contentEquals(byteArrayOf(0x30, 0x31, 0x32, 0x33)))
     check(input.length == 0 && storage.all { it == 0.toByte() })
-    val request = pendingCardPinClearing(submitted)
+    val request = pendingCardPinClearing(submitted, model)
     check(submitted.all { it == 0.toByte() })
     request.cancel()
 
@@ -34,7 +46,7 @@ fun main() {
     val invalidLength = byteArrayOf(0x31, 0x32, 0x33)
     var rejected = false
     try {
-        pendingCardPinClearing(invalidLength)
+        pendingCardPinClearing(invalidLength, model)
     } catch (_: SessionException.InvalidPin) {
         rejected = true
     }
@@ -42,7 +54,7 @@ fun main() {
     val invalidDigit = byteArrayOf(0x31, 0x32, 0x33, 0x78)
     rejected = false
     try {
-        pendingCardPinClearing(invalidDigit)
+        pendingCardPinClearing(invalidDigit, model)
     } catch (_: SessionException.InvalidPin) {
         rejected = true
     }

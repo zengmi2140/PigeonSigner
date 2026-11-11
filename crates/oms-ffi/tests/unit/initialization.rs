@@ -26,7 +26,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn pin(bytes: &[u8]) -> Arc<PendingCardPin> {
-    PendingCardPin::new(bytes.to_vec()).expect("valid test PIN")
+    PendingCardPin::new_for_model(bytes.to_vec(), crate::CardModel::SatochipV0_12)
+        .expect("valid test PIN")
 }
 
 #[test]

@@ -36,11 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.HostState
-import org.oms.signer.session.PinInputBuffer
+import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardNfcMessage
@@ -51,6 +52,7 @@ import org.oms.signer.session.cardTrustDisclosure
  * submission the same composable shows the tap view, so the pending PIN is not cancelled by disposal.
  */
 @Composable internal fun CardPinKeyboard(
+    model: CardModel,
     registerCleanup: (() -> Unit) -> (() -> Unit),
     onSubmit: (ByteArray) -> Boolean,
     onCancel: () -> Unit,
@@ -62,7 +64,7 @@ import org.oms.signer.session.cardTrustDisclosure
     waiting: @Composable ColumnScope.() -> Unit = {},
     inputPrompt: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val input = remember { PinInputBuffer() }
+    val input = remember(model) { pinInputBufferFor(model) }
     var length by remember { mutableStateOf(0) }
     var submitted by remember { mutableStateOf(false) }
     val latestDisposeCancel by rememberUpdatedState(onDisposeCancel)
@@ -107,7 +109,7 @@ import org.oms.signer.session.cardTrustDisclosure
                 }
             }
         }
-        val digitsEnabled = submitEnabled && length < 16
+        val digitsEnabled = submitEnabled && length < input.lengths.last
         for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (digit in row) PinKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
@@ -128,7 +130,7 @@ import org.oms.signer.session.cardTrustDisclosure
                 length = input.length
             }
         }
-        Primary(submitLabel, enabled = submitEnabled && length in 4..16) {
+        Primary(submitLabel, enabled = submitEnabled && length in input.lengths) {
             val bytes = input.takeValidatedBytes() ?: return@Primary
             length = input.length
             try {
@@ -220,6 +222,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     key(state.cardPinRevision) {
         CardPinKeyboard(
+            model = session.selectedCardModel,
             registerCleanup = session::registerSecretCleanup,
             onSubmit = session::submitCardPin,
             onCancel = session::cancelCardIdentityFlow,

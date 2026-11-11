@@ -316,6 +316,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 else -> "设置新的 PIN"
             }
             CardPinKeyboard(
+                model = view.model,
                 registerCleanup = session::registerSecretCleanup,
                 onSubmit = flow::submitPin,
                 onCancel = flow::identifyAgain,

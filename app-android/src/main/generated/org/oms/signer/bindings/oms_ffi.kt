@@ -774,8 +774,6 @@ external fun uniffi_oms_ffi_checksum_method_cardresetsession_reset_tap(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_verify(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authentikey(
-): Int
 external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authorize(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_identity_public_key(
@@ -1030,8 +1028,6 @@ external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_passphraseinput_new(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new(
-): Int
 external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
@@ -1115,8 +1111,6 @@ external fun uniffi_oms_ffi_fn_clone_cardsessionidentity(`handle`: Long,uniffi_o
 ): Long
 external fun uniffi_oms_ffi_fn_free_cardsessionidentity(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_cardsessionidentity_authentikey(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsessionidentity_authorize(`ptr`: Long,`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardsessionidentity_identity_public_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1325,8 +1319,6 @@ external fun uniffi_oms_ffi_fn_clone_pendingcardpin(`handle`: Long,uniffi_out_er
 ): Long
 external fun uniffi_oms_ffi_fn_free_pendingcardpin(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_constructor_pendingcardpin_new(`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Long
 external fun uniffi_oms_ffi_fn_constructor_pendingcardpin_new_for_model(`pin`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_pendingcardpin_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1596,9 +1588,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardresetsession_verify() != 4613) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_method_cardsessionidentity_authentikey() != 39807) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsessionidentity_authorize() != 19915) {
@@ -1980,9 +1969,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_passphraseinput_new() != 19092) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_constructor_pendingcardpin_new() != 25364) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_pendingcardpin_new_for_model() != 62913) {
@@ -4946,11 +4932,6 @@ public object FfiConverterTypeCardResetSession: FfiConverter<CardResetSession, L
 public interface CardSessionIdentityInterface {
 
     /**
-     * Compressed SEC1 Authentikey, public and shown only for this session.
-     */
-    fun `authentikey`(): kotlin.ByteArray
-
-    /**
      * Opens a fresh channel that must be signed by this session's locked
      * Authentikey; the handshake is checked before the PIN is sent.
      */
@@ -5070,22 +5051,6 @@ open class CardSessionIdentity: Disposable, AutoCloseable, CardSessionIdentityIn
             UniffiLib.uniffi_oms_ffi_fn_clone_cardsessionidentity(handle, status)
         }
     }
-
-
-    /**
-     * Compressed SEC1 Authentikey, public and shown only for this session.
-     */override fun `authentikey`(): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithHandle {
-    uniffiRustCall() { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardsessionidentity_authentikey(
-        it,
-        _status)
-}
-    }
-    )
-    }
-
 
 
     /**
@@ -6587,14 +6552,6 @@ open class PendingCardPin: Disposable, AutoCloseable, PendingCardPinInterface
         this.handle = 0
         this.cleanable = null
     }
-    constructor(`pin`: kotlin.ByteArray) :
-        this(UniffiWithHandle,
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_pendingcardpin_new(
-
-        FfiConverterByteArray.lower(`pin`),_status)
-}
-    )
 
     protected val handle: Long
     protected val cleanable: UniffiCleaner.Cleanable?

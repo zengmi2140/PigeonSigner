@@ -60,8 +60,9 @@ pub(crate) fn run(
             console.show(
                 "The card is not set up. Choose a new PIN of 4-16 digits. No PUK is kept: a forgotten or blocked PIN cannot be recovered.",
             );
-            let pin = read_pin(console, "New PIN (input hidden): ")?;
-            let confirmation = read_pin(console, "Repeat new PIN (input hidden): ")?;
+            let pin = read_pin(console, "New PIN (input hidden): ", options.profile)?;
+            let confirmation =
+                read_pin(console, "Repeat new PIN (input hidden): ", options.profile)?;
             (pin, Some(confirmation), CardInitPinKind::New)
         }
         CardInitCardState::NeedsSeed => {
@@ -69,7 +70,7 @@ pub(crate) fn run(
                 "The card is set up but holds no seed. Enter the PIN this card already uses.",
             );
             (
-                read_pin(console, "Card PIN (input hidden): ")?,
+                read_pin(console, "Card PIN (input hidden): ", options.profile)?,
                 None,
                 CardInitPinKind::Existing,
             )
@@ -118,7 +119,7 @@ pub(crate) fn run(
         .show("Card PIN is set and identity checked; no seed was sent. Prepare the backup next.");
     let entropy = if options.profile == CardModel::SatochipV0_16 {
         if options.generate {
-            choose_entropy(console, cards, &setup)?
+            choose_entropy(console, cards, &setup, options.profile)?
         } else {
             setup
                 .finish_setup_for_import()
@@ -158,12 +159,16 @@ pub(crate) fn run(
     let session = if options.profile == CardModel::SatochipV0_16 {
         if !setup.has_session_pin() {
             setup
-                .set_card_random_retry_pin(read_pin(console, "Card PIN (input hidden): ")?)
+                .set_card_random_retry_pin(read_pin(
+                    console,
+                    "Card PIN (input hidden): ",
+                    options.profile,
+                )?)
                 .map_err(|error| describe(&error))?;
         }
         material.begin_with_setup(setup.clone())
     } else {
-        let pin = read_pin(console, "Card PIN (input hidden): ")?;
+        let pin = read_pin(console, "Card PIN (input hidden): ", options.profile)?;
         material.begin_for_model(pin, None, CardInitPinKind::Existing, options.profile)
     }
     .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
@@ -177,6 +182,7 @@ fn choose_entropy(
     console: &mut dyn Console,
     cards: &mut dyn CardSource,
     setup: &CardSetupSession,
+    model: CardModel,
 ) -> Result<Option<Arc<CardEntropyHandle>>, String> {
     if setup.progress() == Ok(CardInitStep::Completed) {
         console.line("Present the same card, then press Enter to fetch fresh randomness")?;
@@ -234,7 +240,7 @@ fn choose_entropy(
             && !retry_pin_supplied
         {
             setup
-                .set_card_random_retry_pin(read_pin(console, "Card PIN (input hidden): ")?)
+                .set_card_random_retry_pin(read_pin(console, "Card PIN (input hidden): ", model)?)
                 .map_err(|error| describe(&error))?;
             retry_pin_supplied = true;
         }
@@ -386,9 +392,13 @@ pub(crate) fn word_index(word: &mut Zeroizing<Vec<u8>>) -> Option<u16> {
     Language::English.find_word(text)
 }
 
-fn read_pin(console: &mut dyn Console, prompt: &str) -> Result<Arc<PendingCardPin>, String> {
+fn read_pin(
+    console: &mut dyn Console,
+    prompt: &str,
+    model: CardModel,
+) -> Result<Arc<PendingCardPin>, String> {
     let mut bytes = console.hidden(prompt, MAX_PIN_BYTES)?;
-    PendingCardPin::new(std::mem::take(&mut *bytes))
+    PendingCardPin::new_for_model(std::mem::take(&mut *bytes), model)
         .map_err(|_| "PIN must contain between 4 and 16 ASCII digits".to_owned())
 }
 

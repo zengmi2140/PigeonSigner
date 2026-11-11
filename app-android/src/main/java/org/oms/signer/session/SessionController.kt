@@ -26,6 +26,7 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.SeedEntry
@@ -60,7 +61,7 @@ private class CardTapResult(
     val candidate: WalletSession?,
     val snapshot: WalletSnapshot?,
     val identity: CardSessionIdentity?,
-    val authentikey: String?,
+    val identityKey: String?,
     val fingerprint: String?,
     val failure: Exception?,
 ) {
@@ -109,7 +110,7 @@ data class HostState(
     val addressRows: List<String> = emptyList(),
     val addressQr: UInt? = null,
     val addressLookup: AddressLookupView? = null,
-    val cardAuthentikey: String? = null,
+    val cardIdentityKey: String? = null,
     val cardFingerprintPreview: String? = null,
     val cardTargetAccount: UInt? = null,
     val cardMode: Boolean = false,
@@ -310,6 +311,9 @@ class SessionController(
             update { it.copy(homeNetwork = DEFAULT_HOME_NETWORK) }
         }
     }
+
+    /** Card model chosen on the entry pages; the PIN keypad reads its bounds from Rust. */
+    val selectedCardModel: CardModel get() = cardModel
 
     fun showCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.HOME)
     fun showCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_TYPES)
@@ -1007,7 +1011,7 @@ class SessionController(
         checkOwner()
         if (!available() || state.value.page != HostPage.FINGERPRINT) return
         if (requireSessionNetwork() == null) return
-        showAccountSelection(HostPage.FINGERPRINT, supportsTaproot = true)
+        showAccountSelection(HostPage.FINGERPRINT, SEED_ACCOUNT_TYPES)
     }
 
     private fun establishSeedWallet(account: UInt, type: AccountType) {
@@ -1022,7 +1026,7 @@ class SessionController(
         }) { (snapshot, address) ->
             if (checkWalletNetwork(snapshot)) {
                 update { it.copy(page = HostPage.WALLET, accountSelection = null, wallet = snapshot,
-                    receiveAddress = address, wordCount = 0, cardMode = false, cardAuthentikey = null) }
+                    receiveAddress = address, wordCount = 0, cardMode = false, cardIdentityKey = null) }
             }
         }
     }
@@ -1214,15 +1218,11 @@ class SessionController(
         checkOwner()
         if (!available() || !cameraPermissionGranted || state.value.page !in cardEntryPages ||
             !state.value.connectivity.offline || state.value.wallet != null) return
-        showAccountSelection(HostPage.CARD_ACTIONS, supportsTaproot = cardModel == CardModel.SATOCHIP_V0_16)
+        // Pre-tap upper bound from Rust; the tapped card's capabilities still decide the account read.
+        showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
     }
 
-    private fun showAccountSelection(returnPage: HostPage, supportsTaproot: Boolean) {
-        val types = buildList {
-            addAll(listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH))
-            if (supportsTaproot) add(AccountType.P2TR)
-            add(AccountType.P2WSH)
-        }
+    private fun showAccountSelection(returnPage: HostPage, types: List<AccountType>) {
         update { it.copy(page = HostPage.ACCOUNT, accountSelection = AccountSelection(returnPage, types), cardInitFinished = false) }
     }
 
@@ -1270,7 +1270,7 @@ class SessionController(
         clearCardIdentityFlow()
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
-        update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null, cardAuthentikey = null,
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null, cardIdentityKey = null,
             cardFingerprintPreview = null, cardTargetAccount = null,
             cardMode = false, cardMessage = null, cardWaitingForTap = false,
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }
@@ -1282,12 +1282,12 @@ class SessionController(
             checkOwner()
             val identityReady = if (state.value.cardMode) {
                 (pendingCardAccount != null || pendingCardSigning != null) &&
-                    state.value.cardAuthentikey != null
+                    state.value.cardIdentityKey != null
             } else state.value.page == HostPage.CARD_FIRST_TAP || cardIdentity != null
             if (!available() || state.value.page !in cardTapPages || !identityReady) return false
             nativeSessionStarted = true
             clearPendingCardPin()
-            pendingCardPin = pendingCardPinClearing(bytes)
+            pendingCardPin = pendingCardPinClearing(bytes, cardModel)
             val token = cardAttemptGate.begin()
             update { it.copy(cardWaitingForTap = true, cardMessage = null,
                 cardAttemptToken = token) }
@@ -1331,16 +1331,16 @@ class SessionController(
         account: UInt, type: AccountType,
     ): CardTapResult {
         try {
-            val key = identity.authentikey()
-            val authentikey = try { authentikeyHex(key) } finally { key.fill(0) }
+            val key = identity.identityPublicKey()
+            val identityKey = try { authentikeyHex(key) } finally { key.fill(0) }
             val candidate = try {
                 WalletSession.newCardCandidate(authorization, network, account, type)
             } catch (failure: SessionException) {
-                return CardTapResult(null, null, identity, authentikey, null, failure)
+                return CardTapResult(null, null, identity, identityKey, null, failure)
             }
             try {
                 val snapshot = candidate.snapshot()
-                return CardTapResult(candidate, snapshot, identity, authentikey,
+                return CardTapResult(candidate, snapshot, identity, identityKey,
                     fingerprintHex(snapshot.fingerprint), null)
             } catch (failure: Exception) {
                 candidate.close()
@@ -1358,7 +1358,7 @@ class SessionController(
         val failure = result.failure
         if (failure != null) {
             update { it.copy(page = HostPage.CARD_REAUTHORIZE,
-                cardAuthentikey = result.authentikey,
+                cardIdentityKey = result.identityKey,
                 cardWaitingForTap = false,
                 cardPinRevision = it.cardPinRevision + 1,
                 cardMessage = if (failure is SessionException.InvalidAccount)
@@ -1368,7 +1368,7 @@ class SessionController(
             return
         }
         update { it.copy(page = HostPage.CARD_FINGERPRINT,
-            cardAuthentikey = result.authentikey,
+            cardIdentityKey = result.identityKey,
             cardFingerprintPreview = result.fingerprint,
             cardTargetAccount = result.snapshot?.account,
             cardWaitingForTap = false,
@@ -1396,7 +1396,7 @@ class SessionController(
                 return
             }
             submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
-                onFailure = { failure -> forgetSessionPinUnlessKept(failure) }, work = {
+                onFailure = { forgetSessionPinUnlessKept(currentWallet) }, work = {
                 installCardTap(currentWallet, channel, pin)
                 currentWallet.changeAccountType(target, requireNotNull(targetType))
                 val snapshot = currentWallet.snapshot()
@@ -1453,7 +1453,7 @@ class SessionController(
                 cleanup = { pin?.cancel() },
                 discard = { currentWallet.closeCardAuthorization() },
                 onFailure = { failure ->
-                    forgetSessionPinUnlessKept(failure)
+                    forgetSessionPinUnlessKept(currentWallet)
                     val status = runCatching { currentTransaction.status() }.getOrNull()
                     if (status?.state == SignState.REJECTED) {
                         pendingCardSigning = null
@@ -1509,8 +1509,8 @@ class SessionController(
         else currentWallet.installCardAuthorizationWithSessionPin(CardChannelAdapter(channel))
     }
 
-    private fun forgetSessionPinUnlessKept(failure: Exception) {
-        if (!cardSessionPinKeptAfter(failure)) update { it.copy(cardSessionPin = false) }
+    private fun forgetSessionPinUnlessKept(currentWallet: WalletSession) {
+        if (!cardSessionPinRetained(currentWallet)) update { it.copy(cardSessionPin = false) }
     }
 
     /** Starts another tap wait with the Rust-held session PIN; no PIN is typed or staged. */
@@ -1534,7 +1534,7 @@ class SessionController(
             sessionNetwork = null
             cardIdentity = null
             update { it.copy(page = HostPage.CARD_ACTIONS, cardMessage = null, cardWaitingForTap = false,
-                cardFingerprintPreview = null, cardTargetAccount = null, cardAuthentikey = null,
+                cardFingerprintPreview = null, cardTargetAccount = null, cardIdentityKey = null,
                 cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
                 error = null, busy = false) }
             return
@@ -1585,7 +1585,7 @@ class SessionController(
         update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
             cardFingerprintPreview = null,
             cardTargetAccount = null,
-            cardAuthentikey = it.cardAuthentikey,
+            cardIdentityKey = it.cardIdentityKey,
             reviewConfirmed = if (cardSignCancelled) false else it.reviewConfirmed,
             cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
             error = null, busy = false) }
@@ -1646,7 +1646,7 @@ class SessionController(
             if (!available()) return false
             nativeSessionStarted = true
             clearPendingCardPin()
-            pendingCardPin = pendingCardPinClearing(bytes)
+            pendingCardPin = pendingCardPinClearing(bytes, cardModel)
             return true
         } finally {
             bytes.fill(0)
@@ -1857,7 +1857,7 @@ class SessionController(
     }
     private fun errorFor(failure: Exception): HostError = hostErrorFor(
         failure,
-        cardContext = state.value.cardMode || state.value.cardAuthentikey != null ||
+        cardContext = state.value.cardMode || state.value.cardIdentityKey != null ||
             state.value.page in cardPages,
     )
     companion object {
@@ -1872,5 +1872,8 @@ class SessionController(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )
         private val cardTapPages = setOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
+        private val SEED_ACCOUNT_TYPES = listOf(
+            AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2TR, AccountType.P2WSH,
+        )
     }
 }

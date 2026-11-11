@@ -72,7 +72,7 @@ fun checkCardDeviceFfi() {
     val validPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     val shortPin = byteArrayOf(0x31, 0x32, 0x33)
     try {
-        PendingCardPin(shortPin)
+        PendingCardPin.newForModel(shortPin, CardModel.SATOCHIP_V0_12)
         error("short PIN was accepted")
     } catch (_: SessionException.InvalidPin) {
         // The Rust constructor enforces PIN bounds before a card callback can be used.
@@ -82,7 +82,7 @@ fun checkCardDeviceFfi() {
 
     val channel = AppletRejectingChannel()
     val adapter = CardChannelAdapter(channel)
-    val pin = PendingCardPin(validPinBytes)
+    val pin = PendingCardPin.newForModel(validPinBytes, CardModel.SATOCHIP_V0_12)
     try {
         CardTapAuthorization.firstUse(adapter, pin)
         error("applet rejection was accepted as a first-use authorization")
@@ -100,7 +100,7 @@ fun checkCardDeviceFfi() {
     val consumedChannel = AppletRejectingChannel()
     val consumedAdapter = CardChannelAdapter(consumedChannel)
     val consumedPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-    val consumedPin = PendingCardPin(consumedPinBytes)
+    val consumedPin = PendingCardPin.newForModel(consumedPinBytes, CardModel.SATOCHIP_V0_12)
     try {
         consumedPin.cancel()
         CardTapAuthorization.firstUse(consumedAdapter, consumedPin)
@@ -117,7 +117,7 @@ fun checkCardDeviceFfi() {
     val legacy = LegacyStatusChannel()
     val mismatchAdapter = CardChannelAdapter(legacy)
     val mismatchPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-    val mismatchPin = PendingCardPin(mismatchPinBytes)
+    val mismatchPin = PendingCardPin.newForModel(mismatchPinBytes, CardModel.SATOCHIP_V0_12)
     try {
         CardTapAuthorization.firstUseForModel(mismatchAdapter, mismatchPin, CardModel.SATOCHIP_V0_16)
         error("0.12 card accepted as 0.16")

@@ -119,15 +119,6 @@ impl SeedEntry {
 
 #[uniffi::export]
 impl PendingCardPin {
-    #[uniffi::constructor]
-    pub fn new(pin: Vec<u8>) -> Result<Arc<Self>, SessionError> {
-        let pin = Zeroizing::new(pin);
-        crate::card_family::check_pending_pin(&pin)?;
-        Ok(Arc::new(Self {
-            pin: Mutex::new(Some(SessionPin::new(pin))),
-        }))
-    }
-
     /// Checks the PIN against the named card model. A rejected PIN never
     /// reaches the session: the zeroizing buffer is erased on the way out.
     #[uniffi::constructor]

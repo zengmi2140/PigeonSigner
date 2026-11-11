@@ -32,11 +32,6 @@ pub struct CardTapAuthorization {
 
 #[uniffi::export]
 impl CardSessionIdentity {
-    /// Compressed SEC1 Authentikey, public and shown only for this session.
-    pub fn authentikey(&self) -> Vec<u8> {
-        self.identity_public_key()
-    }
-
     /// The card model this session locked on its first tap.
     pub fn model(&self) -> CardModel {
         // A new card family must decide here what this session reports.

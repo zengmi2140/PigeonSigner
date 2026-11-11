@@ -894,7 +894,7 @@ class CardInitFlow internal constructor(
             host.checkOwner()
             if (!ready(CardInitStage.PIN)) return false
             val kind = view.pinKind ?: return false
-            val pin = try { pendingCardPinClearing(bytes) } catch (_: Exception) {
+            val pin = try { pendingCardPinClearing(bytes, model) } catch (_: Exception) {
                 publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardInitNotice(CardInitProblem.INVALID_PIN)))
                 return false
             }

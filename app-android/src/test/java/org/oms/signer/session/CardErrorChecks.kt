@@ -59,52 +59,6 @@ fun main() {
     check(hostErrorMessage(HostError.INVALID_CARD_IDENTITY).contains("不会接受新的卡片身份"))
     check(cardTrustDisclosure.none { it.contains("真实资产安全") || it.contains("资金安全") })
 
-    // Every SessionException variant follows the Rust retention rule: a tap with no
-    // verdict on the PIN keeps it, anything else erases it.
-    val pinKept = listOf(
-        SessionException.CardChannelFailed(),
-        SessionException.Busy(),
-        SessionException.InvalidState(),
-        SessionException.SessionEnded(),
-    )
-    for (failure in pinKept) check(cardSessionPinKeptAfter(failure)) {
-        "${failure.javaClass.simpleName} keeps the session PIN"
-    }
-    val pinErased = listOf(
-        SessionException.InvalidWordCount(),
-        SessionException.WordOutOfRange(),
-        SessionException.TooManyWords(),
-        SessionException.InvalidPosition(),
-        SessionException.InvalidChecksum(),
-        SessionException.InvalidPassphrase(),
-        SessionException.InvalidFrame(),
-        SessionException.MultipleCodes(),
-        SessionException.NotSeedQr(),
-        SessionException.DecoderFailure(),
-        SessionException.FingerprintMismatch(),
-        SessionException.InvalidAccount(),
-        SessionException.InvalidAddress(),
-        SessionException.InvalidCardIdentity(),
-        SessionException.InvalidPin(),
-        SessionException.CardAuthorizationRequired(),
-        SessionException.CardAuthorizationFailed(),
-        SessionException.ReviewRejected("public", "public reason"),
-        SessionException.Internal(),
-        SessionException.CardAppletUnavailable(),
-        SessionException.CardUninitialized(),
-        SessionException.CardUnsupportedProfile(),
-        SessionException.CardProfileMismatch(),
-        SessionException.CardNfcDisabled(),
-        SessionException.CardTwoFactorEnabled(),
-        SessionException.CardPinRejected(),
-        SessionException.CardPinBlocked(),
-        SessionException.CardSecurityFailure(),
-        SessionException.CardWalletMismatch(),
-        IllegalStateException("unexpected"),
-    )
-    for (failure in pinErased) check(!cardSessionPinKeptAfter(failure)) {
-        "${failure.javaClass.simpleName} must erase the session PIN"
-    }
     check(cardSigningPrompt(resume = false, sessionPin = true).contains("无需重新输入 PIN"))
     check(cardSigningPrompt(resume = true, sessionPin = true).contains("无需重新输入 PIN"))
     check(cardSigningPrompt(resume = false, sessionPin = false).contains("输入 PIN"))
