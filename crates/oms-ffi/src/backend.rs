@@ -1,13 +1,13 @@
 //! FFI ownership of the selected signer and the card's replaceable tap authorization.
 
+use crate::card_family::CardIdentity;
 use crate::secret::SessionPin;
-use crate::{CardChannelAdapter, CardProfile, SessionError};
+use crate::{CardChannelAdapter, SessionError};
 use oms_signer_api::CardChannel as _;
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemResult,
     SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_satochip::SecretPin;
 use oms_signer_seed::SeedSigner;
 use std::sync::{
     Arc, Mutex,
@@ -147,11 +147,12 @@ impl RevokedAuthorization {
 }
 
 pub(crate) struct CardBackend {
-    pub(crate) trusted_authentikey: [u8; 33],
-    pub(crate) profile: CardProfile,
+    pub(crate) identity: CardIdentity,
     generation: Arc<AtomicU64>,
     authorization: Mutex<AuthorizationState>,
-    session_pin: Mutex<Option<SessionPin>>,
+    // Shared rather than copied so a tap borrows the PIN without duplicating
+    // its bytes before the card family has rebuilt the locked identity.
+    session_pin: Mutex<Option<Arc<SessionPin>>>,
 }
 
 impl CardBackend {
@@ -165,35 +166,45 @@ impl CardBackend {
         trusted_authentikey: [u8; 33],
         session_pin: Option<SessionPin>,
     ) -> Arc<Self> {
-        Self::with_profile(trusted_authentikey, session_pin, CardProfile::V0_12)
+        Self::with_profile(trusted_authentikey, session_pin, crate::CardProfile::V0_12)
     }
 
+    #[cfg(test)]
     pub(crate) fn with_profile(
         trusted_authentikey: [u8; 33],
         session_pin: Option<SessionPin>,
-        profile: CardProfile,
+        profile: crate::CardProfile,
     ) -> Arc<Self> {
+        Self::locked(
+            CardIdentity::Satochip {
+                profile,
+                authentikey: trusted_authentikey,
+            },
+            session_pin,
+        )
+    }
+
+    pub(crate) fn locked(identity: CardIdentity, session_pin: Option<SessionPin>) -> Arc<Self> {
         Arc::new(Self {
-            trusted_authentikey,
-            profile,
+            identity,
             generation: Arc::new(AtomicU64::new(0)),
             authorization: Mutex::new(AuthorizationState::default()),
-            session_pin: Mutex::new(session_pin),
+            session_pin: Mutex::new(session_pin.map(Arc::new)),
         })
     }
 
-    /// A fresh one-use copy of the session PIN for exactly one tap.
-    pub(crate) fn session_secret_pin(&self) -> Result<SecretPin, SessionError> {
+    /// The session PIN for exactly one tap. Forgetting the session PIN does not
+    /// recall it from a tap already in progress.
+    pub(crate) fn session_pin(&self) -> Result<Arc<SessionPin>, SessionError> {
         self.session_pin
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .ok_or(SessionError::CardAuthorizationRequired)?
-            .secret_pin()
+            .clone()
+            .ok_or(SessionError::CardAuthorizationRequired)
     }
 
     pub(crate) fn remember_pin(&self, pin: SessionPin) {
-        *self.session_pin.lock().unwrap_or_else(|e| e.into_inner()) = Some(pin);
+        *self.session_pin.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(pin));
     }
 
     pub(crate) fn forget_pin(&self) {

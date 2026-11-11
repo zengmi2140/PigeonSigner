@@ -1,12 +1,66 @@
 //! Satochip card family: authorization, identity trust, PIN rules and error mapping.
 
+use super::CardIdentity;
 use crate::backend::CardAuthorization;
+use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, CardProfile, SessionError};
 use oms_signer_api::{CardChannel as SignerCardChannel, ChannelError, Signer};
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipError, SatochipSigner, SecretPin};
 use std::sync::Arc;
 
-pub(crate) fn authorize_card(
+/// Session first use: the PIN is sent before the card identity is trusted
+/// (session-scoped trust on first use, docs/02 section 5).
+pub(crate) fn authorize_first_use(
+    profile: CardProfile,
+    channel: Arc<CardChannelAdapter>,
+    pin: &SessionPin,
+) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
+    let secret = match pin.secret_pin() {
+        Ok(secret) => secret,
+        Err(error) => {
+            channel.close();
+            return Err(error);
+        }
+    };
+    let (authorization, authentikey) = authorize_card_first_use(channel, secret, profile)?;
+    Ok((
+        authorization,
+        CardIdentity::Satochip {
+            profile,
+            authentikey,
+        },
+    ))
+}
+
+/// Later taps: the locked identity is rebuilt before a one-use PIN copy is
+/// made, and the handshake is checked against it before that copy is sent.
+pub(crate) fn authorize_locked(
+    profile: CardProfile,
+    authentikey: &[u8; 33],
+    channel: Arc<CardChannelAdapter>,
+    pin: &SessionPin,
+) -> Result<Arc<CardAuthorization>, SessionError> {
+    let identity = match ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
+        authentikey,
+        profile.into(),
+    ) {
+        Ok(identity) => identity,
+        Err(error) => {
+            channel.close();
+            return Err(map_card_error(error));
+        }
+    };
+    let secret = match pin.secret_pin() {
+        Ok(secret) => secret,
+        Err(error) => {
+            channel.close();
+            return Err(error);
+        }
+    };
+    authorize_card(channel, secret, identity)
+}
+
+fn authorize_card(
     channel: Arc<CardChannelAdapter>,
     pin: SecretPin,
     identity: ConfirmedCardIdentity,
@@ -26,7 +80,7 @@ pub(crate) fn authorize_card(
     }))
 }
 
-pub(crate) fn authorize_card_first_use(
+fn authorize_card_first_use(
     channel: Arc<CardChannelAdapter>,
     pin: SecretPin,
     profile: CardProfile,
@@ -51,18 +105,6 @@ pub(crate) fn authorize_card_first_use(
         }),
         identity.authentikey(),
     ))
-}
-
-pub(crate) fn card_identity(
-    trusted_authentikey: &[u8],
-    profile: CardProfile,
-) -> Result<([u8; 33], ConfirmedCardIdentity), SessionError> {
-    let bytes =
-        <[u8; 33]>::try_from(trusted_authentikey).map_err(|_| SessionError::InvalidCardIdentity)?;
-    let identity =
-        ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&bytes, profile.into())
-            .map_err(map_card_error)?;
-    Ok((bytes, identity))
 }
 
 /// Before the PIN, a locked authorization checks only the handshake signature

@@ -1,5 +1,5 @@
 use crate::backend::{CardAuthorization, CardBackend, SessionBackend, map_card_wallet_error};
-use crate::card_family::{authorize_card, card_identity};
+use crate::card_family::{CardIdentity, authorize_locked};
 use crate::secret::{SessionPin, WalletOperation, WalletState};
 use crate::{
     AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization,
@@ -160,7 +160,7 @@ impl WalletSession {
         account: u32,
     ) -> Result<Arc<Self>, SessionError> {
         let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
-            let (tap, _, _, _) = authorization.take()?;
+            let (tap, _, _) = authorization.take()?;
             tap.close(true);
             return Err(SessionError::FingerprintMismatch);
         };
@@ -192,7 +192,7 @@ impl WalletSession {
         account_type: AccountType,
         fingerprint: Option<[u8; 4]>,
     ) -> Result<Arc<Self>, SessionError> {
-        let (authorization, authentikey, pin, profile) = tap.take()?;
+        let (authorization, identity, pin) = tap.take()?;
         let supported_types = account_types(authorization.signer.as_ref());
         if fingerprint.is_none() && !supported_types.contains(&account_type) {
             authorization.close(true);
@@ -209,7 +209,7 @@ impl WalletSession {
         // later transaction; each signing attempt requires a fresh tap.
         authorization.close(true);
         let wallet = wallet.map_err(map_card_wallet_error)?;
-        let backend = CardBackend::with_profile(authentikey, pin, profile);
+        let backend = CardBackend::locked(identity, pin);
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
@@ -241,7 +241,9 @@ impl WalletSession {
                 return Err(error);
             }
         };
-        self.install_card_authorization_using(channel, Some(pin), authorize_card)
+        self.install_card_authorization_using(channel, Some(pin), |channel, pin, identity| {
+            authorize_locked(identity, channel, pin)
+        })
     }
 
     /// Like `install_card_authorization`, but sends the session PIN after the
@@ -251,7 +253,9 @@ impl WalletSession {
         &self,
         channel: Arc<crate::CardChannelAdapter>,
     ) -> Result<(), SessionError> {
-        self.install_card_authorization_using(channel, None, authorize_card)
+        self.install_card_authorization_using(channel, None, |channel, pin, identity| {
+            authorize_locked(identity, channel, pin)
+        })
     }
 
     pub fn has_card_session_pin(&self) -> Result<bool, SessionError> {
@@ -300,8 +304,8 @@ impl WalletSession {
         entered: Option<SessionPin>,
         authorize: impl FnOnce(
             Arc<crate::CardChannelAdapter>,
-            oms_signer_satochip::SecretPin,
-            oms_signer_satochip::ConfirmedCardIdentity,
+            &SessionPin,
+            &CardIdentity,
         ) -> Result<Arc<CardAuthorization>, SessionError>,
     ) -> Result<(), SessionError> {
         let setup = (|| {
@@ -337,12 +341,17 @@ impl WalletSession {
         let mut entered = entered;
         let mut pending_authorization: Option<Arc<CardAuthorization>> = None;
         let result = (|| {
-            let (_, identity) = card_identity(&backend.trusted_authentikey, backend.profile)?;
-            let pin = match &entered {
-                Some(pin) => pin.secret_pin()?,
-                None => backend.session_secret_pin()?,
+            let authorization = {
+                let session_pin;
+                let pin = match &entered {
+                    Some(pin) => pin,
+                    None => {
+                        session_pin = backend.session_pin()?;
+                        &*session_pin
+                    }
+                };
+                authorize(Arc::clone(&channel), pin, &backend.identity)?
             };
-            let authorization = authorize(Arc::clone(&channel), pin, identity)?;
             pending_authorization = Some(Arc::clone(&authorization));
             wallet
                 .verify_backend(authorization.signer.as_ref())

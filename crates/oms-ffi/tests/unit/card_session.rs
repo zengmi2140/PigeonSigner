@@ -471,7 +471,13 @@ fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
         .backend
         .card()
         .expect("card backend");
-    assert_eq!(backend.trusted_authentikey, TEST_AUTHENTIKEY);
+    assert_eq!(
+        backend.identity,
+        crate::card_family::CardIdentity::Satochip {
+            profile: crate::CardProfile::V0_12,
+            authentikey: TEST_AUTHENTIKEY,
+        }
+    );
 }
 
 #[test]
@@ -2620,5 +2626,62 @@ fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
             crate::card_family::map_card_error(error),
             "{error:?}"
         );
+    }
+}
+
+/// A locked identity that cannot be rebuilt is rejected before any APDU and
+/// before the PIN is used, on every locked entry, and the channel is closed.
+#[test]
+fn locked_identity_that_cannot_be_rebuilt_sends_nothing() {
+    const NOT_A_KEY: [u8; 33] = [0; 33];
+    let (state, channel) = probe_adapter();
+    let signer: Arc<dyn Signer> = Arc::new(TestSeedSigner::new());
+    let setup = CardAuthorization::new(
+        signer,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::new(ProbeState::default())))),
+        || {},
+    );
+    let tap = crate::CardTapAuthorization::from_authorization_for_test(setup, NOT_A_KEY);
+    // The platform keeps its own reference, so only an explicit close counts.
+    let platform = Arc::clone(&channel);
+    assert_eq!(
+        tap.identity()
+            .authorize(channel, pin_request(b"1234".to_vec()))
+            .map(|_| ()),
+        Err(crate::SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(state.transmits.load(Ordering::SeqCst), 0);
+    assert!(state.closed.load(Ordering::SeqCst));
+    drop(platform);
+
+    let seed = TestSeedSigner::new();
+    for entered in [true, false] {
+        let backend = CardBackend::with_session_pin(NOT_A_KEY, Some(session_pin()));
+        let wallet = wallet_with_card_backend(&seed, backend);
+        let (state, channel) = probe_adapter();
+        let platform = Arc::clone(&channel);
+        let result = if entered {
+            wallet.install_card_authorization(channel, pin_request(b"1234".to_vec()))
+        } else {
+            wallet.install_card_authorization_with_session_pin(channel)
+        };
+        assert_eq!(
+            result,
+            Err(crate::SessionError::InvalidCardIdentity),
+            "entered={entered}"
+        );
+        assert_eq!(
+            state.transmits.load(Ordering::SeqCst),
+            0,
+            "entered={entered}"
+        );
+        assert!(state.closed.load(Ordering::SeqCst), "entered={entered}");
+        assert_eq!(
+            wallet.has_card_session_pin(),
+            Ok(false),
+            "an identity verdict erases the session PIN: entered={entered}"
+        );
+        drop(platform);
+        wallet.end_session();
     }
 }

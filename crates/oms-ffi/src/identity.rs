@@ -1,12 +1,11 @@
-//! Session-only Satochip identity and tap authorization handles.
+//! Session-only card identity and tap authorization handles.
 
 use crate::backend::{CardAuthorization, map_card_signer_error};
-use crate::card_family::{authorize_card, authorize_card_first_use, map_card_error};
+use crate::card_family::{CardIdentity, authorize_first_use, authorize_locked};
 use crate::secret::SessionPin;
 use crate::{AppNetwork, CardChannelAdapter, CardProfile, PendingCardPin, SessionError};
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as _;
-use oms_signer_satochip::ConfirmedCardIdentity;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -15,25 +14,18 @@ use std::sync::{Arc, Mutex};
 /// and lives for the current session.
 #[derive(uniffi::Object)]
 pub struct CardSessionIdentity {
-    authentikey: [u8; 33],
-    profile: CardProfile,
+    identity: CardIdentity,
 }
 
-/// The open authorization, locked Authentikey and accepted PIN moved out of a tap.
-pub(crate) type TakenTap = (
-    Arc<CardAuthorization>,
-    [u8; 33],
-    Option<SessionPin>,
-    CardProfile,
-);
+/// The open authorization, locked card identity and accepted PIN moved out of a tap.
+pub(crate) type TakenTap = (Arc<CardAuthorization>, CardIdentity, Option<SessionPin>);
 
 /// An identity-verified, freshly authorized tap, ready for account setup.
 #[derive(uniffi::Object)]
 pub struct CardTapAuthorization {
     authorization: Mutex<Option<Arc<CardAuthorization>>>,
     operation: Mutex<()>,
-    authentikey: [u8; 33],
-    profile: CardProfile,
+    identity: CardIdentity,
     /// The PIN the card accepted on this tap; it becomes the wallet's session PIN.
     pin: Mutex<Option<SessionPin>>,
 }
@@ -42,7 +34,9 @@ pub struct CardTapAuthorization {
 impl CardSessionIdentity {
     /// Compressed SEC1 Authentikey, public and shown only for this session.
     pub fn authentikey(&self) -> Vec<u8> {
-        self.authentikey.to_vec()
+        // A new card family must decide here what this session shows.
+        let CardIdentity::Satochip { authentikey, .. } = self.identity;
+        authentikey.to_vec()
     }
 
     /// Opens a fresh channel that must be signed by this session's locked
@@ -59,29 +53,11 @@ impl CardSessionIdentity {
                 return Err(error);
             }
         };
-        let identity = match ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
-            &self.authentikey,
-            self.profile.into(),
-        ) {
-            Ok(identity) => identity,
-            Err(error) => {
-                channel.close();
-                return Err(map_card_error(error));
-            }
-        };
-        let secret = match pin.secret_pin() {
-            Ok(secret) => secret,
-            Err(error) => {
-                channel.close();
-                return Err(error);
-            }
-        };
-        let authorization = authorize_card(channel, secret, identity)?;
+        let authorization = authorize_locked(&self.identity, channel, &pin)?;
         Ok(Arc::new(CardTapAuthorization {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
-            authentikey: self.authentikey,
-            profile: self.profile,
+            identity: self.identity,
             pin: Mutex::new(Some(pin)),
         }))
     }
@@ -113,19 +89,11 @@ impl CardTapAuthorization {
                 return Err(error);
             }
         };
-        let secret = match pin.secret_pin() {
-            Ok(secret) => secret,
-            Err(error) => {
-                channel.close();
-                return Err(error);
-            }
-        };
-        let (authorization, authentikey) = authorize_card_first_use(channel, secret, profile)?;
+        let (authorization, identity) = authorize_first_use(profile.into(), channel, &pin)?;
         Ok(Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
-            authentikey,
-            profile,
+            identity,
             pin: Mutex::new(Some(pin)),
         }))
     }
@@ -133,8 +101,7 @@ impl CardTapAuthorization {
     /// The session identity this tap is bound to, for later taps in the same session.
     pub fn identity(&self) -> Arc<CardSessionIdentity> {
         Arc::new(CardSessionIdentity {
-            authentikey: self.authentikey,
-            profile: self.profile,
+            identity: self.identity,
         })
     }
 
@@ -181,7 +148,7 @@ impl CardTapAuthorization {
             .take()
             .ok_or(SessionError::InvalidState)?;
         let pin = self.pin.lock().map_err(|_| SessionError::Internal)?.take();
-        Ok((authorization, self.authentikey, pin, self.profile))
+        Ok((authorization, self.identity, pin))
     }
 
     fn close_after_failed_preview(&self) -> Result<(), SessionError> {
@@ -228,8 +195,10 @@ impl CardTapAuthorization {
         Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
-            authentikey,
-            profile,
+            identity: CardIdentity::Satochip {
+                profile,
+                authentikey,
+            },
             pin: Mutex::new(pin),
         })
     }
