@@ -1784,6 +1784,246 @@ fn session_end_erases_the_session_pin() {
     );
 }
 
+/// Expected retention for a failed tap, stated independently of the production
+/// `session_pin_survives` so this file fails when the rule changes. The match is
+/// exhaustive: a new `SessionError` variant stops the tests from compiling until
+/// its rule is written down here.
+fn expected_session_pin_retention(error: &crate::SessionError) -> bool {
+    use crate::SessionError::*;
+    match error {
+        // No verdict on this tap: the channel was lost, the preflight refused
+        // before any PIN APDU, or the result is stale/finished so the erase
+        // guard cannot apply. A stale result must never erase a newer PIN.
+        CardChannelFailed | Busy | InvalidState | SessionEnded => true,
+        // Any verdict on the PIN, the card identity, the wallet account or the
+        // protocol forces explicit PIN entry on the next tap.
+        InvalidWordCount
+        | WordOutOfRange
+        | TooManyWords
+        | InvalidPosition
+        | InvalidChecksum
+        | InvalidPassphrase
+        | InvalidFrame
+        | MultipleCodes
+        | NotSeedQr
+        | DecoderFailure
+        | FingerprintMismatch
+        | InvalidAccount
+        | InvalidAddress
+        | InvalidCardIdentity
+        | InvalidPin
+        | CardAuthorizationRequired
+        | CardAuthorizationFailed
+        | ReviewRejected { .. }
+        | Internal
+        | CardAppletUnavailable
+        | CardUninitialized
+        | CardUnsupportedProfile
+        | CardProfileMismatch
+        | CardNfcDisabled
+        | CardTwoFactorEnabled
+        | CardPinRejected
+        | CardPinBlocked
+        | CardSecurityFailure
+        | CardWalletMismatch => false,
+    }
+}
+
+/// One value per `SessionError` variant, in `types.rs` order.
+fn every_session_error() -> Vec<crate::SessionError> {
+    use crate::SessionError::*;
+    vec![
+        InvalidState,
+        Busy,
+        InvalidWordCount,
+        WordOutOfRange,
+        TooManyWords,
+        InvalidPosition,
+        InvalidChecksum,
+        InvalidPassphrase,
+        InvalidFrame,
+        MultipleCodes,
+        NotSeedQr,
+        DecoderFailure,
+        FingerprintMismatch,
+        InvalidAccount,
+        InvalidAddress,
+        InvalidCardIdentity,
+        InvalidPin,
+        CardAuthorizationRequired,
+        CardAuthorizationFailed,
+        SessionEnded,
+        ReviewRejected {
+            code: "public-review".into(),
+            reason: "public reason".into(),
+        },
+        Internal,
+        CardAppletUnavailable,
+        CardUninitialized,
+        CardUnsupportedProfile,
+        CardProfileMismatch,
+        CardNfcDisabled,
+        CardTwoFactorEnabled,
+        CardPinRejected,
+        CardPinBlocked,
+        CardChannelFailed,
+        CardSecurityFailure,
+        CardWalletMismatch,
+    ]
+}
+
+#[test]
+fn every_session_error_keeps_or_clears_the_session_pin_for_both_entries() {
+    let seed = TestSeedSigner::new();
+    let errors = every_session_error();
+    assert_eq!(
+        errors.len(),
+        33,
+        "list every SessionError variant exactly once"
+    );
+    for error in errors {
+        let expected = expected_session_pin_retention(&error);
+        for entered in [false, true] {
+            let (wallet, _) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+            let (state, adapter) = probe_adapter();
+            let case = format!("{error:?}, entered={entered}");
+            assert_eq!(
+                wallet.install_card_authorization_using(
+                    adapter,
+                    entered.then(session_pin),
+                    |_, _, _| { Err(error.clone()) }
+                ),
+                Err(error.clone()),
+                "{case}"
+            );
+            assert_eq!(
+                state.transmits.load(Ordering::SeqCst),
+                0,
+                "an injected verdict sends no APDU: {case}"
+            );
+            assert!(
+                state.closed.load(Ordering::SeqCst),
+                "the failed tap closes its channel: {case}"
+            );
+            assert_eq!(
+                wallet.has_card_session_pin(),
+                Ok(expected),
+                "session PIN retention: {case}"
+            );
+        }
+    }
+}
+
+#[test]
+fn authorization_result_after_a_revision_change_is_discarded() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (probe, adapter) = probe_adapter();
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let worker_release = Arc::clone(&release);
+    let worker_wallet = Arc::clone(&wallet);
+    let worker_seed = Arc::clone(&seed);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization_using(
+            adapter,
+            Some(session_pin()),
+            |channel, _, _| {
+                started_tx.send(()).unwrap();
+                let (lock, wake) = &*worker_release;
+                let mut released = lock.lock().unwrap();
+                while !*released {
+                    released = wake.wait(released).unwrap();
+                }
+                Ok(CardAuthorization::new(worker_seed, channel, || {}))
+            },
+        )
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("authorization started");
+    // A transaction review or account switch commits a new revision while the
+    // tap is still in flight.
+    wallet.bump_revision().expect("bump revision");
+    let (lock, wake) = &*release;
+    *lock.lock().unwrap() = true;
+    wake.notify_one();
+    assert_eq!(
+        worker.join().expect("authorization worker joins"),
+        Err(crate::SessionError::InvalidState),
+        "a result from an older revision is discarded"
+    );
+    assert!(
+        backend.lease().is_err(),
+        "the discarded result installs no authorization"
+    );
+    assert_eq!(
+        wallet.has_card_session_pin(),
+        Ok(true),
+        "a stale result never erases the session PIN"
+    );
+    assert_eq!(probe.transmits.load(Ordering::SeqCst), 0);
+    assert!(probe.closed.load(Ordering::SeqCst));
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
+}
+
+#[test]
+fn a_second_tap_during_an_inflight_authorization_is_refused_without_disturbing_it() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (first_probe, first_adapter) = probe_adapter();
+    let (started_tx, started_rx) = mpsc::channel();
+    let release = Arc::new((Mutex::new(false), Condvar::new()));
+    let worker_release = Arc::clone(&release);
+    let worker_wallet = Arc::clone(&wallet);
+    let worker_seed = Arc::clone(&seed);
+    let worker = std::thread::spawn(move || {
+        worker_wallet.install_card_authorization_using(first_adapter, None, |channel, _, _| {
+            started_tx.send(()).unwrap();
+            let (lock, wake) = &*worker_release;
+            let mut released = lock.lock().unwrap();
+            while !*released {
+                released = wake.wait(released).unwrap();
+            }
+            Ok(CardAuthorization::new(worker_seed, channel, || {}))
+        })
+    });
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("authorization started");
+    let (second_probe, second_adapter) = probe_adapter();
+    assert_eq!(
+        wallet.install_card_authorization(second_adapter, pin_request(b"1234".to_vec())),
+        Err(crate::SessionError::Busy),
+        "a second tap cannot overlap the in-flight authorization"
+    );
+    assert_eq!(second_probe.transmits.load(Ordering::SeqCst), 0);
+    assert!(
+        second_probe.closed.load(Ordering::SeqCst),
+        "the refused tap closes its own channel"
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    let (lock, wake) = &*release;
+    *lock.lock().unwrap() = true;
+    wake.notify_one();
+    assert_eq!(
+        worker.join().expect("authorization worker joins"),
+        Ok(()),
+        "the in-flight tap is neither cancelled nor replaced"
+    );
+    assert!(
+        backend.lease().is_ok(),
+        "the in-flight tap still installs its authorization"
+    );
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    assert_eq!(first_probe.transmits.load(Ordering::SeqCst), 0);
+    wallet.close_card_authorization().unwrap();
+    assert!(first_probe.closed.load(Ordering::SeqCst));
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
+}
+
 // Locked-card boundary: a card of the other protocol version, or a card whose
 // handshake is not signed by the locked Authentikey, is refused before any PIN
 // APDU. The PIN only ever travels inside PROCESS_SECURE_CHANNEL (or as a plain
