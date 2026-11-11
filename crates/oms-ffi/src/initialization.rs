@@ -1,10 +1,11 @@
 //! Card initialization assembly: seed entry, public expectations and the Satochip
 //! write session. Platform code only sees word indices, progress and public results.
 
+use crate::card_family::satochip::backend_profile;
 use crate::secret::{SessionPin, SetupEntropy};
 use crate::{
     AppNetwork, CardChannelAdapter, CardEntropyHandle, CardInitBackupEntry, CardInitMaterial,
-    CardInitSession, CardProfile, CardRandomAvailability, CardSetupSession, ImportStep,
+    CardInitSession, CardModel, CardRandomAvailability, CardSetupSession, ImportStep,
     PendingCardPin,
 };
 use oms_core::bip84_account_path;
@@ -312,15 +313,16 @@ pub(crate) type CardFactory = dyn Fn(
 pub fn inspect_initialization_card(
     channel: Arc<CardChannelAdapter>,
 ) -> Result<CardInitCardState, CardInitError> {
-    inspect_initialization_card_for_profile(channel, CardProfile::V0_12)
+    inspect_initialization_card_for_model(channel, CardModel::SatochipV0_12)
 }
 
 #[uniffi::export]
-pub fn inspect_initialization_card_for_profile(
+pub fn inspect_initialization_card_for_model(
     channel: Arc<CardChannelAdapter>,
-    profile: CardProfile,
+    model: CardModel,
 ) -> Result<CardInitCardState, CardInitError> {
-    let result = InitializationSession::inspect_for_profile(channel.as_ref(), profile.into());
+    let result =
+        InitializationSession::inspect_for_profile(channel.as_ref(), backend_profile(model));
     SignerCardChannel::close(channel.as_ref());
     Ok(match result? {
         InitializationCardState::NeedsSetup => CardInitCardState::NeedsSetup,
@@ -490,15 +492,15 @@ impl CardInitMaterial {
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
-        self.begin_for_profile(pin, confirmation, pin_kind, CardProfile::V0_12)
+        self.begin_for_model(pin, confirmation, pin_kind, CardModel::SatochipV0_12)
     }
 
-    pub fn begin_for_profile(
+    pub fn begin_for_model(
         self: Arc<Self>,
         pin: Arc<PendingCardPin>,
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
-        profile: CardProfile,
+        model: CardModel,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
         if pin_kind != CardInitPinKind::Existing {
             pin.cancel();
@@ -512,8 +514,14 @@ impl CardInitMaterial {
             confirmation,
             pin_kind,
             &move |seed, pin, kind, expected| {
-                InitializationSession::new_for_profile(seed, pin, kind, expected, profile.into())
-                    .map(|session| Box::new(session) as Box<dyn InitializationCard>)
+                InitializationSession::new_for_profile(
+                    seed,
+                    pin,
+                    kind,
+                    expected,
+                    backend_profile(model),
+                )
+                .map(|session| Box::new(session) as Box<dyn InitializationCard>)
             },
         )
     }
@@ -655,15 +663,15 @@ impl CardSetupSession {
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
     ) -> Result<Arc<Self>, CardInitError> {
-        Self::new_for_profile(pin, confirmation, pin_kind, CardProfile::V0_12)
+        Self::new_for_model(pin, confirmation, pin_kind, CardModel::SatochipV0_12)
     }
 
     #[uniffi::constructor]
-    pub fn new_for_profile(
+    pub fn new_for_model(
         pin: Arc<PendingCardPin>,
         confirmation: Option<Arc<PendingCardPin>>,
         pin_kind: CardInitPinKind,
-        profile: CardProfile,
+        model: CardModel,
     ) -> Result<Arc<Self>, CardInitError> {
         let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
         let confirmation = confirmation
@@ -672,7 +680,11 @@ impl CardSetupSession {
         let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
         let secret = satochip_pin(&pin)?;
         Ok(Arc::new(Self {
-            card: InitializationSession::new_setup_for_profile(secret, kind, profile.into()),
+            card: InitializationSession::new_setup_for_profile(
+                secret,
+                kind,
+                backend_profile(model),
+            ),
             entropy: Mutex::new(SetupEntropy::default()),
         }))
     }

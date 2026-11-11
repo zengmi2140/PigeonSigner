@@ -8,7 +8,7 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
-import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.session.CardInitGenerationPort
@@ -84,8 +84,8 @@ private class V016Setup(private val scenario: Int) : CardSetupPort {
 }
 
 private class V016Ports(val setup: V016Setup) : CardInitPorts by FfiCardInitPorts {
-    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardSetupPort {
-        check(profile == CardProfile.V0_16)
+    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
+        check(model == CardModel.SATOCHIP_V0_16)
         return setup
     }
 }
@@ -229,7 +229,7 @@ private class V016ResetPort : org.oms.signer.session.CardResetPort {
     override fun verify(channel: CardChannel, tagId: ByteArray): org.oms.signer.bindings.CardResetProgress {
         channel.close(); verifications++; error("successful 0.16 reset should verify on the same tap")
     }
-    override fun progress() = org.oms.signer.bindings.CardResetProgress(step, writes.toUByte(), outcome, org.oms.signer.bindings.CardResetProfile.V0_16, 1u)
+    override fun progress() = org.oms.signer.bindings.CardResetProgress(step, writes.toUByte(), outcome, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, 1u)
     override fun outcome() = outcome
     override fun cancel() = outcome
     override fun close() = Unit

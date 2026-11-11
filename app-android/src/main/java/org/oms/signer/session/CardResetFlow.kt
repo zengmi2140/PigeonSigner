@@ -4,7 +4,7 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardResetException
 import org.oms.signer.bindings.CardResetOutcome
-import org.oms.signer.bindings.CardResetProfile
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardResetProgress
 import org.oms.signer.bindings.CardResetSession
 import org.oms.signer.bindings.CardResetStep
@@ -19,8 +19,8 @@ internal interface CardResetPort : AutoCloseable {
     fun cancel(): CardResetOutcome
 }
 
-internal class FfiCardResetPort(profile: CardResetProfile = CardResetProfile.V0_12) : CardResetPort {
-    private val session = CardResetSession.newForProfile(profile)
+internal class FfiCardResetPort(model: CardModel = CardModel.SATOCHIP_V0_12) : CardResetPort {
+    private val session = CardResetSession.newForModel(model)
     override fun inspect(channel: CardChannel, tagId: ByteArray) = session.inspect(CardChannelAdapter(channel), tagId)
     override fun confirm(backupConfirmed: Boolean) = session.confirm(backupConfirmed)
     override fun resetTap(channel: CardChannel, tagId: ByteArray) = session.resetTap(CardChannelAdapter(channel), tagId)
@@ -43,7 +43,7 @@ enum class CardResetStage { IDENTIFY, CONFIRM, ROUNDS, VERIFY, RESULT, STOPPED }
 data class CardResetView(
     val stage: CardResetStage = CardResetStage.IDENTIFY,
     val rounds: Int = 0,
-    val profile: CardResetProfile = CardResetProfile.V0_12,
+    val model: CardModel = CardModel.SATOCHIP_V0_12,
     val totalSteps: Int = 5,
     val backupConfirmed: Boolean = false,
     val waitingForTap: Boolean = false,
@@ -173,7 +173,7 @@ class CardResetFlow internal constructor(
             CardResetStep.ALREADY_BLANK, CardResetStep.COMPLETED -> CardResetStage.RESULT
             CardResetStep.ENDED -> CardResetStage.STOPPED
         }
-        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), profile = progress.profile,
+        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), model = progress.model,
             totalSteps = progress.totalSteps.toInt(), outcome = progress.outcome,
             alreadyBlank = progress.step == CardResetStep.ALREADY_BLANK,
             notice = if (progress.step == CardResetStep.NOT_BLANK) "卡片仍已设置，尚未核实恢复出厂。可再次只读检查，或结束后重新识别；不会自动续擦。" else null))

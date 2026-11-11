@@ -44,7 +44,7 @@ open class MainActivity : ComponentActivity() {
         private set
     private lateinit var nfcReader: NfcReaderController
     private var resumed = false
-    private var internalReturnProfile: org.oms.signer.bindings.CardProfile? = null
+    private var internalReturnModel: org.oms.signer.bindings.CardModel? = null
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -77,9 +77,9 @@ open class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (this is InitializationReturnActivity && savedInstanceState == null) {
-            internalReturnProfile = when (intent.getIntExtra(RETURN_PROFILE, -1)) {
-                0 -> org.oms.signer.bindings.CardProfile.V0_12
-                1 -> org.oms.signer.bindings.CardProfile.V0_16
+            internalReturnModel = when (intent.getIntExtra(RETURN_PROFILE, -1)) {
+                0 -> org.oms.signer.bindings.CardModel.SATOCHIP_V0_12
+                1 -> org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
                 else -> null
             }
             intent.removeExtra(RETURN_PROFILE)
@@ -159,10 +159,10 @@ open class MainActivity : ComponentActivity() {
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
             androidx.compose.runtime.LaunchedEffect(state.initializationReturn) {
-                state.initializationReturn?.let { profile ->
+                state.initializationReturn?.let { model ->
                     try {
                         if (resumed && hasWindowFocus() && !isInMultiWindowMode && safeInitializationReturn()) {
-                            returnAfterInitialization(if (profile == org.oms.signer.bindings.CardProfile.V0_16) 1 else 0)
+                            returnAfterInitialization(if (model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) 1 else 0)
                         }
                     } finally {
                         android.os.Process.killProcess(android.os.Process.myPid())
@@ -225,8 +225,8 @@ open class MainActivity : ComponentActivity() {
         val interactive = getSystemService(PowerManager::class.java).isInteractive
         if (resumed && hasWindowFocus() && unlocked && interactive && !isInMultiWindowMode) {
             session.foreground()
-            internalReturnProfile?.let {
-                internalReturnProfile = null
+            internalReturnModel?.let {
+                internalReturnModel = null
                 session.restoreCardActions(it)
             }
             contentVisible = true
@@ -254,7 +254,7 @@ open class MainActivity : ComponentActivity() {
         )
     }
     override fun onPause() {
-        internalReturnProfile = null
+        internalReturnModel = null
         resumed = false
         contentVisible = false
         session.pauseDisplay()

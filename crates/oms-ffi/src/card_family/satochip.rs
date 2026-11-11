@@ -3,15 +3,32 @@
 use super::CardIdentity;
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
-use crate::{CardChannelAdapter, CardProfile, SessionError};
+use crate::{CardChannelAdapter, CardModel, SessionError};
 use oms_signer_api::{CardChannel as SignerCardChannel, ChannelError, Signer};
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipError, SatochipSigner, SecretPin};
 use std::sync::Arc;
 
+/// The backend profile for a card model. Every conversion between the FFI card
+/// model and the Satochip profile lives here.
+pub(crate) fn backend_profile(model: CardModel) -> oms_signer_satochip::CardProfile {
+    match model {
+        CardModel::SatochipV0_12 => oms_signer_satochip::CardProfile::V0_12,
+        CardModel::SatochipV0_16 => oms_signer_satochip::CardProfile::V0_16,
+    }
+}
+
+/// The card model of a Satochip profile, for flows that read the profile back.
+pub(crate) fn model_from_profile(profile: oms_signer_satochip::CardProfile) -> CardModel {
+    match profile {
+        oms_signer_satochip::CardProfile::V0_12 => CardModel::SatochipV0_12,
+        oms_signer_satochip::CardProfile::V0_16 => CardModel::SatochipV0_16,
+    }
+}
+
 /// Session first use: the PIN is sent before the card identity is trusted
 /// (session-scoped trust on first use, docs/02 section 5).
 pub(crate) fn authorize_first_use(
-    profile: CardProfile,
+    model: CardModel,
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
@@ -22,27 +39,21 @@ pub(crate) fn authorize_first_use(
             return Err(error);
         }
     };
-    let (authorization, authentikey) = authorize_card_first_use(channel, secret, profile)?;
-    Ok((
-        authorization,
-        CardIdentity::Satochip {
-            profile,
-            authentikey,
-        },
-    ))
+    let (authorization, authentikey) = authorize_card_first_use(channel, secret, model)?;
+    Ok((authorization, CardIdentity::Satochip { model, authentikey }))
 }
 
 /// Later taps: the locked identity is rebuilt before a one-use PIN copy is
 /// made, and the handshake is checked against it before that copy is sent.
 pub(crate) fn authorize_locked(
-    profile: CardProfile,
+    model: CardModel,
     authentikey: &[u8; 33],
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<Arc<CardAuthorization>, SessionError> {
     let identity = match ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
         authentikey,
-        profile.into(),
+        backend_profile(model),
     ) {
         Ok(identity) => identity,
         Err(error) => {
@@ -99,13 +110,13 @@ fn authorize_card(
 fn authorize_card_first_use(
     channel: Arc<CardChannelAdapter>,
     pin: SecretPin,
-    profile: CardProfile,
+    model: CardModel,
 ) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
     let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
     let (signer, identity) = match SatochipSigner::authorize_first_use_for_profile(
         signer_channel,
         pin,
-        profile.into(),
+        backend_profile(model),
     ) {
         Ok((signer, identity)) => (Arc::new(signer), identity),
         Err(error) => {

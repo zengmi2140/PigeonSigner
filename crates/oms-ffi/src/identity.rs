@@ -3,7 +3,7 @@
 use crate::backend::{CardAuthorization, map_card_signer_error};
 use crate::card_family::{CardIdentity, authorize_first_use, authorize_locked};
 use crate::secret::SessionPin;
-use crate::{AppNetwork, CardChannelAdapter, CardProfile, PendingCardPin, SessionError};
+use crate::{AppNetwork, CardChannelAdapter, CardModel, PendingCardPin, SessionError};
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as _;
 use std::fmt;
@@ -73,14 +73,14 @@ impl CardTapAuthorization {
         channel: Arc<CardChannelAdapter>,
         pin: Arc<PendingCardPin>,
     ) -> Result<Arc<Self>, SessionError> {
-        Self::first_use_for_profile(channel, pin, CardProfile::V0_12)
+        Self::first_use_for_model(channel, pin, CardModel::SatochipV0_12)
     }
 
     #[uniffi::constructor]
-    pub fn first_use_for_profile(
+    pub fn first_use_for_model(
         channel: Arc<CardChannelAdapter>,
         pin: Arc<PendingCardPin>,
-        profile: CardProfile,
+        model: CardModel,
     ) -> Result<Arc<Self>, SessionError> {
         let pin = match pin.take() {
             Ok(pin) => pin,
@@ -89,7 +89,7 @@ impl CardTapAuthorization {
                 return Err(error);
             }
         };
-        let (authorization, identity) = authorize_first_use(profile.into(), channel, &pin)?;
+        let (authorization, identity) = authorize_first_use(model, channel, &pin)?;
         Ok(Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
@@ -177,28 +177,25 @@ impl CardTapAuthorization {
         authentikey: [u8; 33],
         pin: Option<SessionPin>,
     ) -> Arc<Self> {
-        Self::from_authorization_with_profile_for_test(
+        Self::from_authorization_with_model_for_test(
             authorization,
             authentikey,
             pin,
-            CardProfile::V0_12,
+            CardModel::SatochipV0_12,
         )
     }
 
     #[cfg(test)]
-    pub(crate) fn from_authorization_with_profile_for_test(
+    pub(crate) fn from_authorization_with_model_for_test(
         authorization: Arc<CardAuthorization>,
         authentikey: [u8; 33],
         pin: Option<SessionPin>,
-        profile: CardProfile,
+        model: CardModel,
     ) -> Arc<Self> {
         Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
-            identity: CardIdentity::Satochip {
-                profile,
-                authentikey,
-            },
+            identity: CardIdentity::Satochip { model, authentikey },
             pin: Mutex::new(pin),
         })
     }

@@ -3,7 +3,7 @@ package org.oms.signer
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardTapAuthorization
-import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardInitGeneration
 import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.PendingCardPin
@@ -119,7 +119,7 @@ fun checkCardDeviceFfi() {
     val mismatchPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     val mismatchPin = PendingCardPin(mismatchPinBytes)
     try {
-        CardTapAuthorization.firstUseForProfile(mismatchAdapter, mismatchPin, CardProfile.V0_16)
+        CardTapAuthorization.firstUseForModel(mismatchAdapter, mismatchPin, CardModel.SATOCHIP_V0_16)
         error("0.12 card accepted as 0.16")
     } catch (_: SessionException.CardProfileMismatch) {
         check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&

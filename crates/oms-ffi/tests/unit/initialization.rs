@@ -470,18 +470,21 @@ fn seed_retained(material: &CardInitMaterial) -> bool {
 
 #[test]
 fn public_pin_entries_consume_rejected_handles_without_consuming_material() {
-    for profile in [crate::CardProfile::V0_12, crate::CardProfile::V0_16] {
+    for model in [
+        crate::CardModel::SatochipV0_12,
+        crate::CardModel::SatochipV0_16,
+    ] {
         let material = backup_material();
         let new_pin = pin(b"1234");
         let confirmation = pin(b"1234");
         assert_eq!(
             material
                 .clone()
-                .begin_for_profile(
+                .begin_for_model(
                     new_pin.clone(),
                     Some(confirmation.clone()),
                     CardInitPinKind::New,
-                    profile
+                    model
                 )
                 .unwrap_err(),
             CardInitError::CardStateChanged
@@ -495,11 +498,11 @@ fn public_pin_entries_consume_rejected_handles_without_consuming_material() {
         assert_eq!(
             material
                 .clone()
-                .begin_for_profile(
+                .begin_for_model(
                     existing.clone(),
                     Some(unexpected_confirmation.clone()),
                     CardInitPinKind::Existing,
-                    profile
+                    model
                 )
                 .unwrap_err(),
             CardInitError::InvalidState
@@ -510,7 +513,7 @@ fn public_pin_entries_consume_rejected_handles_without_consuming_material() {
         let valid = pin(b"1234");
         let session = material
             .clone()
-            .begin_for_profile(valid.clone(), None, CardInitPinKind::Existing, profile)
+            .begin_for_model(valid.clone(), None, CardInitPinKind::Existing, model)
             .expect("material remains available for a valid PIN");
         assert!(valid.pin.lock().unwrap().is_none());
         assert!(seed_retained(&material));
@@ -569,11 +572,11 @@ fn setup_entry_rejects_invalid_pin_combinations_and_consumes_handles() {
 #[test]
 fn cancelled_or_unready_setup_rejects_write_before_card_commands() {
     for cancelled in [false, true] {
-        let setup = CardSetupSession::new_for_profile(
+        let setup = CardSetupSession::new_for_model(
             pin(b"1234"),
             None,
             CardInitPinKind::Existing,
-            crate::CardProfile::V0_16,
+            crate::CardModel::SatochipV0_16,
         )
         .unwrap();
         if cancelled {

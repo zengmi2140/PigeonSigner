@@ -6,7 +6,7 @@ use oms_core::{
 use oms_signer_api::CancellationToken;
 use oms_signer_satochip::{SatochipSigner, SecretPin};
 
-fn exercise(simulator: Arc<crate::simulator::Simulator>, profile: CardProfile, vectors: &str) {
+fn exercise(simulator: Arc<crate::simulator::Simulator>, profile: CardModel, vectors: &str) {
     assert!(std::env::var_os("OMS_P8_PHYSICAL_CARD").is_none());
     // Initialize the simulator with the same public BIP39 fixture as Core's vectors.
     let mut words = oms_signer_seed_testing::TEST_WORD_INDICES.to_vec();
@@ -29,11 +29,7 @@ fn exercise(simulator: Arc<crate::simulator::Simulator>, profile: CardProfile, v
         },
     )
     .unwrap();
-    let backend_profile = if profile == CardProfile::V0_16 {
-        oms_signer_satochip::CardProfile::V0_16
-    } else {
-        oms_signer_satochip::CardProfile::V0_12
-    };
+    let backend_profile = crate::backend_profile(profile);
     let vectors: serde_json::Value = serde_json::from_str(vectors).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let text = case["type"].as_str().unwrap();
@@ -47,7 +43,7 @@ fn exercise(simulator: Arc<crate::simulator::Simulator>, profile: CardProfile, v
         )
         .unwrap();
         let fingerprint = read_master_fingerprint(&signer).unwrap();
-        if kind == AccountType::P2tr && profile == CardProfile::V0_12 {
+        if kind == AccountType::P2tr && profile == CardModel::SatochipV0_12 {
             assert!(
                 CurrentWallet::establish_typed(&signer, fingerprint, Network::Regtest, 0, kind)
                     .is_err()
@@ -149,23 +145,23 @@ const MULTISIG: &str = include_str!("../../../../test-vectors/psbt/multisig-core
 #[test]
 #[ignore = "requires pinned 0.12 simulator only; no physical card"]
 fn simulator_single_sig_types() {
-    exercise(simulator(), CardProfile::V0_12, SINGLE_SIG);
+    exercise(simulator(), CardModel::SatochipV0_12, SINGLE_SIG);
 }
 
 #[test]
 #[ignore = "requires pinned 0.16 simulator only; no physical card"]
 fn simulator_v016_single_sig_types() {
-    exercise(modern_simulator(), CardProfile::V0_16, SINGLE_SIG);
+    exercise(modern_simulator(), CardModel::SatochipV0_16, SINGLE_SIG);
 }
 
 #[test]
 #[ignore = "requires pinned 0.12 simulator only; no physical card"]
 fn simulator_multisig_types() {
-    exercise(simulator(), CardProfile::V0_12, MULTISIG);
+    exercise(simulator(), CardModel::SatochipV0_12, MULTISIG);
 }
 
 #[test]
 #[ignore = "requires pinned 0.16 simulator only; no physical card"]
 fn simulator_v016_multisig_types() {
-    exercise(modern_simulator(), CardProfile::V0_16, MULTISIG);
+    exercise(modern_simulator(), CardModel::SatochipV0_16, MULTISIG);
 }

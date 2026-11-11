@@ -166,18 +166,22 @@ impl CardBackend {
         trusted_authentikey: [u8; 33],
         session_pin: Option<SessionPin>,
     ) -> Arc<Self> {
-        Self::with_profile(trusted_authentikey, session_pin, crate::CardProfile::V0_12)
+        Self::with_model(
+            trusted_authentikey,
+            session_pin,
+            crate::CardModel::SatochipV0_12,
+        )
     }
 
     #[cfg(test)]
-    pub(crate) fn with_profile(
+    pub(crate) fn with_model(
         trusted_authentikey: [u8; 33],
         session_pin: Option<SessionPin>,
-        profile: crate::CardProfile,
+        model: crate::CardModel,
     ) -> Arc<Self> {
         Self::locked(
             CardIdentity::Satochip {
-                profile,
+                model,
                 authentikey: trusted_authentikey,
             },
             session_pin,

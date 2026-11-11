@@ -754,7 +754,7 @@ internal object IntegrityCheckingUniffiLib {
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card(
 ): Int
-external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_profile(
+external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
@@ -842,7 +842,7 @@ external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_account(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile(
+external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup(
 ): Int
@@ -1004,11 +1004,11 @@ external fun uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_profile(
+external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_profile(
+external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
 ): Int
@@ -1020,7 +1020,7 @@ external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_for_v016
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_profile(
+external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_passphraseinput_new(
 ): Int
@@ -1087,7 +1087,7 @@ external fun uniffi_oms_ffi_fn_free_cardresetsession(`handle`: Long,uniffi_out_e
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new(uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_profile(`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_model(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardresetsession_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1117,7 +1117,7 @@ external fun uniffi_oms_ffi_fn_free_cardtapauthorization(`handle`: Long,uniffi_o
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use(`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_profile(`channel`: Long,`pin`: Long,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_model(`channel`: Long,`pin`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardtapauthorization_identity(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -1213,7 +1213,7 @@ external fun uniffi_oms_ffi_fn_method_cardinitmaterial_account(`ptr`: Long,uniff
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin(`ptr`: Long,`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_profile(`ptr`: Long,`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_model(`ptr`: Long,`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitmaterial_begin_with_setup(`ptr`: Long,`setup`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -1245,7 +1245,7 @@ external fun uniffi_oms_ffi_fn_free_cardsetupsession(`handle`: Long,uniffi_out_e
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardsetupsession_new(`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_constructor_cardsetupsession_new_for_profile(`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_constructor_cardsetupsession_new_for_model(`pin`: Long,`confirmation`: RustBuffer.ByValue,`pinKind`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1423,7 +1423,7 @@ external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCa
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_profile(`channel`: Long,`profile`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1552,7 +1552,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card() != 51189) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_profile() != 31674) {
+    if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model() != 28273) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
@@ -1684,7 +1684,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin() != 26335) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_profile() != 10980) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_for_model() != 58642) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitmaterial_begin_with_setup() != 53425) {
@@ -1927,13 +1927,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new() != 12046) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_profile() != 30333) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model() != 32938) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use() != 39247) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_profile() != 60959) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use_for_model() != 17064) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new() != 15715) {
@@ -1951,7 +1951,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new() != 62353) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_profile() != 23260) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_model() != 26828) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_passphraseinput_new() != 19092) {
@@ -3823,7 +3823,7 @@ public interface CardInitMaterialInterface {
      */
     fun `begin`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind): CardInitSession
 
-    fun `beginForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardInitSession
+    fun `beginForModel`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `model`: CardModel): CardInitSession
 
     /**
      * Moves the same-card setup authorization into the write phase without exposing PIN.
@@ -3975,13 +3975,13 @@ open class CardInitMaterial: Disposable, AutoCloseable, CardInitMaterialInterfac
 
 
 
-    @Throws(CardInitException::class)override fun `beginForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardInitSession {
+    @Throws(CardInitException::class)override fun `beginForModel`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `model`: CardModel): CardInitSession {
             return FfiConverterTypeCardInitSession.lift(
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_profile(
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitmaterial_begin_for_model(
         it,
-        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardProfile.lower(`profile`),_status)
+        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardModel.lower(`model`),_status)
 }
     }
     )
@@ -4774,12 +4774,12 @@ open class CardResetSession: Disposable, AutoCloseable, CardResetSessionInterfac
 
 
     companion object {
-         fun `newForProfile`(`profile`: CardResetProfile): CardResetSession {
+         fun `newForModel`(`model`: CardModel): CardResetSession {
             return FfiConverterTypeCardResetSession.lift(
     uniffiRustCall() { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_profile(
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_model(
 
-        FfiConverterTypeCardResetProfile.lower(`profile`),_status)
+        FfiConverterTypeCardModel.lower(`model`),_status)
 }
     )
     }
@@ -5622,12 +5622,12 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
 
     companion object {
 
-    @Throws(CardInitException::class) fun `newForProfile`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `profile`: CardProfile): CardSetupSession {
+    @Throws(CardInitException::class) fun `newForModel`(`pin`: PendingCardPin, `confirmation`: PendingCardPin?, `pinKind`: CardInitPinKind, `model`: CardModel): CardSetupSession {
             return FfiConverterTypeCardSetupSession.lift(
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_cardsetupsession_new_for_profile(
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardsetupsession_new_for_model(
 
-        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardProfile.lower(`profile`),_status)
+        FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterOptionalTypePendingCardPin.lower(`confirmation`),FfiConverterTypeCardInitPinKind.lower(`pinKind`),FfiConverterTypeCardModel.lower(`model`),_status)
 }
     )
     }
@@ -5937,12 +5937,12 @@ open class CardTapAuthorization: Disposable, AutoCloseable, CardTapAuthorization
 
 
 
-    @Throws(SessionException::class) fun `firstUseForProfile`(`channel`: CardChannelAdapter, `pin`: PendingCardPin, `profile`: CardProfile): CardTapAuthorization {
+    @Throws(SessionException::class) fun `firstUseForModel`(`channel`: CardChannelAdapter, `pin`: PendingCardPin, `model`: CardModel): CardTapAuthorization {
             return FfiConverterTypeCardTapAuthorization.lift(
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_profile(
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardtapauthorization_first_use_for_model(
 
-        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterTypeCardProfile.lower(`profile`),_status)
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterTypeCardModel.lower(`model`),_status)
 }
     )
     }
@@ -8629,7 +8629,7 @@ data class CardResetProgress (
     ,
     var `outcome`: CardResetOutcome
     ,
-    var `profile`: CardResetProfile
+    var `model`: CardModel
     ,
     var `totalSteps`: kotlin.UByte
 
@@ -8651,7 +8651,7 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterTypeCardResetOutcome.read(buf),
-            FfiConverterTypeCardResetProfile.read(buf),
+            FfiConverterTypeCardModel.read(buf),
             FfiConverterUByte.read(buf),
         )
     }
@@ -8660,7 +8660,7 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.allocationSize(value.`step`) +
             FfiConverterUByte.allocationSize(value.`completedRounds`) +
             FfiConverterTypeCardResetOutcome.allocationSize(value.`outcome`) +
-            FfiConverterTypeCardResetProfile.allocationSize(value.`profile`) +
+            FfiConverterTypeCardModel.allocationSize(value.`model`) +
             FfiConverterUByte.allocationSize(value.`totalSteps`)
     )
 
@@ -8668,7 +8668,7 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.write(value.`step`, buf)
             FfiConverterUByte.write(value.`completedRounds`, buf)
             FfiConverterTypeCardResetOutcome.write(value.`outcome`, buf)
-            FfiConverterTypeCardResetProfile.write(value.`profile`, buf)
+            FfiConverterTypeCardModel.write(value.`model`, buf)
             FfiConverterUByte.write(value.`totalSteps`, buf)
     }
 }
@@ -10202,10 +10202,10 @@ public object FfiConverterTypeCardInitStep: FfiConverterRustBuffer<CardInitStep>
 
 
 
-enum class CardProfile {
+enum class CardModel {
 
-    V0_12,
-    V0_16;
+    SATOCHIP_V0_12,
+    SATOCHIP_V0_16;
 
 
 
@@ -10217,16 +10217,16 @@ enum class CardProfile {
 /**
  * @suppress
  */
-public object FfiConverterTypeCardProfile: FfiConverterRustBuffer<CardProfile> {
+public object FfiConverterTypeCardModel: FfiConverterRustBuffer<CardModel> {
     override fun read(buf: ByteBuffer) = try {
-        CardProfile.values()[buf.getInt() - 1]
+        CardModel.values()[buf.getInt() - 1]
     } catch (e: IndexOutOfBoundsException) {
         throw RuntimeException("invalid enum value, something is very wrong!!", e)
     }
 
-    override fun allocationSize(value: CardProfile) = 4UL
+    override fun allocationSize(value: CardModel) = 4UL
 
-    override fun write(value: CardProfile, buf: ByteBuffer) {
+    override fun write(value: CardModel, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -10568,40 +10568,6 @@ public object FfiConverterTypeCardResetOutcome: FfiConverterRustBuffer<CardReset
     override fun allocationSize(value: CardResetOutcome) = 4UL
 
     override fun write(value: CardResetOutcome, buf: ByteBuffer) {
-        buf.putInt(value.ordinal + 1)
-    }
-}
-
-
-
-
-
-
-enum class CardResetProfile {
-
-    V0_12,
-    V0_16;
-
-
-
-
-    companion object
-}
-
-
-/**
- * @suppress
- */
-public object FfiConverterTypeCardResetProfile: FfiConverterRustBuffer<CardResetProfile> {
-    override fun read(buf: ByteBuffer) = try {
-        CardResetProfile.values()[buf.getInt() - 1]
-    } catch (e: IndexOutOfBoundsException) {
-        throw RuntimeException("invalid enum value, something is very wrong!!", e)
-    }
-
-    override fun allocationSize(value: CardResetProfile) = 4UL
-
-    override fun write(value: CardResetProfile, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -12327,12 +12293,12 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     }
 
 
-    @Throws(CardInitException::class) fun `inspectInitializationCardForProfile`(`channel`: CardChannelAdapter, `profile`: CardProfile): CardInitCardState {
+    @Throws(CardInitException::class) fun `inspectInitializationCardForModel`(`channel`: CardChannelAdapter, `model`: CardModel): CardInitCardState {
             return FfiConverterTypeCardInitCardState.lift(
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_func_inspect_initialization_card_for_profile(
+    UniffiLib.uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(
 
-        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypeCardProfile.lower(`profile`),_status)
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypeCardModel.lower(`model`),_status)
 }
     )
     }

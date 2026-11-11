@@ -28,11 +28,11 @@ pub(crate) struct Simulator {
 impl Simulator {
     fn start_for_profile(
         classpath: &str,
-        profile: oms_ffi::CardProfile,
+        profile: oms_ffi::CardModel,
     ) -> Result<Arc<Self>, String> {
         let mut command = Command::new("java");
         command.args(["-cp", classpath, "SatochipSimBridge"]);
-        if profile == oms_ffi::CardProfile::V0_16 {
+        if profile == oms_ffi::CardModel::SatochipV0_16 {
             command.args(["org.satochip.applet.Satochip", "5361746F4368697000"]);
         }
         let mut child = command
@@ -66,11 +66,11 @@ impl Simulator {
 
     #[cfg(test)]
     pub(crate) fn from_environment() -> Result<Arc<Self>, String> {
-        Self::from_environment_for_profile(oms_ffi::CardProfile::V0_12)
+        Self::from_environment_for_profile(oms_ffi::CardModel::SatochipV0_12)
     }
 
     pub(crate) fn from_environment_for_profile(
-        profile: oms_ffi::CardProfile,
+        profile: oms_ffi::CardModel,
     ) -> Result<Arc<Self>, String> {
         let classpath = std::env::var(CLASSPATH_ENV).map_err(|_| {
             format!("{CLASSPATH_ENV} is not set; run ci/satochip-sim/build.sh first")

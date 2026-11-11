@@ -13,8 +13,8 @@ import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitSession
 import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.CardSetupSession
-import org.oms.signer.bindings.CardProfile
-import org.oms.signer.bindings.inspectInitializationCardForProfile
+import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.inspectInitializationCardForModel
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.inspectInitializationCard
 
@@ -23,10 +23,10 @@ internal object FfiCardInitPorts : CardInitPorts {
     override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()))
     override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry())
     override fun inspect(channel: CardChannel): CardInitCardState = inspectInitializationCard(CardChannelAdapter(channel))
-    override fun inspectForProfile(channel: CardChannel, profile: CardProfile): CardInitCardState =
-        inspectInitializationCardForProfile(CardChannelAdapter(channel), profile)
-    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardSetupPort =
-        FfiSetup(CardSetupSession.newForProfile(pin, confirmation, kind, profile))
+    override fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState =
+        inspectInitializationCardForModel(CardChannelAdapter(channel), model)
+    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort =
+        FfiSetup(CardSetupSession.newForModel(pin, confirmation, kind, model))
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort =
         FfiSetup(CardSetupSession(pin, confirmation, kind))
 }
@@ -84,8 +84,8 @@ private class FfiMaterial(private val inner: CardInitMaterial) : CardInitMateria
     override fun account(): CardInitAccount = inner.account()
     override fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort =
         FfiSession(inner.begin(pin, confirmation, kind))
-    override fun beginForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardInitSessionPort =
-        FfiSession(inner.beginForProfile(pin, confirmation, kind, profile))
+    override fun beginForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardInitSessionPort =
+        FfiSession(inner.beginForModel(pin, confirmation, kind, model))
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }

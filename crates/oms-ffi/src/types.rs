@@ -38,18 +38,9 @@ impl From<oms_core::AccountType> for AccountType {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum CardProfile {
-    V0_12,
-    V0_16,
-}
-
-impl From<CardProfile> for oms_signer_satochip::CardProfile {
-    fn from(value: CardProfile) -> Self {
-        match value {
-            CardProfile::V0_12 => Self::V0_12,
-            CardProfile::V0_16 => Self::V0_16,
-        }
-    }
+pub enum CardModel {
+    SatochipV0_12,
+    SatochipV0_16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

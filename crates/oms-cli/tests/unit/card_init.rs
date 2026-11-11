@@ -121,7 +121,7 @@ fn signet_options() -> Options {
         account: 0,
         word_count: 12,
         passphrase: false,
-        profile: CardProfile::V0_12,
+        profile: CardModel::SatochipV0_12,
         generate: false,
     }
 }
@@ -493,13 +493,13 @@ fn simulator_lost_import_response_is_resolved_by_readback_after_reconnect() {
 
 fn modern_options() -> Options {
     Options {
-        profile: CardProfile::V0_16,
+        profile: CardModel::SatochipV0_16,
         ..signet_options()
     }
 }
 
 fn modern_simulator() -> Arc<crate::simulator::Simulator> {
-    crate::simulator::Simulator::from_environment_for_profile(CardProfile::V0_16).unwrap()
+    crate::simulator::Simulator::from_environment_for_profile(CardModel::SatochipV0_16).unwrap()
 }
 
 #[test]
@@ -516,10 +516,10 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
     .unwrap();
     assert_matches_vector(&account);
     let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
-    let authorization = oms_ffi::CardTapAuthorization::first_use_for_profile(
+    let authorization = oms_ffi::CardTapAuthorization::first_use_for_model(
         tap(),
         PendingCardPin::new(b"123456".to_vec()).unwrap(),
-        CardProfile::V0_16,
+        CardModel::SatochipV0_16,
     )
     .unwrap();
     assert_eq!(
@@ -551,7 +551,7 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
     );
     drop(again);
     wallet.end_session();
-    let reset = oms_ffi::CardResetSession::new_for_profile(oms_ffi::CardResetProfile::V0_16);
+    let reset = oms_ffi::CardResetSession::new_for_model(oms_ffi::CardModel::SatochipV0_16);
     let tag = vec![1, 2, 3, 4]; // Simulator-only platform tag; never used for a real reader.
     let progress = reset.inspect(tap(), tag.clone()).unwrap();
     assert_eq!(progress.total_steps, 1);
@@ -560,7 +560,7 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
     assert_eq!(progress.step, oms_ffi::CardResetStep::Completed);
     assert_eq!(progress.completed_rounds, 1);
     assert_eq!(
-        inspect_initialization_card_for_profile(tap(), CardProfile::V0_16),
+        inspect_initialization_card_for_model(tap(), CardModel::SatochipV0_16),
         Ok(CardInitCardState::NeedsSetup)
     );
 }
@@ -672,11 +672,11 @@ impl CardChannel for RandomTap {
 
 fn setup_v016() -> Arc<CardSetupSession> {
     let pin = || PendingCardPin::new(b"123456".to_vec()).unwrap();
-    let setup = CardSetupSession::new_for_profile(
+    let setup = CardSetupSession::new_for_model(
         pin(),
         Some(pin()),
         CardInitPinKind::New,
-        CardProfile::V0_16,
+        CardModel::SatochipV0_16,
     )
     .unwrap();
     setup.confirm_risk(true).unwrap();
@@ -886,9 +886,9 @@ fn simulator_v016_desktop_reset_confirms_backup_and_checks_unknown_without_resen
     let mut declined = ScriptedConsole::new(&[], &["", "no"]);
     assert!(crate::card_reset::run(&mut declined, &mut SimulatorCards(simulator.clone())).is_err());
     assert_eq!(
-        inspect_initialization_card_for_profile(
+        inspect_initialization_card_for_model(
             CardChannelAdapter::new(Box::new(simulator.tap().unwrap())),
-            CardProfile::V0_16
+            CardModel::SatochipV0_16
         ),
         Ok(CardInitCardState::Seeded)
     );

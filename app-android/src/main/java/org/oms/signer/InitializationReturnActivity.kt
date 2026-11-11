@@ -21,10 +21,10 @@ private const val OLD_PROCESS = "old_process"
 /** Non-exported fresh-process entry; an external launch cannot suppress the startup notice. */
 class InitializationReturnActivity : MainActivity()
 
-internal fun Activity.returnAfterInitialization(profile: Int) {
+internal fun Activity.returnAfterInitialization(model: Int) {
     val extras = Bundle().apply {
         putBinder(OLD_PROCESS, Binder())
-        putInt(RETURN_PROFILE, profile)
+        putInt(RETURN_PROFILE, model)
     }
     startActivity(Intent(this, InitializationHandoffActivity::class.java).putExtras(extras))
 }
@@ -51,8 +51,8 @@ class InitializationHandoffActivity : Activity() {
             setBackgroundColor(0xfff6f1e6.toInt())
             setTextColor(0xff1a2643.toInt())
         })
-        val profile = intent.getIntExtra(RETURN_PROFILE, -1)
-        if (savedInstanceState != null || profile !in 0..1) { abandon(); return }
+        val model = intent.getIntExtra(RETURN_PROFILE, -1)
+        if (savedInstanceState != null || model !in 0..1) { abandon(); return }
         oldProcess = intent.extras?.getBinder(OLD_PROCESS)
         val binder = oldProcess
         if (binder == null) { abandon(); return }

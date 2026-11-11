@@ -16,13 +16,12 @@ mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
 pub use factory_reset::{
-    CardResetError, CardResetOutcome, CardResetProfile, CardResetProgress, CardResetSession,
-    CardResetStep,
+    CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
 };
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{
     CardInitAccount, CardInitCardState, CardInitError, CardInitOutcome, CardInitPinKind,
-    CardInitStep, inspect_initialization_card, inspect_initialization_card_for_profile,
+    CardInitStep, inspect_initialization_card, inspect_initialization_card_for_model,
 };
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
@@ -31,7 +30,7 @@ pub use secret::{
 };
 pub use types::{
     AccountExportView, AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork,
-    CardProfile, CardRandomAvailability, ImportStep, MultisigPreview, SessionError, WalletSnapshot,
+    CardModel, CardRandomAvailability, ImportStep, MultisigPreview, SessionError, WalletSnapshot,
 };
 
 use zeroizing_alloc::ZeroAlloc;

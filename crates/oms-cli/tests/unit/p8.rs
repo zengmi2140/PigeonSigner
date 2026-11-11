@@ -20,7 +20,7 @@ impl SignProgressListener for Results {
 
 fn judge(
     cards: &mut dyn CardSource,
-    profile: CardProfile,
+    profile: CardModel,
     cleanup_identity: &mut Option<[u8; 33]>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut console =
@@ -31,10 +31,7 @@ fn judge(
     };
     let initialized = run(&mut console, cards, &options)?;
     assert_matches_vector(&initialized);
-    let backend_profile = match profile {
-        CardProfile::V0_12 => oms_signer_satochip::CardProfile::V0_12,
-        CardProfile::V0_16 => oms_signer_satochip::CardProfile::V0_16,
-    };
+    let backend_profile = crate::backend_profile(profile);
     let (signer, identity) = SatochipSigner::authorize_first_use_for_profile(
         cards.present()?,
         SecretPin::new(b"123456".to_vec())?,
@@ -92,7 +89,7 @@ fn judge(
     let python = std::env::var("OMS_REFERENCE_PYTHON").unwrap_or_else(|_| "python3".into());
     let script =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ci/satochip-reference.py");
-    let version = if profile == CardProfile::V0_16 {
+    let version = if profile == CardModel::SatochipV0_16 {
         "0.16"
     } else {
         "0.12"
@@ -188,7 +185,7 @@ fn simulator_p8_accounts_and_signatures() {
     let simulator = simulator();
     judge(
         &mut SimulatorCards(simulator),
-        CardProfile::V0_12,
+        CardModel::SatochipV0_12,
         &mut None,
     )
     .unwrap();
@@ -201,16 +198,16 @@ fn simulator_v016_p8_accounts_and_signatures() {
     let simulator = modern_simulator();
     judge(
         &mut SimulatorCards(simulator.clone()),
-        CardProfile::V0_16,
+        CardModel::SatochipV0_16,
         &mut None,
     )
     .unwrap();
     let mut console = ScriptedConsole::new(&[], &["", "erase", ""]);
     crate::card_reset::run(&mut console, &mut SimulatorCards(simulator.clone())).unwrap();
     assert_eq!(
-        inspect_initialization_card_for_profile(
+        inspect_initialization_card_for_model(
             CardChannelAdapter::new(Box::new(simulator.tap().unwrap())),
-            CardProfile::V0_16
+            CardModel::SatochipV0_16
         ),
         Ok(CardInitCardState::NeedsSetup)
     );
@@ -233,13 +230,13 @@ fn physical_v016_p8_public_fixture_and_reset() {
         reader: readers[0].clone(),
     };
     assert_eq!(
-        inspect_initialization_card_for_profile(cards.present().unwrap(), CardProfile::V0_16),
+        inspect_initialization_card_for_model(cards.present().unwrap(), CardModel::SatochipV0_16),
         Ok(CardInitCardState::NeedsSetup),
         "refusing to overwrite a nonblank card"
     );
     let mut cleanup_identity = None;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        judge(&mut cards, CardProfile::V0_16, &mut cleanup_identity)
+        judge(&mut cards, CardModel::SatochipV0_16, &mut cleanup_identity)
     }));
     let cleanup_identity = cleanup_identity.expect("test-card identity unavailable; no automatic erase is safe; inspect the authorized card manually");
     // PC/SC cannot implement the product reset session's required set_timeout.
@@ -264,7 +261,7 @@ fn physical_v016_p8_public_fixture_and_reset() {
     );
     println!("{}", std::str::from_utf8(&output.stdout).unwrap());
     assert_eq!(
-        inspect_initialization_card_for_profile(cards.present().unwrap(), CardProfile::V0_16),
+        inspect_initialization_card_for_model(cards.present().unwrap(), CardModel::SatochipV0_16),
         Ok(CardInitCardState::NeedsSetup)
     );
     println!("PHYSICAL_CARD_RESTORED_BLANK");

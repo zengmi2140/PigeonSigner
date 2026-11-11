@@ -8,7 +8,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.AccountType
-import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardModel
 
 private class StaleCardChannel : CardChannel {
     var calls = 0
@@ -62,12 +62,12 @@ fun main() = runBlocking {
     // The version chosen on the entry page decides the list: 0.16 adds Taproot before P2WSH.
     controller.backToCardVersions()
     check(controller.state.value.page == HostPage.CARD_VERSION)
-    controller.showCardActions(CardProfile.V0_16)
+    controller.showCardActions(CardModel.SATOCHIP_V0_16)
     controller.showCardAccountSelection()
     check(controller.state.value.accountSelection?.types == cardV016) { "0.16 card account types and order" }
     controller.leaveAccountSelection()
     controller.backToCardVersions()
-    controller.showCardActions(CardProfile.V0_12)
+    controller.showCardActions(CardModel.SATOCHIP_V0_12)
     controller.showCardAccountSelection()
     check(controller.state.value.accountSelection?.types == cardV012) { "0.12 list returns after 0.16" }
     controller.applyAccountSelection(3u, AccountType.P2TR)
@@ -155,7 +155,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
             override fun end() = Unit
             fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
         }
-        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
         flow.start(words); flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
         flow.acceptRisk(); host.drain(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
@@ -172,7 +172,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         var raceExits = 0
         var restartNotices = 0
         val controller = SessionController(true, dispatcher, { raceExits++ }, onAccountRestartRequired = { restartNotices++ })
-        controller.showCardTypes(); controller.showCardVersions(); controller.showCardActions(CardProfile.V0_16)
+        controller.showCardTypes(); controller.showCardVersions(); controller.showCardActions(CardModel.SATOCHIP_V0_16)
         controller.showCardFirstTap(); check(controller.submitCardPin("123456".toByteArray()))
         controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardAttemptToken)
         withTimeout(10000) { while (controller.state.value.busy) delay(1) }
@@ -246,7 +246,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
 
         var backgroundExits = 0
         val background = SessionController(true, dispatcher, { backgroundExits++ })
-        background.showCardTypes(); background.showCardVersions(); background.showCardActions(CardProfile.V0_16)
+        background.showCardTypes(); background.showCardVersions(); background.showCardActions(CardModel.SATOCHIP_V0_16)
         background.showCardFirstTap(); check(background.submitCardPin("123456".toByteArray()))
         background.authorizeCardFirstUse(simulator.tap(), background.state.value.cardAttemptToken)
         withTimeout(10000) { while (background.state.value.busy) delay(1) }

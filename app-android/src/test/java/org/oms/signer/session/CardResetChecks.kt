@@ -31,8 +31,8 @@ private class ResetHost : CardResetHost {
     fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
 }
 
-private class ResetPort(private val profile: org.oms.signer.bindings.CardResetProfile = org.oms.signer.bindings.CardResetProfile.V0_12) : CardResetPort {
-    private val total = if (profile == org.oms.signer.bindings.CardResetProfile.V0_16) 1 else 5
+private class ResetPort(private val model: org.oms.signer.bindings.CardModel = org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) : CardResetPort {
+    private val total = if (model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) 1 else 5
     var step = CardResetStep.AWAITING_INSPECTION
     var rounds = 0
     var outcome = CardResetOutcome.NOT_SENT
@@ -72,7 +72,7 @@ private class ResetPort(private val profile: org.oms.signer.bindings.CardResetPr
         if (blank) outcome = CardResetOutcome.VERIFIED_BLANK
         return progress()
     }
-    override fun progress() = CardResetProgress(step, rounds.toUByte(), outcome, profile, total.toUByte())
+    override fun progress() = CardResetProgress(step, rounds.toUByte(), outcome, model, total.toUByte())
     override fun outcome() = outcome
     override fun cancel(): CardResetOutcome { cancelled = true; step = CardResetStep.ENDED; return outcome }
     override fun close() = Unit
@@ -134,17 +134,17 @@ fun main() {
     check(port.writes == 5 && port.verifications == 1)
     flow.close()?.let { it.cancel(); it.close() }
 
-    val v16Port = ResetPort(org.oms.signer.bindings.CardResetProfile.V0_16)
+    val v16Port = ResetPort(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
     val v16Host = ResetHost()
     val v16Flow = CardResetFlow({ v16Port }, v16Host)
     identified(v16Flow, v16Host)
-    check(v16Flow.view.totalSteps == 1 && v16Flow.view.profile == org.oms.signer.bindings.CardResetProfile.V0_16)
+    check(v16Flow.view.totalSteps == 1 && v16Flow.view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
     v16Flow.setBackupConfirmed(true); v16Flow.confirm(); v16Host.drain()
     tap(v16Flow, v16Host)
     check(v16Flow.view.stage == CardResetStage.RESULT && v16Port.writes == 1 && v16Port.verifications == 0)
     v16Flow.close()?.cancel()
 
-    val v16Failure = ResetPort(org.oms.signer.bindings.CardResetProfile.V0_16).also {
+    val v16Failure = ResetPort(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16).also {
         it.failure = CardResetException.ChannelFailed()
         it.blank = false
     }

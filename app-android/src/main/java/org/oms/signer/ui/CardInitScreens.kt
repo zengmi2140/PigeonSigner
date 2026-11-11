@@ -154,7 +154,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }
         }
         CardInitStage.COPY_GUIDE -> {
-            val usesCardEntropyFlow = view.profile == org.oms.signer.bindings.CardProfile.V0_16
+            val usesCardEntropyFlow = view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
             InitPage(center = usesCardEntropyFlow, foot = {
                 Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
                 if (!usesCardEntropyFlow) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
@@ -275,10 +275,10 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 flow::readPassphrase, enabled, flow::resumePassphraseEditing, flow::confirmPassphrase)
         }
         CardInitStage.FINGERPRINT -> InitPage(center = true, foot = {
-            if (view.profile == org.oms.signer.bindings.CardProfile.V0_16) {
+            if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) {
                 Tiny("贴回刚才识别的同一张卡。写入后会读回并核对账户。", center = true)
             }
-            Primary(if (view.profile == org.oms.signer.bindings.CardProfile.V0_16) "指纹一致，贴卡写入"
+            Primary(if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) "指纹一致，贴卡写入"
                 else "指纹一致，继续识别卡片", enabled = enabled, onClick = flow::confirmFingerprint)
             Quiet("不一致，重新输入备份", enabled = enabled, onClick = flow::rejectFingerprint)
         }) {
@@ -346,7 +346,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                         }
                     }
                     CardInstruction("贴回刚才识别的卡片。写入后会读回并核对账户。")
-                    if (view.profile == org.oms.signer.bindings.CardProfile.V0_12) {
+                    if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) {
                         HintCard(CARD_INIT_RISK, kind = HintKind.WARNING, fontSize = 16.sp)
                     } else {
                         CardInstruction("发送 PIN 前会核对本次会话已确认的卡片身份。")

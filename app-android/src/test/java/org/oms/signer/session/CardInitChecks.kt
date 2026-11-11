@@ -14,7 +14,7 @@ import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
-import org.oms.signer.bindings.CardProfile
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
 
@@ -246,15 +246,15 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
     val generations = mutableListOf<FakeGeneration>()
     val backups = mutableListOf<FakeBackup>()
     var inspections = 0
-    val inspectedProfiles = mutableListOf<CardProfile>()
-    val setupProfiles = mutableListOf<CardProfile>()
-    override fun inspectForProfile(channel: CardChannel, profile: CardProfile): CardInitCardState {
-        inspectedProfiles += profile
+    val inspectedModels = mutableListOf<CardModel>()
+    val setupModels = mutableListOf<CardModel>()
+    override fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState {
+        inspectedModels += model
         return inspect(channel)
     }
-    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile): CardSetupPort {
-        setupProfiles += profile
-        return setup(pin, confirmation, kind).also { (it as FakeSetup).v16 = profile == CardProfile.V0_16 }
+    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
+        setupModels += model
+        return setup(pin, confirmation, kind).also { (it as FakeSetup).v16 = model == CardModel.SATOCHIP_V0_16 }
     }
     var generateFailure: Exception? = null
     var nextState: () -> CardInitCardState = { CardInitCardState.NEEDS_SETUP }
@@ -734,8 +734,8 @@ private fun rustPorts(words: List<String>) {
             return CardInitCardState.NEEDS_SETUP
         }
         override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup()
-        override fun inspectForProfile(channel: CardChannel, profile: CardProfile) = inspect(channel)
-        override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: CardProfile) = setup(pin, confirmation, kind)
+        override fun inspectForModel(channel: CardChannel, model: CardModel) = inspect(channel)
+        override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel) = setup(pin, confirmation, kind)
     }
     val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
     fun enter(index: Int) {
@@ -871,7 +871,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             controller.showCardAccountSelection()
             check(state.value.page == HostPage.ACCOUNT)
         } else if (route == "unknown" || route == "cancel") {
-            check(exits == 0 && state.value.initializationReturn == CardProfile.V0_12 && !state.value.busy)
+            check(exits == 0 && state.value.initializationReturn == CardModel.SATOCHIP_V0_12 && !state.value.busy)
             controller.background()
             check(exits == 1 && state.value.initializationReturn == null)
         } else {
@@ -890,7 +890,7 @@ private fun v16SetupOwnershipCheck(classpath: String) {
             val pin = testPin()
             val confirmation = testPin()
             val setup = try {
-                FfiCardInitPorts.setupForProfile(pin, confirmation, CardInitPinKind.NEW, CardProfile.V0_16)
+                FfiCardInitPorts.setupForModel(pin, confirmation, CardInitPinKind.NEW, CardModel.SATOCHIP_V0_16)
             } finally { pin.close(); confirmation.close() }
             val backup = FfiCardInitPorts.backupEntry()
             try {
@@ -925,7 +925,7 @@ private fun v16SetupOwnershipCheck(classpath: String) {
 private fun v16SimulatorCheck(words: List<String>, classpath: String) {
     CardInitSimulator(classpath).use { simulator ->
         val host = FakeHost()
-        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
         flow.start(words)
         flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.PIN)
@@ -970,7 +970,7 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
             override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) { queue.add { done(runCatching(work)) } }
             fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
         }
-        val reset = CardResetFlow({ FfiCardResetPort(org.oms.signer.bindings.CardResetProfile.V0_16) }, resetHost)
+        val reset = CardResetFlow({ FfiCardResetPort(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) }, resetHost)
         reset.start(); reset.waitForTap()
         var token = reset.view.tapToken
         reset.onChannel(simulator.tap(), byteArrayOf(1), token); reset.onRemoved(true, token); resetHost.drain()
@@ -986,7 +986,7 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
         val invalid = scenario == 2
         CardInitSimulator(classpath).use { simulator ->
             val host = FakeHost()
-            val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardProfile.V0_16)
+            val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
             flow.start(words)
             flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
             flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
@@ -1021,7 +1021,7 @@ private fun v16InitializationChecks(words: List<String>) {
     fun rig(availability: CardRandomAvailability, failure: CardInitException? = null): Triple<CardInitFlow, FakePorts, FakeHost> {
         val ports = FakePorts().also { it.nextAvailability = availability; it.nextRandomFailure = failure }
         val host = FakeHost()
-        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardProfile.V0_16)
+        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
         flow.start(words)
         flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
         flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
@@ -1117,7 +1117,7 @@ private fun startupUseChecks() = runBlocking {
     check(!startupNoticeConfirmed(1, 2))
     check(startupNoticeConfirmed(3, 2))
     check(!startupNoticeConfirmed(-1))
-    controller.restoreCardActions(CardProfile.V0_16)
+    controller.restoreCardActions(CardModel.SATOCHIP_V0_16)
     check(controller.state.value.page == HostPage.HOME && !controller.state.value.startupRiskAcknowledged)
     check(controller.beginStartupRiskSave())
     check(!controller.beginStartupRiskSave())
@@ -1129,7 +1129,7 @@ private fun startupUseChecks() = runBlocking {
     controller.backToCardTypes()
     controller.backToHome()
     check(controller.state.value.page == HostPage.HOME && controller.state.value.startupRiskAcknowledged)
-    controller.restoreCardActions(CardProfile.V0_16)
+    controller.restoreCardActions(CardModel.SATOCHIP_V0_16)
     check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.startupRiskAcknowledged)
     controller.background()
     check(controller.state.value.startupRiskAcknowledged)
@@ -1206,16 +1206,16 @@ private fun accountFailureIsMootAfterTheFlowCloses(words: List<String>) {
 
 fun main() {
     startupUseChecks()
-    val profilePorts = FakePorts()
-    val profileHost = FakeHost()
-    val profileFlow = CardInitFlow(profilePorts, profileHost, AppNetwork.SIGNET, CardProfile.V0_16)
-    profileFlow.start(File("src/main/assets/bip39-english.txt").readLines())
-    check(profileFlow.current.profile == CardProfile.V0_16)
-    profileFlow.waitForTap(); profileFlow.onChannel(FakeChannel(), profileFlow.current.tapToken); profileHost.drain()
-    check(profilePorts.inspectedProfiles == listOf(CardProfile.V0_16))
-    profileFlow.submitPin("1234".toByteArray()); profileFlow.submitPin("1234".toByteArray()); profileHost.drain()
-    check(profilePorts.setupProfiles == listOf(CardProfile.V0_16))
-    profileFlow.close().forEach(CardInitFlow::dispose)
+    val modelPorts = FakePorts()
+    val modelHost = FakeHost()
+    val modelFlow = CardInitFlow(modelPorts, modelHost, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
+    modelFlow.start(File("src/main/assets/bip39-english.txt").readLines())
+    check(modelFlow.current.model == CardModel.SATOCHIP_V0_16)
+    modelFlow.waitForTap(); modelFlow.onChannel(FakeChannel(), modelFlow.current.tapToken); modelHost.drain()
+    check(modelPorts.inspectedModels == listOf(CardModel.SATOCHIP_V0_16))
+    modelFlow.submitPin("1234".toByteArray()); modelFlow.submitPin("1234".toByteArray()); modelHost.drain()
+    check(modelPorts.setupModels == listOf(CardModel.SATOCHIP_V0_16))
+    modelFlow.close().forEach(CardInitFlow::dispose)
     check(noticeFor(CardInitException.CardProfileMismatch()).problem == CardInitProblem.PROFILE_MISMATCH)
     check(noticeFor(CardInitException.CardNfcDisabled()).problem == CardInitProblem.NFC_DISABLED)
     check(cardInitNoticeMessage(noticeFor(CardInitException.CardProfileMismatch())).contains("没有发送 PIN"))

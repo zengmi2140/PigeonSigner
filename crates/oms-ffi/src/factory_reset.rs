@@ -1,9 +1,10 @@
 //! Reset assembly retains only an ephemeral platform identifier, never a PIN or seed.
 
-use crate::CardChannelAdapter;
+use crate::card_family::satochip::{backend_profile, model_from_profile};
+use crate::{CardChannelAdapter, CardModel};
 use oms_signer_api::CardChannel;
 use oms_signer_satochip::{
-    CardProfile, FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
+    FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
 };
 use std::sync::{Arc, Mutex, TryLockError};
 
@@ -28,18 +29,12 @@ pub enum CardResetOutcome {
     VerifiedBlank,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum CardResetProfile {
-    V0_12,
-    V0_16,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct CardResetProgress {
     pub step: CardResetStep,
     pub completed_rounds: u8,
     pub outcome: CardResetOutcome,
-    pub profile: CardResetProfile,
+    pub model: CardModel,
     pub total_steps: u8,
 }
 
@@ -79,16 +74,13 @@ pub struct CardResetSession {
 impl CardResetSession {
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
-        Self::new_for_profile(CardResetProfile::V0_12)
+        Self::new_for_model(CardModel::SatochipV0_12)
     }
 
     #[uniffi::constructor]
-    pub fn new_for_profile(profile: CardResetProfile) -> Arc<Self> {
+    pub fn new_for_model(model: CardModel) -> Arc<Self> {
         Arc::new(Self {
-            card: FactoryResetSession::new_for_profile(match profile {
-                CardResetProfile::V0_12 => CardProfile::V0_12,
-                CardResetProfile::V0_16 => CardProfile::V0_16,
-            }),
+            card: FactoryResetSession::new_for_profile(backend_profile(model)),
             target: Mutex::new(None),
             operation: Mutex::new(()),
         })
@@ -146,13 +138,10 @@ impl CardResetSession {
             step: self.card.progress()?.into(),
             completed_rounds: self.card.completed_rounds()?,
             outcome: self.outcome(),
-            profile: match self.card.profile() {
-                CardProfile::V0_12 => CardResetProfile::V0_12,
-                CardProfile::V0_16 => CardResetProfile::V0_16,
-            },
+            model: model_from_profile(self.card.profile()),
             total_steps: match self.card.profile() {
-                CardProfile::V0_12 => 5,
-                CardProfile::V0_16 => 1,
+                oms_signer_satochip::CardProfile::V0_12 => 5,
+                oms_signer_satochip::CardProfile::V0_16 => 1,
             },
         })
     }

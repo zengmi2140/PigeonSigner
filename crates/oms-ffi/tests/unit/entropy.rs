@@ -251,9 +251,13 @@ fn cancelling_after_derivation_does_not_publish_initialization_material() {
 #[test]
 fn setup_cancel_revokes_transferred_entropy_with_other_references_alive() {
     let pin = PendingCardPin::new(b"1234".to_vec()).unwrap();
-    let setup =
-        CardSetupSession::new_for_profile(pin, None, CardInitPinKind::Existing, CardProfile::V0_16)
-            .unwrap();
+    let setup = CardSetupSession::new_for_model(
+        pin,
+        None,
+        CardInitPinKind::Existing,
+        CardModel::SatochipV0_16,
+    )
+    .unwrap();
     let handle = entropy();
     setup.entropy.lock().unwrap().handle = Some(handle.clone());
     assert_eq!(
@@ -323,16 +327,20 @@ fn ffi_selected_profile_mismatch_is_rejected_before_handshake_or_pin() {
     let (tap, commands, closed) = channel();
     let pin = PendingCardPin::new(b"1234".to_vec()).unwrap();
     assert!(matches!(
-        CardTapAuthorization::first_use_for_profile(tap, pin, CardProfile::V0_12),
+        CardTapAuthorization::first_use_for_model(tap, pin, CardModel::SatochipV0_12),
         Err(SessionError::CardProfileMismatch)
     ));
     assert_eq!(commands.load(Ordering::SeqCst), 1);
     assert!(closed.load(Ordering::SeqCst));
     let (tap, commands, closed) = channel();
     let pin = PendingCardPin::new(b"1234".to_vec()).unwrap();
-    let setup =
-        CardSetupSession::new_for_profile(pin, None, CardInitPinKind::Existing, CardProfile::V0_12)
-            .unwrap();
+    let setup = CardSetupSession::new_for_model(
+        pin,
+        None,
+        CardInitPinKind::Existing,
+        CardModel::SatochipV0_12,
+    )
+    .unwrap();
     setup.confirm_risk(true).unwrap();
     assert_eq!(setup.connect(tap), Err(CardInitError::CardProfileMismatch));
     assert_eq!(commands.load(Ordering::SeqCst), 1);

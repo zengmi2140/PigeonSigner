@@ -128,10 +128,9 @@ fn reset_ffi_decline_and_transport_failure_never_rearm_reset() {
 
 #[test]
 fn reset_profile_progress_and_target_guard_apply_to_v016() {
-    use crate::CardResetProfile;
-    let session = CardResetSession::new_for_profile(CardResetProfile::V0_16);
+    let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_16);
     let progress = session.progress().unwrap();
-    assert_eq!(progress.profile, CardResetProfile::V0_16);
+    assert_eq!(progress.model, crate::CardModel::SatochipV0_16);
     assert_eq!(progress.total_steps, 1);
     let legacy = CardResetSession::new();
     assert_eq!(legacy.progress().unwrap().total_steps, 5);

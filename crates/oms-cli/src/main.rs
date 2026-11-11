@@ -156,10 +156,19 @@ fn card_profile_arg() -> Arg {
         .help("Expected Satochip protocol (0.12 / applet 0.5 or 0.16 / applet 0.1)")
 }
 
-fn card_profile(args: &ArgMatches) -> oms_ffi::CardProfile {
+/// The desktop card path talks to the Satochip backend directly, so it maps the
+/// card model itself; the product assembly keeps that mapping in its card family.
+pub(crate) fn backend_profile(model: oms_ffi::CardModel) -> oms_signer_satochip::CardProfile {
+    match model {
+        oms_ffi::CardModel::SatochipV0_12 => oms_signer_satochip::CardProfile::V0_12,
+        oms_ffi::CardModel::SatochipV0_16 => oms_signer_satochip::CardProfile::V0_16,
+    }
+}
+
+fn card_profile(args: &ArgMatches) -> oms_ffi::CardModel {
     match args.get_one::<String>("card-profile").map(String::as_str) {
-        Some("0.16") => oms_ffi::CardProfile::V0_16,
-        _ => oms_ffi::CardProfile::V0_12,
+        Some("0.16") => oms_ffi::CardModel::SatochipV0_16,
+        _ => oms_ffi::CardModel::SatochipV0_12,
     }
 }
 
@@ -300,7 +309,7 @@ enum BackendConfig {
         reader: Option<String>,
         authentikey: [u8; 33],
         master_fingerprint: [u8; 4],
-        profile: oms_ffi::CardProfile,
+        profile: oms_ffi::CardModel,
     },
 }
 
@@ -340,7 +349,7 @@ impl BackendConfig {
                 let pin = prompt_pin()?;
                 let identity = ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
                     authentikey,
-                    (*profile).into(),
+                    backend_profile(*profile),
                 )
                 .map_err(|error| format!("invalid trusted Authentikey: {error}"))?;
                 let signer = SatochipSigner::authorize(channel, pin, identity)
@@ -790,7 +799,7 @@ fn card_reset_command(args: &ArgMatches) -> Result<(), String> {
     let mut console = card_init::TerminalConsole::new()?;
     if args.get_flag("simulator") {
         let mut cards = card_init::SimulatorCards(
-            simulator::Simulator::from_environment_for_profile(oms_ffi::CardProfile::V0_16)?,
+            simulator::Simulator::from_environment_for_profile(oms_ffi::CardModel::SatochipV0_16)?,
         );
         eprintln!("Using the jCardSim simulator; this is not real-card evidence.");
         card_reset::run(&mut console, &mut cards)
@@ -802,7 +811,7 @@ fn card_reset_command(args: &ArgMatches) -> Result<(), String> {
 
 fn generation_word_count(args: &ArgMatches) -> Result<usize, String> {
     if args.get_flag("generate")
-        && card_profile(args) == oms_ffi::CardProfile::V0_16
+        && card_profile(args) == oms_ffi::CardModel::SatochipV0_16
         && args.value_source("words") == Some(clap::parser::ValueSource::CommandLine)
     {
         return Err("0.16 generation is fixed at 24 words; omit --words".to_owned());

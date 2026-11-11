@@ -25,8 +25,7 @@ import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
-import org.oms.signer.bindings.CardProfile
-import org.oms.signer.bindings.CardResetProfile
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.SeedEntry
@@ -140,7 +139,7 @@ data class HostState(
     val startupRiskAcknowledged: Boolean = false,
     val startupRiskSavePending: Boolean = false,
     val startupRiskSaveFailed: Boolean = false,
-    val initializationReturn: CardProfile? = null,
+    val initializationReturn: CardModel? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -177,7 +176,7 @@ class SessionController(
     private var cardCandidate: CardTapResult? = null
     private var cardSetupAccount = 0u
     private var cardSetupType = AccountType.P2WPKH
-    private var cardProfile = CardProfile.V0_12
+    private var cardModel = CardModel.SATOCHIP_V0_12
     private var initializationReturnRequested = false
     private var resetReturnPending = false
     private var accountCancelPending = false
@@ -246,10 +245,10 @@ class SessionController(
             startupRiskSaveFailed = !saved) }
     }
 
-    fun restoreCardActions(profile: CardProfile) {
+    fun restoreCardActions(model: CardModel) {
         checkOwner()
         if (closing || nativeSessionStarted || !state.value.connectivity.offline || !state.value.startupRiskAcknowledged) return
-        cardProfile = profile
+        cardModel = model
         update { it.copy(page = HostPage.CARD_ACTIONS) }
     }
 
@@ -314,17 +313,17 @@ class SessionController(
 
     fun showCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.HOME)
     fun showCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_TYPES)
-    fun showCardActions(profile: CardProfile) {
+    fun showCardActions(model: CardModel) {
         checkOwner()
         if (!available() || state.value.page != HostPage.CARD_VERSION) return
-        cardProfile = profile
+        cardModel = model
         navigate(HostPage.CARD_ACTIONS, HostPage.CARD_VERSION)
     }
     fun backToCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.CARD_VERSION)
     fun backToCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
     fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
-    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(if (cardProfile == CardProfile.V0_16) CardResetProfile.V0_16 else CardResetProfile.V0_12) }, object : CardResetHost {
+    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(if (cardModel == CardModel.SATOCHIP_V0_16) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12) }, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
         override fun publish(view: CardResetView) { if (!closing) update { it.copy(cardReset = view) } }
@@ -395,7 +394,7 @@ class SessionController(
             cardReset.view.stage != CardResetStage.RESULT || !cardReset.view.removed) return
         if (!freezeNetwork()) return
         cardReset.close()?.let { it.cancel(); it.close() }
-        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardProfile)
+        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardModel)
         update { it.copy(page = HostPage.CARD_INIT, cardReset = null) }
         cardInit.start(words)
     }
@@ -408,7 +407,7 @@ class SessionController(
         if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
-        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardProfile)
+        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardModel)
         update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
         cardInit.start(words)
     }
@@ -1215,7 +1214,7 @@ class SessionController(
         checkOwner()
         if (!available() || !cameraPermissionGranted || state.value.page !in cardEntryPages ||
             !state.value.connectivity.offline || state.value.wallet != null) return
-        showAccountSelection(HostPage.CARD_ACTIONS, supportsTaproot = cardProfile == CardProfile.V0_16)
+        showAccountSelection(HostPage.CARD_ACTIONS, supportsTaproot = cardModel == CardModel.SATOCHIP_V0_16)
     }
 
     private fun showAccountSelection(returnPage: HostPage, supportsTaproot: Boolean) {
@@ -1316,7 +1315,7 @@ class SessionController(
         val account = cardSetupAccount
         val type = cardSetupType
         submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.close() }, work = {
-            val authorization = CardTapAuthorization.firstUseForProfile(CardChannelAdapter(channel), pin, cardProfile)
+            val authorization = CardTapAuthorization.firstUseForModel(CardChannelAdapter(channel), pin, cardModel)
             val identity = authorization.identity()
             try {
                 readCardTap(authorization, identity, network, account, type)
@@ -1767,7 +1766,7 @@ class SessionController(
             } finally {
                 val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
                     state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
-                update { it.copy(busy = false, initializationReturn = if (returnReady) cardProfile else null) }
+                update { it.copy(busy = false, initializationReturn = if (returnReady) cardModel else null) }
                 try { if (!returnReady) exitProcess() } finally { scope.cancel() }
             }
         }

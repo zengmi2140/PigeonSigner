@@ -6,34 +6,18 @@ pub(crate) mod satochip;
 
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
-use crate::{CardChannelAdapter, CardProfile, SessionError};
+use crate::{CardChannelAdapter, CardModel, SessionError};
 use std::sync::Arc;
 
 #[cfg(test)]
 pub(crate) use satochip::map_card_error;
-
-/// The card model selected before the first tap of a session.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum CardModel {
-    SatochipV0_12,
-    SatochipV0_16,
-}
-
-impl From<CardProfile> for CardModel {
-    fn from(profile: CardProfile) -> Self {
-        match profile {
-            CardProfile::V0_12 => Self::SatochipV0_12,
-            CardProfile::V0_16 => Self::SatochipV0_16,
-        }
-    }
-}
 
 /// The card identity locked by this session's first-use tap. Only its card
 /// family interprets it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum CardIdentity {
     Satochip {
-        profile: CardProfile,
+        model: CardModel,
         authentikey: [u8; 33],
     },
 }
@@ -53,8 +37,9 @@ pub(crate) fn authorize_first_use(
     pin: &SessionPin,
 ) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
     match model {
-        CardModel::SatochipV0_12 => satochip::authorize_first_use(CardProfile::V0_12, channel, pin),
-        CardModel::SatochipV0_16 => satochip::authorize_first_use(CardProfile::V0_16, channel, pin),
+        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
+            satochip::authorize_first_use(model, channel, pin)
+        }
     }
 }
 
@@ -66,9 +51,8 @@ pub(crate) fn authorize_locked(
     pin: &SessionPin,
 ) -> Result<Arc<CardAuthorization>, SessionError> {
     match identity {
-        CardIdentity::Satochip {
-            profile,
-            authentikey,
-        } => satochip::authorize_locked(*profile, authentikey, channel, pin),
+        CardIdentity::Satochip { model, authentikey } => {
+            satochip::authorize_locked(*model, authentikey, channel, pin)
+        }
     }
 }

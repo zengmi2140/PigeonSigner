@@ -40,7 +40,7 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
     override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
         if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts.generate(wordCount)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
-    override fun setupForProfile(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, profile: org.oms.signer.bindings.CardProfile): CardSetupPort = setup(pin, confirmation, kind)
+    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel): CardSetupPort = setup(pin, confirmation, kind)
 }
 
 /** Existing A-024 public vectors, so visual screenshots never contain a newly generated backup. */

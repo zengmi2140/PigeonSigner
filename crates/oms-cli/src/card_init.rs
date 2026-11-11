@@ -8,9 +8,9 @@ use bip39::Language;
 use oms_ffi::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardEntropyHandle,
     CardInitAccount, CardInitBackupEntry, CardInitCardState, CardInitError, CardInitGeneration,
-    CardInitMaterial, CardInitOutcome, CardInitPinKind, CardInitSession, CardInitStep, CardProfile,
+    CardInitMaterial, CardInitOutcome, CardInitPinKind, CardInitSession, CardInitStep, CardModel,
     CardRandomAvailability, CardSetupSession, PendingCardPin,
-    inspect_initialization_card_for_profile,
+    inspect_initialization_card_for_model,
 };
 use oms_signer_api::ChannelError;
 use zeroize::Zeroizing;
@@ -28,7 +28,7 @@ pub(crate) struct Options {
     pub account: u32,
     pub word_count: usize,
     pub passphrase: bool,
-    pub profile: CardProfile,
+    pub profile: CardModel,
     pub generate: bool,
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn run(
     options: &Options,
 ) -> Result<CardInitAccount, String> {
     console.line("Insert the card to set up, then press Enter")?;
-    let state = inspect_initialization_card_for_profile(cards.present()?, options.profile)
+    let state = inspect_initialization_card_for_model(cards.present()?, options.profile)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     let (pin, confirmation, kind) = match state {
         CardInitCardState::Seeded => {
@@ -75,7 +75,7 @@ pub(crate) fn run(
             )
         }
     };
-    let setup = CardSetupSession::new_for_profile(pin, confirmation, kind, options.profile)
+    let setup = CardSetupSession::new_for_model(pin, confirmation, kind, options.profile)
         .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     console.show(RISK_PROMPT);
     let answer = console.line("Type yes to set up or verify this card: ")?;
@@ -90,7 +90,7 @@ pub(crate) fn run(
             return Err("unexpected setup step".to_owned());
         }
         let step = setup.verify_identity().map_err(|error| describe(&error))?;
-        if options.profile == CardProfile::V0_12 {
+        if options.profile == CardModel::SatochipV0_12 {
             if step != CardInitStep::AwaitingRiskConfirmation {
                 return Err("unexpected setup identity step".to_owned());
             }
@@ -116,7 +116,7 @@ pub(crate) fn run(
     }
     console
         .show("Card PIN is set and identity checked; no seed was sent. Prepare the backup next.");
-    let entropy = if options.profile == CardProfile::V0_16 {
+    let entropy = if options.profile == CardModel::SatochipV0_16 {
         if options.generate {
             choose_entropy(console, cards, &setup)?
         } else {
@@ -133,7 +133,7 @@ pub(crate) fn run(
     } else {
         enter_backup(console, options)?
     };
-    if options.profile == CardProfile::V0_12 {
+    if options.profile == CardModel::SatochipV0_12 {
         setup.cancel();
     }
     let account = material.account();
@@ -144,7 +144,7 @@ pub(crate) fn run(
         account.account_xpub
     ));
     console.line("Insert a set-up card to write the seed, then press Enter")?;
-    match inspect_initialization_card_for_profile(cards.present()?, options.profile)
+    match inspect_initialization_card_for_model(cards.present()?, options.profile)
         .map_err(|error| describe(&error))?
     {
         CardInitCardState::NeedsSeed => {}
@@ -155,7 +155,7 @@ pub(crate) fn run(
             return Err("the card already contains a seed; nothing was written".to_owned());
         }
     }
-    let session = if options.profile == CardProfile::V0_16 {
+    let session = if options.profile == CardModel::SatochipV0_16 {
         if !setup.has_session_pin() {
             setup
                 .set_card_random_retry_pin(read_pin(console, "Card PIN (input hidden): ")?)
@@ -164,7 +164,7 @@ pub(crate) fn run(
         material.begin_with_setup(setup.clone())
     } else {
         let pin = read_pin(console, "Card PIN (input hidden): ")?;
-        material.begin_for_profile(pin, None, CardInitPinKind::Existing, options.profile)
+        material.begin_for_model(pin, None, CardInitPinKind::Existing, options.profile)
     }
     .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     match drive(console, cards, &session) {
@@ -267,7 +267,7 @@ fn generate_backup(
     options: &Options,
     entropy: Option<Arc<CardEntropyHandle>>,
 ) -> Result<Arc<CardInitMaterial>, String> {
-    let generator = if options.profile == CardProfile::V0_16 {
+    let generator = if options.profile == CardModel::SatochipV0_16 {
         CardInitGeneration::new_for_v016(entropy)
     } else {
         CardInitGeneration::new(options.word_count as u32)
@@ -287,7 +287,7 @@ fn generate_backup(
             .line("Press Enter to verify every word, type regenerate for new words, or cancel: ")?;
         match answer.trim() {
             "regenerate" => {
-                if options.profile == CardProfile::V0_16 {
+                if options.profile == CardModel::SatochipV0_16 {
                     generator.regenerate_v016()
                 } else {
                     generator.regenerate(options.word_count as u32)

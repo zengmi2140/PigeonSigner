@@ -474,7 +474,7 @@ fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
     assert_eq!(
         backend.identity,
         crate::card_family::CardIdentity::Satochip {
-            profile: crate::CardProfile::V0_12,
+            model: crate::CardModel::SatochipV0_12,
             authentikey: TEST_AUTHENTIKEY,
         }
     );
@@ -2288,10 +2288,10 @@ enum PresentedCard {
 }
 
 impl PresentedCard {
-    fn profile(self) -> crate::CardProfile {
+    fn model(self) -> crate::CardModel {
         match self {
-            Self::V0_12 => crate::CardProfile::V0_12,
-            Self::V0_16 => crate::CardProfile::V0_16,
+            Self::V0_12 => crate::CardModel::SatochipV0_12,
+            Self::V0_16 => crate::CardModel::SatochipV0_16,
         }
     }
 
@@ -2408,12 +2408,12 @@ const LOCKED_ENTRIES: [LockedEntry; 3] = [
 ];
 
 /// Authorizes `channel` against a session locked to `locked_key` and
-/// `locked_profile`; wallet entries also report whether the session PIN
+/// `locked_model`; wallet entries also report whether the session PIN
 /// survived the attempt.
 fn authorize_locked(
     entry: LockedEntry,
     locked_key: [u8; 33],
-    locked_profile: crate::CardProfile,
+    locked_model: crate::CardModel,
     channel: Arc<CardChannelAdapter>,
 ) -> (Result<(), crate::SessionError>, Option<bool>) {
     match entry {
@@ -2424,11 +2424,11 @@ fn authorize_locked(
                 CardChannelAdapter::new(Box::new(ProbeChannel(Arc::new(ProbeState::default())))),
                 || {},
             );
-            let tap = crate::CardTapAuthorization::from_authorization_with_profile_for_test(
+            let tap = crate::CardTapAuthorization::from_authorization_with_model_for_test(
                 authorization,
                 locked_key,
                 None,
-                locked_profile,
+                locked_model,
             );
             let result = tap
                 .identity()
@@ -2438,8 +2438,7 @@ fn authorize_locked(
         }
         LockedEntry::WalletEnteredPin | LockedEntry::WalletSessionPin => {
             let seed = TestSeedSigner::new();
-            let backend =
-                CardBackend::with_profile(locked_key, Some(session_pin()), locked_profile);
+            let backend = CardBackend::with_model(locked_key, Some(session_pin()), locked_model);
             let wallet = wallet_with_card_backend(&seed, backend);
             let result = match entry {
                 LockedEntry::WalletEnteredPin => {
@@ -2460,10 +2459,10 @@ fn first_use_rejects_a_card_of_the_other_version_before_the_pin() {
         let presented = selected.other();
         let (state, channel) = recording_card(presented);
         assert_eq!(
-            crate::CardTapAuthorization::first_use_for_profile(
+            crate::CardTapAuthorization::first_use_for_model(
                 channel,
                 pin_request(b"1234".to_vec()),
-                selected.profile(),
+                selected.model(),
             )
             .err(),
             Some(crate::SessionError::CardProfileMismatch),
@@ -2484,7 +2483,7 @@ fn locked_session_rejects_a_card_of_the_other_version_before_the_pin() {
             let (state, channel) = recording_card(presented);
             // Same Authentikey as the presented card: only the version differs.
             let (result, retained) =
-                authorize_locked(entry, presented.authentikey(), locked.profile(), channel);
+                authorize_locked(entry, presented.authentikey(), locked.model(), channel);
             let case = format!("{entry:?}, locked {locked:?}, presented {presented:?}");
             assert_eq!(
                 result,
@@ -2514,7 +2513,7 @@ fn locked_session_rejects_a_foreign_handshake_before_the_pin() {
         for entry in LOCKED_ENTRIES {
             let (state, channel) = recording_card(card);
             let (result, retained) =
-                authorize_locked(entry, foreign_authentikey(), card.profile(), channel);
+                authorize_locked(entry, foreign_authentikey(), card.model(), channel);
             let case = format!("{entry:?}, {card:?}");
             assert_eq!(
                 result,
@@ -2542,7 +2541,7 @@ fn locked_session_sends_the_pin_only_after_the_locked_handshake_verifies() {
     for card in [PresentedCard::V0_12, PresentedCard::V0_16] {
         for entry in LOCKED_ENTRIES {
             let (state, channel) = recording_card(card);
-            let (result, _) = authorize_locked(entry, card.authentikey(), card.profile(), channel);
+            let (result, _) = authorize_locked(entry, card.authentikey(), card.model(), channel);
             let case = format!("{entry:?}, {card:?}");
             // The scripted card has no reply for the PIN command.
             assert_eq!(
@@ -2566,7 +2565,7 @@ fn locked_session_sends_the_pin_only_after_the_locked_handshake_verifies() {
 fn session_pin_tap_without_a_session_pin_sends_nothing_for_either_version() {
     for card in [PresentedCard::V0_12, PresentedCard::V0_16] {
         let seed = TestSeedSigner::new();
-        let backend = CardBackend::with_profile(card.authentikey(), None, card.profile());
+        let backend = CardBackend::with_model(card.authentikey(), None, card.model());
         let wallet = wallet_with_card_backend(&seed, backend);
         let (state, channel) = recording_card(card);
         assert_eq!(
