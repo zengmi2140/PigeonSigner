@@ -52,12 +52,24 @@ fun main() = runBlocking {
         while (controller.state.value.busy) delay(1)
     }
     controller.selectHomeNetwork(AppNetwork.BITCOIN)
+    val cardV012 = listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2WSH)
+    val cardV016 = listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2TR, AccountType.P2WSH)
     controller.showCardAccountSelection()
     check(controller.state.value.page == HostPage.ACCOUNT && controller.state.value.wallet == null)
-    check(controller.state.value.accountSelection?.types?.contains(AccountType.P2TR) == false)
+    check(controller.state.value.accountSelection?.types == cardV012) { "0.12 card account types and order" }
     controller.leaveAccountSelection()
     check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.accountSelection == null)
+    // The version chosen on the entry page decides the list: 0.16 adds Taproot before P2WSH.
+    controller.backToCardVersions()
+    check(controller.state.value.page == HostPage.CARD_VERSION)
+    controller.showCardActions(CardProfile.V0_16)
     controller.showCardAccountSelection()
+    check(controller.state.value.accountSelection?.types == cardV016) { "0.16 card account types and order" }
+    controller.leaveAccountSelection()
+    controller.backToCardVersions()
+    controller.showCardActions(CardProfile.V0_12)
+    controller.showCardAccountSelection()
+    check(controller.state.value.accountSelection?.types == cardV012) { "0.12 list returns after 0.16" }
     controller.applyAccountSelection(3u, AccountType.P2TR)
     check(controller.state.value.page == HostPage.ACCOUNT)
     controller.applyAccountSelection(3u, AccountType.P2WSH)

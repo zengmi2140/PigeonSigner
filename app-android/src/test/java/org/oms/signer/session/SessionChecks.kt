@@ -57,7 +57,9 @@ fun main() = runBlocking {
     controller.confirmFingerprint(); idle()
     check(controller.state.value.page == HostPage.ACCOUNT)
     check(controller.state.value.wallet == null)
-    check(controller.state.value.accountSelection?.types?.contains(AccountType.P2TR) == true)
+    check(controller.state.value.accountSelection?.types == listOf(
+        AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2TR, AccountType.P2WSH,
+    )) { "seed account types and order are unchanged" }
     controller.leaveAccountSelection()
     check(controller.state.value.page == HostPage.FINGERPRINT && controller.state.value.accountSelection == null)
     controller.confirmFingerprint()
