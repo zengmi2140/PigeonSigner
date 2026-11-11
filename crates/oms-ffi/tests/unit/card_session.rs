@@ -589,6 +589,7 @@ fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vect
 /// master fingerprint, the shape a coerced card would present.
 #[derive(Clone, Copy, Debug)]
 enum AccountLie {
+    MasterFingerprint,
     PublicKey,
     ChainCode,
 }
@@ -610,6 +611,7 @@ impl Signer for DecoyAccountSigner {
         let mut account = self.inner.get_account(path)?;
         let decoy = self.decoy.get_account(path)?;
         match self.lie {
+            AccountLie::MasterFingerprint => account.master_fingerprint = decoy.master_fingerprint,
             AccountLie::PublicKey => {
                 account.parent_fingerprint = decoy.parent_fingerprint;
                 account.chain_code = decoy.chain_code;
@@ -628,6 +630,107 @@ impl Signer for DecoyAccountSigner {
     ) -> Result<SignOutcome, SignerError> {
         Err(SignerError::Unsupported)
     }
+}
+
+/// Reads the account only until the tag is lost: the shape of a card removed
+/// while the renewal tap checks the account.
+struct InterruptedAccountSigner {
+    inner: TestSeedSigner,
+}
+
+impl Signer for InterruptedAccountSigner {
+    fn capabilities(&self) -> Capabilities {
+        self.inner.capabilities()
+    }
+
+    fn get_account(&self, _: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        Err(SignerError::Disconnected)
+    }
+
+    fn sign(
+        &self,
+        _: &SigningPlan,
+        _: &dyn SignProgressListener,
+        _: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        Err(SignerError::Unsupported)
+    }
+}
+
+#[test]
+fn renewal_rejects_a_card_with_the_same_fingerprint_but_a_different_account() {
+    for lie in [
+        AccountLie::MasterFingerprint,
+        AccountLie::PublicKey,
+        AccountLie::ChainCode,
+    ] {
+        let seed = Arc::new(TestSeedSigner::new());
+        let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+        let before = wallet.snapshot().expect("wallet snapshot");
+        let (state, adapter) = probe_adapter();
+        let decoy = Arc::new(DecoyAccountSigner {
+            inner: TestSeedSigner::new(),
+            decoy: TestSeedSigner::with_passphrase(b"decoy account"),
+            lie,
+        });
+        assert_eq!(
+            wallet.install_card_authorization_using(
+                adapter,
+                Some(session_pin()),
+                move |channel, _, _| { Ok(CardAuthorization::new(decoy, channel, || {})) }
+            ),
+            Err(crate::SessionError::CardWalletMismatch),
+            "{lie:?}"
+        );
+        assert_eq!(
+            state.transmits.load(Ordering::SeqCst),
+            0,
+            "the account check sends no APDU: {lie:?}"
+        );
+        assert!(state.closed.load(Ordering::SeqCst));
+        assert_eq!(
+            wallet.has_card_session_pin(),
+            Ok(false),
+            "a mismatched account erases the session PIN: {lie:?}"
+        );
+        assert_eq!(
+            wallet.snapshot().expect("wallet survives"),
+            before,
+            "the rejected tap keeps the original wallet: {lie:?}"
+        );
+        assert!(
+            backend.lease().is_err(),
+            "no authorization is installed: {lie:?}"
+        );
+        wallet.end_session();
+        assert!(!backend.has_session_pin());
+    }
+}
+
+#[test]
+fn renewal_keeps_the_session_pin_when_the_account_read_is_interrupted() {
+    let seed = Arc::new(TestSeedSigner::new());
+    let (wallet, backend) = card_wallet_with_session_pin(&seed, Some(session_pin()));
+    let (state, adapter) = probe_adapter();
+    let interrupted = Arc::new(InterruptedAccountSigner {
+        inner: TestSeedSigner::new(),
+    });
+    assert_eq!(
+        wallet.install_card_authorization_using(adapter, None, move |channel, _, _| {
+            Ok(CardAuthorization::new(interrupted, channel, || {}))
+        }),
+        Err(crate::SessionError::CardChannelFailed),
+        "a lost tag is an interruption, not a card verdict"
+    );
+    assert!(state.closed.load(Ordering::SeqCst));
+    assert_eq!(
+        wallet.has_card_session_pin(),
+        Ok(true),
+        "an interruption keeps the session PIN"
+    );
+    assert!(backend.lease().is_err());
+    wallet.end_session();
+    assert!(!backend.has_session_pin());
 }
 
 #[test]

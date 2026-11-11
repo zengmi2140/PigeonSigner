@@ -346,7 +346,9 @@ impl WalletSession {
             };
             let authorization = authorize(Arc::clone(&channel), pin, identity)?;
             pending_authorization = Some(Arc::clone(&authorization));
-            wallet.verify_backend(authorization.signer.as_ref())?;
+            wallet
+                .verify_backend(authorization.signer.as_ref())
+                .map_err(map_card_wallet_error)?;
 
             let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
