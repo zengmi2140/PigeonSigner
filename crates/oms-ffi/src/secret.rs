@@ -1,7 +1,6 @@
 //! Secret-bearing handles. No secret content is readable or printable through FFI.
 use crate::backend::SessionBackend;
 use oms_core::CurrentWallet;
-use oms_signer_satochip::SecretPin;
 use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, SeedImport};
 use std::{
     fmt,
@@ -36,7 +35,7 @@ pub struct PendingCardPin {
 }
 
 /// PIN bytes held in Rust for the current card session. Not `Clone`: each tap
-/// receives its own one-use `SecretPin` copy, and the bytes are erased on drop.
+/// receives its own one-use copy, and the bytes are erased on drop.
 pub(crate) struct SessionPin(Zeroizing<Vec<u8>>);
 
 impl SessionPin {
@@ -44,9 +43,10 @@ impl SessionPin {
         Self(bytes)
     }
 
-    pub(crate) fn secret_pin(&self) -> Result<SecretPin, crate::SessionError> {
-        let mut copy = Zeroizing::new(self.0.to_vec());
-        SecretPin::new(std::mem::take(&mut *copy)).map_err(|_| crate::SessionError::InvalidPin)
+    /// A separate copy of the PIN bytes for one card operation; the card
+    /// family converts it and the copy is erased on drop.
+    pub(crate) fn one_use_copy(&self) -> Zeroizing<Vec<u8>> {
+        Zeroizing::new(self.0.to_vec())
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
@@ -364,6 +364,41 @@ mod tests {
             revision: std::sync::atomic::AtomicU64::new(0),
         };
         assert_eq!(format!("{session:?}"), "<redacted>");
+    }
+
+    struct WipeProbe<'a>(&'a std::cell::Cell<bool>);
+
+    impl Zeroize for WipeProbe<'_> {
+        fn zeroize(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    impl Drop for WipeProbe<'_> {
+        fn drop(&mut self) {
+            assert!(self.0.get(), "inner value dropped before wipe");
+        }
+    }
+
+    #[test]
+    fn zeroizing_wrapper_wipes_before_drop() {
+        // Session PINs and their one-use copies rely on this wrapper contract.
+        let wiped = std::cell::Cell::new(false);
+        drop(Zeroizing::new(WipeProbe(&wiped)));
+        assert!(wiped.get());
+    }
+
+    #[test]
+    fn one_use_pin_copy_is_separate_and_wipes_without_touching_the_session_pin() {
+        let pin = SessionPin::new(Zeroizing::new(b"123456".to_vec()));
+        let mut copy: Zeroizing<Vec<u8>> = pin.one_use_copy();
+        assert_eq!(copy.as_slice(), b"123456");
+        assert_ne!(copy.as_ptr(), pin.0.as_ptr());
+        // `Zeroizing`'s drop runs exactly this before freeing the buffer.
+        copy.zeroize();
+        assert!(copy.is_empty());
+        assert_eq!(pin.0.as_slice(), b"123456");
+        assert_eq!(format!("{pin:?}"), "<redacted>");
     }
 
     #[test]

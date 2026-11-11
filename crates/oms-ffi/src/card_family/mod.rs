@@ -38,6 +38,13 @@ pub(crate) enum CardIdentity {
     },
 }
 
+/// PIN format checked when the user submits a PIN. The card model is not
+/// known yet at that point, so every PIN uses the Satochip rule, which is the
+/// same for 0.12 and 0.16.
+pub(crate) fn check_pending_pin(pin: &[u8]) -> Result<(), SessionError> {
+    satochip::check_pin(pin)
+}
+
 /// First tap of a session: authorizes with `pin` and returns the identity to
 /// lock for later taps.
 pub(crate) fn authorize_first_use(

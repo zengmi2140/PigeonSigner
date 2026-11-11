@@ -369,6 +369,10 @@ fn account_view(
     })
 }
 
+fn satochip_pin(pin: &SessionPin) -> Result<SecretPin, CardInitError> {
+    crate::card_family::satochip::secret_pin(pin).map_err(|_| CardInitError::InvalidPin)
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, CardInitError> {
     mutex.lock().map_err(|_| CardInitError::Internal)
 }
@@ -558,7 +562,7 @@ impl CardInitMaterial {
             .transpose()?;
         let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
         drop(confirmation);
-        let secret = pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?;
+        let secret = satochip_pin(&pin)?;
         drop(pin);
         let seed = lock(&self.seed)?
             .as_ref()
@@ -666,7 +670,7 @@ impl CardSetupSession {
             .map(|value| value.take().map_err(|_| CardInitError::InvalidPin))
             .transpose()?;
         let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
-        let secret = pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?;
+        let secret = satochip_pin(&pin)?;
         Ok(Arc::new(Self {
             card: InitializationSession::new_setup_for_profile(secret, kind, profile.into()),
             entropy: Mutex::new(SetupEntropy::default()),
@@ -710,8 +714,7 @@ impl CardSetupSession {
 
     pub fn set_card_random_retry_pin(&self, pin: Arc<PendingCardPin>) -> Result<(), CardInitError> {
         let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
-        self.card
-            .set_card_random_retry_pin(pin.secret_pin().map_err(|_| CardInitError::InvalidPin)?)?;
+        self.card.set_card_random_retry_pin(satochip_pin(&pin)?)?;
         Ok(())
     }
 

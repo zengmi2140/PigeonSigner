@@ -122,13 +122,9 @@ impl PendingCardPin {
     #[uniffi::constructor]
     pub fn new(pin: Vec<u8>) -> Result<Arc<Self>, SessionError> {
         let pin = Zeroizing::new(pin);
-        if !(4..=16).contains(&pin.len()) || !pin.iter().all(u8::is_ascii_digit) {
-            return Err(SessionError::InvalidPin);
-        }
-        let secret = SessionPin::new(pin);
-        secret.secret_pin()?;
+        crate::card_family::check_pending_pin(&pin)?;
         Ok(Arc::new(Self {
-            pin: Mutex::new(Some(secret)),
+            pin: Mutex::new(Some(SessionPin::new(pin))),
         }))
     }
 

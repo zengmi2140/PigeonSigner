@@ -1630,8 +1630,8 @@ fn probe_adapter() -> (Arc<ProbeState>, Arc<CardChannelAdapter>) {
 fn session_pin_is_redacted_and_yields_one_use_copies() {
     let pin = session_pin();
     assert_eq!(format!("{pin:?}"), "<redacted>");
-    let first = pin.secret_pin().expect("first copy");
-    let second = pin.secret_pin().expect("second copy");
+    let first = crate::card_family::satochip::secret_pin(&pin).expect("first copy");
+    let second = crate::card_family::satochip::secret_pin(&pin).expect("second copy");
     assert_eq!(format!("{first:?}"), "<redacted>");
     assert_eq!(format!("{second:?}"), "<redacted>");
 }

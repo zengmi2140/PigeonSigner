@@ -15,7 +15,7 @@ pub(crate) fn authorize_first_use(
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
-    let secret = match pin.secret_pin() {
+    let secret = match secret_pin(pin) {
         Ok(secret) => secret,
         Err(error) => {
             channel.close();
@@ -50,7 +50,7 @@ pub(crate) fn authorize_locked(
             return Err(map_card_error(error));
         }
     };
-    let secret = match pin.secret_pin() {
+    let secret = match secret_pin(pin) {
         Ok(secret) => secret,
         Err(error) => {
             channel.close();
@@ -58,6 +58,22 @@ pub(crate) fn authorize_locked(
         }
     };
     authorize_card(channel, secret, identity)
+}
+
+/// Satochip PIN format, the same for 0.12 and 0.16: 4 to 16 ASCII digits.
+pub(crate) fn check_pin(pin: &[u8]) -> Result<(), SessionError> {
+    if (4..=16).contains(&pin.len()) && pin.iter().all(u8::is_ascii_digit) {
+        Ok(())
+    } else {
+        Err(SessionError::InvalidPin)
+    }
+}
+
+/// One-use Satochip PIN built from a fresh copy of the session PIN; the
+/// bytes move into `SecretPin` and the emptied copy is dropped.
+pub(crate) fn secret_pin(pin: &SessionPin) -> Result<SecretPin, SessionError> {
+    let mut copy = pin.one_use_copy();
+    SecretPin::new(std::mem::take(&mut *copy)).map_err(|_| SessionError::InvalidPin)
 }
 
 fn authorize_card(
