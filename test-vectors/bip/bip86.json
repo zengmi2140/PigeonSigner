@@ -1,5 +1,5 @@
 {
-  "status": "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-152",
+  "status": "approved under docs/05 section 2.1; A-152, approval history in Git",
   "source": "https://github.com/bitcoin/bips/blob/c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1/bip-0086.mediawiki (Test vectors)",
   "source_commit": "c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1",
   "source_sha256": "d8d01dee331da07c2562615bc1f064c1868ec3fce61184973da76d1196c7f5b0",

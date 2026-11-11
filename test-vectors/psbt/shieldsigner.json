@@ -1,5 +1,5 @@
 {
-  "status": "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-012",
+  "status": "approved under docs/05 section 2.1; A-012, approval history in Git",
   "source": "https://github.com/3rdIteration/seedsigner (ShieldSigner) tests/psbt_suite_util.py (VECTORS) and tests/data/psbt_test_suite/ (psbt_faker corpus)",
   "source_commit": "9cd8d6f02188dfd3e91224b6f0971c488b84a733",
   "source_sha256": "d70ec1169148d62e5e3ebf088d257f8b0f2593b5b2acee2c8e25263968922309",

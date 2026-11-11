@@ -173,7 +173,7 @@ private class WriteReport(
 )
 
 /**
- * Card initialization navigation (docs/reports M7 plan 7.8). Rust owns every secret; this class
+ * Card initialization navigation (04 section 5.6, docs/design/页面流程.md). Rust owns every secret; this class
  * holds only opaque handles, wipeable input buffers and public progress.
  */
 class CardInitFlow internal constructor(

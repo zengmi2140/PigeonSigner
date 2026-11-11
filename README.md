@@ -1,6 +1,6 @@
 # Pigeon Signer
 
-An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内部技术简称 **OMS**（Open-source Mobile Signer）。当前只维护一个 Android 产品，包名为 `org.oms.signer`；重设计前的界面和并存包仅保留在历史记录中。
+An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内部技术简称 **OMS**（Open-source Mobile Signer）。当前只维护一个 Android 产品，包名为 `org.oms.signer`。
 
 运行在专用离线 Android 手机上的比特币 PSBT 签名器。电脑上的 Sparrow 观察钱包负责构造交易，手机通过二维码接收、独立审核并签名，再以二维码返回签名；手机与电脑日常只通过二维码交换数据。
 
@@ -9,7 +9,7 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 | 种子模式 | 每次会话扫描 SeedQR / CompactSeedQR 或用内置词表键盘输入 BIP39 助记词，可选 passphrase；秘密在 Rust 内存中处理，会话结束擦除自有缓冲区并退出进程 |
 | Satochip 卡片模式 | NFC 贴卡与 PIN 授权，日常派生与签名在卡内完成；支持卡片设置、种子生成或备份导入后的注入，以及独立恢复出厂 |
 
-两种模式共用 Rust 核心的交易审核、地址核验与逐条验签，支持 PSBT v0、账户导出及地址核验，签名支持范围见下文。手机集成屏幕、相机与 NFC，无需组装专用硬件；手机系统的复杂性和内存副本也带来额外风险，卡片模式仍依赖手机可信显示。
+两种模式共用 Rust 核心的交易审核、地址核验与逐条验签，支持 PSBT v0、账户导出及地址核验。单签支持 P2PKH、P2SH-P2WPKH、P2WPKH 与 BIP86 P2TR key-path（Taproot 仅种子与 0.16）；多签为原生 P2WSH，可按已确认描述符完整核验，或在用户确认风险后做有限验证。手机集成屏幕、相机与 NFC，无需组装专用硬件；手机系统的复杂性和内存副本也带来额外风险，卡片模式仍依赖手机可信显示。
 
 **仅供负责人及指定同事在无真实资金的测试钱包上内部测试；独立安全审计完成前不宣称可以保护真实资产。** 详细能力、使用边界、验证范围与后续事项统一见[当前状态与待办](docs/06-当前状态与待办.md)。
 
@@ -28,8 +28,7 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 | 实现接口、交易规则、二维码或卡协议 | [接口与规范](docs/04-接口与规范.md) |
 | 判断审批权限、证据或验收结论 | [审批与验收原则](docs/05-开发方法与验收原则.md) |
 | 领取任务、提交与交接 | [贡献指南](CONTRIBUTING.md)；安全报告见 [SECURITY.md](SECURITY.md) |
-| 核对页面、查看原型 | [页面流程](docs/design/页面流程.md) |
-| 追溯决定或验证依据 | [历史与证据](docs/reports/README.md)，入门无需阅读 |
+| 核对页面与用户流程 | [页面流程](docs/design/页面流程.md) |
 
 工具配置完成后可先运行 `cargo test --workspace --locked`。它只覆盖 Rust 软件测试；完整机器护栏、设备与光学验收的准备和边界见开发指南。目前仓库没有 GitHub Actions 工作流，未声明分支保护已强制执行检查。
 
@@ -39,14 +38,14 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 | --- | --- |
 | [crates/](crates/) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面工具 |
 | [app-android/](app-android/) | Kotlin / Jetpack Compose 页面、生命周期、相机、二维码与 NFC |
-| [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源与预期结果 |
+| [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源、生成器与预期结果 |
 | [ci/](ci/) | 机器护栏、设备与专用卡裁判；用途见[测试指南](docs/development/测试与验收.md#8-工具分类) |
 | [scripts/](scripts/) | Android 原生库与绑定构建 |
-| [docs/reports/](docs/reports/README.md) | 审批、历史报告与证据入口；原始历史证据和旧工具另存 `archive` 分支 |
+| [docs/](docs/) | 当前规范、开发指南与页面流程；入口见上表 |
 
-当前开发候选支持 P2PKH、P2SH-P2WPKH、P2WPKH 及 BIP86 P2TR 单签（Taproot 仅种子与 0.16），默认 P2WPKH。Seeker USB 定点检查已执行；物理扫码、真卡签名及掉卡续签仍待验收，证据范围见[当前状态](docs/06-当前状态与待办.md)。
+## 当前验证状态
 
-当前开发候选在 Android 提供原生 P2WSH 多签。完整配置须核对全部共同签名者和门限；无描述符时须确认风险后才能继续签名。软件、Seeker 定点检查、负责人贴卡反馈及待测范围见[当前状态](docs/06-当前状态与待办.md)。
+软件护栏、向量与本地 Bitcoin Core regtest 闭环可复现；内部候选包已构建并通过发布包检查。物理扫码、真卡签名、掉卡续签、部分设备生命周期与多签光学往返仍待人工验收；已有结论与未测边界逐项列在[当前状态](docs/06-当前状态与待办.md#3-已知限制与验证范围)。构建通过或负责人确认不自动升级为完整功能验收。
 
 ## 未来方向
 

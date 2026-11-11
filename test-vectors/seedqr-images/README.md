@@ -2,7 +2,7 @@
 
 > 读者：实现与审查 `oms-signer-seed` 图像解码的人
 
-审批见 `../../docs/reports/审批记录.md` A-009。载荷与预期词序号以 `../seedqr/seedqr-cases.json` 为准。
+载荷与预期词序号以 `../seedqr/seedqr-cases.json` 为准；修改图片或预期前按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批。
 
 这里的 `.luma` 是 SeedSigner 规范 PNG 转成的 240×240 原始 8 位亮度数据，与 Android 相机交给 Rust 的 Y 平面格式相同。图片属于 SeedSigner（MIT，许可证见 `../qr/SeedSigner-LICENSE.txt`）。只保留四张：12 词与 24 词各一张 standard、一张 compact。
 
@@ -24,4 +24,4 @@ java ToLuma.java <seedsigner-checkout> . \
   docs/seed_qr/img/vector1_compact_24word.png ff11adb82fd84a798be337d4c3655c232087a520e19bf364cbad130c1cca2fc2 vector1_compact
 ```
 
-`ToLuma.java` 只用 JDK 标准库，先核对 PNG sha256。生成结果与阶段 0.5 用 Pillow 转换的 `vector4_standard`、`vector1_compact` 逐字节一致。
+`ToLuma.java` 只用 JDK 标准库，先核对 PNG sha256。生成结果与早期用 Pillow 转换的 `vector4_standard`、`vector1_compact` 逐字节一致。

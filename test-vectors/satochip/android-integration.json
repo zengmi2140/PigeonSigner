@@ -6,11 +6,11 @@
     {"id": "signer-and-platform-contract", "path": "docs/04-接口与规范.md#1-2"},
     {"id": "wallet-and-session-contract", "path": "docs/04-接口与规范.md#3.3"},
     {"id": "satochip-protocol-contract", "path": "docs/04-接口与规范.md#5"},
-    {"id": "m5-stage-boundary", "path": "docs/reports/archive/planning/06-实施计划-历史.md#阶段-5手机卡片后端与内部候选版m5"},
-    {"id": "m4-card-lifecycle", "path": "docs/reports/archive/stage4/阶段4-卡片交互与桌面协议层.md#48-全套回归与-m5-交接"}
+    {"id": "ui-card-entry", "path": "docs/design/页面流程.md"},
+    {"id": "card-session-lifecycle", "path": "docs/04-接口与规范.md#1-signer-契约"}
   ],
   "cases": [
-    {"id": "no_nfc_keeps_seed_mode", "source": "m5-stage-boundary", "trigger": "Open the app on a device without NFC hardware.", "expect": "The card entry is unavailable with a clear explanation; the seed mode remains usable."},
+    {"id": "no_nfc_keeps_seed_mode", "source": "ui-card-entry", "trigger": "Open the app on a device without NFC hardware.", "expect": "The card entry is unavailable with a clear explanation; the seed mode remains usable."},
     {"id": "channel_roundtrip_preserves_apdu_and_status", "source": "signer-and-platform-contract", "trigger": "A platform channel returns data followed by SW1 and SW2.", "expect": "The byte bridge returns every response byte unchanged and assigns no protocol meaning to it."},
     {"id": "channel_errors_fail_closed", "source": "signer-and-platform-contract", "trigger": "The platform reports not-connected, disconnected, timeout, or transport failure.", "expect": "The corresponding ChannelError crosses FFI without becoming success; the current operation is rejected."},
     {"id": "channel_close_is_idempotent", "source": "signer-and-platform-contract", "trigger": "Close a channel more than once, then request a transmit.", "expect": "Closing is safe to repeat and later transmit reports NotConnected without reaching IsoDep."},
@@ -38,6 +38,6 @@
     {"id": "rotation_does_not_repeat_authorization", "source": "threat-model-card", "trigger": "Recreate the Android activity due to screen rotation during a card page.", "expect": "Do not send another PIN/APDU, duplicate a signer operation, or end a valid foreground session solely because of rotation."},
     {"id": "background_ends_card_authorization", "source": "threat-model-card", "trigger": "The card session enters background or the device locks.", "expect": "Clear PIN material, including the session PIN, and close the authorized channel; never silently restore signing authorization on return."},
     {"id": "process_restart_restores_no_wallet_or_card_authorization", "source": "wallet-and-session-contract", "trigger": "End the session or kill and restart the app process.", "expect": "Start without a current wallet, transaction Flow, PIN, or card authorization; require a new session."},
-    {"id": "stale_tag_event_cannot_reopen_channel", "source": "m4-card-lifecycle", "trigger": "A tag discovery callback from a prior authorization generation arrives after cancellation or replacement.", "expect": "Discard it; it cannot reconnect the old session or send an APDU."}
+    {"id": "stale_tag_event_cannot_reopen_channel", "source": "card-session-lifecycle", "trigger": "A tag discovery callback from a prior authorization generation arrives after cancellation or replacement.", "expect": "Discard it; it cannot reconnect the old session or send an APDU."}
   ]
 }

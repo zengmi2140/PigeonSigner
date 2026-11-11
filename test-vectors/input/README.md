@@ -2,7 +2,7 @@
 
 > **读者**：实现与验证 Android 秘密输入边界的人
 
-审批见 `../../docs/reports/审批记录.md` A-022/A-023，来源、固定 commit、文件摘要和二进制格式以 `sources.json` 为准。
+来源、固定 commit、文件摘要和二进制格式以 `sources.json` 为准；修改来源或预期前按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批。
 
 - 产品资源 `app-android/src/main/assets/bip39-english.txt` 是规范原始英文词表，随附 MIT 许可。它是全部 2048 个公开词，不是某个测试助记词的词序列。
 - `utf8.bin` 由项目外的 CPython 内置 UTF-8 编码器产生，覆盖标量的 1–4 字节边界、NUL、重音的组合/分解原始输入。它只裁定传输字节，不裁定种子派生或 NFKD 规范化。

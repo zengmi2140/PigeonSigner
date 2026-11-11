@@ -37,7 +37,7 @@
     },
     {
       "path": "bip/bip84.json",
-      "sha256": "538817547fc7c21e48669149a46e093cf0614762585caf3378f19931dffe4140",
+      "sha256": "c2dc75a1b2f8aab2e2f843546a423331c92baf46ea3ce887ebc98baf223eea87",
       "source_commit": "c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1",
       "case_ids": []
     },

@@ -1,5 +1,5 @@
 {
-  "status": "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-012",
+  "status": "approved under docs/05 section 2.1; A-012, approval history in Git",
   "source": "https://github.com/bitcoin/bips/blob/master/bip-0143.mediawiki (Example: Native P2WPKH)",
   "source_commit": "c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1",
   "source_sha256": "62bc71351563e68baeb12643c68355d217953ae9eb6a6e68b2b0323275b6beec",

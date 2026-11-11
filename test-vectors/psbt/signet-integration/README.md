@@ -1,8 +1,8 @@
 # Signet 桌面闭环验收夹具
 
-> **读者**：复核阶段 2.9 的负责人及 Agent
+> **读者**：复核 Signet 公开集成夹具的负责人与开发者
 
-本组输入由 Sparrow 2.5.2 使用 `OMS Signet Integration` 的现有 1000 sat UTXO 构造。负责人已授权该钱包种子成为公开测试夹具，词序号只位于 `oms-signer-seed-testing`，审批 A-014；此目录只保存公开账户、交易、签名与裁判记录。
+本组输入由 Sparrow 2.5.2 使用 `OMS Signet Integration` 的现有 1000 sat UTXO 构造。负责人已授权该钱包种子成为公开测试夹具，词序号只位于 `oms-signer-seed-testing`；此目录只保存公开账户、交易、签名与裁判记录。
 
 ## 来源与预期
 

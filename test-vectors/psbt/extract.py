@@ -22,7 +22,7 @@ from pathlib import Path
 BIPS_COMMIT = "c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1"
 SEEDSIGNER_COMMIT = "e92c4ea60d36dec8a2dec978bac1100e3dbe5892"
 SHIELDSIGNER_COMMIT = "9cd8d6f02188dfd3e91224b6f0971c488b84a733"
-STATUS = "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-012"
+STATUS = "approved under docs/05 section 2.1; A-012, approval history in Git"
 SCOPE = "Public test data only; never fund these keys"
 
 SOURCES = {

@@ -20,7 +20,7 @@ SOURCES = {
 }
 BIPS_COMMIT = "c0c5aea41e6a334d34db4ca87ae53bbfd7f268d1"
 MNEMONIC_COMMIT = "b57a5ad77a981e743f4167ab2f7927a55c1e82a8"
-STATUS = "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-008"
+STATUS = "approved under docs/05 section 2.1; A-008, approval history in Git"
 SCOPE = "Public official vectors only; never fund these keys"
 
 

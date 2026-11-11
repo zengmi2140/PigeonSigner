@@ -1,6 +1,6 @@
 # oms-cli account 与 Ian Coleman 离线比对
 
-> 读者：验收阶段 1 `oms-cli account` 的人
+> 读者：验收 `oms-cli account` 的人
 
 由 AI（Droid）操作，按 `../../docs/05-开发方法与验收原则.md` 第 2.1 节的裁判规则执行。
 
@@ -19,11 +19,11 @@
 
 ## 重新运行
 
-M7 的 `m7-account.json` 使用 A-014 已公开词序号；`generate-m7.py` 在无网络 API 的 Node VM 中运行 [来源清单](sources.json) 指定的固定 Coleman bundle，词表身份引用[既有 input 来源清单](../input/sources.json)，输出 signet 账户与 `/0/0` 公钥。它与既有 Sparrow 观察钱包快照及 Sparrow 导出 PSBT 的公开派生信息核对；这是复用历史证据，不是本次用助记词重新导入 Sparrow，也不把当前 `toolchain.json` 政策值改写成历史来源。复现：`python3 test-vectors/ian-coleman/generate-m7.py [输出文件]`。审批见 A-068。
+M7 的 `m7-account.json` 使用 A-014 已公开词序号；`generate-m7.py` 在无网络 API 的 Node VM 中运行 [来源清单](sources.json) 指定的固定 Coleman bundle，词表身份引用[既有 input 来源清单](../input/sources.json)，输出 signet 账户与 `/0/0` 公钥。它与既有 Sparrow 观察钱包快照及 Sparrow 导出 PSBT 的公开派生信息核对；这是复用历史证据，不是本次用助记词重新导入 Sparrow，也不把当前 `toolchain.json` 政策值改写成历史来源。复现：`python3 test-vectors/ian-coleman/generate-m7.py [输出文件]`。
 
-`m7-browser-account.json` 是同一输入实际操作 Coleman 0.5.6 浏览器界面的原始公开输出；`generate-m7-browser.py` 使用已安装的 Playwright Chromium，浏览器上下文离线，并拦截所有非 `file://` 请求。脚本按 [来源清单](sources.json) 及[既有 input 来源清单](../input/sources.json) 校验工具与词表，把 vpub 转为 tpub、从根公钥计算指纹，与 `m7-account.json` 和既有 Sparrow 证据比对。两次生成逐字节一致；零外部请求。复现：`python3 test-vectors/ian-coleman/generate-m7-browser.py [输出文件]`。审批见 A-070。
+`m7-browser-account.json` 是同一输入实际操作 Coleman 0.5.6 浏览器界面的原始公开输出；`generate-m7-browser.py` 使用已安装的 Playwright Chromium，浏览器上下文离线，并拦截所有非 `file://` 请求。脚本按 [来源清单](sources.json) 及[既有 input 来源清单](../input/sources.json) 校验工具与词表，把 vpub 转为 tpub、从根公钥计算指纹，与 `m7-account.json` 和既有 Sparrow 证据比对。两次生成逐字节一致；零外部请求。复现：`python3 test-vectors/ian-coleman/generate-m7-browser.py [输出文件]`。
 
-`card-entropy-oracle.cjs` 供 `../bip/generate-card-entropy-mix.py` 调用：在无网络 API 的 Node VM 中运行来源清单指定的固定 bundle 内的 jsbip39、sjcl、英文词表与 bitcoinjs，把 32 字节熵转为 24 词、种子和 Signet 账户（A-107）。词表固定身份见[既有 input 来源清单](../input/sources.json)。
+`card-entropy-oracle.cjs` 供 `../bip/generate-card-entropy-mix.py` 调用：在无网络 API 的 Node VM 中运行来源清单指定的固定 bundle 内的 jsbip39、sjcl、英文词表与 bitcoinjs，把 32 字节熵转为 24 词、种子和 Signet 账户。词表固定身份见[既有 input 来源清单](../input/sources.json)。
 
 词表来源记录中的 python-mnemonic commit 与运行时 Git checkout 核验分别解释。共享 helper 核对词表字节数与 SHA；两个 M7 生成器只读取词表文件，原本不要求 Git checkout，本轮也不新增该要求。原本执行 python-mnemonic Python 模块并核对 Git HEAD 的生成器保留原检查，不能把读取来源字段写成已实测 checkout。
 

@@ -1,5 +1,5 @@
 {
-  "status": "approved by AI under docs/05 section 2.1; see docs/reports/审批记录.md A-012",
+  "status": "approved under docs/05 section 2.1; A-012, approval history in Git",
   "source": "https://github.com/SeedSigner/seedsigner tests/psbt_testing_util.py and tests/test_psbt_parser.py",
   "source_commit": "e92c4ea60d36dec8a2dec978bac1100e3dbe5892",
   "source_sha256": {
