@@ -1783,3 +1783,386 @@ fn session_end_erases_the_session_pin() {
         Err(crate::SessionError::SessionEnded)
     );
 }
+
+// Locked-card boundary: a card of the other protocol version, or a card whose
+// handshake is not signed by the locked Authentikey, is refused before any PIN
+// APDU. The PIN only ever travels inside PROCESS_SECURE_CHANNEL (or as a plain
+// VERIFY_PIN), so the absence of both commands proves it was never sent.
+
+const SATOCHIP_CLA: u8 = 0xB0;
+const INS_VERIFY_PIN: u8 = 0x42;
+const INS_INIT_SECURE_CHANNEL: u8 = 0x81;
+const INS_PROCESS_SECURE_CHANNEL: u8 = 0x82;
+
+#[derive(Default)]
+struct RecordingCardState {
+    replies: Mutex<std::collections::VecDeque<Vec<u8>>>,
+    commands: Mutex<Vec<Vec<u8>>>,
+    closed: AtomicBool,
+}
+
+impl RecordingCardState {
+    fn commands(&self) -> Vec<Vec<u8>> {
+        self.commands.lock().expect("commands").clone()
+    }
+
+    fn sent(&self, ins: u8) -> bool {
+        self.commands()
+            .iter()
+            .any(|apdu| apdu.len() >= 2 && apdu[0] == SATOCHIP_CLA && apdu[1] == ins)
+    }
+
+    fn sent_pin(&self) -> bool {
+        self.sent(INS_VERIFY_PIN) || self.sent(INS_PROCESS_SECURE_CHANNEL)
+    }
+}
+
+struct RecordingCard(Arc<RecordingCardState>);
+
+impl CardChannel for RecordingCard {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        self.0.commands.lock().expect("commands").push(apdu);
+        self.0
+            .replies
+            .lock()
+            .expect("replies")
+            .pop_front()
+            .ok_or(CardChannelError::Transport)
+    }
+
+    fn is_connected(&self) -> bool {
+        !self.0.closed.load(Ordering::SeqCst)
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PresentedCard {
+    V0_12,
+    V0_16,
+}
+
+impl PresentedCard {
+    fn profile(self) -> crate::CardProfile {
+        match self {
+            Self::V0_12 => crate::CardProfile::V0_12,
+            Self::V0_16 => crate::CardProfile::V0_16,
+        }
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::V0_12 => Self::V0_16,
+            Self::V0_16 => Self::V0_12,
+        }
+    }
+
+    /// APDUs sent while selecting and identifying the card version.
+    fn select_commands(self) -> usize {
+        match self {
+            Self::V0_12 => 2, // SELECT with empty data, then GET_STATUS
+            Self::V0_16 => 1, // SELECT returns the status
+        }
+    }
+
+    /// Public synthetic replies up to and including INIT_SECURE_CHANNEL.
+    fn replies(self) -> Vec<Vec<u8>> {
+        match self {
+            Self::V0_12 => vec![
+                vec![0x90, 0x00],
+                ok_reply(json_hex(
+                    SIGNER_VECTORS_V012,
+                    &["status", "response_data_supported_profile"],
+                )),
+                ok_reply(json_hex(
+                    CRYPTO_VECTORS_V012,
+                    &["handshake", "response_payload"],
+                )),
+            ],
+            Self::V0_16 => vec![
+                ok_reply(json_hex(SIGNER_VECTORS_V016, &["status_supported"])),
+                ok_reply(json_hex(
+                    SIGNER_VECTORS_V016,
+                    &["channels", "first_tap", "response_hex"],
+                )),
+            ],
+        }
+    }
+
+    /// The Authentikey that signed `replies()`' handshake.
+    fn authentikey(self) -> [u8; 33] {
+        let (vectors, path): (&str, &[&str]) = match self {
+            Self::V0_12 => (
+                SIGNER_VECTORS_V012,
+                &["identity", "authentikey_public_key_compressed"],
+            ),
+            Self::V0_16 => (
+                SIGNER_VECTORS_V016,
+                &["identity", "authentikey_public_key_compressed"],
+            ),
+        };
+        json_hex(vectors, path).try_into().expect("compressed key")
+    }
+}
+
+const SIGNER_VECTORS_V012: &str =
+    include_str!("../../../../test-vectors/satochip/signer-vectors.json");
+const CRYPTO_VECTORS_V012: &str =
+    include_str!("../../../../test-vectors/satochip/crypto-vectors.json");
+const FIRST_USE_VECTORS_V012: &str =
+    include_str!("../../../../test-vectors/satochip/first-use-vectors.json");
+const SIGNER_VECTORS_V016: &str =
+    include_str!("../../../../test-vectors/satochip/v0.16/signer-vectors.json");
+
+fn json_hex(vectors: &str, path: &[&str]) -> Vec<u8> {
+    let data: serde_json::Value = serde_json::from_str(vectors).expect("vector JSON");
+    let mut value = &data;
+    for segment in path {
+        value = &value[*segment];
+    }
+    let hex = value.as_str().expect("hex string");
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("hex byte"))
+        .collect()
+}
+
+fn ok_reply(mut data: Vec<u8>) -> Vec<u8> {
+    data.extend([0x90, 0x00]);
+    data
+}
+
+/// A valid Authentikey that signed none of the handshakes above.
+fn foreign_authentikey() -> [u8; 33] {
+    json_hex(
+        FIRST_USE_VECTORS_V012,
+        &["mismatched_identity", "authentikey_public_key_compressed"],
+    )
+    .try_into()
+    .expect("compressed key")
+}
+
+fn recording_card(card: PresentedCard) -> (Arc<RecordingCardState>, Arc<CardChannelAdapter>) {
+    let state = Arc::new(RecordingCardState::default());
+    *state.replies.lock().expect("replies") = card.replies().into();
+    let adapter = CardChannelAdapter::new(Box::new(RecordingCard(Arc::clone(&state))));
+    (state, adapter)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum LockedEntry {
+    SessionIdentity,
+    WalletEnteredPin,
+    WalletSessionPin,
+}
+
+const LOCKED_ENTRIES: [LockedEntry; 3] = [
+    LockedEntry::SessionIdentity,
+    LockedEntry::WalletEnteredPin,
+    LockedEntry::WalletSessionPin,
+];
+
+/// Authorizes `channel` against a session locked to `locked_key` and
+/// `locked_profile`; wallet entries also report whether the session PIN
+/// survived the attempt.
+fn authorize_locked(
+    entry: LockedEntry,
+    locked_key: [u8; 33],
+    locked_profile: crate::CardProfile,
+    channel: Arc<CardChannelAdapter>,
+) -> (Result<(), crate::SessionError>, Option<bool>) {
+    match entry {
+        LockedEntry::SessionIdentity => {
+            let signer: Arc<dyn Signer> = Arc::new(TestSeedSigner::new());
+            let authorization = CardAuthorization::new(
+                signer,
+                CardChannelAdapter::new(Box::new(ProbeChannel(Arc::new(ProbeState::default())))),
+                || {},
+            );
+            let tap = crate::CardTapAuthorization::from_authorization_with_profile_for_test(
+                authorization,
+                locked_key,
+                None,
+                locked_profile,
+            );
+            let result = tap
+                .identity()
+                .authorize(channel, pin_request(b"1234".to_vec()))
+                .map(|_| ());
+            (result, None)
+        }
+        LockedEntry::WalletEnteredPin | LockedEntry::WalletSessionPin => {
+            let seed = TestSeedSigner::new();
+            let backend =
+                CardBackend::with_profile(locked_key, Some(session_pin()), locked_profile);
+            let wallet = wallet_with_card_backend(&seed, backend);
+            let result = match entry {
+                LockedEntry::WalletEnteredPin => {
+                    wallet.install_card_authorization(channel, pin_request(b"1234".to_vec()))
+                }
+                _ => wallet.install_card_authorization_with_session_pin(channel),
+            };
+            let retained = wallet.has_card_session_pin().expect("live session");
+            wallet.end_session();
+            (result, Some(retained))
+        }
+    }
+}
+
+#[test]
+fn first_use_rejects_a_card_of_the_other_version_before_the_pin() {
+    for selected in [PresentedCard::V0_12, PresentedCard::V0_16] {
+        let presented = selected.other();
+        let (state, channel) = recording_card(presented);
+        assert_eq!(
+            crate::CardTapAuthorization::first_use_for_profile(
+                channel,
+                pin_request(b"1234".to_vec()),
+                selected.profile(),
+            )
+            .err(),
+            Some(crate::SessionError::CardProfileMismatch),
+            "selected {selected:?}, presented {presented:?}"
+        );
+        assert_eq!(state.commands().len(), presented.select_commands());
+        assert!(!state.sent(INS_INIT_SECURE_CHANNEL));
+        assert!(!state.sent_pin());
+        assert!(state.closed.load(Ordering::SeqCst));
+    }
+}
+
+#[test]
+fn locked_session_rejects_a_card_of_the_other_version_before_the_pin() {
+    for locked in [PresentedCard::V0_12, PresentedCard::V0_16] {
+        let presented = locked.other();
+        for entry in LOCKED_ENTRIES {
+            let (state, channel) = recording_card(presented);
+            // Same Authentikey as the presented card: only the version differs.
+            let (result, retained) =
+                authorize_locked(entry, presented.authentikey(), locked.profile(), channel);
+            let case = format!("{entry:?}, locked {locked:?}, presented {presented:?}");
+            assert_eq!(
+                result,
+                Err(crate::SessionError::CardProfileMismatch),
+                "{case}"
+            );
+            assert_eq!(
+                state.commands().len(),
+                presented.select_commands(),
+                "{case}"
+            );
+            assert!(!state.sent(INS_INIT_SECURE_CHANNEL), "{case}");
+            assert!(!state.sent_pin(), "{case}");
+            assert!(state.closed.load(Ordering::SeqCst), "{case}");
+            assert_ne!(
+                retained,
+                Some(true),
+                "{case}: a card verdict erases the PIN"
+            );
+        }
+    }
+}
+
+#[test]
+fn locked_session_rejects_a_foreign_handshake_before_the_pin() {
+    for card in [PresentedCard::V0_12, PresentedCard::V0_16] {
+        for entry in LOCKED_ENTRIES {
+            let (state, channel) = recording_card(card);
+            let (result, retained) =
+                authorize_locked(entry, foreign_authentikey(), card.profile(), channel);
+            let case = format!("{entry:?}, {card:?}");
+            assert_eq!(
+                result,
+                Err(crate::SessionError::CardSecurityFailure),
+                "{case}"
+            );
+            assert_eq!(state.commands().len(), card.select_commands() + 1, "{case}");
+            assert!(state.sent(INS_INIT_SECURE_CHANNEL), "{case}");
+            assert!(!state.sent_pin(), "{case}");
+            assert!(state.closed.load(Ordering::SeqCst), "{case}");
+            assert_ne!(
+                retained,
+                Some(true),
+                "{case}: a card verdict erases the PIN"
+            );
+        }
+    }
+}
+
+/// Control for the two tests above: with the matching Authentikey and version
+/// the same replies pass the identity check and the next APDU carries the PIN,
+/// so their "no PIN sent" assertions are not vacuous.
+#[test]
+fn locked_session_sends_the_pin_only_after_the_locked_handshake_verifies() {
+    for card in [PresentedCard::V0_12, PresentedCard::V0_16] {
+        for entry in LOCKED_ENTRIES {
+            let (state, channel) = recording_card(card);
+            let (result, _) = authorize_locked(entry, card.authentikey(), card.profile(), channel);
+            let case = format!("{entry:?}, {card:?}");
+            // The scripted card has no reply for the PIN command.
+            assert_eq!(
+                result,
+                Err(crate::SessionError::CardChannelFailed),
+                "{case}"
+            );
+            let commands = state.commands();
+            assert_eq!(commands.len(), card.select_commands() + 2, "{case}");
+            assert_eq!(
+                commands.last().map(|apdu| apdu[1]),
+                Some(INS_PROCESS_SECURE_CHANNEL),
+                "{case}"
+            );
+            assert!(state.closed.load(Ordering::SeqCst), "{case}");
+        }
+    }
+}
+
+#[test]
+fn session_pin_tap_without_a_session_pin_sends_nothing_for_either_version() {
+    for card in [PresentedCard::V0_12, PresentedCard::V0_16] {
+        let seed = TestSeedSigner::new();
+        let backend = CardBackend::with_profile(card.authentikey(), None, card.profile());
+        let wallet = wallet_with_card_backend(&seed, backend);
+        let (state, channel) = recording_card(card);
+        assert_eq!(
+            wallet.install_card_authorization_with_session_pin(channel),
+            Err(crate::SessionError::CardAuthorizationRequired),
+            "{card:?}"
+        );
+        assert!(state.commands().is_empty(), "{card:?}");
+        assert!(state.closed.load(Ordering::SeqCst), "{card:?}");
+        wallet.end_session();
+    }
+}
+
+#[test]
+fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
+    use oms_signer_satochip::SatochipError;
+    for (error, expected) in [
+        (
+            SatochipError::ProfileMismatch,
+            crate::SessionError::CardProfileMismatch,
+        ),
+        (
+            SatochipError::IdentityMismatch,
+            crate::SessionError::InvalidCardIdentity,
+        ),
+        (
+            SatochipError::InvalidAuthentikey,
+            crate::SessionError::InvalidCardIdentity,
+        ),
+        (
+            SatochipError::InvalidSignature,
+            crate::SessionError::CardSecurityFailure,
+        ),
+    ] {
+        assert_eq!(crate::backend::map_card_error(error), expected, "{error:?}");
+    }
+}

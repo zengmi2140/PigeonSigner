@@ -212,11 +212,26 @@ impl CardTapAuthorization {
         authentikey: [u8; 33],
         pin: Option<SessionPin>,
     ) -> Arc<Self> {
+        Self::from_authorization_with_profile_for_test(
+            authorization,
+            authentikey,
+            pin,
+            CardProfile::V0_12,
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_authorization_with_profile_for_test(
+        authorization: Arc<CardAuthorization>,
+        authentikey: [u8; 33],
+        pin: Option<SessionPin>,
+        profile: CardProfile,
+    ) -> Arc<Self> {
         Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
             authentikey,
-            profile: CardProfile::V0_12,
+            profile,
             pin: Mutex::new(pin),
         })
     }
