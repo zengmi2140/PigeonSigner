@@ -3,7 +3,7 @@
 use super::CardIdentity;
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
-use crate::{CardChannelAdapter, CardModel, SessionError};
+use crate::{AccountType, CardChannelAdapter, CardModel, CardModelInfo, SessionError};
 use oms_signer_api::{CardChannel as SignerCardChannel, ChannelError, Signer};
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipError, SatochipSigner, SecretPin};
 use std::sync::Arc;
@@ -71,12 +71,41 @@ pub(crate) fn authorize_locked(
     authorize_card(channel, secret, identity)
 }
 
+/// Satochip PIN length, the same for 0.12 and 0.16.
+const PIN_MIN_LENGTH: u8 = 4;
+const PIN_MAX_LENGTH: u8 = 16;
+
 /// Satochip PIN format, the same for 0.12 and 0.16: 4 to 16 ASCII digits.
 pub(crate) fn check_pin(pin: &[u8]) -> Result<(), SessionError> {
-    if (4..=16).contains(&pin.len()) && pin.iter().all(u8::is_ascii_digit) {
+    if (usize::from(PIN_MIN_LENGTH)..=usize::from(PIN_MAX_LENGTH)).contains(&pin.len())
+        && pin.iter().all(u8::is_ascii_digit)
+    {
         Ok(())
     } else {
         Err(SessionError::InvalidPin)
+    }
+}
+
+/// Rules the shell needs before the first tap: the PIN bounds, the account
+/// types to offer, and whether the first PIN must precede a locked identity.
+/// Both Satochip versions send the PIN before `0xAD` can be compared, so
+/// `pin_before_identity` stays true even though 0.16 recovers an unauthenticated
+/// Authentikey from the handshake (docs/02 section 5, docs/04 section 3.5).
+pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
+    let mut account_types = vec![
+        AccountType::P2pkh,
+        AccountType::P2shP2wpkh,
+        AccountType::P2wpkh,
+    ];
+    if model == CardModel::SatochipV0_16 {
+        account_types.push(AccountType::P2tr);
+    }
+    account_types.push(AccountType::P2wsh);
+    CardModelInfo {
+        pin_min_length: PIN_MIN_LENGTH,
+        pin_max_length: PIN_MAX_LENGTH,
+        account_types,
+        pin_before_identity: true,
     }
 }
 

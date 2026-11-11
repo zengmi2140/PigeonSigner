@@ -34,7 +34,19 @@ pub struct CardTapAuthorization {
 impl CardSessionIdentity {
     /// Compressed SEC1 Authentikey, public and shown only for this session.
     pub fn authentikey(&self) -> Vec<u8> {
-        // A new card family must decide here what this session shows.
+        self.identity_public_key()
+    }
+
+    /// The card model this session locked on its first tap.
+    pub fn model(&self) -> CardModel {
+        // A new card family must decide here what this session reports.
+        let CardIdentity::Satochip { model, .. } = self.identity;
+        model
+    }
+
+    /// Public compressed key of the locked identity, for display only. Trust
+    /// decisions stay inside Rust; this value cannot rebuild an identity.
+    pub fn identity_public_key(&self) -> Vec<u8> {
         let CardIdentity::Satochip { authentikey, .. } = self.identity;
         authentikey.to_vec()
     }

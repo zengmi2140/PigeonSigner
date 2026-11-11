@@ -30,7 +30,8 @@ pub use secret::{
 };
 pub use types::{
     AccountExportView, AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork,
-    CardModel, CardRandomAvailability, ImportStep, MultisigPreview, SessionError, WalletSnapshot,
+    CardModel, CardModelInfo, CardRandomAvailability, ImportStep, MultisigPreview, SessionError,
+    WalletSnapshot, card_model_info,
 };
 
 use zeroizing_alloc::ZeroAlloc;

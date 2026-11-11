@@ -758,6 +758,8 @@ external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_card_model_info(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_cancel(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_confirm(
@@ -775,6 +777,10 @@ external fun uniffi_oms_ffi_checksum_method_cardresetsession_verify(
 external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authentikey(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_authorize(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_identity_public_key(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardsessionidentity_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardtapauthorization_identity(
 ): Int
@@ -1026,6 +1032,8 @@ external fun uniffi_oms_ffi_checksum_constructor_passphraseinput_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_pendingcardpin_new_for_model(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_candidate(
@@ -1111,6 +1119,10 @@ external fun uniffi_oms_ffi_fn_method_cardsessionidentity_authentikey(`ptr`: Lon
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsessionidentity_authorize(`ptr`: Long,`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_method_cardsessionidentity_identity_public_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardsessionidentity_model(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_cardtapauthorization(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_free_cardtapauthorization(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1315,6 +1327,8 @@ external fun uniffi_oms_ffi_fn_free_pendingcardpin(`handle`: Long,uniffi_out_err
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_pendingcardpin_new(`pin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_constructor_pendingcardpin_new_for_model(`pin`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_pendingcardpin_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_clone_seedentry(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1426,6 +1440,8 @@ external fun uniffi_oms_ffi_fn_func_inspect_initialization_card(`channel`: Long,
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_card_model_info(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun ffi_oms_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1558,6 +1574,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_func_card_model_info() != 49946) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardresetsession_cancel() != 5163) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1583,6 +1602,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsessionidentity_authorize() != 19915) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsessionidentity_identity_public_key() != 52437) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardsessionidentity_model() != 59035) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardtapauthorization_identity() != 29090) {
@@ -1958,6 +1983,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_pendingcardpin_new() != 25364) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_pendingcardpin_new_for_model() != 62913) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_seedentry_new() != 16412) {
@@ -4928,6 +4956,17 @@ public interface CardSessionIdentityInterface {
      */
     fun `authorize`(`channel`: CardChannelAdapter, `pin`: PendingCardPin): CardTapAuthorization
 
+    /**
+     * Public compressed key of the locked identity, for display only. Trust
+     * decisions stay inside Rust; this value cannot rebuild an identity.
+     */
+    fun `identityPublicKey`(): kotlin.ByteArray
+
+    /**
+     * The card model this session locked on its first tap.
+     */
+    fun `model`(): CardModel
+
     companion object
 }
 
@@ -5060,6 +5099,39 @@ open class CardSessionIdentity: Disposable, AutoCloseable, CardSessionIdentityIn
     UniffiLib.uniffi_oms_ffi_fn_method_cardsessionidentity_authorize(
         it,
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Public compressed key of the locked identity, for display only. Trust
+     * decisions stay inside Rust; this value cannot rebuild an identity.
+     */override fun `identityPublicKey`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsessionidentity_identity_public_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * The card model this session locked on its first tap.
+     */override fun `model`(): CardModel {
+            return FfiConverterTypeCardModel.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardsessionidentity_model(
+        it,
+        _status)
 }
     }
     )
@@ -6616,11 +6688,25 @@ open class PendingCardPin: Disposable, AutoCloseable, PendingCardPinInterface
 
 
 
+    companion object {
 
     /**
-     * @suppress
+     * Checks the PIN against the named card model. A rejected PIN never
+     * reaches the session: the zeroizing buffer is erased on the way out.
      */
-    companion object
+    @Throws(SessionException::class) fun `newForModel`(`pin`: kotlin.ByteArray, `model`: CardModel): PendingCardPin {
+            return FfiConverterTypePendingCardPin.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_pendingcardpin_new_for_model(
+
+        FfiConverterByteArray.lower(`pin`),FfiConverterTypeCardModel.lower(`model`),_status)
+}
+    )
+    }
+
+
+
+    }
 
 }
 
@@ -8617,6 +8703,66 @@ public object FfiConverterTypeCardInitAccount: FfiConverterRustBuffer<CardInitAc
             FfiConverterByteArray.write(value.`masterFingerprint`, buf)
             FfiConverterString.write(value.`accountXpub`, buf)
             FfiConverterByteArray.write(value.`child00PublicKey`, buf)
+    }
+}
+
+
+
+/**
+ * Rules a shell needs before the first tap of a session. The card's own
+ * capabilities still decide what it accepts after that tap.
+ */
+data class CardModelInfo (
+    var `pinMinLength`: kotlin.UByte
+    ,
+    var `pinMaxLength`: kotlin.UByte
+    ,
+    /**
+     * Account types offered before the tap, in display order; the upper bound
+     * of what the card reports once it is authorized.
+     */
+    var `accountTypes`: List<AccountType>
+    ,
+    /**
+     * True when the first tap must send the PIN before a card identity can be
+     * locked, so the first-PIN risk notice has to precede it.
+     */
+    var `pinBeforeIdentity`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardModelInfo: FfiConverterRustBuffer<CardModelInfo> {
+    override fun read(buf: ByteBuffer): CardModelInfo {
+        return CardModelInfo(
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterSequenceTypeAccountType.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardModelInfo) = (
+            FfiConverterUByte.allocationSize(value.`pinMinLength`) +
+            FfiConverterUByte.allocationSize(value.`pinMaxLength`) +
+            FfiConverterSequenceTypeAccountType.allocationSize(value.`accountTypes`) +
+            FfiConverterBoolean.allocationSize(value.`pinBeforeIdentity`)
+    )
+
+    override fun write(value: CardModelInfo, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`pinMinLength`, buf)
+            FfiConverterUByte.write(value.`pinMaxLength`, buf)
+            FfiConverterSequenceTypeAccountType.write(value.`accountTypes`, buf)
+            FfiConverterBoolean.write(value.`pinBeforeIdentity`, buf)
     }
 }
 
@@ -12309,6 +12455,16 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_qr_budget(
 
         _status)
+}
+    )
+    }
+
+ fun `cardModelInfo`(`model`: CardModel): CardModelInfo {
+            return FfiConverterTypeCardModelInfo.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_card_model_info(
+
+        FfiConverterTypeCardModel.lower(`model`),_status)
 }
     )
     }

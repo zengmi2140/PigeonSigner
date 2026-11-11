@@ -6,7 +6,7 @@ pub(crate) mod satochip;
 
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
-use crate::{CardChannelAdapter, CardModel, SessionError};
+use crate::{CardChannelAdapter, CardModel, CardModelInfo, SessionError};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -22,11 +22,24 @@ pub(crate) enum CardIdentity {
     },
 }
 
-/// PIN format checked when the user submits a PIN. The card model is not
-/// known yet at that point, so every PIN uses the Satochip rule, which is the
-/// same for 0.12 and 0.16.
+/// PIN format checked when the user submits a PIN without naming the card
+/// model. The legacy constructor keeps the Satochip rule until P2 removes it.
 pub(crate) fn check_pending_pin(pin: &[u8]) -> Result<(), SessionError> {
-    satochip::check_pin(pin)
+    check_pin_for(CardModel::SatochipV0_12, pin)
+}
+
+/// PIN format for a named card model.
+pub(crate) fn check_pin_for(model: CardModel, pin: &[u8]) -> Result<(), SessionError> {
+    match model {
+        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => satochip::check_pin(pin),
+    }
+}
+
+/// Rules the shell reads before the first tap of a session.
+pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
+    match model {
+        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => satochip::model_info(model),
+    }
 }
 
 /// First tap of a session: authorizes with `pin` and returns the identity to

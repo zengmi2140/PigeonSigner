@@ -43,6 +43,25 @@ pub enum CardModel {
     SatochipV0_16,
 }
 
+/// Rules a shell needs before the first tap of a session. The card's own
+/// capabilities still decide what it accepts after that tap.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CardModelInfo {
+    pub pin_min_length: u8,
+    pub pin_max_length: u8,
+    /// Account types offered before the tap, in display order; the upper bound
+    /// of what the card reports once it is authorized.
+    pub account_types: Vec<AccountType>,
+    /// True when the first tap must send the PIN before a card identity can be
+    /// locked, so the first-PIN risk notice has to precede it.
+    pub pin_before_identity: bool,
+}
+
+#[uniffi::export]
+pub fn card_model_info(model: CardModel) -> CardModelInfo {
+    crate::card_family::model_info(model)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CardRandomAvailability {
     Collected,

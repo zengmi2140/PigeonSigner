@@ -30,6 +30,50 @@ fn exercise(simulator: Arc<crate::simulator::Simulator>, profile: CardModel, vec
     )
     .unwrap();
     let backend_profile = crate::backend_profile(profile);
+    // The pre-tap list the shell reads has to be what this card reports once it
+    // is authorized. The simulator is the only place a real Satochip capability
+    // set is available for both profiles; the FFI filter is mirrored here
+    // because `WalletSession` keeps its list crate-private.
+    {
+        let channel = CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
+        let (signer, _) = SatochipSigner::authorize_first_use_for_profile(
+            channel,
+            SecretPin::new(b"123456".to_vec()).unwrap(),
+            backend_profile,
+        )
+        .unwrap();
+        let script_types = oms_signer_api::Signer::capabilities(&signer).script_types;
+        signer.end_session();
+        let offered: Vec<oms_ffi::AccountType> = [
+            (
+                oms_ffi::AccountType::P2pkh,
+                oms_signer_api::ScriptType::P2pkh,
+            ),
+            (
+                oms_ffi::AccountType::P2shP2wpkh,
+                oms_signer_api::ScriptType::P2shP2wpkh,
+            ),
+            (
+                oms_ffi::AccountType::P2wpkh,
+                oms_signer_api::ScriptType::P2wpkh,
+            ),
+            (oms_ffi::AccountType::P2tr, oms_signer_api::ScriptType::P2tr),
+            // Multisig account types share the raw ECDSA capability.
+            (
+                oms_ffi::AccountType::P2wsh,
+                oms_signer_api::ScriptType::P2wpkh,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, script)| script_types.contains(script))
+        .map(|(account, _)| account)
+        .collect();
+        assert_eq!(
+            offered,
+            oms_ffi::card_model_info(profile).account_types,
+            "{profile:?}: the card's own capabilities must match the pre-tap list"
+        );
+    }
     let vectors: serde_json::Value = serde_json::from_str(vectors).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let text = case["type"].as_str().unwrap();

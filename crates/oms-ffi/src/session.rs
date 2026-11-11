@@ -128,6 +128,17 @@ impl PendingCardPin {
         }))
     }
 
+    /// Checks the PIN against the named card model. A rejected PIN never
+    /// reaches the session: the zeroizing buffer is erased on the way out.
+    #[uniffi::constructor]
+    pub fn new_for_model(pin: Vec<u8>, model: crate::CardModel) -> Result<Arc<Self>, SessionError> {
+        let pin = Zeroizing::new(pin);
+        crate::card_family::check_pin_for(model, &pin)?;
+        Ok(Arc::new(Self {
+            pin: Mutex::new(Some(SessionPin::new(pin))),
+        }))
+    }
+
     /// Erases a PIN that is waiting for the user to present a card.
     pub fn cancel(&self) {
         self.pin.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -584,7 +595,7 @@ impl WalletSession {
     }
 }
 
-fn account_types(signer: &dyn oms_signer_api::Signer) -> Vec<crate::AccountType> {
+pub(crate) fn account_types(signer: &dyn oms_signer_api::Signer) -> Vec<crate::AccountType> {
     use oms_core::AccountType;
     let caps = signer.capabilities();
     [

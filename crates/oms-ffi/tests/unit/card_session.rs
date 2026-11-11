@@ -858,6 +858,155 @@ fn pending_card_pin_rejects_wrong_length_and_non_ascii_digits() {
     assert!(PendingCardPin::new(vec![b'0'; 16]).is_ok());
 }
 
+#[test]
+fn pending_card_pin_for_model_keeps_the_satochip_rule_for_every_model() {
+    for model in [
+        crate::CardModel::SatochipV0_12,
+        crate::CardModel::SatochipV0_16,
+    ] {
+        assert!(matches!(
+            PendingCardPin::new_for_model(vec![b'1'; 3], model),
+            Err(crate::SessionError::InvalidPin)
+        ));
+        assert!(PendingCardPin::new_for_model(vec![b'1'; 4], model).is_ok());
+        assert!(PendingCardPin::new_for_model(vec![b'1'; 16], model).is_ok());
+        assert!(matches!(
+            PendingCardPin::new_for_model(vec![b'1'; 17], model),
+            Err(crate::SessionError::InvalidPin)
+        ));
+        assert!(matches!(
+            PendingCardPin::new_for_model(b"12a4".to_vec(), model),
+            Err(crate::SessionError::InvalidPin)
+        ));
+        assert!(matches!(
+            PendingCardPin::new_for_model(Vec::new(), model),
+            Err(crate::SessionError::InvalidPin)
+        ));
+    }
+}
+
+#[test]
+fn card_model_info_states_the_pin_bounds_and_the_account_type_order() {
+    use crate::AccountType;
+    assert_eq!(
+        crate::card_model_info(crate::CardModel::SatochipV0_12),
+        crate::CardModelInfo {
+            pin_min_length: 4,
+            pin_max_length: 16,
+            account_types: vec![
+                AccountType::P2pkh,
+                AccountType::P2shP2wpkh,
+                AccountType::P2wpkh,
+                AccountType::P2wsh,
+            ],
+            pin_before_identity: true,
+        }
+    );
+    assert_eq!(
+        crate::card_model_info(crate::CardModel::SatochipV0_16),
+        crate::CardModelInfo {
+            pin_min_length: 4,
+            pin_max_length: 16,
+            account_types: vec![
+                AccountType::P2pkh,
+                AccountType::P2shP2wpkh,
+                AccountType::P2wpkh,
+                AccountType::P2tr,
+                AccountType::P2wsh,
+            ],
+            pin_before_identity: true,
+        }
+    );
+}
+
+/// Reports the capability set a Satochip answers with for one model, so the
+/// pre-tap list can be checked against what the card accepts after the tap.
+struct CardCapabilitySigner {
+    seed: TestSeedSigner,
+    script_types: Vec<oms_signer_api::ScriptType>,
+}
+
+impl Signer for CardCapabilitySigner {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            backend_id: "satochip",
+            algorithms: vec![],
+            script_types: self.script_types.clone(),
+        }
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        self.seed.get_account(path)
+    }
+
+    fn sign(
+        &self,
+        plan: &SigningPlan,
+        listener: &dyn SignProgressListener,
+        cancel: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        self.seed.sign(plan, listener, cancel)
+    }
+}
+
+#[test]
+fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
+    use oms_signer_api::ScriptType;
+    // 0.16 reports P2TR only while its Schnorr policy is enabled, which is the
+    // default this upper bound describes; a card with the policy blocked
+    // reports a strict subset once authorized (docs/04 section 3.5).
+    let cases = [
+        (
+            crate::CardModel::SatochipV0_12,
+            vec![
+                ScriptType::P2pkh,
+                ScriptType::P2shP2wpkh,
+                ScriptType::P2wpkh,
+            ],
+        ),
+        (
+            crate::CardModel::SatochipV0_16,
+            vec![
+                ScriptType::P2pkh,
+                ScriptType::P2shP2wpkh,
+                ScriptType::P2wpkh,
+                ScriptType::P2tr,
+            ],
+        ),
+    ];
+    for (model, script_types) in cases {
+        let signer = CardCapabilitySigner {
+            seed: TestSeedSigner::new(),
+            script_types,
+        };
+        assert_eq!(
+            crate::session::account_types(&signer),
+            crate::card_model_info(model).account_types,
+            "{model:?} must offer exactly the account types its card accepts"
+        );
+    }
+}
+
+#[test]
+fn session_identity_reports_its_model_and_a_display_only_public_key() {
+    let signer: Arc<dyn Signer> = Arc::new(TestSeedSigner::new());
+    let authorization = CardAuthorization::new(
+        signer,
+        CardChannelAdapter::new(Box::new(ProbeChannel(Arc::new(ProbeState::default())))),
+        || {},
+    );
+    let tap = crate::CardTapAuthorization::from_authorization_with_model_for_test(
+        authorization,
+        TEST_AUTHENTIKEY,
+        None,
+        crate::CardModel::SatochipV0_16,
+    );
+    let identity = tap.identity();
+    assert_eq!(identity.model(), crate::CardModel::SatochipV0_16);
+    assert_eq!(identity.identity_public_key(), TEST_AUTHENTIKEY.to_vec());
+    assert_eq!(identity.authentikey(), identity.identity_public_key());
+}
+
 fn pin_request(bytes: Vec<u8>) -> Arc<PendingCardPin> {
     PendingCardPin::new(bytes).expect("valid test PIN")
 }
