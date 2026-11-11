@@ -2080,7 +2080,7 @@ fn locked_session_rejects_a_foreign_handshake_before_the_pin() {
             let case = format!("{entry:?}, {card:?}");
             assert_eq!(
                 result,
-                Err(crate::SessionError::CardSecurityFailure),
+                Err(crate::SessionError::InvalidCardIdentity),
                 "{case}"
             );
             assert_eq!(state.commands().len(), card.select_commands() + 1, "{case}");
@@ -2164,5 +2164,23 @@ fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
         ),
     ] {
         assert_eq!(crate::backend::map_card_error(error), expected, "{error:?}");
+    }
+    // Before the PIN, the locked handshake signature is the only signature a
+    // locked authorization checks, so its failure means a different card.
+    assert_eq!(
+        crate::backend::map_locked_authorization_error(SatochipError::InvalidSignature),
+        crate::SessionError::InvalidCardIdentity
+    );
+    for error in [
+        SatochipError::ProfileMismatch,
+        SatochipError::InvalidAuthentikey,
+        SatochipError::WrongPin,
+        SatochipError::InvalidResponse,
+    ] {
+        assert_eq!(
+            crate::backend::map_locked_authorization_error(error),
+            crate::backend::map_card_error(error),
+            "{error:?}"
+        );
     }
 }

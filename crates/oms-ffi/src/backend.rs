@@ -364,7 +364,7 @@ pub(crate) fn authorize_card(
         Ok(signer) => Arc::new(signer),
         Err(error) => {
             channel.close();
-            return Err(map_card_error(error));
+            return Err(map_locked_authorization_error(error));
         }
     };
     let signer_for_close = Arc::clone(&signer);
@@ -411,6 +411,16 @@ pub(crate) fn card_identity(
         ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&bytes, profile.into())
             .map_err(map_card_error)?;
     Ok((bytes, identity))
+}
+
+/// Before the PIN, a locked authorization checks only the handshake signature
+/// against the locked Authentikey, so a signature failure there means the
+/// presented card is not the locked one.
+pub(crate) fn map_locked_authorization_error(error: SatochipError) -> SessionError {
+    match error {
+        SatochipError::InvalidSignature => SessionError::InvalidCardIdentity,
+        other => map_card_error(other),
+    }
 }
 
 pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
