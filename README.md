@@ -41,6 +41,7 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 | [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源、生成器与预期结果 |
 | [ci/](ci/) | 机器护栏、设备与专用卡裁判；用途见[测试指南](docs/development/测试与验收.md#8-工具分类) |
 | [scripts/](scripts/) | Android 原生库与绑定构建 |
+| [brandkit/](brandkit/README.md) | Logo、图标、社交与网站品牌素材；卡片选择页第三方标志清单见其 `card-wallet-logos.json` |
 | [docs/](docs/) | 当前规范、开发指南与页面流程；入口见上表 |
 
 ## 当前验证状态

@@ -23,3 +23,5 @@ python3 test-vectors/input/generate.py
 ```bash
 python3 test-vectors/input/generate-seed-ui.py
 ```
+
+`foreground-lifecycle.json` 把 [02 第 4 节](../../docs/02-威胁模型与安全边界.md) 的前台条件整理成人工验收对照矩阵：受保护阶段、结束事件与保留事件。它不含预期值，也没有自动化测试读取；设备验收须另行记录实际结果。

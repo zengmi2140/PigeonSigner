@@ -24,6 +24,8 @@
 
 账户与地址生成器各自读取 `OMS_DEV_TOOLS`；未设置时保留脚本原有的 `~/.local/share/oms-dev` fallback。它们只按上述固定来源清单校验历史公开预期，不由 helper 统一工具根，也不把当前 `ci/toolchain.json` 的政策值改写成历史向量；Core 当前版本门由实际 Core 检查入口另行核对。
 
+地址查找向量由 `test-vectors/qr/generate-address-lookup.py` 重新生成：脚本在离线 Node VM 中调用固定 Ian Coleman bundle（`address-lookup-oracle.cjs`）与固定词表来源，写出 `address-lookup.json`；`crates/oms-core/tests/wallet.rs` 读取该文件。
+
 - `04` 第 4.2 节每项大小/片数限制覆盖“恰好上限”和“上限加一”；压缩预算同时检查压缩输入和解压输出；重复帧不增加进度、不无限增长缓存。
 - 使用注入的单调时间覆盖无进度 59999/60000 ms、扫描总时长 299999/300000 ms；到期即停止并允许重开；旧扫描回调不得进入新代次。
 - `02` 第 4 节覆盖后台 29999/30000 ms、旋转、锁屏、后台签名撤权、短时返回重新授权、进程重建回未导入态。实际设备退出还需 PID 证据。

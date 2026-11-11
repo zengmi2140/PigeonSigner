@@ -15,6 +15,24 @@
 
 `signature-behavior/` 直接保存外部裁判的输入、原始返回与结论，不复制为新的预期。高 S 归一化分支用 `equivalent-high-s.psbt` 与 `original-low-s.psbt` 触发。
 
+目录内容与角色：
+
+| 文件 | 角色 |
+| --- | --- |
+| `sparrow-unsigned.psbt` | Sparrow 导出的未签名基线 PSBT |
+| `original-low-s.psbt` | 基线签名放入 `partial_sigs` 的低 S 版本 |
+| `one-byte-corrupted.psbt` | 在 `original-low-s.psbt` 上只改 R 的一个字节，DER 结构与 SIGHASH 不变 |
+| `equivalent-high-s.psbt` | 同一签名把 S 替换为 `n - S` 的等价高 S 版本 |
+| `sparrow-signed-finalized.psbt` | Sparrow 对低 S 输入的原始最终化导出 |
+| `sparrow-high-s-finalized.psbt` | Sparrow 接受并最终化高 S 后的导出，final witness 保留高 S |
+| `core-original-low-s-finalized.psbt` | Core 对 `original-low-s.psbt` 的最终化输出 |
+| `core-already-finalized-high-s.psbt` | Core 对 Sparrow 已最终化高 S 文件的最终化输出 |
+| `signature-behavior-cases.json` | 用例定义与构造方式 |
+| `sparrow-results.json` | Sparrow 逐例原始结果 |
+| `core-rpc-results.json` | Core 逐例原始返回 |
+
+`original-low-s.psbt`、`one-byte-corrupted.psbt` 与 `equivalent-high-s.psbt` 由 `crates/oms-core/src/flow.rs` 的测试直接读取；其余 PSBT 是外部裁判的输入或输出留档，供复核，不参与自动测试。
+
 ## 签名裁判向量
 
 `signature-behavior/` 固定公开测试钱包 `OMS Signet Integration`（指纹 `64d6b690`，账户 `m/84h/1h/0h`）上一笔 1000 sat 输入、600 sat 自转账、330 sat 找零、70 sat 手续费、`SIGHASH_ALL` 的观察结果。用例定义在 `signature-behavior-cases.json`，Sparrow 与 Core 的原始返回分别在 `sparrow-results.json` 与 `core-rpc-results.json`。
