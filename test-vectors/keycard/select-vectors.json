@@ -1,0 +1,329 @@
+{
+  "scope": "Keycard Applet 4.0 / 4.0.1 SELECT response. Wire facts come from the pinned applet sources; certificates are real secp256k1 objects signed with the pinned official CLI test CA key or with public test-only labels.",
+  "generator": "test-vectors/keycard/generate-select-vectors.py",
+  "sources": {
+    "manifest": "sources.json",
+    "verified": [
+      "applet-4.0",
+      "applet-4.0.1",
+      "cli-keycard-cli-v4.0.1"
+    ]
+  },
+  "command": {
+    "apdu": "00a4040009a0000008040001010100",
+    "cla": "0x00",
+    "ins": "0xa4",
+    "p1": "0x04",
+    "p2": "0x00",
+    "data": "a00000080400010101",
+    "le": "0x00",
+    "note": "ISO 7816-4 SELECT by DF name of AID a000000804000101 plus instance 1, Le = 0."
+  },
+  "source_facts": {
+    "applet-4.0": {
+      "tags": {
+        "application_info": "0xa4",
+        "version": "0x02",
+        "status": "0x8c",
+        "key_uid": "0x8e",
+        "capabilities": "0x8d",
+        "certificate": "0x8a"
+      },
+      "version": "0x0400",
+      "key_uid_length": 32,
+      "certificate_length": 98,
+      "capabilities": "0x1f",
+      "status_bits": {
+        "initialized": "0x10",
+        "lee_mode": "0x20"
+      },
+      "outer_length_expression": "off - lenoff - 2",
+      "outer_length_shortfall": 1
+    },
+    "applet-4.0.1": {
+      "tags": {
+        "application_info": "0xa4",
+        "version": "0x02",
+        "status": "0x8c",
+        "key_uid": "0x8e",
+        "capabilities": "0x8d",
+        "certificate": "0x8a"
+      },
+      "version": "0x0400",
+      "key_uid_length": 32,
+      "certificate_length": 98,
+      "capabilities": "0x1f",
+      "status_bits": {
+        "initialized": "0x10",
+        "lee_mode": "0x20"
+      },
+      "outer_length_expression": "off - lenoff - 1",
+      "outer_length_shortfall": 0
+    }
+  },
+  "certificates": {
+    "test_ca": {
+      "certificate": "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f6101",
+      "identity_public_key": "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5",
+      "signature": "13d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61",
+      "recovery_id": 1
+    },
+    "synthetic_issuer": {
+      "certificate": "03fe58f4a3411a452a53d74dcb5ebe26a0556708f2a28ca6983ce07e6f295d9560cafbbf595c7a55a9a524b466315b0f27382271839cabdacaa4f574e6f8751b8a6ef21ee3a6b2b02d3cea9efada657a5c32ebd60cae684fcc0097326820ee197f00",
+      "identity_public_key": "03fe58f4a3411a452a53d74dcb5ebe26a0556708f2a28ca6983ce07e6f295d9560",
+      "signature": "cafbbf595c7a55a9a524b466315b0f27382271839cabdacaa4f574e6f8751b8a6ef21ee3a6b2b02d3cea9efada657a5c32ebd60cae684fcc0097326820ee197f",
+      "recovery_id": 0
+    },
+    "synthetic_production_stand_in": {
+      "certificate": "027d6cfc92e68abdd495c4aa39367359e19cf1833c6bcb938e6d2d76113db47602932b72e1c8640eb9ba4587c1e455549147d8d3f62a2764e17b1e2c1ace95ffb25e575396b22475baa56aea784d4272fd26c044e968c778d8c0ad399a5739a15301",
+      "identity_public_key": "027d6cfc92e68abdd495c4aa39367359e19cf1833c6bcb938e6d2d76113db47602",
+      "signature": "932b72e1c8640eb9ba4587c1e455549147d8d3f62a2764e17b1e2c1ace95ffb25e575396b22475baa56aea784d4272fd26c044e968c778d8c0ad399a5739a153",
+      "recovery_id": 1
+    },
+    "invalid_identity_point": {
+      "certificate": "02ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "identity_public_key": "02ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "signature": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "recovery_id": 0
+    }
+  },
+  "issuers": {
+    "test_ca_public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743",
+    "synthetic_issuer_public_key": "029f761a61bb148edd5257539adea303a7da08bfb469f410af6eb4f03ed4a9706e",
+    "synthetic_production_public_key": "03de5979de2c5da0153567812c196b5a6ebdb7f3ead9c30efb2955d3b1a5ddcf81"
+  },
+  "responses": {
+    "initialized_applet_4_0": {
+      "source": "applet-4.0",
+      "note": "Applet 4.0 under-reports the outer length by one byte; the certificate is still 98 bytes.",
+      "response": "a4818f020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "version": "0x0400",
+        "initialized": true,
+        "lee_mode": false,
+        "pin_tries_remaining": 1,
+        "key_uid": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "capabilities": "0x1f",
+        "issuer": "test",
+        "ca_public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743",
+        "identity_public_key": "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5",
+        "outer_length_shortfall": 1
+      }
+    },
+    "initialized_applet_4_0_1": {
+      "source": "applet-4.0.1",
+      "note": "Applet 4.0.1 reports the exact outer length; the wire format is otherwise identical.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "version": "0x0400",
+        "initialized": true,
+        "lee_mode": false,
+        "pin_tries_remaining": 1,
+        "key_uid": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "capabilities": "0x1f",
+        "issuer": "test",
+        "ca_public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743",
+        "identity_public_key": "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5",
+        "outer_length_shortfall": 0
+      }
+    },
+    "uninitialized_applet_4_0_1": {
+      "source": "applet-4.0.1",
+      "note": "No master key: no 0x81 marker, short-form length, empty key UID, status without the initialized bit.",
+      "response": "a48170020204008c01008e008d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "version": "0x0400",
+        "initialized": false,
+        "lee_mode": false,
+        "pin_tries_remaining": 0,
+        "key_uid": "",
+        "capabilities": "0x1f",
+        "issuer": "test",
+        "ca_public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743",
+        "identity_public_key": "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5",
+        "outer_length_shortfall": 0
+      }
+    },
+    "lee_mode_applet_4_0_1": {
+      "source": "applet-4.0.1",
+      "note": "LEE mode bit and the low nibble PIN retry counter share the status byte.",
+      "response": "a48190020204008c01338e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "version": "0x0400",
+        "initialized": true,
+        "lee_mode": true,
+        "pin_tries_remaining": 3,
+        "key_uid": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "capabilities": "0x1f",
+        "issuer": "test",
+        "ca_public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743",
+        "identity_public_key": "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5",
+        "outer_length_shortfall": 0
+      }
+    },
+    "unknown_issuer_applet_4_0_1": {
+      "source": "applet-4.0.1",
+      "note": "A well-formed certificate from a CA that is neither anchor is still identified, as `other`.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6203fe58f4a3411a452a53d74dcb5ebe26a0556708f2a28ca6983ce07e6f295d9560cafbbf595c7a55a9a524b466315b0f27382271839cabdacaa4f574e6f8751b8a6ef21ee3a6b2b02d3cea9efada657a5c32ebd60cae684fcc0097326820ee197f009000",
+      "expect": {
+        "version": "0x0400",
+        "initialized": true,
+        "lee_mode": false,
+        "pin_tries_remaining": 1,
+        "key_uid": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "capabilities": "0x1f",
+        "issuer": "other",
+        "ca_public_key": "029f761a61bb148edd5257539adea303a7da08bfb469f410af6eb4f03ed4a9706e",
+        "identity_public_key": "03fe58f4a3411a452a53d74dcb5ebe26a0556708f2a28ca6983ce07e6f295d9560",
+        "outer_length_shortfall": 0
+      }
+    },
+    "synthetic_production_anchor_applet_4_0_1": {
+      "source": "applet-4.0.1",
+      "note": "The test injects this stand-in key as the production anchor; the real production anchor is still undecided.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a62027d6cfc92e68abdd495c4aa39367359e19cf1833c6bcb938e6d2d76113db47602932b72e1c8640eb9ba4587c1e455549147d8d3f62a2764e17b1e2c1ace95ffb25e575396b22475baa56aea784d4272fd26c044e968c778d8c0ad399a5739a153019000",
+      "expect": {
+        "version": "0x0400",
+        "initialized": true,
+        "lee_mode": false,
+        "pin_tries_remaining": 1,
+        "key_uid": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+        "capabilities": "0x1f",
+        "issuer": "production",
+        "ca_public_key": "03de5979de2c5da0153567812c196b5a6ebdb7f3ead9c30efb2955d3b1a5ddcf81",
+        "identity_public_key": "027d6cfc92e68abdd495c4aa39367359e19cf1833c6bcb938e6d2d76113db47602",
+        "outer_length_shortfall": 0
+      }
+    },
+    "truncated_after_version": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A response that ends inside the version field must be rejected.",
+      "response": "a48190020204009000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "truncated_inside_certificate": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A certificate cut short must never be treated as a 98-byte certificate.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f9000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "extended_by_one_byte": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "One trailing byte beyond the certificate leaves the field list unconsumed.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f6101009000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "extended_by_two_bytes": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "Two extra bytes also break the declared length.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f610100009000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "shortfall_two_bytes": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "Only a one-byte shortfall is the Applet 4.0 form; two bytes is a different defect.",
+      "response": "a4818e020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "duplicate_version_field": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A repeated version field is ambiguous and must be rejected.",
+      "response": "a4819402020400020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "duplicate_certificate_field": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A second certificate field must be rejected, not merged.",
+      "response": "a481f4020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61018a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "unknown_trailing_field": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "Only the pinned field list is accepted for applet 4.0.1, even at a correct outer length.",
+      "response": "a48193020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019901009000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "invalid_identity_point": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A certificate whose identity key is not on the curve must be rejected.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000009000",
+      "expect": {
+        "error": "invalid_certificate"
+      }
+    },
+    "certificate_length_97": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A certificate field shorter than 98 bytes is not a Keycard certificate.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a8a6102904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f619000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "key_uid_length_31": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A key UID that is neither empty nor 32 bytes must be rejected.",
+      "response": "a4818f020204008c01118e1f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "unsupported_version_0_4_1": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "Only 0x0400 is supported; a future version is not parsed on faith.",
+      "response": "a48190020204018c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "unsupported_version",
+        "version": "0x0401"
+      }
+    },
+    "unsupported_version_0_3_0": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "A 3.x applet uses secure channel v1 and must not be treated as 4.0.",
+      "response": "a48190020203008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "unsupported_version",
+        "version": "0x0300"
+      }
+    },
+    "wrong_outer_tag": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "The response must be the application information template.",
+      "response": "a58190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f61019000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    },
+    "recovery_impossible": {
+      "source": "derived:initialized_applet_4_0_1",
+      "note": "An all-zero signature cannot recover a CA key.",
+      "response": "a48190020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202c32e8132bb5ea3fddc370a8843b1934de3cd184f7a6c1f036b121a1d40f65f2800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000009000",
+      "expect": {
+        "error": "invalid_certificate"
+      }
+    },
+    "truncated_4_0_last_byte": {
+      "source": "derived:initialized_applet_4_0",
+      "note": "The 4.0 response with its last byte missing: the outer length now matches, but the certificate field no longer fits.",
+      "response": "a4818f020204008c01118e20101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f619000",
+      "expect": {
+        "error": "invalid_response"
+      }
+    }
+  }
+}

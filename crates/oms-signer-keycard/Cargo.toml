@@ -16,7 +16,12 @@ aes.workspace = true
 ccm.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true
+oms-signer-api.workspace = true
 secp256k1.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+hex.workspace = true
+serde_json.workspace = true

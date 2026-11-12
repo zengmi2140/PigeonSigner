@@ -14,7 +14,7 @@
 | input/ | 内置键盘、UTF-8 与种子输入公开预期 | [说明](input/README.md) |
 | seedqr-images/ | 正式 seed 测试与 AndroidTest 使用的公开亮度帧 | [说明](seedqr-images/README.md) |
 | satochip/ | 固定协议来源、合成密码学响应与 Android 行为合同；0.16 档案在 satochip/v0.16/ | [说明](satochip/README.md) |
-| keycard/ | Keycard Applet 4.0 / 4.0.1、官方 SDK／CLI 版本与生产／测试 CA 锚；尚无协议向量 | [说明](keycard/README.md) |
+| keycard/ | Keycard Applet 4.0 / 4.0.1、官方 SDK／CLI 版本、生产／测试 CA 锚与 SELECT 解析／分类向量 | [说明](keycard/README.md) |
 | ian-coleman/ | 桌面派生的独立工具比对与采集脚本 | [说明](ian-coleman/README.md) |
 
 早期 `preparation/` 目录已拆分：仍被测试或来源清单引用的文件移入 qr/、seedqr/ 与 psbt/signature-behavior/，字节不变；其余历史结果只保留在 `archive` 分支，主干不再维护路径对照表。
