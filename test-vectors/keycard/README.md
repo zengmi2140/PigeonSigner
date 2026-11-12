@@ -2,7 +2,7 @@
 
 > **读者**：`oms-signer-keycard`、桌面只读探针的实现者与独立复核者
 
-本目录固定 Keycard Applet 4.0 / 4.0.1 的协议来源，以及官方 SDK、CLI 的版本与生产／测试 CA 锚。`sources.json` 是本目录唯一的机器可读来源清单；本项目只记录字段、行为与摘要，不复制、不翻译也不提交上游代码。这里还没有协议向量或实卡结果，Keycard 后端也尚未实现。
+本目录固定 Keycard Applet 4.0 / 4.0.1 的协议来源，以及官方 SDK、CLI 的版本与生产／测试 CA 锚。`sources.json` 是本目录的机器可读来源清单；本项目只记录字段、行为与摘要，不复制、不翻译也不提交上游代码。这里还没有协议向量或实卡结果，Keycard 后端也尚未实现。
 
 ## 固定的来源
 
@@ -27,8 +27,8 @@
 
 证书是 98 字节：33 字节压缩公钥 + CA 签名 `r`(32) + `s`(32) + 恢复号 `v`(1)。客户端用 `v` 从证书自身恢复 CA 公钥，再与可信锚比较，因此锚必须精确固定。
 
-- **测试锚 `02587722…0743`**：状态 `confirmed`。CLI 的 `cmd/run.go`（`testCardCA`）、SDK 的 `integration/integration_test.go`（`testCAPublicKey`）与文档三者一致；并且可由 CLI `cmd/ident.go` 的测试 CA 私钥 `loadIdentTestCAKey` 独立推导出同一公钥，清单把这条推导写成 `derived_from`，加载时重算核对。
-- **生产锚**：状态 `conflicting`。4.0 文档表格写 `029a9b9e…501c`，官方 SDK `constants.go` 的 `DefaultCAPublicKey` 写 `029ab99e…501c`，两者在第三字节不同（`9a 9b 9e` 与 `9a b9 9e`）。两个值都是合法的压缩曲线点，离线无法判定哪个能验证真实生产证书。清单把两个值分别固定，并要求两者持续不同；哪一侧先改动都会让加载失败。在取得生产卡证书或官方更正前，生产身份不得只按其中任一值分类。
+- **测试锚**：状态为 `confirmed`。文档、CLI 与 SDK 公钥一致。加载时使用已批准的 Rust `secp256k1` 库，从固定 CLI 源码内的公开测试标量推导公钥并复核。
+- **生产锚**：文档值与 SDK 默认值的冲突仍标记为 `conflicting`。SDK 默认值与 Status 的 Keycard v2 发布公告一致，是唯一候选。两份官方网页公布的公钥字节、URL 与摘录摘要随清单固定；它们证明各来源公布了什么。生产候选和冲突值见[来源清单](sources.json)；启用条件与只读取证见[测试与验收](../../docs/development/测试与验收.md#10-keycard-固定来源入口)。
 
 ## 取源与核对
 

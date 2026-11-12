@@ -21,15 +21,15 @@ pub struct SessionKeys {
 }
 
 impl SessionKeys {
-    /// Splits one HKDF output: host-to-card first, card-to-host second.
-    pub fn from_okm(okm: &[u8; SESSION_OKM_LEN]) -> Self {
-        let mut host_to_card = [0u8; SESSION_KEY_LEN];
-        let mut card_to_host = [0u8; SESSION_KEY_LEN];
+    /// Consumes and wipes the HKDF output; host-to-card is first, card-to-host second.
+    pub fn from_okm(okm: Zeroizing<[u8; SESSION_OKM_LEN]>) -> Self {
+        let mut host_to_card = Zeroizing::new([0; SESSION_KEY_LEN]);
+        let mut card_to_host = Zeroizing::new([0; SESSION_KEY_LEN]);
         host_to_card.copy_from_slice(&okm[..SESSION_KEY_LEN]);
         card_to_host.copy_from_slice(&okm[SESSION_KEY_LEN..]);
         Self {
-            host_to_card: Zeroizing::new(host_to_card),
-            card_to_host: Zeroizing::new(card_to_host),
+            host_to_card,
+            card_to_host,
         }
     }
 
@@ -58,10 +58,12 @@ impl fmt::Debug for SessionKeys {
 
 #[cfg(test)]
 mod tests {
+    use zeroize::Zeroizing;
+
     use super::{SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys};
 
-    fn okm(first: u8) -> [u8; SESSION_OKM_LEN] {
-        let mut bytes = [0u8; SESSION_OKM_LEN];
+    fn okm(first: u8) -> Zeroizing<[u8; SESSION_OKM_LEN]> {
+        let mut bytes = Zeroizing::new([0; SESSION_OKM_LEN]);
         for (index, byte) in bytes.iter_mut().enumerate() {
             *byte = first.wrapping_add(index as u8);
         }
@@ -71,20 +73,20 @@ mod tests {
     #[test]
     fn okm_splits_into_the_two_directional_keys() {
         let bytes = okm(0x10);
-        let keys = SessionKeys::from_okm(&bytes);
+        let keys = SessionKeys::from_okm(okm(0x10));
         assert_eq!(*keys.host_to_card(), bytes[..SESSION_KEY_LEN]);
         assert_eq!(*keys.card_to_host(), bytes[SESSION_KEY_LEN..]);
     }
 
     #[test]
     fn debug_output_is_redacted() {
-        let keys = SessionKeys::from_okm(&okm(0x20));
+        let keys = SessionKeys::from_okm(okm(0x20));
         assert_eq!(format!("{keys:?}"), "<redacted>");
     }
 
     #[test]
     fn clear_erases_both_keys() {
-        let mut keys = SessionKeys::from_okm(&okm(0x30));
+        let mut keys = SessionKeys::from_okm(okm(0x30));
         keys.clear();
         assert_eq!(*keys.host_to_card(), [0u8; SESSION_KEY_LEN]);
         assert_eq!(*keys.card_to_host(), [0u8; SESSION_KEY_LEN]);

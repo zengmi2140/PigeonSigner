@@ -23,6 +23,8 @@ from typing import Any, Mapping
 
 SCHEMA = "oms-keycard-sources-v1"
 MANIFEST_RELATIVE = Path("test-vectors/keycard/sources.json")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CA_PUBLICATIONS = MANIFEST_RELATIVE.with_name("ca-publications.json")
 DEFAULT_CACHE = Path("build/upstream-src/keycard")
 SHA256_LENGTH = 64
 COMMIT_LENGTH = 40
@@ -30,16 +32,6 @@ ANCHOR_HEX_LENGTH = 66
 FORMS = ("hex_literal", "byte_array")
 ANCHOR_STATUS = ("confirmed", "conflicting")
 _HEX_BYTE = re.compile(r"0x([0-9a-fA-F]{2})")
-
-# secp256k1 domain parameters, used only to check that the pinned test CA public
-# key really belongs to the private key the CLI uses to mint test certificates.
-_FIELD = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
-_ORDER = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
-_GENERATOR = (
-    0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798,
-    0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8,
-)
-
 
 class SourceError(ValueError):
     """A fixed source, digest, version claim or identity anchor is invalid."""
@@ -139,6 +131,7 @@ def validate(sources: Any) -> Mapping[str, Any]:
         raise SourceError("unsupported Keycard source manifest schema")
     _require_string(sources.get("scope"), "scope")
     _require_string(sources.get("cache_dir"), "cache_dir")
+    _require_sha256(sources.get("ca_publications_sha256"), "ca_publications_sha256")
 
     seen_ids: set[str] = set()
     for index, source in enumerate(_require_list(sources.get("sources"), "sources")):
@@ -168,7 +161,8 @@ def validate(sources: Any) -> Mapping[str, Any]:
             _require_sha256(entry.get("sha256"), f"{file_label}.sha256")
 
     claim_ids: set[str] = set()
-    for index, claim in enumerate(sources.get("version_claims") or []):
+    claimed_sources: set[str] = set()
+    for index, claim in enumerate(_require_list(sources.get("version_claims"), "version_claims")):
         label = f"version_claims[{index}]"
         value = _require_mapping(claim, label)
         claim_id = _require_string(value.get("id"), f"{label}.id")
@@ -179,7 +173,17 @@ def validate(sources: Any) -> Mapping[str, Any]:
         path = _require_string(value.get("path"), f"{label}.path")
         if path not in _declared_paths(source):
             raise SourceError(f"{label}.path is not listed in its source: {path}")
-        _require_string(value.get("contains"), f"{label}.contains")
+        declaration = _require_string(value.get("contains"), f"{label}.contains")
+        if source["id"] in claimed_sources:
+            raise SourceError(f"duplicate version claim for {source['id']}")
+        claimed_sources.add(source["id"])
+        if "applet_version" in source:
+            pattern = r"\bAPPLICATION_VERSION\s*=\s*(?:\(short\)\s*)?(0x[0-9a-f]{4})\b"
+            match = re.search(pattern, declaration)
+            if not match or match[1] != source["applet_version"]:
+                raise SourceError(f"version claim {claim_id} does not match {source['id']}.applet_version")
+    if missing := seen_ids - claimed_sources:
+        raise SourceError("missing version claims for " + ", ".join(sorted(missing)))
 
     anchor_ids: set[str] = set()
     for index, anchor in enumerate(_require_list(sources.get("identity_anchors"), "identity_anchors")):
@@ -196,6 +200,9 @@ def validate(sources: Any) -> Mapping[str, Any]:
         _require_string(value.get("documentation"), f"{label}.documentation")
         if status == "conflicting":
             _require_string(value.get("conflict_note"), f"{label}.conflict_note")
+            candidate = _require_mapping(value.get("candidate"), f"{label}.candidate")
+            _require_string(candidate.get("publication"), f"{label}.candidate.publication")
+            _anchor_bytes(candidate.get("public_key"), f"{label}.candidate.public_key")
         for ref_index, record in enumerate(_require_list(value.get("records"), f"{label}.records")):
             record_label = f"{label}.records[{ref_index}]"
             parsed = _validate_reference(record, record_label, sources)
@@ -289,7 +296,7 @@ def verify_checkout(checkout_root: str | Path, source: Mapping[str, Any]) -> int
 def verify_version_claims(checkout_root: str | Path, sources: Mapping[str, Any]) -> int:
     """Requires every version claim to appear verbatim in its pinned file."""
 
-    claims = sources.get("version_claims") or []
+    claims = sources["version_claims"]
     for claim in claims:
         source = _source_by_id(sources, claim["source"])
         path = source_root(checkout_root, source).joinpath(*PurePosixPath(claim["path"]).parts)
@@ -336,63 +343,55 @@ def declared_bytes(text: str, reference: Mapping[str, Any]) -> bytes:
     return _byte_array(text, reference["name"])
 
 
-def _point_add(
-    first: tuple[int, int] | None, second: tuple[int, int] | None
-) -> tuple[int, int] | None:
-    if first is None:
-        return second
-    if second is None:
-        return first
-    if first[0] == second[0] and (first[1] + second[1]) % _FIELD == 0:
-        return None
-    if first == second:
-        slope = 3 * first[0] * first[0] * pow(2 * first[1], -1, _FIELD) % _FIELD
-    else:
-        slope = (second[1] - first[1]) * pow(second[0] - first[0], -1, _FIELD) % _FIELD
-    x = (slope * slope - first[0] - second[0]) % _FIELD
-    return (x, (slope * (first[0] - x) - first[1]) % _FIELD)
+def _verify_test_ca(scalar: bytes, expected: bytes, name: str) -> None:
+    if len(scalar) != 32:
+        raise SourceError(f"{name} must be a 32-byte test scalar")
+    try:
+        subprocess.run(
+            ["cargo", "run", "--quiet", "--offline", "--locked", "-p", "oms-signer-keycard",
+             "--example", "verify_test_ca"],
+            cwd=REPO_ROOT, input=scalar + expected, stderr=subprocess.PIPE, check=True,
+        )
+    except OSError as exc:
+        raise SourceError("cargo is required to verify the Keycard test CA") from exc
+    except subprocess.CalledProcessError as exc:
+        if exc.returncode == 1:
+            raise SourceError(f"test CA anchor does not derive from {name}") from exc
+        detail = exc.stderr.decode(errors="replace").strip()
+        raise SourceError(f"test CA verifier failed (exit {exc.returncode}): {detail}") from exc
 
 
-def _point_mul(scalar: int, point: tuple[int, int]) -> tuple[int, int] | None:
-    result = None
-    addend: tuple[int, int] | None = point
-    while scalar:
-        if scalar & 1:
-            result = _point_add(result, addend)
-        addend = _point_add(addend, addend)
-        scalar >>= 1
-    return result
+def _read_ca_publications(repo_root: Path, sources: Mapping[str, Any]) -> Mapping[str, Any]:
+    path = repo_root / CA_PUBLICATIONS
+    try:
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != sources["ca_publications_sha256"]:
+            raise SourceError("SHA-256 mismatch for Keycard CA publications")
+        return _require_mapping(json.loads(data), "CA publications")
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise SourceError(f"cannot read CA publications: {path}") from exc
 
 
-def compressed_public_key(secret: bytes) -> bytes:
-    """Derives the compressed secp256k1 public key of a 32-byte secret."""
-
-    if len(secret) != 32:
-        raise SourceError("a secp256k1 secret key is 32 bytes")
-    scalar = int.from_bytes(secret, "big")
-    if not 0 < scalar < _ORDER:
-        raise SourceError("a secp256k1 secret key must be in [1, n)")
-    point = _point_mul(scalar, _GENERATOR)
-    if point is None:
-        raise SourceError("a secp256k1 secret key must not be the point at infinity")
-    prefix = 0x02 if point[1] % 2 == 0 else 0x03
-    return bytes([prefix]) + point[0].to_bytes(32, "big")
+def _verify_published_anchor(
+    publications: Mapping[str, Any], url: str, anchor_id: str, expected: bytes
+) -> None:
+    record = _require_mapping(publications.get(url), f"CA publication {url}")
+    actual = _anchor_bytes(record.get(anchor_id), f"{anchor_id} CA publication {url}")
+    if actual != expected:
+        raise SourceError(f"{anchor_id} CA anchor does not match the pinned publication: {url}")
 
 
-def verify_identity_anchors(checkout_root: str | Path, sources: Mapping[str, Any]) -> int:
-    """Requires every CA anchor to appear in each pinned record, and pins conflicts.
-
-    A `confirmed` anchor must read the same value from the documentation and from
-    every record. A `conflicting` anchor must read the documented value from at
-    least one record and a different value from another, so the disagreement stays
-    visible instead of being resolved by guesswork.
-    """
-
+def verify_identity_anchors(
+    checkout_root: str | Path, sources: Mapping[str, Any], repo_root: Path = REPO_ROOT
+) -> int:
+    """Checks pinned publications, source constants, and the declared conflict."""
+    publications = _read_ca_publications(repo_root, sources)
     anchors = sources["identity_anchors"]
     for anchor in anchors:
         documented = _anchor_bytes(
             anchor["documented_public_key"], f"{anchor['id']}.documented_public_key"
         )
+        _verify_published_anchor(publications, anchor["documentation"], anchor["id"], documented)
         observed = {documented}
         for record in anchor["records"]:
             source = _source_by_id(sources, record["source"])
@@ -417,6 +416,12 @@ def verify_identity_anchors(checkout_root: str | Path, sources: Mapping[str, Any
                 f"{anchor['id']} CA anchor is declared conflicting but every source "
                 f"reads {documented.hex()}"
             )
+        if anchor["status"] == "conflicting":
+            candidate = anchor["candidate"]
+            key = _anchor_bytes(candidate["public_key"], f"{anchor['id']} CA candidate")
+            _verify_published_anchor(publications, candidate["publication"], anchor["id"], key)
+            if key not in observed - {documented}:
+                raise SourceError(f"{anchor['id']} CA candidate must match a conflicting source record")
         derivation = anchor.get("derived_from")
         if derivation is not None:
             source = _source_by_id(sources, derivation["source"])
@@ -426,13 +431,7 @@ def verify_identity_anchors(checkout_root: str | Path, sources: Mapping[str, Any
             secret = declared_bytes(
                 _read_text(path, f"{source['id']}/{derivation['path']}"), derivation
             )
-            derived = compressed_public_key(secret)
-            if derived != documented:
-                raise SourceError(
-                    f"{anchor['id']} CA anchor does not derive from {derivation['name']} in "
-                    f"{source['id']}/{derivation['path']}: expected {documented.hex()}, "
-                    f"found {derived.hex()}"
-                )
+            _verify_test_ca(secret, documented, derivation["name"])
     return len(anchors)
 
 
@@ -453,7 +452,7 @@ def verify_all(
         "sources": len(value["sources"]),
         "files": files,
         "version_claims": verify_version_claims(checkout_root, value),
-        "identity_anchors": verify_identity_anchors(checkout_root, value),
+        "identity_anchors": verify_identity_anchors(checkout_root, value, Path(repo_root) if repo_root else REPO_ROOT),
     }
 
 

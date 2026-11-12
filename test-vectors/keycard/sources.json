@@ -50,6 +50,7 @@
       "files": [
         {"path": "LICENSE.md", "sha256": "86299535d4d06830eb8e53a37d074d7b51345eedfbe7edd89a1656bf35077662"},
         {"path": "go.mod", "sha256": "b1c8741b92e39a507ce59a969a43faaf8be3e172d389cb29548d14ddca1f2fb0"},
+        {"path": "command_set.go", "sha256": "78f49ae88a69b379eadb86979bb628dc5f9823084332264210a4b77b7d8677e8"},
         {"path": "constants.go", "sha256": "8308ccd2023a15dcdf1f92ae4ebbe1a89150e7c8ecaa75035eb3c3b93a6540e8"},
         {"path": "types/certificate.go", "sha256": "2985b4da33ddc233ac73e05ac585d2c9fff3f49ead598b1905eeac689e48206b"},
         {"path": "secure_channel_v2.go", "sha256": "1d57e939bb940747d16cc4c4e0faca86c5aeeffc8d37c6ab55bcb28dc72abe7d"},
@@ -69,6 +70,8 @@
       "files": [
         {"path": "LICENSE.md", "sha256": "86299535d4d06830eb8e53a37d074d7b51345eedfbe7edd89a1656bf35077662"},
         {"path": "go.mod", "sha256": "c78c87cca84511cf6c2fd845689d82fe641d689c800f1d27f095ee81d310d23e"},
+        {"path": "cmd/core.go", "sha256": "7da46d32b6fdb77c6a94c5b8166b6d826cb16bcce4de5687c07961f7a1aa7b56"},
+        {"path": "cmd/lifecycle.go", "sha256": "e719153daac5e12c75074a84fb459646c99b40e7c677ecf2721a24f4d7706804"},
         {"path": "cmd/run.go", "sha256": "583a13b163ee570d1a64f1c917fb17a9618138c4e32c5e4fd27a91eeee723ae9"},
         {"path": "cmd/ident.go", "sha256": "ee961d0d6f9a59eaaeed390504c0a5adc602423fcfff7fc5707e23338b2a9285"}
       ]
@@ -100,13 +103,18 @@
       "contains": "github.com/keycard-tech/keycard-go/v4 v4.0.2"
     }
   ],
+  "ca_publications_sha256": "7bc4da44380bfbab14fb34fd346a83096b69746b5215b8bebd7fa1498c2cc10f",
   "identity_anchors": [
     {
       "id": "production",
       "status": "conflicting",
       "documentation": "https://docs.keycard.tech/en/developers/apdu/overview#card-identity",
       "documented_public_key": "029a9b9ee1e7a71bdf45b3f9c58c99866ff1294d2c1e304e228a86e10c3343501c",
-      "conflict_note": "The 4.0 documentation table and the official SDK disagree in the third byte (documented 9a 9b 9e, SDK 9a b9 9e). Both are valid compressed secp256k1 points, so neither statement can be refuted offline. Only a production card certificate or an authoritative correction can settle which anchor verifies production cards; until then a production identity must not be classified on either value alone.",
+      "conflict_note": "The 4.0 documentation and SDK disagree in the third byte. The SDK agrees with the official Keycard v2 announcement. Use its key only as a candidate pending evidence for the target applet.",
+      "candidate": {
+        "publication": "https://status.app/blog/announcing-keycard-v2-enhanced-security-and-a-striking-new-look",
+        "public_key": "029ab99ee1e7a71bdf45b3f9c58c99866ff1294d2c1e304e228a86e10c3343501c"
+      },
       "records": [
         {
           "source": "sdk-keycard-go-v4.0.2",

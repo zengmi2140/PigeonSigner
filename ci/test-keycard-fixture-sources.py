@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Regression tests for the fixed Keycard source helper.
 
-Standard library only. The repository manifest is validated in place; every
+The repository manifest is validated in place; every
 digest, version, anchor and commit check is exercised against synthetic trees in
 temporary directories, so the suite runs without network access, without the
-upstream cache and without touching a card.
+upstream cache and without touching a card. Test CA derivation uses the Rust library.
 """
 
 import copy
@@ -26,6 +26,8 @@ TEST_CA = "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743"
 OTHER_CA = "029ab99ee1e7a71bdf45b3f9c58c99866ff1294d2c1e304e228a86e10c3343501c"
 TEST_CA_SECRET = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2"
 GENERATOR = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+PUBLICATION = "https://docs.keycard.tech/en/developers/apdu/overview#card-identity"
+RELEASE = "https://status.app/blog/announcing-keycard-v2-enhanced-security-and-a-striking-new-look"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -70,6 +72,7 @@ def environment(base: Path, name: str) -> tuple[Path, dict]:
         "schema": SCHEMA,
         "scope": "synthetic",
         "cache_dir": "unused",
+        "ca_publications_sha256": digest((ROOT / helper.CA_PUBLICATIONS).read_bytes()),
         "sources": [
             {
                 "id": "demo",
@@ -98,7 +101,7 @@ def environment(base: Path, name: str) -> tuple[Path, dict]:
             {
                 "id": "test",
                 "status": "confirmed",
-                "documentation": "https://example.invalid/identity",
+                "documentation": PUBLICATION,
                 "documented_public_key": TEST_CA,
                 "records": [
                     {
@@ -187,6 +190,13 @@ def main() -> None:
     assert ids == ["applet-4.0", "applet-4.0.1", "sdk-keycard-go-v4.0.2", "cli-keycard-cli-v4.0.1"]
     assert all("license" in source for source in sources["sources"])
 
+    missing_claim = copy.deepcopy(sources)
+    missing_claim["version_claims"].pop()
+    expect_error(
+        "one missing source claim rejected", "missing version claims for",
+        helper.validate, missing_claim,
+    )
+
     # The documented production and test anchors must stay distinct, and the test
     # anchor must stay a confirmed statement so a divergence cannot pass silently.
     anchors = {anchor["id"]: anchor for anchor in sources["identity_anchors"]}
@@ -199,16 +209,16 @@ def main() -> None:
     )
     print("PASS repository anchors: production conflict pinned, test anchor confirmed")
 
-    # Known-answer test for the curve arithmetic used by the derivation gate.
-    assert helper.compressed_public_key((1).to_bytes(32, "big")).hex() == GENERATOR
-    assert helper.compressed_public_key(bytes.fromhex(TEST_CA_SECRET)).hex() == TEST_CA
+    # Known-answer test for the library-backed fixture verifier.
+    helper._verify_test_ca((1).to_bytes(32, "big"), bytes.fromhex(GENERATOR), "generator")
     expect_error(
-        "zero scalar rejected",
-        "must be in [1, n)",
-        helper.compressed_public_key,
-        bytes(32),
+        "zero scalar rejected", "does not derive", helper._verify_test_ca,
+        bytes(32), bytes.fromhex(GENERATOR), "zero",
     )
-    expect_error("short scalar rejected", "is 32 bytes", helper.compressed_public_key, bytes(31))
+    expect_error(
+        "short scalar rejected", "must be a 32-byte test scalar", helper._verify_test_ca,
+        bytes(31), bytes.fromhex(GENERATOR), "short",
+    )
 
     with tempfile.TemporaryDirectory(prefix="keycard-source-regressions-") as temp:
         base = Path(temp)
@@ -262,6 +272,15 @@ def main() -> None:
             cache,
             manifest,
         )
+
+        for label, edit in (
+            ("missing version claims", lambda value: value.pop("version_claims")),
+            ("empty version claims", lambda value: value.update(version_claims=[])),
+            ("different applet version", lambda value: value["sources"][0].update(applet_version="0x0401")),
+        ):
+            cache, manifest = git_environment(base, label)
+            edit(manifest)
+            expect_error(label, "version", helper.verify_all, cache, None, manifest)
 
         # Anchors.
         cache, manifest = environment(base, "anchors")
@@ -319,6 +338,36 @@ def main() -> None:
             helper.verify_identity_anchors,
             cache,
             manifest,
+        )
+
+        cache, manifest = environment(base, "production-conflict")
+        anchor = manifest["identity_anchors"][0]
+        anchor.update(
+            id="production", status="conflicting", conflict_note="synthetic",
+            documented_public_key=sources["identity_anchors"][0]["documented_public_key"],
+            candidate={"publication": RELEASE, "public_key": OTHER_CA},
+        )
+        del anchor["derived_from"]
+        anchor["records"][0]["public_key"] = OTHER_CA
+        anchor["records"][1]["public_key"] = OTHER_CA
+        write(cache / "demo-1.0" / "constants.go", go_byte_array("TestCAPublicKey", OTHER_CA))
+        write(cache / "demo-1.0" / "cmd/run.go", go_hex_literal("testCardCA", OTHER_CA))
+        expect_ok("pinned production conflict verifies", helper.verify_identity_anchors, cache, manifest)
+        edited = copy.deepcopy(manifest)
+        edited["identity_anchors"][0]["documented_public_key"] = GENERATOR
+        expect_error(
+            "different documentation key rejected", "does not match the pinned publication",
+            helper.verify_identity_anchors, cache, edited,
+        )
+        edited = copy.deepcopy(manifest)
+        edited["identity_anchors"][0]["candidate"]["public_key"] = GENERATOR
+        expect_error(
+            "different candidate rejected", "does not match the pinned publication",
+            helper.verify_identity_anchors, cache, edited,
+        )
+        expect_error(
+            "changed publication digest rejected", "SHA-256 mismatch",
+            helper.verify_identity_anchors, cache, dict(manifest, ca_publications_sha256="0" * 64),
         )
 
         # Structural errors.

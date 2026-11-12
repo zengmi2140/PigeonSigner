@@ -9,8 +9,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${OMS_UPSTREAM_SRC_DIR:-$root/build/upstream-src}/keycard
 index=$root/test-vectors/keycard/sources.json
 
-command -v git >/dev/null && command -v python3 >/dev/null || {
-    echo "FAIL: git and python3 are required" >&2
+command -v git >/dev/null && command -v python3 >/dev/null && command -v cargo >/dev/null || {
+    echo "FAIL: git, python3 and cargo are required" >&2
     exit 1
 }
 mkdir -p "$dir"
