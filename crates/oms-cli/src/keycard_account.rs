@@ -87,7 +87,8 @@ pub(super) fn run(args: &ArgMatches) -> Result<(), String> {
     {
         trusted.push(compressed_key(value)?);
     }
-    let anchors = TrustAnchors::new(production, vec![]);
+    // The test anchor is pinned and known; production candidates are added explicitly.
+    let anchors = TrustAnchors::new(production, vec![oms_signer_keycard::TEST_CA_ANCHOR]);
 
     let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
     let mut channel =

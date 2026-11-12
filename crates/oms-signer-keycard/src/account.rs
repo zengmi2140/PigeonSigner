@@ -1,9 +1,10 @@
 //! Public account data read from the card.
 //!
-//! The applet returns exported keys as `A1 { 80 <public key> [82 <chain code>] }`. The
-//! backend never asks for a private key, and applet 4.0 refuses an extended master
-//! key, so the master chain code is never requested either: the master and parent
-//! public keys are read alone to compute their fingerprints.
+//! The applet returns exported keys as `A1 { 80 <public key> [82 <chain code>] }`, with
+//! the public key in **uncompressed** form (65 bytes, `0x04 || X || Y`). The backend
+//! never asks for a private key, and applet 4.0 refuses an extended master key, so the
+//! master chain code is never requested either: the master and parent public keys are
+//! read alone to compute their fingerprints.
 
 use bitcoin::hashes::{Hash, hash160};
 use oms_signer_api::{AccountInfo, ChildNumber, DerivationPath};
@@ -14,6 +15,9 @@ use crate::tlv::Cursor;
 
 /// Bytes in a BIP32 chain code.
 pub const CHAIN_CODE_LEN: usize = 32;
+
+/// Bytes in the uncompressed public key the applet exports.
+const UNCOMPRESSED_PUBLIC_KEY_LEN: usize = 65;
 
 const TAG_KEY_TEMPLATE: u8 = 0xA1;
 const TAG_PUBLIC_KEY: u8 = 0x80;
@@ -47,10 +51,14 @@ impl ExportedKey {
             return Err(KeycardError::InvalidResponse);
         }
 
-        let public_key = cursor.field(TAG_PUBLIC_KEY)?;
-        if public_key.len() != COMPRESSED_PUBLIC_KEY_LEN {
+        let exported = cursor.field(TAG_PUBLIC_KEY)?;
+        if exported.len() != UNCOMPRESSED_PUBLIC_KEY_LEN {
             return Err(KeycardError::InvalidResponse);
         }
+        // The applet emits the point uncompressed; the account contract wants it compressed.
+        let public_key = secp256k1::PublicKey::from_slice(exported)
+            .map_err(|_| KeycardError::InvalidResponse)?
+            .serialize();
         let chain_code = if extended {
             let value = cursor.field(TAG_CHAIN_CODE)?;
             if value.len() != CHAIN_CODE_LEN {
@@ -66,10 +74,8 @@ impl ExportedKey {
             return Err(KeycardError::InvalidResponse);
         }
 
-        let mut key = [0u8; COMPRESSED_PUBLIC_KEY_LEN];
-        key.copy_from_slice(public_key);
         Ok(Self {
-            public_key: key,
+            public_key,
             chain_code,
         })
     }
@@ -118,8 +124,8 @@ mod tests {
     use super::{ExportedKey, fingerprint, path_data};
     use oms_signer_api::{ChildNumber, DerivationPath};
 
-    fn template(public_key: &[u8; 33], chain_code: Option<&[u8; 32]>) -> Vec<u8> {
-        let mut body = vec![0x80, 33];
+    fn template(public_key: &[u8; 65], chain_code: Option<&[u8; 32]>) -> Vec<u8> {
+        let mut body = vec![0x80, 65];
         body.extend_from_slice(public_key);
         if let Some(chain_code) = chain_code {
             body.push(0x82);
@@ -131,39 +137,60 @@ mod tests {
         data
     }
 
+    /// The uncompressed generator point, a valid curve point for structural tests.
+    const POINT: [u8; 65] = [
+        0x04, 0x79, 0xBE, 0x66, 0x7E, 0xF9, 0xDC, 0xBB, 0xAC, 0x55, 0xA0, 0x62, 0x95, 0xCE, 0x87,
+        0x0B, 0x07, 0x02, 0x9B, 0xFC, 0xDB, 0x2D, 0xCE, 0x28, 0xD9, 0x59, 0xF2, 0x81, 0x5B, 0x16,
+        0xF8, 0x17, 0x98, 0x48, 0x3A, 0xDA, 0x77, 0x26, 0xA3, 0xC4, 0x65, 0x5D, 0xA4, 0xFB, 0xFC,
+        0x0E, 0x11, 0x08, 0xA8, 0xFD, 0x17, 0xB4, 0x48, 0xA6, 0x85, 0x54, 0x19, 0x9C, 0x47, 0xD0,
+        0x8F, 0xFB, 0x10, 0xD4, 0xB8,
+    ];
+
     #[test]
     fn a_public_only_template_carries_no_chain_code() {
-        let key = ExportedKey::parse(&template(&[0x02; 33], None), false).expect("public key");
-        assert_eq!(key.public_key(), &[0x02; 33]);
+        let key = ExportedKey::parse(&template(&POINT, None), false).expect("public key");
+        assert_eq!(
+            key.public_key()[0],
+            0x02,
+            "the exported point is compressed again"
+        );
+        assert_eq!(key.public_key().len(), 33);
         assert_eq!(key.chain_code(), None);
     }
 
     #[test]
     fn an_extended_template_carries_the_chain_code() {
-        let key = ExportedKey::parse(&template(&[0x03; 33], Some(&[0x04; 32])), true)
-            .expect("extended key");
+        let key =
+            ExportedKey::parse(&template(&POINT, Some(&[0x04; 32])), true).expect("extended key");
         assert_eq!(key.chain_code(), Some(&[0x04; 32]));
     }
 
     #[test]
     fn a_chain_code_is_rejected_when_only_the_public_key_was_asked_for() {
-        assert!(ExportedKey::parse(&template(&[0x02; 33], Some(&[0x04; 32])), false).is_err());
+        assert!(ExportedKey::parse(&template(&POINT, Some(&[0x04; 32])), false).is_err());
     }
 
     #[test]
     fn a_missing_chain_code_is_rejected_for_an_extended_request() {
-        assert!(ExportedKey::parse(&template(&[0x02; 33], None), true).is_err());
+        assert!(ExportedKey::parse(&template(&POINT, None), true).is_err());
+    }
+
+    #[test]
+    fn an_off_curve_point_is_rejected() {
+        let mut broken = POINT;
+        broken[1] ^= 0x01;
+        assert!(ExportedKey::parse(&template(&broken, None), false).is_err());
     }
 
     #[test]
     fn trailing_bytes_and_duplicate_fields_are_rejected() {
-        let mut extra = template(&[0x02; 33], None);
+        let mut extra = template(&POINT, None);
         extra.push(0x00);
         assert!(ExportedKey::parse(&extra, false).is_err());
-        let mut duplicate = vec![0xA1, 71, 0x80, 33];
-        duplicate.extend_from_slice(&[0x02; 33]);
-        duplicate.extend_from_slice(&[0x80, 33]);
-        duplicate.extend_from_slice(&[0x02; 33]);
+        let mut duplicate = vec![0xA1, 139, 0x80, 65];
+        duplicate.extend_from_slice(&POINT);
+        duplicate.extend_from_slice(&[0x80, 65]);
+        duplicate.extend_from_slice(&POINT);
         assert!(ExportedKey::parse(&duplicate, false).is_err());
     }
 

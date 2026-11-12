@@ -31,8 +31,6 @@ import keycard_fixture_sources as fixed_sources
 
 TEST_PIN = "246810"
 PATH_CHILDREN = [0x8000_0000, 0x0000_0001]  # m/0h/1
-PUBLIC_KEY_LEN = 33
-CHAIN_CODE_LEN = 32
 
 
 class GenerationError(RuntimeError):
@@ -61,6 +59,12 @@ def facts(cache: Path) -> dict:
         "applet-4.0",
         "src/main/java/im/status/keycard/KeycardApplet.java",
     )
+    channel = read_source(
+        cache,
+        sources,
+        "applet-4.0",
+        "src/main/java/im/status/keycard/SecureChannelV2.java",
+    )
     sdk = read_source(cache, sources, "sdk-keycard-go-v4.0.2", "constants.go")
 
     values = {
@@ -82,6 +86,10 @@ def facts(cache: Path) -> dict:
         "public_key": int(require(applet, r"TLV_PUB_KEY = \(byte\) 0x([0-9A-F]{2})", "the public-key tag").group(1), 16),
         "chain_code": int(require(applet, r"TLV_CHAIN_CODE = \(byte\) 0x([0-9A-F]{2})", "the chain-code tag").group(1), 16),
         "pin_length": int(require(applet, r"PIN_LENGTH = (\d+)", "the PIN length").group(1)),
+        "public_key_len": int(
+            require(channel, r"PUBKEY_SIZE = (\d+)", "the exported public-key length").group(1)
+        ),
+        "chain_code_len": int(require(applet, r"CHAIN_CODE_SIZE = (\d+)", "the chain-code length").group(1)),
     }
     # The applet refuses an extended master key, which is why the backend never
     # asks for the master chain code.
@@ -124,8 +132,10 @@ def build(cache: Path) -> dict:
         "header": header(0x00, values["export_key"], values["derive"], values["extended_public"]),
         "data": path_data(children),
     }
-    public_body = 2 + PUBLIC_KEY_LEN
-    extended_body = public_body + 2 + CHAIN_CODE_LEN
+    # TLV_KEY_TEMPLATE, TLV_PUB_KEY and an uncompressed point; the chain code is added
+    # only for an extended export.
+    public_body = 2 + 2 + values["public_key_len"]
+    extended_body = public_body + 2 + values["chain_code_len"]
     return {
         "scope": (
             "Keycard authorization and account-reading command shapes. Facts come from the pinned "

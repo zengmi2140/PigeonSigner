@@ -247,8 +247,9 @@ impl SimulatedCard {
             return (Vec::new(), 0x6985);
         }
         let node = self.nodes.get(&name);
-        let mut body = vec![0x80, 33];
-        body.extend_from_slice(&node.public_key.serialize());
+        // The applet exports the point uncompressed.
+        let mut body = vec![0x80, 65];
+        body.extend_from_slice(&node.public_key.serialize_uncompressed());
         if extended {
             body.push(0x82);
             body.push(32);

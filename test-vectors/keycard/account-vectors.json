@@ -26,8 +26,8 @@
     "public_key_tag": "0x80",
     "chain_code_tag": "0x82",
     "pin_length": 6,
-    "public_only_template_len": 35,
-    "extended_template_len": 69
+    "public_only_template_len": 69,
+    "extended_template_len": 103
   },
   "commands": {
     "verify_pin": {
