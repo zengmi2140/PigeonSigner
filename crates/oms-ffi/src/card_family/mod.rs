@@ -7,6 +7,7 @@ pub(crate) mod satochip;
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
 use crate::{CardChannelAdapter, CardModel, CardModelInfo, SessionError};
+use oms_signer_api::CardChannel as _;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -36,13 +37,17 @@ pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
     }
 }
 
-/// First tap of a session: authorizes with `pin` and returns the identity to
-/// lock for later taps.
+/// PIN-first entry only. An identity-first family must verify the card in a
+/// separate entry before accepting credentials.
 pub(crate) fn authorize_first_use(
     model: CardModel,
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
+    if !model_info(model).pin_before_identity {
+        channel.close();
+        return Err(SessionError::InvalidState);
+    }
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
             satochip::authorize_first_use(model, channel, pin)

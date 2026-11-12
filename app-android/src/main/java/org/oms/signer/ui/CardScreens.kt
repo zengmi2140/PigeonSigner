@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
@@ -183,13 +182,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     firstUse: Boolean,
 ) {
     val model = session.selectedCardModel
-    val rules = remember(model) { cardModelInfo(model) }
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability, model) ?: "" else cardNfcMessage(nfcState.status)
     val accountChange = state.cardMode && state.cardTargetAccount != null
-    val details = if (firstUse) cardFirstTapDetails(model, rules)
+    val details = if (firstUse) cardFirstTapDetails(model)
         else cardLockedTapDetails(model, accountChange, state.cardMode)
-    val summary = if (firstUse) cardFirstTapSummary(model, rules) else cardLockedTapSummary(model)
+    val summary = if (firstUse) cardFirstTapSummary(model) else cardLockedTapSummary(model)
     @Composable fun ColumnScope.Context() {
         if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
         state.cardMessage?.let { Sub(it) }

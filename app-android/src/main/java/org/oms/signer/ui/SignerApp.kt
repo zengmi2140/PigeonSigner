@@ -54,6 +54,8 @@ import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderController
+import org.oms.signer.session.supportsCardFactoryReset
+import org.oms.signer.session.supportsPinFirstTap
 import org.oms.signer.session.CardErrorActionKind
 import org.oms.signer.session.cardResetOutcomeMessage
 import org.oms.signer.session.CARD_INIT_CANCEL_NOTE
@@ -567,6 +569,8 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 }
 
 @Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>) {
+    val model = session.selectedCardModel
+    val pinFirst = remember(model) { supportsPinFirstTap(model) }
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     Page(foot = {
         if (state.cardInitFinished) {
@@ -574,10 +578,14 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         }
     }) {
         Title("接下来做什么？")
-        cardEntryMessage(nfc, session.selectedCardModel)?.let { Sub(it) }
-        ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)
+        cardEntryMessage(nfc, model)?.let { Sub(it) }
+        if (pinFirst) {
+            ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)
+        }
         SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = { session.beginCardInit(wordList) })
-        SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = session::beginCardReset)
+        if (supportsCardFactoryReset(model)) {
+            SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = session::beginCardReset)
+        }
     }
 }
 

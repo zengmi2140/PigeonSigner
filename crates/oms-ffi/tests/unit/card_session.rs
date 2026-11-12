@@ -1104,6 +1104,166 @@ fn card_reauthorization_keeps_the_same_flow_and_verified_prefix() {
     assert!(failed_channel.closed.load(Ordering::SeqCst));
 }
 
+type AccountReadFault = Box<dyn FnOnce(AccountInfo) -> Result<AccountInfo, SignerError> + Send>;
+
+struct SecondAccountRead {
+    seed: TestSeedSigner,
+    reads: std::sync::atomic::AtomicUsize,
+    after_install: Mutex<Option<AccountReadFault>>,
+}
+
+impl Signer for SecondAccountRead {
+    fn capabilities(&self) -> Capabilities {
+        self.seed.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        let account = self.seed.get_account(path)?;
+        if self.reads.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(account);
+        }
+        self.after_install
+            .lock()
+            .unwrap()
+            .take()
+            .expect("second account read")(account)
+    }
+
+    fn sign(
+        &self,
+        _: &SigningPlan,
+        _: &dyn SignProgressListener,
+        _: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        panic!("an unsuccessful account check must not reach signing");
+    }
+}
+
+fn card_recheck_fixture() -> (
+    Arc<TestSeedSigner>,
+    Arc<WalletSession>,
+    Arc<crate::Transaction>,
+    u64,
+) {
+    let seed = Arc::new(TestSeedSigner::new());
+    let backend = CardBackend::with_session_pin(TEST_AUTHENTIKEY, Some(session_pin()));
+    let wallet = wallet_with_card_backend_on_network(&seed, backend, Network::Bitcoin);
+    let transaction = wallet
+        .clone()
+        .import_transaction(three_input_fixture())
+        .unwrap();
+    let id = transaction.review().unwrap().transaction_id;
+    (seed, wallet, transaction, id)
+}
+
+fn install_second_account_fault(
+    wallet: &WalletSession,
+    fault: AccountReadFault,
+) -> Arc<ProbeState> {
+    let (probe, adapter) = probe_adapter();
+    let signer = Arc::new(SecondAccountRead {
+        seed: TestSeedSigner::new(),
+        reads: Default::default(),
+        after_install: Mutex::new(Some(fault)),
+    });
+    wallet
+        .install_card_authorization_using(adapter, None, move |channel, _, _| {
+            Ok(CardAuthorization::new(signer, channel, || {}))
+        })
+        .unwrap();
+    probe
+}
+
+#[test]
+fn account_recheck_timeout_allows_the_same_transaction_to_resume() {
+    let (seed, wallet, transaction, id) = card_recheck_fixture();
+    let channel = install_second_account_fault(&wallet, Box::new(|_| Err(SignerError::Timeout)));
+    let result = transaction.sign(id, Box::new(IgnoreEvents));
+    let snapshot = transaction.status().unwrap();
+    assert_eq!(snapshot.state, crate::SignState::Interrupted, "{result:?}");
+    assert_eq!(snapshot.reason.as_deref(), Some("Timeout"));
+    assert_eq!(snapshot.progress.completed, 0);
+    assert!(channel.closed.load(Ordering::SeqCst));
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    assert!(transaction.signed_psbt().is_err());
+
+    let (_, adapter) = probe_adapter();
+    wallet
+        .install_card_authorization_using(adapter, None, move |channel, _, _| {
+            Ok(CardAuthorization::new(seed, channel, || {}))
+        })
+        .unwrap();
+    transaction.resume(id, Box::new(IgnoreEvents)).unwrap();
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Export
+    );
+    assert!(!transaction.signed_psbt().unwrap().is_empty());
+}
+
+#[test]
+fn account_recheck_mismatch_rejects_and_erases_pin() {
+    let (_, wallet, transaction, id) = card_recheck_fixture();
+    let channel = install_second_account_fault(
+        &wallet,
+        Box::new(|mut account| {
+            let other = TestSeedSigner::with_passphrase(b"different account");
+            account.public_key = other.get_account(&account.path)?.public_key;
+            Ok(account)
+        }),
+    );
+
+    assert_eq!(
+        transaction.sign(id, Box::new(IgnoreEvents)),
+        Err(crate::SessionError::CardWalletMismatch)
+    );
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Rejected
+    );
+    assert_eq!(transaction.status().unwrap().progress.completed, 0);
+    assert!(channel.closed.load(Ordering::SeqCst));
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+    assert!(transaction.signed_psbt().is_err());
+}
+
+#[test]
+fn account_recheck_timeout_after_cancel_cannot_restore_the_transaction() {
+    let (_, wallet, transaction, id) = card_recheck_fixture();
+    let pending = Arc::downgrade(&transaction);
+    let channel = install_second_account_fault(
+        &wallet,
+        Box::new(move |_| {
+            pending.upgrade().unwrap().cancel().unwrap();
+            Err(SignerError::Timeout)
+        }),
+    );
+
+    let _ = transaction.sign(id, Box::new(IgnoreEvents));
+    assert_eq!(
+        transaction.status().unwrap().state,
+        crate::SignState::Closed
+    );
+    assert_eq!(
+        transaction.status.lock().unwrap().state,
+        crate::SignState::Closed
+    );
+    assert_eq!(
+        transaction.flow.lock().unwrap().as_ref().unwrap().state(),
+        &oms_core::FlowState::Closed
+    );
+    assert!(channel.closed.load(Ordering::SeqCst));
+    assert_eq!(
+        wallet.has_card_session_pin(),
+        Err(crate::SessionError::SessionEnded)
+    );
+    assert_eq!(
+        transaction.resume(id, Box::new(IgnoreEvents)),
+        Err(crate::SessionError::SessionEnded)
+    );
+    assert!(transaction.signed_psbt().is_err());
+}
+
 #[test]
 fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_progress() {
     let psbt = three_input_fixture();
@@ -1111,7 +1271,7 @@ fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_pro
         interrupt_at: Some((1, InterruptReason::Disconnected)),
         ..Faults::default()
     }));
-    let backend = CardBackend::new(TEST_AUTHENTIKEY);
+    let backend = CardBackend::with_session_pin(TEST_AUTHENTIKEY, Some(session_pin()));
     let first_channel = Arc::new(ProbeState::default());
     install_fake_authorization(
         &backend,
@@ -1142,6 +1302,17 @@ fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_pro
         transaction.resume(review.transaction_id, Box::new(IgnoreEvents)),
         Err(crate::SessionError::CardAuthorizationRequired)
     );
+
+    let interrupted_channel =
+        install_second_account_fault(&wallet, Box::new(|_| Err(SignerError::Disconnected)));
+    transaction
+        .resume(review.transaction_id, Box::new(IgnoreEvents))
+        .expect("a disconnect during resume's account check keeps the verified prefix");
+    let status = transaction.status().unwrap();
+    assert_eq!(status.state, crate::SignState::Interrupted);
+    assert_eq!(status.reason.as_deref(), Some("Disconnected"));
+    assert_eq!(status.progress.completed, 1);
+    assert!(interrupted_channel.closed.load(Ordering::SeqCst));
 
     let second = Arc::new(TestSeedSigner::new().with_faults(Faults {
         interrupt_at: Some((1, InterruptReason::Timeout)),

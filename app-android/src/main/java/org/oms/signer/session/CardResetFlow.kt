@@ -19,7 +19,7 @@ internal interface CardResetPort : AutoCloseable {
     fun cancel(): CardResetOutcome
 }
 
-internal class FfiCardResetPort(model: CardModel = CardModel.SATOCHIP_V0_12) : CardResetPort {
+internal class FfiCardResetPort(model: CardModel) : CardResetPort {
     private val session = CardResetSession.newForModel(model)
     override fun inspect(channel: CardChannel, tagId: ByteArray) = session.inspect(CardChannelAdapter(channel), tagId)
     override fun confirm(backupConfirmed: Boolean) = session.confirm(backupConfirmed)

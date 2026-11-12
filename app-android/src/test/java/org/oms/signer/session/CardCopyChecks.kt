@@ -1,7 +1,6 @@
 package org.oms.signer.session
 
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.CardModelInfo
 import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.card.NfcAvailability
 
@@ -45,9 +44,13 @@ fun main() {
     val models = listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)
     for (model in models) {
         val info = cardModelInfo(model)
-        check(info.pinBeforeIdentity) { "$model must gate the first-PIN notice" }
-        check(cardFirstTapDetails(model, info) == FIRST_TAP_DETAILS) { "$model first-tap details" }
-        check(cardFirstTapSummary(model, info) == FIRST_TAP_SUMMARY) { "$model first-tap summary" }
+        check(supportsCardFactoryReset(model)) { "$model has a reset flow" }
+        check(supportsPinFirstTap(model, info)) { "$model has a PIN-first flow" }
+        check(!supportsPinFirstTap(model, info.copy(pinBeforeIdentity = false))) {
+            "Identity-first rules must not enter the PIN-first flow"
+        }
+        check(cardFirstTapDetails(model) == FIRST_TAP_DETAILS) { "$model first-tap details" }
+        check(cardFirstTapSummary(model) == FIRST_TAP_SUMMARY) { "$model first-tap summary" }
         check(cardLockedTapDetails(model, accountChange = false, cardMode = false) == LOCKED_TAP_DETAILS) {
             "$model locked-tap details"
         }
@@ -65,30 +68,9 @@ fun main() {
     }
 
     // Both Satochip models share one wording today; a divergence would be a deliberate product change.
-    val v12 = cardModelInfo(CardModel.SATOCHIP_V0_12)
-    val v16 = cardModelInfo(CardModel.SATOCHIP_V0_16)
-    check(cardFirstTapDetails(CardModel.SATOCHIP_V0_12, v12) == cardFirstTapDetails(CardModel.SATOCHIP_V0_16, v16))
     check(cardTrustDisclosure(CardModel.SATOCHIP_V0_12) == cardTrustDisclosure(CardModel.SATOCHIP_V0_16))
     check(cardSessionLabel(CardModel.SATOCHIP_V0_12) == cardSessionLabel(CardModel.SATOCHIP_V0_16))
     check(cardAppletUnavailableMessage(CardModel.SATOCHIP_V0_12) == cardAppletUnavailableMessage(CardModel.SATOCHIP_V0_16))
-
-    // pin_before_identity is the only fact that decides whether the first-PIN risk notice appears,
-    // so a card that verifies identity before sending the PIN cannot inherit Satochip's wording.
-    val identityFirst = CardModelInfo(
-        pinMinLength = 4u,
-        pinMaxLength = 16u,
-        accountTypes = emptyList(),
-        pinBeforeIdentity = false,
-    )
-    for (model in models) {
-        val details = cardFirstTapDetails(model, identityFirst)
-        check(details.none { it.contains("PIN 会在尚未确认对端身份的通道中发送") }) { "$model leaks the first-PIN notice" }
-        check(details.none { it.contains("可能读到这次 PIN") }) { "$model leaks the relay warning" }
-        check(details.takeLast(2) == FIRST_TAP_DETAILS.subList(3, 5)) { "$model identity disclosure" }
-        check(details.size == 3) { "$model identity-first details" }
-        check(!cardFirstTapSummary(model, identityFirst).contains("PIN 被截获")) { "$model identity-first summary" }
-        check(cardFirstTapSummary(model, identityFirst).contains("先核对卡片身份")) { "$model identity-first summary" }
-    }
 
     // Pages that run before a card type is chosen must not name a card family.
     check(cardEntryMessage(NfcAvailability.NO_HARDWARE, null) == NO_NFC_WITHOUT_MODEL)
@@ -96,5 +78,5 @@ fun main() {
     check(cardEntryMessage(NfcAvailability.DISABLED, null) == "NFC 已关闭；开启 NFC 后才能开始卡片模式，种子模式仍可使用。")
     check(cardEntryMessage(NfcAvailability.ENABLED, CardModel.SATOCHIP_V0_16) == null)
 
-    println("PASS: card-family copy matches the baseline for both Satochip models and follows pin_before_identity")
+    println("PASS: card-family copy matches the baseline for both Satochip models and the PIN-first route rejects identity-first rules")
 }

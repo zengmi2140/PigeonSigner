@@ -1,6 +1,7 @@
 //! Run core signing with exclusive local Flow ownership and independent cancellation.
 use crate::{SessionError, Transaction, WalletSession};
-use oms_core::{Flow, FlowState, VerifiedProgress};
+use oms_core::{Flow, FlowError, FlowState, VerifiedProgress, WalletError};
+use oms_signer_api::{InterruptReason, SignerError};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
@@ -255,40 +256,61 @@ impl Transaction {
             flow.authorize(lease.signer.as_ref())?;
             flow.sign_with_progress(lease.signer.as_ref(), &self.cancel, &progress)
         }));
+        let mut interruption = None;
+        let mut refusal = None;
         let result = match result {
+            Ok(Err(FlowError::Wallet(error)))
+                if lease.is_card() && matches!(flow.state(), FlowState::Authorizing) =>
+            {
+                match error {
+                    WalletError::Backend(SignerError::Disconnected) => {
+                        interruption = Some(InterruptReason::Disconnected);
+                        Ok(())
+                    }
+                    WalletError::Backend(SignerError::Timeout) => {
+                        interruption = Some(InterruptReason::Timeout);
+                        Ok(())
+                    }
+                    error => {
+                        let error = crate::backend::map_card_wallet_error(error);
+                        if lease.is_current()
+                            && !self.cancel.is_cancelled()
+                            && self.owner.revision.load(Ordering::SeqCst) == self.revision
+                        {
+                            self.owner.forget_card_session_pin();
+                        }
+                        refusal = Some(error.to_string());
+                        Err(error)
+                    }
+                }
+            }
             Ok(result) => result.map_err(|_| SessionError::Internal),
             Err(_) => {
                 self.owner.end_session();
                 Err(SessionError::Internal)
             }
         };
-        let authorization_lost_while_authorizing = lease.is_card()
-            && !lease.is_current()
-            && matches!(flow.state(), FlowState::Authorizing);
         if lease.is_card() {
             self.owner.close_card_authorization_after_operation();
         }
-        if !authorization_lost_while_authorizing
-            && (result.is_err()
-                || self.cancel.is_cancelled()
-                || self.owner.revision.load(Ordering::SeqCst) != self.revision)
-        {
+        let closed = self.cancel.is_cancelled()
+            || self.owner.revision.load(Ordering::SeqCst) != self.revision;
+        if closed || result.is_err() {
             flow.close();
         }
         let mut snapshot = initial_status(&flow, self.owner.id, self.revision);
-        if authorization_lost_while_authorizing {
-            snapshot.state = SignState::Interrupted;
-            snapshot.reason = Some(format!(
-                "{:?}",
-                oms_signer_api::InterruptReason::Disconnected
-            ));
+        if !closed {
+            if let Some(reason) = interruption {
+                // Keep the flow at Authorizing so resume repeats the account check.
+                snapshot.state = SignState::Interrupted;
+                snapshot.reason = Some(format!("{reason:?}"));
+            } else if let Some(reason) = refusal {
+                snapshot.state = SignState::Rejected;
+                snapshot.reason = Some(reason);
+            }
         }
         *self.flow.lock().unwrap_or_else(|e| e.into_inner()) = Some(flow);
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
-        if authorization_lost_while_authorizing {
-            Ok(())
-        } else {
-            result
-        }
+        result
     }
 }

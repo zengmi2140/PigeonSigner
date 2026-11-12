@@ -1,35 +1,18 @@
 package org.oms.signer.session
 
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.CardModelInfo
 
-/**
- * Card-family copy for the generic card pages. Every function branches on [CardModel], so a new card
- * type adds a branch here instead of editing the pages, and one family's risk notice never leaks into
- * another's. Rust emits no UI text; it only supplies the facts that gate a sentence, such as
- * [CardModelInfo.pinBeforeIdentity] (04 第 3.5 节).
- */
-
-internal fun cardFirstTapDetails(model: CardModel, info: CardModelInfo): List<String> = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> listOfNotNull(
-        if (info.pinBeforeIdentity) {
-            "本会话首次贴卡时，Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以 PIN 会在尚未确认对端身份的通道中发送。"
-        } else {
-            null
-        },
-        if (info.pinBeforeIdentity) {
-            "附近如有中继设备冒充卡片，可能读到这次 PIN，并在贴卡期间让真卡签署交易。请只在可信环境中贴卡。"
-        } else {
-            null
-        },
+internal fun cardFirstTapDetails(model: CardModel): List<String> = when (model) {
+    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> listOf(
+        "本会话首次贴卡时，Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以 PIN 会在尚未确认对端身份的通道中发送。",
+        "附近如有中继设备冒充卡片，可能读到这次 PIN，并在贴卡期间让真卡签署交易。请只在可信环境中贴卡。",
         "PIN 通过后，Rust 用卡片身份补验本次握手并锁定这张卡，同一贴卡继续读取钱包主密钥指纹。之后本会话只接受同一张卡，换卡需要结束会话。",
     ) + cardTrustDisclosure(model)
 }
 
-internal fun cardFirstTapSummary(model: CardModel, info: CardModelInfo): String = when (model) {
+internal fun cardFirstTapSummary(model: CardModel): String = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 ->
-        if (info.pinBeforeIdentity) "首次输入 PIN 前，卡片身份尚未验证，存在 PIN 被截获的风险。请在可信环境中操作。"
-        else "首次贴卡会先核对卡片身份，通过后再发送 PIN。"
+        "首次输入 PIN 前，卡片身份尚未验证，存在 PIN 被截获的风险。请在可信环境中操作。"
 }
 
 internal fun cardLockedTapDetails(model: CardModel, accountChange: Boolean, cardMode: Boolean): List<String> = when (model) {

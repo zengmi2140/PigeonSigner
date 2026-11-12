@@ -26,6 +26,7 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.CardModelInfo
 import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
@@ -40,6 +41,16 @@ import org.oms.signer.bindings.SignSnapshot
 import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
+
+/** Only list models with a wired reset flow. A new model must make an explicit choice. */
+internal fun supportsCardFactoryReset(model: CardModel): Boolean = when (model) {
+    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> true
+}
+
+/** This is the existing PIN-first screen, not a general card authentication flow. */
+internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = when (model) {
+    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> info.pinBeforeIdentity
+}
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
@@ -327,7 +338,7 @@ class SessionController(
     fun backToCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
     fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
-    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(if (cardModel == CardModel.SATOCHIP_V0_16) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12) }, object : CardResetHost {
+    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(cardModel) }, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
         override fun publish(view: CardResetView) { if (!closing) update { it.copy(cardReset = view) } }
@@ -349,7 +360,7 @@ class SessionController(
     fun beginCardReset() {
         checkOwner()
         if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
-            !state.value.connectivity.offline) return
+            !state.value.connectivity.offline || !supportsCardFactoryReset(cardModel)) return
         clearInputBuffers()
         nativeSessionStarted = true
         update { it.copy(page = HostPage.CARD_RESET, error = null, cardInitFinished = false) }
@@ -675,7 +686,8 @@ class SessionController(
             failure = caught
         }
         val status = current.status()
-        if (failure != null && status.state !in setOf(SignState.EXPORT, SignState.INTERRUPTED, SignState.REJECTED)) {
+        if (failure != null && (failure is SessionException.CardWalletMismatch ||
+                status.state !in setOf(SignState.EXPORT, SignState.INTERRUPTED, SignState.REJECTED))) {
             throw failure
         }
         val signed = if (status.state == SignState.EXPORT) current.signedPsbt() else null
@@ -1217,7 +1229,7 @@ class SessionController(
     fun showCardAccountSelection() {
         checkOwner()
         if (!available() || !cameraPermissionGranted || state.value.page !in cardEntryPages ||
-            !state.value.connectivity.offline || state.value.wallet != null) return
+            !state.value.connectivity.offline || state.value.wallet != null || !supportsPinFirstTap(cardModel)) return
         // Pre-tap upper bound from Rust; the tapped card's capabilities still decide the account read.
         showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
     }
@@ -1265,7 +1277,7 @@ class SessionController(
         val selectingCard = current.page == HostPage.ACCOUNT &&
             current.accountSelection?.returnPage == HostPage.CARD_ACTIONS
         if (!available() || !cameraPermissionGranted || (current.page !in cardEntryPages && !selectingCard) ||
-            state.value.wallet != null || !state.value.connectivity.offline) return
+            state.value.wallet != null || !state.value.connectivity.offline || !supportsPinFirstTap(cardModel)) return
         if (!freezeNetwork()) return
         clearCardIdentityFlow()
         nativeSessionStarted = true
@@ -1283,7 +1295,8 @@ class SessionController(
             val identityReady = if (state.value.cardMode) {
                 (pendingCardAccount != null || pendingCardSigning != null) &&
                     state.value.cardIdentityKey != null
-            } else state.value.page == HostPage.CARD_FIRST_TAP || cardIdentity != null
+            } else if (state.value.page == HostPage.CARD_FIRST_TAP) supportsPinFirstTap(cardModel)
+            else cardIdentity != null
             if (!available() || state.value.page !in cardTapPages || !identityReady) return false
             nativeSessionStarted = true
             clearPendingCardPin()
@@ -1300,8 +1313,9 @@ class SessionController(
     /** One tap and one PIN: Rust binds the card identity, then the same tap reads the fingerprint. */
     fun authorizeCardFirstUse(channel: CardChannel, attemptToken: Long) {
         checkOwner()
+        val model = cardModel
         if (state.value.page != HostPage.CARD_FIRST_TAP || !state.value.cardWaitingForTap ||
-            cardIdentity != null || !cardAttemptGate.accepts(attemptToken)) {
+            cardIdentity != null || !cardAttemptGate.accepts(attemptToken) || !supportsPinFirstTap(model)) {
             channel.close()
             return
         }
@@ -1315,7 +1329,7 @@ class SessionController(
         val account = cardSetupAccount
         val type = cardSetupType
         submitCardFlow(attemptToken, cleanup = { pin.cancel() }, discard = { it.close() }, work = {
-            val authorization = CardTapAuthorization.firstUseForModel(CardChannelAdapter(channel), pin, cardModel)
+            val authorization = CardTapAuthorization.firstUseForModel(CardChannelAdapter(channel), pin, model)
             val identity = authorization.identity()
             try {
                 readCardTap(authorization, identity, network, account, type)
@@ -1455,13 +1469,15 @@ class SessionController(
                 onFailure = { failure ->
                     forgetSessionPinUnlessKept(currentWallet)
                     val status = runCatching { currentTransaction.status() }.getOrNull()
-                    if (status?.state == SignState.REJECTED) {
+                    if (status == null || status.state == SignState.REJECTED || status.state == SignState.CLOSED) {
                         pendingCardSigning = null
                         cardReturnPage = null
                         update { it.copy(page = HostPage.REJECTED, review = null,
                             reviewConfirmed = false,
                             rejection = RejectionView("signing_rejected",
-                                status.reason ?: "签名未通过 core 核验")) }
+                                if (failure is SessionException.CardWalletMismatch)
+                                    "卡片账户与已确认的钱包不一致，本次签名已拒绝。"
+                                else status?.reason ?: "本次签名已结束，请重新导入交易。")) }
                     } else {
                         update { it.copy(page = HostPage.CARD_REAUTHORIZE,
                             cardWaitingForTap = false,
@@ -1473,18 +1489,19 @@ class SessionController(
                     }
                 },
                 work = {
-                    try {
+                    val result = try {
                         installCardTap(currentWallet, channel, pin)
                         runTransactionSigning(currentTransaction, signing.transactionId,
                             signing.resume, observer)
                     } finally {
                         currentWallet.closeCardAuthorization()
                     }
+                    result to cardSessionPinRetained(currentWallet)
                 },
-            ) { result ->
+            ) { (result, sessionPin) ->
                 pendingCardSigning = null
                 cardReturnPage = null
-                update { it.copy(cardSessionPin = true) }
+                update { it.copy(cardSessionPin = sessionPin) }
                 applyTransactionSigningResult(result)
             }
             return
