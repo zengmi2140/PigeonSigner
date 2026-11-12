@@ -3,6 +3,8 @@ use ccm::aead::{AeadInOut, KeyInit};
 use ccm::consts::{U8, U13};
 use ccm::{Ccm, Tag};
 use hkdf::Hkdf;
+use std::sync::Arc;
+
 use oms_signer_api::{CardChannel, ChannelError};
 use secp256k1::ecdsa::Signature;
 use secp256k1::{Message, PublicKey, Secp256k1, SecretKey, ecdh};
@@ -27,29 +29,32 @@ const SECURED: u8 = 0x18;
 
 /// An authenticated v2 channel on the connection that performed SELECT.
 /// Authentication proves possession of the declared key, regardless of its issuer.
-pub struct SecureChannel<'a> {
-    transport: &'a mut dyn CardChannel,
+///
+/// The channel owns its transport so an authorized session can be held by a `Signer`
+/// between calls; closing the channel closes the connection.
+pub struct SecureChannel {
+    transport: Arc<dyn CardChannel>,
     keys: Option<SessionKeys>,
     counter: [u8; NONCE_LEN],
     pending: bool,
 }
 
-impl<'a> SecureChannel<'a> {
+impl SecureChannel {
     /// The caller must supply the SELECT result from this same connection.
     /// Any failure closes the connection; there is no fallback protocol.
     pub fn open(
-        transport: &'a mut dyn CardChannel,
+        transport: Arc<dyn CardChannel>,
         identification: &Identification,
     ) -> Result<Self, KeycardError> {
         Self::open_with_random(transport, identification, &mut SystemRandom)
     }
 
     pub(crate) fn open_with_random(
-        transport: &'a mut dyn CardChannel,
+        transport: Arc<dyn CardChannel>,
         identification: &Identification,
         random: &mut impl RandomSource,
     ) -> Result<Self, KeycardError> {
-        match establish(transport, identification, random) {
+        match establish(transport.as_ref(), identification, random) {
             Ok(keys) => Ok(Self {
                 transport,
                 keys: Some(keys),
@@ -87,7 +92,7 @@ impl<'a> SecureChannel<'a> {
     ) -> Result<Zeroizing<Vec<u8>>, KeycardError> {
         let result = (|| {
             let request = self.begin(header, data)?;
-            let response = transmit(self.transport, &request)?;
+            let response = transmit(self.transport.as_ref(), &request)?;
             self.finish(&response)
         })();
         if result.is_err() {
@@ -180,7 +185,7 @@ impl<'a> SecureChannel<'a> {
     }
 }
 
-impl Drop for SecureChannel<'_> {
+impl Drop for SecureChannel {
     fn drop(&mut self) {
         self.close();
     }

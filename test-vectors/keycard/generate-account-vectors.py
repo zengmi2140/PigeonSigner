@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the fixed Keycard authorization and account-command vectors.
+"""Generate the fixed Keycard authorization, account and signing command vectors.
 
 Every command shape is asserted against the pinned applet and SDK sources before a
 byte is emitted: instruction numbers, P1/P2 values, the six-digit PIN length, the
@@ -65,6 +65,12 @@ def facts(cache: Path) -> dict:
         "applet-4.0",
         "src/main/java/im/status/keycard/SecureChannelV2.java",
     )
+    curve = read_source(
+        cache,
+        sources,
+        "applet-4.0",
+        "src/main/java/im/status/keycard/SECP256k1.java",
+    )
     sdk = read_source(cache, sources, "sdk-keycard-go-v4.0.2", "constants.go")
 
     values = {
@@ -86,6 +92,18 @@ def facts(cache: Path) -> dict:
         "public_key": int(require(applet, r"TLV_PUB_KEY = \(byte\) 0x([0-9A-F]{2})", "the public-key tag").group(1), 16),
         "chain_code": int(require(applet, r"TLV_CHAIN_CODE = \(byte\) 0x([0-9A-F]{2})", "the chain-code tag").group(1), 16),
         "pin_length": int(require(applet, r"PIN_LENGTH = (\d+)", "the PIN length").group(1)),
+        "sign": int(require(applet, r"INS_SIGN = \(byte\) 0x([0-9A-F]{2})", "SIGN").group(1), 16),
+        "sign_derive": int(require(applet, r"SIGN_P1_DERIVE = 0x([0-9A-F]{2})", "the sign derive bit").group(1), 16),
+        "sign_ecdsa": int(require(curve, r"SIGN_ECDSA = 0x([0-9A-F]{2})", "the ECDSA algorithm byte").group(1), 16),
+        "sign_schnorr": int(
+            require(curve, r"SIGN_BIP340_SCHNORR = 0x([0-9A-F]{2})", "the Schnorr algorithm byte").group(1), 16
+        ),
+        "signature_template": int(
+            require(applet, r"TLV_SIGNATURE_TEMPLATE = \(byte\) 0x([0-9A-F]{2})", "the signature template").group(1), 16
+        ),
+        "max_path_depth": int(
+            require(applet, r"KEY_PATH_MAX_DEPTH = (\d+)", "the maximum path depth").group(1)
+        ),
         "public_key_len": int(
             require(channel, r"PUBKEY_SIZE = (\d+)", "the exported public-key length").group(1)
         ),
@@ -138,7 +156,7 @@ def build(cache: Path) -> dict:
     extended_body = public_body + 2 + values["chain_code_len"]
     return {
         "scope": (
-            "Keycard authorization and account-reading command shapes. Facts come from the pinned "
+            "Keycard authorization, account-reading and ECDSA signing command shapes. Facts come from the pinned "
             "Applet 4.0 and keycard-go v4.0.2 sources; key material for the expected account comes "
             "from the official BIP32 test vectors in ../bip/bip32.json."
         ),
@@ -168,9 +186,22 @@ def build(cache: Path) -> dict:
             "export_parent_public": parent,
             "export_account_extended": account,
         },
+        "sign": {
+            "header": header(0x00, values["sign"], values["sign_derive"], 0),
+            "hash_length": 32,
+            "data_layout": "32-byte digest followed by the path components",
+            "path_data": path_data(children),
+            "template_tag": f"0x{values['signature_template']:02x}",
+            "length_form": "0x81",
+            "public_key_tag": f"0x{values['public_key']:02x}",
+            "public_key_length": values["public_key_len"],
+            "signature": "DER ECDSA without a sighash byte",
+            "max_path_depth": values["max_path_depth"],
+        },
         "never_sent": {
             "private_and_public_p2": f"0x{values['private_and_public']:02x}",
-            "reason": "The backend reads public account data only; the applet also refuses an extended master key.",
+            "schnorr_p2": f"0x{values['sign_schnorr']:02x}",
+            "reason": "The backend reads public account data only and signs ECDSA only; the applet also refuses an extended master key.",
         },
     }
 

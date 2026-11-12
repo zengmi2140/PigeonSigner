@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bitcoin::secp256k1::PublicKey;
 use clap::{Arg, ArgMatches, Command};
 use oms_pcsc::PcscChannel;
@@ -41,16 +43,17 @@ pub(super) fn run(args: &ArgMatches) -> Result<(), String> {
         }
     };
     let reader = super::resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
-    let mut channel = PcscChannel::connect(&reader).map_err(|e| format!("PC/SC connect: {e}"))?;
+    let channel =
+        Arc::new(PcscChannel::connect(&reader).map_err(|e| format!("PC/SC connect: {e}"))?);
     println!("reader: {reader}");
-    probe(&mut channel, &anchors).map(|_| ())
+    probe(channel, &anchors).map(|_| ())
 }
 
 fn probe(
-    transport: &mut dyn CardChannel,
+    transport: Arc<dyn CardChannel>,
     anchors: &TrustAnchors,
 ) -> Result<Identification, String> {
-    let selected = identify(transport, anchors).map_err(|e| format!("SELECT: {e}"))?;
+    let selected = identify(transport.as_ref(), anchors).map_err(|e| format!("SELECT: {e}"))?;
     let identity = selected.identity();
     let issuer = match identity.issuer() {
         CardIssuer::Production => "production CA candidate",
@@ -126,12 +129,12 @@ mod tests {
     fn keycard_read_only_hardware_probe() {
         let reader = crate::resolve_reader(None).expect("PC/SC reader");
         println!("reader: {reader}");
-        let mut transport = ReadOnlyAudit {
+        let transport = Arc::new(ReadOnlyAudit {
             card: PcscChannel::connect(&reader).expect("authorized card"),
             instructions: Mutex::new(Vec::new()),
-        };
-        let result = probe(&mut transport, &TrustAnchors::test_cards_only());
-        let instructions = transport.instructions.into_inner().expect("APDU audit");
+        });
+        let result = probe(transport.clone(), &TrustAnchors::test_cards_only());
+        let instructions = transport.instructions.lock().expect("APDU audit").clone();
         println!("observed (CLA, INS) in hex: {instructions:02X?}");
         let selected = result.expect("successful v2 handshake and read-only probe");
         assert_eq!(selected.identity().issuer(), CardIssuer::Test);

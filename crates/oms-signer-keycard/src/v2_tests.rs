@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use oms_signer_api::{CardChannel, ChannelError};
@@ -111,28 +111,33 @@ impl CardChannel for ScriptCard {
     }
 }
 
-fn script(v: &Vectors, handshake: Vec<u8>, extra: impl IntoIterator<Item = Step>) -> ScriptCard {
-    ScriptCard::new(
+fn script(
+    v: &Vectors,
+    handshake: Vec<u8>,
+    extra: impl IntoIterator<Item = Step>,
+) -> Arc<ScriptCard> {
+    Arc::new(ScriptCard::new(
         [
             (crate::apdu::select_command().to_vec(), Ok(v.select(1))),
             (v.bytes("handshake_request"), Ok(handshake)),
         ]
         .into_iter()
         .chain(extra),
-    )
+    ))
 }
 
-fn open<'a>(v: &Vectors, card: &'a mut ScriptCard) -> Result<SecureChannel<'a>, KeycardError> {
-    let identification = identify(card, &v.anchors())?;
+fn open(v: &Vectors, card: &Arc<ScriptCard>) -> Result<SecureChannel, KeycardError> {
+    let identification = identify(card.as_ref(), &v.anchors())?;
     assert_eq!(identification.identity().issuer(), CardIssuer::Production);
-    SecureChannel::open_with_random(card, &identification, &mut v.rng())
+    let channel: Arc<dyn CardChannel> = card.clone();
+    SecureChannel::open_with_random(channel, &identification, &mut v.rng())
 }
 
 #[test]
 fn fixed_handshake_keys_and_two_consecutive_exchanges() {
     let v = Vectors::new();
     for response in ["handshake_response", "handshake_high_s_response"] {
-        let mut card = script(
+        let card = script(
             &v,
             v.bytes(response),
             [
@@ -141,7 +146,7 @@ fn fixed_handshake_keys_and_two_consecutive_exchanges() {
             ],
         );
         {
-            let mut channel = open(&v, &mut card).expect("handshake");
+            let mut channel = open(&v, &card).expect("handshake");
             let keys = channel.keys.as_ref().expect("open keys");
             assert_eq!(keys.host_to_card().as_slice(), v.bytes("host_to_card"));
             assert_eq!(keys.card_to_host().as_slice(), v.bytes("card_to_host"));
@@ -158,20 +163,30 @@ fn handshake_rejects_wrong_signature_point_transcript_and_trailing_bytes() {
     for (index, mask) in [(65, 1), (100, 1), (0, 2), (20, 1)] {
         let mut response = v.bytes("handshake_response");
         response[index] ^= mask;
-        let mut card = script(&v, response, []);
-        assert!(open(&v, &mut card).is_err());
+        let card = script(&v, response, []);
+        assert!(open(&v, &card).is_err());
         card.assert_closed();
     }
     let mut response = v.bytes("handshake_response");
     response.insert(response.len() - 2, 0);
-    let mut card = script(&v, response, []);
-    assert!(open(&v, &mut card).is_err());
+    let card = script(&v, response, []);
+    assert!(open(&v, &card).is_err());
     card.assert_closed();
 
-    let mut card = ScriptCard::new([(crate::apdu::select_command().to_vec(), Ok(v.select(0)))]);
-    let identification = identify(&card, &v.anchors()).expect("SELECT");
+    let card = Arc::new(ScriptCard::new([(
+        crate::apdu::select_command().to_vec(),
+        Ok(v.select(0)),
+    )]));
+    let identification = identify(card.as_ref(), &v.anchors()).expect("SELECT");
     assert!(matches!(
-        SecureChannel::open_with_random(&mut card, &identification, &mut v.rng()),
+        SecureChannel::open_with_random(
+            {
+                let channel: Arc<dyn CardChannel> = card.clone();
+                channel
+            },
+            &identification,
+            &mut v.rng()
+        ),
         Err(KeycardError::SecureChannelUnavailable)
     ));
     card.assert_closed();
@@ -207,13 +222,13 @@ fn invalid_exchange_never_sends_again() {
             KeycardError::Channel(ChannelError::Timeout),
         ),
     ] {
-        let mut card = script(
+        let card = script(
             &v,
             v.bytes("handshake_response"),
             [(v.bytes("first_request"), response)],
         );
         {
-            let mut channel = open(&v, &mut card).expect("handshake");
+            let mut channel = open(&v, &card).expect("handshake");
             assert_eq!(channel.read_status(), Err(expected));
             assert!(channel.keys.is_none());
             assert_eq!(
@@ -228,7 +243,7 @@ fn invalid_exchange_never_sends_again() {
 #[test]
 fn replay_duplicate_and_exhaustion_close_the_session() {
     let v = Vectors::new();
-    let mut card = script(
+    let card = script(
         &v,
         v.bytes("handshake_response"),
         [
@@ -237,7 +252,7 @@ fn replay_duplicate_and_exhaustion_close_the_session() {
         ],
     );
     {
-        let mut channel = open(&v, &mut card).expect("handshake");
+        let mut channel = open(&v, &card).expect("handshake");
         channel.read_status().expect("first response");
         assert_eq!(
             channel.read_status(),
@@ -250,9 +265,9 @@ fn replay_duplicate_and_exhaustion_close_the_session() {
     }
     card.assert_closed();
 
-    let mut card = script(&v, v.bytes("handshake_response"), []);
+    let card = script(&v, v.bytes("handshake_response"), []);
     {
-        let mut channel = open(&v, &mut card).expect("handshake");
+        let mut channel = open(&v, &card).expect("handshake");
         let header = [0x80, 0xF2, 0, 0];
         assert_eq!(
             channel.begin(header, &[]).expect("first command"),
@@ -266,9 +281,9 @@ fn replay_duplicate_and_exhaustion_close_the_session() {
     }
     card.assert_closed();
 
-    let mut card = script(&v, v.bytes("handshake_response"), []);
+    let card = script(&v, v.bytes("handshake_response"), []);
     {
-        let mut channel = open(&v, &mut card).expect("handshake");
+        let mut channel = open(&v, &card).expect("handshake");
         assert!(matches!(
             channel.finish(&v.bytes("first_response")),
             Err(KeycardError::UnexpectedResponse)
@@ -277,22 +292,22 @@ fn replay_duplicate_and_exhaustion_close_the_session() {
     }
     card.assert_closed();
 
-    let mut card = script(&v, v.bytes("handshake_response"), []);
+    let card = script(&v, v.bytes("handshake_response"), []);
     {
-        let mut channel = open(&v, &mut card).expect("handshake");
+        let mut channel = open(&v, &card).expect("handshake");
         channel.counter = [0xFF; 13];
         assert_eq!(channel.read_status(), Err(KeycardError::CounterExhausted));
         assert!(channel.keys.is_none());
     }
     card.assert_closed();
 
-    let mut card = script(
+    let card = script(
         &v,
         v.bytes("handshake_response"),
         [(v.bytes("last_request"), Ok(v.bytes("last_response")))],
     );
     {
-        let mut channel = open(&v, &mut card).expect("handshake");
+        let mut channel = open(&v, &card).expect("handshake");
         channel.counter = [0xFF; 13];
         channel.counter[12] = 0xFE;
         channel.read_status().expect("last usable response");
@@ -310,7 +325,7 @@ fn t0_continuation_is_bounded_and_does_not_bypass_authentication() {
     let v = Vectors::new();
     for final_response in [v.bytes("first_response"), vec![0x61, 0x15]] {
         let valid = final_response.len() > 2;
-        let mut card = script(
+        let card = script(
             &v,
             v.bytes("handshake_response"),
             [
@@ -319,7 +334,7 @@ fn t0_continuation_is_bounded_and_does_not_bypass_authentication() {
             ],
         );
         {
-            let mut channel = open(&v, &mut card).expect("handshake");
+            let mut channel = open(&v, &card).expect("handshake");
             assert_eq!(
                 channel.read_status().map(|_| ()),
                 if valid {

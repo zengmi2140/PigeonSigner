@@ -21,6 +21,7 @@ use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, CardChannel, ChildNumber, DerivationPath,
     InterruptReason, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
+use oms_signer_keycard::{CardTrust, KeycardSigner, TEST_CA_ANCHOR, TrustAnchors};
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipSigner, SecretPin};
 use oms_signer_seed_testing::{Faults, INTEGRATION_WORD_INDICES, TestSeedSigner};
 use zeroize::Zeroizing;
@@ -197,14 +198,37 @@ fn add_backend_arguments(command: Command) -> Command {
             Arg::new("card")
                 .long("card")
                 .action(ArgAction::SetTrue)
-                .conflicts_with_all(["test-seed", "integration-test-seed"])
+                .conflicts_with_all(["test-seed", "integration-test-seed", "keycard"])
                 .requires_all(["authentikey", "master-fingerprint"])
                 .help("Use the Satochip card; PIN is requested through hidden terminal input"),
         )
         .arg(
+            Arg::new("keycard")
+                .long("keycard")
+                .action(ArgAction::SetTrue)
+                .conflicts_with_all(["card", "test-seed", "integration-test-seed"])
+                .requires("trusted-card")
+                .help("Use a Keycard 4.0; the six-digit PIN is requested through hidden terminal input"),
+        )
+        .arg(
+            Arg::new("trusted-card")
+                .long("trusted-card")
+                .value_name("COMPRESSED_HEX")
+                .action(ArgAction::Append)
+                .requires("keycard")
+                .help("Identity public key trusted out of band; repeat for several cards"),
+        )
+        .arg(
+            Arg::new("production-ca")
+                .long("production-ca")
+                .value_name("COMPRESSED_HEX")
+                .action(ArgAction::Append)
+                .requires("keycard")
+                .help("Production CA candidate for classification only"),
+        )
+        .arg(
             Arg::new("reader")
                 .long("reader")
-                .requires("card")
                 .help("Exact PC/SC reader name; auto-selects a unique reader when omitted"),
         )
         .arg(
@@ -317,9 +341,16 @@ enum BackendConfig {
         master_fingerprint: [u8; 4],
         profile: oms_ffi::CardModel,
     },
+    Keycard {
+        reader: Option<String>,
+        trusted: Vec<[u8; 33]>,
+        production: Vec<[u8; 33]>,
+    },
 }
 
 impl BackendConfig {
+    /// Satochip cards need a re-authorization prompt after an interrupt; Keycard
+    /// sessions are restarted by re-running the command.
     fn is_card(&self) -> bool {
         matches!(self, Self::Card { .. })
     }
@@ -330,6 +361,7 @@ impl BackendConfig {
             Self::Card {
                 master_fingerprint, ..
             } => Some(*master_fingerprint),
+            Self::Keycard { .. } => None,
         }
     }
 
@@ -362,6 +394,23 @@ impl BackendConfig {
                     .map_err(|error| format!("Satochip authorization failed: {error}"))?;
                 Ok(CliSigner::Card(signer))
             }
+            Self::Keycard {
+                reader,
+                trusted,
+                production,
+            } => {
+                let reader_name = resolve_reader(reader.as_deref())?;
+                let channel: Arc<dyn CardChannel> = Arc::new(
+                    PcscChannel::connect(&reader_name)
+                        .map_err(|error| format!("cannot connect to PC/SC reader: {error}"))?,
+                );
+                let anchors = TrustAnchors::new(production.clone(), vec![TEST_CA_ANCHOR]);
+                let trust = CardTrust::new(&anchors, trusted);
+                let pin = keycard_account::prompt_card_pin()?;
+                let signer = KeycardSigner::authorize(channel, &trust, &pin)
+                    .map_err(|error| format!("Keycard authorization failed: {error}"))?;
+                Ok(CliSigner::Keycard(signer))
+            }
         }
     }
 }
@@ -369,6 +418,7 @@ impl BackendConfig {
 enum CliSigner {
     TestSeed(TestSeedSigner),
     Card(SatochipSigner),
+    Keycard(KeycardSigner),
 }
 
 impl Signer for CliSigner {
@@ -376,6 +426,7 @@ impl Signer for CliSigner {
         match self {
             Self::TestSeed(signer) => signer.capabilities(),
             Self::Card(signer) => signer.capabilities(),
+            Self::Keycard(signer) => signer.capabilities(),
         }
     }
 
@@ -383,6 +434,7 @@ impl Signer for CliSigner {
         match self {
             Self::TestSeed(signer) => signer.get_account(path),
             Self::Card(signer) => signer.get_account(path),
+            Self::Keycard(signer) => signer.get_account(path),
         }
     }
 
@@ -395,11 +447,43 @@ impl Signer for CliSigner {
         match self {
             Self::TestSeed(signer) => signer.sign(plan, listener, cancel),
             Self::Card(signer) => signer.sign(plan, listener, cancel),
+            Self::Keycard(signer) => signer.sign(plan, listener, cancel),
         }
     }
 }
 
 fn backend_config(args: &ArgMatches) -> Result<BackendConfig, String> {
+    if args.get_flag("keycard") {
+        let mut trusted = Vec::new();
+        for value in args
+            .get_many::<String>("trusted-card")
+            .into_iter()
+            .flatten()
+        {
+            trusted.push(keycard_account::compressed_key(value)?);
+        }
+        if trusted.is_empty() {
+            return Err("--keycard requires at least one --trusted-card identity key".to_owned());
+        }
+        let mut production = Vec::new();
+        for value in args
+            .get_many::<String>("production-ca")
+            .into_iter()
+            .flatten()
+        {
+            production.push(keycard_account::compressed_key(value)?);
+        }
+        let reader = args.get_one::<String>("reader").cloned();
+        if reader.as_ref().is_some_and(String::is_empty) {
+            return Err("--reader must contain the full PC/SC reader name".to_owned());
+        }
+        return Ok(BackendConfig::Keycard {
+            reader,
+            trusted,
+            production,
+        });
+    }
+
     if args.get_flag("card") {
         let authentikey = parse_hex_array::<33>(
             args.get_one::<String>("authentikey")
@@ -721,19 +805,27 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
 
     let backend = backend_config(args)?;
     let mut signer = backend.open()?;
-    let fingerprint = confirmed_master_fingerprint(&backend, &signer)?;
-    let mut wallet = CurrentWallet::establish_typed(
-        &signer,
-        fingerprint,
-        network,
-        account,
-        parse_account_type(
-            args.get_one::<String>("type")
-                .map(String::as_str)
-                .unwrap_or("p2wpkh"),
-        )?,
-    )
-    .map_err(|e| e.to_string())?;
+    let account_type = parse_account_type(
+        args.get_one::<String>("type")
+            .map(String::as_str)
+            .unwrap_or("p2wpkh"),
+    )?;
+    let fingerprint = match &backend {
+        // Applet 4.0 refuses the master chain code, so the master fingerprint comes from
+        // the account read itself instead of a master-path account.
+        BackendConfig::Keycard { .. } => {
+            signer
+                .get_account(
+                    &account_path(account_type, network, account).map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?
+                .master_fingerprint
+        }
+        _ => confirmed_master_fingerprint(&backend, &signer)?,
+    };
+    let mut wallet =
+        CurrentWallet::establish_typed(&signer, fingerprint, network, account, account_type)
+            .map_err(|e| e.to_string())?;
     println!(
         "wallet: {} {}",
         hex::encode(wallet.master_fingerprint()),
@@ -758,6 +850,9 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
                 ..Faults::default()
             }),
             CliSigner::Card(_) => return Err("--fail-at cannot be used with --card".to_owned()),
+            CliSigner::Keycard(_) => {
+                return Err("--fail-at cannot be used with --keycard".to_owned());
+            }
         }
     }
     let cancel = CancellationToken::new();

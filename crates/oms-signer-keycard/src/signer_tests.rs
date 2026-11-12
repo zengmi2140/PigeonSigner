@@ -1,0 +1,465 @@
+//! Signing against the simulated card: one result per item, no progress on refusal.
+
+use std::sync::{Arc, Mutex};
+
+use oms_signer_api::{
+    CancellationToken, ChildNumber, DerivationPath, ItemFailure, ItemResult, SignOutcome,
+    SignProgressListener, Signature, SignatureAlgorithm, Signer, SigningItem, SigningPlan,
+};
+use secp256k1::{Message, Secp256k1};
+
+use crate::card_double::{SignBehaviour, SimulatedCard, Vectors, path};
+use crate::{KeycardError, KeycardSigner};
+
+/// Records every result the backend delivers.
+#[derive(Default)]
+struct Recorder(Mutex<Vec<ItemResult>>);
+
+impl Recorder {
+    fn results(&self) -> Vec<ItemResult> {
+        self.0.lock().expect("results").clone()
+    }
+
+    fn ids(&self) -> Vec<u32> {
+        self.results().into_iter().map(|result| result.id).collect()
+    }
+}
+
+impl SignProgressListener for Recorder {
+    fn on_item(&self, result: ItemResult) {
+        self.0.lock().expect("results").push(result);
+    }
+}
+
+fn plan(items: Vec<SigningItem>) -> SigningPlan {
+    SigningPlan::new(items).expect("plan")
+}
+
+fn item(id: u32, path: DerivationPath, sighash: [u8; 32], expected: [u8; 33]) -> SigningItem {
+    SigningItem {
+        id,
+        path,
+        sighash,
+        expected_public_key: expected,
+        algorithm: SignatureAlgorithm::Ecdsa,
+        bip86_output_key: None,
+    }
+}
+
+fn signer(vectors: &Vectors, card: &Arc<SimulatedCard>) -> KeycardSigner {
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    KeycardSigner::authorize_with_random(
+        channel,
+        &vectors.trust(),
+        &vectors.pin(),
+        &mut vectors.random(),
+    )
+    .expect("authorized")
+}
+
+fn expected_key(card: &SimulatedCard, name: &str) -> [u8; 33] {
+    card.node(name).public_key.serialize()
+}
+
+#[test]
+fn a_planned_digest_is_signed_once_and_verifies_against_the_published_key() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let sighash = [0x11u8; 32];
+    let recorder = Recorder::default();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(
+                7,
+                path(&[0x8000_0000, 1]),
+                sighash,
+                expected_key(&card, "m/0h/1"),
+            )]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    let results = recorder.results();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].id, 7);
+    let signature = match &results[0].outcome {
+        Ok(signature) => signature,
+        other => panic!("expected a signature, got {other:?}"),
+    };
+    assert_eq!(signature.algorithm, SignatureAlgorithm::Ecdsa);
+    // The signature verifies against the BIP32 vector key, not against our own parsing.
+    let parsed = secp256k1::ecdsa::Signature::from_der(&signature.bytes).expect("DER");
+    Secp256k1::verification_only()
+        .verify_ecdsa(
+            &Message::from_digest(sighash),
+            &parsed,
+            &secp256k1::PublicKey::from_slice(&expected_key(&card, "m/0h/1")).expect("key"),
+        )
+        .expect("the card signed for the planned key");
+    // The command matches the shape fixed from the pinned applet source.
+    let expected = &vectors.account["sign"];
+    let commands = card.commands();
+    let sign_command = commands.last().expect("a command");
+    assert_eq!(
+        hex::encode(&sign_command[..4]),
+        expected["header"].as_str().expect("header")
+    );
+    assert_eq!(
+        &sign_command[5..37],
+        &sighash,
+        "the digest comes first, unhashed"
+    );
+    assert_eq!(
+        hex::encode(&sign_command[37..]),
+        expected["path_data"].as_str().expect("path data")
+    );
+}
+
+#[test]
+fn a_public_key_that_does_not_match_the_plan_never_counts_as_a_signature() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let wrong = expected_key(&card, "m/0h");
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(1, path(&[0x8000_0000, 1]), [0x22; 32], wrong)]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(
+        recorder.results()[0].outcome,
+        Err(ItemFailure::PublicKeyMismatch)
+    );
+}
+
+#[test]
+fn a_corrupt_signature_is_refused_and_the_remaining_items_are_not_signed() {
+    let vectors = Vectors::load();
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::CorruptSignature);
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let first = item(
+        1,
+        path(&[0x8000_0000, 1]),
+        [0x33; 32],
+        expected_key(&card, "m/0h/1"),
+    );
+    let second = item(
+        2,
+        path(&[0x8000_0000]),
+        [0x44; 32],
+        expected_key(&card, "m/0h"),
+    );
+
+    let outcome = signer
+        .sign(
+            &plan(vec![first, second]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    let results = recorder.results();
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].outcome, Err(ItemFailure::DeviceRejected));
+    assert_eq!(results[1].outcome, Err(ItemFailure::Internal));
+    // Only the first item reached the card.
+    assert_eq!(card.commands().iter().filter(|c| c[1] == 0xC0).count(), 1);
+}
+
+#[test]
+fn a_card_rejection_is_a_device_failure_for_that_item_only() {
+    let vectors = Vectors::load();
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::Reject(0x6985));
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(
+                1,
+                path(&[0x8000_0000, 1]),
+                [0x55; 32],
+                expected_key(&card, "m/0h/1"),
+            )]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(
+        recorder.results()[0].outcome,
+        Err(ItemFailure::DeviceRejected)
+    );
+}
+
+#[test]
+fn losing_the_card_interrupts_and_ends_the_session() {
+    let vectors = Vectors::load();
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::Disconnect);
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(
+                1,
+                path(&[0x8000_0000, 1]),
+                [0x66; 32],
+                expected_key(&card, "m/0h/1"),
+            )]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert!(matches!(outcome, SignOutcome::Interrupted(_)));
+    assert!(
+        recorder.results().is_empty(),
+        "an interrupt delivers no item"
+    );
+    assert_eq!(
+        signer.sign(
+            &plan(vec![item(2, path(&[]), [0x77; 32], [2; 33])]),
+            &recorder,
+            &CancellationToken::new()
+        ),
+        Err(oms_signer_api::SignerError::SessionEnded)
+    );
+}
+
+#[test]
+fn cancelling_before_the_first_item_signs_nothing() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(
+                1,
+                path(&[0x8000_0000, 1]),
+                [0x88; 32],
+                expected_key(&card, "m/0h/1"),
+            )]),
+            &recorder,
+            &cancel,
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Cancelled);
+    assert!(recorder.results().is_empty());
+    assert!(card.commands().iter().all(|command| command[1] != 0xC0));
+}
+
+#[test]
+fn a_path_deeper_than_the_applet_allows_is_refused_without_a_command() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let deep: Vec<ChildNumber> = (0..11)
+        .map(|index| ChildNumber::normal(index).expect("child"))
+        .collect();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(
+                1,
+                DerivationPath::new(deep).expect("path"),
+                [0x99; 32],
+                expected_key(&card, "m/0h/1"),
+            )]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(
+        recorder.results()[0].outcome,
+        Err(ItemFailure::DeviceRejected)
+    );
+    assert!(card.commands().iter().all(|command| command[1] != 0xC0));
+}
+
+#[test]
+fn a_schnorr_item_is_unsupported_without_a_command() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let mut schnorr = item(
+        1,
+        path(&[0x8000_0000]),
+        [0xAA; 32],
+        expected_key(&card, "m/0h"),
+    );
+    schnorr.algorithm = SignatureAlgorithm::Schnorr;
+    schnorr.bip86_output_key = Some([0xBB; 32]);
+
+    let outcome = signer
+        .sign(&plan(vec![schnorr]), &recorder, &CancellationToken::new())
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(
+        recorder.results()[0].outcome,
+        Err(ItemFailure::UnsupportedAlgorithm)
+    );
+    assert!(card.commands().iter().all(|command| command[1] != 0xC0));
+}
+
+#[test]
+fn the_signer_reads_the_account_through_the_contract() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+
+    let account = signer
+        .get_account(&path(&[0x8000_0000, 1]))
+        .expect("account");
+
+    assert_eq!(account.master_fingerprint, [0x34, 0x42, 0x19, 0x3e]);
+    assert_eq!(account.public_key, expected_key(&card, "m/0h/1"));
+    assert_eq!(
+        account.chain_code,
+        card.node("m/0h/1").chain_code.to_bytes()
+    );
+}
+
+#[test]
+fn capabilities_cover_every_ecdsa_script_type_the_core_maps_here() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let capabilities = signer.capabilities();
+    assert_eq!(capabilities.backend_id, "keycard");
+    assert_eq!(capabilities.algorithms, vec![SignatureAlgorithm::Ecdsa]);
+    for script_type in [
+        oms_signer_api::ScriptType::P2pkh,
+        oms_signer_api::ScriptType::P2shP2wpkh,
+        oms_signer_api::ScriptType::P2wpkh,
+    ] {
+        assert!(capabilities.script_types.contains(&script_type));
+    }
+    assert!(
+        !capabilities
+            .script_types
+            .contains(&oms_signer_api::ScriptType::P2tr)
+    );
+}
+
+#[test]
+fn a_wrong_pin_at_authorization_never_builds_a_signer() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("999999");
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    assert_eq!(
+        KeycardSigner::authorize_with_random(
+            channel,
+            &vectors.trust(),
+            &vectors.pin(),
+            &mut vectors.random(),
+        )
+        .map(|_| ()),
+        Err(KeycardError::WrongPin { remaining: 2 })
+    );
+}
+
+#[test]
+fn a_signed_item_carries_no_sighash_byte() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let sighash = [0xCCu8; 32];
+    signer
+        .sign(
+            &plan(vec![item(
+                1,
+                path(&[0x8000_0000]),
+                sighash,
+                expected_key(&card, "m/0h"),
+            )]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+    let signature = match &recorder.results()[0].outcome {
+        Ok(signature) => signature.clone(),
+        other => panic!("expected a signature, got {other:?}"),
+    };
+    // DER ends with the s value, never with a sighash type byte.
+    assert!(signature.bytes.len() > 8);
+    assert_ne!(*signature.bytes.last().expect("bytes"), 0x01);
+    assert_eq!(
+        secp256k1::ecdsa::Signature::from_der(&signature.bytes)
+            .expect("DER")
+            .serialize_der()
+            .to_vec(),
+        signature.bytes
+    );
+}
+
+#[test]
+fn a_second_item_after_a_successful_one_is_also_signed() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![
+                item(
+                    1,
+                    path(&[0x8000_0000]),
+                    [0x01; 32],
+                    expected_key(&card, "m/0h"),
+                ),
+                item(
+                    2,
+                    path(&[0x8000_0000, 1]),
+                    [0x02; 32],
+                    expected_key(&card, "m/0h/1"),
+                ),
+            ]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(recorder.ids(), vec![1, 2]);
+    assert!(
+        recorder
+            .results()
+            .iter()
+            .all(|result| matches!(result.outcome, Ok(Signature { .. })))
+    );
+}

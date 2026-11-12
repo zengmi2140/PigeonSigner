@@ -1,5 +1,5 @@
 {
-  "scope": "Keycard authorization and account-reading command shapes. Facts come from the pinned Applet 4.0 and keycard-go v4.0.2 sources; key material for the expected account comes from the official BIP32 test vectors in ../bip/bip32.json.",
+  "scope": "Keycard authorization, account-reading and ECDSA signing command shapes. Facts come from the pinned Applet 4.0 and keycard-go v4.0.2 sources; key material for the expected account comes from the official BIP32 test vectors in ../bip/bip32.json.",
   "generator": "test-vectors/keycard/generate-account-vectors.py",
   "sources": {
     "manifest": "sources.json",
@@ -47,8 +47,21 @@
       "data": "8000000000000001"
     }
   },
+  "sign": {
+    "header": "00c00100",
+    "hash_length": 32,
+    "data_layout": "32-byte digest followed by the path components",
+    "path_data": "8000000000000001",
+    "template_tag": "0xa0",
+    "length_form": "0x81",
+    "public_key_tag": "0x80",
+    "public_key_length": 65,
+    "signature": "DER ECDSA without a sighash byte",
+    "max_path_depth": 10
+  },
   "never_sent": {
     "private_and_public_p2": "0x00",
-    "reason": "The backend reads public account data only; the applet also refuses an extended master key."
+    "schnorr_p2": "0x03",
+    "reason": "The backend reads public account data only and signs ECDSA only; the applet also refuses an extended master key."
   }
 }

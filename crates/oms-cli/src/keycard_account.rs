@@ -6,6 +6,7 @@
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::str::FromStr;
+use std::sync::Arc;
 
 use bitcoin::Network;
 use bitcoin::bip32::Xpub;
@@ -91,13 +92,12 @@ pub(super) fn run(args: &ArgMatches) -> Result<(), String> {
     let anchors = TrustAnchors::new(production, vec![oms_signer_keycard::TEST_CA_ANCHOR]);
 
     let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
-    let mut channel =
-        PcscChannel::connect(&reader).map_err(|error| format!("PC/SC connect: {error}"))?;
+    let channel =
+        Arc::new(PcscChannel::connect(&reader).map_err(|error| format!("PC/SC connect: {error}"))?);
     println!("reader: {reader}");
 
     let trust = CardTrust::new(&anchors, &trusted);
-    let mut session =
-        authorize(&mut channel, &trust).map_err(|error| format!("authorize: {error}"))?;
+    let mut session = authorize(channel, &trust).map_err(|error| format!("authorize: {error}"))?;
     let identity = session.identification().identity();
     println!(
         "declared issuer: {}",
@@ -157,7 +157,7 @@ pub(super) fn run(args: &ArgMatches) -> Result<(), String> {
     Ok(())
 }
 
-fn compressed_key(value: &str) -> Result<[u8; COMPRESSED_PUBLIC_KEY_LEN], String> {
+pub(super) fn compressed_key(value: &str) -> Result<[u8; COMPRESSED_PUBLIC_KEY_LEN], String> {
     hex::decode(value)
         .ok()
         .and_then(|bytes| bytes.try_into().ok())
@@ -168,7 +168,7 @@ fn compressed_key(value: &str) -> Result<[u8; COMPRESSED_PUBLIC_KEY_LEN], String
 }
 
 /// Reads exactly six digits from the terminal with echo off.
-fn prompt_card_pin() -> Result<CardPin, String> {
+pub(super) fn prompt_card_pin() -> Result<CardPin, String> {
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("the card PIN requires an interactive terminal".to_owned());
     }

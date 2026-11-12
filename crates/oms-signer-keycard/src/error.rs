@@ -1,6 +1,6 @@
 //! Identification, secure channel, authorization and account-reading failures.
 
-use oms_signer_api::ChannelError;
+use oms_signer_api::{ChannelError, InterruptReason, SignerError};
 
 /// Failures while identifying a card, using its secure channel or reading its
 /// public account data. Every variant is a refusal; nothing here can approve a card.
@@ -44,6 +44,50 @@ pub enum KeycardError {
     PinBlocked,
     #[error("applet 4.0 does not export the master chain code")]
     ChainCodeUnavailable,
+    #[error("the derivation path is deeper than the applet supports")]
+    PathTooDeep,
+    #[error("the card session has ended")]
+    SessionEnded,
+    #[error("the backend does not support this signature algorithm")]
+    UnsupportedAlgorithm,
+    #[error("the card derived a public key the plan did not ask for")]
+    PublicKeyMismatch,
+    #[error("the card returned an invalid signature")]
+    InvalidSignature,
     #[error("card channel failed: {0}")]
     Channel(ChannelError),
+}
+
+impl KeycardError {
+    /// Whether this failure ends the session but can be resumed after re-authorization.
+    pub(crate) fn interrupt_reason(self) -> Option<InterruptReason> {
+        match self {
+            Self::Channel(
+                ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
+            ) => Some(InterruptReason::Disconnected),
+            Self::Channel(ChannelError::Timeout) => Some(InterruptReason::Timeout),
+            Self::UntrustedCard | Self::InvalidPin | Self::WrongPin { .. } | Self::PinBlocked => {
+                Some(InterruptReason::AuthorizationRequired)
+            }
+            _ => None,
+        }
+    }
+
+    /// Maps a failure into the cross-backend vocabulary at the `Signer` boundary.
+    pub(crate) fn signer_error(self) -> SignerError {
+        match self {
+            Self::Channel(
+                ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
+            ) => SignerError::Disconnected,
+            Self::Channel(ChannelError::Timeout) => SignerError::Timeout,
+            Self::UntrustedCard | Self::InvalidPin | Self::WrongPin { .. } | Self::PinBlocked => {
+                SignerError::AuthorizationRequired
+            }
+            Self::PathTooDeep => SignerError::InvalidPath,
+            Self::UnsupportedAlgorithm => SignerError::Unsupported,
+            Self::SessionEnded | Self::SecureChannelClosed => SignerError::SessionEnded,
+            Self::SecureChannelUnavailable | Self::ChainCodeUnavailable => SignerError::Unsupported,
+            _ => SignerError::Internal,
+        }
+    }
 }

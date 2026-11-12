@@ -7,9 +7,11 @@
 //! retried, and a transport failure after the PIN leaves the channel closed rather
 //! than resending.
 
+use std::sync::Arc;
+
 use oms_signer_api::{AccountInfo, CardChannel, ChildNumber, DerivationPath};
 
-use crate::account::{ExportedKey, assemble, path_data};
+use crate::account::{ExportedKey, SignedDigest, assemble, path_data};
 use crate::error::KeycardError;
 use crate::identity::{COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
 use crate::secret::CardPin;
@@ -19,6 +21,12 @@ use crate::{
 };
 
 const INS_VERIFY_PIN: u8 = 0x20;
+const INS_SIGN: u8 = 0xC0;
+/// Applet 4.0 accepts only the derive mode for signing.
+const P1_SIGN_DERIVE: u8 = 0x01;
+const P2_SIGN_ECDSA: u8 = 0x00;
+/// `KEY_PATH_MAX_DEPTH` in the pinned applet.
+const MAX_CARD_PATH_DEPTH: usize = 10;
 const INS_EXPORT_KEY: u8 = 0xC2;
 /// Derive from the master key without changing the card's current key.
 const P1_DERIVE_FROM_MASTER: u8 = 0x01;
@@ -54,26 +62,26 @@ impl<'a> CardTrust<'a> {
 }
 
 /// An authenticated session that may now take a PIN.
-pub struct AuthorizedSession<'a> {
-    channel: SecureChannel<'a>,
+pub struct AuthorizedSession {
+    channel: SecureChannel,
     identification: Identification,
 }
 
 /// Identifies the card, checks that it may authorize, then proves possession of the
 /// declared identity key. Fails without sending a PIN when any step does not hold.
-pub fn authorize<'a>(
-    channel: &'a mut dyn CardChannel,
+pub fn authorize(
+    channel: Arc<dyn CardChannel>,
     trust: &CardTrust<'_>,
-) -> Result<AuthorizedSession<'a>, KeycardError> {
+) -> Result<AuthorizedSession, KeycardError> {
     authorize_with_random(channel, trust, &mut SystemRandom)
 }
 
-pub(crate) fn authorize_with_random<'a>(
-    channel: &'a mut dyn CardChannel,
+pub(crate) fn authorize_with_random(
+    channel: Arc<dyn CardChannel>,
     trust: &CardTrust<'_>,
     random: &mut impl RandomSource,
-) -> Result<AuthorizedSession<'a>, KeycardError> {
-    let identification = identify(&*channel, trust.anchors)?;
+) -> Result<AuthorizedSession, KeycardError> {
+    let identification = identify(channel.as_ref(), trust.anchors)?;
     if !trust.allows(identification.identity()) {
         channel.close();
         return Err(KeycardError::UntrustedCard);
@@ -85,7 +93,7 @@ pub(crate) fn authorize_with_random<'a>(
     })
 }
 
-impl AuthorizedSession<'_> {
+impl AuthorizedSession {
     /// What SELECT reported, including the issuer label.
     pub fn identification(&self) -> &Identification {
         &self.identification
@@ -126,6 +134,28 @@ impl AuthorizedSession<'_> {
         };
         let account = self.export(children, true)?;
         assemble(&master, &parent, &account, path)
+    }
+
+    /// Signs one digest with the key derived at `path`.
+    ///
+    /// The card returns the public key it derived with the signature, so the caller can
+    /// refuse a signature that does not belong to the planned key. The digest is signed
+    /// as given: the applet does not hash it again.
+    pub(crate) fn sign_digest(
+        &mut self,
+        path: &DerivationPath,
+        sighash: &[u8; 32],
+    ) -> Result<SignedDigest, KeycardError> {
+        if path.children().len() > MAX_CARD_PATH_DEPTH {
+            return Err(KeycardError::PathTooDeep);
+        }
+        let mut data = Vec::with_capacity(32 + path.children().len() * 4);
+        data.extend_from_slice(sighash);
+        data.extend_from_slice(&path_data(path.children()));
+        let response = self
+            .channel
+            .exchange([0x00, INS_SIGN, P1_SIGN_DERIVE, P2_SIGN_ECDSA], &data)?;
+        SignedDigest::parse(&response)
     }
 
     fn export(

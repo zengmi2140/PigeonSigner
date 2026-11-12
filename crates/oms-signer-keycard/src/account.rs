@@ -20,6 +20,7 @@ pub const CHAIN_CODE_LEN: usize = 32;
 const UNCOMPRESSED_PUBLIC_KEY_LEN: usize = 65;
 
 const TAG_KEY_TEMPLATE: u8 = 0xA1;
+const TAG_SIGNATURE_TEMPLATE: u8 = 0xA0;
 const TAG_PUBLIC_KEY: u8 = 0x80;
 const TAG_CHAIN_CODE: u8 = 0x82;
 
@@ -77,6 +78,44 @@ impl ExportedKey {
         Ok(Self {
             public_key,
             chain_code,
+        })
+    }
+}
+
+/// One signature over one digest, with the public key the card derived for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SignedDigest {
+    pub(crate) public_key: [u8; COMPRESSED_PUBLIC_KEY_LEN],
+    pub(crate) signature: Vec<u8>,
+}
+
+impl SignedDigest {
+    /// Parses `A0 81 <len> 80 <65-byte public key> <DER signature>`.
+    ///
+    /// The applet always writes the length in long form (`0x81`), the derived public
+    /// key uncompressed, and the signature in DER without a sighash byte.
+    pub(crate) fn parse(data: &[u8]) -> Result<Self, KeycardError> {
+        let mut cursor = Cursor::new(data);
+        if cursor.byte()? != TAG_SIGNATURE_TEMPLATE {
+            return Err(KeycardError::InvalidResponse);
+        }
+        if cursor.length()? != cursor.remaining() {
+            return Err(KeycardError::InvalidResponse);
+        }
+        let point = cursor.field(TAG_PUBLIC_KEY)?;
+        if point.len() != UNCOMPRESSED_PUBLIC_KEY_LEN {
+            return Err(KeycardError::InvalidResponse);
+        }
+        let public_key = secp256k1::PublicKey::from_slice(point)
+            .map_err(|_| KeycardError::InvalidResponse)?
+            .serialize();
+        let signature = cursor.take(cursor.remaining())?.to_vec();
+        if signature.is_empty() {
+            return Err(KeycardError::InvalidResponse);
+        }
+        Ok(Self {
+            public_key,
+            signature,
         })
     }
 }
