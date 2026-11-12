@@ -11,7 +11,7 @@ KEYCARD = "oms-signer-keycard"
 
 # crate -> (packages allowed as a normal/build dependency, allowed as a dev-dependency anywhere)
 WHITELIST = {
-    "bitcoin": (BITCOIN_USERS, False),
+    "bitcoin": (BITCOIN_USERS | {KEYCARD}, False),
     "miniscript": (BITCOIN_USERS, False),
     "bip39": (BITCOIN_USERS, False),
     "secp256k1": (BITCOIN_USERS | {KEYCARD}, False),

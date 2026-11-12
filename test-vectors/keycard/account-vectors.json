@@ -1,0 +1,54 @@
+{
+  "scope": "Keycard authorization and account-reading command shapes. Facts come from the pinned Applet 4.0 and keycard-go v4.0.2 sources; key material for the expected account comes from the official BIP32 test vectors in ../bip/bip32.json.",
+  "generator": "test-vectors/keycard/generate-account-vectors.py",
+  "sources": {
+    "manifest": "sources.json",
+    "verified": [
+      "applet-4.0",
+      "sdk-keycard-go-v4.0.2"
+    ]
+  },
+  "synthetic_test_pin": "246810",
+  "path": "m/0h/1",
+  "path_children": [
+    "0x80000000",
+    "0x00000001"
+  ],
+  "path_data": "8000000000000001",
+  "source_facts": {
+    "verify_pin_ins": "0x20",
+    "export_key_ins": "0xc2",
+    "derive_p1": "0x01",
+    "public_only_p2": "0x01",
+    "extended_public_p2": "0x02",
+    "private_and_public_p2": "0x00",
+    "key_template_tag": "0xa1",
+    "public_key_tag": "0x80",
+    "chain_code_tag": "0x82",
+    "pin_length": 6,
+    "public_only_template_len": 35,
+    "extended_template_len": 69
+  },
+  "commands": {
+    "verify_pin": {
+      "header": "00200000",
+      "data": "323436383130"
+    },
+    "export_master_public": {
+      "header": "00c20101",
+      "data": ""
+    },
+    "export_parent_public": {
+      "header": "00c20101",
+      "data": "80000000"
+    },
+    "export_account_extended": {
+      "header": "00c20102",
+      "data": "8000000000000001"
+    }
+  },
+  "never_sent": {
+    "private_and_public_p2": "0x00",
+    "reason": "The backend reads public account data only; the applet also refuses an extended master key."
+  }
+}

@@ -907,6 +907,7 @@ name = "oms-signer-keycard"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "bitcoin",
  "ccm",
  "getrandom",
  "hex",

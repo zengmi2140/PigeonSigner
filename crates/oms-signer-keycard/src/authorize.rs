@@ -1,0 +1,182 @@
+//! Authorization before any PIN, and the account reads that follow it.
+//!
+//! Order is the whole point: SELECT, issuer check, v2 handshake, then the PIN. A card
+//! that is not a production-CA card and was not explicitly trusted, or a handshake
+//! that fails, ends the session before a PIN byte exists. The PIN is sent once; a
+//! rejection reports the tries the card authenticated in its answer and is never
+//! retried, and a transport failure after the PIN leaves the channel closed rather
+//! than resending.
+
+use oms_signer_api::{AccountInfo, CardChannel, ChildNumber, DerivationPath};
+
+use crate::account::{ExportedKey, assemble, path_data};
+use crate::error::KeycardError;
+use crate::identity::{COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
+use crate::secret::CardPin;
+use crate::secure_channel::SecureChannel;
+use crate::{
+    ApplicationStatus, Identification, RandomSource, SystemRandom, TrustAnchors, identify,
+};
+
+const INS_VERIFY_PIN: u8 = 0x20;
+const INS_EXPORT_KEY: u8 = 0xC2;
+/// Derive from the master key without changing the card's current key.
+const P1_DERIVE_FROM_MASTER: u8 = 0x01;
+const P2_PUBLIC_ONLY: u8 = 0x01;
+const P2_EXTENDED_PUBLIC: u8 = 0x02;
+
+/// Which cards this session may authorize before a PIN is sent.
+pub struct CardTrust<'a> {
+    anchors: &'a TrustAnchors,
+    trusted_cards: &'a [[u8; COMPRESSED_PUBLIC_KEY_LEN]],
+}
+
+impl<'a> CardTrust<'a> {
+    /// `anchors` classify the certificate issuer; `trusted_cards` are identity public
+    /// keys the caller accepted out of band, which is the only way a non-production
+    /// card can authorize.
+    pub fn new(
+        anchors: &'a TrustAnchors,
+        trusted_cards: &'a [[u8; COMPRESSED_PUBLIC_KEY_LEN]],
+    ) -> Self {
+        Self {
+            anchors,
+            trusted_cards,
+        }
+    }
+
+    /// Production-CA cards and explicitly trusted identity keys may authorize. A test
+    /// CA card is not enough on its own: it must be trusted explicitly.
+    pub fn allows(&self, identity: &DeclaredIdentity) -> bool {
+        matches!(identity.issuer(), CardIssuer::Production)
+            || self.trusted_cards.contains(identity.identity_public_key())
+    }
+}
+
+/// An authenticated session that may now take a PIN.
+pub struct AuthorizedSession<'a> {
+    channel: SecureChannel<'a>,
+    identification: Identification,
+}
+
+/// Identifies the card, checks that it may authorize, then proves possession of the
+/// declared identity key. Fails without sending a PIN when any step does not hold.
+pub fn authorize<'a>(
+    channel: &'a mut dyn CardChannel,
+    trust: &CardTrust<'_>,
+) -> Result<AuthorizedSession<'a>, KeycardError> {
+    authorize_with_random(channel, trust, &mut SystemRandom)
+}
+
+pub(crate) fn authorize_with_random<'a>(
+    channel: &'a mut dyn CardChannel,
+    trust: &CardTrust<'_>,
+    random: &mut impl RandomSource,
+) -> Result<AuthorizedSession<'a>, KeycardError> {
+    let identification = identify(&*channel, trust.anchors)?;
+    if !trust.allows(identification.identity()) {
+        channel.close();
+        return Err(KeycardError::UntrustedCard);
+    }
+    let channel = SecureChannel::open_with_random(channel, &identification, random)?;
+    Ok(AuthorizedSession {
+        channel,
+        identification,
+    })
+}
+
+impl AuthorizedSession<'_> {
+    /// What SELECT reported, including the issuer label.
+    pub fn identification(&self) -> &Identification {
+        &self.identification
+    }
+
+    /// Sends the six-digit PIN exactly once. A rejection carries the tries the card
+    /// reported inside the authenticated answer; nothing is retried here.
+    pub fn verify_pin(&mut self, pin: &CardPin) -> Result<(), KeycardError> {
+        match self
+            .channel
+            .exchange([0x00, INS_VERIFY_PIN, 0, 0], pin.as_bytes())
+        {
+            Ok(_) => Ok(()),
+            Err(KeycardError::CardRejected(status)) => Err(pin_rejection(status)),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Reads the authenticated status: PIN and PUK tries left, key present or not.
+    pub fn read_status(&mut self) -> Result<ApplicationStatus, KeycardError> {
+        self.channel.read_status()
+    }
+
+    /// Reads the public account data the `Signer` contract requires.
+    ///
+    /// Needs a verified PIN, which the applet enforces. The master chain code is never
+    /// requested: applet 4.0 refuses it and the backend does not need it.
+    pub fn read_account(&mut self, path: &DerivationPath) -> Result<AccountInfo, KeycardError> {
+        let children = path.children();
+        if children.is_empty() {
+            return Err(KeycardError::ChainCodeUnavailable);
+        }
+        let master = self.export(&[], false)?;
+        let parent = if children.len() == 1 {
+            master.clone()
+        } else {
+            self.export(&children[..children.len() - 1], false)?
+        };
+        let account = self.export(children, true)?;
+        assemble(&master, &parent, &account, path)
+    }
+
+    fn export(
+        &mut self,
+        children: &[ChildNumber],
+        extended: bool,
+    ) -> Result<ExportedKey, KeycardError> {
+        let p2 = if extended {
+            P2_EXTENDED_PUBLIC
+        } else {
+            P2_PUBLIC_ONLY
+        };
+        let data = path_data(children);
+        let response = self
+            .channel
+            .exchange([0x00, INS_EXPORT_KEY, P1_DERIVE_FROM_MASTER, p2], &data)?;
+        ExportedKey::parse(&response, extended)
+    }
+}
+
+/// Maps the authenticated status word of a PIN rejection.
+fn pin_rejection(status: u16) -> KeycardError {
+    match status {
+        0x63C0..=0x63CF => KeycardError::WrongPin {
+            remaining: (status & 0x000F) as u8,
+        },
+        0x6983 => KeycardError::PinBlocked,
+        other => KeycardError::CardRejected(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pin_rejection;
+    use crate::KeycardError;
+
+    #[test]
+    fn pin_rejections_report_the_authenticated_tries() {
+        assert_eq!(
+            pin_rejection(0x63C2),
+            KeycardError::WrongPin { remaining: 2 }
+        );
+        assert_eq!(
+            pin_rejection(0x63C0),
+            KeycardError::WrongPin { remaining: 0 }
+        );
+    }
+
+    #[test]
+    fn a_blocked_or_unrelated_status_is_not_reported_as_a_wrong_pin() {
+        assert_eq!(pin_rejection(0x6983), KeycardError::PinBlocked);
+        assert_eq!(pin_rejection(0x6985), KeycardError::CardRejected(0x6985));
+    }
+}

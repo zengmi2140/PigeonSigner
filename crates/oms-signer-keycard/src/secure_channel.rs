@@ -11,7 +11,8 @@ use zeroize::Zeroizing;
 
 use crate::apdu::SW_OK;
 use crate::{
-    Identification, KeycardError, RandomSource, SessionKeys, SystemRandom, handshake_salt,
+    ApplicationStatus, Identification, KeycardError, RandomSource, SessionKeys, SystemRandom,
+    handshake_salt,
 };
 
 type Cipher = Ccm<Aes128, U8, U13>;
@@ -43,7 +44,7 @@ impl<'a> SecureChannel<'a> {
         Self::open_with_random(transport, identification, &mut SystemRandom)
     }
 
-    fn open_with_random(
+    pub(crate) fn open_with_random(
         transport: &'a mut dyn CardChannel,
         identification: &Identification,
         random: &mut impl RandomSource,
@@ -62,17 +63,32 @@ impl<'a> SecureChannel<'a> {
         }
     }
 
-    /// Checks the authenticated application status response without returning card data.
-    /// For initialized cards only; the applet does not expose status before initialization.
-    pub fn read_status(&mut self) -> Result<(), KeycardError> {
-        let result = (|| {
-            let request = self.begin([CLA, 0xF2, 0, 0], &[])?;
-            let response = transmit(self.transport, &request)?;
-            let data = self.finish(&response)?;
-            match data.as_slice() {
-                [0xA3, 9, 2, 1, _, 2, 1, _, 1, 1, 0x00 | 0xFF] => Ok(()),
-                _ => Err(KeycardError::InvalidResponse),
+    /// Reads the authenticated application status: PIN and PUK tries left plus whether
+    /// the card holds a key. For initialized cards only; the applet does not expose
+    /// status before initialization.
+    pub fn read_status(&mut self) -> Result<ApplicationStatus, KeycardError> {
+        let data = self.exchange([CLA, 0xF2, 0, 0], &[])?;
+        match ApplicationStatus::parse(&data) {
+            Ok(status) => Ok(status),
+            Err(error) => {
+                self.close();
+                Err(error)
             }
+        }
+    }
+
+    /// Sends one command inside the channel. Any failure closes it: after a rejected
+    /// inner status word the card has consumed the counter but the host has not, so the
+    /// channel is desynchronised and must not be reused.
+    pub(crate) fn exchange(
+        &mut self,
+        header: [u8; 4],
+        data: &[u8],
+    ) -> Result<Zeroizing<Vec<u8>>, KeycardError> {
+        let result = (|| {
+            let request = self.begin(header, data)?;
+            let response = transmit(self.transport, &request)?;
+            self.finish(&response)
         })();
         if result.is_err() {
             self.close();

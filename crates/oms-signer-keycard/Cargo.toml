@@ -12,6 +12,7 @@ workspace = true
 # workspace manifest.
 [dependencies]
 aes.workspace = true
+bitcoin.workspace = true
 ccm.workspace = true
 getrandom.workspace = true
 hkdf.workspace = true

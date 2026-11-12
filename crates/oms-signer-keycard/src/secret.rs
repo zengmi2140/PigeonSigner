@@ -1,12 +1,15 @@
 //! Session secrets of this backend.
 //!
 //! Secure Channel v2 splits one HKDF output into two independent AES-128 keys, one
-//! per direction (`docs/04`, `test-vectors/keycard/sources.json`). They live only
-//! here, are erased on drop and never reach `Debug`, `Display` or a log.
+//! per direction (`docs/04`, `test-vectors/keycard/sources.json`). The card PIN is
+//! the other secret this backend handles. All of them live only here, are erased on
+//! drop and never reach `Debug`, `Display` or a log.
 
 use std::fmt;
 
 use zeroize::{Zeroize, Zeroizing};
+
+use crate::error::KeycardError;
 
 /// Bytes in each directional Secure Channel v2 key.
 pub const SESSION_KEY_LEN: usize = 16;
@@ -51,6 +54,35 @@ impl SessionKeys {
 }
 
 impl fmt::Debug for SessionKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// Bytes in the six-digit card PIN the applet accepts.
+pub const CARD_PIN_LEN: usize = 6;
+
+/// The six-digit PIN of one card, valid only for the call that sends it.
+pub struct CardPin(Zeroizing<[u8; CARD_PIN_LEN]>);
+
+impl CardPin {
+    /// Copies six ASCII digits out of `digits`; the caller keeps ownership of its
+    /// own buffer and must erase it.
+    pub fn new(digits: &[u8]) -> Result<Self, KeycardError> {
+        if digits.len() != CARD_PIN_LEN || digits.iter().any(|digit| !digit.is_ascii_digit()) {
+            return Err(KeycardError::InvalidPin);
+        }
+        let mut pin = Zeroizing::new([0u8; CARD_PIN_LEN]);
+        pin.copy_from_slice(digits);
+        Ok(Self(pin))
+    }
+
+    pub(crate) fn as_bytes(&self) -> &[u8; CARD_PIN_LEN] {
+        &self.0
+    }
+}
+
+impl fmt::Debug for CardPin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
     }

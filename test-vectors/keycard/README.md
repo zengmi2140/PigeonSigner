@@ -70,6 +70,23 @@ cmp /tmp/oms-keycard-v2-vectors.json test-vectors/keycard/v2-vectors.json
 
 固定值核对握手签名、双向密钥、连续两次请求与响应、认证的内层拒绝和最后可用计数值。软件测试使用原始向量和逐字节变造的反例，覆盖错误签名、坏标签、重放、外层拒绝、无对应请求的响应、重复在途交换、计数耗尽及传输失败；这些反例不替代真卡。
 
+## 账户与授权向量
+
+`account-vectors.json` 固定授权与账户读取的命令形状：`VERIFY PIN` 与三条 `EXPORT KEY` 的完整内层 APDU（含 `m/0h/1` 的路径编码）、模板长度，以及「从不发送」的 `P2 = 0x00`（私钥导出）。生成器逐条断言固定 Applet 4.0 与 keycard-go v4.0.2 的指令号、P1/P2、6 位 PIN 长度、密钥模板标签，以及 Applet 拒绝扩展主密钥的表达式；断言失败即停止生成。
+
+- **合成测试 PIN**：`246810` 只用于脚本卡片，不是任何真实卡的 PIN，也不得作为真实 PIN 使用。
+- **账户字段的外部依据**：[官方 BIP32 测试向量](../bip/bip32.json)的 `bip32-vector1`。测试用脚本卡片按路径返回该向量的公钥与链码，再由后端组装 `AccountInfo`；断言主指纹 `3442193e`、父指纹 `5c1bd648`、账户公钥与链码都等于向量里 `m/0h/1` 的 xpub 字段。卡片算术由向量提供，后端只做指纹与组装。
+- **覆盖的行为**：未信任卡与坏握手零 PIN、PIN 只发一次、错误 PIN 报认证后的剩余次数、PIN 后超时不重发、失败关通道、空路径不发命令、从不发送私钥导出或主链码。
+
+复现：
+
+```bash
+sh ci/fetch-keycard-upstream.sh
+python3 test-vectors/keycard/generate-account-vectors.py [--cache-dir DIR] [输出文件]
+```
+
+真卡账户对照入口见[测试与验收第 10 节](../../docs/development/测试与验收.md#授权与账户读取)，本轮未执行。
+
 ## 取源与核对
 
 ```bash

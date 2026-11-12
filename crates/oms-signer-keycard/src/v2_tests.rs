@@ -321,7 +321,7 @@ fn t0_continuation_is_bounded_and_does_not_bypass_authentication() {
         {
             let mut channel = open(&v, &mut card).expect("handshake");
             assert_eq!(
-                channel.read_status(),
+                channel.read_status().map(|_| ()),
                 if valid {
                     Ok(())
                 } else {

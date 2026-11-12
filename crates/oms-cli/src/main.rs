@@ -3,6 +3,7 @@
 
 mod card_init;
 mod card_reset;
+mod keycard_account;
 mod keycard_probe;
 mod simulator;
 
@@ -95,6 +96,7 @@ fn cli() -> Command {
                 ),
         ))
         .subcommand(keycard_probe::command())
+        .subcommand(keycard_account::command())
         .subcommand(
             Command::new("card-reset")
                 .about("Permanently reset a 0.16 test card after explicit backup confirmation; no PIN")
@@ -230,6 +232,7 @@ fn main() -> ExitCode {
         Some(("sign", args)) => sign(args),
         Some(("card-init", args)) => card_init_command(args),
         Some(("keycard-probe", args)) => keycard_probe::run(args),
+        Some(("keycard-account", args)) => keycard_account::run(args),
         Some(("card-reset", args)) => card_reset_command(args),
         _ => Err("unknown command".to_owned()),
     };

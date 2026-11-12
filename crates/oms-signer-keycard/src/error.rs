@@ -1,8 +1,9 @@
-//! Identification and secure channel failures.
+//! Identification, secure channel, authorization and account-reading failures.
 
 use oms_signer_api::ChannelError;
 
-/// Failures while identifying a card or using its secure channel.
+/// Failures while identifying a card, using its secure channel or reading its
+/// public account data. Every variant is a refusal; nothing here can approve a card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum KeycardError {
     #[error("no Keycard applet answered the SELECT")]
@@ -33,6 +34,16 @@ pub enum KeycardError {
     CounterExhausted,
     #[error("the command does not fit a short secure APDU")]
     CommandTooLong,
+    #[error("the card is neither a production-CA card nor an explicitly trusted one")]
+    UntrustedCard,
+    #[error("the PIN must be exactly six ASCII digits")]
+    InvalidPin,
+    #[error("the card rejected the PIN and {remaining} tries remain")]
+    WrongPin { remaining: u8 },
+    #[error("the card PIN is blocked")]
+    PinBlocked,
+    #[error("applet 4.0 does not export the master chain code")]
+    ChainCodeUnavailable,
     #[error("card channel failed: {0}")]
     Channel(ChannelError),
 }
