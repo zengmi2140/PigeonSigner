@@ -1,0 +1,92 @@
+//! Session secrets of this backend.
+//!
+//! Secure Channel v2 splits one HKDF output into two independent AES-128 keys, one
+//! per direction (`docs/04`, `test-vectors/keycard/sources.json`). They live only
+//! here, are erased on drop and never reach `Debug`, `Display` or a log.
+
+use std::fmt;
+
+use zeroize::{Zeroize, Zeroizing};
+
+/// Bytes in each directional Secure Channel v2 key.
+pub const SESSION_KEY_LEN: usize = 16;
+
+/// Bytes in the HKDF output that carries both directional keys.
+pub const SESSION_OKM_LEN: usize = SESSION_KEY_LEN * 2;
+
+/// The two directional keys of one Secure Channel v2 session.
+pub struct SessionKeys {
+    host_to_card: Zeroizing<[u8; SESSION_KEY_LEN]>,
+    card_to_host: Zeroizing<[u8; SESSION_KEY_LEN]>,
+}
+
+impl SessionKeys {
+    /// Splits one HKDF output: host-to-card first, card-to-host second.
+    pub fn from_okm(okm: &[u8; SESSION_OKM_LEN]) -> Self {
+        let mut host_to_card = [0u8; SESSION_KEY_LEN];
+        let mut card_to_host = [0u8; SESSION_KEY_LEN];
+        host_to_card.copy_from_slice(&okm[..SESSION_KEY_LEN]);
+        card_to_host.copy_from_slice(&okm[SESSION_KEY_LEN..]);
+        Self {
+            host_to_card: Zeroizing::new(host_to_card),
+            card_to_host: Zeroizing::new(card_to_host),
+        }
+    }
+
+    /// The key that protects host-to-card traffic.
+    pub fn host_to_card(&self) -> &[u8; SESSION_KEY_LEN] {
+        &self.host_to_card
+    }
+
+    /// The key that protects card-to-host traffic.
+    pub fn card_to_host(&self) -> &[u8; SESSION_KEY_LEN] {
+        &self.card_to_host
+    }
+
+    /// Erases both keys now instead of waiting for the drop.
+    pub fn clear(&mut self) {
+        self.host_to_card.zeroize();
+        self.card_to_host.zeroize();
+    }
+}
+
+impl fmt::Debug for SessionKeys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys};
+
+    fn okm(first: u8) -> [u8; SESSION_OKM_LEN] {
+        let mut bytes = [0u8; SESSION_OKM_LEN];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = first.wrapping_add(index as u8);
+        }
+        bytes
+    }
+
+    #[test]
+    fn okm_splits_into_the_two_directional_keys() {
+        let bytes = okm(0x10);
+        let keys = SessionKeys::from_okm(&bytes);
+        assert_eq!(*keys.host_to_card(), bytes[..SESSION_KEY_LEN]);
+        assert_eq!(*keys.card_to_host(), bytes[SESSION_KEY_LEN..]);
+    }
+
+    #[test]
+    fn debug_output_is_redacted() {
+        let keys = SessionKeys::from_okm(&okm(0x20));
+        assert_eq!(format!("{keys:?}"), "<redacted>");
+    }
+
+    #[test]
+    fn clear_erases_both_keys() {
+        let mut keys = SessionKeys::from_okm(&okm(0x30));
+        keys.clear();
+        assert_eq!(*keys.host_to_card(), [0u8; SESSION_KEY_LEN]);
+        assert_eq!(*keys.card_to_host(), [0u8; SESSION_KEY_LEN]);
+    }
+}

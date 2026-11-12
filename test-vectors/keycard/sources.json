@@ -1,0 +1,151 @@
+{
+  "schema": "oms-keycard-sources-v1",
+  "scope": "Keycard Applet 4.0 and 4.0.1 with the official keycard-go SDK and keycard-cli. Protocol facts only; no upstream code is copied, translated or committed.",
+  "cache_dir": "${OMS_UPSTREAM_SRC_DIR:-<repository root>/build/upstream-src}/keycard; fetched and verified by ci/fetch-keycard-upstream.sh, never committed",
+  "sources": [
+    {
+      "id": "applet-4.0",
+      "project": "status-keycard",
+      "repository": "https://github.com/keycard-tech/status-keycard.git",
+      "tag": "4.0",
+      "commit": "c1f85d607a2e89fe2f85f6a7bab661dc1118dc3e",
+      "cache_subdir": "status-keycard-4.0",
+      "license": "Apache-2.0 (repository LICENSE; source is not copied or translated)",
+      "release": "https://github.com/keycard-tech/status-keycard/releases/tag/4.0",
+      "applet_version": "0x0400",
+      "files": [
+        {"path": "LICENSE", "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"},
+        {"path": "src/main/java/im/status/keycard/KeycardApplet.java", "sha256": "2db29722e4f8d1951ada1475ea0cf0de09d06235812dd5c892a6abe2657f201a"},
+        {"path": "src/main/java/im/status/keycard/IdentApplet.java", "sha256": "d0da1538d8073db52f4e3b3f8558d435e071659d6d4b88d497a5fbbaf7e08098"},
+        {"path": "src/main/java/im/status/keycard/SecureChannelV2.java", "sha256": "d67cf7c8af786925f633444d6a299c62a6d08dc60c22e194ada250befb0b4720"},
+        {"path": "src/main/java/im/status/keycard/Crypto.java", "sha256": "da40d8e8d9bbc7a346251773cbf2b1d2cd4710462467fb95c8e1b1b1cc6df496"},
+        {"path": "src/main/java/im/status/keycard/SharedMemory.java", "sha256": "72e7b26428372ed7efad7f55f3085e62a87e7b7f7d19bfd96948dd9701e884ba"},
+        {"path": "docs/secure-channel-ccm-security-review.md", "sha256": "36cb62549a4831a17d2fd3187930718a3226deea6e120c90376a111ad4c85fed"}
+      ]
+    },
+    {
+      "id": "applet-4.0.1",
+      "project": "status-keycard",
+      "repository": "https://github.com/keycard-tech/status-keycard.git",
+      "tag": "4.0.1",
+      "commit": "37393a2cbe9a54352cc8d69e97fc7ea08a840625",
+      "cache_subdir": "status-keycard-4.0.1",
+      "license": "Apache-2.0 (repository LICENSE; source is not copied or translated)",
+      "release": "https://github.com/keycard-tech/status-keycard/releases/tag/4.0.1",
+      "applet_version": "0x0400",
+      "files": [
+        {"path": "LICENSE", "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"},
+        {"path": "src/main/java/im/status/keycard/KeycardApplet.java", "sha256": "efb78a546ecb09cccc22b2790886de71c67af3e3a71beafb10a9d57ea69b4e4e"}
+      ]
+    },
+    {
+      "id": "sdk-keycard-go-v4.0.2",
+      "project": "keycard-go",
+      "repository": "https://github.com/keycard-tech/keycard-go.git",
+      "tag": "v4.0.2",
+      "commit": "b08c0f5f516e03c15671038426f3c700504454ba",
+      "cache_subdir": "keycard-go-v4.0.2",
+      "license": "MPL-2.0 (repository LICENSE.md; source is not copied or translated)",
+      "release": "https://github.com/keycard-tech/keycard-go/releases/tag/v4.0.2",
+      "files": [
+        {"path": "LICENSE.md", "sha256": "86299535d4d06830eb8e53a37d074d7b51345eedfbe7edd89a1656bf35077662"},
+        {"path": "go.mod", "sha256": "b1c8741b92e39a507ce59a969a43faaf8be3e172d389cb29548d14ddca1f2fb0"},
+        {"path": "constants.go", "sha256": "8308ccd2023a15dcdf1f92ae4ebbe1a89150e7c8ecaa75035eb3c3b93a6540e8"},
+        {"path": "types/certificate.go", "sha256": "2985b4da33ddc233ac73e05ac585d2c9fff3f49ead598b1905eeac689e48206b"},
+        {"path": "secure_channel_v2.go", "sha256": "1d57e939bb940747d16cc4c4e0faca86c5aeeffc8d37c6ab55bcb28dc72abe7d"},
+        {"path": "crypto/ccm.go", "sha256": "e36181c2b64b438d1332877ed72ba202696ba2691a8d6a47803eb5c5ab90acbc"},
+        {"path": "integration/integration_test.go", "sha256": "521fc7bd7bc6a0a45477acb9eaafc458d59bfaf0d59cea1866ef119b02117552"}
+      ]
+    },
+    {
+      "id": "cli-keycard-cli-v4.0.1",
+      "project": "keycard-cli",
+      "repository": "https://github.com/keycard-tech/keycard-cli.git",
+      "tag": "v4.0.1",
+      "commit": "7c523fa75034434b0d12c7e5722849aa3ac41558",
+      "cache_subdir": "keycard-cli-v4.0.1",
+      "license": "MPL-2.0 (repository LICENSE.md; source is not copied or translated)",
+      "release": "https://github.com/keycard-tech/keycard-cli/releases/tag/v4.0.1",
+      "files": [
+        {"path": "LICENSE.md", "sha256": "86299535d4d06830eb8e53a37d074d7b51345eedfbe7edd89a1656bf35077662"},
+        {"path": "go.mod", "sha256": "c78c87cca84511cf6c2fd845689d82fe641d689c800f1d27f095ee81d310d23e"},
+        {"path": "cmd/run.go", "sha256": "583a13b163ee570d1a64f1c917fb17a9618138c4e32c5e4fd27a91eeee723ae9"},
+        {"path": "cmd/ident.go", "sha256": "ee961d0d6f9a59eaaeed390504c0a5adc602423fcfff7fc5707e23338b2a9285"}
+      ]
+    }
+  ],
+  "version_claims": [
+    {
+      "id": "applet-4.0-version",
+      "source": "applet-4.0",
+      "path": "src/main/java/im/status/keycard/KeycardApplet.java",
+      "contains": "static final short APPLICATION_VERSION = (short) 0x0400;"
+    },
+    {
+      "id": "applet-4.0.1-version",
+      "source": "applet-4.0.1",
+      "path": "src/main/java/im/status/keycard/KeycardApplet.java",
+      "contains": "static final short APPLICATION_VERSION = (short) 0x0400;"
+    },
+    {
+      "id": "sdk-module-path",
+      "source": "sdk-keycard-go-v4.0.2",
+      "path": "go.mod",
+      "contains": "module github.com/keycard-tech/keycard-go/v4"
+    },
+    {
+      "id": "cli-pins-the-sdk",
+      "source": "cli-keycard-cli-v4.0.1",
+      "path": "go.mod",
+      "contains": "github.com/keycard-tech/keycard-go/v4 v4.0.2"
+    }
+  ],
+  "identity_anchors": [
+    {
+      "id": "production",
+      "status": "conflicting",
+      "documentation": "https://docs.keycard.tech/en/developers/apdu/overview#card-identity",
+      "documented_public_key": "029a9b9ee1e7a71bdf45b3f9c58c99866ff1294d2c1e304e228a86e10c3343501c",
+      "conflict_note": "The 4.0 documentation table and the official SDK disagree in the third byte (documented 9a 9b 9e, SDK 9a b9 9e). Both are valid compressed secp256k1 points, so neither statement can be refuted offline. Only a production card certificate or an authoritative correction can settle which anchor verifies production cards; until then a production identity must not be classified on either value alone.",
+      "records": [
+        {
+          "source": "sdk-keycard-go-v4.0.2",
+          "path": "constants.go",
+          "form": "byte_array",
+          "name": "DefaultCAPublicKey",
+          "public_key": "029ab99ee1e7a71bdf45b3f9c58c99866ff1294d2c1e304e228a86e10c3343501c"
+        }
+      ]
+    },
+    {
+      "id": "test",
+      "status": "confirmed",
+      "documentation": "https://docs.keycard.tech/en/developers/apdu/overview#card-identity",
+      "documented_public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743",
+      "records": [
+        {
+          "source": "cli-keycard-cli-v4.0.1",
+          "path": "cmd/run.go",
+          "form": "hex_literal",
+          "name": "testCardCA",
+          "public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743"
+        },
+        {
+          "source": "sdk-keycard-go-v4.0.2",
+          "path": "integration/integration_test.go",
+          "form": "byte_array",
+          "name": "testCAPublicKey",
+          "public_key": "025877220aaae6e54a6f974602d5995c0fe24a3ea7ddabd8644bec795b9da00743"
+        }
+      ],
+      "derived_from": {
+        "source": "cli-keycard-cli-v4.0.1",
+        "path": "cmd/ident.go",
+        "form": "hex_literal",
+        "name": "loadIdentTestCAKey",
+        "curve": "secp256k1",
+        "encoding": "compressed"
+      }
+    }
+  ]
+}

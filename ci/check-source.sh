@@ -41,8 +41,8 @@ if found '\brand::|thread_rng|rand::random|\bOsRng\b|\brand_core\b' $rand_dirs; 
     fail "unapproved random number source outside oms-signer-satochip"
 fi
 # shellcheck disable=SC2086
-if found '\bgetrandom\b' --glob '!crates/oms-signer-seed/src/entropy.rs' $rand_dirs; then
-    fail "getrandom outside oms-signer-satochip and the seed entropy entry point"
+if found '\bgetrandom\b' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-keycard/src/random.rs' $rand_dirs; then
+    fail "getrandom outside oms-signer-satochip, the seed entropy entry point and the keycard random source"
 fi
 
 # The public factory transfers ownership; only these modules define the raw secret.

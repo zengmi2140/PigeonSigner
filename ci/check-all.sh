@@ -19,6 +19,7 @@ step "source rules"
 sh ci/check-source.sh
 python3 ci/test-source-guards.py
 python3 ci/test-external-fixture-sources.py
+python3 ci/test-keycard-fixture-sources.py
 step "regtest end-to-end"
 sh ci/regtest-e2e.sh
 step "Android JVM, lint, builds, bindings and release package"

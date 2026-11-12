@@ -7,24 +7,27 @@ import sys
 
 ALL = "*"
 BITCOIN_USERS = {"oms-core", "oms-signer-seed", "oms-signer-satochip", "oms-cli"}
+KEYCARD = "oms-signer-keycard"
 
 # crate -> (packages allowed as a normal/build dependency, allowed as a dev-dependency anywhere)
 WHITELIST = {
     "bitcoin": (BITCOIN_USERS, False),
     "miniscript": (BITCOIN_USERS, False),
     "bip39": (BITCOIN_USERS, False),
-    "secp256k1": (BITCOIN_USERS, False),
+    "secp256k1": (BITCOIN_USERS | {KEYCARD}, False),
     "zeroize": (ALL, True),
     "thiserror": (ALL, True),
     "uniffi": ({"oms-ffi"}, False),
     "zeroizing-alloc": ({"oms-ffi"}, False),
     "rxing": ({"oms-signer-seed"}, False),
-    "aes": ({"oms-signer-satochip"}, False),
+    "aes": ({"oms-signer-satochip", KEYCARD}, False),
     "cbc": ({"oms-signer-satochip"}, False),
     "hmac": ({"oms-signer-satochip"}, False),
     "sha1": ({"oms-signer-satochip"}, False),
-    "sha2": ({"oms-signer-satochip"}, False),
-    "getrandom": ({"oms-signer-satochip", "oms-signer-seed"}, False),
+    "sha2": ({"oms-signer-satochip", KEYCARD}, False),
+    "getrandom": ({"oms-signer-satochip", "oms-signer-seed", KEYCARD}, False),
+    "ccm": ({KEYCARD}, False),
+    "hkdf": ({KEYCARD}, False),
     "pcsc": ({"oms-pcsc"}, False),
     "clap": ({"oms-cli"}, False),
     "hex": ({"oms-cli"}, True),

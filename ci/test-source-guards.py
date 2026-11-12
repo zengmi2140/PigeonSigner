@@ -42,15 +42,50 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("unmodified tree passes", {})
 
     entropy = "crates/oms-signer-seed/src/entropy.rs"
-    denied = "getrandom outside oms-signer-satochip and the seed entropy entry point"
+    denied = "getrandom outside oms-signer-satochip, the seed entropy entry point and the keycard random source"
     check("approved entropy file", {entropy: "use getrandom;\n"})
     check("seed sibling rejected", {"crates/oms-signer-seed/src/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("same filename in core rejected", {"crates/oms-core/src/entropy.rs": "use getrandom;\n"}, denied)
     check("seed tests rejected", {"crates/oms-signer-seed/tests/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("rand rejected even in entropy", {entropy: "use rand::random;\n"}, "unapproved random number source")
+    keycard_random = "crates/oms-signer-keycard/src/random.rs"
+    check("keycard random source allowed", {keycard_random: "use getrandom;\n"})
+    check("keycard session module rejected", {"crates/oms-signer-keycard/src/secure_channel.rs": "use getrandom;\n"}, denied)
+    check("keycard random sibling rejected", {"crates/oms-signer-keycard/src/random_probe.rs": "use getrandom;\n"}, denied)
+    check("keycard tests rejected", {"crates/oms-signer-keycard/tests/random_probe.rs": "use getrandom;\n"}, denied)
+    check("keycard same filename in core rejected", {"crates/oms-core/src/random.rs": "use getrandom;\n"}, denied)
+    check("keycard rand crate rejected", {keycard_random: "use rand::random;\n"}, "unapproved random number source")
+    check("keycard os rng rejected", {keycard_random: "let rng = OsRng;\n"}, "unapproved random number source")
+    check(
+        "keycard platform access rejected",
+        {"crates/oms-signer-keycard/src/platform_probe.rs": "use std::fs;\n"},
+        "std::net / std::fs / std::process / std::env outside oms-cli",
+    )
+    check(
+        "keycard printing rejected",
+        {"crates/oms-signer-keycard/src/print_probe.rs": "fn probe() { println!(\"x\"); }\n"},
+        "printing or logging in a library crate",
+    )
+    check(
+        "keycard without forbid unsafe rejected",
+        {"crates/oms-signer-keycard/src/lib.rs": "// probe\n"},
+        "lacks #![forbid(unsafe_code)]",
+    )
+    check(
+        "test mnemonic in keycard rejected",
+        {"crates/oms-signer-keycard/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'},
+        "test mnemonic outside oms-signer-seed-testing",
+    )
     secret = "crates/oms-signer-seed/src/secret.rs"
     redacted = 'const REDACTED: &str = "<redacted>";\n'
     derive_denied = "derives Clone/Copy/Debug on a secret type"
+    keycard_secret = "crates/oms-signer-keycard/src/secret.rs"
+    check("keycard secret without redaction rejected", {keycard_secret: "pub struct Probe;\n"}, "has no redacted Debug output")
+    check(
+        "keycard secret derive rejected",
+        {keycard_secret: redacted + "#[derive(Clone)]\nstruct Probe;\n"},
+        derive_denied,
+    )
     check("allowed multiline derive", {secret: redacted + "#[derive(\n    PartialEq,\n    Eq,\n)]\nstruct Probe;\n"})
     for trait in ("Clone", "Copy", "Debug"):
         check(f"single-line {trait} derive rejected", {secret: redacted + f"#[derive({trait})]\nstruct Probe;\n"}, derive_denied)
