@@ -471,12 +471,13 @@ fn a_locked_identity_mismatch_never_sends_a_pin() {
     let vectors = Vectors::load();
     let card = vectors.card().with_pin("246810");
     let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
-    // A different card's identity: the session must refuse it after SELECT.
+    // Even a card from a trusted production anchor cannot replace the locked card.
     let other = expected_key(&card, "m/0h");
+    let anchors = vectors.anchors();
     assert_eq!(
         KeycardSigner::authorize_with_random(
             channel,
-            &vectors.trust(),
+            &crate::CardTrust::new(&anchors, &[]),
             &vectors.pin(),
             Some(&other),
             &mut vectors.random(),
@@ -485,8 +486,8 @@ fn a_locked_identity_mismatch_never_sends_a_pin() {
         Err(KeycardError::IdentityMismatch)
     );
     assert!(
-        card.commands().iter().all(|command| command[1] != 0x20),
-        "no PIN may be sent to a different card"
+        card.commands().is_empty(),
+        "no encrypted command may be sent to a different card"
     );
 }
 

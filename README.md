@@ -36,7 +36,7 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 
 | 位置 | 内容 |
 | --- | --- |
-| [crates/](crates/) | Rust core、后端契约、种子/Satochip 后端、FFI 与桌面工具 |
+| [crates/](crates/) | Rust core、后端契约、种子、Satochip 与 Keycard 后端、FFI 与桌面工具 |
 | [app-android/](app-android/) | Kotlin / Jetpack Compose 页面、生命周期、相机、二维码与 NFC |
 | [test-vectors/](test-vectors/README.md) | 公开测试合同、固定来源、生成器与预期结果 |
 | [ci/](ci/) | 机器护栏、设备与专用卡裁判；用途见[测试指南](docs/development/测试与验收.md#8-工具分类) |
@@ -50,7 +50,7 @@ An Open-Source Mobile Signer. Android 应用显示名为 **Pigeon Signer**，内
 
 ## 未来方向
 
-任意 miniscript、iOS、Taproot 脚本路径、种子工具（SeedQR 导出、种子模式生成与备份校验、掷骰子／拍照熵、BIP85）、其他卡种（如 Keycard）及 Satochip 出厂证书验证。它们不因维护工作自动启动，Rust 核心保留跨平台复用目标，不承诺交付日期或启动顺序。
+任意 miniscript、iOS、Taproot 脚本路径、种子工具（SeedQR 导出、种子模式生成与备份校验、掷骰子／拍照熵、BIP85）、更多卡种及 Satochip 出厂证书验证。Keycard 当前能力见[状态页](docs/06-当前状态与待办.md#1-当前能力)。未来方向不因维护工作自动启动，Rust 核心保留跨平台复用目标，不承诺交付日期或启动顺序。
 
 iOS 需要可用 iPhone 与付费 Apple 开发者账号，App Store 加密货币应用上架的组织身份等平台要求需启动时核实；出厂证书验证需正品卡样本或实测证据及证书解析依赖审批。真实资产使用前置条件与公开发布前要求分别见[后续事项](docs/06-当前状态与待办.md#4-后续事项)，不以是否发布代替资产使用要求。
 

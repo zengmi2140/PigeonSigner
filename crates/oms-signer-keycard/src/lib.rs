@@ -4,7 +4,7 @@
 //! template and the 98-byte certificate, a CA-issuer label recovered from that
 //! certificate, Secure Channel v2, authorization that sends the PIN only after the
 //! identity checks, and reading the public account fields the `Signer` contract
-//! requires. Signing is not implemented, so nothing here claims a real-card result.
+//! requires, along with ECDSA signing and same-card reauthorization.
 //!
 //! Protocol facts, file digests and the production / test CA anchors are fixed in
 //! `test-vectors/keycard/sources.json`; the approved dependency set is listed in
@@ -25,7 +25,7 @@ mod signer;
 mod tlv;
 mod trust;
 
-pub use authorize::{AuthorizedSession, CardTrust, authorize};
+pub use authorize::{AuthorizedSession, CardTrust, authorize, authorize_locked};
 pub use error::KeycardError;
 pub use identify::{Identification, identify};
 pub use identity::{CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};

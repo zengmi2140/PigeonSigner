@@ -212,7 +212,7 @@ internal fun SignerApp(
                 }
             }
             TopBar(
-                title = if (paused || gated || state.error != null) null else settingsPage?.title ?: barTitle(state),
+                title = if (paused || gated || state.error != null) null else settingsPage?.title ?: barTitle(state, session.selectedCardModel),
                 showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
                     (settingsPage != null || state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages),
                 offline = state.connectivity.offline,
@@ -252,7 +252,9 @@ internal fun SignerApp(
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
-                        HostPage.CARD_FIRST_TAP -> CardTapScreen(state, session, nfcState, firstUse = true)
+                        HostPage.CARD_FIRST_TAP -> if (session.selectedCardModel == org.oms.signer.bindings.CardModel.KEYCARD4 && !state.keycardPinAllowed) {
+                            KeycardIdentityScreen(state, session, nfcState)
+                        } else CardTapScreen(state, session, nfcState, firstUse = true)
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                         HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
                         HostPage.IMPORT -> ImportPage(state, session, wordList)
@@ -312,7 +314,7 @@ internal fun SignerApp(
     }
 }
 
-private fun barTitle(state: HostState): String? = when (state.page) {
+private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "检查相机"
     HostPage.CARD_TYPES, HostPage.CARD_VERSION -> null
     HostPage.CARD_ACTIONS -> null
@@ -323,7 +325,8 @@ private fun barTitle(state: HostState): String? = when (state.page) {
     HostPage.PASSPHRASE -> "输入密码短语"
     HostPage.FINGERPRINT, HostPage.CARD_FINGERPRINT -> "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
-        if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
+        if (model == org.oms.signer.bindings.CardModel.KEYCARD4 && state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "核对卡片身份"
+        else if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "钱包地址"
     HostPage.ADDRESS_SCAN -> "扫描地址二维码"
@@ -550,7 +553,10 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         ModeCard("Satochip", "多种单签账户与卡内密钥隔离", badge = "已适配", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
             brandResource = org.oms.signer.R.drawable.brand_satochip, onClick = session::showCardVersions)
-        ModeCard("Keycard", "Status Network 开源硬件安全卡", badge = "尚未支持", brandResource = org.oms.signer.R.drawable.brand_keycard, enabled = false) { }
+        ModeCard("Keycard 4.0", "先贴卡核验身份", badge = "身份检查", brandResource = org.oms.signer.R.drawable.brand_keycard,
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED) {
+            session.showCardActions(org.oms.signer.bindings.CardModel.KEYCARD4)
+        }
     }
 }
 
@@ -579,6 +585,13 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }) {
         Title("接下来做什么？")
         cardEntryMessage(nfc, model)?.let { Sub(it) }
+        if (model == org.oms.signer.bindings.CardModel.KEYCARD4) {
+            ModeCard("使用已登记卡", "此版本尚无本机登记记录", enabled = false, appIcon = IconKind.SIGN) { }
+            ModeCard("连接其他卡", "贴卡核验身份并查看证书状态", enabled = enabled, appIcon = IconKind.SCAN) {
+                session.showKeycardFirstTap()
+            }
+            return@Page
+        }
         if (pinFirst) {
             ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)
         }

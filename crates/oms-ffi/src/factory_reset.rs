@@ -74,18 +74,29 @@ pub struct CardResetSession {
 impl CardResetSession {
     #[uniffi::constructor]
     pub fn new() -> Arc<Self> {
-        Self::new_for_model(CardModel::SatochipV0_12)
+        Self::from_profile(oms_signer_satochip::CardProfile::V0_12)
     }
 
     #[uniffi::constructor]
-    pub fn new_for_model(model: CardModel) -> Arc<Self> {
+    pub fn new_for_model(model: CardModel) -> Result<Arc<Self>, CardResetError> {
+        backend_profile(model)
+            .map(Self::from_profile)
+            .map_err(|_| CardResetError::UnsupportedVersion)
+    }
+}
+
+impl CardResetSession {
+    fn from_profile(profile: oms_signer_satochip::CardProfile) -> Arc<Self> {
         Arc::new(Self {
-            card: FactoryResetSession::new_for_profile(backend_profile(model)),
+            card: FactoryResetSession::new_for_profile(profile),
             target: Mutex::new(None),
             operation: Mutex::new(()),
         })
     }
+}
 
+#[uniffi::export]
+impl CardResetSession {
     pub fn inspect(
         &self,
         channel: Arc<CardChannelAdapter>,

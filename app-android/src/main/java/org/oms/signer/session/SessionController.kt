@@ -30,6 +30,8 @@ import org.oms.signer.bindings.CardModelInfo
 import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
+import org.oms.signer.bindings.KeycardIdentityProbe
+import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
@@ -45,12 +47,11 @@ import org.oms.signer.bindings.PendingCardPin
 /** Only list models with a wired reset flow. A new model must make an explicit choice. */
 internal fun supportsCardFactoryReset(model: CardModel): Boolean = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> true
+    CardModel.KEYCARD4 -> false
 }
 
 /** This is the existing PIN-first screen, not a general card authentication flow. */
-internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> info.pinBeforeIdentity
-}
+internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = info.pinBeforeIdentity
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
@@ -131,6 +132,8 @@ data class HostState(
     val cardSessionPin: Boolean = false,
     val cardPinRevision: Int = 0,
     val cardAttemptToken: Long = 0,
+    val keycardIdentityStatus: KeycardIdentityStatus? = null,
+    val keycardPinAllowed: Boolean = false,
     val unverifiedMultisigScan: Boolean = false,
     val scanRevision: Long = 0,
     val scanError: String? = null,
@@ -184,6 +187,9 @@ class SessionController(
     private var typedPassphrase: SecretPassphrase? = null
     private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     private val cardAttemptGate = CardAttemptGate()
+    private var keycardExpectedIdentity: ByteArray? = null
+    private var keycardProbe: KeycardIdentityProbe? = null
+    private var keycardChannel: CardChannel? = null
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
     private var cardCandidate: CardTapResult? = null
     private var cardSetupAccount = 0u
@@ -330,12 +336,15 @@ class SessionController(
     fun showCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_TYPES)
     fun showCardActions(model: CardModel) {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_VERSION) return
+        val from = if (model == CardModel.KEYCARD4) HostPage.CARD_TYPES else HostPage.CARD_VERSION
+        if (!available() || state.value.page != from) return
         cardModel = model
-        navigate(HostPage.CARD_ACTIONS, HostPage.CARD_VERSION)
+        navigate(HostPage.CARD_ACTIONS, from)
     }
     fun backToCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.CARD_VERSION)
-    fun backToCardVersions() = navigate(HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
+    fun backToCardVersions() = navigate(
+        if (cardModel == CardModel.KEYCARD4) HostPage.CARD_TYPES else HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
+    )
     fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
     val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(cardModel) }, object : CardResetHost {
@@ -418,7 +427,7 @@ class SessionController(
     fun beginCardInit(words: List<String>) {
         checkOwner()
         if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
-            !state.value.connectivity.offline) return
+            !state.value.connectivity.offline || cardModel == CardModel.KEYCARD4) return
         if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
@@ -1288,6 +1297,90 @@ class SessionController(
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }
     }
 
+    /** The optional key is the user's selected registration, obtained before discovery. */
+    internal fun showKeycardFirstTap(expectedIdentity: ByteArray? = null) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+            !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
+        clearCardIdentityFlow()
+        keycardExpectedIdentity = expectedIdentity?.copyOf()
+        cardSetupAccount = 0u
+        cardSetupType = AccountType.P2WPKH
+        nativeSessionStarted = true
+        val token = cardAttemptGate.begin()
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, cardWaitingForTap = true, cardAttemptToken = token,
+            keycardIdentityStatus = null, keycardPinAllowed = false, cardMessage = null, error = null) }
+    }
+
+    fun confirmKeycardIdentity() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_FIRST_TAP || state.value.keycardPinAllowed) return
+        val probe = keycardProbe ?: return
+        try {
+            probe.confirm()
+            update { it.copy(keycardPinAllowed = true) }
+        } catch (_: SessionException) {
+            clearKeycardProbe()
+            update { it.copy(keycardIdentityStatus = null, cardMessage = "本次身份核验已失效，请返回后重新贴卡。") }
+        }
+    }
+
+    private fun handleKeycardTap(channel: CardChannel, token: Long) {
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_FIRST_TAP || !current.cardWaitingForTap ||
+            !cardAttemptGate.accepts(token)) {
+            channel.close()
+            return
+        }
+        keycardChannel = channel
+        val closeChannel = {
+            channel.close()
+            if (keycardChannel === channel) keycardChannel = null
+        }
+        if (!current.keycardPinAllowed) {
+            val expectedIdentity = keycardExpectedIdentity
+            submitCardFlow(token, cleanup = closeChannel, discard = { it.close() }, work = {
+                CardChannelAdapter(channel).use { KeycardIdentityProbe.probe(it, expectedIdentity) }
+            }) { probe ->
+                keycardProbe = probe
+                update { it.copy(keycardIdentityStatus = probe.status(), cardWaitingForTap = false) }
+            }
+            return
+        }
+
+        val probe = keycardProbe
+        val network = requireSessionNetwork()
+        val pin = takePendingCardPin()
+        if (probe == null || network == null || pin == null) {
+            pin?.cancel()
+            closeChannel()
+            cancelCardIdentityFlow()
+            return
+        }
+        val account = cardSetupAccount
+        val type = cardSetupType
+        submitCardFlow(token, cleanup = {
+            pin.cancel()
+            closeChannel()
+            if (keycardProbe === probe) clearKeycardProbe()
+        }, discard = { it.close() }, onFailure = {
+            update { it.copy(keycardPinAllowed = false, keycardIdentityStatus = null,
+                cardMessage = "本次身份核验已结束，请返回后重新贴卡。") }
+        }, work = {
+            val authorization = CardChannelAdapter(channel).use { probe.authorize(it, pin) }
+            val identity = authorization.identity()
+            try {
+                readCardTap(authorization, identity, network, account, type)
+            } catch (failure: Exception) {
+                identity.close()
+                throw failure
+            }
+        }) { result ->
+            update { it.copy(keycardPinAllowed = false, keycardIdentityStatus = null) }
+            applyCardTapResult(result)
+        }
+    }
+
     /** The first-use and locked-identity paths share the PIN buffer, then use separate FFI calls. */
     fun submitCardPin(bytes: ByteArray): Boolean {
         try {
@@ -1295,7 +1388,10 @@ class SessionController(
             val identityReady = if (state.value.cardMode) {
                 (pendingCardAccount != null || pendingCardSigning != null) &&
                     state.value.cardIdentityKey != null
-            } else if (state.value.page == HostPage.CARD_FIRST_TAP) supportsPinFirstTap(cardModel)
+            } else if (state.value.page == HostPage.CARD_FIRST_TAP) {
+                if (cardModel == CardModel.KEYCARD4) state.value.keycardPinAllowed && keycardProbe != null
+                else supportsPinFirstTap(cardModel)
+            }
             else cardIdentity != null
             if (!available() || state.value.page !in cardTapPages || !identityReady) return false
             nativeSessionStarted = true
@@ -1314,6 +1410,7 @@ class SessionController(
     fun authorizeCardFirstUse(channel: CardChannel, attemptToken: Long) {
         checkOwner()
         val model = cardModel
+        if (model == CardModel.KEYCARD4) return handleKeycardTap(channel, attemptToken)
         if (state.value.page != HostPage.CARD_FIRST_TAP || !state.value.cardWaitingForTap ||
             cardIdentity != null || !cardAttemptGate.accepts(attemptToken) || !supportsPinFirstTap(model)) {
             channel.close()
@@ -1552,6 +1649,7 @@ class SessionController(
             cardIdentity = null
             update { it.copy(page = HostPage.CARD_ACTIONS, cardMessage = null, cardWaitingForTap = false,
                 cardFingerprintPreview = null, cardTargetAccount = null, cardIdentityKey = null,
+                keycardIdentityStatus = null, keycardPinAllowed = false,
                 cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
                 error = null, busy = false) }
             return
@@ -1614,6 +1712,13 @@ class SessionController(
         clearPendingCardPin()
         if (state.value.page == HostPage.CARD_INIT) cardInit.onTapCancelled()
         if (state.value.page == HostPage.CARD_RESET) cardReset.onTapCancelled()
+        if (cardModel == CardModel.KEYCARD4 && state.value.page == HostPage.CARD_FIRST_TAP && state.value.cardWaitingForTap) {
+            clearKeycardProbe()
+            cancelCardTapAttempt()
+            update { it.copy(keycardPinAllowed = false, keycardIdentityStatus = null,
+                cardMessage = "贴卡未完成，请返回后重试。", busy = false) }
+            return
+        }
         if (state.value.page in cardPages && state.value.cardWaitingForTap) {
             val token = cardAttemptGate.invalidate()
             update { it.copy(cardWaitingForTap = false, cardAttemptToken = token,
@@ -1630,11 +1735,20 @@ class SessionController(
 
     private fun clearCardIdentityFlow() {
         cardAttemptGate.invalidate()
+        clearKeycardProbe()
         cardCandidate?.candidate?.close()
         cardCandidate = null
         cardIdentity?.close()
         cardIdentity = null
         clearPendingCardPin()
+    }
+
+    private fun clearKeycardProbe() {
+        keycardChannel?.close()
+        keycardChannel = null
+        keycardProbe?.let { probe -> probe.cancel(); probe.close() }
+        keycardProbe = null
+        keycardExpectedIdentity = null
     }
 
     fun dismissError() { checkOwner(); update { it.copy(error = null) } }

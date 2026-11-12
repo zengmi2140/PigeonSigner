@@ -15,6 +15,7 @@ mod secret;
 mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
+pub use card_family::keycard::{KeycardIdentityProbe, KeycardIdentityStatus};
 pub use factory_reset::{
     CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
 };

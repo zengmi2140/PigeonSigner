@@ -29,7 +29,7 @@ fn exercise(simulator: Arc<crate::simulator::Simulator>, profile: CardModel, vec
         },
     )
     .unwrap();
-    let backend_profile = crate::backend_profile(profile);
+    let backend_profile = crate::backend_profile(profile).unwrap();
     // The pre-tap list the shell reads has to be what this card reports once it
     // is authorized. The simulator is the only place a real Satochip capability
     // set is available for both profiles; the FFI filter is mirrored here

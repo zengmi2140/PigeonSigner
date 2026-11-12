@@ -12,7 +12,7 @@ workspace = true
 oms-core.workspace = true
 oms-ffi.workspace = true
 oms-pcsc.workspace = true
-oms-signer-keycard = { path = "../oms-signer-keycard" }
+oms-signer-keycard.workspace = true
 oms-signer-satochip.workspace = true
 oms-signer-api.workspace = true
 oms-signer-seed.workspace = true

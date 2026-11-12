@@ -31,7 +31,7 @@ fn judge(
     };
     let initialized = run(&mut console, cards, &options)?;
     assert_matches_vector(&initialized);
-    let backend_profile = crate::backend_profile(profile);
+    let backend_profile = crate::backend_profile(profile).unwrap();
     let (signer, identity) = SatochipSigner::authorize_first_use_for_profile(
         cards.present()?,
         SecretPin::new(b"123456".to_vec())?,

@@ -41,6 +41,7 @@ impl From<oms_core::AccountType> for AccountType {
 pub enum CardModel {
     SatochipV0_12,
     SatochipV0_16,
+    Keycard4,
 }
 
 /// Rules a shell needs before the first tap of a session. The card's own

@@ -73,8 +73,8 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
     check(preferences.getInt("startup_notice_revision", 0) == 1)
     if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
+    val testNfc = isolateCardUiNfc(test, activity)
     if (UiSnapshots.enabled) {
-        isolateCardUiNfc(test, activity)
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
     }
@@ -102,8 +102,23 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     ui.seek("选择你的卡片钱包")
-    requireDisabled("Keycard，Status Network 开源硬件安全卡")
     UiSnapshots.capture(test,"03-card-types")
+    ui.click("Keycard 4.0，先贴卡核验身份")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    requireDisabled("使用已登记卡，此版本尚无本机登记记录")
+    ui.click("连接其他卡，贴卡核验身份并查看证书状态")
+    ui.seek("首次贴卡")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "继续输入 PIN") == null)
+    ui.await { testNfc.discover != null }
+    val malformed = ResetUiChannel()
+    test.runOnMainSync { testNfc.discover?.invoke(ResetTestTag(malformed)) }
+    ui.seek("无法继续")
+    check(malformed.closed && malformed.instructions == listOf(0xa4))
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "继续输入 PIN") == null)
+    test.runOnMainSync { host.dismissError(); host.cancelCardIdentityFlow() }
+    ui.click("返回")
+    ui.await { host.state.value.page == HostPage.CARD_TYPES }
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.await { host.state.value.page == HostPage.CARD_VERSION }
     ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")

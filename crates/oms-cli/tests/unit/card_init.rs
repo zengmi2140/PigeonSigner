@@ -554,7 +554,8 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
     );
     drop(again);
     wallet.end_session();
-    let reset = oms_ffi::CardResetSession::new_for_model(oms_ffi::CardModel::SatochipV0_16);
+    let reset =
+        oms_ffi::CardResetSession::new_for_model(oms_ffi::CardModel::SatochipV0_16).unwrap();
     let tag = vec![1, 2, 3, 4]; // Simulator-only platform tag; never used for a real reader.
     let progress = reset.inspect(tap(), tag.clone()).unwrap();
     assert_eq!(progress.total_steps, 1);

@@ -16,6 +16,7 @@ oms-core.workspace = true
 oms-signer-api.workspace = true
 oms-signer-seed.workspace = true
 oms-signer-satochip.workspace = true
+oms-signer-keycard.workspace = true
 uniffi.workspace = true
 zeroize.workspace = true
 zeroizing-alloc.workspace = true

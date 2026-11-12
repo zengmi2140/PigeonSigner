@@ -1,0 +1,262 @@
+//! Keycard identity-first authorization. The first connection never carries a PIN.
+
+use super::CardIdentity;
+use crate::backend::CardAuthorization;
+use crate::secret::SessionPin;
+use crate::{
+    AccountType, CardChannelAdapter, CardModelInfo, CardTapAuthorization, PendingCardPin,
+    SessionError,
+};
+use oms_signer_api::CardChannel;
+use oms_signer_keycard::{
+    AuthorizedSession, CARD_PIN_LEN, CardIssuer, CardPin, CardTrust, KeycardError, KeycardSigner,
+    SecureChannel, TEST_CA_ANCHOR, TrustAnchors, identify,
+};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+// sources.json: SDK default, corroborated by the v2 announcement. Display only.
+const PRODUCTION_CANDIDATE: [u8; 33] = [
+    0x02, 0x9a, 0xb9, 0x9e, 0xe1, 0xe7, 0xa7, 0x1b, 0xdf, 0x45, 0xb3, 0xf9, 0xc5, 0x8c, 0x99, 0x86,
+    0x6f, 0xf1, 0x29, 0x4d, 0x2c, 0x1e, 0x30, 0x4e, 0x22, 0x8a, 0x86, 0xe1, 0x0c, 0x33, 0x43, 0x50,
+    0x1c,
+];
+const PROBE_LIFETIME: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum KeycardIdentityStatus {
+    Registered,
+    OfficialCandidate,
+    TestCertificate,
+    UnknownIssuer,
+    Mismatch,
+}
+
+impl KeycardIdentityStatus {
+    pub(super) fn classify(issuer: CardIssuer, key: &[u8; 33], expected: Option<[u8; 33]>) -> Self {
+        if let Some(expected) = expected {
+            return if expected == *key {
+                Self::Registered
+            } else {
+                Self::Mismatch
+            };
+        }
+        match issuer {
+            CardIssuer::Production => Self::OfficialCandidate,
+            CardIssuer::Test => Self::TestCertificate,
+            CardIssuer::Other => Self::UnknownIssuer,
+        }
+    }
+}
+
+enum ProbeState {
+    Unconfirmed([u8; 33]),
+    Confirmed([u8; 33]),
+    InFlight(Arc<CardChannelAdapter>),
+    Done,
+}
+
+#[derive(uniffi::Object)]
+pub struct KeycardIdentityProbe {
+    status: KeycardIdentityStatus,
+    deadline: Instant,
+    state: Mutex<ProbeState>,
+}
+
+#[uniffi::export]
+impl KeycardIdentityProbe {
+    /// Expected identity must come from the previously selected registration, never this tap.
+    #[uniffi::constructor]
+    pub fn probe(
+        channel: Arc<CardChannelAdapter>,
+        expected_identity: Option<Vec<u8>>,
+    ) -> Result<Arc<Self>, SessionError> {
+        let result = (|| {
+            let expected = expected_identity
+                .map(<[u8; 33]>::try_from)
+                .transpose()
+                .map_err(|_| SessionError::InvalidCardIdentity)?;
+            let classification =
+                TrustAnchors::new(vec![PRODUCTION_CANDIDATE], vec![TEST_CA_ANCHOR]);
+            let identification = identify(channel.as_ref(), &classification).map_err(map_error)?;
+            drop(SecureChannel::open(channel.clone(), &identification).map_err(map_error)?);
+            let key = *identification.identity().identity_public_key();
+            let status =
+                KeycardIdentityStatus::classify(identification.identity().issuer(), &key, expected);
+            Ok(Arc::new(Self::verified(
+                status,
+                key,
+                Instant::now() + PROBE_LIFETIME,
+            )))
+        })();
+        channel.close();
+        result
+    }
+
+    pub fn status(&self) -> KeycardIdentityStatus {
+        self.status
+    }
+
+    pub fn confirm(&self) -> Result<(), SessionError> {
+        let mut state = self.lock();
+        match *state {
+            ProbeState::Unconfirmed(key) if Instant::now() < self.deadline => {
+                *state = ProbeState::Confirmed(key);
+                Ok(())
+            }
+            _ => Err(SessionError::InvalidState),
+        }
+    }
+
+    pub fn authorize(
+        &self,
+        channel: Arc<CardChannelAdapter>,
+        pin: Arc<PendingCardPin>,
+    ) -> Result<Arc<CardTapAuthorization>, SessionError> {
+        let result = (|| {
+            let key = {
+                let mut state = self.lock();
+                let ProbeState::Confirmed(key) = *state else {
+                    return Err(SessionError::InvalidState);
+                };
+                *state = ProbeState::Done;
+                if Instant::now() >= self.deadline {
+                    return Err(SessionError::InvalidState);
+                }
+                *state = ProbeState::InFlight(channel.clone());
+                key
+            };
+            let result = (|| {
+                let verified = recheck_identity(&key, channel.clone())?;
+                if !matches!(*self.lock(), ProbeState::InFlight(_))
+                    || Instant::now() >= self.deadline
+                {
+                    return Err(SessionError::InvalidState);
+                }
+                let pin = pin.take()?;
+                let authorization = unlock(verified, channel.clone(), &pin)?;
+                Ok(CardTapAuthorization::verified(
+                    authorization,
+                    CardIdentity::Keycard4(key),
+                    pin,
+                ))
+            })();
+            let mut state = self.lock();
+            if !matches!(
+                std::mem::replace(&mut *state, ProbeState::Done),
+                ProbeState::InFlight(_)
+            ) || (result.is_ok() && Instant::now() >= self.deadline)
+            {
+                return Err(SessionError::InvalidState);
+            }
+            result
+        })();
+        pin.cancel();
+        if result.is_err() {
+            channel.close();
+        }
+        result
+    }
+
+    pub fn cancel(&self) {
+        let state = std::mem::replace(&mut *self.lock(), ProbeState::Done);
+        if let ProbeState::InFlight(channel) = state {
+            channel.close();
+        }
+    }
+}
+
+impl KeycardIdentityProbe {
+    pub(super) fn verified(
+        status: KeycardIdentityStatus,
+        key: [u8; 33],
+        deadline: Instant,
+    ) -> Self {
+        Self {
+            status,
+            deadline,
+            state: Mutex::new(if status == KeycardIdentityStatus::Registered {
+                ProbeState::Unconfirmed(key)
+            } else {
+                ProbeState::Done
+            }),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ProbeState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+pub(super) fn check_pin(pin: &[u8]) -> Result<(), SessionError> {
+    if pin.len() == CARD_PIN_LEN && pin.iter().all(u8::is_ascii_digit) {
+        Ok(())
+    } else {
+        Err(SessionError::InvalidPin)
+    }
+}
+
+pub(super) fn model_info() -> CardModelInfo {
+    CardModelInfo {
+        pin_min_length: CARD_PIN_LEN as u8,
+        pin_max_length: CARD_PIN_LEN as u8,
+        account_types: vec![
+            AccountType::P2pkh,
+            AccountType::P2shP2wpkh,
+            AccountType::P2wpkh,
+            AccountType::P2wsh,
+        ],
+        pin_before_identity: false,
+    }
+}
+
+pub(super) fn authorize_locked(
+    key: &[u8; 33],
+    channel: Arc<CardChannelAdapter>,
+    pin: &SessionPin,
+) -> Result<Arc<CardAuthorization>, SessionError> {
+    let verified = recheck_identity(key, channel.clone())?;
+    unlock(verified, channel, pin)
+}
+
+fn recheck_identity(
+    key: &[u8; 33],
+    channel: Arc<CardChannelAdapter>,
+) -> Result<AuthorizedSession, SessionError> {
+    // The production candidate is deliberately excluded from authorization.
+    let anchors = TrustAnchors::test_cards_only();
+    let trust = CardTrust::new(&anchors, std::slice::from_ref(key));
+    oms_signer_keycard::authorize_locked(channel, &trust, Some(key)).map_err(map_error)
+}
+
+fn unlock(
+    verified: AuthorizedSession,
+    channel: Arc<CardChannelAdapter>,
+    pin: &SessionPin,
+) -> Result<Arc<CardAuthorization>, SessionError> {
+    let pin = CardPin::new(&pin.one_use_copy()).map_err(map_error)?;
+    let signer = Arc::new(KeycardSigner::unlock(verified, &pin).map_err(map_error)?);
+    Ok(CardAuthorization::new(signer.clone(), channel, move || {
+        signer.end_session()
+    }))
+}
+
+fn map_error(error: KeycardError) -> SessionError {
+    match error {
+        KeycardError::AppletUnavailable => SessionError::CardAppletUnavailable,
+        KeycardError::UnsupportedVersion(_) | KeycardError::SecureChannelUnavailable => {
+            SessionError::CardUnsupportedVersion
+        }
+        KeycardError::UntrustedCard | KeycardError::IdentityMismatch => {
+            SessionError::InvalidCardIdentity
+        }
+        KeycardError::InvalidPin => SessionError::InvalidPin,
+        KeycardError::WrongPin { .. } => SessionError::CardPinRejected,
+        KeycardError::PinBlocked => SessionError::CardPinBlocked,
+        KeycardError::Channel(_) => SessionError::CardChannelFailed,
+        KeycardError::SessionEnded => SessionError::SessionEnded,
+        _ => SessionError::CardSecurityFailure,
+    }
+}

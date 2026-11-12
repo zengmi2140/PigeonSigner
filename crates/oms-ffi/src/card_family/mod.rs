@@ -2,7 +2,11 @@
 //! generic layer holds a `CardIdentity` it never inspects and reaches the
 //! family only through the dispatch functions below.
 
+pub(crate) mod keycard;
 pub(crate) mod satochip;
+
+#[cfg(test)]
+mod keycard_tests;
 
 use crate::backend::CardAuthorization;
 use crate::secret::SessionPin;
@@ -21,12 +25,14 @@ pub(crate) enum CardIdentity {
         model: CardModel,
         authentikey: [u8; 33],
     },
+    Keycard4([u8; 33]),
 }
 
 /// PIN format for a named card model.
 pub(crate) fn check_pin_for(model: CardModel, pin: &[u8]) -> Result<(), SessionError> {
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => satochip::check_pin(pin),
+        CardModel::Keycard4 => keycard::check_pin(pin),
     }
 }
 
@@ -34,6 +40,7 @@ pub(crate) fn check_pin_for(model: CardModel, pin: &[u8]) -> Result<(), SessionE
 pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => satochip::model_info(model),
+        CardModel::Keycard4 => keycard::model_info(),
     }
 }
 
@@ -44,13 +51,13 @@ pub(crate) fn authorize_first_use(
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
-    if !model_info(model).pin_before_identity {
-        channel.close();
-        return Err(SessionError::InvalidState);
-    }
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
             satochip::authorize_first_use(model, channel, pin)
+        }
+        CardModel::Keycard4 => {
+            channel.close();
+            Err(SessionError::InvalidState)
         }
     }
 }
@@ -66,5 +73,6 @@ pub(crate) fn authorize_locked(
         CardIdentity::Satochip { model, authentikey } => {
             satochip::authorize_locked(*model, authentikey, channel, pin)
         }
+        CardIdentity::Keycard4(key) => keycard::authorize_locked(key, channel, pin),
     }
 }

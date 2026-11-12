@@ -163,10 +163,11 @@ fn card_profile_arg() -> Arg {
 
 /// The desktop card path talks to the Satochip backend directly, so it maps the
 /// card model itself; the product assembly keeps that mapping in its card family.
-pub(crate) fn backend_profile(model: oms_ffi::CardModel) -> oms_signer_satochip::CardProfile {
+fn backend_profile(model: oms_ffi::CardModel) -> Result<oms_signer_satochip::CardProfile, String> {
     match model {
-        oms_ffi::CardModel::SatochipV0_12 => oms_signer_satochip::CardProfile::V0_12,
-        oms_ffi::CardModel::SatochipV0_16 => oms_signer_satochip::CardProfile::V0_16,
+        oms_ffi::CardModel::SatochipV0_12 => Ok(oms_signer_satochip::CardProfile::V0_12),
+        oms_ffi::CardModel::SatochipV0_16 => Ok(oms_signer_satochip::CardProfile::V0_16),
+        oms_ffi::CardModel::Keycard4 => Err("expected a Satochip profile".to_owned()),
     }
 }
 
@@ -398,6 +399,7 @@ impl BackendConfig {
                 profile,
                 ..
             } => {
+                let profile = backend_profile(*profile)?;
                 let reader_name = resolve_reader(reader.as_deref())?;
                 let channel: Arc<dyn CardChannel> = Arc::new(
                     PcscChannel::connect(&reader_name)
@@ -406,7 +408,7 @@ impl BackendConfig {
                 let pin = prompt_pin()?;
                 let identity = ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
                     authentikey,
-                    backend_profile(*profile),
+                    profile,
                 )
                 .map_err(|error| format!("invalid trusted Authentikey: {error}"))?;
                 let signer = SatochipSigner::authorize(channel, pin, identity)

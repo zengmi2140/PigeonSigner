@@ -34,16 +34,19 @@ pub struct CardTapAuthorization {
 impl CardSessionIdentity {
     /// The card model this session locked on its first tap.
     pub fn model(&self) -> CardModel {
-        // A new card family must decide here what this session reports.
-        let CardIdentity::Satochip { model, .. } = self.identity;
-        model
+        match self.identity {
+            CardIdentity::Satochip { model, .. } => model,
+            CardIdentity::Keycard4(_) => CardModel::Keycard4,
+        }
     }
 
     /// Public compressed key of the locked identity, for display only. Trust
     /// decisions stay inside Rust; this value cannot rebuild an identity.
     pub fn identity_public_key(&self) -> Vec<u8> {
-        let CardIdentity::Satochip { authentikey, .. } = self.identity;
-        authentikey.to_vec()
+        match self.identity {
+            CardIdentity::Satochip { authentikey, .. } => authentikey.to_vec(),
+            CardIdentity::Keycard4(key) => key.to_vec(),
+        }
     }
 
     /// Opens a fresh channel that must be signed by this session's locked
@@ -61,12 +64,11 @@ impl CardSessionIdentity {
             }
         };
         let authorization = authorize_locked(&self.identity, channel, &pin)?;
-        Ok(Arc::new(CardTapAuthorization {
-            authorization: Mutex::new(Some(authorization)),
-            operation: Mutex::new(()),
-            identity: self.identity,
-            pin: Mutex::new(Some(pin)),
-        }))
+        Ok(CardTapAuthorization::verified(
+            authorization,
+            self.identity,
+            pin,
+        ))
     }
 }
 
@@ -97,12 +99,7 @@ impl CardTapAuthorization {
             }
         };
         let (authorization, identity) = authorize_first_use(model, channel, &pin)?;
-        Ok(Arc::new(Self {
-            authorization: Mutex::new(Some(authorization)),
-            operation: Mutex::new(()),
-            identity,
-            pin: Mutex::new(Some(pin)),
-        }))
+        Ok(Self::verified(authorization, identity, pin))
     }
 
     /// The session identity this tap is bound to, for later taps in the same session.
@@ -146,6 +143,19 @@ impl CardTapAuthorization {
 }
 
 impl CardTapAuthorization {
+    pub(crate) fn verified(
+        authorization: Arc<CardAuthorization>,
+        identity: CardIdentity,
+        pin: SessionPin,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            authorization: Mutex::new(Some(authorization)),
+            operation: Mutex::new(()),
+            identity,
+            pin: Mutex::new(Some(pin)),
+        })
+    }
+
     pub(crate) fn take(&self) -> Result<TakenTap, SessionError> {
         let _operation = self.operation.lock().map_err(|_| SessionError::Internal)?;
         let authorization = self

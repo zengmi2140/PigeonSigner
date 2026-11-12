@@ -103,8 +103,12 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
     HostError.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
-    HostError.INVALID_CARD_IDENTITY -> "卡片身份校验失败：与本会话锁定的卡片不一致，或卡片返回的身份与本次握手不符，可能存在中间人。通道已关闭，不会接受新的卡片身份。若发生在会话首次贴卡，本次 PIN 可能已暴露。如需换卡，请结束会话后重新开始。"
-    HostError.INVALID_PIN -> "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
+    HostError.INVALID_CARD_IDENTITY -> if (model == CardModel.KEYCARD4)
+        "Keycard 与已核验的卡片身份不匹配。通道已关闭，本次未发送 PIN。"
+        else "卡片身份校验失败：与本会话锁定的卡片不一致，或卡片返回的身份与本次握手不符，可能存在中间人。通道已关闭，不会接受新的卡片身份。若发生在会话首次贴卡，本次 PIN 可能已暴露。如需换卡，请结束会话后重新开始。"
+    HostError.INVALID_PIN -> if (model == CardModel.KEYCARD4)
+        "PIN 格式无效。输入缓冲已清除；请输入 6 位数字。"
+        else "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
     HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"

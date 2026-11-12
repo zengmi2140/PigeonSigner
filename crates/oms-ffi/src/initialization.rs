@@ -323,8 +323,12 @@ pub fn inspect_initialization_card_for_model(
     channel: Arc<CardChannelAdapter>,
     model: CardModel,
 ) -> Result<CardInitCardState, CardInitError> {
-    let result =
-        InitializationSession::inspect_for_profile(channel.as_ref(), backend_profile(model));
+    let result = backend_profile(model)
+        .map_err(|_| CardInitError::CardUnsupportedVersion)
+        .and_then(|profile| {
+            InitializationSession::inspect_for_profile(channel.as_ref(), profile)
+                .map_err(CardInitError::from)
+        });
     SignerCardChannel::close(channel.as_ref());
     Ok(match result? {
         InitializationCardState::NeedsSetup => CardInitCardState::NeedsSetup,
@@ -504,26 +508,23 @@ impl CardInitMaterial {
         pin_kind: CardInitPinKind,
         model: CardModel,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
-        if pin_kind != CardInitPinKind::Existing {
+        let profile = backend_profile(model);
+        if pin_kind != CardInitPinKind::Existing || profile.is_err() {
             pin.cancel();
             if let Some(confirmation) = confirmation {
                 confirmation.cancel();
             }
+            profile.map_err(|_| CardInitError::CardUnsupportedVersion)?;
             return Err(CardInitError::CardStateChanged);
         }
+        let profile = profile.map_err(|_| CardInitError::CardUnsupportedVersion)?;
         self.begin_using(
             pin,
             confirmation,
             pin_kind,
             &move |seed, pin, kind, expected| {
-                InitializationSession::new_for_profile(
-                    seed,
-                    pin,
-                    kind,
-                    expected,
-                    backend_profile(model),
-                )
-                .map(|session| Box::new(session) as Box<dyn InitializationCard>)
+                InitializationSession::new_for_profile(seed, pin, kind, expected, profile)
+                    .map(|session| Box::new(session) as Box<dyn InitializationCard>)
             },
         )
     }
@@ -679,14 +680,11 @@ impl CardSetupSession {
         let confirmation = confirmation
             .map(|value| value.take().map_err(|_| CardInitError::InvalidPin))
             .transpose()?;
+        let profile = backend_profile(model).map_err(|_| CardInitError::CardUnsupportedVersion)?;
         let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
         let secret = satochip_pin(&pin)?;
         Ok(Arc::new(Self {
-            card: InitializationSession::new_setup_for_profile(
-                secret,
-                kind,
-                backend_profile(model),
-            ),
+            card: InitializationSession::new_setup_for_profile(secret, kind, profile),
             entropy: Mutex::new(SetupEntropy::default()),
         }))
     }

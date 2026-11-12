@@ -9,6 +9,7 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.KeycardIdentityStatus
 
 private class StaleCardChannel : CardChannel {
     var calls = 0
@@ -125,6 +126,32 @@ fun main() = runBlocking {
     }
 
     withTimeout(5000) { while (exits != 1) delay(1) }
+    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    controller.showCardTypes()
+    controller.showCardActions(CardModel.KEYCARD4)
+    controller.showKeycardFirstTap()
+    check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardWaitingForTap)
+    controller.confirmKeycardIdentity()
+    val prematurePin = "246810".toByteArray()
+    check(!controller.submitCardPin(prematurePin) && prematurePin.all { it == 0.toByte() })
+    val invalidSelect = StaleCardChannel()
+    controller.authorizeCardFirstUse(invalidSelect, controller.state.value.cardAttemptToken)
+    idle()
+    check(invalidSelect.calls == 1 && invalidSelect.closes > 0)
+    check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE && !controller.state.value.cardWaitingForTap)
+    controller.dismissError()
+    controller.confirmKeycardIdentity()
+    check(controller.state.value.keycardIdentityStatus == null && !controller.state.value.keycardPinAllowed)
+    controller.cancelCardIdentityFlow()
+    controller.showKeycardFirstTap()
+    val cancelledKeycardTap = controller.state.value.cardAttemptToken
+    controller.cancelCardIdentityFlow()
+    val lateKeycardTap = StaleCardChannel()
+    controller.authorizeCardFirstUse(lateKeycardTap, cancelledKeycardTap)
+    check(lateKeycardTap.calls == 0 && lateKeycardTap.closes == 1)
+    check(KeycardIdentityStatus.entries.map(::keycardIdentityMessage).distinct().size == KeycardIdentityStatus.entries.size)
+    println("PASS: Keycard first tap rejects premature PIN, protocol failures and stale discovery")
+
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     controller.showCardFirstTap()
     val endingPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)

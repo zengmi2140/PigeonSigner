@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
@@ -49,6 +50,7 @@ import org.oms.signer.session.cardFirstTapSummary
 import org.oms.signer.session.cardLockedTapDetails
 import org.oms.signer.session.cardLockedTapSummary
 import org.oms.signer.session.cardNfcMessage
+import org.oms.signer.session.keycardIdentityMessage
 
 /**
  * PIN-only keypad. It never creates a text field, String value, or saveable secret state. After
@@ -175,6 +177,27 @@ import org.oms.signer.session.cardNfcMessage
 
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
 
+@Composable internal fun KeycardIdentityScreen(state: HostState, session: SessionController, nfc: NfcReaderState) {
+    val status = state.keycardIdentityStatus
+    Page(centerBody = state.cardWaitingForTap, foot = {
+        if (status == KeycardIdentityStatus.REGISTERED) {
+            Primary("继续输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                onClick = session::confirmKeycardIdentity)
+        }
+        Ghost(if (state.cardWaitingForTap || status == KeycardIdentityStatus.REGISTERED) "取消" else "返回",
+            onClick = session::cancelCardIdentityFlow)
+    }) {
+        if (state.cardWaitingForTap) {
+            TapWaiting("这次贴卡只核验卡片身份，不会读取或发送 PIN。", title = "首次贴卡",
+                animate = state.foreground && !state.endConfirmation)
+        } else {
+            Title("Keycard 身份核验")
+            Sub(status?.let(::keycardIdentityMessage) ?: state.cardMessage ?: "本次未取得可验证的卡片身份。")
+            if (status == KeycardIdentityStatus.REGISTERED) Tiny("请先移开卡片。输入 PIN 后，再贴回同一张卡。")
+        }
+    }
+}
+
 @Composable internal fun CardTapScreen(
     state: HostState,
     session: SessionController,
@@ -226,13 +249,15 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             submitEnabled = nfcReady,
             notice = {
                 Context()
-                if (!firstUse && !state.cardMode) Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
+                if (!firstUse && !state.cardMode && model != CardModel.KEYCARD4)
+                    Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
                 HintCard(summary, details = details,
-                    kind = if (firstUse) HintKind.DANGER else HintKind.INFO, fontSize = 16.sp)
+                    kind = if (firstUse && model != CardModel.KEYCARD4) HintKind.DANGER else HintKind.INFO, fontSize = 16.sp)
             },
             waiting = {
-                TapWaiting(tapMessage, title = if (firstUse) "贴卡验证" else "重新贴卡",
-                    instruction = if (firstUse) "贴回刚才识别的卡片，保持不动。"
+                TapWaiting(tapMessage, title = if (firstUse && model != CardModel.KEYCARD4) "贴卡验证" else "重新贴卡",
+                    instruction = if (model == CardModel.KEYCARD4) "贴回已核验的同一张 Keycard，保持不动。"
+                    else if (firstUse) "贴回刚才识别的卡片，保持不动。"
                     else "贴回本会话已核对的同一张卡。",
                     animate = state.foreground && !state.endConfirmation)
             },

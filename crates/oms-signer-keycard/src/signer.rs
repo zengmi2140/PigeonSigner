@@ -62,8 +62,12 @@ impl KeycardSigner {
         locked: Option<&[u8; COMPRESSED_PUBLIC_KEY_LEN]>,
         random: &mut impl RandomSource,
     ) -> Result<Self, KeycardError> {
-        let mut authorized =
-            crate::authorize::authorize_with_random(channel, trust, random, locked)?;
+        let authorized = crate::authorize::authorize_with_random(channel, trust, random, locked)?;
+        Self::unlock(authorized, pin)
+    }
+
+    /// Sends one PIN on a channel that already passed the trust and handshake checks.
+    pub fn unlock(mut authorized: AuthorizedSession, pin: &CardPin) -> Result<Self, KeycardError> {
         let identity_public_key = *authorized.identification().identity().identity_public_key();
         authorized.verify_pin(pin)?;
         Ok(Self {
@@ -78,6 +82,10 @@ impl KeycardSigner {
     /// The identity this signer locked; a resume must present the same card.
     pub fn identity_public_key(&self) -> &[u8; COMPRESSED_PUBLIC_KEY_LEN] {
         &self.identity_public_key
+    }
+
+    pub fn end_session(&self) {
+        self.end(&mut self.lock());
     }
 
     fn lock(&self) -> MutexGuard<'_, Session> {

@@ -10,10 +10,13 @@ use std::sync::Arc;
 
 /// The backend profile for a card model. Every conversion between the FFI card
 /// model and the Satochip profile lives here.
-pub(crate) fn backend_profile(model: CardModel) -> oms_signer_satochip::CardProfile {
+pub(crate) fn backend_profile(
+    model: CardModel,
+) -> Result<oms_signer_satochip::CardProfile, SatochipError> {
     match model {
-        CardModel::SatochipV0_12 => oms_signer_satochip::CardProfile::V0_12,
-        CardModel::SatochipV0_16 => oms_signer_satochip::CardProfile::V0_16,
+        CardModel::SatochipV0_12 => Ok(oms_signer_satochip::CardProfile::V0_12),
+        CardModel::SatochipV0_16 => Ok(oms_signer_satochip::CardProfile::V0_16),
+        CardModel::Keycard4 => Err(SatochipError::UnsupportedProtocol),
     }
 }
 
@@ -51,10 +54,9 @@ pub(crate) fn authorize_locked(
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<Arc<CardAuthorization>, SessionError> {
-    let identity = match ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
-        authentikey,
-        backend_profile(model),
-    ) {
+    let identity = match backend_profile(model).and_then(|profile| {
+        ConfirmedCardIdentity::from_trusted_authentikey_for_profile(authentikey, profile)
+    }) {
         Ok(identity) => identity,
         Err(error) => {
             channel.close();
@@ -142,11 +144,9 @@ fn authorize_card_first_use(
     model: CardModel,
 ) -> Result<(Arc<CardAuthorization>, [u8; 33]), SessionError> {
     let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let (signer, identity) = match SatochipSigner::authorize_first_use_for_profile(
-        signer_channel,
-        pin,
-        backend_profile(model),
-    ) {
+    let (signer, identity) = match backend_profile(model).and_then(|profile| {
+        SatochipSigner::authorize_first_use_for_profile(signer_channel, pin, profile)
+    }) {
         Ok((signer, identity)) => (Arc::new(signer), identity),
         Err(error) => {
             channel.close();
