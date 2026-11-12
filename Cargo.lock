@@ -850,6 +850,7 @@ dependencies = [
  "oms-ffi",
  "oms-pcsc",
  "oms-signer-api",
+ "oms-signer-keycard",
  "oms-signer-satochip",
  "oms-signer-seed",
  "oms-signer-seed-testing",

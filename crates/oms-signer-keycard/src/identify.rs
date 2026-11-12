@@ -1,6 +1,6 @@
 //! Read-only identification: one SELECT, then parse and classify.
 //!
-//! This is the whole probe. It sends exactly one APDU, never a PIN, never a write
+//! This step sends exactly one APDU, never a PIN, never a write
 //! command and never opens a secure channel, so what it reports is what the card
 //! declares. Possession of the identity private key is only proven by the handshake.
 

@@ -35,7 +35,8 @@
       "applet_version": "0x0400",
       "files": [
         {"path": "LICENSE", "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"},
-        {"path": "src/main/java/im/status/keycard/KeycardApplet.java", "sha256": "efb78a546ecb09cccc22b2790886de71c67af3e3a71beafb10a9d57ea69b4e4e"}
+        {"path": "src/main/java/im/status/keycard/KeycardApplet.java", "sha256": "efb78a546ecb09cccc22b2790886de71c67af3e3a71beafb10a9d57ea69b4e4e"},
+        {"path": "src/main/java/im/status/keycard/SecureChannelV2.java", "sha256": "d67cf7c8af786925f633444d6a299c62a6d08dc60c22e194ada250befb0b4720"}
       ]
     },
     {
@@ -55,7 +56,12 @@
         {"path": "types/certificate.go", "sha256": "2985b4da33ddc233ac73e05ac585d2c9fff3f49ead598b1905eeac689e48206b"},
         {"path": "secure_channel_v2.go", "sha256": "1d57e939bb940747d16cc4c4e0faca86c5aeeffc8d37c6ab55bcb28dc72abe7d"},
         {"path": "crypto/ccm.go", "sha256": "e36181c2b64b438d1332877ed72ba202696ba2691a8d6a47803eb5c5ab90acbc"},
-        {"path": "integration/integration_test.go", "sha256": "521fc7bd7bc6a0a45477acb9eaafc458d59bfaf0d59cea1866ef119b02117552"}
+        {"path": "integration/integration_test.go", "sha256": "521fc7bd7bc6a0a45477acb9eaafc458d59bfaf0d59cea1866ef119b02117552"},
+        {"path": "apdu/command.go", "sha256": "fe32b7bbf5bb95899e9ea761800d19cad28568f1b06ad63353a184c702f192cf"},
+        {"path": "crypto/crypto.go", "sha256": "cfb60f4ae6d3973a8cef02c73d9716711a5d1e20f8bafef6d76bbc4099f63296"},
+        {"path": "globalplatform/commands.go", "sha256": "406296b14e09d58c76ca41204843d8d7bf18d6798ef1a5b14565aac2ed71e714"},
+        {"path": "go.sum", "sha256": "40c8c6af39f2a473cf291d906d87035a942b1c320c806fb73a10fa62aef201bd"},
+        {"path": "io/normal_channel.go", "sha256": "c16c605c37983c58ceef9e486183fc2efa735c90196d232ada5db9bc9d4dabfe"}
       ]
     },
     {

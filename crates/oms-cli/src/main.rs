@@ -3,6 +3,7 @@
 
 mod card_init;
 mod card_reset;
+mod keycard_probe;
 mod simulator;
 
 use std::io::{self, IsTerminal, Read, Write};
@@ -93,6 +94,7 @@ fn cli() -> Command {
                         .help("After interruption, re-authorize in this process and sign the rest"),
                 ),
         ))
+        .subcommand(keycard_probe::command())
         .subcommand(
             Command::new("card-reset")
                 .about("Permanently reset a 0.16 test card after explicit backup confirmation; no PIN")
@@ -227,6 +229,7 @@ fn main() -> ExitCode {
         Some(("account", args)) => account(args),
         Some(("sign", args)) => sign(args),
         Some(("card-init", args)) => card_init_command(args),
+        Some(("keycard-probe", args)) => keycard_probe::run(args),
         Some(("card-reset", args)) => card_reset_command(args),
         _ => Err("unknown command".to_owned()),
     };

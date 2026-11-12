@@ -9,8 +9,7 @@ publish.workspace = true
 workspace = true
 
 # Approved for this backend in docs/03 section 6.1; versions are pinned in the
-# workspace manifest. `pinned_primitives` keeps every primitive below resolvable
-# against those versions until the secure channel uses them.
+# workspace manifest.
 [dependencies]
 aes.workspace = true
 ccm.workspace = true

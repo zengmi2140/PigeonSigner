@@ -2,7 +2,7 @@
 
 > **读者**：`oms-signer-keycard`、桌面只读探针的实现者与独立复核者
 
-本目录固定 Keycard Applet 4.0 / 4.0.1 的协议来源、官方 SDK／CLI 版本、生产／测试 CA 锚，以及 SELECT 的解析与分类向量。`sources.json` 是本目录的机器可读来源清单；本项目只记录字段、行为与摘要，不复制、不翻译也不提交上游代码。`oms-signer-keycard` 目前只实现只读识别，握手、PIN 与账户读取尚未实现；这里没有任何真卡结果。
+本目录固定 Keycard Applet 4.0 / 4.0.1 的协议来源、官方 SDK／CLI 版本、生产／测试 CA 锚，以及 SELECT 解析、分类和 Secure Channel v2 向量。`sources.json` 是本目录的机器可读来源清单；本项目只记录字段、行为与摘要，不复制、不翻译也不提交上游代码。真卡测试结果单独记录在 Issue 或 PR。
 
 ## 固定的来源
 
@@ -56,6 +56,20 @@ python3 test-vectors/keycard/generate-select-vectors.py [--cache-dir DIR] [输�
 
 这些向量只覆盖 SELECT 的解析与分类，不含握手、PIN 或账户读取，也没有真卡结果。
 
+## v2 向量
+
+`v2-vectors.json` 由 Go 1.27.1 在固定的 keycard-go v4.0.2 模块中生成，SHA-256 为 `5639ca188ae98755e55be96013db6cd4b2b0b9dd2dc2f65e791a280083bacda7`。生成器调用 SDK 的 ECDH、HKDF、CCM 与 APDU 序列化实现，并用该模块固定的 go-ethereum v1.10.26 签名。密钥是公开的合成夹具；握手签名同时覆盖高 S 与低 S，应用状态字节按 Applet 布局固定。Applet 4.0 和 4.0.1 的 `SecureChannelV2.java` 摘要相同。
+
+```bash
+sh ci/fetch-keycard-upstream.sh
+root=$PWD
+(cd build/upstream-src/keycard/keycard-go-v4.0.2 &&
+  go run -mod=readonly "$root/test-vectors/keycard/generate-v2-vectors.go") > /tmp/oms-keycard-v2-vectors.json
+cmp /tmp/oms-keycard-v2-vectors.json test-vectors/keycard/v2-vectors.json
+```
+
+固定值核对握手签名、双向密钥、连续两次请求与响应、认证的内层拒绝和最后可用计数值。软件测试使用原始向量和逐字节变造的反例，覆盖错误签名、坏标签、重放、外层拒绝、无对应请求的响应、重复在途交换、计数耗尽及传输失败；这些反例不替代真卡。
+
 ## 取源与核对
 
 ```bash
@@ -70,6 +84,6 @@ python3 ci/test-keycard-fixture-sources.py
 
 ## 边界
 
-- 本目录只提供协议来源与身份锚，不构成协议实现、真卡、光学或安全结论；`oms-signer-keycard` 目前只有依赖基线、唯一随机源与会话密钥类型。
+- 本目录的合成向量不构成真卡、光学或安全审计结论。
 - 来源变更、新增协议事实或调整锚必须按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批，并同步 `sources.json`、`docs/03-架构设计.md` 第 6.1 节与锁文件。
 - 上游许可证为 Apache-2.0 / MPL-2.0：只阅读或作为工具运行，不搬运、不逐行翻译代码。

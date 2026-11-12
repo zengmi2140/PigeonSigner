@@ -1,4 +1,4 @@
-//! SELECT framing: the one command this crate sends before a secure channel exists.
+//! SELECT framing and status parsing.
 //!
 //! The applet answers with the application information template followed by a
 //! status word. Only `0x9000` carries data; the status words that mean "this is

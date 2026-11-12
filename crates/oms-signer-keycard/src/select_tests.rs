@@ -98,6 +98,7 @@ fn error_name(error: &KeycardError) -> &'static str {
         KeycardError::InvalidCertificate => "invalid_certificate",
         KeycardError::CardRejected(_) => "card_rejected",
         KeycardError::Channel(_) => "channel",
+        _ => "unexpected-secure-channel-error",
     }
 }
 
