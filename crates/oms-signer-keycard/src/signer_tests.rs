@@ -52,6 +52,7 @@ fn signer(vectors: &Vectors, card: &Arc<SimulatedCard>) -> KeycardSigner {
         channel,
         &vectors.trust(),
         &vectors.pin(),
+        None,
         &mut vectors.random(),
     )
     .expect("authorized")
@@ -384,6 +385,7 @@ fn a_wrong_pin_at_authorization_never_builds_a_signer() {
             channel,
             &vectors.trust(),
             &vectors.pin(),
+            None,
             &mut vectors.random(),
         )
         .map(|_| ()),
@@ -461,5 +463,189 @@ fn a_second_item_after_a_successful_one_is_also_signed() {
             .results()
             .iter()
             .all(|result| matches!(result.outcome, Ok(Signature { .. })))
+    );
+}
+
+#[test]
+fn a_locked_identity_mismatch_never_sends_a_pin() {
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    // A different card's identity: the session must refuse it after SELECT.
+    let other = expected_key(&card, "m/0h");
+    assert_eq!(
+        KeycardSigner::authorize_with_random(
+            channel,
+            &vectors.trust(),
+            &vectors.pin(),
+            Some(&other),
+            &mut vectors.random(),
+        )
+        .map(|_| ()),
+        Err(KeycardError::IdentityMismatch)
+    );
+    assert!(
+        card.commands().iter().all(|command| command[1] != 0x20),
+        "no PIN may be sent to a different card"
+    );
+}
+
+#[test]
+fn resuming_after_a_lost_card_signs_only_the_unfinished_items() {
+    let vectors = Vectors::load();
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::DisconnectOnSign(2));
+    let first = item(
+        1,
+        path(&[0x8000_0000]),
+        [0x01; 32],
+        expected_key(&card, "m/0h"),
+    );
+    let second = item(
+        2,
+        path(&[0x8000_0000, 1]),
+        [0x02; 32],
+        expected_key(&card, "m/0h/1"),
+    );
+    let third = item(
+        3,
+        path(&[0x8000_0000]),
+        [0x03; 32],
+        expected_key(&card, "m/0h"),
+    );
+
+    let recorder = Recorder::default();
+    let interrupted = {
+        let signer = signer(&vectors, &card);
+        signer
+            .sign(
+                &plan(vec![first.clone(), second.clone(), third.clone()]),
+                &recorder,
+                &CancellationToken::new(),
+            )
+            .expect("sign")
+    };
+    assert!(matches!(interrupted, SignOutcome::Interrupted(_)));
+    assert_eq!(
+        recorder.ids(),
+        vec![1],
+        "only the verified item was delivered"
+    );
+
+    // The card is re-presented on a fresh connection and the session re-authorizes.
+    let card = card.reconnect();
+    let signs_before_resume = card.commands().iter().filter(|c| c[1] == 0xC0).count();
+    let locked = vectors.trusted_card();
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    let resumed = KeycardSigner::authorize_with_random(
+        channel,
+        &vectors.trust(),
+        &vectors.pin(),
+        Some(&locked),
+        &mut vectors.random(),
+    )
+    .expect("re-authorized");
+    let recorder = Recorder::default();
+    let outcome = resumed
+        .sign(
+            &plan(vec![second, third]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(recorder.ids(), vec![2, 3]);
+    // The resumed session asked for the two unfinished items and never repeated item 1.
+    let resumed_signs =
+        card.commands().iter().filter(|c| c[1] == 0xC0).count() - signs_before_resume;
+    assert_eq!(
+        resumed_signs, 2,
+        "only the unfinished items are signed again"
+    );
+}
+
+#[test]
+fn an_integrity_failure_is_not_a_resumable_interrupt() {
+    let vectors = Vectors::load();
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::CorruptSignature);
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+
+    let outcome = signer
+        .sign(
+            &plan(vec![item(
+                1,
+                path(&[0x8000_0000]),
+                [0x04; 32],
+                expected_key(&card, "m/0h"),
+            )]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(
+        recorder.results()[0].outcome,
+        Err(ItemFailure::DeviceRejected)
+    );
+}
+
+#[test]
+fn cancelling_after_the_first_item_delivers_nothing_more() {
+    struct CancelOnFirst {
+        cancel: CancellationToken,
+        results: Mutex<Vec<u32>>,
+    }
+    impl SignProgressListener for CancelOnFirst {
+        fn on_item(&self, result: ItemResult) {
+            self.results.lock().expect("results").push(result.id);
+            self.cancel.cancel();
+        }
+    }
+
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let signer = signer(&vectors, &card);
+    let cancel = CancellationToken::new();
+    let listener = CancelOnFirst {
+        cancel: cancel.clone(),
+        results: Mutex::new(Vec::new()),
+    };
+
+    let outcome = signer
+        .sign(
+            &plan(vec![
+                item(
+                    1,
+                    path(&[0x8000_0000]),
+                    [0x05; 32],
+                    expected_key(&card, "m/0h"),
+                ),
+                item(
+                    2,
+                    path(&[0x8000_0000, 1]),
+                    [0x06; 32],
+                    expected_key(&card, "m/0h/1"),
+                ),
+            ]),
+            &listener,
+            &cancel,
+        )
+        .expect("sign");
+
+    assert_eq!(outcome, SignOutcome::Cancelled);
+    assert_eq!(*listener.results.lock().expect("results"), vec![1]);
+    assert_eq!(
+        card.commands()
+            .iter()
+            .filter(|command| command[1] == 0xC0)
+            .count(),
+        1
     );
 }

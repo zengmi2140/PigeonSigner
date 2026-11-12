@@ -185,6 +185,8 @@ pub(crate) enum SignBehaviour {
     Reject(u16),
     /// Fail the transport.
     Disconnect,
+    /// Fail the transport when the given SIGN command (1-based) arrives.
+    DisconnectOnSign(usize),
 }
 
 struct CardState {
@@ -197,6 +199,7 @@ struct CardState {
     select: Vec<u8>,
     timeout_pin: bool,
     sign: SignBehaviour,
+    signs_seen: usize,
 }
 
 pub(crate) struct SimulatedCard {
@@ -225,6 +228,7 @@ impl SimulatedCard {
                 select,
                 timeout_pin: false,
                 sign: SignBehaviour::Honest,
+                signs_seen: 0,
             }),
             log: Arc::new(Mutex::new(Vec::new())),
             nodes: Nodes::from_vectors(&vectors.bip32),
@@ -245,6 +249,15 @@ impl SimulatedCard {
 
     pub(crate) fn signing(self: &Arc<Self>, behaviour: SignBehaviour) -> Arc<Self> {
         self.state.lock().expect("state").sign = behaviour;
+        Arc::clone(self)
+    }
+
+    /// Simulates the card being re-presented on a fresh connection.
+    pub(crate) fn reconnect(self: &Arc<Self>) -> Arc<Self> {
+        let mut state = self.state.lock().expect("state");
+        state.connected = true;
+        state.counter = [0; 13];
+        state.pin_verified = false;
         Arc::clone(self)
     }
 
@@ -405,11 +418,16 @@ impl CardChannel for SimulatedCard {
                     return Err(ChannelError::Timeout);
                 }
                 if inner[1] == 0xC0 {
+                    state.signs_seen += 1;
                     match state.sign {
                         SignBehaviour::Reject(status) => {
                             return Ok(self.sealed_response(&mut state, &[], status));
                         }
                         SignBehaviour::Disconnect => return Err(ChannelError::Disconnected),
+                        SignBehaviour::DisconnectOnSign(n) if state.signs_seen == n => {
+                            state.connected = false;
+                            return Err(ChannelError::Disconnected);
+                        }
                         _ => {}
                     }
                 }
@@ -439,7 +457,7 @@ pub(crate) fn authorized(
     card: &Arc<SimulatedCard>,
 ) -> Result<crate::AuthorizedSession, crate::KeycardError> {
     let channel: Arc<dyn CardChannel> = card.clone();
-    authorize_with_random(channel, &vectors.trust(), &mut vectors.random())
+    authorize_with_random(channel, &vectors.trust(), &mut vectors.random(), None)
 }
 
 /// Builds a derivation path from raw indices (hardened bit set means hardened).

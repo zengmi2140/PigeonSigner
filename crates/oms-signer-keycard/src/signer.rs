@@ -15,6 +15,7 @@ use secp256k1::{Message, Secp256k1};
 
 use crate::authorize::{AuthorizedSession, CardTrust};
 use crate::error::KeycardError;
+use crate::identity::COMPRESSED_PUBLIC_KEY_LEN;
 use crate::secret::CardPin;
 use crate::{RandomSource, SystemRandom};
 
@@ -24,6 +25,7 @@ const MAX_CARD_PATH_DEPTH: usize = 10;
 /// A Keycard backend that has already identified the card and verified its PIN.
 pub struct KeycardSigner {
     session: Mutex<Session>,
+    identity_public_key: [u8; COMPRESSED_PUBLIC_KEY_LEN],
 }
 
 struct Session {
@@ -39,23 +41,43 @@ impl KeycardSigner {
         trust: &CardTrust<'_>,
         pin: &CardPin,
     ) -> Result<Self, KeycardError> {
-        Self::authorize_with_random(channel, trust, pin, &mut SystemRandom)
+        Self::authorize_locked(channel, trust, pin, None)
+    }
+
+    /// Re-authorizes a session that already locked one card. A different card is refused
+    /// after SELECT, before the handshake and before any PIN byte.
+    pub fn authorize_locked(
+        channel: Arc<dyn CardChannel>,
+        trust: &CardTrust<'_>,
+        pin: &CardPin,
+        locked: Option<&[u8; COMPRESSED_PUBLIC_KEY_LEN]>,
+    ) -> Result<Self, KeycardError> {
+        Self::authorize_with_random(channel, trust, pin, locked, &mut SystemRandom)
     }
 
     pub(crate) fn authorize_with_random(
         channel: Arc<dyn CardChannel>,
         trust: &CardTrust<'_>,
         pin: &CardPin,
+        locked: Option<&[u8; COMPRESSED_PUBLIC_KEY_LEN]>,
         random: &mut impl RandomSource,
     ) -> Result<Self, KeycardError> {
-        let mut authorized = crate::authorize::authorize_with_random(channel, trust, random)?;
+        let mut authorized =
+            crate::authorize::authorize_with_random(channel, trust, random, locked)?;
+        let identity_public_key = *authorized.identification().identity().identity_public_key();
         authorized.verify_pin(pin)?;
         Ok(Self {
             session: Mutex::new(Session {
                 authorized: Some(authorized),
                 ended: false,
             }),
+            identity_public_key,
         })
+    }
+
+    /// The identity this signer locked; a resume must present the same card.
+    pub fn identity_public_key(&self) -> &[u8; COMPRESSED_PUBLIC_KEY_LEN] {
+        &self.identity_public_key
     }
 
     fn lock(&self) -> MutexGuard<'_, Session> {

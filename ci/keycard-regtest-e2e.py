@@ -117,7 +117,7 @@ def drive(argv, pin):
     )
     os.close(slave)
     output = b""
-    answered = False
+    answered = 0
     while True:
         ready, _, _ = select.select([master], [], [], 120)
         if not ready:
@@ -129,9 +129,10 @@ def drive(argv, pin):
         if not chunk:
             break
         output += chunk
-        if not answered and b"card PIN" in output:
+        prompts = output.count(b"card PIN")
+        while answered < prompts:
             os.write(master, pin.encode() + b"\n")
-            answered = True
+            answered += 1
     process.wait(timeout=120)
     os.close(master)
     text = output.decode(errors="replace")
@@ -309,6 +310,7 @@ def main():
                     )
                 cases.append(dict(type=kind, inputs=len(utxos), finalize=final["complete"], accept=accepted))
 
+            cases.append(resume_case(rpc, work, miner, identity, pin))
             cases.append(multisig_case(rpc, work, miner, identity, pin))
             print(json.dumps(cases, indent=2))
         finally:
@@ -318,6 +320,95 @@ def main():
             except Exception:
                 node.terminate()
                 node.wait(timeout=30)
+
+
+def resume_case(rpc, work, miner, identity, pin):
+    """Two card inputs: drop after the first signature, re-authorize and finish."""
+    work = Path(work)
+    path = "m/84h/1h/0h"
+    text = drive(
+        [str(CLI), "keycard-account", "--trusted-card", identity, "--path", path, "--network", "regtest"],
+        pin,
+    )
+    account = parse_account(text)
+    wallet = "resume"
+    rpc("createwallet", wallet_name=wallet, disable_private_keys=True, blank=True)
+    key = f'[{account["master fingerprint"]}/84h/1h/0h]{account["account xpub"]}'
+    requests = []
+    for chain in (0, 1):
+        descriptor = rpc("getdescriptorinfo", descriptor=WRAP[84].format(key + f"/{chain}/*"))[
+            "descriptor"
+        ]
+        requests.append(
+            dict(desc=descriptor, active=True, internal=chain == 1, timestamp="now", range=[0, 20])
+        )
+    rpc("importdescriptors", wallet=wallet, requests=requests)
+    addresses = rpc("deriveaddresses", descriptor=requests[0]["desc"], range=[0, 2])
+    for index, amount in enumerate((1, 2)):
+        rpc("sendtoaddress", wallet="miner", address=addresses[index], amount=amount, fee_rate=1)
+    rpc("generatetoaddress", nblocks=1, address=miner)
+    utxos = rpc("listunspent", wallet=wallet)
+    value = sum(utxo["amount"] for utxo in utxos)
+    change = rpc("deriveaddresses", descriptor=requests[1]["desc"], range=[0, 0])[0]
+    unsigned = rpc(
+        "createpsbt",
+        inputs=[dict(txid=utxo["txid"], vout=utxo["vout"]) for utxo in utxos],
+        outputs=[{miner: round(value - 0.11, 8)}, {change: 0.1}],
+    )
+    unsigned = rpc(
+        "walletprocesspsbt",
+        wallet=wallet,
+        psbt=unsigned,
+        sign=False,
+        sighashtype="ALL",
+        bip32derivs=True,
+    )["psbt"]
+    source = work / "resume.psbt"
+    signed = work / "resume.signed.psbt"
+    source.write_text(unsigned, encoding="utf-8")
+    # The hook delivers the first signature, then reports the card gone; the resumed
+    # session must finish the second input only.
+    output = drive(
+        [
+            str(CLI),
+            "sign",
+            "--keycard",
+            "--trusted-card",
+            identity,
+            "--network",
+            "regtest",
+            "--type",
+            "p2wpkh",
+            "--account",
+            "0",
+            "--drop-after",
+            "1",
+            "--resume",
+            "--psbt",
+            str(source),
+            "--out",
+            str(signed),
+        ],
+        pin,
+    )
+    check(
+        "interrupted (Disconnected) after 1 verified signature(s)" in output,
+        "the first signature survives a reader drop",
+    )
+    check("reauthorized and resumed" in output, "the same card re-authorized and resumed")
+    check(output.count("card PIN") == 2, "the PIN was requested once per authorization")
+    planned = re.search(r"inputs: (\d+)", output)
+    check(planned is not None, "the review lists the planned inputs")
+    check(
+        f"signed {planned.group(1)} input(s)" in output,
+        "the resumed session finished every planned input",
+    )
+    combined = rpc("combinepsbt", txs=[unsigned, signed.read_text().strip()])
+    final = rpc("finalizepsbt", psbt=combined)
+    check(final["complete"], "Core finalizes the resumed spend")
+    accepted = rpc("testmempoolaccept", rawtxs=[final["hex"]])[0]
+    check(accepted["allowed"], "Core accepts the resumed spend")
+    return dict(type="p2wpkh-resume", inputs=len(utxos), finalize=final["complete"], accept=accepted)
 
 
 def multisig_case(rpc, work, miner, identity, pin):

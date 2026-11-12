@@ -36,6 +36,8 @@ pub enum KeycardError {
     CommandTooLong,
     #[error("the card is neither a production-CA card nor an explicitly trusted one")]
     UntrustedCard,
+    #[error("the card identity does not match the one this session locked")]
+    IdentityMismatch,
     #[error("the PIN must be exactly six ASCII digits")]
     InvalidPin,
     #[error("the card rejected the PIN and {remaining} tries remain")]
@@ -66,9 +68,11 @@ impl KeycardError {
                 ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
             ) => Some(InterruptReason::Disconnected),
             Self::Channel(ChannelError::Timeout) => Some(InterruptReason::Timeout),
-            Self::UntrustedCard | Self::InvalidPin | Self::WrongPin { .. } | Self::PinBlocked => {
-                Some(InterruptReason::AuthorizationRequired)
-            }
+            Self::UntrustedCard
+            | Self::IdentityMismatch
+            | Self::InvalidPin
+            | Self::WrongPin { .. }
+            | Self::PinBlocked => Some(InterruptReason::AuthorizationRequired),
             _ => None,
         }
     }
@@ -80,9 +84,11 @@ impl KeycardError {
                 ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
             ) => SignerError::Disconnected,
             Self::Channel(ChannelError::Timeout) => SignerError::Timeout,
-            Self::UntrustedCard | Self::InvalidPin | Self::WrongPin { .. } | Self::PinBlocked => {
-                SignerError::AuthorizationRequired
-            }
+            Self::UntrustedCard
+            | Self::IdentityMismatch
+            | Self::InvalidPin
+            | Self::WrongPin { .. }
+            | Self::PinBlocked => SignerError::AuthorizationRequired,
             Self::PathTooDeep => SignerError::InvalidPath,
             Self::UnsupportedAlgorithm => SignerError::Unsupported,
             Self::SessionEnded | Self::SecureChannelClosed => SignerError::SessionEnded,

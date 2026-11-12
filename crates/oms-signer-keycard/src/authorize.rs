@@ -73,18 +73,33 @@ pub fn authorize(
     channel: Arc<dyn CardChannel>,
     trust: &CardTrust<'_>,
 ) -> Result<AuthorizedSession, KeycardError> {
-    authorize_with_random(channel, trust, &mut SystemRandom)
+    authorize_locked(channel, trust, None)
+}
+
+/// Re-authorization for a session that already locked one card: the identity the card
+/// declares must be the locked one before any PIN byte exists.
+pub fn authorize_locked(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    locked: Option<&[u8; COMPRESSED_PUBLIC_KEY_LEN]>,
+) -> Result<AuthorizedSession, KeycardError> {
+    authorize_with_random(channel, trust, &mut SystemRandom, locked)
 }
 
 pub(crate) fn authorize_with_random(
     channel: Arc<dyn CardChannel>,
     trust: &CardTrust<'_>,
     random: &mut impl RandomSource,
+    locked: Option<&[u8; COMPRESSED_PUBLIC_KEY_LEN]>,
 ) -> Result<AuthorizedSession, KeycardError> {
     let identification = identify(channel.as_ref(), trust.anchors)?;
     if !trust.allows(identification.identity()) {
         channel.close();
         return Err(KeycardError::UntrustedCard);
+    }
+    if locked.is_some_and(|locked| locked != identification.identity().identity_public_key()) {
+        channel.close();
+        return Err(KeycardError::IdentityMismatch);
     }
     let channel = SecureChannel::open_with_random(channel, &identification, random)?;
     Ok(AuthorizedSession {

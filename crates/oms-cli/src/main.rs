@@ -227,6 +227,14 @@ fn add_backend_arguments(command: Command) -> Command {
                 .help("Production CA candidate for classification only"),
         )
         .arg(
+            Arg::new("drop-after")
+                .long("drop-after")
+                .value_name("SIGNATURES")
+                .value_parser(clap::value_parser!(usize))
+                .requires("keycard")
+                .help("Test hook: report a lost card after N signatures to exercise resume"),
+        )
+        .arg(
             Arg::new("reader")
                 .long("reader")
                 .help("Exact PC/SC reader name; auto-selects a unique reader when omitted"),
@@ -345,13 +353,18 @@ enum BackendConfig {
         reader: Option<String>,
         trusted: Vec<[u8; 33]>,
         production: Vec<[u8; 33]>,
+        drop_after: Option<usize>,
     },
 }
 
 impl BackendConfig {
-    /// Satochip cards need a re-authorization prompt after an interrupt; Keycard
-    /// sessions are restarted by re-running the command.
     fn is_card(&self) -> bool {
+        matches!(self, Self::Card { .. } | Self::Keycard { .. })
+    }
+
+    /// Only Satochip sessions need the card taken out and put back; a Keycard
+    /// re-handshake starts on the reader that is still connected.
+    fn needs_card_reinsertion(&self) -> bool {
         matches!(self, Self::Card { .. })
     }
 
@@ -366,6 +379,12 @@ impl BackendConfig {
     }
 
     fn open(&self) -> Result<CliSigner, String> {
+        self.open_locked(None)
+    }
+
+    /// `locked` is the identity a resumed session must present again; other backends
+    /// keep their own identity checks.
+    fn open_locked(&self, locked: Option<[u8; 33]>) -> Result<CliSigner, String> {
         match self {
             Self::TestSeed { integration: true } => {
                 let signer = TestSeedSigner::from_word_indices(&INTEGRATION_WORD_INDICES, b"")
@@ -398,18 +417,26 @@ impl BackendConfig {
                 reader,
                 trusted,
                 production,
+                drop_after,
             } => {
                 let reader_name = resolve_reader(reader.as_deref())?;
-                let channel: Arc<dyn CardChannel> = Arc::new(
-                    PcscChannel::connect(&reader_name)
-                        .map_err(|error| format!("cannot connect to PC/SC reader: {error}"))?,
-                );
+                let card = PcscChannel::connect(&reader_name)
+                    .map_err(|error| format!("cannot connect to PC/SC reader: {error}"))?;
+                let channel: Arc<dyn CardChannel> = Arc::new(card);
                 let anchors = TrustAnchors::new(production.clone(), vec![TEST_CA_ANCHOR]);
                 let trust = CardTrust::new(&anchors, trusted);
                 let pin = keycard_account::prompt_card_pin()?;
-                let signer = KeycardSigner::authorize(channel, &trust, &pin)
-                    .map_err(|error| format!("Keycard authorization failed: {error}"))?;
-                Ok(CliSigner::Keycard(signer))
+                let signer =
+                    KeycardSigner::authorize_locked(channel, &trust, &pin, locked.as_ref())
+                        .map_err(|error| format!("Keycard authorization failed: {error}"))?;
+                // The hook simulates one interruption; a resumed session is clean.
+                match (drop_after, locked.is_some()) {
+                    (Some(signatures), false) => Ok(CliSigner::KeycardDropping {
+                        inner: signer,
+                        remaining: std::sync::atomic::AtomicUsize::new(*signatures),
+                    }),
+                    _ => Ok(CliSigner::Keycard(signer)),
+                }
             }
         }
     }
@@ -419,6 +446,22 @@ enum CliSigner {
     TestSeed(TestSeedSigner),
     Card(SatochipSigner),
     Keycard(KeycardSigner),
+    /// Test hook: delivers at most `remaining` signatures, then reports a lost card.
+    KeycardDropping {
+        inner: KeycardSigner,
+        remaining: std::sync::atomic::AtomicUsize,
+    },
+}
+
+impl CliSigner {
+    /// The card identity this backend locked, for a resumed session.
+    fn identity_public_key(&self) -> Option<[u8; 33]> {
+        match self {
+            Self::Keycard(signer) => Some(*signer.identity_public_key()),
+            Self::KeycardDropping { inner, .. } => Some(*inner.identity_public_key()),
+            _ => None,
+        }
+    }
 }
 
 impl Signer for CliSigner {
@@ -427,6 +470,7 @@ impl Signer for CliSigner {
             Self::TestSeed(signer) => signer.capabilities(),
             Self::Card(signer) => signer.capabilities(),
             Self::Keycard(signer) => signer.capabilities(),
+            Self::KeycardDropping { inner, .. } => inner.capabilities(),
         }
     }
 
@@ -435,6 +479,7 @@ impl Signer for CliSigner {
             Self::TestSeed(signer) => signer.get_account(path),
             Self::Card(signer) => signer.get_account(path),
             Self::Keycard(signer) => signer.get_account(path),
+            Self::KeycardDropping { inner, .. } => inner.get_account(path),
         }
     }
 
@@ -448,6 +493,21 @@ impl Signer for CliSigner {
             Self::TestSeed(signer) => signer.sign(plan, listener, cancel),
             Self::Card(signer) => signer.sign(plan, listener, cancel),
             Self::Keycard(signer) => signer.sign(plan, listener, cancel),
+            Self::KeycardDropping { inner, remaining } => {
+                for item in plan.items() {
+                    if remaining.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                        return Ok(SignOutcome::Interrupted(InterruptReason::Disconnected));
+                    }
+                    remaining.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                    let single =
+                        SigningPlan::new(vec![item.clone()]).map_err(|_| SignerError::Internal)?;
+                    let outcome = inner.sign(&single, listener, cancel)?;
+                    if outcome != SignOutcome::Completed {
+                        return Ok(outcome);
+                    }
+                }
+                Ok(SignOutcome::Completed)
+            }
         }
     }
 }
@@ -477,10 +537,12 @@ fn backend_config(args: &ArgMatches) -> Result<BackendConfig, String> {
         if reader.as_ref().is_some_and(String::is_empty) {
             return Err("--reader must contain the full PC/SC reader name".to_owned());
         }
+        let drop_after = args.get_one::<usize>("drop-after").copied();
         return Ok(BackendConfig::Keycard {
             reader,
             trusted,
             production,
+            drop_after,
         });
     }
 
@@ -700,6 +762,32 @@ fn wait_for_card_reauthorization() -> Result<(), String> {
     Ok(())
 }
 
+/// Applet 4.0 refuses the master chain code, so a Keycard's master fingerprint comes
+/// from the account read itself instead of a master-path account.
+fn backend_master_fingerprint(
+    backend: &BackendConfig,
+    signer: &dyn Signer,
+    kind: AccountType,
+    network: Network,
+    account: u32,
+) -> Result<[u8; 4], String> {
+    match backend {
+        BackendConfig::Keycard { .. } => signer
+            .get_account(&account_path(kind, network, account).map_err(|error| error.to_string())?)
+            .map_err(|error| error.to_string())
+            .map(|info| info.master_fingerprint),
+        _ => confirmed_master_fingerprint(backend, signer),
+    }
+}
+
+/// Releases the previous connection before reconnecting: PC/SC shares the reader
+/// exclusively, so the old session must be gone before the card is opened again.
+fn reopen_for_resume(backend: &BackendConfig, previous: CliSigner) -> Result<CliSigner, String> {
+    let locked = previous.identity_public_key();
+    drop(previous);
+    backend.open_locked(locked)
+}
+
 fn confirmed_master_fingerprint(
     backend: &BackendConfig,
     signer: &dyn Signer,
@@ -798,8 +886,8 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
     let account = *args.get_one::<u32>("account").ok_or("missing --account")?;
     let fail_at = args.get_one::<usize>("fail-at").copied();
     let resume = args.get_flag("resume");
-    if resume && fail_at.is_none() && !args.get_flag("card") {
-        return Err("--resume requires --fail-at for a test-seed run or --card".to_owned());
+    if resume && fail_at.is_none() && !args.get_flag("card") && !args.get_flag("keycard") {
+        return Err("--resume requires --fail-at, --card or --keycard".to_owned());
     }
     let data = std::fs::read(input).map_err(|e| format!("cannot read {input}: {e}"))?;
 
@@ -810,19 +898,8 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
             .map(String::as_str)
             .unwrap_or("p2wpkh"),
     )?;
-    let fingerprint = match &backend {
-        // Applet 4.0 refuses the master chain code, so the master fingerprint comes from
-        // the account read itself instead of a master-path account.
-        BackendConfig::Keycard { .. } => {
-            signer
-                .get_account(
-                    &account_path(account_type, network, account).map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?
-                .master_fingerprint
-        }
-        _ => confirmed_master_fingerprint(&backend, &signer)?,
-    };
+    let fingerprint =
+        backend_master_fingerprint(&backend, &signer, account_type, network, account)?;
     let mut wallet =
         CurrentWallet::establish_typed(&signer, fingerprint, network, account, account_type)
             .map_err(|e| e.to_string())?;
@@ -850,7 +927,7 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
                 ..Faults::default()
             }),
             CliSigner::Card(_) => return Err("--fail-at cannot be used with --card".to_owned()),
-            CliSigner::Keycard(_) => {
+            CliSigner::Keycard(_) | CliSigner::KeycardDropping { .. } => {
                 return Err("--fail-at cannot be used with --keycard".to_owned());
             }
         }
@@ -867,11 +944,15 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
             return Err("signing interrupted; nothing written (use --resume)".to_owned());
         }
         flow.resume().map_err(|e| e.to_string())?;
-        if backend.is_card() {
+        if backend.needs_card_reinsertion() {
             wait_for_card_reauthorization()?;
         }
-        signer = backend.open()?;
-        confirmed_master_fingerprint(&backend, &signer)?;
+        signer = reopen_for_resume(&backend, signer)?;
+        let resumed =
+            backend_master_fingerprint(&backend, &signer, account_type, network, account)?;
+        if resumed != fingerprint {
+            return Err("the re-authorized card reports a different master fingerprint".to_owned());
+        }
         flow.authorize(&signer).map_err(|e| e.to_string())?;
         flow.sign(&signer, &cancel).map_err(|e| e.to_string())?;
         if backend.is_card() {
