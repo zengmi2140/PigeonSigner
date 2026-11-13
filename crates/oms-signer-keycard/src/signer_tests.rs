@@ -309,7 +309,7 @@ fn a_path_deeper_than_the_applet_allows_is_refused_without_a_command() {
 }
 
 #[test]
-fn a_schnorr_item_is_unsupported_without_a_command() {
+fn a_schnorr_item_without_a_bip86_output_key_is_refused_without_a_command() {
     let vectors = Vectors::load();
     let card = vectors.card().with_pin("246810");
     let signer = signer(&vectors, &card);
@@ -321,7 +321,6 @@ fn a_schnorr_item_is_unsupported_without_a_command() {
         expected_key(&card, "m/0h"),
     );
     schnorr.algorithm = SignatureAlgorithm::Schnorr;
-    schnorr.bip86_output_key = Some([0xBB; 32]);
 
     let outcome = signer
         .sign(&plan(vec![schnorr]), &recorder, &CancellationToken::new())
@@ -330,7 +329,7 @@ fn a_schnorr_item_is_unsupported_without_a_command() {
     assert_eq!(outcome, SignOutcome::Completed);
     assert_eq!(
         recorder.results()[0].outcome,
-        Err(ItemFailure::UnsupportedAlgorithm)
+        Err(ItemFailure::PublicKeyMismatch)
     );
     assert!(card.commands().iter().all(|command| command[1] != 0xC0));
 }
@@ -354,25 +353,24 @@ fn the_signer_reads_the_account_through_the_contract() {
 }
 
 #[test]
-fn capabilities_cover_every_ecdsa_script_type_the_core_maps_here() {
+fn capabilities_cover_every_script_type_the_core_maps_here() {
     let vectors = Vectors::load();
     let card = vectors.card().with_pin("246810");
     let signer = signer(&vectors, &card);
     let capabilities = signer.capabilities();
     assert_eq!(capabilities.backend_id, "keycard");
-    assert_eq!(capabilities.algorithms, vec![SignatureAlgorithm::Ecdsa]);
+    assert_eq!(
+        capabilities.algorithms,
+        vec![SignatureAlgorithm::Ecdsa, SignatureAlgorithm::Schnorr]
+    );
     for script_type in [
         oms_signer_api::ScriptType::P2pkh,
         oms_signer_api::ScriptType::P2shP2wpkh,
         oms_signer_api::ScriptType::P2wpkh,
+        oms_signer_api::ScriptType::P2tr,
     ] {
         assert!(capabilities.script_types.contains(&script_type));
     }
-    assert!(
-        !capabilities
-            .script_types
-            .contains(&oms_signer_api::ScriptType::P2tr)
-    );
 }
 
 #[test]

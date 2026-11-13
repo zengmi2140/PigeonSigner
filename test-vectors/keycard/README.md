@@ -120,6 +120,22 @@ python3 test-vectors/keycard/generate-init-vectors.py /tmp/oms-keycard-init-vect
 cmp /tmp/oms-keycard-init-vectors.json test-vectors/keycard/init-vectors.json
 ```
 
+## BIP86 Schnorr 向量
+
+`schnorr-vectors.json` 固定 BIP86 签名所需的命令形状、响应封装与官方账户/签名期望。生成器先核对固定 Applet 4.0 / 4.0.1 的 `SIGN_P1_DERIVE`、`SIGN_BIP340_SCHNORR`、`hash(32) ‖ tweak(32) ‖ path` 布局、BIP340 私钥归一化（偶 Y）与 `88 40` 响应封装，再核对 keycard-go v4.0.2 的 `SignBIP341Schnorr`、`SignWithPathAndAlgo` 的 32→64 字节补齐与 `p1 = source | P1SignDerive`，断言失败即停止生成。
+
+- **BIP86**：官方测试向量的助记词、首地址 `m/86h/0h/0h/0/0` 的内部键与输出键；种子由 Python `hashlib.pbkdf2_hmac` 独立计算。
+- **BIP341**：官方 key-path 向量的内部键、tweak、sighash、64 字节签名与输出键；签名自带的 sighash 字节单独记录。
+- **响应**：`A0 81 <len> 80 <65 字节未压缩内部公钥> 88 40 <R‖S>`。`80` 是未 tweak 的派生公钥，`88` 是 Applet 对 64 字节 BIP340 签名的封装。
+- **Rust 测试**：用已批准的 bitcoin 库从种子派生内部键并核对官方 BIP86 输出键，用 secp256k1 验证官方 BIP341 签名；脚本卡以同一向量覆盖奇／偶内部公钥、单次签名、错误 tweak、错误输出键、坏签名与不推进度。
+
+```bash
+python3 test-vectors/keycard/generate-schnorr-vectors.py /tmp/oms-keycard-schnorr-vectors.json
+cmp /tmp/oms-keycard-schnorr-vectors.json test-vectors/keycard/schnorr-vectors.json
+```
+
+向量只核对命令、响应与密码学期望，不构成实体卡签名或 Android 入口结论。
+
 ## 钱包写入向量
 
 `wallet-vectors.json` 固定 BIP39 种子、BIP84 账户与代表性子公钥，以及 `LOAD KEY` 的命令形状。生成器先核对固定 Applet 4.0 / 4.0.1 的 `INS_LOAD_KEY`、`LOAD_KEY_P1_SEED`、`CHAIN_CODE_SIZE`、`KEY_UID_LENGTH`、`BIP39_SEED_SIZE`、种子长度范围、`pin.isValidated()` 前置条件与 `LOAD KEY` 返回 32 字节 key UID，再核对 keycard-go v4.0.2 的 `LoadSeed` 与常量，断言失败即停止生成。

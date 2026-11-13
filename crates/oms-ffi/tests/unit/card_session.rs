@@ -960,6 +960,16 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
                 ScriptType::P2tr,
             ],
         ),
+        // The Keycard backend signs BIP86, but Android's entry stays closed pending acceptance.
+        (
+            crate::CardModel::Keycard4,
+            vec![
+                ScriptType::P2pkh,
+                ScriptType::P2shP2wpkh,
+                ScriptType::P2wpkh,
+                ScriptType::P2tr,
+            ],
+        ),
     ];
     for (model, script_types) in cases {
         let signer = CardCapabilitySigner {
@@ -967,9 +977,9 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
             script_types,
         };
         assert_eq!(
-            crate::session::account_types(&signer),
+            crate::session::card_account_types(model, &signer),
             crate::card_model_info(model).account_types,
-            "{model:?} must offer exactly the account types its card accepts"
+            "{model:?} must offer exactly the account types its shell entry allows"
         );
     }
 }

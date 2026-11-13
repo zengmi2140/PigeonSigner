@@ -66,6 +66,8 @@ pub enum KeycardError {
     UnsupportedAlgorithm,
     #[error("the card derived a public key the plan did not ask for")]
     PublicKeyMismatch,
+    #[error("the plan's BIP86 output key does not match its internal key")]
+    TweakMismatch,
     #[error("the card returned an invalid signature")]
     InvalidSignature,
     #[error("card channel failed: {0}")]

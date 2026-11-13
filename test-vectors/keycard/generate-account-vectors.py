@@ -95,9 +95,6 @@ def facts(cache: Path) -> dict:
         "sign": int(require(applet, r"INS_SIGN = \(byte\) 0x([0-9A-F]{2})", "SIGN").group(1), 16),
         "sign_derive": int(require(applet, r"SIGN_P1_DERIVE = 0x([0-9A-F]{2})", "the sign derive bit").group(1), 16),
         "sign_ecdsa": int(require(curve, r"SIGN_ECDSA = 0x([0-9A-F]{2})", "the ECDSA algorithm byte").group(1), 16),
-        "sign_schnorr": int(
-            require(curve, r"SIGN_BIP340_SCHNORR = 0x([0-9A-F]{2})", "the Schnorr algorithm byte").group(1), 16
-        ),
         "signature_template": int(
             require(applet, r"TLV_SIGNATURE_TEMPLATE = \(byte\) 0x([0-9A-F]{2})", "the signature template").group(1), 16
         ),
@@ -200,8 +197,7 @@ def build(cache: Path) -> dict:
         },
         "never_sent": {
             "private_and_public_p2": f"0x{values['private_and_public']:02x}",
-            "schnorr_p2": f"0x{values['sign_schnorr']:02x}",
-            "reason": "The backend reads public account data only and signs ECDSA only; the applet also refuses an extended master key.",
+            "reason": "The backend reads public account data only and never asks for a private key or the master chain code; BIP340 signing is fixed in schnorr-vectors.json.",
         },
     }
 

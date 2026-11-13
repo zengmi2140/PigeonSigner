@@ -14,7 +14,7 @@ use std::time::Duration;
 use aes::Aes128;
 use bitcoin::NetworkKind;
 use bitcoin::bip32::{ChildNumber as Bip32ChildNumber, Xpriv, Xpub};
-use bitcoin::secp256k1::{Message, Secp256k1};
+use bitcoin::secp256k1::{Keypair, Message, Scalar, Secp256k1};
 use ccm::aead::{AeadInOut, KeyInit};
 use ccm::consts::{U8, U13};
 use ccm::{Ccm, Tag};
@@ -181,8 +181,10 @@ fn decode_path(data: &[u8]) -> Option<Vec<ChildNumber>> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SignBehaviour {
     Honest,
-    /// Return a signature whose DER is corrupted.
+    /// Return a signature whose DER (or BIP340 R||S) is corrupted.
     CorruptSignature,
+    /// Return a public key the plan did not ask for.
+    WrongPublicKey,
     /// Corrupt the CCM tag on the first signing response.
     CorruptTag,
     /// Reject the command with a card status word.
@@ -484,6 +486,7 @@ impl SimulatedCard {
             }
             0xD0 => self.load_key(state, header, data),
             0xC2 => self.export(state, header, data),
+            0xC0 if header[3] == 0x03 => self.sign_schnorr(state, header, data),
             0xC0 => self.sign(state, header, data),
             _ => (Vec::new(), 0x6A81),
         }
@@ -548,6 +551,62 @@ impl SimulatedCard {
         response
     }
 
+    /// BIP340 signing with the caller's TapTweak, as the pinned applet does: normalize
+    /// the derived key, add the tweak, normalize again, then sign `R || S`.
+    fn sign_schnorr(&self, state: &CardState, header: [u8; 4], data: &[u8]) -> (Vec<u8>, u16) {
+        if header[2] != 0x01 {
+            return (Vec::new(), 0x6A86);
+        }
+        if !state.pin_verified {
+            return (Vec::new(), 0x6985);
+        }
+        if data.len() < 64 {
+            return (Vec::new(), 0x6A80);
+        }
+        let Some(children) = decode_path(&data[64..]) else {
+            return (Vec::new(), 0x6A80);
+        };
+        let name = path_name(&children);
+        let Some((_, xpriv)) = self.node_for(state, &name) else {
+            return (Vec::new(), 0x6A80);
+        };
+        let secp = Secp256k1::new();
+        let Ok(scalar) = Scalar::from_be_bytes(data[32..64].try_into().expect("32-byte tweak"))
+        else {
+            return (Vec::new(), 0x6A80);
+        };
+        let keypair = Keypair::from_secret_key(&secp, &xpriv.private_key);
+        let Ok(tweaked) = keypair.add_xonly_tweak(&secp, &scalar) else {
+            return (Vec::new(), 0x6A80);
+        };
+        let digest = Message::from_digest(data[..32].try_into().expect("32-byte digest"));
+        let mut signature = secp
+            .sign_schnorr_no_aux_rand(&digest, &tweaked)
+            .as_ref()
+            .to_vec();
+        if state.sign == SignBehaviour::CorruptSignature {
+            let last = signature.len() - 1;
+            signature[last] ^= 0x01;
+        }
+        let mut point = xpriv
+            .private_key
+            .public_key(&secp)
+            .serialize_uncompressed()
+            .to_vec();
+        if state.sign == SignBehaviour::WrongPublicKey {
+            // A different valid key: the backend must compare it, not fail to parse it.
+            let other = bitcoin::secp256k1::SecretKey::from_slice(&[1u8; 32]).expect("key");
+            point = other.public_key(&secp).serialize_uncompressed().to_vec();
+        }
+        let mut body = vec![0x80, 65];
+        body.extend_from_slice(&point);
+        body.extend_from_slice(&[0x88, 64]);
+        body.extend_from_slice(&signature);
+        let mut template = vec![0xA0, 0x81, body.len() as u8];
+        template.extend_from_slice(&body);
+        (template, 0x9000)
+    }
+
     fn export(&self, state: &CardState, header: [u8; 4], data: &[u8]) -> (Vec<u8>, u16) {
         if !state.pin_verified {
             return (Vec::new(), 0x6985);
@@ -584,7 +643,6 @@ impl SimulatedCard {
             return (Vec::new(), 0x6A86);
         }
         if header[3] != 0x00 {
-            // Schnorr would need a 64-byte hash; this backend only sends ECDSA.
             return (Vec::new(), 0x6A86);
         }
         if !state.pin_verified {

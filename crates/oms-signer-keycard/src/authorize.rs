@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use oms_signer_api::{AccountInfo, CardChannel, ChildNumber, DerivationPath};
 
-use crate::account::{ExportedKey, SignedDigest, assemble, path_data};
+use crate::account::{ExportedKey, SchnorrSignedDigest, SignedDigest, assemble, path_data};
 use crate::error::KeycardError;
 use crate::identity::{COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
 use crate::secret::CardPin;
@@ -26,6 +26,7 @@ const INS_SIGN: u8 = 0xC0;
 /// Applet 4.0 accepts only the derive mode for signing.
 const P1_SIGN_DERIVE: u8 = 0x01;
 const P2_SIGN_ECDSA: u8 = 0x00;
+const P2_SIGN_SCHNORR: u8 = 0x03;
 /// `KEY_PATH_MAX_DEPTH` in the pinned applet.
 const MAX_CARD_PATH_DEPTH: usize = 10;
 const INS_EXPORT_KEY: u8 = 0xC2;
@@ -215,6 +216,30 @@ impl AuthorizedSession {
             .channel
             .exchange([0x00, INS_SIGN, P1_SIGN_DERIVE, P2_SIGN_ECDSA], &data)?;
         SignedDigest::parse(&response)
+    }
+
+    /// Signs one digest with the BIP340 key derived at `path`, applying the caller's
+    /// TapTweak inside the applet.
+    ///
+    /// The applet returns the untweaked derived public key and a 64-byte `R || S`
+    /// signature wrapped in its own tag; the caller checks both against the plan.
+    pub(crate) fn sign_schnorr_digest(
+        &mut self,
+        path: &DerivationPath,
+        sighash: &[u8; 32],
+        tweak: &[u8; 32],
+    ) -> Result<SchnorrSignedDigest, KeycardError> {
+        if path.children().len() > MAX_CARD_PATH_DEPTH {
+            return Err(KeycardError::PathTooDeep);
+        }
+        let mut data = Vec::with_capacity(64 + path.children().len() * 4);
+        data.extend_from_slice(sighash);
+        data.extend_from_slice(tweak);
+        data.extend_from_slice(&path_data(path.children()));
+        let response = self
+            .channel
+            .exchange([0x00, INS_SIGN, P1_SIGN_DERIVE, P2_SIGN_SCHNORR], &data)?;
+        SchnorrSignedDigest::parse(&response)
     }
 
     fn export(

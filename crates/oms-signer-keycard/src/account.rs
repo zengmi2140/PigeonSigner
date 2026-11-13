@@ -23,6 +23,9 @@ const TAG_KEY_TEMPLATE: u8 = 0xA1;
 const TAG_SIGNATURE_TEMPLATE: u8 = 0xA0;
 const TAG_PUBLIC_KEY: u8 = 0x80;
 const TAG_CHAIN_CODE: u8 = 0x82;
+const TAG_RAW_SIGNATURE: u8 = 0x88;
+/// Bytes in one BIP340 signature (`R || S`).
+const SCHNORR_SIGNATURE_LEN: usize = 64;
 
 /// One exported key: always a compressed public key, plus the chain code when an
 /// extended public key was requested.
@@ -111,6 +114,45 @@ impl SignedDigest {
             .serialize();
         let signature = cursor.take(cursor.remaining())?.to_vec();
         if signature.is_empty() {
+            return Err(KeycardError::InvalidResponse);
+        }
+        Ok(Self {
+            public_key,
+            signature,
+        })
+    }
+}
+
+/// One BIP340 signature over one digest, with the untweaked key the card derived.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SchnorrSignedDigest {
+    pub(crate) public_key: [u8; COMPRESSED_PUBLIC_KEY_LEN],
+    pub(crate) signature: [u8; SCHNORR_SIGNATURE_LEN],
+}
+
+impl SchnorrSignedDigest {
+    /// Parses `A0 81 <len> 80 <65-byte public key> 88 40 <R || S>`.
+    ///
+    /// The applet writes the untweaked derived public key and wraps the raw BIP340
+    /// signature in its own tag, so the response is not a bare 64-byte signature.
+    pub(crate) fn parse(data: &[u8]) -> Result<Self, KeycardError> {
+        let mut cursor = Cursor::new(data);
+        if cursor.byte()? != TAG_SIGNATURE_TEMPLATE {
+            return Err(KeycardError::InvalidResponse);
+        }
+        if cursor.length()? != cursor.remaining() {
+            return Err(KeycardError::InvalidResponse);
+        }
+        let point = cursor.field(TAG_PUBLIC_KEY)?;
+        if point.len() != UNCOMPRESSED_PUBLIC_KEY_LEN {
+            return Err(KeycardError::InvalidResponse);
+        }
+        let public_key = secp256k1::PublicKey::from_slice(point)
+            .map_err(|_| KeycardError::InvalidResponse)?
+            .serialize();
+        let raw = cursor.field(TAG_RAW_SIGNATURE)?;
+        let signature = raw.try_into().map_err(|_| KeycardError::InvalidResponse)?;
+        if !cursor.is_empty() {
             return Err(KeycardError::InvalidResponse);
         }
         Ok(Self {

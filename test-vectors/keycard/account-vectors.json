@@ -61,7 +61,6 @@
   },
   "never_sent": {
     "private_and_public_p2": "0x00",
-    "schnorr_p2": "0x03",
-    "reason": "The backend reads public account data only and signs ECDSA only; the applet also refuses an extended master key."
+    "reason": "The backend reads public account data only and never asks for a private key or the master chain code; BIP340 signing is fixed in schnorr-vectors.json."
   }
 }

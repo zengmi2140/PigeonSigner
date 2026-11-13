@@ -62,6 +62,9 @@ mod card_double;
 mod credentials_tests;
 
 #[cfg(test)]
+mod schnorr_tests;
+
+#[cfg(test)]
 mod signer_tests;
 
 #[cfg(test)]

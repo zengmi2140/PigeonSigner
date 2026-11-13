@@ -6,6 +6,8 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use bitcoin::key::TapTweak;
+use bitcoin::taproot::TapTweakHash;
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, CardChannel, DerivationPath, ItemFailure,
     ItemResult, ScriptType, SignOutcome, SignProgressListener, Signature, SignatureAlgorithm,
@@ -99,9 +101,68 @@ impl KeycardSigner {
         state: &mut Session,
         item: &SigningItem,
     ) -> Result<Signature, KeycardError> {
-        if item.algorithm != SignatureAlgorithm::Ecdsa {
-            return Err(KeycardError::UnsupportedAlgorithm);
+        match item.algorithm {
+            SignatureAlgorithm::Ecdsa => self.sign_ecdsa(state, item),
+            SignatureAlgorithm::Schnorr => self.sign_schnorr(state, item),
         }
+    }
+
+    /// Signs one BIP86 key-path item: the plan's internal key fixes the tweak, the card
+    /// signs with that tweak, and the result must verify against the plan's output key.
+    fn sign_schnorr(
+        &self,
+        state: &mut Session,
+        item: &SigningItem,
+    ) -> Result<Signature, KeycardError> {
+        if item.path.children().len() > MAX_CARD_PATH_DEPTH {
+            return Err(KeycardError::PathTooDeep);
+        }
+        let output = item.bip86_output_key.ok_or(KeycardError::TweakMismatch)?;
+        let internal = secp256k1::PublicKey::from_slice(&item.expected_public_key)
+            .map_err(|_| KeycardError::PublicKeyMismatch)?;
+        let secp = Secp256k1::verification_only();
+        let x_only = internal.x_only_public_key().0;
+        let tweak = TapTweakHash::from_key_and_tweak(x_only, None)
+            .to_scalar()
+            .to_be_bytes();
+        // The plan carries an independently derived output key; a plan whose tweak does
+        // not reach it is refused before the card sees a command.
+        if x_only
+            .tap_tweak(&secp, None)
+            .0
+            .to_x_only_public_key()
+            .serialize()
+            != output
+        {
+            return Err(KeycardError::TweakMismatch);
+        }
+        let session = state
+            .authorized
+            .as_mut()
+            .ok_or(KeycardError::SessionEnded)?;
+        let signed = session.sign_schnorr_digest(&item.path, &item.sighash, &tweak)?;
+        if signed.public_key != item.expected_public_key {
+            return Err(KeycardError::PublicKeyMismatch);
+        }
+        // The card returns the untweaked key; the signature must verify against the
+        // plan's output key before the core sees it.
+        let signature = secp256k1::schnorr::Signature::from_slice(&signed.signature)
+            .map_err(|_| KeycardError::InvalidSignature)?;
+        let output_key = secp256k1::XOnlyPublicKey::from_slice(&output)
+            .map_err(|_| KeycardError::TweakMismatch)?;
+        secp.verify_schnorr(&signature, &Message::from_digest(item.sighash), &output_key)
+            .map_err(|_| KeycardError::InvalidSignature)?;
+        Ok(Signature {
+            algorithm: SignatureAlgorithm::Schnorr,
+            bytes: signed.signature.to_vec(),
+        })
+    }
+
+    fn sign_ecdsa(
+        &self,
+        state: &mut Session,
+        item: &SigningItem,
+    ) -> Result<Signature, KeycardError> {
         if item.path.children().len() > MAX_CARD_PATH_DEPTH {
             return Err(KeycardError::PathTooDeep);
         }
@@ -140,12 +201,13 @@ impl Signer for KeycardSigner {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             backend_id: "keycard",
-            algorithms: vec![SignatureAlgorithm::Ecdsa],
+            algorithms: vec![SignatureAlgorithm::Ecdsa, SignatureAlgorithm::Schnorr],
             // Native P2WSH inputs map to `P2wpkh` in the core's script-type table.
             script_types: vec![
                 ScriptType::P2pkh,
                 ScriptType::P2shP2wpkh,
                 ScriptType::P2wpkh,
+                ScriptType::P2tr,
             ],
         }
     }
@@ -197,6 +259,10 @@ impl Signer for KeycardSigner {
                 Err(KeycardError::UnsupportedAlgorithm) => listener.on_item(ItemResult {
                     id: item.id,
                     outcome: Err(ItemFailure::UnsupportedAlgorithm),
+                }),
+                Err(KeycardError::TweakMismatch) => listener.on_item(ItemResult {
+                    id: item.id,
+                    outcome: Err(ItemFailure::PublicKeyMismatch),
                 }),
                 Err(KeycardError::PathTooDeep) => listener.on_item(ItemResult {
                     id: item.id,

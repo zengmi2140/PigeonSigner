@@ -191,7 +191,7 @@ impl WalletSession {
         fingerprint: Option<[u8; 4]>,
     ) -> Result<Arc<Self>, SessionError> {
         let (authorization, identity, pin) = tap.take()?;
-        let supported_types = account_types(authorization.signer.as_ref());
+        let supported_types = card_account_types(identity.model(), authorization.signer.as_ref());
         if fingerprint.is_none() && !supported_types.contains(&account_type) {
             authorization.close(true);
             return Err(SessionError::InvalidAccount);
@@ -587,6 +587,20 @@ impl WalletSession {
     fn lock(&self) -> Result<MutexGuard<'_, Option<WalletState>>, SessionError> {
         self.state.lock().map_err(|_| SessionError::Internal)
     }
+}
+
+/// Account types the shell may offer after the tap. The Keycard backend signs BIP86, but
+/// Android's Keycard entry stays closed pending acceptance, so the post-tap list matches the
+/// pre-tap `card_model_info` list for every card family.
+pub(crate) fn card_account_types(
+    model: crate::CardModel,
+    signer: &dyn oms_signer_api::Signer,
+) -> Vec<crate::AccountType> {
+    let mut types = account_types(signer);
+    if model == crate::CardModel::Keycard4 {
+        types.retain(|kind| *kind != crate::AccountType::P2tr);
+    }
+    types
 }
 
 pub(crate) fn account_types(signer: &dyn oms_signer_api::Signer) -> Vec<crate::AccountType> {

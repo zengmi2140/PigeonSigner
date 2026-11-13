@@ -32,6 +32,13 @@ pub(crate) enum CardIdentity {
 }
 
 impl CardIdentity {
+    pub(crate) fn model(self) -> CardModel {
+        match self {
+            Self::Satochip { model, .. } => model,
+            Self::Keycard4 { .. } => CardModel::Keycard4,
+        }
+    }
+
     pub(crate) fn retains_pin(self) -> bool {
         match self {
             Self::Satochip { .. } => true,
