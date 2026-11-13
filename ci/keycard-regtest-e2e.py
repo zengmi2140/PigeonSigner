@@ -12,7 +12,10 @@ met by a second backend rather than the same card twice. A P2WPKH and a P2TR cas
 drop the reader after the first signature and resume on the same card.
 """
 
+import argparse
 import base64
+import importlib.util
+import shutil
 import fcntl
 import json
 import os
@@ -53,7 +56,7 @@ def card_facts():
 def sparrow_judge(work):
     """Builds the repository's headless Sparrow PSBT judge."""
     if not SPARROW_APP.exists():
-        return None
+        raise RuntimeError("Sparrow is required")
     runtime = SPARROW_APP / "Contents/runtime/Contents/Home"
     java_home = Path(
         subprocess.check_output(["/usr/libexec/java_home", "-v", "17"], text=True).strip()
@@ -152,6 +155,28 @@ def parse_account(text):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--case", action="append", choices=[*KINDS.values(), "p2wpkh-resume", "p2tr-resume", "p2wsh-multisig"])
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    selected = set(args.case or [*KINDS.values(), "p2wpkh-resume", "p2tr-resume", "p2wsh-multisig"])
+    spec = importlib.util.spec_from_file_location("device_judge", ROOT / "ci/check-single-sig-device-exports.py")
+    version_helpers = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(version_helpers)
+    versions = version_helpers.load_judge_versions()
+    if not SPARROW_APP.is_dir():
+        raise RuntimeError("Sparrow is required")
+    sparrow_version = version_helpers.read_sparrow_version(SPARROW_APP / "Contents/app/Sparrow.cfg")
+    version_helpers.require_compatible_version(sparrow_version, versions["sparrow"], "Sparrow")
+    core_versions = {}
+    for tool in ("bitcoind", "bitcoin-cli"):
+        path = shutil.which(tool)
+        if not path:
+            raise RuntimeError(f"{tool} is required")
+        version = subprocess.check_output([path, "-version"], text=True).splitlines()[0]
+        version_helpers.require_compatible_version(version, versions["bitcoin_core"], tool)
+        core_versions[tool] = version
+    args.out.mkdir(parents=True, exist_ok=True)
     identity, pin = card_facts()
     subprocess.run(["cargo", "build", "--locked", "-q", "-p", "oms-cli"], cwd=ROOT, check=True)
     with tempfile.TemporaryDirectory(prefix="oms-keycard-regtest-") as work:
@@ -208,8 +233,14 @@ def main():
             rpc("generatetoaddress", nblocks=101, address=miner)
 
             cases = []
+            def record_case(case):
+                case["judge_versions"] = {"sparrow": sparrow_version, **core_versions}
+                cases.append(case)
+                (args.out / (case["type"] + ".json")).write_text(json.dumps(case, indent=2) + "\n")
             judge = sparrow_judge(Path(work))
             for purpose, kind in KINDS.items():
+                if kind not in selected:
+                    continue
                 path = f"m/{purpose}h/1h/0h"
                 text = drive(
                     [
@@ -309,12 +340,18 @@ def main():
                         "PASS Sparrow PSBT judge" in judge(raw_source, raw_signed),
                         f"Sparrow verifies the {kind} signatures",
                     )
-                cases.append(dict(type=kind, inputs=len(utxos), finalize=final["complete"], accept=accepted))
+                shutil.copy2(source, args.out / source.name)
+                shutil.copy2(signed, args.out / signed.name)
+                record_case(dict(type=kind, inputs=len(utxos), finalize=final["complete"], accept=accepted, sparrow=True, interruption="none"))
 
-            cases.append(resume_case(rpc, work, miner, identity, pin))
-            cases.append(resume_case(rpc, work, miner, identity, pin, purpose=86))
-            cases.append(multisig_case(rpc, work, miner, identity, pin))
-            print(json.dumps(cases, indent=2))
+            for purpose in (84, 86):
+                if f"{KINDS[purpose]}-resume" in selected:
+                    record_case(resume_case(rpc, work, miner, identity, pin, judge, args.out, purpose))
+            if "p2wsh-multisig" in selected:
+                record_case(multisig_case(rpc, work, miner, identity, pin, judge, args.out))
+            report = dict(sparrow=sparrow_version, core=core_versions, cases=cases)
+            (args.out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
+            print(json.dumps(report, indent=2))
         finally:
             try:
                 rpc("stop")
@@ -324,7 +361,7 @@ def main():
                 node.wait(timeout=30)
 
 
-def resume_case(rpc, work, miner, identity, pin, purpose=84):
+def resume_case(rpc, work, miner, identity, pin, judge, out, purpose=84):
     """Two card inputs: drop after the first signature, re-authorize and finish."""
     work = Path(work)
     kind = KINDS[purpose]
@@ -407,14 +444,21 @@ def resume_case(rpc, work, miner, identity, pin, purpose=84):
         "the resumed session finished every planned input",
     )
     combined = rpc("combinepsbt", txs=[unsigned, signed.read_text().strip()])
+    raw_source = work / f"resume-{purpose}.raw.psbt"
+    raw_signed = work / f"resume-{purpose}.raw.signed.psbt"
+    raw_source.write_bytes(base64.b64decode(unsigned, validate=True))
+    raw_signed.write_bytes(base64.b64decode(signed.read_text().strip(), validate=True))
+    check("PASS Sparrow PSBT judge" in judge(raw_source, raw_signed), "Sparrow verifies resumed signatures")
+    shutil.copy2(source, out / source.name)
+    shutil.copy2(signed, out / signed.name)
     final = rpc("finalizepsbt", psbt=combined)
     check(final["complete"], "Core finalizes the resumed spend")
     accepted = rpc("testmempoolaccept", rawtxs=[final["hex"]])[0]
     check(accepted["allowed"], "Core accepts the resumed spend")
-    return dict(type=f"{kind}-resume", inputs=len(utxos), finalize=final["complete"], accept=accepted)
+    return dict(type=f"{kind}-resume", inputs=len(utxos), finalize=final["complete"], accept=accepted, sparrow=True, interruption="simulated")
 
 
-def multisig_case(rpc, work, miner, identity, pin):
+def multisig_case(rpc, work, miner, identity, pin, judge, out):
     """2-of-2 native P2WSH: the card signs one half, the integration seed the other."""
     work = Path(work)
     path = "m/48h/1h/0h/2h"
@@ -536,11 +580,18 @@ def multisig_case(rpc, work, miner, identity, pin):
         "combinepsbt",
         txs=[unsigned, card_signed.read_text().strip(), seed_signed.read_text().strip()],
     )
+    raw_source = work / "p2wsh.raw.psbt"
+    raw_signed = work / "p2wsh.raw.signed.psbt"
+    raw_source.write_bytes(base64.b64decode(unsigned, validate=True))
+    raw_signed.write_bytes(base64.b64decode(combined, validate=True))
+    check("PASS Sparrow PSBT judge" in judge(raw_source, raw_signed), "Sparrow verifies multisig signatures")
+    (out / "p2wsh.psbt").write_text(unsigned + "\n")
+    (out / "p2wsh.combined.psbt").write_text(combined + "\n")
     final = rpc("finalizepsbt", psbt=combined)
     check(final["complete"], "Core finalizes the 2-of-2 P2WSH spend")
     accepted = rpc("testmempoolaccept", rawtxs=[final["hex"]])[0]
     check(accepted["allowed"], "Core accepts the 2-of-2 P2WSH spend")
-    return dict(type="p2wsh-multisig", inputs=len(utxos), finalize=final["complete"], accept=accepted)
+    return dict(type="p2wsh-multisig", inputs=len(utxos), finalize=final["complete"], accept=accepted, sparrow=True, interruption="none")
 
 
 def xpub_parent_fingerprint(xpub):

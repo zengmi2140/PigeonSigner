@@ -929,10 +929,17 @@ fn sign(args: &ArgMatches) -> Result<(), String> {
             return Err("signing interrupted; nothing written (use --resume)".to_owned());
         }
         flow.resume().map_err(|e| e.to_string())?;
-        if backend.needs_card_reinsertion() {
+        if backend.is_card() && !matches!(&signer, CliSigner::KeycardDropping { .. }) {
+            let locked = signer.identity_public_key();
+            drop(signer);
             wait_for_card_reauthorization()?;
+            signer = backend.open_locked(locked)?;
+        } else {
+            if backend.needs_card_reinsertion() {
+                wait_for_card_reauthorization()?;
+            }
+            signer = reopen_for_resume(&backend, signer)?;
         }
-        signer = reopen_for_resume(&backend, signer)?;
         let resumed =
             backend_master_fingerprint(&backend, &signer, account_type, network, account)?;
         if resumed != fingerprint {
