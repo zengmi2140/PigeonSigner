@@ -21,7 +21,7 @@ use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, CardChannel, ChildNumber, DerivationPath,
     InterruptReason, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_keycard::{CardTrust, KeycardSigner, TEST_CA_ANCHOR, TrustAnchors};
+use oms_signer_keycard::{CardTrust, KeycardSigner, TrustAnchors};
 use oms_signer_satochip::{ConfirmedCardIdentity, SatochipSigner, SecretPin};
 use oms_signer_seed_testing::{Faults, INTEGRATION_WORD_INDICES, TestSeedSigner};
 use zeroize::Zeroizing;
@@ -220,14 +220,6 @@ fn add_backend_arguments(command: Command) -> Command {
                 .help("Identity public key trusted out of band; repeat for several cards"),
         )
         .arg(
-            Arg::new("production-ca")
-                .long("production-ca")
-                .value_name("COMPRESSED_HEX")
-                .action(ArgAction::Append)
-                .requires("keycard")
-                .help("Production CA candidate for classification only"),
-        )
-        .arg(
             Arg::new("drop-after")
                 .long("drop-after")
                 .value_name("SIGNATURES")
@@ -353,7 +345,6 @@ enum BackendConfig {
     Keycard {
         reader: Option<String>,
         trusted: Vec<[u8; 33]>,
-        production: Vec<[u8; 33]>,
         drop_after: Option<usize>,
     },
 }
@@ -418,19 +409,20 @@ impl BackendConfig {
             Self::Keycard {
                 reader,
                 trusted,
-                production,
                 drop_after,
             } => {
                 let reader_name = resolve_reader(reader.as_deref())?;
                 let card = PcscChannel::connect(&reader_name)
                     .map_err(|error| format!("cannot connect to PC/SC reader: {error}"))?;
                 let channel: Arc<dyn CardChannel> = Arc::new(card);
-                let anchors = TrustAnchors::new(production.clone(), vec![TEST_CA_ANCHOR]);
+                let anchors = TrustAnchors::test_cards_only();
                 let trust = CardTrust::new(&anchors, trusted);
-                let pin = keycard_account::prompt_card_pin()?;
-                let signer =
-                    KeycardSigner::authorize_locked(channel, &trust, &pin, locked.as_ref())
+                let authorized =
+                    oms_signer_keycard::authorize_locked(channel, &trust, locked.as_ref())
                         .map_err(|error| format!("Keycard authorization failed: {error}"))?;
+                let pin = keycard_account::prompt_card_pin()?;
+                let signer = KeycardSigner::unlock(authorized, &pin)
+                    .map_err(|error| format!("Keycard authorization failed: {error}"))?;
                 // The hook simulates one interruption; a resumed session is clean.
                 match (drop_after, locked.is_some()) {
                     (Some(signatures), false) => Ok(CliSigner::KeycardDropping {
@@ -527,14 +519,6 @@ fn backend_config(args: &ArgMatches) -> Result<BackendConfig, String> {
         if trusted.is_empty() {
             return Err("--keycard requires at least one --trusted-card identity key".to_owned());
         }
-        let mut production = Vec::new();
-        for value in args
-            .get_many::<String>("production-ca")
-            .into_iter()
-            .flatten()
-        {
-            production.push(keycard_account::compressed_key(value)?);
-        }
         let reader = args.get_one::<String>("reader").cloned();
         if reader.as_ref().is_some_and(String::is_empty) {
             return Err("--reader must contain the full PC/SC reader name".to_owned());
@@ -543,7 +527,6 @@ fn backend_config(args: &ArgMatches) -> Result<BackendConfig, String> {
         return Ok(BackendConfig::Keycard {
             reader,
             trusted,
-            production,
             drop_after,
         });
     }
@@ -1200,6 +1183,48 @@ mod tests {
             .expect("argument structure is valid");
         let (_, args) = malformed_identity.subcommand().expect("account");
         assert!(backend_config(args).is_err());
+    }
+
+    #[test]
+    fn keycard_candidates_cannot_authorize_by_ca() {
+        let key = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+        assert!(
+            cli()
+                .try_get_matches_from(["oms-cli", "keycard-account"])
+                .is_err()
+        );
+        assert!(
+            cli()
+                .try_get_matches_from(["oms-cli", "keycard-account", "--production-ca", key])
+                .is_err()
+        );
+        assert!(
+            cli()
+                .try_get_matches_from(["oms-cli", "keycard-account", "--trusted-card", key])
+                .is_ok()
+        );
+        assert!(
+            cli()
+                .try_get_matches_from([
+                    "oms-cli",
+                    "sign",
+                    "--keycard",
+                    "--trusted-card",
+                    key,
+                    "--production-ca",
+                    key,
+                    "--psbt",
+                    "input",
+                    "--out",
+                    "output"
+                ])
+                .is_err()
+        );
+        assert!(
+            cli()
+                .try_get_matches_from(["oms-cli", "keycard-probe", "--production-ca", key])
+                .is_ok()
+        );
     }
 
     #[test]

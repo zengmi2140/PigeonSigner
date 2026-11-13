@@ -43,14 +43,8 @@ pub(super) fn command() -> Command {
                 .long("trusted-card")
                 .value_name("COMPRESSED_HEX")
                 .action(ArgAction::Append)
+                .required(true)
                 .help("Identity public key trusted out of band; repeat for several cards"),
-        )
-        .arg(
-            Arg::new("production-ca")
-                .long("production-ca")
-                .value_name("COMPRESSED_HEX")
-                .action(ArgAction::Append)
-                .help("Production CA candidate for classification only"),
         )
         .arg(
             Arg::new("network")
@@ -72,14 +66,6 @@ pub(super) fn run(args: &ArgMatches) -> Result<(), String> {
         _ => return Err("network must be mainnet, testnet, signet or regtest".to_owned()),
     };
 
-    let mut production = Vec::new();
-    for value in args
-        .get_many::<String>("production-ca")
-        .into_iter()
-        .flatten()
-    {
-        production.push(compressed_key(value)?);
-    }
     let mut trusted = Vec::new();
     for value in args
         .get_many::<String>("trusted-card")
@@ -88,8 +74,7 @@ pub(super) fn run(args: &ArgMatches) -> Result<(), String> {
     {
         trusted.push(compressed_key(value)?);
     }
-    // The test anchor is pinned and known; production candidates are added explicitly.
-    let anchors = TrustAnchors::new(production, vec![oms_signer_keycard::TEST_CA_ANCHOR]);
+    let anchors = TrustAnchors::test_cards_only();
 
     let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
     let channel =
