@@ -31,7 +31,7 @@ private fun hex(text: String): ByteArray = ByteArray(text.length / 2) { i ->
 }
 
 /** Real FFI handshake, with the public test identity from the fixed SDK vector. */
-private class VectorCard(private val keyFile: File) : CardChannel {
+private class VectorCard(private val keyFile: File, private val corruptPinResponse: Boolean = false) : CardChannel {
     private val selectJson = File("../test-vectors/keycard/select-vectors.json").readText()
     private val v2Json = File("../test-vectors/keycard/v2-vectors.json").readText()
     private fun field(json: String, name: String): String =
@@ -49,6 +49,10 @@ private class VectorCard(private val keyFile: File) : CardChannel {
         val ins = apdu[1].toInt() and 0xff
         instructions += ins
         if (ins == 0xa4) return select
+        if (ins == 0x18 && corruptPinResponse) {
+            // The first encrypted response has an invalid CCM tag and a successful outer SW.
+            return ByteArray(12).apply { this[10] = 0x90.toByte() }
+        }
         check(ins == 0x10 && apdu.size == 102)
         val transcript = "sc_v2_ccm".toByteArray() + apdu.copyOfRange(5, 102) + cardPublic
         val process = ProcessBuilder("openssl", "dgst", "-sha256", "-sign", keyFile.absolutePath,
@@ -166,8 +170,48 @@ fun main() = runBlocking {
         controller.requestKeycardRegistryReset()
         controller.confirmKeycardRegistryReset()
         check(registry.read().isEmpty() && !controller.state.value.keycardRegistryDamaged)
+
+        controller.backFromKeycardRegistry()
+        suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+        suspend fun probeUnknown(): Long {
+            controller.showKeycardFirstTap()
+            val token = controller.state.value.cardAttemptToken
+            val probe = VectorCard(testKey)
+            controller.authorizeCardFirstUse(probe, token)
+            idle()
+            check(probe.instructions == listOf(0xa4, 0x10) && probe.closed)
+            check(controller.state.value.keycardCanAcceptRisk && !controller.state.value.keycardPinAllowed)
+            return token
+        }
+        probeUnknown()
+        controller.confirmKeycardIdentity()
+        val withoutConsent = "246810".toByteArray()
+        check(!controller.submitCardPin(withoutConsent) && withoutConsent.all { it == 0.toByte() })
+        controller.acceptUnknownKeycardRisk()
+        check(controller.state.value.keycardPinAllowed)
+        check(controller.submitCardPin("246810".toByteArray()))
+        val cancelledToken = controller.state.value.cardAttemptToken
+        controller.cancelCardIdentityFlow()
+        val cancelled = VectorCard(testKey)
+        controller.authorizeCardFirstUse(cancelled, cancelledToken)
+        check(cancelled.instructions.isEmpty() && cancelled.closed)
+
+        val probeToken = probeUnknown()
+        controller.acceptUnknownKeycardRisk()
+        check(controller.submitCardPin("246810".toByteArray()))
+        val stale = VectorCard(testKey)
+        controller.authorizeCardFirstUse(stale, probeToken)
+        check(stale.instructions.isEmpty() && stale.closed)
+        val corrupt = VectorCard(testKey, corruptPinResponse = true)
+        controller.authorizeCardFirstUse(corrupt, controller.state.value.cardAttemptToken)
+        idle()
+        check(corrupt.instructions == listOf(0xa4, 0x10, 0x18) && corrupt.closed)
+        check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE)
+        check(!controller.state.value.keycardPinAllowed && !controller.state.value.keycardCanAcceptRisk)
+        check(controller.state.value.wallet == null && controller.state.value.signProgress == null)
+        check(registry.read().isEmpty())
     } finally {
         testKey.delete()
     }
-    println("PASS: Keycard registry refuses corrupt data and failed reads/writes")
+    println("PASS: Keycard registry refuses corruption; unknown-card consent, stale callbacks and invalid PIN response fail closed")
 }

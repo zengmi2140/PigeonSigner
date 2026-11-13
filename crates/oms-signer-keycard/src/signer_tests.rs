@@ -598,6 +598,47 @@ fn an_integrity_failure_is_not_a_resumable_interrupt() {
 }
 
 #[test]
+fn a_bad_ccm_tag_after_pin_never_delivers_a_signature_or_retries() {
+    use oms_signer_api::CardChannel as _;
+
+    let vectors = Vectors::load();
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::CorruptTag);
+    let signer = signer(&vectors, &card);
+    let recorder = Recorder::default();
+    let plan = plan(
+        (1..=2)
+            .map(|id| {
+                item(
+                    id,
+                    path(&[0x8000_0000]),
+                    [0x04; 32],
+                    expected_key(&card, "m/0h"),
+                )
+            })
+            .collect(),
+    );
+    assert_eq!(
+        signer.sign(&plan, &recorder, &CancellationToken::new()),
+        Ok(SignOutcome::Completed),
+    );
+    let results = recorder.results();
+    assert_eq!(results.len(), 2);
+    assert!(
+        results
+            .iter()
+            .all(|item| item.outcome == Err(ItemFailure::Internal))
+    );
+    assert!(!card.is_connected());
+    assert_eq!(
+        card.commands().iter().map(|c| c[1]).collect::<Vec<_>>(),
+        [0x20, 0xC0]
+    );
+}
+
+#[test]
 fn cancelling_after_the_first_item_delivers_nothing_more() {
     struct CancelOnFirst {
         cancel: CancellationToken,

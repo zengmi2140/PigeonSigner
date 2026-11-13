@@ -181,6 +181,8 @@ pub(crate) enum SignBehaviour {
     Honest,
     /// Return a signature whose DER is corrupted.
     CorruptSignature,
+    /// Corrupt the CCM tag on the first signing response.
+    CorruptTag,
     /// Reject the command with a card status word.
     Reject(u16),
     /// Fail the transport.
@@ -432,7 +434,12 @@ impl CardChannel for SimulatedCard {
                     }
                 }
                 let (data, status) = self.handle(&mut state, &inner);
-                Ok(self.sealed_response(&mut state, &data, status))
+                let mut response = self.sealed_response(&mut state, &data, status);
+                if inner[1] == 0xC0 && state.sign == SignBehaviour::CorruptTag {
+                    let last_tag_byte = response.len() - 3;
+                    response[last_tag_byte] ^= 1;
+                }
+                Ok(response)
             }
             _ => Err(ChannelError::Transport),
         }

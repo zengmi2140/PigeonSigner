@@ -73,7 +73,7 @@ fn verify_refusal(probe: &KeycardIdentityProbe, expected: SessionError) {
 #[test]
 fn never_confirmed_cancelled_and_expired_probes_send_no_apdus() {
     let create = |deadline| {
-        KeycardIdentityProbe::verified(KeycardIdentityStatus::Registered, [2; 33], deadline)
+        KeycardIdentityProbe::verified(KeycardIdentityStatus::Registered, [2; 33], deadline, true)
     };
     let fresh = || Instant::now() + Duration::from_secs(60);
     verify_refusal(&create(fresh()), SessionError::InvalidState);
@@ -92,6 +92,7 @@ fn even_a_failed_second_tap_consumes_the_proof() {
         KeycardIdentityStatus::Registered,
         [2; 33],
         Instant::now() + Duration::from_secs(60),
+        true,
     );
     probe.confirm().unwrap();
     let (card, traffic) = channel(vec![0x6a, 0x82]);
@@ -129,6 +130,7 @@ fn only_a_selected_matching_key_can_confirm() {
                 status,
                 key,
                 Instant::now() + Duration::from_secs(60),
+                true,
             );
             if status == KeycardIdentityStatus::Registered {
                 probe.confirm().unwrap();
@@ -136,6 +138,48 @@ fn only_a_selected_matching_key_can_confirm() {
                 assert_eq!(probe.confirm(), Err(SessionError::InvalidState));
                 verify_refusal(&probe, SessionError::InvalidState);
             }
+        }
+    }
+}
+
+#[test]
+fn unknown_risk_requires_a_separate_confirmation_for_an_existing_wallet() {
+    for status in [
+        KeycardIdentityStatus::TestCertificate,
+        KeycardIdentityStatus::UnknownIssuer,
+        KeycardIdentityStatus::Registered,
+        KeycardIdentityStatus::OfficialCandidate,
+        KeycardIdentityStatus::Mismatch,
+    ] {
+        for has_wallet in [false, true] {
+            let probe = KeycardIdentityProbe::verified(
+                status,
+                [2; 33],
+                Instant::now() + Duration::from_secs(60),
+                has_wallet,
+            );
+            verify_refusal(&probe, SessionError::InvalidState);
+            let allowed = has_wallet
+                && matches!(
+                    status,
+                    KeycardIdentityStatus::TestCertificate | KeycardIdentityStatus::UnknownIssuer
+                );
+            assert_eq!(probe.can_confirm_unknown_risk(), allowed);
+            if allowed {
+                assert_eq!(probe.confirm(), Err(SessionError::InvalidState));
+                probe.confirm_unknown_risk().unwrap();
+                assert_eq!(
+                    probe.confirm_unknown_risk(),
+                    Err(SessionError::InvalidState)
+                );
+                probe.cancel();
+            } else {
+                assert_eq!(
+                    probe.confirm_unknown_risk(),
+                    Err(SessionError::InvalidState)
+                );
+            }
+            verify_refusal(&probe, SessionError::InvalidState);
         }
     }
 }
@@ -176,23 +220,34 @@ fn first_tap_without_a_verified_handshake_cannot_issue_a_proof() {
 #[test]
 fn second_tap_requires_both_the_locked_key_and_a_fresh_handshake() {
     let (select, key) = test_ca_select();
-    for (expected_key, commands, error) in [
-        ([3; 33], &[0xa4][..], SessionError::InvalidCardIdentity),
-        (key, &[0xa4, 0x10][..], SessionError::CardChannelFailed),
+    for status in [
+        KeycardIdentityStatus::Registered,
+        KeycardIdentityStatus::TestCertificate,
     ] {
-        let probe = KeycardIdentityProbe::verified(
-            KeycardIdentityStatus::Registered,
-            expected_key,
-            Instant::now() + Duration::from_secs(60),
-        );
-        probe.confirm().unwrap();
-        let (card, traffic) = channel(select.clone());
-        let pin = PendingCardPin::new_for_model(b"246810".to_vec(), CardModel::Keycard4).unwrap();
-        assert_eq!(probe.authorize(card, pin.clone()).unwrap_err(), error);
-        assert!(pin.take().is_err());
-        let traffic = traffic.lock().unwrap();
-        assert_eq!(traffic.commands, commands);
-        assert!(traffic.closed);
+        for (expected_key, commands, error) in [
+            ([3; 33], &[0xa4][..], SessionError::InvalidCardIdentity),
+            (key, &[0xa4, 0x10][..], SessionError::CardChannelFailed),
+        ] {
+            let probe = KeycardIdentityProbe::verified(
+                status,
+                expected_key,
+                Instant::now() + Duration::from_secs(60),
+                true,
+            );
+            if status == KeycardIdentityStatus::Registered {
+                probe.confirm().unwrap();
+            } else {
+                probe.confirm_unknown_risk().unwrap();
+            }
+            let (card, traffic) = channel(select.clone());
+            let pin =
+                PendingCardPin::new_for_model(b"246810".to_vec(), CardModel::Keycard4).unwrap();
+            assert_eq!(probe.authorize(card, pin.clone()).unwrap_err(), error);
+            assert!(pin.take().is_err());
+            let traffic = traffic.lock().unwrap();
+            assert_eq!(traffic.commands, commands);
+            assert!(traffic.closed);
+        }
     }
 }
 
@@ -218,11 +273,12 @@ fn cancellation_during_second_select_closes_the_channel_before_handshake() {
 
     let (select, key) = test_ca_select();
     let probe = Arc::new(KeycardIdentityProbe::verified(
-        KeycardIdentityStatus::Registered,
+        KeycardIdentityStatus::UnknownIssuer,
         key,
         Instant::now() + Duration::from_secs(60),
+        true,
     ));
-    probe.confirm().unwrap();
+    probe.confirm_unknown_risk().unwrap();
     let traffic = Arc::new(Mutex::new(Traffic::default()));
     let card = CardChannelAdapter::new(Box::new(CancelOnSelect(
         Scripted(traffic.clone(), select),

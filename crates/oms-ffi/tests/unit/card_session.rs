@@ -2155,6 +2155,57 @@ fn late_success_after_session_end_cannot_restore_pin() {
 }
 
 #[test]
+fn unknown_keycard_never_retains_a_pin_even_after_successful_reauthorization() {
+    use crate::card_family::CardIdentity;
+    for unknown in [false, true] {
+        let seed = Arc::new(TestSeedSigner::new());
+        let (_, adapter) = probe_adapter();
+        let identity = CardIdentity::Keycard4 {
+            key: TEST_AUTHENTIKEY,
+            unknown,
+        };
+        let tap = crate::CardTapAuthorization::verified(
+            CardAuthorization::new(seed.clone(), adapter, || {}),
+            identity,
+            session_pin(),
+        );
+        let wallet = WalletSession::new_card_candidate(
+            tap,
+            AppNetwork::Bitcoin,
+            0,
+            crate::AccountType::P2wpkh,
+        )
+        .expect("wallet");
+        assert_eq!(
+            wallet.export_account().unwrap().xpub,
+            "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+        );
+        assert_eq!(
+            wallet.address(crate::AddressChain::Receive, 0).unwrap(),
+            "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+        );
+        assert_eq!(wallet.has_card_session_pin(), Ok(!unknown));
+        let (_, adapter) = probe_adapter();
+        wallet
+            .install_card_authorization_using(adapter, Some(session_pin()), |channel, _, locked| {
+                assert_eq!(*locked, identity);
+                Ok(CardAuthorization::new(seed, channel, || {}))
+            })
+            .expect("same account");
+        assert_eq!(wallet.has_card_session_pin(), Ok(!unknown));
+        if unknown {
+            let (state, adapter) = probe_adapter();
+            assert_eq!(
+                wallet.install_card_authorization_with_session_pin(adapter),
+                Err(crate::SessionError::CardAuthorizationRequired)
+            );
+            assert_eq!(state.transmits.load(Ordering::SeqCst), 0);
+            assert!(state.closed.load(Ordering::SeqCst));
+        }
+    }
+}
+
+#[test]
 fn session_pin_tap_rejects_a_bad_card_before_the_pin_and_erases_it() {
     let seed = TestSeedSigner::new();
     let (wallet, _) = card_wallet_with_session_pin(&seed, Some(session_pin()));

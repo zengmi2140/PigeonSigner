@@ -184,7 +184,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             Primary("继续输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::confirmKeycardIdentity)
         }
-        Ghost(if (state.cardWaitingForTap || status == KeycardIdentityStatus.REGISTERED) "取消" else "返回",
+        if (state.keycardCanAcceptRisk) {
+            Primary("接受风险并输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                onClick = session::acceptUnknownKeycardRisk)
+        }
+        Ghost(if (state.cardWaitingForTap || status == KeycardIdentityStatus.REGISTERED || state.keycardCanAcceptRisk) "取消" else "返回",
             onClick = session::cancelCardIdentityFlow)
     }) {
         if (state.cardWaitingForTap) {
@@ -194,6 +198,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             Title("Keycard 身份核验")
             Sub(state.cardMessage ?: status?.let(::keycardIdentityMessage) ?: "本次未取得可验证的卡片身份。")
             if (status == KeycardIdentityStatus.REGISTERED) Tiny("请先移开卡片。输入 PIN 后，再贴回同一张卡。")
+            if (state.keycardCanAcceptRisk) {
+                HintCard("如果这张卡是冒充的，对方可能读到 PIN，或提供由对方控制的钱包。", kind = HintKind.DANGER)
+                Sub("仅在本次会话使用卡内已有的钱包。手机不会登记这张卡，也不会保留 PIN。")
+                Tiny("请先移开卡片。接受风险并输入 PIN 后，再贴回同一张卡。")
+            } else if (status == KeycardIdentityStatus.TEST_CERTIFICATE || status == KeycardIdentityStatus.UNKNOWN_ISSUER) {
+                Tiny("卡片须已设置 PIN 且有已有钱包，才能在本次会话使用。")
+            }
         }
     }
 }
@@ -256,7 +267,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             },
             waiting = {
                 TapWaiting(tapMessage, title = if (firstUse && model != CardModel.KEYCARD4) "贴卡验证" else "重新贴卡",
-                    instruction = if (model == CardModel.KEYCARD4) "贴回已核验的同一张 Keycard，保持不动。"
+                    instruction = if (model == CardModel.KEYCARD4) "贴回同一张 Keycard，保持不动。手机会再次核对卡片公钥。"
                     else if (firstUse) "贴回刚才识别的卡片，保持不动。"
                     else "贴回本会话已核对的同一张卡。",
                     animate = state.foreground && !state.endConfirmation)
@@ -266,17 +277,26 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 }
 
 @Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
+    val reference = state.cardWalletReference
     Page(foot = {
-        Primary("一致，建立钱包", enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
+        Primary(if (reference == null) "一致，建立钱包" else "继续使用此钱包",
+            enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
-        Sub("请与备份记录或桌面钱包中的指纹核对。")
+        if (reference == null) Sub("请与备份记录或桌面钱包中的指纹核对。")
+        else Sub("请核对 Sparrow 中相同网络及派生路径的账户 xpub，或独立保存的第 0 个收款地址。如不一致，请取消。")
         Spacer(Modifier.height(24.dp))
         Fingerprint(state.cardFingerprintPreview ?: "")
         SubtleCard {
             KeyValue("网络", networkName(state.homeNetwork), mono = false)
             KeyValue("账户", (state.cardTargetAccount ?: 0u).toString(), mono = false)
+            reference?.let {
+                KeyValue("派生路径", it.path)
+                KeyValue("账户 xpub", it.xpub)
+                KeyValue("收款地址 0", it.firstReceiveAddress)
+            }
         }
-        Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
+        if (reference == null) Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
+        else Tiny("可以移开卡片。没有独立参照也可继续，应用不会将此钱包标为已核验。", center = true)
     }
 }

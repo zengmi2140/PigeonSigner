@@ -25,7 +25,19 @@ pub(crate) enum CardIdentity {
         model: CardModel,
         authentikey: [u8; 33],
     },
-    Keycard4([u8; 33]),
+    Keycard4 {
+        key: [u8; 33],
+        unknown: bool,
+    },
+}
+
+impl CardIdentity {
+    pub(crate) fn retains_pin(self) -> bool {
+        match self {
+            Self::Satochip { .. } => true,
+            Self::Keycard4 { unknown, .. } => !unknown,
+        }
+    }
 }
 
 /// PIN format for a named card model.
@@ -73,6 +85,8 @@ pub(crate) fn authorize_locked(
         CardIdentity::Satochip { model, authentikey } => {
             satochip::authorize_locked(*model, authentikey, channel, pin)
         }
-        CardIdentity::Keycard4(key) => keycard::authorize_locked(key, channel, pin),
+        CardIdentity::Keycard4 { key, unknown } => {
+            keycard::authorize_locked(key, *unknown, channel, pin)
+        }
     }
 }

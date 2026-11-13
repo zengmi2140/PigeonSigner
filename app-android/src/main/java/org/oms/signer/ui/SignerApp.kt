@@ -334,7 +334,8 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.WORDS -> "输入助记词"
     HostPage.PASSPHRASE_CHOICE -> "使用密码短语？"
     HostPage.PASSPHRASE -> "输入密码短语"
-    HostPage.FINGERPRINT, HostPage.CARD_FINGERPRINT -> "核对钱包指纹"
+    HostPage.FINGERPRINT -> "核对钱包指纹"
+    HostPage.CARD_FINGERPRINT -> if (state.cardWalletReference != null) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
         if (model == org.oms.signer.bindings.CardModel.KEYCARD4 && state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "核对卡片身份"
         else if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"

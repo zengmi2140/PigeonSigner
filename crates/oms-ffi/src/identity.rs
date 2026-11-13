@@ -26,7 +26,7 @@ pub struct CardTapAuthorization {
     authorization: Mutex<Option<Arc<CardAuthorization>>>,
     operation: Mutex<()>,
     identity: CardIdentity,
-    /// The PIN the card accepted on this tap; it becomes the wallet's session PIN.
+    /// An accepted PIN only when the locked identity permits retaining it.
     pin: Mutex<Option<SessionPin>>,
 }
 
@@ -36,7 +36,7 @@ impl CardSessionIdentity {
     pub fn model(&self) -> CardModel {
         match self.identity {
             CardIdentity::Satochip { model, .. } => model,
-            CardIdentity::Keycard4(_) => CardModel::Keycard4,
+            CardIdentity::Keycard4 { .. } => CardModel::Keycard4,
         }
     }
 
@@ -45,7 +45,7 @@ impl CardSessionIdentity {
     pub fn identity_public_key(&self) -> Vec<u8> {
         match self.identity {
             CardIdentity::Satochip { authentikey, .. } => authentikey.to_vec(),
-            CardIdentity::Keycard4(key) => key.to_vec(),
+            CardIdentity::Keycard4 { key, .. } => key.to_vec(),
         }
     }
 
@@ -152,7 +152,7 @@ impl CardTapAuthorization {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
             identity,
-            pin: Mutex::new(Some(pin)),
+            pin: Mutex::new(identity.retains_pin().then_some(pin)),
         })
     }
 

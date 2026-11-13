@@ -111,7 +111,9 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
         else "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
     HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
-    HostError.CARD_UNINITIALIZED -> "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"
+    HostError.CARD_UNINITIALIZED -> if (model == CardModel.KEYCARD4)
+        "这张 Keycard 未报告已有钱包，本次未发送 PIN。请使用已经设置且含有钱包的 Keycard。"
+        else "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"
     HostError.CARD_UNSUPPORTED_VERSION -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
     HostError.CARD_VERSION_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
     HostError.CARD_NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"

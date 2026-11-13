@@ -47,6 +47,10 @@ pub enum KeycardIdentityStatus {
 }
 
 impl KeycardIdentityStatus {
+    fn is_unknown(self) -> bool {
+        matches!(self, Self::TestCertificate | Self::UnknownIssuer)
+    }
+
     pub(super) fn classify(issuer: CardIssuer, key: &[u8; 33], expected: Option<[u8; 33]>) -> Self {
         if let Some(expected) = expected {
             return if expected == *key {
@@ -95,12 +99,15 @@ impl KeycardIdentityProbe {
             let identification = identify(channel.as_ref(), &classification).map_err(map_error)?;
             drop(SecureChannel::open(channel.clone(), &identification).map_err(map_error)?);
             let key = *identification.identity().identity_public_key();
+            let has_wallet = identification.application().initialized()
+                && identification.application().key_uid().is_some();
             let status =
                 KeycardIdentityStatus::classify(identification.identity().issuer(), &key, expected);
             Ok(Arc::new(Self::verified(
                 status,
                 key,
                 Instant::now() + PROBE_LIFETIME,
+                has_wallet,
             )))
         })();
         channel.close();
@@ -112,9 +119,23 @@ impl KeycardIdentityProbe {
     }
 
     pub fn confirm(&self) -> Result<(), SessionError> {
+        self.confirm_status(self.status == KeycardIdentityStatus::Registered)
+    }
+
+    pub fn can_confirm_unknown_risk(&self) -> bool {
+        self.status.is_unknown()
+            && Instant::now() < self.deadline
+            && matches!(*self.lock(), ProbeState::Unconfirmed(_))
+    }
+
+    pub fn confirm_unknown_risk(&self) -> Result<(), SessionError> {
+        self.confirm_status(self.status.is_unknown())
+    }
+
+    fn confirm_status(&self, allowed: bool) -> Result<(), SessionError> {
         let mut state = self.lock();
         match *state {
-            ProbeState::Unconfirmed(key) if Instant::now() < self.deadline => {
+            ProbeState::Unconfirmed(key) if allowed && Instant::now() < self.deadline => {
                 *state = ProbeState::Confirmed(key);
                 Ok(())
             }
@@ -141,7 +162,8 @@ impl KeycardIdentityProbe {
                 key
             };
             let result = (|| {
-                let verified = recheck_identity(&key, channel.clone())?;
+                let unknown = self.status.is_unknown();
+                let verified = recheck_identity(&key, unknown, channel.clone())?;
                 if !matches!(*self.lock(), ProbeState::InFlight(_))
                     || Instant::now() >= self.deadline
                 {
@@ -151,7 +173,7 @@ impl KeycardIdentityProbe {
                 let authorization = unlock(verified, channel.clone(), &pin)?;
                 Ok(CardTapAuthorization::verified(
                     authorization,
-                    CardIdentity::Keycard4(key),
+                    CardIdentity::Keycard4 { key, unknown },
                     pin,
                 ))
             })();
@@ -185,15 +207,20 @@ impl KeycardIdentityProbe {
         status: KeycardIdentityStatus,
         key: [u8; 33],
         deadline: Instant,
+        has_wallet: bool,
     ) -> Self {
         Self {
             status,
             deadline,
-            state: Mutex::new(if status == KeycardIdentityStatus::Registered {
-                ProbeState::Unconfirmed(key)
-            } else {
-                ProbeState::Done
-            }),
+            state: Mutex::new(
+                if status == KeycardIdentityStatus::Registered
+                    || (status.is_unknown() && has_wallet)
+                {
+                    ProbeState::Unconfirmed(key)
+                } else {
+                    ProbeState::Done
+                },
+            ),
         }
     }
 
@@ -228,21 +255,29 @@ pub(super) fn model_info() -> CardModelInfo {
 
 pub(super) fn authorize_locked(
     key: &[u8; 33],
+    unknown: bool,
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<Arc<CardAuthorization>, SessionError> {
-    let verified = recheck_identity(key, channel.clone())?;
+    let verified = recheck_identity(key, unknown, channel.clone())?;
     unlock(verified, channel, pin)
 }
 
 fn recheck_identity(
     key: &[u8; 33],
+    unknown: bool,
     channel: Arc<CardChannelAdapter>,
 ) -> Result<AuthorizedSession, SessionError> {
     // The production candidate is deliberately excluded from authorization.
     let anchors = TrustAnchors::test_cards_only();
     let trust = CardTrust::new(&anchors, std::slice::from_ref(key));
-    oms_signer_keycard::authorize_locked(channel, &trust, Some(key)).map_err(map_error)
+    let verified =
+        oms_signer_keycard::authorize_locked(channel, &trust, Some(key)).map_err(map_error)?;
+    let info = verified.identification().application();
+    if unknown && (!info.initialized() || info.key_uid().is_none()) {
+        return Err(SessionError::CardUninitialized);
+    }
+    Ok(verified)
 }
 
 fn unlock(

@@ -226,7 +226,7 @@ impl WalletSession {
 impl WalletSession {
     /// Starts a new tap authorization for this session's locked card identity.
     /// Any old authorization is invalidated and closed before the new PIN is checked.
-    /// A PIN the card accepts becomes the session PIN.
+    /// A PIN the card accepts is retained only if the locked identity permits it.
     pub fn install_card_authorization(
         &self,
         channel: Arc<crate::CardChannelAdapter>,
@@ -350,6 +350,9 @@ impl WalletSession {
                 };
                 authorize(Arc::clone(&channel), pin, &backend.identity)?
             };
+            if !backend.identity.retains_pin() {
+                entered.take();
+            }
             pending_authorization = Some(Arc::clone(&authorization));
             wallet
                 .verify_backend(authorization.signer.as_ref())

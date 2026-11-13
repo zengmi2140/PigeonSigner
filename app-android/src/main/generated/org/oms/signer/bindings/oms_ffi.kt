@@ -766,9 +766,15 @@ external fun uniffi_oms_ffi_checksum_func_card_model_info(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_authorize(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_can_confirm_unknown_risk(
+): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_cancel(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm(
+): Int
+external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_status(
+): Int
+external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_unknown_risk(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_status(
 ): Int
@@ -1107,9 +1113,15 @@ external fun uniffi_oms_ffi_fn_constructor_keycardidentityprobe_probe(`channel`:
 ): Long
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_authorize(`ptr`: Long,`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_can_confirm_unknown_risk(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm_status(`ptr`: Long,`allowed`: Byte,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm_unknown_risk(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1610,10 +1622,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_authorize() != 1370) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_can_confirm_unknown_risk() != 16425) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_cancel() != 54452) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm() != 3601) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_status() != 8254) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_unknown_risk() != 28690) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_status() != 39775) {
@@ -1970,7 +1991,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin() != 54317) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization() != 20342) {
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization() != 54350) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_install_card_authorization_with_session_pin() != 23810) {
@@ -6168,9 +6189,15 @@ public interface KeycardIdentityProbeInterface {
 
     fun `authorize`(`channel`: CardChannelAdapter, `pin`: PendingCardPin): CardTapAuthorization
 
+    fun `canConfirmUnknownRisk`(): kotlin.Boolean
+
     fun `cancel`()
 
     fun `confirm`()
+
+    fun `confirmStatus`(`allowed`: kotlin.Boolean)
+
+    fun `confirmUnknownRisk`()
 
     fun `status`(): KeycardIdentityStatus
 
@@ -6287,6 +6314,19 @@ open class KeycardIdentityProbe: Disposable, AutoCloseable, KeycardIdentityProbe
     }
 
 
+    override fun `canConfirmUnknownRisk`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_can_confirm_unknown_risk(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
     override fun `cancel`()
         =
     callWithHandle {
@@ -6305,6 +6345,32 @@ open class KeycardIdentityProbe: Disposable, AutoCloseable, KeycardIdentityProbe
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `confirmStatus`(`allowed`: kotlin.Boolean)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm_status(
+        it,
+        FfiConverterBoolean.lower(`allowed`),_status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `confirmUnknownRisk`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm_unknown_risk(
         it,
         _status)
 }
@@ -8363,7 +8429,7 @@ public interface WalletSessionInterface {
     /**
      * Starts a new tap authorization for this session's locked card identity.
      * Any old authorization is invalidated and closed before the new PIN is checked.
-     * A PIN the card accepts becomes the session PIN.
+     * A PIN the card accepts is retained only if the locked identity permits it.
      */
     fun `installCardAuthorization`(`channel`: CardChannelAdapter, `pin`: PendingCardPin)
 
@@ -8652,7 +8718,7 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     /**
      * Starts a new tap authorization for this session's locked card identity.
      * Any old authorization is invalidated and closed before the new PIN is checked.
-     * A PIN the card accepts becomes the session PIN.
+     * A PIN the card accepts is retained only if the locked identity permits it.
      */
     @Throws(SessionException::class)override fun `installCardAuthorization`(`channel`: CardChannelAdapter, `pin`: PendingCardPin)
         =
