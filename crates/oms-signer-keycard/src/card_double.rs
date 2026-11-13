@@ -315,10 +315,15 @@ impl SimulatedCard {
         let state = self.state.lock().expect("state");
         let master = state.wallet.as_ref()?;
         Some(
-            Sha256::digest(master.private_key.public_key(&Secp256k1::new()).serialize())
-                .as_slice()
-                .try_into()
-                .expect("sha256"),
+            Sha256::digest(
+                master
+                    .private_key
+                    .public_key(&Secp256k1::new())
+                    .serialize_uncompressed(),
+            )
+            .as_slice()
+            .try_into()
+            .expect("sha256"),
         )
     }
 
@@ -504,8 +509,13 @@ impl SimulatedCard {
             return (Vec::new(), 0x6A80);
         }
         let master = Xpriv::new_master(NetworkKind::Main, data).expect("applet seed bounds");
-        let key_uid =
-            Sha256::digest(master.private_key.public_key(&Secp256k1::new()).serialize()).to_vec();
+        let key_uid = Sha256::digest(
+            master
+                .private_key
+                .public_key(&Secp256k1::new())
+                .serialize_uncompressed(),
+        )
+        .to_vec();
         state.wallet = Some(master);
         (key_uid, 0x9000)
     }
@@ -525,7 +535,12 @@ impl SimulatedCard {
             None => 0,
         };
         let uid = state.wallet.as_ref().map(|master| {
-            Sha256::digest(master.private_key.public_key(&Secp256k1::new()).serialize())
+            Sha256::digest(
+                master
+                    .private_key
+                    .public_key(&Secp256k1::new())
+                    .serialize_uncompressed(),
+            )
         });
         let mut body = vec![0x02, 2, 4, 0, 0x8C, 1, status, 0x8E];
         match &uid {

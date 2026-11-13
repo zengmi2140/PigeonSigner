@@ -139,6 +139,9 @@ fn read_and_match(
 ) -> Result<(), KeycardError> {
     // The applet answers LOAD KEY with SHA-256 of the master public key it now holds.
     let master = session.read_public_key(&empty_path()?)?;
+    let master = secp256k1::PublicKey::from_slice(&master)
+        .map_err(|_| KeycardError::InvalidResponse)?
+        .serialize_uncompressed();
     if Sha256::digest(master).as_slice() != key_uid {
         return Err(KeycardError::ReadbackMismatch);
     }

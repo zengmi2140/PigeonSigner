@@ -9,6 +9,7 @@ these public fields.
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -105,7 +106,15 @@ def main():
 
     seed = hashlib.pbkdf2_hmac("sha512", bip84["mnemonic"].encode(), b"mnemonic", 2048, 64)
     assert len(seed) == 64
-    key_uid = hashlib.sha256(bytes.fromhex(root["public_key"])).hexdigest()
+    compressed = bytes.fromhex(root["public_key"])
+    der = bytes.fromhex("3036301006072a8648ce3d020106052b8104000a032200") + compressed
+    public_der = subprocess.run(
+        ["openssl", "ec", "-pubin", "-inform", "DER", "-outform", "DER", "-conv_form", "uncompressed"],
+        input=der, capture_output=True, check=True,
+    ).stdout
+    uncompressed = public_der[-65:]
+    assert len(uncompressed) == 65 and uncompressed[0] == 4
+    key_uid = hashlib.sha256(uncompressed).hexdigest()
 
     encoded = {
         "schema": "oms-keycard-wallet-v1",
