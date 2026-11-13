@@ -37,6 +37,7 @@ def check(apk):
     package_name = re.search(r"(?m)^package: name='([^']+)'", badging)
     require(package_name is not None and package_name.group(1) == application_id,
             "Unexpected release application ID: " + (package_name.group(1) if package_name else "missing"))
+    require("keycard-bip86-acceptance" not in badging, "Keycard BIP86 acceptance build cannot be a release candidate")
     permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
     require(set(permissions) == {"android.permission.CAMERA", "android.permission.NFC", application_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
             "Unexpected release permissions: " + repr(permissions))

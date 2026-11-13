@@ -16,7 +16,18 @@ val prepareLicenseAssets by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("generated/license-assets"))
 }
 
-val keycardBip86Acceptance = providers.gradleProperty("oms.keycardBip86Acceptance").isPresent
+val keycardBip86Acceptance = when (val value = providers.gradleProperty("oms.keycardBip86Acceptance").orNull) {
+    null, "false" -> false
+    "true" -> true
+    else -> error("Invalid oms.keycardBip86Acceptance value: $value")
+}
+if (keycardBip86Acceptance) {
+    gradle.taskGraph.whenReady {
+        require(allTasks.none { it.name.contains("release", ignoreCase = true) }) {
+            "Keycard BIP86 acceptance is restricted to debug builds"
+        }
+    }
+}
 val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
 require(omsApplicationId.isNotBlank()) {
     "The Android application ID must be configured"
@@ -55,6 +66,9 @@ android {
     buildFeatures { compose = true }
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/qr-fixtures")).builtBy(prepareQrFixtures))
     sourceSets["main"].java.srcDir("src/main/generated")
+    if (keycardBip86Acceptance) {
+        sourceSets["main"].jniLibs.setSrcDirs(listOf(layout.buildDirectory.dir("keycard-bip86-acceptance/jniLibs")))
+    }
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/license-assets"))
     sourceSets["androidTest"].assets.srcDir(files(layout.buildDirectory.dir("generated/binding-fixtures")).builtBy(prepareBindingFixtures))
     defaultConfig {
@@ -125,7 +139,7 @@ val buildRust by tasks.registering(Exec::class) {
     inputs.file(rootDir.parentFile.resolve("ci/toolchain.json"))
     inputs.file(rootDir.parentFile.resolve("rust-toolchain.toml"))
     outputs.dir("src/main/generated")
-    outputs.dir("src/main/jniLibs")
+    outputs.dir(if (keycardBip86Acceptance) "build/keycard-bip86-acceptance/jniLibs" else "src/main/jniLibs")
 }
 tasks.named("preBuild") { dependsOn(buildRust, prepareLicenseAssets) }
 

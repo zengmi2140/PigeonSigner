@@ -87,6 +87,19 @@ def main():
                             "--manifest", str(manifest), "-o", str(compiled), "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
             with zipfile.ZipFile(compiled) as bundle:
                 reject(label, {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")}, expected)
+        acceptance_manifest = work / "acceptance.xml"
+        acceptance_manifest.write_text(
+            '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + application_id +
+            '" android:versionCode="1" android:versionName="0.1.0-keycard-bip86-acceptance">'
+            '<application android:allowBackup="false" android:fullBackupContent="false"/></manifest>'
+        )
+        acceptance = work / "acceptance-manifest.apk"
+        subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
+                        "--manifest", str(acceptance_manifest), "-o", str(acceptance),
+                        "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
+        with zipfile.ZipFile(acceptance) as bundle:
+            reject("keycard-acceptance", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
+                   "Keycard BIP86 acceptance build cannot be a release candidate")
         reject("fixture", {"assets/reviews.bin": b"public test fixture"}, "Unapproved asset/fixture")
         reject("fixture-in-license-folder", {"assets/licenses/reviews.bin": b"public test fixture"}, "Unapproved license asset")
         library = "lib/arm64-v8a/liboms_ffi.so"
