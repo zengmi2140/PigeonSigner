@@ -105,7 +105,11 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     UiSnapshots.capture(test,"03-card-types")
     ui.click("Keycard 4.0，先贴卡核验身份")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    requireDisabled("使用已登记卡，此版本尚无本机登记记录")
+    ui.click("使用已登记卡，查看、备份或恢复本机卡片身份")
+    ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
+    ui.seek("从备份恢复")
+    UiSnapshots.capture(test, "keycard-registry")
+    ui.click("返回")
     ui.click("连接其他卡，贴卡核验身份并查看证书状态")
     ui.seek("首次贴卡")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)

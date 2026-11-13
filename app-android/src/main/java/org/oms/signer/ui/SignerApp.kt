@@ -76,9 +76,11 @@ import org.oms.signer.ui.transaction.SigningScreen
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
 
 private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
-    HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
+    HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
+    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)
 private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
+    HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY,
     HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
@@ -250,6 +252,10 @@ internal fun SignerApp(
                         HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
+                        HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session)
+                        HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session, nfcState.availability)
+                        HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
+                        HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> if (session.selectedCardModel == org.oms.signer.bindings.CardModel.KEYCARD4 && !state.keycardPinAllowed) {
@@ -258,7 +264,7 @@ internal fun SignerApp(
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                         HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
                         HostPage.IMPORT -> ImportPage(state, session, wordList)
-                        HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN ->
+                        HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN, HostPage.KEYCARD_SCAN ->
                             ScanPage(state, session, visible, cameraPermission, requestCamera, openSettings)
                         HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> {
                             Box(Modifier.then(if (state.page == HostPage.ADDRESS_DETAIL) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -318,6 +324,11 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.CAMERA_CHECK -> "检查相机"
     HostPage.CARD_TYPES, HostPage.CARD_VERSION -> null
     HostPage.CARD_ACTIONS -> null
+    HostPage.KEYCARD_REGISTRY -> "已登记的卡"
+    HostPage.KEYCARD_DETAIL -> "卡片身份"
+    HostPage.KEYCARD_BACKUP -> "备份卡片身份"
+    HostPage.KEYCARD_SCAN -> "扫描身份备份"
+    HostPage.KEYCARD_RECOVERY -> "确认身份备份"
     HostPage.IMPORT -> "导入助记词"
     HostPage.SEED_SCAN -> "扫描种子二维码"
     HostPage.WORDS -> "输入助记词"
@@ -586,7 +597,9 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Title("接下来做什么？")
         cardEntryMessage(nfc, model)?.let { Sub(it) }
         if (model == org.oms.signer.bindings.CardModel.KEYCARD4) {
-            ModeCard("使用已登记卡", "此版本尚无本机登记记录", enabled = false, appIcon = IconKind.SIGN) { }
+            ModeCard("使用已登记卡", "查看、备份或恢复本机卡片身份", enabled = !state.busy, appIcon = IconKind.SIGN) {
+                session.showKeycardRegistry()
+            }
             ModeCard("连接其他卡", "贴卡核验身份并查看证书状态", enabled = enabled, appIcon = IconKind.SCAN) {
                 session.showKeycardFirstTap()
             }
@@ -621,6 +634,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     val seed = state.page == HostPage.SEED_SCAN
     val address = state.page == HostPage.ADDRESS_SCAN
     val policy = state.page == HostPage.POLICY_SCAN
+    val identity = state.page == HostPage.KEYCARD_SCAN
     Page(spacing = 6.dp, foot = {
         if (!permission.granted) Primary(if (permission.blocked) "打开应用设置" else "允许使用相机",
             onClick = if (permission.blocked) openSettings else requestCamera)
@@ -636,7 +650,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
                 QrScanPreview(
                     Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
                         .clip(RoundedCornerShape(8.dp)),
-                    if (seed) CameraScanMode.SEED else if (address || policy) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
+                    if (seed) CameraScanMode.SEED else if (address || policy || identity) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
                     session::acceptScannedSeed, session::publicScanResult, session::scanFailed,
                     session::scanCameraRunning, session::trackCameraDrain, session::registerSecretCleanup
                 )
@@ -646,10 +660,11 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             seed -> "将二维码放入取景框内。"
             address -> "将桌面钱包的地址放入取景框内。"
             policy -> "请扫描含完整带校验和描述符的文本二维码。"
+            identity -> "扫描从独立可信渠道取得的卡片身份备份。"
             else -> "将电脑上的二维码放入取景框内。"
         }, center = true)
         if (seed) Tiny("请只展示一个种子二维码。", center = true)
-        if (!seed && !address && !policy) {
+        if (!seed && !address && !policy && !identity) {
             if (state.scanPercent > 0) {
                 Spacer(Modifier.height(6.dp))
                 Tiny("已接收 ${state.scanPercent}%", center = true)

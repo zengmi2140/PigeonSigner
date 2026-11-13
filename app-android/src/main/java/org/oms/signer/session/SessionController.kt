@@ -32,6 +32,8 @@ import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.KeycardIdentityProbe
 import org.oms.signer.bindings.KeycardIdentityStatus
+import org.oms.signer.bindings.keycardIdentityBackup
+import org.oms.signer.bindings.parseKeycardIdentityBackup
 import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
@@ -54,7 +56,7 @@ internal fun supportsCardFactoryReset(model: CardModel): Boolean = when (model) 
 internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = info.pinBeforeIdentity
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
@@ -134,6 +136,13 @@ data class HostState(
     val cardAttemptToken: Long = 0,
     val keycardIdentityStatus: KeycardIdentityStatus? = null,
     val keycardPinAllowed: Boolean = false,
+    val keycardRecords: List<KeycardRecord> = emptyList(),
+    val keycardSelected: KeycardRecord? = null,
+    val keycardBackupText: String? = null,
+    val keycardRegistryError: String? = null,
+    val keycardRegistryDamaged: Boolean = false,
+    val keycardResetConfirmation: Boolean = false,
+    val keycardRecovering: Boolean = false,
     val unverifiedMultisigScan: Boolean = false,
     val scanRevision: Long = 0,
     val scanError: String? = null,
@@ -164,6 +173,7 @@ class SessionController(
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
     startupNoticeRevision: Int = 0,
     private val onAccountRestartRequired: () -> Unit = {},
+    private val keycardRegistry: KeycardRegistry? = null,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
@@ -188,6 +198,7 @@ class SessionController(
     private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     private val cardAttemptGate = CardAttemptGate()
     private var keycardExpectedIdentity: ByteArray? = null
+    private var keycardRecoveryKey: ByteArray? = null
     private var keycardProbe: KeycardIdentityProbe? = null
     private var keycardChannel: CardChannel? = null
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
@@ -347,6 +358,104 @@ class SessionController(
     )
     fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
+    fun showKeycardRegistry() {
+        checkOwner()
+        if (!available() || cardModel != CardModel.KEYCARD4 || state.value.page !in setOf(
+                HostPage.CARD_ACTIONS, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY,
+                HostPage.KEYCARD_REGISTRY)) return
+        val records = try { requireNotNull(keycardRegistry).read() } catch (_: Exception) {
+            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = emptyList(),
+                keycardSelected = null, keycardBackupText = null,
+                keycardRegistryDamaged = true, keycardResetConfirmation = false,
+                keycardRegistryError = "无法读取卡片登记库，记录可能损坏或不可访问。请检查设备存储后重试。") }
+            return
+        }
+        update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records,
+            keycardSelected = null, keycardBackupText = null, keycardRegistryError = null,
+            keycardRegistryDamaged = false, keycardResetConfirmation = false) }
+    }
+
+    fun backFromKeycardRegistry() = navigate(HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY)
+
+    fun requestKeycardRegistryReset() {
+        checkOwner()
+        if (available() && state.value.page == HostPage.KEYCARD_REGISTRY && state.value.keycardRegistryDamaged)
+            update { it.copy(keycardResetConfirmation = true) }
+    }
+
+    fun cancelKeycardRegistryReset() {
+        checkOwner()
+        update { it.copy(keycardResetConfirmation = false) }
+    }
+
+    fun confirmKeycardRegistryReset() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY ||
+            !state.value.keycardRegistryDamaged || !state.value.keycardResetConfirmation) return
+        try {
+            requireNotNull(keycardRegistry).reset()
+            showKeycardRegistry()
+        } catch (_: Exception) {
+            update { it.copy(keycardResetConfirmation = false,
+                keycardRegistryError = "无法重建登记库，请检查设备存储后重试。") }
+        }
+    }
+
+    fun showKeycardDetail(key: ByteArray) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY || state.value.keycardRegistryError != null) return
+        try {
+            val record = requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) }
+            update { it.copy(page = HostPage.KEYCARD_DETAIL, keycardSelected = record, keycardRegistryError = null) }
+        } catch (_: Exception) { showKeycardRegistry() }
+    }
+
+    fun showKeycardBackup() {
+        checkOwner()
+        val selected = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
+        try {
+            val record = requireNotNull(keycardRegistry).read().single { it.key.contentEquals(selected.key) }
+            update { it.copy(page = HostPage.KEYCARD_BACKUP, keycardBackupText = keycardIdentityBackup(record.key)) }
+        } catch (_: Exception) { showKeycardRegistry() }
+    }
+
+    fun deleteKeycardRecord() {
+        checkOwner()
+        val selected = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
+        try {
+            requireNotNull(keycardRegistry).delete(selected.key)
+            showKeycardRegistry()
+        } catch (_: Exception) {
+            update { it.copy(keycardRegistryError = "无法删除登记记录，请检查设备存储后重试。") }
+        }
+    }
+
+    fun showKeycardBackupScanner() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY || state.value.keycardRegistryError != null ||
+            !cameraPermissionGranted || !state.value.connectivity.offline) return
+        update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
+    }
+
+    fun confirmKeycardBackupSource() {
+        checkOwner()
+        val selected = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_RECOVERY) return
+        startKeycardTap(selected.key, recovery = true)
+    }
+
+    fun useRegisteredKeycard() {
+        checkOwner()
+        val selected = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
+        try {
+            val record = requireNotNull(keycardRegistry).read().single { it.key.contentEquals(selected.key) }
+            startKeycardTap(record.key, recovery = false)
+        } catch (_: Exception) { showKeycardRegistry() }
+    }
+
     val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(cardModel) }, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
@@ -493,7 +602,7 @@ class SessionController(
     }
     fun restartScanner() {
         checkOwner()
-        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN)) {
+        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN,HostPage.KEYCARD_SCAN)) {
             update { it.copy(scanError=null,scanPercent=0,scanRevision=it.scanRevision+1) }
         }
     }
@@ -504,6 +613,7 @@ class SessionController(
             HostPage.SEED_SCAN -> HostPage.IMPORT
             HostPage.PSBT_SCAN, HostPage.POLICY_SCAN -> HostPage.WALLET
             HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
+            HostPage.KEYCARD_SCAN -> HostPage.KEYCARD_REGISTRY
             else -> return
         }
         update { it.copy(page=page,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
@@ -528,6 +638,18 @@ class SessionController(
     fun publicScanResult(result:org.oms.signer.camera.PublicScanResult) {
         checkOwner()
         if (!available()) return
+        if (state.value.page == HostPage.KEYCARD_SCAN) {
+            when (result) {
+                is org.oms.signer.camera.PublicScanResult.Address -> try {
+                    val key = parseKeycardIdentityBackup(result.text)
+                    update { it.copy(page = HostPage.KEYCARD_RECOVERY, keycardSelected = KeycardRecord(key),
+                        scanError = null, scanRevision = it.scanRevision + 1) }
+                } catch (_: Exception) { scanFailed("备份二维码无效或损坏，请检查后重新扫描。") }
+                is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
+                else -> Unit
+            }
+            return
+        }
         if (state.value.page == HostPage.POLICY_SCAN) {
             when (result) {
                 is org.oms.signer.camera.PublicScanResult.Address -> previewMultisig(result.text)
@@ -1300,21 +1422,29 @@ class SessionController(
     /** The optional key is the user's selected registration, obtained before discovery. */
     internal fun showKeycardFirstTap(expectedIdentity: ByteArray? = null) {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+        if (state.value.page != HostPage.CARD_ACTIONS) return
+        startKeycardTap(expectedIdentity, recovery = false)
+    }
+
+    private fun startKeycardTap(expectedIdentity: ByteArray?, recovery: Boolean) {
+        if (!available() || cardModel != CardModel.KEYCARD4 ||
             !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
         clearCardIdentityFlow()
         keycardExpectedIdentity = expectedIdentity?.copyOf()
+        keycardRecoveryKey = if (recovery) expectedIdentity?.copyOf() else null
         cardSetupAccount = 0u
         cardSetupType = AccountType.P2WPKH
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
         update { it.copy(page = HostPage.CARD_FIRST_TAP, cardWaitingForTap = true, cardAttemptToken = token,
-            keycardIdentityStatus = null, keycardPinAllowed = false, cardMessage = null, error = null) }
+            keycardIdentityStatus = null, keycardPinAllowed = false, keycardRecovering = recovery,
+            cardMessage = null, error = null) }
     }
 
     fun confirmKeycardIdentity() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_FIRST_TAP || state.value.keycardPinAllowed) return
+        if (!available() || state.value.page != HostPage.CARD_FIRST_TAP || state.value.keycardPinAllowed ||
+            state.value.keycardRecovering) return
         val probe = keycardProbe ?: return
         try {
             probe.confirm()
@@ -1342,6 +1472,36 @@ class SessionController(
             submitCardFlow(token, cleanup = closeChannel, discard = { it.close() }, work = {
                 CardChannelAdapter(channel).use { KeycardIdentityProbe.probe(it, expectedIdentity) }
             }) { probe ->
+                val recoveryKey = keycardRecoveryKey
+                if (recoveryKey != null) {
+                    val matched = probe.status() == KeycardIdentityStatus.REGISTERED
+                    probe.cancel()
+                    probe.close()
+                    keycardRecoveryKey = null
+                    keycardExpectedIdentity = null
+                    nativeSessionStarted = false
+                    sessionNetwork = null
+                    if (matched) {
+                        try {
+                            val registry = requireNotNull(keycardRegistry)
+                            registry.addFromBackup(recoveryKey)
+                            val records = registry.read()
+                            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
+                                cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
+                                keycardRegistryError = null, keycardRegistryDamaged = false) }
+                        } catch (_: Exception) {
+                            val records = runCatching { requireNotNull(keycardRegistry).read() }
+                            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records.getOrDefault(emptyList()),
+                                keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
+                                keycardRegistryDamaged = records.isFailure,
+                                keycardRegistryError = "无法保存登记记录，或该卡已登记；请检查存储并重试。") }
+                        }
+                    } else {
+                        update { it.copy(keycardIdentityStatus = KeycardIdentityStatus.MISMATCH,
+                            cardWaitingForTap = false, cardMessage = "卡片与备份不匹配，未保存记录。") }
+                    }
+                    return@submitCardFlow
+                }
                 keycardProbe = probe
                 update { it.copy(keycardIdentityStatus = probe.status(), cardWaitingForTap = false) }
             }
@@ -1649,7 +1809,7 @@ class SessionController(
             cardIdentity = null
             update { it.copy(page = HostPage.CARD_ACTIONS, cardMessage = null, cardWaitingForTap = false,
                 cardFingerprintPreview = null, cardTargetAccount = null, cardIdentityKey = null,
-                keycardIdentityStatus = null, keycardPinAllowed = false,
+                keycardIdentityStatus = null, keycardPinAllowed = false, keycardRecovering = false,
                 cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
                 error = null, busy = false) }
             return
@@ -1749,6 +1909,7 @@ class SessionController(
         keycardProbe?.let { probe -> probe.cancel(); probe.close() }
         keycardProbe = null
         keycardExpectedIdentity = null
+        keycardRecoveryKey = null
     }
 
     fun dismissError() { checkOwner(); update { it.copy(error = null) } }
@@ -1998,7 +2159,8 @@ class SessionController(
         private val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
         private val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
         private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
-            HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS)
+            HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
+            HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)
         private val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )

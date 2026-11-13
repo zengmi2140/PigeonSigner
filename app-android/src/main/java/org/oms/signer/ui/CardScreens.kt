@@ -180,7 +180,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 @Composable internal fun KeycardIdentityScreen(state: HostState, session: SessionController, nfc: NfcReaderState) {
     val status = state.keycardIdentityStatus
     Page(centerBody = state.cardWaitingForTap, foot = {
-        if (status == KeycardIdentityStatus.REGISTERED) {
+        if (status == KeycardIdentityStatus.REGISTERED && !state.keycardRecovering) {
             Primary("继续输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::confirmKeycardIdentity)
         }
@@ -188,11 +188,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             onClick = session::cancelCardIdentityFlow)
     }) {
         if (state.cardWaitingForTap) {
-            TapWaiting("这次贴卡只核验卡片身份，不会读取或发送 PIN。", title = "首次贴卡",
+            TapWaiting(if (state.keycardRecovering) "核对备份中的完整公钥，不会读取或发送 PIN。" else "这次贴卡只核验卡片身份，不会读取或发送 PIN。", title = "首次贴卡",
                 animate = state.foreground && !state.endConfirmation)
         } else {
             Title("Keycard 身份核验")
-            Sub(status?.let(::keycardIdentityMessage) ?: state.cardMessage ?: "本次未取得可验证的卡片身份。")
+            Sub(state.cardMessage ?: status?.let(::keycardIdentityMessage) ?: "本次未取得可验证的卡片身份。")
             if (status == KeycardIdentityStatus.REGISTERED) Tiny("请先移开卡片。输入 PIN 后，再贴回同一张卡。")
         }
     }

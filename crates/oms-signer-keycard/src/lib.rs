@@ -14,6 +14,7 @@
 mod account;
 mod apdu;
 mod authorize;
+mod backup;
 mod error;
 mod identify;
 mod identity;
@@ -26,6 +27,7 @@ mod tlv;
 mod trust;
 
 pub use authorize::{AuthorizedSession, CardTrust, authorize, authorize_locked};
+pub use backup::{encode_identity_backup, parse_identity_backup};
 pub use error::KeycardError;
 pub use identify::{Identification, identify};
 pub use identity::{CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
@@ -38,6 +40,9 @@ pub use trust::{TEST_CA_ANCHOR, TrustAnchors};
 
 #[cfg(test)]
 mod account_tests;
+
+#[cfg(test)]
+mod backup_tests;
 
 #[cfg(test)]
 mod card_double;

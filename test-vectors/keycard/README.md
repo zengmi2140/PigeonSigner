@@ -106,3 +106,7 @@ python3 ci/test-keycard-fixture-sources.py
 - 本目录的合成向量不构成真卡、光学或安全审计结论。
 - 来源变更、新增协议事实或调整锚必须按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批，并同步 `sources.json`、`docs/03-架构设计.md` 第 6.1 节与锁文件。
 - 上游许可证为 Apache-2.0 / MPL-2.0：只阅读或作为工具运行，不搬运、不逐行翻译代码。
+
+## 公开身份备份向量
+
+`backup-vectors.json` 中公钥取自 [SEC 2](https://www.secg.org/sec2-v2.pdf) 的 secp256k1 生成元压缩编码。检错码独立使用 OpenSSL 3.6.3 的 `openssl dgst -sha256` 计算，输入是 JSON 的 `checksum_input` 的 ASCII 字节；取结果前四字节。该向量核对字节格式和检错码，不证明备份来源可信。

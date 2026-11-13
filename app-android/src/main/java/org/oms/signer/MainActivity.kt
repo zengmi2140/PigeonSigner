@@ -33,6 +33,8 @@ import androidx.lifecycle.ViewModelProvider
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.AndroidRegistryFile
+import org.oms.signer.session.KeycardRegistry
 import org.oms.signer.card.AndroidIsoDepTransportFactory
 import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
@@ -101,6 +103,7 @@ open class MainActivity : ComponentActivity() {
                 require(modelClass == SessionController::class.java)
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false),
                     startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
+                    keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull())),
                     onAccountRestartRequired = {
                         android.widget.Toast.makeText(applicationContext, "账户状态已变化，会话已结束。请重新打开应用。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!
@@ -134,6 +137,8 @@ open class MainActivity : ComponentActivity() {
                     HostPage.CARD_TYPES -> session.backToHome()
                     HostPage.CARD_VERSION -> session.backToCardTypes()
                     HostPage.CARD_ACTIONS -> session.backToCardVersions()
+                    HostPage.KEYCARD_REGISTRY -> session.backFromKeycardRegistry()
+                    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY -> session.showKeycardRegistry()
                     HostPage.CARD_FIRST_TAP -> session.cancelCardIdentityFlow()
                     HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()
@@ -144,7 +149,7 @@ open class MainActivity : ComponentActivity() {
                     }
                     HostPage.CARD_INIT -> if (!session.cardInit.back()) session.cancelCardInit()
                     HostPage.CARD_RESET -> session.cancelCardReset()
-                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN -> session.leaveScanner()
+                    HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN,HostPage.KEYCARD_SCAN -> session.leaveScanner()
                     HostPage.ADDRESS_RESULT -> session.returnToAddressList()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()
                     HostPage.ADDRESS_DETAIL -> session.returnToReview()

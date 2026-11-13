@@ -23,6 +23,20 @@ const PRODUCTION_CANDIDATE: [u8; 33] = [
 ];
 const PROBE_LIFETIME: Duration = Duration::from_secs(120);
 
+/// Encode a public identity key as a single-frame backup.
+#[uniffi::export]
+pub fn keycard_identity_backup(key: Vec<u8>) -> Result<String, SessionError> {
+    oms_signer_keycard::encode_identity_backup(&key).map_err(|_| SessionError::InvalidCardIdentity)
+}
+
+/// Parse and validate a public identity backup before attempting card discovery.
+#[uniffi::export]
+pub fn parse_keycard_identity_backup(text: String) -> Result<Vec<u8>, SessionError> {
+    oms_signer_keycard::parse_identity_backup(&text)
+        .map(|key| key.to_vec())
+        .map_err(|_| SessionError::InvalidCardIdentity)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum KeycardIdentityStatus {
     Registered,

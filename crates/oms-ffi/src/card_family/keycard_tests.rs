@@ -6,6 +6,21 @@ use oms_signer_keycard::CardIssuer;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[test]
+fn public_identity_backup_ffi_rejects_damage() {
+    let vector: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/keycard/backup-vectors.json"
+    ))
+    .unwrap();
+    let text = vector["backup"].as_str().unwrap().to_owned();
+    let key = super::keycard::parse_keycard_identity_backup(text.clone()).unwrap();
+    assert_eq!(super::keycard::keycard_identity_backup(key).unwrap(), text);
+    assert_eq!(
+        super::keycard::parse_keycard_identity_backup(format!("{text}x")),
+        Err(SessionError::InvalidCardIdentity)
+    );
+}
+
 #[derive(Default)]
 struct Traffic {
     commands: Vec<u8>,

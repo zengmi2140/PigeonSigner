@@ -752,6 +752,10 @@ internal object IntegrityCheckingUniffiLib {
     }
     external fun uniffi_oms_ffi_checksum_func_binding_version(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_keycard_identity_backup(
+): Int
+external fun uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup(
+): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
@@ -1451,6 +1455,10 @@ external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`
 ): Unit
 external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_keycard_identity_backup(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1579,6 +1587,12 @@ private fun uniffiCheckContractApiVersion(lib: IntegrityCheckingUniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_binding_version() != 13110) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_keycard_identity_backup() != 16364) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup() != 60231) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card() != 51189) {
@@ -12794,6 +12808,34 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_binding_version(
 
         _status)
+}
+    )
+    }
+
+
+        /**
+         * Encode a public identity key as a single-frame backup.
+         */
+    @Throws(SessionException::class) fun `keycardIdentityBackup`(`key`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_keycard_identity_backup(
+
+        FfiConverterByteArray.lower(`key`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Parse and validate a public identity backup before attempting card discovery.
+         */
+    @Throws(SessionException::class) fun `parseKeycardIdentityBackup`(`text`: kotlin.String): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(
+
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

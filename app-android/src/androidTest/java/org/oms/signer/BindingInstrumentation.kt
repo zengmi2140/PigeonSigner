@@ -37,6 +37,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardResetScenario = 0
     private var cardInitFinishSuite = false
     private var entryUiSuite = false
+    private var keycardRegistrySuite = false
     private var startupUiSuite = false
     private var startupPreferenceScenario: String? = null
     private var wordLayoutSuite = false
@@ -50,6 +51,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (arguments?.getString("suite") == "noticeprefs") startupPreferenceScenario = arguments.getString("scenario") ?: "unconfirmed"
         startupUiSuite = arguments?.getString("suite") == "startupui"
         entryUiSuite = startupUiSuite || arguments?.getString("suite") == "entryui"
+        keycardRegistrySuite = arguments?.getString("suite") == "keycardregistry"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
         settingsSuite = arguments?.getString("suite") == "settings"
@@ -83,6 +85,7 @@ class BindingInstrumentation : HostInstrumentation() {
         try {
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
+            if (keycardRegistrySuite) {result.putString("result",checkKeycardRegistryUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
