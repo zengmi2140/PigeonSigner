@@ -278,7 +278,7 @@ internal fun SignerApp(
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
                         HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session)
-                        HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session, nfcState.availability)
+                        HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session, nfcState.availability, wordList)
                         HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
                         HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
                         HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability)

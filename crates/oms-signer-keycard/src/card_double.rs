@@ -12,13 +12,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use aes::Aes128;
-use bitcoin::bip32::{Xpriv, Xpub};
+use bitcoin::NetworkKind;
+use bitcoin::bip32::{ChildNumber as Bip32ChildNumber, Xpriv, Xpub};
 use bitcoin::secp256k1::{Message, Secp256k1};
 use ccm::aead::{AeadInOut, KeyInit};
 use ccm::consts::{U8, U13};
 use ccm::{Ccm, Tag};
 use oms_signer_api::{CardChannel, ChannelError, ChildNumber, DerivationPath};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::{
     CardPin, CardTrust, RandomError, RandomSource, TrustAnchors, authorize::authorize_with_random,
@@ -200,9 +202,12 @@ struct CardState {
     pin_verified: bool,
     connected: bool,
     handshake: Vec<u8>,
-    select: Vec<u8>,
+    wallet: Option<Xpriv>,
+    /// The fixed-vector mode represents a card that already holds a key.
+    empty: bool,
     timeout_pin: bool,
     lose_init_response: bool,
+    lose_load_response: bool,
     fail_init: bool,
     sign: SignBehaviour,
     signs_seen: usize,
@@ -213,17 +218,13 @@ pub(crate) struct SimulatedCard {
     state: Mutex<CardState>,
     log: Arc<Mutex<Vec<Vec<u8>>>>,
     nodes: Nodes,
+    certificate: Vec<u8>,
     host_to_card: [u8; 16],
     card_to_host: [u8; 16],
 }
 
 impl SimulatedCard {
     fn new(vectors: &Vectors) -> Self {
-        let mut select = vec![
-            0xA4, 111, 2, 2, 4, 0, 0x8C, 1, 0x13, 0x8E, 0, 0x8D, 1, 1, 0x8A, 98,
-        ];
-        select.extend_from_slice(&bytes(&vectors.v2["certificate"]));
-        select.extend_from_slice(&[0x90, 0]);
         Self {
             state: Mutex::new(CardState {
                 counter: [0; 13],
@@ -239,9 +240,11 @@ impl SimulatedCard {
                 pin_verified: false,
                 connected: true,
                 handshake: bytes(&vectors.v2["handshake_response"]),
-                select,
+                wallet: None,
+                empty: false,
                 timeout_pin: false,
                 lose_init_response: false,
+                lose_load_response: false,
                 fail_init: false,
                 sign: SignBehaviour::Honest,
                 signs_seen: 0,
@@ -249,6 +252,7 @@ impl SimulatedCard {
             }),
             log: Arc::new(Mutex::new(Vec::new())),
             nodes: Nodes::from_vectors(&vectors.bip32),
+            certificate: bytes(&vectors.v2["certificate"]),
             host_to_card: bytes(&vectors.v2["host_to_card"]).try_into().expect("key"),
             card_to_host: bytes(&vectors.v2["card_to_host"]).try_into().expect("key"),
         }
@@ -294,6 +298,50 @@ impl SimulatedCard {
             .into_iter()
             .filter(|command| command.get(1) == Some(&0xFE))
             .collect()
+    }
+
+    /// Commands that carried a BIP39 seed inside the secure channel.
+    pub(crate) fn load_key_commands(&self) -> Vec<Vec<u8>> {
+        self.commands()
+            .into_iter()
+            .filter(|command| command.get(1) == Some(&0xD0))
+            .collect()
+    }
+
+    /// The key UID the card would report for the wallet it currently holds.
+    pub(crate) fn wallet_key_uid(&self) -> Option<[u8; 32]> {
+        let state = self.state.lock().expect("state");
+        let master = state.wallet.as_ref()?;
+        Some(
+            Sha256::digest(master.private_key.public_key(&Secp256k1::new()).serialize())
+                .as_slice()
+                .try_into()
+                .expect("sha256"),
+        )
+    }
+
+    pub(crate) fn has_wallet(&self) -> bool {
+        self.state.lock().expect("state").wallet.is_some()
+    }
+
+    /// A card with no master key, as before its wallet is installed.
+    pub(crate) fn without_wallet(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").empty = true;
+        Arc::clone(self)
+    }
+
+    /// A card that already holds this seed, as after a completed wallet setup.
+    pub(crate) fn with_wallet(self: &Arc<Self>, seed: &[u8]) -> Arc<Self> {
+        let mut state = self.state.lock().expect("state");
+        state.wallet = Some(Xpriv::new_master(NetworkKind::Main, seed).expect("seed"));
+        state.empty = false;
+        Arc::clone(self)
+    }
+
+    /// Applies the LOAD KEY but loses its response, the result-unknown case.
+    pub(crate) fn losing_load_response(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").lose_load_response = true;
+        Arc::clone(self)
     }
 
     pub(crate) fn verify_pin_commands(&self) -> Vec<Vec<u8>> {
@@ -425,15 +473,79 @@ impl SimulatedCard {
                         state.puk_tries,
                         0x01,
                         1,
-                        0xFF,
+                        if state.wallet.is_some() || !state.empty {
+                            0xFF
+                        } else {
+                            0x00
+                        },
                     ],
                     0x9000,
                 )
             }
+            0xD0 => self.load_key(state, header, data),
             0xC2 => self.export(state, header, data),
             0xC0 => self.sign(state, header, data),
             _ => (Vec::new(), 0x6A81),
         }
+    }
+
+    /// Applies LOAD KEY P1 = 0x03 and answers with SHA-256 of the new master public key.
+    fn load_key(&self, state: &mut CardState, header: [u8; 4], data: &[u8]) -> (Vec<u8>, u16) {
+        if !state.pin_verified {
+            return (Vec::new(), 0x6985);
+        }
+        if header[2] != 0x03 || header[3] != 0 {
+            return (Vec::new(), 0x6A86);
+        }
+        if !(16..=64).contains(&data.len()) {
+            return (Vec::new(), 0x6A80);
+        }
+        let master = Xpriv::new_master(NetworkKind::Main, data).expect("applet seed bounds");
+        let key_uid =
+            Sha256::digest(master.private_key.public_key(&Secp256k1::new()).serialize()).to_vec();
+        state.wallet = Some(master);
+        (key_uid, 0x9000)
+    }
+
+    /// Derives the node a command names: from the loaded wallet when it has one, from the
+    /// fixed BIP32 vector otherwise.
+    fn node_for(&self, state: &CardState, name: &str) -> Option<(Xpub, Xpriv)> {
+        match &state.wallet {
+            Some(master) => derive_node(master, name),
+            None => Some((*self.nodes.xpub(name), *self.nodes.xpriv(name))),
+        }
+    }
+
+    fn select_response(&self, state: &CardState) -> Vec<u8> {
+        let status = match state.pin {
+            Some(_) => 0x10 | state.pin_tries,
+            None => 0,
+        };
+        let uid = state.wallet.as_ref().map(|master| {
+            Sha256::digest(master.private_key.public_key(&Secp256k1::new()).serialize())
+        });
+        let mut body = vec![0x02, 2, 4, 0, 0x8C, 1, status, 0x8E];
+        match &uid {
+            Some(uid) => {
+                body.push(32);
+                body.extend_from_slice(uid);
+            }
+            None => body.push(0),
+        }
+        body.extend_from_slice(&[0x8D, 1, 1, 0x8A, 98]);
+        body.extend_from_slice(&self.certificate);
+        // Applet 4.0 reports one byte less than the content it emitted; the parser accepts
+        // it. The applet writes lengths above 127 in the single-byte long form.
+        let mut response = vec![0xA4];
+        let declared = body.len() - 1;
+        if declared > 0x7F {
+            response.extend_from_slice(&[0x81, declared as u8]);
+        } else {
+            response.push(declared as u8);
+        }
+        response.extend_from_slice(&body);
+        response.extend_from_slice(&[0x90, 0]);
+        response
     }
 
     fn export(&self, state: &CardState, header: [u8; 4], data: &[u8]) -> (Vec<u8>, u16) {
@@ -452,7 +564,9 @@ impl SimulatedCard {
         if extended && name == "m" {
             return (Vec::new(), 0x6985);
         }
-        let node = self.nodes.xpub(&name);
+        let Some((node, _)) = self.node_for(state, &name) else {
+            return (Vec::new(), 0x6A80);
+        };
         let mut body = vec![0x80, 65];
         body.extend_from_slice(&node.public_key.serialize_uncompressed());
         if extended {
@@ -483,7 +597,9 @@ impl SimulatedCard {
             return (Vec::new(), 0x6A80);
         };
         let name = path_name(&children);
-        let xpriv = self.nodes.xpriv(&name);
+        let Some((_, xpriv)) = self.node_for(state, &name) else {
+            return (Vec::new(), 0x6A80);
+        };
         let key = bitcoin::secp256k1::SecretKey::from_slice(&xpriv.private_key.secret_bytes())
             .expect("vector key");
         let message = Message::from_digest(
@@ -519,18 +635,18 @@ impl CardChannel for SimulatedCard {
                 state.selects += 1;
                 state.counter = [0; 13];
                 state.pin_verified = false;
-                let mut select = state.select.clone();
-                select[8] = match state.pin {
-                    Some(_) => 0x10 | state.pin_tries,
-                    None => 0,
-                };
-                Ok(select)
+                Ok(self.select_response(&state))
             }
             (0x80, 0x10) => Ok(state.handshake.clone()),
             (0x80, 0x18) => {
                 let inner = self.open_request(&mut state, apdu);
                 self.log.lock().expect("log").push(inner.clone());
                 if state.timeout_pin && inner[1] == 0x20 {
+                    return Err(ChannelError::Timeout);
+                }
+                if state.lose_load_response && inner[1] == 0xD0 {
+                    state.lose_load_response = false;
+                    let _ = self.handle(&mut state, &inner);
                     return Err(ChannelError::Timeout);
                 }
                 if state.lose_init_response && inner[1] == 0xFE {
@@ -594,6 +710,23 @@ fn parse_init(data: &[u8]) -> Option<(String, String, u8, u8)> {
     let pin = std::str::from_utf8(&data[..6]).ok()?.to_owned();
     let puk = std::str::from_utf8(&data[6..18]).ok()?.to_owned();
     Some((pin, puk, pin_tries, puk_tries))
+}
+
+/// Derives one BIP32 node from a master key for a path such as `m/84h/0h/0h/0/0`.
+fn derive_node(master: &Xpriv, name: &str) -> Option<(Xpub, Xpriv)> {
+    let children: Vec<Bip32ChildNumber> = name
+        .strip_prefix('m')?
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| match segment.strip_suffix('h') {
+            Some(digits) => Bip32ChildNumber::from_hardened_idx(digits.parse().ok()?).ok(),
+            None => Bip32ChildNumber::from_normal_idx(segment.parse().ok()?).ok(),
+        })
+        .collect::<Option<_>>()?;
+    let secp = Secp256k1::new();
+    let derived = master.derive_priv(&secp, &children).ok()?;
+    let xpub = Xpub::from_priv(&secp, &derived);
+    Some((xpub, derived))
 }
 
 /// Authorizes the double with the fixed handshake.

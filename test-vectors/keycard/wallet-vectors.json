@@ -1,0 +1,46 @@
+{
+  "schema": "oms-keycard-wallet-v1",
+  "source": "BIP84 test vectors; status-keycard 4.0 / 4.0.1; keycard-go v4.0.2 b08c0f5f516e03c15671038426f3c700504454ba",
+  "scope": "Public official vectors only; never fund these keys",
+  "mnemonic": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+  "passphrase": "",
+  "seed_hex": "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4",
+  "root": {
+    "public_key": "03d902f35f560e0470c63313c7369168d9d7df2d49bf295fd9fb7cb109ccee0494",
+    "chain_code": "7923408dadd3c7b56eed15567707ae5e5dca089de972e07f3b860450e2a3b70e"
+  },
+  "account": {
+    "path": "m/84h/0h/0h",
+    "public_key": "02707a62fdacc26ea9b63b1c197906f56ee0180d0bcf1966e1a2da34f5f3a09a9b",
+    "chain_code": "4a53a0ab21b9dc95869c4e92a161194e03c0ef3ff5014ac692f433c4765490fc",
+    "xpub": "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+  },
+  "child": {
+    "path": "m/84h/0h/0h/0/0",
+    "public_key": "0330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c"
+  },
+  "key_uid": "b690735f6fa658805d17567d9bf43f6f9eb73efb52d4b3a87492aa05c08db511",
+  "commands": {
+    "load_key": {
+      "cla": "80",
+      "ins": "d0",
+      "p1": "03",
+      "p2": "00",
+      "data": "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4"
+    },
+    "status": {
+      "cla": "80",
+      "ins": "f2",
+      "p1": "00",
+      "p2": "00"
+    }
+  },
+  "applet": {
+    "min_seed": 16,
+    "max_seed": 64,
+    "key_uid_len": 32,
+    "sw_conditions_not_satisfied": "6985",
+    "sw_wrong_data": "6a80",
+    "sw_incorrect_p1p2": "6a86"
+  }
+}

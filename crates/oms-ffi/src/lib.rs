@@ -11,6 +11,7 @@ mod identity;
 mod initialization;
 mod keycard_credentials;
 mod keycard_setup;
+mod keycard_wallet;
 mod newpassphrase;
 mod review;
 mod secret;
@@ -33,6 +34,7 @@ pub use keycard_credentials::{
     KeycardCredentialSetup, KeycardCredentialStatus, verify_keycard_credentials,
 };
 pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard_setup};
+pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,
@@ -80,6 +82,10 @@ mod keycard_setup_tests;
 #[cfg(test)]
 #[path = "../tests/unit/keycard_credentials.rs"]
 mod keycard_credentials_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/keycard_wallet.rs"]
+mod keycard_wallet_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/factory_reset.rs"]

@@ -217,6 +217,7 @@ class SessionController(
     private var cardSetupAccount = 0u
     private var cardSetupType = AccountType.P2WPKH
     private var cardModel = CardModel.SATOCHIP_V0_12
+    private var cardInitTrusted: ByteArray = ByteArray(0)
     private var initializationReturnRequested = false
     private var resetReturnPending = false
     private var accountCancelPending = false
@@ -623,7 +624,7 @@ class SessionController(
             cardReset.view.stage != CardResetStage.RESULT || !cardReset.view.removed) return
         if (!freezeNetwork()) return
         cardReset.close()?.let { it.cancel(); it.close() }
-        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardModel)
+        activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), cardModel)
         update { it.copy(page = HostPage.CARD_INIT, cardReset = null) }
         cardInit.start(words)
     }
@@ -636,14 +637,33 @@ class SessionController(
         if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
-        activeCardInit = CardInitFlow(FfiCardInitPorts, cardInitHost, requireNotNull(sessionNetwork), cardModel)
+        activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), cardModel)
+        update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
+        cardInit.start(words)
+    }
+
+    /**
+     * Keycard wallet setup for the selected registered card: the existing generation or
+     * import flow prepares the backup, then one LOAD KEY writes it to this card.
+     */
+    fun beginKeycardWallet(words: List<String>) {
+        checkOwner()
+        val record = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || state.value.wallet != null ||
+            !state.value.connectivity.offline || state.value.busy) return
+        if (!freezeNetwork()) return
+        clearInputBuffers()
+        nativeSessionStarted = true
+        cardModel = CardModel.KEYCARD4
+        cardInitTrusted = record.key
+        activeCardInit = CardInitFlow(FfiCardInitPorts(record.key), cardInitHost, requireNotNull(sessionNetwork), CardModel.KEYCARD4)
         update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
         cardInit.start(words)
     }
 
     /** The SeedQR scanner hands over its entry; the flow erases it if the page has moved on. */
     fun acceptScannedInitBackup(candidate: org.oms.signer.bindings.CardInitBackupEntry) {
-        cardInit.acceptScannedBackup(FfiBackupEntry(candidate))
+        cardInit.acceptScannedBackup(FfiBackupEntry(candidate, cardInitTrusted))
     }
 
     fun registerSecretCleanup(cleanup: () -> Unit): () -> Unit {

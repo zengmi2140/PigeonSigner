@@ -16,25 +16,26 @@ import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.inspectInitializationCardForModel
 import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.bindings.KeycardWalletSetup
 import org.oms.signer.bindings.inspectInitializationCard
 
-/** Production ports over the generated UniFFI objects. */
-internal object FfiCardInitPorts : CardInitPorts {
-    override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()))
-    override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry())
+/** Production ports over the generated UniFFI objects; [trusted] is the registered Keycard. */
+internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) : CardInitPorts {
+    override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()), trusted)
+    override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry(), trusted)
     override fun inspect(channel: CardChannel): CardInitCardState = inspectInitializationCard(CardChannelAdapter(channel))
     override fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState =
         inspectInitializationCardForModel(CardChannelAdapter(channel), model)
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort =
-        FfiSetup(CardSetupSession.newForModel(pin, confirmation, kind, model))
+        FfiSetup(CardSetupSession.newForModel(pin, confirmation, kind, model), trusted)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort =
-        FfiSetup(CardSetupSession(pin, confirmation, kind))
+        FfiSetup(CardSetupSession(pin, confirmation, kind), trusted)
 }
 
-private class FfiSetup(val inner: CardSetupSession) : CardSetupPort {
+private class FfiSetup(val inner: CardSetupSession, private val trusted: ByteArray = ByteArray(0)) : CardSetupPort {
     override fun fetchCardRandom(channel: CardChannel) = inner.fetchCardRandom(CardChannelAdapter(channel))
     override fun hasSessionPin() = inner.hasSessionPin()
-    override fun generateMnemonic(): CardInitGenerationPort = FfiGeneration(inner.generateMnemonic())
+    override fun generateMnemonic(): CardInitGenerationPort = FfiGeneration(inner.generateMnemonic(), trusted)
     override fun discardGeneration() = inner.discardGeneration()
     override fun cardRandomAvailability() = inner.cardRandomAvailability()
     override fun cardRandomFailure() = inner.cardRandomFailure()
@@ -52,19 +53,19 @@ private class FfiSetup(val inner: CardSetupSession) : CardSetupPort {
     override fun close() = inner.close()
 }
 
-internal class FfiGeneration(private val inner: CardInitGeneration) : CardInitGenerationPort {
+internal class FfiGeneration(private val inner: CardInitGeneration, private val trusted: ByteArray) : CardInitGenerationPort {
     override fun regenerate(wordCount: Int) = inner.regenerate(wordCount.toUInt())
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun setVerificationWord(position: Int, index: Int) = inner.setVerificationWord(position.toUInt(), index.toUShort())
     override fun verifyBackup() = inner.verifyBackup()
     override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort =
-        FfiMaterial(inner.finish(passphrase, confirmation, network, account))
+        FfiMaterial(inner.finish(passphrase, confirmation, network, account), trusted)
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }
 
 /** Also adopted from the SeedQR scanner, which owns its entry until the page accepts it. */
-internal class FfiBackupEntry(private val inner: CardInitBackupEntry) : CardInitBackupPort {
+internal class FfiBackupEntry(private val inner: CardInitBackupEntry, private val trusted: ByteArray) : CardInitBackupPort {
     override fun beginWords(count: Int) = inner.beginWords(count.toUInt())
     override fun replaceWord(position: Int, index: Int) = inner.replaceWord(position.toUInt(), index.toUShort())
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
@@ -74,18 +75,29 @@ internal class FfiBackupEntry(private val inner: CardInitBackupEntry) : CardInit
     override fun finishWords() = inner.finishWords()
     override fun wordCount(): Int = inner.wordCount().toInt()
     override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort =
-        FfiMaterial(inner.choosePassphrase(passphrase, network, account))
+        FfiMaterial(inner.choosePassphrase(passphrase, network, account), trusted)
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }
 
-private class FfiMaterial(private val inner: CardInitMaterial) : CardInitMaterialPort {
+private class FfiMaterial(private val inner: CardInitMaterial, private val trusted: ByteArray) : CardInitMaterialPort {
+    override fun keycardWallet(pin: ByteArray): KeycardWalletPort =
+        FfiKeycardWallet(KeycardWalletSetup(inner, pin, trusted))
     override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort = FfiSession(inner.beginWithSetup((setup as FfiSetup).inner))
     override fun account(): CardInitAccount = inner.account()
     override fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort =
         FfiSession(inner.begin(pin, confirmation, kind))
     override fun beginForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardInitSessionPort =
         FfiSession(inner.beginForModel(pin, confirmation, kind, model))
+    override fun cancel() = inner.cancel()
+    override fun close() = inner.close()
+}
+
+private class FfiKeycardWallet(private val inner: KeycardWalletSetup) : KeycardWalletPort {
+    override fun attempted(): Boolean = inner.attempted()
+    override fun write(channel: CardChannel) = CardChannelAdapter(channel).use { inner.write(it) }
+    override fun verify(channel: CardChannel) = CardChannelAdapter(channel).use { inner.verify(it) }
+    override fun retry(pin: ByteArray) = inner.retry(pin)
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }

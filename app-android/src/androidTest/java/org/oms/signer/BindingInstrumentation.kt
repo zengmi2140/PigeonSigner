@@ -40,6 +40,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var keycardRegistrySuite = false
     private var keycardSetupSuite = false
     private var keycardCredentialSuite = false
+    private var keycardWalletSuite = false
     private var keycardUnknownSuite = false
     private var startupUiSuite = false
     private var startupPreferenceScenario: String? = null
@@ -57,6 +58,7 @@ class BindingInstrumentation : HostInstrumentation() {
         keycardRegistrySuite = arguments?.getString("suite") == "keycardregistry"
         keycardSetupSuite = arguments?.getString("suite") == "keycardsetup"
         keycardCredentialSuite = arguments?.getString("suite") == "keycardcredentials"
+        keycardWalletSuite = arguments?.getString("suite") == "keycardwallet"
         keycardUnknownSuite = arguments?.getString("suite") == "keycardunknown"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
@@ -94,6 +96,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (keycardRegistrySuite) {result.putString("result",checkKeycardRegistryUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardSetupSuite) {result.putString("result",checkKeycardSetupUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardCredentialSuite) {result.putString("result",checkKeycardCredentialsUi(this));finish(Activity.RESULT_OK,result);return}
+            if (keycardWalletSuite) {result.putString("result",checkKeycardWalletUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardUnknownSuite) {result.putString("result",checkKeycardUnknownUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}

@@ -194,6 +194,49 @@ impl fmt::Debug for PendingIdentity {
     }
 }
 
+/// Bytes in the BIP39 seed a card may hold.
+pub const BIP39_SEED_LEN: usize = 64;
+
+/// One BIP39 seed waiting for the single LOAD KEY, with the public account the card
+/// must report afterwards.
+///
+/// The seed is the card's only copy until it is sent; the phone keeps it here and in
+/// the caller's initialization handle, and erases it as soon as the write attempt
+/// settles either way.
+pub struct PendingWallet {
+    seed: Zeroizing<[u8; BIP39_SEED_LEN]>,
+    expected: crate::wallet::ExpectedWalletAccount,
+}
+
+impl PendingWallet {
+    pub fn new(
+        seed: Zeroizing<[u8; BIP39_SEED_LEN]>,
+        expected: crate::wallet::ExpectedWalletAccount,
+    ) -> Self {
+        Self { seed, expected }
+    }
+
+    /// The public account and the identity that must be presented, for read-only checks.
+    pub fn expected(&self) -> &crate::wallet::ExpectedWalletAccount {
+        &self.expected
+    }
+
+    pub(crate) fn seed(&self) -> &[u8; BIP39_SEED_LEN] {
+        &self.seed
+    }
+
+    /// Erases the seed now instead of waiting for the drop.
+    pub fn clear(&mut self) {
+        self.seed.zeroize();
+    }
+}
+
+impl fmt::Debug for PendingWallet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use zeroize::{Zeroize, Zeroizing};

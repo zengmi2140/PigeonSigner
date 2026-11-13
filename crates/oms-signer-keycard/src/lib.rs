@@ -27,6 +27,7 @@ mod setup;
 mod signer;
 mod tlv;
 mod trust;
+mod wallet;
 
 pub use authorize::{AuthorizedSession, CardTrust, authorize, authorize_locked};
 pub use backup::{encode_identity_backup, parse_identity_backup};
@@ -39,12 +40,14 @@ pub use identity::{CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, Decla
 pub use info::{APPLICATION_VERSION, ApplicationInfo, ApplicationStatus, Capabilities};
 pub use random::{HKDF_SALT_LEN, RandomError, RandomSource, SystemRandom, handshake_salt};
 pub use secret::{
-    CARD_PIN_LEN, CARD_PUK_LEN, CardPin, CardPuk, SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys,
+    BIP39_SEED_LEN, CARD_PIN_LEN, CARD_PUK_LEN, CardPin, CardPuk, PendingWallet, SESSION_KEY_LEN,
+    SESSION_OKM_LEN, SessionKeys,
 };
 pub use secure_channel::SecureChannel;
 pub use setup::{IdentitySetupStatus, PendingIdentity, verify_identity_write};
 pub use signer::KeycardSigner;
 pub use trust::{TEST_CA_ANCHOR, TrustAnchors};
+pub use wallet::{ExpectedWalletAccount, WalletSetupStatus, verify_wallet};
 
 #[cfg(test)]
 mod account_tests;
@@ -66,3 +69,6 @@ mod select_tests;
 
 #[cfg(test)]
 mod setup_tests;
+
+#[cfg(test)]
+mod wallet_tests;

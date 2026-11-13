@@ -33,6 +33,11 @@ const INS_EXPORT_KEY: u8 = 0xC2;
 const P1_DERIVE_FROM_MASTER: u8 = 0x01;
 const P2_PUBLIC_ONLY: u8 = 0x01;
 const P2_EXTENDED_PUBLIC: u8 = 0x02;
+const INS_LOAD_KEY: u8 = 0xD0;
+/// `LOAD_KEY_P1_SEED` in the pinned applet: the payload is a BIP39 seed.
+const P1_LOAD_KEY_SEED: u8 = 0x03;
+/// The applet answers LOAD KEY with the key UID: SHA-256 of the master public key.
+const KEY_UID_LEN: usize = 32;
 
 /// Which cards this session may authorize before a PIN is sent.
 pub struct CardTrust<'a> {
@@ -163,6 +168,31 @@ impl AuthorizedSession {
         };
         let account = self.export(children, true)?;
         assemble(&master, &parent, &account, path)
+    }
+
+    /// Reads one compressed public key without its chain code.
+    pub(crate) fn read_public_key(
+        &mut self,
+        path: &DerivationPath,
+    ) -> Result<[u8; COMPRESSED_PUBLIC_KEY_LEN], KeycardError> {
+        Ok(*self.export(path.children(), false)?.public_key())
+    }
+
+    /// Sends the one LOAD KEY that installs a BIP39 seed as the master key.
+    ///
+    /// Needs a verified PIN, which the applet enforces. The response is the key UID the
+    /// applet computed from the master public key it now holds; a card that answers
+    /// anything else has produced an unusable result and must not be retried here.
+    pub(crate) fn load_seed(&mut self, seed: &[u8]) -> Result<[u8; KEY_UID_LEN], KeycardError> {
+        let response = self
+            .channel
+            .exchange([0x80, INS_LOAD_KEY, P1_LOAD_KEY_SEED, 0], seed)?;
+        if response.len() != KEY_UID_LEN {
+            return Err(KeycardError::InvalidResponse);
+        }
+        let mut key_uid = [0u8; KEY_UID_LEN];
+        key_uid.copy_from_slice(&response);
+        Ok(key_uid)
     }
 
     /// Signs one digest with the key derived at `path`.

@@ -4,8 +4,18 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardInitAccount
+import org.oms.signer.bindings.CardInitBackupEntry
+import org.oms.signer.bindings.CardInitCardState
+import org.oms.signer.bindings.CardInitException
+import org.oms.signer.bindings.CardInitMaterial
+import org.oms.signer.bindings.CardInitOutcome
+import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.KeycardWalletStatus
+import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.KeycardCredentialStatus
 import org.oms.signer.bindings.KeycardSetupStatus
 import org.oms.signer.bindings.SessionException
@@ -226,6 +236,200 @@ private class CredentialTestChannel : CardChannel {
 private fun newCredentialFlow(port: CredentialTestPort): Pair<KeycardCredentialsFlow, CredentialTestHost> {
     val host = CredentialTestHost()
     return KeycardCredentialsFlow("02".repeat(33).toByteArray(), host, create = { _, _ -> port }) to host
+}
+
+
+
+// Keycard wallet flow: the existing generation/import flow prepares the backup, then one
+// LOAD KEY writes it and the account readback decides the result.
+
+private class WalletTestPort(
+    var writeAction: () -> Unit = {},
+    var verifyHasWallet: Boolean = true,
+    var retryAction: () -> Unit = {},
+) : KeycardWalletPort {
+    var attempted = false
+    var writes = 0
+    var verifies = 0
+    var retries = 0
+    var cancelled = false
+    var closed = false
+    override fun attempted() = attempted
+    override fun write(channel: CardChannel): KeycardWalletStatus {
+        writes++
+        writeAction()
+        return KeycardWalletStatus(true)
+    }
+    override fun verify(channel: CardChannel): KeycardWalletStatus {
+        verifies++
+        return KeycardWalletStatus(verifyHasWallet)
+    }
+    override fun retry(pin: ByteArray) {
+        retries++
+        check(pin.size == 6)
+        retryAction()
+    }
+    override fun cancel() { cancelled = true }
+    override fun close() { closed = true }
+}
+
+private class WalletTestMaterial(private val port: WalletTestPort) : CardInitMaterialPort {
+    var seeds = 0
+    override fun keycardWallet(pin: ByteArray): KeycardWalletPort {
+        check(pin.size == 6)
+        seeds++
+        return port
+    }
+    override fun account() = CardInitAccount(AppNetwork.BITCOIN, 0u, "m/84h/0h/0h",
+        byteArrayOf(0x34, 0x42, 0x19, 0x3e), "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
+        ByteArray(33) { if (it == 0) 0x03 else 0x30 })
+    override fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind) = error("not used")
+    override fun cancel() {}
+    override fun close() {}
+}
+
+private class WalletTestBackup(private val material: CardInitMaterialPort) : CardInitBackupPort {
+    override fun beginWords(count: Int) = Unit
+    override fun replaceWord(position: Int, index: Int) = Unit
+    override fun wordAt(position: Int) = 0
+    override fun pushWord(index: Int) = Unit
+    override fun popWord() = Unit
+    override fun clearWords() = Unit
+    override fun finishWords() = Unit
+    override fun wordCount() = 12
+    override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt) = material
+    override fun cancel() {}
+    override fun close() {}
+}
+
+private class WalletTestPorts(private val backup: CardInitBackupPort) : CardInitPorts {
+    override fun generate(wordCount: Int): CardInitGenerationPort = error("not used")
+    override fun backupEntry(): CardInitBackupPort = backup
+    override fun inspect(channel: CardChannel): CardInitCardState = error("not used")
+    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = error("not used")
+}
+
+private class WalletTestHost : CardInitHost {
+    var view = CardInitView()
+    var left = false
+    var ended = false
+    override fun checkOwner() = Unit
+    override fun available() = true
+    override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) = done(runCatching(work))
+    override fun publish(view: CardInitView) { this.view = view }
+    override fun leave() { left = true }
+    override fun end() { ended = true }
+}
+
+private class WalletTestChannel : CardChannel {
+    override fun transmit(apdu: ByteArray): ByteArray = error("not used by this state-machine test")
+    override fun isConnected() = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() = Unit
+}
+
+private class WalletFlowRig(port: WalletTestPort) {
+    val material = WalletTestMaterial(port)
+    val backup = WalletTestBackup(material)
+    val host = WalletTestHost()
+    val flow = CardInitFlow(WalletTestPorts(backup), host, AppNetwork.BITCOIN, CardModel.KEYCARD4)
+
+    fun reachFingerprint() {
+        flow.start(List(2048) { "w$it" })
+        check(host.view.stage == CardInitStage.SOURCE && host.view.model == CardModel.KEYCARD4)
+        flow.chooseBackup()
+        check(host.view.stage == CardInitStage.BACKUP_ENTRY)
+        flow.showScanner()
+        check(host.view.stage == CardInitStage.BACKUP_SCAN)
+        flow.acceptScannedBackup(backup)
+        check(host.view.stage == CardInitStage.PASSPHRASE_CHOICE)
+        flow.skipPassphrase()
+        check(host.view.stage == CardInitStage.FINGERPRINT)
+    }
+
+    fun reachWrite() {
+        reachFingerprint()
+        flow.confirmFingerprint()
+        check(host.view.stage == CardInitStage.PIN && host.view.pinKind == CardInitPinKind.EXISTING)
+        flow.submitPin("246810".toByteArray())
+        check(host.view.stage == CardInitStage.WRITE && host.view.waitingForTap)
+    }
+
+    fun tap() = flow.onChannel(WalletTestChannel(), host.view.tapToken)
+}
+
+private fun checkKeycardWalletFlow() {
+    // One write, one readback, then the result page.
+    val port = WalletTestPort()
+    val rig = WalletFlowRig(port)
+    rig.reachWrite()
+    check(rig.material.seeds == 1)
+    rig.tap()
+    check(port.writes == 1 && rig.host.view.stage == CardInitStage.RESULT)
+    check(rig.host.view.outcome == CardInitOutcome.READBACK_MATCHED)
+    check(rig.flow.current.stage == CardInitStage.RESULT)
+    val handles = rig.flow.close()
+    check(CardInitFlow.disposeAllChecked(handles))
+    check(port.cancelled && port.closed)
+
+    // A lost write result only offers the read-only check; the seed is never sent twice.
+    val unknownPort = WalletTestPort()
+    unknownPort.writeAction = {
+        unknownPort.attempted = true
+        throw CardInitException.CardChannelFailed()
+    }
+    val unknown = WalletFlowRig(unknownPort)
+    unknown.reachWrite()
+    unknown.tap()
+    check(unknownPort.writes == 1 && unknown.host.view.stage == CardInitStage.VERIFY && unknown.host.view.waitingForTap)
+    check(unknown.material.seeds == 1)
+    unknown.tap()
+    check(unknownPort.writes == 1 && unknownPort.verifies == 1 && unknown.host.view.stage == CardInitStage.RESULT)
+    unknown.flow.close()
+
+    // A read-only check that finds no wallet stops without rewriting.
+    val emptyPort = WalletTestPort(verifyHasWallet = false)
+    emptyPort.writeAction = {
+        emptyPort.attempted = true
+        throw CardInitException.CardChannelFailed()
+    }
+    val empty = WalletFlowRig(emptyPort)
+    empty.reachWrite()
+    empty.tap()
+    empty.tap()
+    check(empty.host.view.stage == CardInitStage.STOPPED)
+    check(empty.host.view.notice?.problem == CardInitProblem.WALLET_NOT_WRITTEN)
+    check(emptyPort.writes == 1)
+    empty.flow.close()
+
+    // A refused PIN returns to the keyboard and is replaced, never reused.
+    val refusedPort = WalletTestPort()
+    refusedPort.writeAction = { throw CardInitException.WrongPin(2u) }
+    val refused = WalletFlowRig(refusedPort)
+    refused.reachWrite()
+    refused.tap()
+    check(refused.host.view.stage == CardInitStage.PIN && refused.host.view.notice?.problem == CardInitProblem.WRONG_PIN)
+    refused.flow.submitPin("135790".toByteArray())
+    check(refusedPort.retries == 1 && refused.material.seeds == 1)
+    check(refused.host.view.stage == CardInitStage.WRITE && refused.host.view.waitingForTap)
+    refused.flow.close()
+
+    // A card that already holds a wallet is refused without a retry page.
+    val seededPort = WalletTestPort(writeAction = { throw CardInitException.AlreadySeeded() })
+    val seeded = WalletFlowRig(seededPort)
+    seeded.reachWrite()
+    seeded.tap()
+    check(seeded.host.view.stage == CardInitStage.STOPPED && seeded.host.view.notice?.problem == CardInitProblem.ALREADY_SEEDED)
+    check(seededPort.writes == 1)
+    seeded.flow.close()
+
+    // Leaving the flow before the tap erases the wallet setup.
+    val cancelPort = WalletTestPort()
+    val cancelled = WalletFlowRig(cancelPort)
+    cancelled.reachWrite()
+    val cancelledHandles = cancelled.flow.close()
+    check(CardInitFlow.disposeAllChecked(cancelledHandles))
+    check(cancelPort.cancelled && cancelPort.writes == 0)
 }
 
 private fun checkCredentialFlow() {
@@ -569,5 +773,6 @@ fun main() = runBlocking {
         testKey.delete()
     }
     checkCredentialFlow()
-    println("PASS: Keycard identity setup, credential flow, read-only recovery, registry failures and unknown-card authorization")
+    checkKeycardWalletFlow()
+    println("PASS: Keycard identity setup, credential and wallet flows, read-only recovery, registry failures and unknown-card authorization")
 }

@@ -46,6 +46,12 @@ pub enum KeycardError {
     AlreadyInitialized,
     #[error("the card holds no PIN to verify")]
     NotInitialized,
+    #[error("the card already holds a wallet")]
+    AlreadySeeded,
+    #[error("the card readback differs from the expected account")]
+    ReadbackMismatch,
+    #[error("the expected account is invalid")]
+    InvalidExpectedAccount,
     #[error("the card rejected the PIN and {remaining} tries remain")]
     WrongPin { remaining: u8 },
     #[error("the card PIN is blocked")]

@@ -728,7 +728,7 @@ private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
 /** The production ports over the host Rust library: public A-014 vector backup and a fresh generation. */
 private fun rustPorts(words: List<String>) {
     val host = FakeHost()
-    val ports = object : CardInitPorts by FfiCardInitPorts {
+    val ports = object : CardInitPorts by FfiCardInitPorts() {
         override fun inspect(channel: CardChannel): CardInitCardState {
             channel.close()
             return CardInitCardState.NEEDS_SETUP
@@ -813,7 +813,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             outcome = if (route == "unknown") CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP else CardInitOutcome.READBACK_MATCHED,
         )
         // Seed the cleanup boundary with public words and a real Rust PIN handle.
-        val backup = FfiCardInitPorts.backupEntry()
+        val backup = FfiCardInitPorts().backupEntry()
         backup.beginWords(12)
         repeat(11) { backup.pushWord(0) }
         backup.pushWord(3)
@@ -890,9 +890,9 @@ private fun v16SetupOwnershipCheck(classpath: String) {
             val pin = testPin()
             val confirmation = testPin()
             val setup = try {
-                FfiCardInitPorts.setupForModel(pin, confirmation, CardInitPinKind.NEW, CardModel.SATOCHIP_V0_16)
+                FfiCardInitPorts().setupForModel(pin, confirmation, CardInitPinKind.NEW, CardModel.SATOCHIP_V0_16)
             } finally { pin.close(); confirmation.close() }
-            val backup = FfiCardInitPorts.backupEntry()
+            val backup = FfiCardInitPorts().backupEntry()
             try {
                 setup.confirmRisk(true)
                 check(setup.connect(simulator.tap()) == CardInitStep.AWAITING_IDENTITY)
@@ -925,7 +925,7 @@ private fun v16SetupOwnershipCheck(classpath: String) {
 private fun v16SimulatorCheck(words: List<String>, classpath: String) {
     CardInitSimulator(classpath).use { simulator ->
         val host = FakeHost()
-        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
+        val flow = CardInitFlow(FfiCardInitPorts(), host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
         flow.start(words)
         flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.PIN)
@@ -986,7 +986,7 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
         val invalid = scenario == 2
         CardInitSimulator(classpath).use { simulator ->
             val host = FakeHost()
-            val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
+            val flow = CardInitFlow(FfiCardInitPorts(), host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
             flow.start(words)
             flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
             flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()

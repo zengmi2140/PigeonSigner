@@ -269,7 +269,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
             override fun end() = Unit
             fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
         }
-        val flow = CardInitFlow(FfiCardInitPorts, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
+        val flow = CardInitFlow(FfiCardInitPorts(), host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
         flow.start(words); flow.waitForTap(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
         flow.acceptRisk(); host.drain(); flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()

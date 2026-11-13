@@ -59,17 +59,25 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
     CardInitStage.BACKUP_SCAN -> "扫描 SeedQR"
     CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "密码短语"
     CardInitStage.IDENTIFY, CardInitStage.SEEDED -> "初始化卡片"
+    CardInitStage.VERIFY -> "核对卡片钱包"
     CardInitStage.PIN -> if (view.pinKind == CardInitPinKind.NEW) "设置 PIN" else "输入 PIN"
     CardInitStage.CONFIRM -> if (view.setupComplete) "写入助记词" else "确认设置"
-    CardInitStage.WRITE -> if (view.setupComplete) "写入助记词" else "设置 PIN"
+    CardInitStage.WRITE -> when {
+        view.model == org.oms.signer.bindings.CardModel.KEYCARD4 -> "写入钱包"
+        view.setupComplete -> "写入助记词"
+        else -> "设置 PIN"
+    }
     CardInitStage.SETUP_DONE -> "PIN 已设置"
     CardInitStage.SOURCE -> "选择备份"
     CardInitStage.WORD_COUNT -> "选择词数"
     CardInitStage.BACKUP_ENTRY -> "导入备份"
     CardInitStage.FINGERPRINT -> "写入助记词"
-    CardInitStage.RESULT -> "初始化完成"
-    CardInitStage.STOPPED -> if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)
-        "写入结果未知" else "初始化已停止"
+    CardInitStage.RESULT -> if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "钱包已写入" else "初始化完成"
+    CardInitStage.STOPPED -> when {
+        view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP -> "写入结果未知"
+        view.model == org.oms.signer.bindings.CardModel.KEYCARD4 -> "钱包设置已停止"
+        else -> "初始化已停止"
+    }
 }
 
 private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
@@ -144,7 +152,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 instruction = "贴回刚才识别的同一张卡。",
                 placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
                 animate = visible && state.foreground && !state.endConfirmation)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
         }
         CardInitStage.WORD_COUNT -> InitPage {
             CardInstruction("生成后请完整抄写，并按顺序重新输入核对。")
@@ -194,14 +202,14 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             Spacer(Modifier.weight(1f))
             CardInstruction("第 ${view.position + 1} / ${view.wordCount} 词", center = true)
             Progress(view.position.toFloat() / view.wordCount)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
             WordKeypad(WordKeys(view.position, view.prefixLength, view.inputRevision, enabled, view.position > 0,
                 flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord), words)
             Quiet("重新查看助记词", enabled = enabled, onClick = flow::startDisplay)
         }
         CardInitStage.BACKUP_ENTRY -> InitPage {
             CardInstruction("请在无人窥视的环境中操作。", center = true)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
             Column {
                 ListRow(IconKind.SCAN, "扫描 SeedQR", "SeedQR 或 CompactSeedQR",
                     enabled = enabled && cameraPermission.granted, onClick = flow::showScanner)
@@ -218,7 +226,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 WordKeys(view.editingPosition ?: view.enteredWords, view.prefixLength, view.inputRevision, enabled,
                     view.enteredWords > 0 && view.editingPosition == null,
                     flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord),
-                words, view.notice?.let(::cardInitNoticeMessage), header = { CardInitProgress(view) }, foot = {
+                words, view.notice?.let { cardInitNoticeMessage(it, view.model) }, header = { CardInitProgress(view) }, foot = {
                     if (controls.complete && controls.pendingTarget == null) {
                         Primary("确认并校验", enabled = enabled, onClick = flow::confirmBackupWords)
                         Ghost("撤销最后一词", enabled = enabled, onClick = flow::undoWord)
@@ -264,7 +272,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             Page(compactHeight = 700.dp * LocalDensity.current.fontScale, head = { CardInitProgress(view) }, foot = {
                 CardActionTitle(if (repeat) "再次输入同一个密码短语" else "输入密码短语", center = true)
                 if (!repeat) Tiny("仅在本次会话使用，不保存到手机。", center = true)
-                view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
                 PassphraseKeypad(PassphraseKeys(view.passphraseLength, view.unicodeDigits, enabled && !view.passphraseReviewing,
                     flow::typeScalar, flow::deleteScalar, flow::typeUnicodeDigit, flow::deleteUnicodeDigit,
                     flow::commitUnicode, flow::clearPassphrase, flow::backFromPassphrase, inputContext = view.stage, revision = view.passphraseRevision, read = flow::readPassphrase))
@@ -278,8 +286,11 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) {
                 Tiny("贴回刚才识别的同一张卡。写入后会读回并核对账户。", center = true)
             }
-            Primary(if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) "指纹一致，贴卡写入"
-                else "指纹一致，继续识别卡片", enabled = enabled, onClick = flow::confirmFingerprint)
+            Primary(when {
+                view.model == org.oms.signer.bindings.CardModel.KEYCARD4 -> "指纹一致，输入 PIN"
+                view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 -> "指纹一致，贴卡写入"
+                else -> "指纹一致，继续识别卡片"
+            }, enabled = enabled, onClick = flow::confirmFingerprint)
             Quiet("不一致，重新输入备份", enabled = enabled, onClick = flow::rejectFingerprint)
         }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +306,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }) {
                 CardInstruction("准备一张来自可信来源的兼容空白卡。")
                 HintCard("本应用不验证卡片来源。", fontSize = 16.sp)
-                view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
                 if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, fontSize = 16.sp) }
             }
         } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别", "请将卡片贴近手机背部 NFC 区域。",
@@ -326,9 +337,11 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 submitLabel = if (newPin && !view.pinConfirming) "下一步" else "确认 PIN",
                 notice = { CardInitProgress(view) },
                 inputPrompt = {
-                    view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+                    view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
                     if (newPin) CardActionTitle(pinTitle, center = true)
-                    if (!newPin) CardInstruction("输入这张卡片的 PIN，4–16 位数字。", center = true)
+                    if (!newPin) CardInstruction(
+                        if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "输入这张卡片的 6 位 PIN。"
+                        else "输入这张卡片的 PIN，4–16 位数字。", center = true)
                     else if (!view.pinConfirming) Tiny("4–16 位数字，遗忘或锁定后无法解锁。", center = true)
                 },
             )
@@ -367,8 +380,16 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
         } else TapStage(view, nfcState, flow, enabled, nfcReady,
             if (view.setupComplete) "贴卡写入" else "贴卡设置",
-            if (view.setupComplete) "写入备份并核对账户。贴回刚才识别的同一张卡。"
+            if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "写入助记词并读回账户。请贴这张已登记的卡。"
+            else if (view.setupComplete) "写入备份并核对账户。贴回刚才识别的同一张卡。"
             else "完成 PIN 设置并核对卡片，不会写入种子。",
+            animate = visible && state.foreground && !state.endConfirmation)
+        CardInitStage.VERIFY -> if (view.writing) InitPage(center = true) {
+            TapWaiting("", title = "保持贴合", placement = CardTapPlacement.ATTACHED,
+                instruction = "正在只读核对卡片账户。")
+            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
+        } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡核对",
+            "写入结果未知。请贴同一张卡，用新通道只读核对；不会再次发送助记词。",
             animate = visible && state.foreground && !state.endConfirmation)
         CardInitStage.RESULT -> InitPage(center = true, foot = {
             Primary("返回卡片钱包", enabled = enabled, onClick = session::finishCardInit)
@@ -381,11 +402,11 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             BigMark(Mark.ALERT)
             if (view.outcome == org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP) {
                 HintCard("写入命令已发出，但未完成读回。请保留助记词备份。", kind = HintKind.DANGER)
-                Disclosure("查看详情", listOfNotNull(view.notice?.let { cardInitNoticeMessage(it) },
-                    cardInitOutcomeMessage(view.outcome), CARD_INIT_CANCEL_NOTE), dropdown = true)
+                Disclosure("查看详情", listOfNotNull(view.notice?.let { cardInitNoticeMessage(it, view.model) },
+                    cardInitOutcomeMessage(view.outcome, view.model), CARD_INIT_CANCEL_NOTE), dropdown = true)
             } else {
-                view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER) }
-                HintCard(cardInitOutcomeMessage(view.outcome), kind = HintKind.WARNING)
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER) }
+                HintCard(cardInitOutcomeMessage(view.outcome, view.model), kind = HintKind.WARNING)
                 Tiny(CARD_INIT_CANCEL_NOTE)
             }
         }
@@ -401,24 +422,27 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         Page(centerBody = true, head = { CardInitProgress(view) }, foot = { Ghost("取消", enabled = enabled, onClick = flow::stopWaiting) }) {
             val message = nfcHint ?: if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status)
             TapWaiting(message, title = action, instruction = instruction, animate = animate)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
         }
         return
     }
     Page(centerBody = true, head = { CardInitProgress(view) }, foot = { Primary(action, enabled = enabled && nfcReady, onClick = flow::waitForTap) }) {
-        view.notice?.let { HintCard(cardInitNoticeMessage(it), kind = HintKind.DANGER, fontSize = 16.sp) }
+        view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
         nfcHint?.let { HintCard(it, fontSize = 16.sp) }
         TapWaiting("", title = action, placement = CardTapPlacement.READY, instruction = instruction, animate = animate)
     }
 }
 
-private fun cardInitProgressStep(view: CardInitView): Int? = when (view.stage) {
+private fun cardInitProgressStep(view: CardInitView): Int? = when {
+    view.model == org.oms.signer.bindings.CardModel.KEYCARD4 -> null
+    else -> when (view.stage) {
     CardInitStage.IDENTIFY, CardInitStage.PIN, CardInitStage.CONFIRM, CardInitStage.WRITE ->
         if (view.setupComplete) 3 else 1
     CardInitStage.SETUP_DONE -> 1
     CardInitStage.RESULT, CardInitStage.FINGERPRINT -> 3
     CardInitStage.STOPPED, CardInitStage.SEEDED -> null
     else -> 2
+    }
 }
 
 @Composable private fun CardInitProgress(view: CardInitView) {

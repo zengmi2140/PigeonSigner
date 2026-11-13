@@ -10,6 +10,7 @@ import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardRandomAvailability
+import org.oms.signer.bindings.KeycardWalletStatus
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.SecretPassphrase
@@ -74,7 +75,17 @@ internal interface CardInitBackupPort : AutoCloseable {
     fun cancel()
 }
 
+/** One Keycard wallet write; the FFI holds the seed, PIN and public expectation. */
+internal interface KeycardWalletPort : AutoCloseable {
+    fun attempted(): Boolean
+    fun write(channel: CardChannel): KeycardWalletStatus
+    fun verify(channel: CardChannel): KeycardWalletStatus
+    fun retry(pin: ByteArray)
+    fun cancel()
+}
+
 internal interface CardInitMaterialPort : AutoCloseable {
+    fun keycardWallet(pin: ByteArray): KeycardWalletPort = error("unsupported profile")
     fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort = error("unsupported profile")
     fun account(): CardInitAccount
     fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort
@@ -112,13 +123,14 @@ enum class CardInitStage {
     SOURCE, SETUP_DONE, CARD_ENTROPY, CARD_ENTROPY_NOTICE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
     BACKUP_ENTRY, BACKUP_WORDS, BACKUP_SCAN,
     PASSPHRASE_CHOICE, PASSPHRASE, PASSPHRASE_REPEAT, FINGERPRINT,
-    IDENTIFY, SEEDED, PIN, CONFIRM, WRITE, RESULT, STOPPED,
+    IDENTIFY, SEEDED, PIN, CONFIRM, WRITE, VERIFY, RESULT, STOPPED,
 }
 
 enum class CardInitProblem {
     RANDOM_UNAVAILABLE, BACKUP_MISMATCH, INVALID_CHECKSUM, INVALID_WORD, INVALID_CODEPOINT,
     INVALID_PASSPHRASE, PASSPHRASE_MISMATCH, INVALID_PIN, PIN_MISMATCH, WRONG_PIN, PIN_BLOCKED,
     CARD_STATE_CHANGED, CHANNEL_LOST, ALREADY_SEEDED, PARTIAL_SETUP, READBACK_MISMATCH,
+    WALLET_NOT_WRITTEN,
     IDENTITY_FAILED, APPLET_UNAVAILABLE, UNSUPPORTED_VERSION, VERSION_MISMATCH, NFC_DISABLED, TWO_FACTOR, SECURITY_FAILURE,
     RISK_DECLINED, SETUP_RESULT_UNKNOWN, INTERNAL,
 }
@@ -188,6 +200,7 @@ class CardInitFlow internal constructor(
     private var backup: CardInitBackupPort? = null
     private var material: CardInitMaterialPort? = null
     private var session: CardInitSessionPort? = null
+    private var wallet: KeycardWalletPort? = null
     private var setupSession: CardSetupPort? = null
     private var retryingRandom = false
     private var freshRandom = false
@@ -215,7 +228,9 @@ class CardInitFlow internal constructor(
         closed = false
         epoch++
         inFlight = false
-        publish(CardInitView(stage = CardInitStage.IDENTIFY, model = model))
+        val keycard = model == CardModel.KEYCARD4
+        publish(CardInitView(stage = if (keycard) CardInitStage.SOURCE else CardInitStage.IDENTIFY,
+            model = model, setupComplete = keycard))
     }
 
     /** Backup entry canvas read; -1 outside the entry page or past the entered words. */
@@ -235,7 +250,7 @@ class CardInitFlow internal constructor(
     // Source choice.
     fun chooseGenerate() {
         if (!ready(CardInitStage.SOURCE) || (!view.setupComplete && view.cardRandom == null)) return
-        if (model == CardModel.SATOCHIP_V0_12) {
+        if (model != CardModel.SATOCHIP_V0_16) {
             publish(view.copy(stage = CardInitStage.WORD_COUNT, source = CardInitSource.GENERATE, notice = null))
         } else {
             val setup = setupSession ?: return
@@ -312,7 +327,7 @@ class CardInitFlow internal constructor(
     }
 
     fun changeWordCount() {
-        if (model == CardModel.SATOCHIP_V0_12 && ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
+        if (model != CardModel.SATOCHIP_V0_16 && ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
     }
 
     fun startDisplay() {
@@ -701,7 +716,8 @@ class CardInitFlow internal constructor(
             result.onSuccess { handle ->
                 generation = null
                 dispose(current)
-                acceptMaterial(handle, used, CardInitStage.IDENTIFY)
+                acceptMaterial(handle, used,
+                    if (model == CardModel.KEYCARD4) CardInitStage.FINGERPRINT else CardInitStage.IDENTIFY)
             }.onFailure { failure ->
                 when (failure) {
                     is CardInitException.PassphraseMismatch -> reenterPassphrase(CardInitProblem.PASSPHRASE_MISMATCH)
@@ -766,7 +782,8 @@ class CardInitFlow internal constructor(
 
     fun confirmFingerprint() {
         if (!ready(CardInitStage.FINGERPRINT)) return
-        if (model == CardModel.SATOCHIP_V0_16) prepareWrite(confirmedWrite = true)
+        if (model == CardModel.KEYCARD4) showPin(CardInitPinKind.EXISTING, null, null)
+        else if (model == CardModel.SATOCHIP_V0_16) prepareWrite(confirmedWrite = true)
         else publish(view.copy(stage = CardInitStage.IDENTIFY, notice = null))
     }
 
@@ -824,8 +841,9 @@ class CardInitFlow internal constructor(
 
     // Card taps.
     fun waitForTap() {
-        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE) || (retryingRandom && (ready(CardInitStage.CARD_ENTROPY_NOTICE) || ready(CardInitStage.CARD_ENTROPY)))) || view.waitingForTap ||
-            session == null && setupSession == null && view.stage == CardInitStage.WRITE) return
+        if (!(ready(CardInitStage.IDENTIFY) || ready(CardInitStage.WRITE) || ready(CardInitStage.VERIFY) ||
+                (retryingRandom && (ready(CardInitStage.CARD_ENTROPY_NOTICE) || ready(CardInitStage.CARD_ENTROPY)))) || view.waitingForTap ||
+            session == null && setupSession == null && wallet == null && view.stage == CardInitStage.WRITE) return
         tapCounter++
         publish(view.copy(waitingForTap = true, tapToken = tapCounter))
     }
@@ -844,14 +862,17 @@ class CardInitFlow internal constructor(
     fun onChannel(channel: CardChannel, token: Long) {
         host.checkOwner()
         if (closed || inFlight || !view.waitingForTap || token != view.tapToken || !host.available() ||
-            view.stage !in setOf(CardInitStage.IDENTIFY, CardInitStage.WRITE, CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE)) {
+            view.stage !in setOf(CardInitStage.IDENTIFY, CardInitStage.WRITE, CardInitStage.VERIFY, CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE)) {
             channel.close()
             return
         }
         tapCounter++
         if (view.stage == CardInitStage.IDENTIFY) identify(channel)
+        else if (view.stage == CardInitStage.VERIFY) walletVerify(channel)
         else if (view.stage in setOf(CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE) && retryingRandom) retryRandomTap(channel)
-        else if (!view.setupComplete && setupSession != null) setupCard(channel) else write(channel)
+        else if (!view.setupComplete && setupSession != null) setupCard(channel)
+        else if (model == CardModel.KEYCARD4) walletWrite(channel)
+        else write(channel)
     }
 
     private fun identify(channel: CardChannel) {
@@ -894,6 +915,10 @@ class CardInitFlow internal constructor(
             host.checkOwner()
             if (!ready(CardInitStage.PIN)) return false
             val kind = view.pinKind ?: return false
+            if (model == CardModel.KEYCARD4) {
+                submitKeycardPin(bytes)
+                return false
+            }
             val pin = try { pendingCardPinClearing(bytes, model) } catch (_: Exception) {
                 publish(view.copy(pinRevision = view.pinRevision + 1, notice = CardInitNotice(CardInitProblem.INVALID_PIN)))
                 return false
@@ -1072,6 +1097,109 @@ class CardInitFlow internal constructor(
         }
     }
 
+    /** Creates the one wallet setup for the entered PIN, or replaces a PIN the card refused. */
+    private fun submitKeycardPin(bytes: ByteArray) {
+        val handle = material
+        if (handle == null) {
+            showPin(CardInitPinKind.EXISTING, null, CardInitNotice(CardInitProblem.PIN_MISMATCH))
+            return
+        }
+        val existing = wallet
+        if (existing != null) {
+            val pin = bytes.copyOf()
+            launch(work = { existing.retry(pin) }, cleanup = { pin.fill(0) }) { result ->
+                result.onSuccess { waitForWrite() }.onFailure { failure ->
+                    if (failure is CardInitException.InvalidPin) showPin(CardInitPinKind.EXISTING, null, CardInitNotice(CardInitProblem.INVALID_PIN))
+                    else stop(failure)
+                }
+            }
+            return
+        }
+        // The FFI constructor validates the PIN and takes the seed synchronously; no I/O here.
+        val port = try {
+            handle.keycardWallet(bytes)
+        } catch (failure: Exception) {
+            if (failure is CardInitException.InvalidPin) showPin(CardInitPinKind.EXISTING, null, CardInitNotice(CardInitProblem.INVALID_PIN))
+            else stop(failure)
+            return
+        }
+        wallet = port
+        waitForWrite()
+    }
+
+    private fun waitForWrite() {
+        tapCounter++
+        publish(view.copy(stage = CardInitStage.WRITE, pinRevision = view.pinRevision + 1, pinKind = CardInitPinKind.EXISTING,
+            waitingForTap = true, tapToken = tapCounter, notice = null))
+    }
+
+    private fun walletWrite(channel: CardChannel) {
+        val current = wallet ?: run { channel.close(); return }
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true, notice = null))
+        launch(work = { current.write(channel) }, refused = { channel.close() }) { result ->
+            result.onSuccess { status -> walletSettled(status.hasWallet) }
+                .onFailure { failure -> keycardWriteFailed(current, failure) }
+        }
+    }
+
+    private fun keycardWriteFailed(current: KeycardWalletPort, failure: Throwable) {
+        if (current.attempted()) {
+            // The seed was sent once; only a new read-only authorization may prove the result.
+            publish(view.copy(stage = CardInitStage.VERIFY, writing = false, waitingForTap = false,
+                notice = CardInitNotice(CardInitProblem.CHANNEL_LOST)))
+            waitForTap()
+            return
+        }
+        when (failure) {
+            // Nothing was sent, but the PIN was refused: the user must enter a different one.
+            is CardInitException.WrongPin, is CardInitException.InvalidPin -> publish(view.copy(
+                stage = CardInitStage.PIN, writing = false, waitingForTap = false,
+                pinRevision = view.pinRevision + 1, notice = noticeFor(failure)))
+            // Nothing was sent and the same PIN may be used with the right card.
+            is CardInitException.InvalidCardIdentity, is CardInitException.CardChannelFailed -> publish(view.copy(
+                stage = CardInitStage.WRITE, writing = false, waitingForTap = false, notice = noticeFor(failure)))
+            else -> stop(failure)
+        }
+    }
+
+    private fun walletVerify(channel: CardChannel) {
+        val current = wallet ?: run { channel.close(); return }
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true, notice = null))
+        launch(work = { current.verify(channel) }, refused = { channel.close() }) { result ->
+            result.onSuccess { status -> walletSettled(status.hasWallet) }
+                .onFailure { failure ->
+                    if (failure is CardInitException.CardChannelFailed) {
+                        publish(view.copy(stage = CardInitStage.VERIFY, writing = false, waitingForTap = false,
+                            notice = noticeFor(failure)))
+                    } else walletStop(failure)
+                }
+        }
+    }
+
+    /** The seed was sent once and the read-only check did not prove it: keep the backup. */
+    private fun walletStop(failure: Throwable) {
+        val current = wallet
+        wallet = null
+        current?.let { runCatching { it.cancel() }; dispose(it) }
+        discardMaterial()
+        publish(view.copy(stage = CardInitStage.STOPPED, writing = false, waitingForTap = false,
+            notice = noticeFor(failure), outcome = CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP))
+    }
+
+    private fun walletSettled(hasWallet: Boolean) {
+        val current = wallet
+        wallet = null
+        current?.let(::dispose)
+        discardMaterial()
+        if (!hasWallet) {
+            publish(view.copy(stage = CardInitStage.STOPPED, writing = false, waitingForTap = false,
+                notice = CardInitNotice(CardInitProblem.WALLET_NOT_WRITTEN), outcome = CardInitOutcome.SEED_NOT_SENT))
+            return
+        }
+        publish(view.copy(stage = CardInitStage.RESULT, writing = false, waitingForTap = false,
+            outcome = CardInitOutcome.READBACK_MATCHED, notice = null))
+    }
+
     private fun write(channel: CardChannel) {
         val current = session ?: run { channel.close(); return }
         val connectedBefore = sessionConnected
@@ -1187,7 +1315,7 @@ class CardInitFlow internal constructor(
             CardInitStage.PASSPHRASE_CHOICE -> if (view.source == CardInitSource.GENERATE) startReentry() else return false
             CardInitStage.PIN -> identifyAgain()
             CardInitStage.IDENTIFY -> if (view.waitingForTap) stopWaiting() else return false
-            CardInitStage.WRITE -> if (view.waitingForTap) stopWaiting() else return false
+            CardInitStage.WRITE, CardInitStage.VERIFY -> if (view.waitingForTap) stopWaiting() else return false
             else -> return false
         }
         return true
@@ -1203,8 +1331,8 @@ class CardInitFlow internal constructor(
         clearFirstPin()
         clearShownWords()
         backupWords?.close(); backupWords = null
-        val handles = listOfNotNull<AutoCloseable>(session, setupSession, material, backup, generation)
-        session = null; setupSession = null; material = null; backup = null; generation = null
+        val handles = listOfNotNull<AutoCloseable>(session, wallet, setupSession, material, backup, generation)
+        session = null; wallet = null; setupSession = null; material = null; backup = null; generation = null
         view = CardInitView()
         return handles
     }
@@ -1233,6 +1361,8 @@ class CardInitFlow internal constructor(
         val entered = backup; backup = null
         generated?.let(::dispose); entered?.let(::dispose)
         discardMaterial()
+        val activeWallet = wallet; wallet = null
+        activeWallet?.let { runCatching { it.cancel() }; dispose(it) }
         val active = session; session = null
         val setup = setupSession; setupSession = null
         setup?.let(::dispose)
@@ -1287,6 +1417,7 @@ class CardInitFlow internal constructor(
         private fun revokeChecked(handle: AutoCloseable) {
             when (handle) {
                 is CardInitSessionPort -> handle.cancel()
+                is KeycardWalletPort -> handle.cancel()
                 is CardSetupPort -> handle.cancel()
                 is CardInitMaterialPort -> handle.cancel()
                 is CardInitBackupPort -> handle.cancel()
@@ -1340,7 +1471,7 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
     else -> CardInitNotice(CardInitProblem.INTERNAL)
 }
 
-internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notice.problem) {
+internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (notice.problem) {
     CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请结束会话后重试。"
     CardInitProblem.BACKUP_MISMATCH -> "输入的助记词不一致。请核对抄写的备份，然后重新完整输入。"
     CardInitProblem.INVALID_CHECKSUM -> "词数或校验和不正确，已清除已输入的词。请核对备份后重新输入。"
@@ -1348,19 +1479,27 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notic
     CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     CardInitProblem.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
     CardInitProblem.PASSPHRASE_MISMATCH -> "两次输入的密码短语不一致，已清除。请重新输入两次。"
-    CardInitProblem.INVALID_PIN -> "PIN 必须是 4 到 16 位数字，请重新输入。"
+    CardInitProblem.INVALID_PIN -> if (model == CardModel.KEYCARD4) "PIN 必须是 6 位数字，请重新输入。"
+        else "PIN 必须是 4 到 16 位数字，请重新输入。"
     CardInitProblem.PIN_MISMATCH -> "两次输入的新 PIN 不一致，已清除。请重新设置。"
     CardInitProblem.WRONG_PIN -> if (notice.detail >= 0) "卡片拒绝了这个 PIN，没有自动重试。剩余 ${notice.detail} 次机会；次数用完卡片会锁定。"
         else "卡片拒绝了这个 PIN，没有自动重试。"
     CardInitProblem.PIN_BLOCKED -> "卡片报告 PIN 已锁定。请停止尝试；本应用不提供解锁。"
-    CardInitProblem.CARD_STATE_CHANGED -> "卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。"
+    CardInitProblem.CARD_STATE_CHANGED -> if (model == CardModel.KEYCARD4)
+        "卡片状态与预期不符：可能尚未设置 PIN，或已有钱包。本次没有发送 PIN 或助记词。"
+        else "卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。"
     CardInitProblem.CHANNEL_LOST -> "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片身份。"
-    CardInitProblem.ALREADY_SEEDED -> "卡片已有种子，拒绝写入。"
+    CardInitProblem.ALREADY_SEEDED -> if (model == CardModel.KEYCARD4) "卡片已有钱包，拒绝写入，也不会覆盖。"
+        else "卡片已有种子，拒绝写入。"
     CardInitProblem.PARTIAL_SETUP -> "SETUP 结果不明且卡片仍显示未设置，已停止。不会重发 SETUP，也不会轮试 PIN；请用外部工具诊断这张卡。"
     CardInitProblem.READBACK_MISMATCH -> "卡片读回的账户与备份派生的不一致。请不要使用这张卡。"
     CardInitProblem.IDENTITY_FAILED -> "卡片身份核验失败，没有写入种子，通道已关闭。"
-    CardInitProblem.APPLET_UNAVAILABLE -> "没有检测到兼容的 Satochip Applet，没有发送 PIN。"
-    CardInitProblem.UNSUPPORTED_VERSION -> "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5 或协议 0.16 / Applet 0.1），没有发送 PIN。"
+    CardInitProblem.WALLET_NOT_WRITTEN -> "只读核对显示卡片仍没有钱包。本次没有重发助记词；如需继续，请重新开始流程。"
+    CardInitProblem.APPLET_UNAVAILABLE -> if (model == CardModel.KEYCARD4) "没有检测到兼容的 Keycard Applet，没有发送 PIN。"
+        else "没有检测到兼容的 Satochip Applet，没有发送 PIN。"
+    CardInitProblem.UNSUPPORTED_VERSION -> if (model == CardModel.KEYCARD4)
+        "卡片 Applet 版本或安全通道不受支持（需要 Keycard Applet 4.0 或 4.0.1），没有发送 PIN。"
+        else "卡片协议版本或安全通道要求不受支持（需要协议 0.12 / Applet 0.5 或协议 0.16 / Applet 0.1），没有发送 PIN。"
     CardInitProblem.VERSION_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
     CardInitProblem.NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
     CardInitProblem.TWO_FACTOR -> "卡片启用了 2FA，本应用不支持，没有发送 PIN。"
@@ -1370,12 +1509,17 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice): String = when (notic
     CardInitProblem.INTERNAL -> "当前操作未成功。请结束会话后重新开始。"
 }
 
-internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?): String = when (outcome) {
-    CardInitOutcome.SEED_NOT_SENT -> "可以确认本流程没有向卡片写入种子。卡片可能已停在“已设置、未写种子”状态，继续时需要本次设置的 PIN。"
-    CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP -> "种子写入命令已经发出，但没有完成读回，结果未知。必须保留助记词备份；重新打开后卡片若显示已有种子，请用卡片模式导出账户与备份核对。"
+internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (outcome) {
+    CardInitOutcome.SEED_NOT_SENT -> if (model == CardModel.KEYCARD4)
+        "可以确认本流程没有向卡片写入钱包；卡片上已执行的命令不会撤销。"
+        else "可以确认本流程没有向卡片写入种子。卡片可能已停在“已设置、未写种子”状态，继续时需要本次设置的 PIN。"
+    CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP -> if (model == CardModel.KEYCARD4)
+        "助记词已经发送一次，但没有完成读回或读回不符。必须保留助记词备份；请贴卡只读核对账户，不要重写。"
+        else "种子写入命令已经发出，但没有完成读回，结果未知。必须保留助记词备份；重新打开后卡片若显示已有种子，请用卡片模式导出账户与备份核对。"
     CardInitOutcome.READBACK_MATCHED -> "卡片读回的账户与备份派生的一致。"
     null -> "还没有与卡片通信。"
 }
+
 
 /** Shown wherever the user can cancel: ending the phone session never undoes card commands. */
 internal const val CARD_INIT_CANCEL_NOTE = "取消或结束只结束手机上的会话，不会撤销卡片上已经执行的命令。如种子写入命令已发出但尚未完成读回，结果未知，必须保留备份；重新打开后若卡片已有种子，请从卡片模式导出账户并与备份核对。"

@@ -45,7 +45,7 @@ import org.oms.signer.session.SessionController
     Tiny(record.keyHex.chunked(22).joinToString("\n"), mono = true)
 }
 
-@Composable internal fun KeycardDetailScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable internal fun KeycardDetailScreen(state: HostState, session: SessionController, nfc: NfcAvailability, words: List<String>) {
     val record = state.keycardSelected ?: return
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     Page {
@@ -59,6 +59,7 @@ import org.oms.signer.session.SessionController
             Ghost("取消删除") { deleting = false }
         } else {
             Primary("使用这张卡", enabled = nfc == NfcAvailability.ENABLED, onClick = session::useRegisteredKeycard)
+            Ghost("生成或导入钱包", enabled = nfc == NfcAvailability.ENABLED, onClick = { session.beginKeycardWallet(words) })
             Ghost("设置 PIN／PUK", enabled = nfc == NfcAvailability.ENABLED, onClick = session::beginKeycardCredentials)
             Ghost("导出身份备份", onClick = session::showKeycardBackup)
             Ghost("删除本机记录") { deleting = true }

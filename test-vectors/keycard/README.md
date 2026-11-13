@@ -120,6 +120,22 @@ python3 test-vectors/keycard/generate-init-vectors.py /tmp/oms-keycard-init-vect
 cmp /tmp/oms-keycard-init-vectors.json test-vectors/keycard/init-vectors.json
 ```
 
+## 钱包写入向量
+
+`wallet-vectors.json` 固定 BIP39 种子、BIP84 账户与代表性子公钥，以及 `LOAD KEY` 的命令形状。生成器先核对固定 Applet 4.0 / 4.0.1 的 `INS_LOAD_KEY`、`LOAD_KEY_P1_SEED`、`CHAIN_CODE_SIZE`、`KEY_UID_LENGTH`、`BIP39_SEED_SIZE`、种子长度范围、`pin.isValidated()` 前置条件与 `LOAD KEY` 返回 32 字节 key UID，再核对 keycard-go v4.0.2 的 `LoadSeed` 与常量，断言失败即停止生成。
+
+- **种子**：由 Python `hashlib.pbkdf2_hmac("sha512", mnemonic, "mnemonic", 2048, 64)` 独立计算，与 Rust 产品代码无关。
+- **账户期望**：官方 BIP84 测试向量的 `root_zpub`、`account_zpub` 与第一个收款公钥；生成器用 base58check 校验并解出公钥与链码，另把账户 zpub 转成标准 xpub 文本供 FFI 核对。
+- **key UID**：主公钥的 SHA-256，用于核对 `LOAD KEY` 的响应与卡片随后报告的主公钥一致。
+- **Rust 测试**：用已批准的 bitcoin 库从种子派生主密钥与 `m/84h/0h/0h`，逐项等于向量；脚本卡以同一向量返回导出，覆盖单次写入、已加载钱包与错卡零 `LOAD KEY`、读回不符与掉卡只读核对。
+
+```bash
+python3 test-vectors/keycard/generate-wallet-vectors.py /tmp/oms-keycard-wallet-vectors.json
+cmp /tmp/oms-keycard-wallet-vectors.json test-vectors/keycard/wallet-vectors.json
+```
+
+向量只核对字节、命令形状与账户组装，不构成实体卡写入或 NFC 结论。
+
 ## PIN／PUK INIT 向量
 
 `credentials-vectors.json` 固定 INIT 载荷 `PIN(6) || PUK(12)`、PUK 前 6 位（Applet 未显式收到胁迫 PIN 时的默认值）、默认重试次数与两种拒绝状态字。生成器先核对固定 Applet 4.0 / 4.0.1 的 `PIN_LENGTH`、`PUK_LENGTH`、默认次数、载荷长度检查与 `altPinOff = OFFSET_CDATA + PIN_LENGTH`，再核对 keycard-go v4.0.2 的 `buildInitData` 顺序与 `InitV2` 的空 shared secret；断言失败即停止生成。

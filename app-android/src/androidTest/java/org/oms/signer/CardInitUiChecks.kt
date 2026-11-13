@@ -36,9 +36,9 @@ private class SetupTestPort : CardSetupPort {
     override fun close() = Unit
 }
 
-private class TestPorts(private val test: Instrumentation) : CardInitPorts by FfiCardInitPorts {
+private class TestPorts(private val test: Instrumentation) : CardInitPorts by FfiCardInitPorts() {
     override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
-        if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts.generate(wordCount)
+        if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts().generate(wordCount)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel): CardSetupPort = setup(pin, confirmation, kind)
 }
@@ -65,7 +65,7 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
     override fun verifyBackup() { check(verified == count) }
     override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: org.oms.signer.bindings.AppNetwork, account: UInt): org.oms.signer.session.CardInitMaterialPort {
         check(passphrase.contentEquals(confirmation))
-        val entry = FfiCardInitPorts.backupEntry()
+        val entry = FfiCardInitPorts().backupEntry()
         try {
             entry.beginWords(count)
             for (index in checkNotNull(fixtures[count])) entry.pushWord(index)
@@ -93,7 +93,7 @@ private class StatusOnlyChannel(private val seeded: Int, private val setup: Int)
     override fun close() { closes++ }
 }
 
-private fun dictionary(test: Instrumentation): java.util.ArrayList<String> {
+internal fun dictionary(test: Instrumentation): java.util.ArrayList<String> {
     val reader = java.io.BufferedReader(java.io.InputStreamReader(test.targetContext.assets.open("bip39-english.txt"), java.nio.charset.StandardCharsets.UTF_8))
     val words = java.util.ArrayList<String>()
     try { while (true) { val line = reader.readLine() ?: break; words.add(line) } } finally { reader.close() }
@@ -101,7 +101,7 @@ private fun dictionary(test: Instrumentation): java.util.ArrayList<String> {
     return words
 }
 
-private fun hasPrefix(word: String, prefix: String): Boolean {
+internal fun hasPrefix(word: String, prefix: String): Boolean {
     if (word.length < prefix.length) return false
     for (i in 0 until prefix.length) if (word[i] != prefix[i]) return false
     return true
@@ -153,7 +153,7 @@ private fun assertNoWords(test: Instrumentation, secret: Collection<String>) {
     check(nodes > 5) { "semantics tree not captured" }
 }
 
-private fun typeWord(ui: UiActions, words: List<String>, index: Int, position: Int) {
+internal fun typeWord(ui: UiActions, words: List<String>, index: Int, position: Int) {
     val word = words[index]
     val count = if (word.length < 4) word.length else 4
     val prefix = word.substring(0, count)
