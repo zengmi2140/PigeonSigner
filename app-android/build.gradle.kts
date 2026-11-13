@@ -16,6 +16,7 @@ val prepareLicenseAssets by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("generated/license-assets"))
 }
 
+val keycardBip86Acceptance = providers.gradleProperty("oms.keycardBip86Acceptance").isPresent
 val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
 require(omsApplicationId.isNotBlank()) {
     "The Android application ID must be configured"
@@ -62,7 +63,8 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1.0"
+        // The acceptance build is distinguishable from the candidate package.
+        versionName = if (keycardBip86Acceptance) "0.1.0-keycard-bip86-acceptance" else "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "org.oms.signer.BindingInstrumentation"
     }
@@ -111,6 +113,9 @@ val runtimeInventory by tasks.registering {
 val buildRust by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("sh", "scripts/build-android.sh", "--native-only")
+    // Only the dedicated internal acceptance build compiles in the Keycard BIP86 entry.
+    environment("OMS_KEYCARD_BIP86_ACCEPTANCE", if (keycardBip86Acceptance) "1" else "0")
+    inputs.property("keycardBip86Acceptance", keycardBip86Acceptance)
     inputs.dir(rootDir.parentFile.resolve("crates"))
     inputs.file(rootDir.parentFile.resolve("Cargo.lock"))
     inputs.file(rootDir.parentFile.resolve("Cargo.toml"))

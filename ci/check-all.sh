@@ -11,6 +11,8 @@ step "cargo clippy"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test"
 cargo test --workspace --locked
+step "keycard BIP86 acceptance build"
+cargo test -p oms-ffi --features keycard-bip86-acceptance --locked
 step "cargo deny"
 cargo deny check
 step "dependency whitelist and direction"

@@ -5,10 +5,11 @@ Isolated offline regtest. The card wallet has no mnemonic backup and no real fun
 The PIN comes from the gitignored `docs/local/keycard-test-card.md` and is only ever
 written to the CLI's hidden terminal prompt through a pty, never to argv or a file.
 
-Single-signature P2PKH, P2SH-P2WPKH and P2WPKH accounts are funded from a miner wallet,
-signed by the card, combined, finalized and accepted by Core. The native P2WSH 2-of-2
-account is completed by the independent integration test seed, so the threshold is met
-by a second backend rather than the same card twice.
+Single-signature P2PKH, P2SH-P2WPKH, P2WPKH and BIP86 P2TR accounts are funded from a miner
+wallet, signed by the card, combined, finalized and accepted by Core. The native P2WSH
+2-of-2 account is completed by the independent integration test seed, so the threshold is
+met by a second backend rather than the same card twice. A P2WPKH and a P2TR case also
+drop the reader after the first signature and resume on the same card.
 """
 
 import base64
@@ -30,8 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CLI = ROOT / "target/debug/oms-cli"
 CARD_FILE = ROOT / "docs/local/keycard-test-card.md"
 SPARROW_APP = Path(os.environ.get("SPARROW_APP", "/Applications/Sparrow.app"))
-WRAP = {44: "pkh({})", 49: "sh(wpkh({}))", 84: "wpkh({})", 48: "wsh({})"}
-KINDS = {44: "p2pkh", 49: "p2sh-p2wpkh", 84: "p2wpkh"}
+WRAP = {44: "pkh({})", 49: "sh(wpkh({}))", 84: "wpkh({})", 86: "tr({})", 48: "wsh({})"}
+KINDS = {44: "p2pkh", 49: "p2sh-p2wpkh", 84: "p2wpkh", 86: "p2tr"}
 
 
 def check(condition, message):
@@ -311,6 +312,7 @@ def main():
                 cases.append(dict(type=kind, inputs=len(utxos), finalize=final["complete"], accept=accepted))
 
             cases.append(resume_case(rpc, work, miner, identity, pin))
+            cases.append(resume_case(rpc, work, miner, identity, pin, purpose=86))
             cases.append(multisig_case(rpc, work, miner, identity, pin))
             print(json.dumps(cases, indent=2))
         finally:
@@ -322,23 +324,24 @@ def main():
                 node.wait(timeout=30)
 
 
-def resume_case(rpc, work, miner, identity, pin):
+def resume_case(rpc, work, miner, identity, pin, purpose=84):
     """Two card inputs: drop after the first signature, re-authorize and finish."""
     work = Path(work)
-    path = "m/84h/1h/0h"
+    kind = KINDS[purpose]
+    path = f"m/{purpose}h/1h/0h"
     text = drive(
         [str(CLI), "keycard-account", "--trusted-card", identity, "--path", path, "--network", "regtest"],
         pin,
     )
     account = parse_account(text)
-    wallet = "resume"
+    wallet = f"resume-{purpose}"
     rpc("createwallet", wallet_name=wallet, disable_private_keys=True, blank=True)
-    key = f'[{account["master fingerprint"]}/84h/1h/0h]{account["account xpub"]}'
+    key = f'[{account["master fingerprint"]}/{purpose}h/1h/0h]{account["account xpub"]}'
     requests = []
     for chain in (0, 1):
-        descriptor = rpc("getdescriptorinfo", descriptor=WRAP[84].format(key + f"/{chain}/*"))[
-            "descriptor"
-        ]
+        descriptor = rpc(
+            "getdescriptorinfo", descriptor=WRAP[purpose].format(key + f"/{chain}/*")
+        )["descriptor"]
         requests.append(
             dict(desc=descriptor, active=True, internal=chain == 1, timestamp="now", range=[0, 20])
         )
@@ -363,8 +366,8 @@ def resume_case(rpc, work, miner, identity, pin):
         sighashtype="ALL",
         bip32derivs=True,
     )["psbt"]
-    source = work / "resume.psbt"
-    signed = work / "resume.signed.psbt"
+    source = work / f"resume-{purpose}.psbt"
+    signed = work / f"resume-{purpose}.signed.psbt"
     source.write_text(unsigned, encoding="utf-8")
     # The hook delivers the first signature, then reports the card gone; the resumed
     # session must finish the second input only.
@@ -378,7 +381,7 @@ def resume_case(rpc, work, miner, identity, pin):
             "--network",
             "regtest",
             "--type",
-            "p2wpkh",
+            kind,
             "--account",
             "0",
             "--drop-after",
@@ -408,7 +411,7 @@ def resume_case(rpc, work, miner, identity, pin):
     check(final["complete"], "Core finalizes the resumed spend")
     accepted = rpc("testmempoolaccept", rawtxs=[final["hex"]])[0]
     check(accepted["allowed"], "Core accepts the resumed spend")
-    return dict(type="p2wpkh-resume", inputs=len(utxos), finalize=final["complete"], accept=accepted)
+    return dict(type=f"{kind}-resume", inputs=len(utxos), finalize=final["complete"], accept=accepted)
 
 
 def multisig_case(rpc, work, miner, identity, pin):

@@ -318,6 +318,93 @@ fn odd_and_even_internal_keys_are_both_accepted() {
 }
 
 #[test]
+fn resuming_after_a_lost_card_signs_only_the_unfinished_schnorr_items() {
+    let vectors = Vectors::load();
+    let card = bip86_card(&vectors).signing(SignBehaviour::DisconnectOnSign(2));
+    let first_internal = internal_key(0, 0);
+    let second_internal = internal_key(0, 1);
+    let first = schnorr_item(
+        1,
+        child_path(0, 0),
+        [0x0a; 32],
+        first_internal,
+        output_of(&first_internal),
+    );
+    let second = schnorr_item(
+        2,
+        child_path(0, 1),
+        [0x0b; 32],
+        second_internal,
+        output_of(&second_internal),
+    );
+    let recorder = Recorder::default();
+    let interrupted = {
+        let signer = signer(&vectors, &card);
+        signer
+            .sign(
+                &SigningPlan::new(vec![first, second.clone()]).expect("plan"),
+                &recorder,
+                &CancellationToken::new(),
+            )
+            .expect("sign")
+    };
+    assert!(matches!(interrupted, SignOutcome::Interrupted(_)));
+    assert_eq!(
+        recorder.results().len(),
+        1,
+        "only the verified item was delivered"
+    );
+    assert_eq!(recorder.results()[0].id, 1);
+    let signs_before = card.commands().iter().filter(|c| c[1] == 0xC0).count();
+    assert_eq!(signs_before, 2, "the second SIGN was the one that dropped");
+
+    // The card is re-presented, the locked identity is checked and the PIN is sent again.
+    let card = card.reconnect();
+    let locked = vectors.trusted_card();
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    let resumed = KeycardSigner::authorize_with_random(
+        channel,
+        &vectors.trust(),
+        &vectors.pin(),
+        Some(&locked),
+        &mut vectors.random(),
+    )
+    .expect("re-authorized");
+    let recorder = Recorder::default();
+    let outcome = resumed
+        .sign(
+            &SigningPlan::new(vec![second]).expect("plan"),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("sign");
+    assert_eq!(outcome, SignOutcome::Completed);
+    assert_eq!(recorder.results().len(), 1);
+    assert_eq!(
+        recorder.results()[0].id,
+        2,
+        "the finished item was not signed again"
+    );
+    let signature = match &recorder.results()[0].outcome {
+        Ok(signature) => signature.clone(),
+        other => panic!("expected a signature, got {other:?}"),
+    };
+    secp256k1::Secp256k1::verification_only()
+        .verify_schnorr(
+            &secp256k1::schnorr::Signature::from_slice(&signature.bytes).expect("signature"),
+            &Message::from_digest([0x0b; 32]),
+            &secp256k1::XOnlyPublicKey::from_slice(&output_of(&second_internal)).expect("output"),
+        )
+        .expect("the resumed item verifies against its output key");
+    let signs_after = card.commands().iter().filter(|c| c[1] == 0xC0).count();
+    assert_eq!(
+        signs_after,
+        signs_before + 1,
+        "only the unfinished item was signed again"
+    );
+}
+
+#[test]
 fn a_plan_output_key_that_does_not_match_the_tweak_is_refused_before_sending() {
     let vectors = Vectors::load();
     let card = bip86_card(&vectors);

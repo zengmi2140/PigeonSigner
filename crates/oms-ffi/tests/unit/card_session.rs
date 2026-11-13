@@ -960,7 +960,8 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
                 ScriptType::P2tr,
             ],
         ),
-        // The Keycard backend signs BIP86, but Android's entry stays closed pending acceptance.
+        // The Keycard backend signs BIP86; the entry is compiled in only for the
+        // dedicated acceptance build.
         (
             crate::CardModel::Keycard4,
             vec![
@@ -982,6 +983,18 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
             "{model:?} must offer exactly the account types its shell entry allows"
         );
     }
+    // The product build hides BIP86 for Keycard; the acceptance build opens it.
+    let keycard = crate::card_model_info(crate::CardModel::Keycard4).account_types;
+    #[cfg(not(feature = "keycard-bip86-acceptance"))]
+    assert!(
+        !keycard.contains(&crate::AccountType::P2tr),
+        "the product build must not offer the Keycard BIP86 entry"
+    );
+    #[cfg(feature = "keycard-bip86-acceptance")]
+    assert!(
+        keycard.contains(&crate::AccountType::P2tr),
+        "the acceptance build must offer the Keycard BIP86 entry"
+    );
 }
 
 #[test]

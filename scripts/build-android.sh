@@ -39,8 +39,15 @@ if [ "${1:-}" = --check-bindings ]; then
 fi
 test "$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")" = "$ndk_version"
 # Panic source locations must not encode the checkout or registry cache path.
+# The product build leaves the Keycard BIP86 entry compiled out; only the dedicated
+# internal acceptance build enables the feature (docs/04 section 8.6).
+features=""
+if [ "${OMS_KEYCARD_BIP86_ACCEPTANCE:-0}" = "1" ]; then
+    features="--features keycard-bip86-acceptance"
+fi
+# shellcheck disable=SC2086
 RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=/oms --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
-    cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release --locked -p oms-ffi
+    cargo ndk -t arm64-v8a -t x86_64 -o app-android/src/main/jniLibs build --release --locked -p oms-ffi $features
 if [ "${1:-}" != --native-only ]; then
     [ -x "$gradle" ] || { printf 'FAIL: Gradle not found at %s; set OMS_GRADLE (see docs/development/快速开始.md)\n' "$gradle" >&2; exit 1; }
     "$gradle" -p app-android assembleDebug assembleRelease lint --console=plain
