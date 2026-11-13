@@ -86,7 +86,7 @@ private class CardTapResult(
     }
 }
 
-data class CardWalletReference(val path: String, val xpub: String, val firstReceiveAddress: String)
+data class CardWalletReference(val path: String, val xpub: String, val firstReceiveAddress: String?)
 
 private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET
 
@@ -461,10 +461,11 @@ class SessionController(
     fun useRegisteredKeycard() {
         checkOwner()
         val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || !cameraPermissionGranted ||
+            !state.value.connectivity.offline || wallet != null) return
         try {
-            val record = requireNotNull(keycardRegistry).read().single { it.key.contentEquals(selected.key) }
-            startKeycardTap(record.key, recovery = false)
+            requireNotNull(keycardRegistry).read().single { it.key.contentEquals(selected.key) }
+            showAccountSelection(HostPage.KEYCARD_DETAIL, cardModelInfo(cardModel).accountTypes)
         } catch (_: Exception) { showKeycardRegistry() }
     }
 
@@ -1495,7 +1496,18 @@ class SessionController(
         } else {
             cardSetupAccount = account
             cardSetupType = type
-            showCardFirstTap()
+            if (cardModel == CardModel.KEYCARD4) {
+                val selected = if (selection.returnPage == HostPage.KEYCARD_DETAIL) {
+                    val key = state.value.keycardSelected?.key ?: return
+                    try { requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) }.key }
+                    catch (_: Exception) {
+                        update { it.copy(page = HostPage.KEYCARD_DETAIL, accountSelection = null) }
+                        showKeycardRegistry()
+                        return
+                    }
+                } else null
+                startKeycardTap(selected, recovery = false)
+            } else showCardFirstTap()
         }
     }
 
@@ -1536,10 +1548,11 @@ class SessionController(
     }
 
     /** The optional key is the user's selected registration, obtained before discovery. */
-    internal fun showKeycardFirstTap(expectedIdentity: ByteArray? = null) {
+    internal fun showKeycardFirstTap() {
         checkOwner()
         if (state.value.page != HostPage.CARD_ACTIONS) return
-        startKeycardTap(expectedIdentity, recovery = false)
+        if (!available() || !cameraPermissionGranted || !state.value.connectivity.offline) return
+        showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
     }
 
     private fun startKeycardTap(expectedIdentity: ByteArray?, recovery: Boolean) {
@@ -1548,11 +1561,10 @@ class SessionController(
         clearCardIdentityFlow()
         keycardExpectedIdentity = expectedIdentity?.copyOf()
         keycardRecoveryKey = if (recovery) expectedIdentity?.copyOf() else null
-        cardSetupAccount = 0u
-        cardSetupType = AccountType.P2WPKH
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
-        update { it.copy(page = HostPage.CARD_FIRST_TAP, cardWaitingForTap = true, cardAttemptToken = token,
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
+            cardWaitingForTap = true, cardAttemptToken = token,
             keycardIdentityStatus = null, keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = recovery,
             cardMessage = null, error = null) }
     }
@@ -1742,7 +1754,8 @@ class SessionController(
             try {
                 val snapshot = candidate.snapshot()
                 val reference = if (unknownKeycard) CardWalletReference(
-                    snapshot.path, candidate.exportAccount().xpub, candidate.address(AddressChain.RECEIVE, 0u),
+                    snapshot.path, candidate.exportAccount().xpub,
+                    if (snapshot.accountType.isMultisig) null else candidate.address(AddressChain.RECEIVE, 0u),
                 ) else null
                 return CardTapResult(candidate, snapshot, identity, identityKey,
                     fingerprintHex(snapshot.fingerprint), null, reference)

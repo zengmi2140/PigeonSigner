@@ -688,6 +688,17 @@ fun main() = runBlocking {
         check(registry.read().single().key.contentEquals(card.identity))
         check(controller.state.value.keycardRecords.single().key.contentEquals(card.identity))
         controller.showKeycardDetail(card.identity)
+        controller.useRegisteredKeycard()
+        check(controller.state.value.page == HostPage.ACCOUNT)
+        controller.leaveAccountSelection()
+        check(controller.state.value.page == HostPage.KEYCARD_DETAIL)
+        controller.useRegisteredKeycard()
+        controller.applyAccountSelection(3u, org.oms.signer.bindings.AccountType.P2WSH)
+        check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
+        check(controller.state.value.accountSelection == null)
+        controller.cancelCardIdentityFlow()
+        controller.showKeycardRegistry()
+        controller.showKeycardDetail(card.identity)
         controller.showKeycardBackup()
         check(controller.state.value.keycardBackupText == recoveryBackup)
         controller.showKeycardRegistry()
@@ -734,6 +745,7 @@ fun main() = runBlocking {
         suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         suspend fun probeUnknown(): Long {
             controller.showKeycardFirstTap()
+            controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
             val token = controller.state.value.cardAttemptToken
             val probe = VectorCard(testKey)
             controller.authorizeCardFirstUse(probe, token)

@@ -130,6 +130,9 @@ fun main() = runBlocking {
     controller.showCardTypes()
     controller.showCardActions(CardModel.KEYCARD4)
     controller.showKeycardFirstTap()
+    check(controller.state.value.page == HostPage.ACCOUNT)
+    check(controller.state.value.accountSelection?.types?.contains(org.oms.signer.bindings.AccountType.P2WSH) == true)
+    controller.applyAccountSelection(7u, org.oms.signer.bindings.AccountType.P2WSH)
     check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardWaitingForTap)
     controller.confirmKeycardIdentity()
     val prematurePin = "246810".toByteArray()
@@ -144,6 +147,7 @@ fun main() = runBlocking {
     check(controller.state.value.keycardIdentityStatus == null && !controller.state.value.keycardPinAllowed)
     controller.cancelCardIdentityFlow()
     controller.showKeycardFirstTap()
+    controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
     val cancelledKeycardTap = controller.state.value.cardAttemptToken
     controller.cancelCardIdentityFlow()
     val lateKeycardTap = StaleCardChannel()

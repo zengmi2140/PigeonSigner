@@ -2216,6 +2216,16 @@ fn unknown_keycard_never_retains_a_pin_even_after_successful_reauthorization() {
             })
             .expect("same account");
         assert_eq!(wallet.has_card_session_pin(), Ok(!unknown));
+        assert_eq!(
+            wallet.change_account_type(0, crate::AccountType::P2shMultisig),
+            Err(crate::SessionError::InvalidAccount)
+        );
+        if !cfg!(feature = "keycard-bip86-acceptance") {
+            assert_eq!(
+                wallet.change_account_type(0, crate::AccountType::P2tr),
+                Err(crate::SessionError::InvalidAccount)
+            );
+        }
         if unknown {
             let (state, adapter) = probe_adapter();
             assert_eq!(
@@ -2226,6 +2236,30 @@ fn unknown_keycard_never_retains_a_pin_even_after_successful_reauthorization() {
             assert!(state.closed.load(Ordering::SeqCst));
         }
     }
+}
+
+#[test]
+fn unknown_keycard_multisig_exposes_cosigner_without_claiming_an_address() {
+    use crate::card_family::CardIdentity;
+    let seed = Arc::new(TestSeedSigner::new());
+    let (_, adapter) = probe_adapter();
+    let tap = crate::CardTapAuthorization::verified(
+        CardAuthorization::new(seed, adapter, || {}),
+        CardIdentity::Keycard4 {
+            key: TEST_AUTHENTIKEY,
+            unknown: true,
+        },
+        session_pin(),
+    );
+    let wallet =
+        WalletSession::new_card_candidate(tap, AppNetwork::Bitcoin, 3, crate::AccountType::P2wsh)
+            .expect("multisig wallet");
+    let snapshot = wallet.snapshot().unwrap();
+    assert_eq!(snapshot.account_type, crate::AccountType::P2wsh);
+    assert_eq!(snapshot.account, 3);
+    assert!(!wallet.export_account().unwrap().xpub.is_empty());
+    assert!(wallet.address(crate::AddressChain::Receive, 0).is_err());
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
 }
 
 #[test]

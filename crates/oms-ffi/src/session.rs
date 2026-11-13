@@ -487,6 +487,11 @@ impl WalletSession {
             if state.running {
                 return Err(SessionError::Busy);
             }
+            if matches!(&state.backend, SessionBackend::Card(card) if card.identity.model() == crate::CardModel::Keycard4)
+                && !state.account_types.contains(&kind)
+            {
+                return Err(SessionError::InvalidAccount);
+            }
             let lease = state.backend.lease()?;
             state.running = true;
             (
