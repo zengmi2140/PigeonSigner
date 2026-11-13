@@ -143,6 +143,7 @@ open class MainActivity : ComponentActivity() {
                     HostPage.KEYCARD_REGISTRY -> session.backFromKeycardRegistry()
                     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY -> session.showKeycardRegistry()
                     HostPage.KEYCARD_SETUP -> session.leaveKeycardSetup()
+                    HostPage.KEYCARD_CREDENTIALS -> session.leaveKeycardCredentials()
                     HostPage.CARD_FIRST_TAP -> session.cancelCardIdentityFlow()
                     HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()

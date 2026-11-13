@@ -6,7 +6,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.KeycardCredentialStatus
 import org.oms.signer.bindings.KeycardSetupStatus
+import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.keycardIdentityBackup
 import org.oms.signer.camera.PublicScanResult
 import java.io.File
@@ -168,6 +170,146 @@ private class VectorCard(private val keyFile: File, private val corruptPinRespon
     override fun close() { closed = true }
 }
 
+
+private class CredentialTestPort(
+    var statusInitialized: Boolean = true,
+    var loseWriteResponse: Boolean = false,
+    var failBeforeSend: Boolean = false,
+    var verifyFailure: Exception? = null,
+) : KeycardCredentialPort {
+    var writes = 0
+    var checks = 0
+    var verifies = 0
+    var didAttempt = false
+    var cancelled = false
+    var closed = false
+    override fun confirm(confirmation: ByteArray) {
+        if (!confirmation.contentEquals("123456".toByteArray())) throw SessionException.PinMismatch()
+    }
+    override fun pukDigits() = "987654321098".toByteArray()
+    override fun attempted() = didAttempt
+    override fun write(channel: CardChannel) {
+        writes++
+        if (failBeforeSend) throw SessionException.InvalidCardIdentity()
+        didAttempt = true
+        if (loseWriteResponse) throw SessionException.CardChannelFailed()
+    }
+    override fun verifyStatus(channel: CardChannel): KeycardCredentialStatus {
+        checks++
+        return KeycardCredentialStatus(statusInitialized, 3u, 5u, false)
+    }
+    override fun verifyPin(channel: CardChannel) {
+        verifies++
+        verifyFailure?.let { throw it }
+    }
+    override fun cancel() { cancelled = true }
+    override fun close() { closed = true }
+}
+
+private class CredentialTestHost : KeycardCredentialHost {
+    var view = KeycardCredentialView()
+    var secretSession = false
+    override fun checkOwner() = Unit
+    override fun available() = true
+    override fun beginSecretSession() { secretSession = true }
+    override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
+    override fun publish(view: KeycardCredentialView) { this.view = view }
+}
+
+private class CredentialTestChannel : CardChannel {
+    override fun transmit(apdu: ByteArray): ByteArray = error("not used by this state-machine test")
+    override fun isConnected() = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() = Unit
+}
+
+private fun newCredentialFlow(port: CredentialTestPort): Pair<KeycardCredentialsFlow, CredentialTestHost> {
+    val host = CredentialTestHost()
+    return KeycardCredentialsFlow("02".repeat(33).toByteArray(), host, create = { _, _ -> port }) to host
+}
+
+private fun checkCredentialFlow() {
+    val (flow, host) = newCredentialFlow(CredentialTestPort())
+    flow.start()
+    check(host.view.stage == KeycardCredentialStage.WARNING)
+    flow.confirmRisk()
+    check(host.secretSession && host.view.stage == KeycardCredentialStage.PIN)
+    flow.submitPin("123456".toByteArray())
+    check(host.view.stage == KeycardCredentialStage.PIN_CONFIRM)
+    flow.submitPin("123456".toByteArray())
+    check(host.view.stage == KeycardCredentialStage.PUK && host.view.pukLength == 12)
+    check(flow.pukDigit(0) == 9 && flow.pukDigit(11) == 8)
+    flow.acknowledgePuk()
+    check(host.view.stage == KeycardCredentialStage.WAIT_WRITE && host.view.waitingForTap)
+    flow.onChannel(CredentialTestChannel(), host.view.tapToken)
+    check(host.view.stage == KeycardCredentialStage.WAIT_CHECK && host.view.waitingForTap)
+    flow.onChannel(CredentialTestChannel(), host.view.tapToken)
+    check(host.view.stage == KeycardCredentialStage.REVIEW && host.view.status?.initialized == true)
+    flow.startVerification()
+    flow.onChannel(CredentialTestChannel(), host.view.tapToken)
+    check(host.view.stage == KeycardCredentialStage.VERIFIED && host.view.pinVerified)
+    check(flow.close() != null)
+
+    val mismatchPort = CredentialTestPort()
+    val (mismatch, mismatchHost) = newCredentialFlow(mismatchPort)
+    mismatch.start()
+    mismatch.confirmRisk()
+    mismatch.submitPin("123456".toByteArray())
+    mismatch.submitPin("123457".toByteArray())
+    check(mismatchHost.view.stage == KeycardCredentialStage.PIN && mismatchPort.cancelled && mismatchPort.writes == 0)
+    mismatch.close()
+
+    val unknownPort = CredentialTestPort(loseWriteResponse = true)
+    val (unknown, unknownHost) = newCredentialFlow(unknownPort)
+    unknown.start()
+    unknown.confirmRisk()
+    unknown.submitPin("123456".toByteArray())
+    unknown.submitPin("123456".toByteArray())
+    unknown.acknowledgePuk()
+    unknown.onChannel(CredentialTestChannel(), unknownHost.view.tapToken)
+    check(unknownPort.writes == 1 && unknownHost.view.stage == KeycardCredentialStage.WAIT_CHECK)
+    unknown.onChannel(CredentialTestChannel(), unknownHost.view.tapToken)
+    check(unknownPort.writes == 1 && unknownPort.checks == 1 && unknownHost.view.stage == KeycardCredentialStage.REVIEW)
+    unknown.close()
+
+    val preflightPort = CredentialTestPort(failBeforeSend = true)
+    val (preflight, preflightHost) = newCredentialFlow(preflightPort)
+    preflight.start()
+    preflight.confirmRisk()
+    preflight.submitPin("123456".toByteArray())
+    preflight.submitPin("123456".toByteArray())
+    preflight.acknowledgePuk()
+    preflight.onChannel(CredentialTestChannel(), preflightHost.view.tapToken)
+    check(preflightHost.view.stage == KeycardCredentialStage.STOPPED && !preflightPort.didAttempt)
+    preflight.close()
+
+    val verifyPort = CredentialTestPort(verifyFailure = SessionException.CardWrongPin(2u))
+    val (verify, verifyHost) = newCredentialFlow(verifyPort)
+    verify.start()
+    verify.confirmRisk()
+    verify.submitPin("123456".toByteArray())
+    verify.submitPin("123456".toByteArray())
+    verify.acknowledgePuk()
+    verify.onChannel(CredentialTestChannel(), verifyHost.view.tapToken)
+    verify.onChannel(CredentialTestChannel(), verifyHost.view.tapToken)
+    verify.startVerification()
+    verify.onChannel(CredentialTestChannel(), verifyHost.view.tapToken)
+    check(verifyHost.view.stage == KeycardCredentialStage.VERIFIED && verifyHost.view.verifyRemaining == 2)
+    check(verifyPort.verifies == 1)
+    verify.close()
+
+    val cancelPort = CredentialTestPort()
+    val (cancel, cancelHost) = newCredentialFlow(cancelPort)
+    cancel.start()
+    cancel.confirmRisk()
+    cancel.submitPin("123456".toByteArray())
+    cancel.submitPin("123456".toByteArray())
+    cancel.acknowledgePuk()
+    cancel.onTapCancelled()
+    check(cancelHost.view.stage == KeycardCredentialStage.STOPPED && cancelPort.writes == 0)
+    cancel.close()
+}
+
 fun main() = runBlocking {
     val file = MemoryRegistryFile()
     val registry = KeycardRegistry(file)
@@ -304,6 +446,22 @@ fun main() = runBlocking {
         lifecycle.background()
         withTimeout(5000) { while (!exited) delay(1) }
         check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
+        val credentialJournal = MemorySetupJournal()
+        val credentialRegistry = KeycardRegistry(MemoryRegistryFile(), credentialJournal)
+        credentialRegistry.addFromBackup(key)
+        var credentialExited = false
+        val credentialLifecycle = SessionController(true, dispatcher = dispatcher,
+            exitProcess = { credentialExited = true },
+            keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal)
+        credentialLifecycle.showCardTypes()
+        credentialLifecycle.showCardActions(CardModel.KEYCARD4)
+        credentialLifecycle.showKeycardRegistry()
+        credentialLifecycle.showKeycardDetail(key)
+        credentialLifecycle.beginKeycardCredentials()
+        check(credentialLifecycle.state.value.page == HostPage.KEYCARD_CREDENTIALS)
+        credentialLifecycle.keycardCredentials.confirmRisk()
+        credentialLifecycle.background()
+        withTimeout(5000) { while (!credentialExited) delay(1) }
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry)
         controller.showCardTypes()
         controller.showCardActions(CardModel.KEYCARD4)
@@ -410,5 +568,6 @@ fun main() = runBlocking {
     } finally {
         testKey.delete()
     }
-    println("PASS: Keycard identity setup, read-only recovery, registry failures and unknown-card authorization")
+    checkCredentialFlow()
+    println("PASS: Keycard identity setup, credential flow, read-only recovery, registry failures and unknown-card authorization")
 }

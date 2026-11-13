@@ -1,0 +1,322 @@
+package org.oms.signer.session
+
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.KeycardCredentialSetup
+import org.oms.signer.bindings.KeycardCredentialStatus
+import org.oms.signer.bindings.SessionException
+
+internal interface KeycardCredentialPort : AutoCloseable {
+    fun confirm(confirmation: ByteArray)
+    fun pukDigits(): ByteArray
+    fun attempted(): Boolean
+    fun write(channel: CardChannel)
+    fun verifyStatus(channel: CardChannel): KeycardCredentialStatus
+    fun verifyPin(channel: CardChannel)
+    fun cancel()
+}
+
+internal class FfiKeycardCredentialPort(pin: ByteArray, trusted: ByteArray) : KeycardCredentialPort {
+    private val setup = KeycardCredentialSetup(pin, listOf(trusted))
+    override fun confirm(confirmation: ByteArray) = setup.confirm(confirmation)
+    override fun pukDigits() = setup.pukDigits()
+    override fun attempted() = setup.attempted()
+    override fun write(channel: CardChannel) = CardChannelAdapter(channel).use { setup.write(it) }
+    override fun verifyStatus(channel: CardChannel) = CardChannelAdapter(channel).use { setup.verifyStatus(it) }
+    override fun verifyPin(channel: CardChannel) = CardChannelAdapter(channel).use { setup.verifyPin(it) }
+    override fun cancel() = setup.cancel()
+    override fun close() = setup.close()
+}
+
+internal interface KeycardCredentialHost {
+    fun checkOwner()
+    fun available(): Boolean
+    fun beginSecretSession()
+    fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
+    fun publish(view: KeycardCredentialView)
+}
+
+private sealed interface TapOutcome {
+    data object Done : TapOutcome
+    data class Status(val status: KeycardCredentialStatus) : TapOutcome
+}
+
+enum class KeycardCredentialStage { WARNING, PIN, PIN_CONFIRM, PUK, SHOW_PUK, WAIT_WRITE, WAIT_CHECK, REVIEW, WAIT_VERIFY, VERIFIED, STOPPED }
+
+data class KeycardCredentialView(
+    val stage: KeycardCredentialStage = KeycardCredentialStage.WARNING,
+    val waitingForTap: Boolean = false,
+    val tapToken: Long = 0,
+    val pinRevision: Int = 0,
+    val notice: String? = null,
+    val pukLength: Int = 0,
+    val pukRevision: Int = 0,
+    val pukAvailable: Boolean = false,
+    val status: KeycardCredentialStatus? = null,
+    val pinVerified: Boolean = false,
+    val verifyRemaining: Int? = null,
+    val verifyBlocked: Boolean = false,
+)
+
+/**
+ * Sets PIN and PUK once on one registered card. The PUK exists only in Rust and in this
+ * flow's wipeable buffer; the status check uses a new connection and never proves the
+ * PIN, and verifying the PIN is a separate user-started, single-send step.
+ */
+class KeycardCredentialsFlow internal constructor(
+    private val trusted: ByteArray,
+    private val host: KeycardCredentialHost,
+    private val create: (ByteArray, ByteArray) -> KeycardCredentialPort = { pin, key ->
+        FfiKeycardCredentialPort(pin, key)
+    },
+) {
+    var view = KeycardCredentialView()
+        private set
+    private var port: KeycardCredentialPort? = null
+    private var puk: ByteArray? = null
+    private var activeChannel: CardChannel? = null
+    private var epoch = 0L
+    private var taps = 0L
+    private var closed = true
+    private var inFlight = false
+
+    fun start() {
+        host.checkOwner()
+        if (!closed) return
+        closed = false
+        epoch++
+        publish(KeycardCredentialView(stage = KeycardCredentialStage.WARNING))
+    }
+
+    fun confirmRisk() {
+        if (!ready() || view.stage != KeycardCredentialStage.WARNING) return
+        host.beginSecretSession()
+        publish(view.copy(stage = KeycardCredentialStage.PIN, pinRevision = view.pinRevision + 1, notice = null))
+    }
+
+    /** Ownership of [bytes] transfers on entry; Kotlin keeps no PIN bytes after this returns. */
+    fun submitPin(bytes: ByteArray): Boolean {
+        try {
+            host.checkOwner()
+            if (!ready()) return false
+            when (view.stage) {
+                KeycardCredentialStage.PIN -> {
+                    if (port != null) return false
+                    val created = try {
+                        create(bytes, trusted)
+                    } catch (failure: Exception) {
+                        publish(view.copy(pinRevision = view.pinRevision + 1, notice = credentialError(failure)))
+                        return false
+                    }
+                    port = created
+                    publish(view.copy(stage = KeycardCredentialStage.PIN_CONFIRM,
+                        pinRevision = view.pinRevision + 1, notice = null))
+                }
+                KeycardCredentialStage.PIN_CONFIRM -> {
+                    val current = port ?: return false
+                    try {
+                        current.confirm(bytes)
+                    } catch (failure: Exception) {
+                        current.cancel()
+                        current.close()
+                        port = null
+                        publish(view.copy(stage = KeycardCredentialStage.PIN,
+                            pinRevision = view.pinRevision + 1, notice = credentialError(failure)))
+                        return false
+                    }
+                    val digits = try {
+                        current.pukDigits()
+                    } catch (failure: Exception) {
+                        current.cancel()
+                        current.close()
+                        port = null
+                        stopWith(failure)
+                        return false
+                    }
+                    puk?.fill(0)
+                    puk = digits
+                    publish(view.copy(stage = KeycardCredentialStage.PUK,
+                        pinRevision = view.pinRevision + 1, pukRevision = view.pukRevision + 1,
+                        pukLength = digits.size, pukAvailable = true, notice = null))
+                }
+                else -> return false
+            }
+        } finally {
+            bytes.fill(0)
+        }
+        return false
+    }
+
+    /** Reads one PUK digit for drawing; the full secret never becomes a Kotlin String. */
+    fun pukDigit(index: Int): Int {
+        val digit = (puk?.getOrNull(index)?.toInt() ?: return -1) and 0xff
+        return if (digit in '0'.code..'9'.code) digit - '0'.code else -1
+    }
+
+    fun acknowledgePuk() {
+        if (!ready() || view.stage != KeycardCredentialStage.PUK) return
+        wait(KeycardCredentialStage.WAIT_WRITE)
+    }
+
+    fun showPuk() {
+        if (!ready() || view.stage != KeycardCredentialStage.REVIEW || !view.pukAvailable) return
+        publish(view.copy(stage = KeycardCredentialStage.SHOW_PUK, notice = null))
+    }
+
+    fun hidePuk() {
+        if (!ready() || view.stage != KeycardCredentialStage.SHOW_PUK) return
+        publish(view.copy(stage = KeycardCredentialStage.REVIEW, notice = null))
+    }
+
+    /** Re-arms a read-only or verification tap the user cancelled before presenting the card. */
+    fun retryTap() {
+        if (!ready() || view.waitingForTap) return
+        if (view.stage == KeycardCredentialStage.WAIT_CHECK || view.stage == KeycardCredentialStage.WAIT_VERIFY) {
+            wait(view.stage)
+        }
+    }
+
+    fun startVerification() {
+        if (!ready() || view.stage != KeycardCredentialStage.REVIEW || view.pinVerified) return
+        val status = view.status ?: return
+        if (!status.initialized) return
+        wait(KeycardCredentialStage.WAIT_VERIFY)
+    }
+
+    fun onChannel(channel: CardChannel, token: Long) {
+        host.checkOwner()
+        if (!ready() || !view.waitingForTap || token != view.tapToken) { channel.close(); return }
+        val current = port ?: run { channel.close(); return }
+        val stage = view.stage
+        if (stage != KeycardCredentialStage.WAIT_WRITE &&
+            stage != KeycardCredentialStage.WAIT_CHECK &&
+            stage != KeycardCredentialStage.WAIT_VERIFY) { channel.close(); return }
+        val started = epoch
+        activeChannel = channel
+        inFlight = true
+        publish(view.copy(waitingForTap = false))
+        host.run(work = {
+            try {
+                when (stage) {
+                    KeycardCredentialStage.WAIT_CHECK -> TapOutcome.Status(current.verifyStatus(channel))
+                    KeycardCredentialStage.WAIT_WRITE -> { current.write(channel); TapOutcome.Done }
+                    else -> { current.verifyPin(channel); TapOutcome.Done }
+                }
+            } finally {
+                channel.close()
+            }
+        }) { result ->
+            if (activeChannel === channel) activeChannel = null
+            inFlight = false
+            if (closed || epoch != started) return@run
+            when (stage) {
+                KeycardCredentialStage.WAIT_WRITE -> result.onSuccess {
+                    publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
+                        notice = "PIN 和 PUK 已发送。请再次贴卡，用新通道只读核对卡片状态。"))
+                    wait(KeycardCredentialStage.WAIT_CHECK)
+                }.onFailure { failure ->
+                    if (current.attempted()) {
+                        publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
+                            notice = "写入结果未知。请贴卡只读核对，不会再次发送凭据。"))
+                        wait(KeycardCredentialStage.WAIT_CHECK)
+                    } else {
+                        stopWith(failure)
+                    }
+                }
+                KeycardCredentialStage.WAIT_CHECK -> result.onSuccess { outcome ->
+                    val status = (outcome as? TapOutcome.Status)?.status
+                        ?: run { stopWith(IllegalStateException("missing status")); return@onSuccess }
+                    if (status.initialized) {
+                        publish(view.copy(stage = KeycardCredentialStage.REVIEW, status = status, notice = null))
+                    } else {
+                        publish(view.copy(stage = KeycardCredentialStage.STOPPED, status = status,
+                            notice = "卡片仍未设置 PIN。本次没有重发；如需继续，请重新开始并核对卡片。"))
+                    }
+                }.onFailure {
+                    publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK,
+                        notice = "核对未完成，没有发送凭据。请重新贴卡只读核对。"))
+                }
+                KeycardCredentialStage.WAIT_VERIFY -> result.onSuccess {
+                    publish(view.copy(stage = KeycardCredentialStage.VERIFIED, pinVerified = true,
+                        verifyRemaining = null, verifyBlocked = false, notice = null))
+                }.onFailure { failure ->
+                    when (failure) {
+                        is SessionException.CardWrongPin -> publish(view.copy(stage = KeycardCredentialStage.VERIFIED,
+                            pinVerified = false, verifyRemaining = failure.remaining.toInt(), notice = null))
+                        is SessionException.CardPinBlocked -> publish(view.copy(stage = KeycardCredentialStage.VERIFIED,
+                            pinVerified = false, verifyBlocked = true, notice = null))
+                        is SessionException.InvalidCardIdentity, is SessionException.CardUninitialized ->
+                            publish(view.copy(stage = KeycardCredentialStage.WAIT_VERIFY,
+                                notice = "没有发送 PIN：卡片不是所选登记卡或状态不符。请重新贴同一张卡。"))
+                        else -> publish(view.copy(stage = KeycardCredentialStage.STOPPED,
+                            notice = "验证未完成，PIN 可能已经发送过一次，不再重试。"))
+                    }
+                }
+            }
+        }
+    }
+
+    fun onTapCancelled() {
+        host.checkOwner()
+        if (closed || !(view.waitingForTap || inFlight)) return
+        epoch++
+        activeChannel?.close()
+        val current = port
+        val writing = view.stage == KeycardCredentialStage.WAIT_WRITE
+        if (writing) {
+            current?.cancel()
+            if (current?.attempted() == true) {
+                publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK, waitingForTap = false,
+                    pukAvailable = puk != null, notice = "写入结果可能未知。请贴卡只读核对，不会再次发送凭据。"))
+                wait(KeycardCredentialStage.WAIT_CHECK)
+            } else {
+                publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
+                    notice = "本次没有发送 PIN 或 PUK。"))
+            }
+        } else {
+            publish(view.copy(waitingForTap = false, notice = "本次贴卡已取消，没有发送凭据。可以重新贴卡继续。"))
+        }
+    }
+
+    /** Caller revokes immediately and disposes after the worker drains. */
+    internal fun close(): KeycardCredentialPort? {
+        host.checkOwner()
+        closed = true
+        epoch++
+        activeChannel?.close()
+        activeChannel = null
+        port?.cancel()
+        puk?.fill(0)
+        puk = null
+        return port.also { port = null }
+    }
+
+    private fun wait(stage: KeycardCredentialStage) {
+        taps++
+        publish(view.copy(stage = stage, waitingForTap = true, tapToken = taps,
+            pukAvailable = puk != null, notice = view.notice))
+    }
+
+    private fun stopWith(failure: Throwable) {
+        publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
+            notice = credentialError(failure)))
+    }
+
+    private fun ready(): Boolean { host.checkOwner(); return !closed && !inFlight && host.available() }
+    private fun publish(next: KeycardCredentialView) { view = next; host.publish(next) }
+}
+
+internal fun credentialError(failure: Throwable): String = when (failure) {
+    is SessionException.InvalidCardIdentity -> "这张卡不是所选已登记卡，或身份核验失败。本次没有发送任何凭据。"
+    is SessionException.CardAlreadyInitialized -> "卡片已经设置过 PIN。本步骤不会覆盖，也不会发送凭据。"
+    is SessionException.CardUninitialized -> "卡片尚未设置 PIN，无法验证。"
+    is SessionException.CardWrongPin -> "PIN 不正确，剩余 ${failure.remaining} 次尝试。"
+    is SessionException.CardPinBlocked -> "PIN 已锁定，请使用 PUK 解锁。"
+    is SessionException.InvalidPin -> "PIN 必须是 6 位数字。"
+    is SessionException.PinMismatch -> "两次 PIN 不一致，请重新输入。"
+    is SessionException.CardChannelFailed -> "贴卡中断，结果可能未知。"
+    is SessionException.CardAppletUnavailable -> "没有识别到 Keycard Applet。"
+    is SessionException.CardUnsupportedVersion -> "卡片 Applet 版本不受支持。"
+    is SessionException.CardSecurityFailure -> "卡片安全通道校验失败。"
+    else -> "操作未完成。"
+}

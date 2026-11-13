@@ -119,3 +119,14 @@ python3 ci/test-keycard-fixture-sources.py
 python3 test-vectors/keycard/generate-init-vectors.py /tmp/oms-keycard-init-vectors.json
 cmp /tmp/oms-keycard-init-vectors.json test-vectors/keycard/init-vectors.json
 ```
+
+## PIN／PUK INIT 向量
+
+`credentials-vectors.json` 固定 INIT 载荷 `PIN(6) || PUK(12)`、PUK 前 6 位（Applet 未显式收到胁迫 PIN 时的默认值）、默认重试次数与两种拒绝状态字。生成器先核对固定 Applet 4.0 / 4.0.1 的 `PIN_LENGTH`、`PUK_LENGTH`、默认次数、载荷长度检查与 `altPinOff = OFFSET_CDATA + PIN_LENGTH`，再核对 keycard-go v4.0.2 的 `buildInitData` 顺序与 `InitV2` 的空 shared secret；断言失败即停止生成。
+
+```bash
+python3 test-vectors/keycard/generate-credential-vectors.py /tmp/oms-keycard-credential-vectors.json
+cmp /tmp/oms-keycard-credential-vectors.json test-vectors/keycard/credentials-vectors.json
+```
+
+向量只核对字节与默认值；Rust 脚本卡覆盖未登记或错卡零凭据、单次 INIT、结果未知只读核对、剩余次数与锁定、PUK 与 PIN 冲突重抽，不替代实体卡。

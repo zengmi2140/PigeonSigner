@@ -193,15 +193,20 @@ pub(crate) enum SignBehaviour {
 
 struct CardState {
     counter: [u8; 13],
-    pin: String,
+    pin: Option<String>,
+    puk: Option<String>,
     pin_tries: u8,
+    puk_tries: u8,
     pin_verified: bool,
     connected: bool,
     handshake: Vec<u8>,
     select: Vec<u8>,
     timeout_pin: bool,
+    lose_init_response: bool,
+    fail_init: bool,
     sign: SignBehaviour,
     signs_seen: usize,
+    selects: usize,
 }
 
 pub(crate) struct SimulatedCard {
@@ -222,15 +227,25 @@ impl SimulatedCard {
         Self {
             state: Mutex::new(CardState {
                 counter: [0; 13],
-                pin: String::new(),
+                pin: Some(
+                    vectors.account["synthetic_test_pin"]
+                        .as_str()
+                        .expect("test PIN")
+                        .to_owned(),
+                ),
+                puk: None,
                 pin_tries: 3,
+                puk_tries: 5,
                 pin_verified: false,
                 connected: true,
                 handshake: bytes(&vectors.v2["handshake_response"]),
                 select,
                 timeout_pin: false,
+                lose_init_response: false,
+                fail_init: false,
                 sign: SignBehaviour::Honest,
                 signs_seen: 0,
+                selects: 0,
             }),
             log: Arc::new(Mutex::new(Vec::new())),
             nodes: Nodes::from_vectors(&vectors.bip32),
@@ -240,8 +255,52 @@ impl SimulatedCard {
     }
 
     pub(crate) fn with_pin(self: &Arc<Self>, pin: &str) -> Arc<Self> {
-        self.state.lock().expect("state").pin = pin.to_owned();
+        let mut state = self.state.lock().expect("state");
+        state.pin = Some(pin.to_owned());
+        state.pin_tries = 3;
         Arc::clone(self)
+    }
+
+    /// A card that has an identity but no PIN yet, as after the identity write.
+    pub(crate) fn without_pin(self: &Arc<Self>) -> Arc<Self> {
+        let mut state = self.state.lock().expect("state");
+        state.pin = None;
+        state.puk = None;
+        state.pin_tries = 3;
+        state.puk_tries = 5;
+        Arc::clone(self)
+    }
+
+    pub(crate) fn with_pin_tries(self: &Arc<Self>, tries: u8) -> Arc<Self> {
+        self.state.lock().expect("state").pin_tries = tries;
+        Arc::clone(self)
+    }
+
+    /// Applies the INIT but loses its response, the result-unknown case.
+    pub(crate) fn losing_init_response(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").lose_init_response = true;
+        Arc::clone(self)
+    }
+
+    /// Fails the INIT transport without applying it, the other result-unknown case.
+    pub(crate) fn failing_init_transport(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").fail_init = true;
+        Arc::clone(self)
+    }
+
+    /// Commands that carried credentials inside the secure channel.
+    pub(crate) fn init_commands(&self) -> Vec<Vec<u8>> {
+        self.commands()
+            .into_iter()
+            .filter(|command| command.get(1) == Some(&0xFE))
+            .collect()
+    }
+
+    pub(crate) fn verify_pin_commands(&self) -> Vec<Vec<u8>> {
+        self.commands()
+            .into_iter()
+            .filter(|command| command.get(1) == Some(&0x20))
+            .collect()
     }
 
     pub(crate) fn timing_out_on_pin(self: &Arc<Self>) -> Arc<Self> {
@@ -265,6 +324,10 @@ impl SimulatedCard {
 
     pub(crate) fn commands(&self) -> Vec<Vec<u8>> {
         self.log.lock().expect("log").clone()
+    }
+
+    pub(crate) fn selects(&self) -> usize {
+        self.state.lock().expect("state").selects
     }
 
     pub(crate) fn node(&self, path: &str) -> &Xpub {
@@ -315,7 +378,17 @@ impl SimulatedCard {
         let data = &inner[5..5 + length];
         match header[1] {
             0x20 => {
-                if data == state.pin.as_bytes() {
+                let Some(pin) = state.pin.clone() else {
+                    return (Vec::new(), 0x6D00);
+                };
+                if state.pin_tries == 0 {
+                    return (Vec::new(), 0x6983);
+                }
+                let duress = state
+                    .puk
+                    .as_ref()
+                    .is_some_and(|puk| data == &puk.as_bytes()[..6]);
+                if data == pin.as_bytes() || duress {
                     state.pin_verified = true;
                     (Vec::new(), 0x9000)
                 } else {
@@ -323,10 +396,40 @@ impl SimulatedCard {
                     (Vec::new(), 0x63C0 | u16::from(state.pin_tries))
                 }
             }
-            0xF2 => (
-                vec![0xA3, 9, 0x02, 1, state.pin_tries, 0x02, 1, 5, 0x01, 1, 0xFF],
-                0x9000,
-            ),
+            0xFE => {
+                if state.pin.is_some() {
+                    return (Vec::new(), 0x6D00);
+                }
+                let Some((pin, puk, pin_tries, puk_tries)) = parse_init(data) else {
+                    return (Vec::new(), 0x6A80);
+                };
+                state.pin = Some(pin);
+                state.puk = Some(puk);
+                state.pin_tries = pin_tries;
+                state.puk_tries = puk_tries;
+                (Vec::new(), 0x9000)
+            }
+            0xF2 => {
+                if state.pin.is_none() {
+                    return (Vec::new(), 0x6D00);
+                }
+                (
+                    vec![
+                        0xA3,
+                        9,
+                        0x02,
+                        1,
+                        state.pin_tries,
+                        0x02,
+                        1,
+                        state.puk_tries,
+                        0x01,
+                        1,
+                        0xFF,
+                    ],
+                    0x9000,
+                )
+            }
             0xC2 => self.export(state, header, data),
             0xC0 => self.sign(state, header, data),
             _ => (Vec::new(), 0x6A81),
@@ -411,12 +514,32 @@ impl CardChannel for SimulatedCard {
             return Err(ChannelError::Disconnected);
         }
         match (apdu[0], apdu[1]) {
-            (0x00, 0xA4) => Ok(state.select.clone()),
+            (0x00, 0xA4) => {
+                // The applet resets its secure channel and verification state on SELECT.
+                state.selects += 1;
+                state.counter = [0; 13];
+                state.pin_verified = false;
+                let mut select = state.select.clone();
+                select[8] = match state.pin {
+                    Some(_) => 0x10 | state.pin_tries,
+                    None => 0,
+                };
+                Ok(select)
+            }
             (0x80, 0x10) => Ok(state.handshake.clone()),
             (0x80, 0x18) => {
                 let inner = self.open_request(&mut state, apdu);
                 self.log.lock().expect("log").push(inner.clone());
                 if state.timeout_pin && inner[1] == 0x20 {
+                    return Err(ChannelError::Timeout);
+                }
+                if state.lose_init_response && inner[1] == 0xFE {
+                    state.lose_init_response = false;
+                    let _ = self.handle(&mut state, &inner);
+                    return Err(ChannelError::Timeout);
+                }
+                if state.fail_init && inner[1] == 0xFE {
+                    state.fail_init = false;
                     return Err(ChannelError::Timeout);
                 }
                 if inner[1] == 0xC0 {
@@ -456,6 +579,21 @@ impl CardChannel for SimulatedCard {
     fn close(&self) {
         self.state.lock().expect("state").connected = false;
     }
+}
+
+/// Parses an INIT payload with the applet's accepted lengths.
+fn parse_init(data: &[u8]) -> Option<(String, String, u8, u8)> {
+    let (data, pin_tries, puk_tries) = match data.len() {
+        18 => (data, 3, 5),
+        20 => (data, data[18], data[19]),
+        _ => return None,
+    };
+    if !data[..18].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let pin = std::str::from_utf8(&data[..6]).ok()?.to_owned();
+    let puk = std::str::from_utf8(&data[6..18]).ok()?.to_owned();
+    Some((pin, puk, pin_tries, puk_tries))
 }
 
 /// Authorizes the double with the fixed handshake.

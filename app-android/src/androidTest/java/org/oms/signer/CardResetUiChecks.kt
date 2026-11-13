@@ -40,7 +40,7 @@ internal class ResetUiChannel(private val remaining: Int? = null, private val bl
     override fun close() { closed = true }
 }
 
-internal class ResetTestTag(val channel: ResetUiChannel) : NfcTagHandle {
+internal class ResetTestTag(val channel: CardChannel) : NfcTagHandle {
     override val identifier get() = byteArrayOf(1, 2, 3, 4)
 }
 
@@ -63,7 +63,7 @@ internal fun isolateCardUiNfc(test: Instrumentation, activity: MainActivity): Re
         NfcReaderController::class.java.getDeclaredField("platform").apply { isAccessible = true }.set(reader, platform)
         NfcReaderController::class.java.getDeclaredField("transportFactory").apply { isAccessible = true }.set(reader,
             IsoDepTransportFactory { tag ->
-                val scripted = (tag as? ResetTestTag)?.channel ?: return@IsoDepTransportFactory null
+                val scripted: CardChannel = (tag as? ResetTestTag)?.channel ?: return@IsoDepTransportFactory null
                 object : IsoDepTransport {
                     override val maxTransceiveLength = 261
                     override val isConnected get() = scripted.isConnected()

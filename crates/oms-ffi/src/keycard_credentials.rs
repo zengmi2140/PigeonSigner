@@ -1,0 +1,348 @@
+//! One-use Keycard PIN/PUK setup on a card the phone has registered.
+//!
+//! The PIN is entered twice and compared in Rust; the PUK is generated only after the
+//! confirmation matches. INIT is sent at most once. A lost response is followed by a
+//! read-only status check on a new connection, never by another write, and verifying
+//! the PIN is a separate action the user must start.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use oms_signer_api::CardChannel as _;
+use oms_signer_keycard::{
+    CardPin, CardTrust, CredentialSetupStatus, KeycardError, PendingCredentials, TrustAnchors,
+    verify_credential_setup, verify_pin_once,
+};
+use zeroize::Zeroize;
+
+use crate::{CardChannelAdapter, SessionError};
+
+/// Public result of a read-only credential status check.
+#[derive(uniffi::Record)]
+pub struct KeycardCredentialStatus {
+    pub initialized: bool,
+    pub pin_tries: u8,
+    pub puk_tries: u8,
+    pub keys_initialized: bool,
+}
+
+impl From<CredentialSetupStatus> for KeycardCredentialStatus {
+    fn from(value: CredentialSetupStatus) -> Self {
+        Self {
+            initialized: value.initialized,
+            pin_tries: value.pin_tries,
+            puk_tries: value.puk_tries,
+            keys_initialized: value.keys_initialized,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Prepared,
+    Confirmed,
+    InFlight,
+    Verifying,
+    Attempted,
+    Done,
+}
+
+struct Inner {
+    pin: Option<CardPin>,
+    credentials: Option<PendingCredentials>,
+    trusted: Vec<[u8; 33]>,
+    phase: Phase,
+    status: Option<CredentialSetupStatus>,
+    in_flight: Option<Arc<CardChannelAdapter>>,
+}
+
+#[derive(uniffi::Object)]
+pub struct KeycardCredentialSetup {
+    inner: Mutex<Inner>,
+    attempted: AtomicBool,
+    verify_attempted: AtomicBool,
+}
+
+#[uniffi::export]
+impl KeycardCredentialSetup {
+    /// `trusted_cards` are the registered identity keys; an empty list accepts nothing.
+    #[uniffi::constructor]
+    pub fn new(pin: Vec<u8>, trusted_cards: Vec<Vec<u8>>) -> Result<Arc<Self>, SessionError> {
+        let mut pin = pin;
+        let result = (|| {
+            let pin = CardPin::new(&pin).map_err(map_error)?;
+            let trusted = parse_trusted(trusted_cards)?;
+            Ok(Arc::new(Self {
+                inner: Mutex::new(Inner {
+                    pin: Some(pin),
+                    credentials: None,
+                    trusted,
+                    phase: Phase::Prepared,
+                    status: None,
+                    in_flight: None,
+                }),
+                attempted: AtomicBool::new(false),
+                verify_attempted: AtomicBool::new(false),
+            }))
+        })();
+        pin.zeroize();
+        result
+    }
+
+    /// Compares the second PIN entry and only then draws the PUK.
+    pub fn confirm(&self, confirmation: Vec<u8>) -> Result<(), SessionError> {
+        let mut confirmation = confirmation;
+        let result = (|| {
+            let mut inner = self.lock();
+            if inner.phase != Phase::Prepared {
+                return Err(SessionError::InvalidState);
+            }
+            let pin = inner.pin.take().ok_or(SessionError::InvalidState)?;
+            if !pin.matches(&confirmation) {
+                inner.phase = Phase::Done;
+                return Err(SessionError::PinMismatch);
+            }
+            let credentials = PendingCredentials::generate(pin).map_err(map_error)?;
+            inner.credentials = Some(credentials);
+            inner.phase = Phase::Confirmed;
+            Ok(())
+        })();
+        confirmation.zeroize();
+        result
+    }
+
+    /// The twelve ASCII digits for the controlled display; only after a matching confirmation.
+    pub fn puk_digits(&self) -> Result<Vec<u8>, SessionError> {
+        let inner = self.lock();
+        match &inner.credentials {
+            Some(credentials) if inner.phase != Phase::Done => {
+                Ok(credentials.puk().digits().to_vec())
+            }
+            _ => Err(SessionError::InvalidState),
+        }
+    }
+
+    pub fn attempted(&self) -> bool {
+        self.attempted.load(Ordering::SeqCst)
+    }
+
+    /// Sends the single INIT. The caller must have shown the PUK and confirmed it is recorded.
+    pub fn write(&self, channel: Arc<CardChannelAdapter>) -> Result<(), SessionError> {
+        let (credentials, trusted) = {
+            let mut inner = self.lock();
+            if inner.phase != Phase::Confirmed {
+                drop(inner);
+                channel.close();
+                return Err(SessionError::InvalidState);
+            }
+            let Some(credentials) = inner.credentials.take() else {
+                inner.phase = Phase::Done;
+                drop(inner);
+                channel.close();
+                return Err(SessionError::InvalidState);
+            };
+            let trusted = inner.trusted.clone();
+            inner.phase = Phase::InFlight;
+            inner.in_flight = Some(channel.clone());
+            (credentials, trusted)
+        };
+        let anchors = TrustAnchors::default();
+        let trust = CardTrust::new(&anchors, &trusted);
+        let result = credentials.write_if(channel.clone(), &trust, || {
+            let active = {
+                let inner = self.lock();
+                inner.phase == Phase::InFlight
+                    && inner
+                        .in_flight
+                        .as_ref()
+                        .is_some_and(|active| Arc::ptr_eq(active, &channel))
+            };
+            if active {
+                self.attempted.store(true, Ordering::SeqCst);
+            }
+            active
+        });
+        let active = {
+            let mut inner = self.lock();
+            let active = inner.phase == Phase::InFlight
+                && inner
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &channel));
+            if active {
+                inner.in_flight = None;
+                inner.credentials = Some(credentials);
+                inner.phase = if result.is_ok() || self.attempted.load(Ordering::SeqCst) {
+                    Phase::Attempted
+                } else {
+                    Phase::Confirmed
+                };
+            }
+            active
+        };
+        channel.close();
+        if !active {
+            return Err(SessionError::InvalidState);
+        }
+        result.map_err(map_error)
+    }
+
+    /// Read-only status on a new connection. Never sends a credential.
+    pub fn verify_status(
+        &self,
+        channel: Arc<CardChannelAdapter>,
+    ) -> Result<KeycardCredentialStatus, SessionError> {
+        let trusted = {
+            let inner = self.lock();
+            let allowed = inner.phase == Phase::Attempted
+                || (inner.phase == Phase::Done && self.attempted.load(Ordering::SeqCst));
+            if !allowed {
+                drop(inner);
+                channel.close();
+                return Err(SessionError::InvalidState);
+            }
+            inner.trusted.clone()
+        };
+        let anchors = TrustAnchors::default();
+        let trust = CardTrust::new(&anchors, &trusted);
+        let result = verify_credential_setup(channel.clone(), &trust);
+        channel.close();
+        let status = result.map_err(map_error)?;
+        let mut inner = self.lock();
+        if inner.phase == Phase::Attempted {
+            inner.status = Some(status);
+        }
+        Ok(status.into())
+    }
+
+    /// Sends the retained PIN once, only after a status check reported a PIN. Never retries.
+    pub fn verify_pin(&self, channel: Arc<CardChannelAdapter>) -> Result<(), SessionError> {
+        if self.verify_attempted.swap(true, Ordering::SeqCst) {
+            channel.close();
+            return Err(SessionError::InvalidState);
+        }
+        let (credentials, trusted) = {
+            let mut inner = self.lock();
+            if inner.phase != Phase::Attempted
+                || !inner.status.is_some_and(|status| status.initialized)
+            {
+                drop(inner);
+                channel.close();
+                return Err(SessionError::InvalidState);
+            }
+            let Some(credentials) = inner.credentials.take() else {
+                inner.phase = Phase::Done;
+                drop(inner);
+                channel.close();
+                return Err(SessionError::InvalidState);
+            };
+            let trusted = inner.trusted.clone();
+            inner.phase = Phase::Verifying;
+            inner.in_flight = Some(channel.clone());
+            (credentials, trusted)
+        };
+        let anchors = TrustAnchors::default();
+        let trust = CardTrust::new(&anchors, &trusted);
+        let result = verify_pin_once(channel.clone(), &trust, credentials.pin());
+        channel.close();
+        let active = {
+            let mut inner = self.lock();
+            let active = inner.phase == Phase::Verifying
+                && inner
+                    .in_flight
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(active, &channel));
+            if active {
+                inner.in_flight = None;
+                inner.credentials = Some(credentials);
+                inner.phase = Phase::Attempted;
+            }
+            active
+        };
+        if !active {
+            return Err(SessionError::InvalidState);
+        }
+        let mapped = result.map_err(map_error);
+        // A refusal before the PIN (wrong card, no PIN yet) sent nothing, so the user
+        // may re-present the same card. Anything else may have consumed an attempt.
+        if matches!(
+            &mapped,
+            Err(SessionError::InvalidCardIdentity | SessionError::CardUninitialized)
+        ) {
+            self.verify_attempted.store(false, Ordering::SeqCst);
+        }
+        mapped
+    }
+
+    pub fn cancel(&self) {
+        let in_flight = {
+            let mut inner = self.lock();
+            inner.phase = Phase::Done;
+            inner.pin = None;
+            inner.credentials = None;
+            inner.status = None;
+            inner.in_flight.take()
+        };
+        if let Some(channel) = in_flight {
+            channel.close();
+        }
+    }
+}
+
+impl KeycardCredentialSetup {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Drop for KeycardCredentialSetup {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// Read-only status for a registered card, without a setup object.
+#[uniffi::export]
+pub fn verify_keycard_credentials(
+    channel: Arc<CardChannelAdapter>,
+    trusted_cards: Vec<Vec<u8>>,
+) -> Result<KeycardCredentialStatus, SessionError> {
+    let trusted = parse_trusted(trusted_cards)?;
+    let anchors = TrustAnchors::default();
+    let trust = CardTrust::new(&anchors, &trusted);
+    let result = verify_credential_setup(channel.clone(), &trust);
+    channel.close();
+    result.map(Into::into).map_err(map_error)
+}
+
+fn parse_trusted(cards: Vec<Vec<u8>>) -> Result<Vec<[u8; 33]>, SessionError> {
+    if cards.is_empty() {
+        return Err(SessionError::InvalidCardIdentity);
+    }
+    cards
+        .into_iter()
+        .map(|key| <[u8; 33]>::try_from(key).map_err(|_| SessionError::InvalidCardIdentity))
+        .collect()
+}
+
+fn map_error(error: KeycardError) -> SessionError {
+    match error {
+        KeycardError::Channel(_) => SessionError::CardChannelFailed,
+        KeycardError::IdentityMismatch
+        | KeycardError::InvalidCertificate
+        | KeycardError::UntrustedCard => SessionError::InvalidCardIdentity,
+        KeycardError::AlreadyInitialized => SessionError::CardAlreadyInitialized,
+        KeycardError::NotInitialized => SessionError::CardUninitialized,
+        KeycardError::InvalidPin => SessionError::InvalidPin,
+        KeycardError::WrongPin { remaining } => SessionError::CardWrongPin { remaining },
+        KeycardError::PinBlocked => SessionError::CardPinBlocked,
+        KeycardError::SessionEnded => SessionError::SessionEnded,
+        KeycardError::AppletUnavailable => SessionError::CardAppletUnavailable,
+        KeycardError::UnsupportedVersion(_) | KeycardError::SecureChannelUnavailable => {
+            SessionError::CardUnsupportedVersion
+        }
+        _ => SessionError::CardSecurityFailure,
+    }
+}

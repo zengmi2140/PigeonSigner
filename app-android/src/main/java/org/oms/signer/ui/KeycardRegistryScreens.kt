@@ -59,6 +59,7 @@ import org.oms.signer.session.SessionController
             Ghost("取消删除") { deleting = false }
         } else {
             Primary("使用这张卡", enabled = nfc == NfcAvailability.ENABLED, onClick = session::useRegisteredKeycard)
+            Ghost("设置 PIN／PUK", enabled = nfc == NfcAvailability.ENABLED, onClick = session::beginKeycardCredentials)
             Ghost("导出身份备份", onClick = session::showKeycardBackup)
             Ghost("删除本机记录") { deleting = true }
         }

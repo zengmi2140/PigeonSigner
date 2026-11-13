@@ -83,9 +83,51 @@ impl CardPin {
     pub(crate) fn as_bytes(&self) -> &[u8; CARD_PIN_LEN] {
         &self.0
     }
+
+    /// Compares a confirmation entry without exposing either buffer.
+    pub fn matches(&self, digits: &[u8]) -> bool {
+        self.0.as_slice() == digits
+    }
 }
 
 impl fmt::Debug for CardPin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+/// Bytes in the twelve-digit card PUK the applet accepts.
+pub const CARD_PUK_LEN: usize = 12;
+
+/// The twelve-digit PUK of one card, valid only for the setup session that created it.
+///
+/// The applet derives its default duress PIN from the first half of the PUK, so a PUK
+/// whose first six digits equal the PIN would make the real PIN enter duress mode.
+pub struct CardPuk(Zeroizing<[u8; CARD_PUK_LEN]>);
+
+impl CardPuk {
+    /// Copies twelve ASCII digits out of `digits`.
+    pub fn new(digits: &[u8]) -> Result<Self, KeycardError> {
+        if digits.len() != CARD_PUK_LEN || digits.iter().any(|digit| !digit.is_ascii_digit()) {
+            return Err(KeycardError::InvalidPuk);
+        }
+        let mut puk = Zeroizing::new([0u8; CARD_PUK_LEN]);
+        puk.copy_from_slice(digits);
+        Ok(Self(puk))
+    }
+
+    /// The twelve ASCII digits, for the controlled one-time display.
+    pub fn digits(&self) -> &[u8; CARD_PUK_LEN] {
+        &self.0
+    }
+
+    /// The duress PIN the applet derives when the payload carries no explicit one.
+    pub fn duress_pin(&self) -> &[u8] {
+        &self.0[..CARD_PIN_LEN]
+    }
+}
+
+impl fmt::Debug for CardPuk {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
     }

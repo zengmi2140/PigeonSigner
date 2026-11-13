@@ -21,6 +21,7 @@ use crate::{
 };
 
 const INS_VERIFY_PIN: u8 = 0x20;
+const INS_INIT: u8 = 0xFE;
 const INS_SIGN: u8 = 0xC0;
 /// Applet 4.0 accepts only the derive mode for signing.
 const P1_SIGN_DERIVE: u8 = 0x01;
@@ -112,6 +113,19 @@ impl AuthorizedSession {
     /// What SELECT reported, including the issuer label.
     pub fn identification(&self) -> &Identification {
         &self.identification
+    }
+
+    /// Sends the one INIT that installs PIN and PUK.
+    ///
+    /// The caller must already know the card reports no PIN; the applet rejects a second
+    /// INIT, and `0x6D00` is reported as an already initialized card rather than a
+    /// transport failure.
+    pub(crate) fn initialize(&mut self, payload: &[u8]) -> Result<(), KeycardError> {
+        match self.channel.exchange([0x80, INS_INIT, 0, 0], payload) {
+            Ok(_) => Ok(()),
+            Err(KeycardError::CardRejected(0x6D00)) => Err(KeycardError::AlreadyInitialized),
+            Err(error) => Err(error),
+        }
     }
 
     /// Sends the six-digit PIN exactly once. A rejection carries the tries the card

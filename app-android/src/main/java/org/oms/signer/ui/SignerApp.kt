@@ -77,11 +77,12 @@ data class CameraPermission(val granted: Boolean = false, val blocked: Boolean =
 
 private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
     HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
-    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP)
+    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
+    HostPage.KEYCARD_CREDENTIALS)
 private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
-    HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
+    HostPage.KEYCARD_CREDENTIALS, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
     HostPage.REJECTED, HostPage.ACCOUNT,
@@ -164,6 +165,18 @@ internal fun SignerApp(
             }
         }
         onDispose { if (readKeycardSetup) nfcReader.stop() }
+    }
+    val credentialView = state.keycardCredentials
+    val readKeycardCredentials = visible && state.foreground && state.page == HostPage.KEYCARD_CREDENTIALS && credentialView?.waitingForTap == true
+    DisposableEffect(nfcReader, readKeycardCredentials, credentialView?.tapToken) {
+        if (readKeycardCredentials) {
+            val token = credentialView.tapToken
+            nfcReader.start { channel: CardChannel ->
+                if (!nfcReader.transferChannel(channel)) channel.close()
+                else session.keycardCredentials.onChannel(channel, token)
+            }
+        }
+        onDispose { if (readKeycardCredentials) nfcReader.stop() }
     }
     val readResetCard = visible && state.foreground && state.page == HostPage.CARD_RESET && resetView?.waitingForTap == true
     DisposableEffect(nfcReader, readResetCard, resetView?.tapToken) {
@@ -269,6 +282,7 @@ internal fun SignerApp(
                         HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
                         HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
                         HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability)
+                        HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> if (session.selectedCardModel == org.oms.signer.bindings.CardModel.KEYCARD4 && !state.keycardPinAllowed) {
@@ -343,6 +357,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.KEYCARD_SCAN -> "扫描身份备份"
     HostPage.KEYCARD_RECOVERY -> "确认身份备份"
     HostPage.KEYCARD_SETUP -> "自刷卡身份"
+    HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
     HostPage.IMPORT -> "导入助记词"
     HostPage.SEED_SCAN -> "扫描种子二维码"
     HostPage.WORDS -> "输入助记词"

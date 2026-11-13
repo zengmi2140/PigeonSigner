@@ -2367,12 +2367,15 @@ fn expected_session_pin_retention(error: &crate::SessionError) -> bool {
         | InvalidAddress
         | InvalidCardIdentity
         | InvalidPin
+        | PinMismatch
         | CardAuthorizationRequired
         | CardAuthorizationFailed
         | ReviewRejected { .. }
         | Internal
         | CardAppletUnavailable
         | CardUninitialized
+        | CardAlreadyInitialized
+        | CardWrongPin { .. }
         | CardUnsupportedVersion
         | CardVersionMismatch
         | CardNfcDisabled
@@ -2405,6 +2408,7 @@ fn every_session_error() -> Vec<crate::SessionError> {
         InvalidAddress,
         InvalidCardIdentity,
         InvalidPin,
+        PinMismatch,
         CardAuthorizationRequired,
         CardAuthorizationFailed,
         SessionEnded,
@@ -2415,6 +2419,8 @@ fn every_session_error() -> Vec<crate::SessionError> {
         Internal,
         CardAppletUnavailable,
         CardUninitialized,
+        CardAlreadyInitialized,
+        CardWrongPin { remaining: 3 },
         CardUnsupportedVersion,
         CardVersionMismatch,
         CardNfcDisabled,
@@ -2433,7 +2439,7 @@ fn every_session_error_keeps_or_clears_the_session_pin_for_both_entries() {
     let errors = every_session_error();
     assert_eq!(
         errors.len(),
-        33,
+        36,
         "list every SessionError variant exactly once"
     );
     for error in errors {

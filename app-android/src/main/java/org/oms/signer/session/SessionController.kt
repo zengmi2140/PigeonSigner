@@ -56,7 +56,7 @@ internal fun supportsCardFactoryReset(model: CardModel): Boolean = when (model) 
 internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = info.pinBeforeIdentity
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
@@ -149,6 +149,7 @@ data class HostState(
     val keycardResetConfirmation: Boolean = false,
     val keycardRecovering: Boolean = false,
     val keycardSetup: KeycardSetupView? = null,
+    val keycardCredentials: KeycardCredentialView? = null,
     val unverifiedMultisigScan: Boolean = false,
     val scanRevision: Long = 0,
     val scanError: String? = null,
@@ -210,6 +211,7 @@ class SessionController(
     private var keycardChannel: CardChannel? = null
     private var keycardUnknownMode = false
     private var activeKeycardSetup: KeycardSetupFlow? = null
+    private var activeKeycardCredentials: KeycardCredentialsFlow? = null
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
     private var cardCandidate: CardTapResult? = null
     private var cardSetupAccount = 0u
@@ -466,6 +468,50 @@ class SessionController(
     }
 
     val keycardSetup: KeycardSetupFlow get() = requireNotNull(activeKeycardSetup)
+
+    val keycardCredentials: KeycardCredentialsFlow get() = requireNotNull(activeKeycardCredentials)
+
+    fun beginKeycardCredentials() {
+        checkOwner()
+        val selected = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || cardModel != CardModel.KEYCARD4 ||
+            !state.value.connectivity.offline || activeKeycardCredentials != null) return
+        val registry = keycardRegistry ?: return
+        val record = try {
+            registry.read().single { it.key.contentEquals(selected.key) }
+        } catch (_: Exception) { showKeycardRegistry(); return }
+        val flow = KeycardCredentialsFlow(record.key, object : KeycardCredentialHost {
+            override fun checkOwner() = this@SessionController.checkOwner()
+            override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_CREDENTIALS
+            override fun beginSecretSession() { nativeSessionStarted = true }
+            override fun publish(view: KeycardCredentialView) { if (!closing) update { it.copy(keycardCredentials = view) } }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
+                val started = generation
+                update { it.copy(busy = true, error = null) }
+                scope.launch {
+                    val result = try {
+                        Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
+                    } catch (failure: Exception) { Result.failure(failure) }
+                    if (!closing && generation == started) {
+                        update { it.copy(busy = false) }
+                        done(result)
+                    }
+                }
+            }
+        })
+        activeKeycardCredentials = flow
+        update { it.copy(page = HostPage.KEYCARD_CREDENTIALS, keycardCredentials = null) }
+        flow.start()
+    }
+
+    fun leaveKeycardCredentials() {
+        checkOwner()
+        if (state.value.page != HostPage.KEYCARD_CREDENTIALS || closing) return
+        if (nativeSessionStarted) { endSession(); return }
+        activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
+        activeKeycardCredentials = null
+        update { it.copy(page = HostPage.KEYCARD_DETAIL, keycardCredentials = null) }
+    }
 
     fun beginKeycardSetup() {
         checkOwner()
@@ -1952,6 +1998,7 @@ class SessionController(
         if (state.value.page == HostPage.CARD_INIT) cardInit.onTapCancelled()
         if (state.value.page == HostPage.CARD_RESET) cardReset.onTapCancelled()
         if (state.value.page == HostPage.KEYCARD_SETUP) activeKeycardSetup?.onTapCancelled()
+        if (state.value.page == HostPage.KEYCARD_CREDENTIALS) activeKeycardCredentials?.onTapCancelled()
         if (cardModel == CardModel.KEYCARD4 && state.value.page == HostPage.CARD_FIRST_TAP && state.value.cardWaitingForTap) {
             clearKeycardProbe()
             cancelCardTapAttempt()
@@ -2098,6 +2145,8 @@ class SessionController(
         val resetHandle = cardReset.close()
         val keycardSetupHandle = activeKeycardSetup?.close()
         activeKeycardSetup = null
+        val keycardCredentialHandle = activeKeycardCredentials?.close()
+        activeKeycardCredentials = null
         generation++
         fingerprint = null
         update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut,
@@ -2109,7 +2158,9 @@ class SessionController(
         val revoke = scope.launch(Dispatchers.Default) {
             try { wallet?.endSession() } finally {
                 try { initHandles.forEach(CardInitFlow::revoke) } finally {
-                    try { resetHandle?.cancel() } finally { keycardSetupHandle?.cancel() }
+                    try { resetHandle?.cancel() } finally {
+                        try { keycardSetupHandle?.cancel() } finally { keycardCredentialHandle?.cancel() }
+                    }
                 }
             }
         }
@@ -2123,6 +2174,7 @@ class SessionController(
                         initHandles.forEach(CardInitFlow::dispose)
                         resetHandle?.close()
                         keycardSetupHandle?.close()
+                        keycardCredentialHandle?.close()
                         try {
                             wallet?.endSession()
                         } finally {

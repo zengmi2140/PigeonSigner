@@ -1,0 +1,192 @@
+//! One-time PIN/PUK installation on a card the caller already trusts.
+//!
+//! INIT is the only command that creates credentials. It is sent once, only on a
+//! production-CA card or an identity the caller registered, and only when SELECT
+//! reports no PIN. The applet derives the duress PIN from the first half of the PUK,
+//! so a PUK whose first half equals the PIN is redrawn before anything is sent.
+//!
+//! The status read that follows uses a new connection: a card reporting "initialized"
+//! is not proof that its PIN is the one just entered, so verifying the PIN is a
+//! separate step the user must start and that sends the PIN exactly once.
+
+use std::fmt;
+use std::sync::Arc;
+
+use oms_signer_api::CardChannel;
+use zeroize::Zeroizing;
+
+use crate::authorize::{CardTrust, authorize_with_random};
+use crate::error::KeycardError;
+use crate::secret::{CARD_PIN_LEN, CARD_PUK_LEN, CardPin, CardPuk};
+use crate::{RandomSource, SystemRandom};
+
+/// INIT payload bytes with the applet defaults: PIN then PUK.
+pub const INIT_PAYLOAD_LEN: usize = CARD_PIN_LEN + CARD_PUK_LEN;
+
+/// How many PUKs to draw before treating a persistent duress collision as a random failure.
+const MAX_PUK_ATTEMPTS: usize = 8;
+
+/// What a new authenticated channel reports about the card's credentials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CredentialSetupStatus {
+    /// The applet has a PIN set. This does not prove which PIN.
+    pub initialized: bool,
+    pub pin_tries: u8,
+    pub puk_tries: u8,
+    pub keys_initialized: bool,
+}
+
+/// A PIN entered by the user and the PUK generated for it, held only for this setup.
+pub struct PendingCredentials {
+    pin: CardPin,
+    puk: CardPuk,
+}
+
+impl PendingCredentials {
+    /// Generates the PUK from the backend's only system random source.
+    pub fn generate(pin: CardPin) -> Result<Self, KeycardError> {
+        Self::generate_with_random(pin, &mut SystemRandom)
+    }
+
+    pub(crate) fn generate_with_random(
+        pin: CardPin,
+        random: &mut impl RandomSource,
+    ) -> Result<Self, KeycardError> {
+        let puk = generate_puk(&pin, random)?;
+        Ok(Self { pin, puk })
+    }
+
+    pub fn pin(&self) -> &CardPin {
+        &self.pin
+    }
+
+    pub fn puk(&self) -> &CardPuk {
+        &self.puk
+    }
+
+    /// Six PIN digits then twelve PUK digits.
+    ///
+    /// No retry limits and no explicit duress PIN are sent, so the applet uses its
+    /// defaults: 3 PIN tries, 5 PUK tries and the PUK's first half as the duress PIN.
+    pub fn init_payload(&self) -> Zeroizing<Vec<u8>> {
+        let mut payload = Zeroizing::new(Vec::with_capacity(INIT_PAYLOAD_LEN));
+        payload.extend_from_slice(self.pin.as_bytes());
+        payload.extend_from_slice(self.puk.digits());
+        payload
+    }
+
+    /// Sends the one INIT. The caller must enforce a single attempt; the applet rejects
+    /// a second INIT with `AlreadyInitialized`.
+    pub fn write(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        trust: &CardTrust<'_>,
+    ) -> Result<(), KeycardError> {
+        self.write_if(channel, trust, || true)
+    }
+
+    /// Invokes the caller's cancellation gate immediately before transmitting.
+    pub fn write_if(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        trust: &CardTrust<'_>,
+        before_send: impl FnOnce() -> bool,
+    ) -> Result<(), KeycardError> {
+        self.write_with_random(channel, trust, &mut SystemRandom, before_send)
+    }
+
+    pub(crate) fn write_with_random(
+        &self,
+        channel: Arc<dyn CardChannel>,
+        trust: &CardTrust<'_>,
+        random: &mut impl RandomSource,
+        before_send: impl FnOnce() -> bool,
+    ) -> Result<(), KeycardError> {
+        let mut session = authorize_with_random(channel, trust, random, None)?;
+        if session.identification().application().initialized() {
+            return Err(KeycardError::AlreadyInitialized);
+        }
+        let payload = self.init_payload();
+        if !before_send() {
+            return Err(KeycardError::SessionEnded);
+        }
+        session.initialize(payload.as_slice())
+    }
+}
+
+impl fmt::Debug for PendingCredentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+fn generate_puk(pin: &CardPin, random: &mut impl RandomSource) -> Result<CardPuk, KeycardError> {
+    let mut digits = Zeroizing::new([0u8; CARD_PUK_LEN]);
+    for _ in 0..MAX_PUK_ATTEMPTS {
+        random
+            .fill_bytes(digits.as_mut())
+            .map_err(|_| KeycardError::RandomUnavailable)?;
+        for digit in digits.iter_mut() {
+            *digit = b'0' + (*digit % 10);
+        }
+        if digits[..CARD_PIN_LEN] != *pin.as_bytes() {
+            return CardPuk::new(digits.as_ref());
+        }
+    }
+    Err(KeycardError::RandomUnavailable)
+}
+
+/// Read-only status through a new SELECT and handshake; never sends a credential.
+pub fn verify_credential_setup(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+) -> Result<CredentialSetupStatus, KeycardError> {
+    verify_credential_setup_with_random(channel, trust, &mut SystemRandom)
+}
+
+pub(crate) fn verify_credential_setup_with_random(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    random: &mut impl RandomSource,
+) -> Result<CredentialSetupStatus, KeycardError> {
+    let mut session = authorize_with_random(channel, trust, random, None)?;
+    if !session.identification().application().initialized() {
+        // The applet exposes no status before INIT; the authenticated SELECT already
+        // proves the card holds the registered identity.
+        return Ok(CredentialSetupStatus {
+            initialized: false,
+            pin_tries: 0,
+            puk_tries: 0,
+            keys_initialized: false,
+        });
+    }
+    let status = session.read_status()?;
+    Ok(CredentialSetupStatus {
+        initialized: true,
+        pin_tries: status.pin_tries(),
+        puk_tries: status.puk_tries(),
+        keys_initialized: status.keys_initialized(),
+    })
+}
+
+/// Sends the PIN exactly once on a card that already reports a PIN. Never retries.
+pub fn verify_pin_once(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    pin: &CardPin,
+) -> Result<(), KeycardError> {
+    verify_pin_once_with_random(channel, trust, pin, &mut SystemRandom)
+}
+
+pub(crate) fn verify_pin_once_with_random(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    pin: &CardPin,
+    random: &mut impl RandomSource,
+) -> Result<(), KeycardError> {
+    let mut session = authorize_with_random(channel, trust, random, None)?;
+    if !session.identification().application().initialized() {
+        return Err(KeycardError::NotInitialized);
+    }
+    session.verify_pin(pin)
+}

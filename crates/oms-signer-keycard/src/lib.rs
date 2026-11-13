@@ -15,6 +15,7 @@ mod account;
 mod apdu;
 mod authorize;
 mod backup;
+mod credentials;
 mod error;
 mod identify;
 mod identity;
@@ -29,12 +30,17 @@ mod trust;
 
 pub use authorize::{AuthorizedSession, CardTrust, authorize, authorize_locked};
 pub use backup::{encode_identity_backup, parse_identity_backup};
+pub use credentials::{
+    CredentialSetupStatus, PendingCredentials, verify_credential_setup, verify_pin_once,
+};
 pub use error::KeycardError;
 pub use identify::{Identification, identify};
 pub use identity::{CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
 pub use info::{APPLICATION_VERSION, ApplicationInfo, ApplicationStatus, Capabilities};
 pub use random::{HKDF_SALT_LEN, RandomError, RandomSource, SystemRandom, handshake_salt};
-pub use secret::{CARD_PIN_LEN, CardPin, SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys};
+pub use secret::{
+    CARD_PIN_LEN, CARD_PUK_LEN, CardPin, CardPuk, SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys,
+};
 pub use secure_channel::SecureChannel;
 pub use setup::{IdentitySetupStatus, PendingIdentity, verify_identity_write};
 pub use signer::KeycardSigner;
@@ -48,6 +54,9 @@ mod backup_tests;
 
 #[cfg(test)]
 mod card_double;
+
+#[cfg(test)]
+mod credentials_tests;
 
 #[cfg(test)]
 mod signer_tests;

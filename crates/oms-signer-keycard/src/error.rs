@@ -40,6 +40,12 @@ pub enum KeycardError {
     IdentityMismatch,
     #[error("the PIN must be exactly six ASCII digits")]
     InvalidPin,
+    #[error("the PUK must be exactly twelve ASCII digits")]
+    InvalidPuk,
+    #[error("the card already holds a PIN")]
+    AlreadyInitialized,
+    #[error("the card holds no PIN to verify")]
+    NotInitialized,
     #[error("the card rejected the PIN and {remaining} tries remain")]
     WrongPin { remaining: u8 },
     #[error("the card PIN is blocked")]
