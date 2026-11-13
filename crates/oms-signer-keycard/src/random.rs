@@ -1,7 +1,8 @@
 //! The only randomness entry point of this backend (`docs/05` section 6).
 //!
 //! Secure Channel v2 needs a fresh 32-byte HKDF salt and a fresh ephemeral
-//! secp256k1 secret per handshake. Both are taken here so the source guardrail can
+//! secp256k1 secret per handshake. Identity initialization also draws its identity
+//! and one-time issuer keys here. All are taken here so the source guardrail can
 //! keep `getrandom` out of every other module of this crate; the salt is sent on
 //! the wire, the ephemeral secret is not.
 

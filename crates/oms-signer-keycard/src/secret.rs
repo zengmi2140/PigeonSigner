@@ -10,6 +10,9 @@ use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::error::KeycardError;
+use crate::{RandomSource, SystemRandom};
+use secp256k1::{Message, PublicKey, Secp256k1, SecretKey};
+use sha2::{Digest, Sha256};
 
 /// Bytes in each directional Secure Channel v2 key.
 pub const SESSION_KEY_LEN: usize = 16;
@@ -88,9 +91,70 @@ impl fmt::Debug for CardPin {
     }
 }
 
+/// Fresh card identity material held only until the single write attempt.
+pub struct PendingIdentity {
+    pub(crate) certificate: [u8; crate::CERTIFICATE_LEN],
+    pub(crate) private: Zeroizing<[u8; 32]>,
+}
+
+impl PendingIdentity {
+    pub fn generate() -> Result<Self, KeycardError> {
+        Self::generate_with_random(&mut SystemRandom)
+    }
+
+    pub(crate) fn generate_with_random(
+        random: &mut impl RandomSource,
+    ) -> Result<Self, KeycardError> {
+        let mut private = Zeroizing::new([0u8; 32]);
+        let mut issuer_bytes = Zeroizing::new([0u8; 32]);
+        random
+            .fill_bytes(private.as_mut())
+            .map_err(|_| KeycardError::RandomUnavailable)?;
+        random
+            .fill_bytes(issuer_bytes.as_mut())
+            .map_err(|_| KeycardError::RandomUnavailable)?;
+        let mut identity =
+            SecretKey::from_slice(private.as_ref()).map_err(|_| KeycardError::RandomUnavailable)?;
+        let mut issuer = match SecretKey::from_slice(issuer_bytes.as_ref()) {
+            Ok(key) => key,
+            Err(_) => {
+                identity.non_secure_erase();
+                return Err(KeycardError::RandomUnavailable);
+            }
+        };
+        let secp = Secp256k1::new();
+        let public = PublicKey::from_secret_key(&secp, &identity).serialize();
+        identity.non_secure_erase();
+        let digest = Message::from_digest(Sha256::digest(public).into());
+        let (recovery, signature) = secp
+            .sign_ecdsa_recoverable(&digest, &issuer)
+            .serialize_compact();
+        issuer.non_secure_erase();
+        drop(issuer_bytes);
+        let mut certificate = [0u8; crate::CERTIFICATE_LEN];
+        certificate[..33].copy_from_slice(&public);
+        certificate[33..97].copy_from_slice(&signature);
+        certificate[97] = recovery.to_i32() as u8;
+        Ok(Self {
+            certificate,
+            private,
+        })
+    }
+
+    pub fn certificate(&self) -> &[u8; crate::CERTIFICATE_LEN] {
+        &self.certificate
+    }
+}
+
+impl fmt::Debug for PendingIdentity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use zeroize::Zeroizing;
+    use zeroize::{Zeroize, Zeroizing};
 
     use super::{SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys};
 
@@ -122,5 +186,25 @@ mod tests {
         keys.clear();
         assert_eq!(*keys.host_to_card(), [0u8; SESSION_KEY_LEN]);
         assert_eq!(*keys.card_to_host(), [0u8; SESSION_KEY_LEN]);
+    }
+
+    #[test]
+    fn pending_identity_is_redacted_and_zeroizing_wipes_before_drop() {
+        let identity = super::PendingIdentity::generate().unwrap();
+        assert_eq!(format!("{identity:?}"), "<redacted>");
+        struct Probe<'a>(&'a std::cell::Cell<bool>);
+        impl Zeroize for Probe<'_> {
+            fn zeroize(&mut self) {
+                self.0.set(true);
+            }
+        }
+        impl Drop for Probe<'_> {
+            fn drop(&mut self) {
+                assert!(self.0.get());
+            }
+        }
+        let wiped = std::cell::Cell::new(false);
+        drop(Zeroizing::new(Probe(&wiped)));
+        assert!(wiped.get());
     }
 }

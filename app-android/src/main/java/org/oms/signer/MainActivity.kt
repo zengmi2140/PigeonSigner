@@ -35,6 +35,7 @@ import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.KeycardRegistry
+import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.card.AndroidIsoDepTransportFactory
 import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
@@ -98,12 +99,14 @@ open class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         val wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
+        val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
                 return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false),
                     startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
-                    keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull())),
+                    keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), setupJournal),
+                    keycardSetupJournal = setupJournal,
                     onAccountRestartRequired = {
                         android.widget.Toast.makeText(applicationContext, "账户状态已变化，会话已结束。请重新打开应用。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!
@@ -139,6 +142,7 @@ open class MainActivity : ComponentActivity() {
                     HostPage.CARD_ACTIONS -> session.backToCardVersions()
                     HostPage.KEYCARD_REGISTRY -> session.backFromKeycardRegistry()
                     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY -> session.showKeycardRegistry()
+                    HostPage.KEYCARD_SETUP -> session.leaveKeycardSetup()
                     HostPage.CARD_FIRST_TAP -> session.cancelCardIdentityFlow()
                     HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT -> session.cancelCardIdentityFlow()
                     HostPage.IMPORT -> session.cancelEmptyImport()

@@ -1,0 +1,204 @@
+package org.oms.signer.session
+
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.KeycardIdentitySetup
+import org.oms.signer.bindings.KeycardSetupStatus
+import org.oms.signer.bindings.keycardIdentityBackup
+import org.oms.signer.bindings.verifyKeycardSetup
+
+internal interface KeycardSetupPort : AutoCloseable {
+    fun certificate(): ByteArray
+    fun confirm()
+    fun attempted(): Boolean
+    fun write(channel: CardChannel): KeycardSetupStatus
+    fun cancel()
+}
+
+internal class FfiKeycardSetupPort : KeycardSetupPort {
+    private val setup = KeycardIdentitySetup()
+    override fun certificate() = setup.certificate()
+    override fun confirm() = setup.confirm()
+    override fun attempted() = setup.attempted()
+    override fun write(channel: CardChannel) = CardChannelAdapter(channel).use { setup.write(it) }
+    override fun cancel() = setup.cancel()
+    override fun close() = setup.close()
+}
+
+internal interface KeycardSetupHost {
+    fun checkOwner()
+    fun available(): Boolean
+    fun beginSecretSession()
+    fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
+    fun publish(view: KeycardSetupView)
+}
+
+enum class KeycardSetupStage { WARNING, PENDING, WAIT_WRITE, WAIT_RECOVERY, REVIEW, SUCCESS, STOPPED }
+
+data class KeycardSetupView(
+    val stage: KeycardSetupStage = KeycardSetupStage.WARNING,
+    val waitingForTap: Boolean = false,
+    val tapToken: Long = 0,
+    val oldSettings: Boolean = false,
+    val backupText: String? = null,
+    val notice: String? = null,
+)
+
+/** UI coordinates an explicit write and durable public recovery marker. */
+class KeycardSetupFlow internal constructor(
+    private val registry: KeycardRegistry,
+    private val journal: KeycardSetupJournal,
+    private val host: KeycardSetupHost,
+    private val create: () -> KeycardSetupPort = { FfiKeycardSetupPort() },
+    private val verify: (CardChannel, ByteArray) -> KeycardSetupStatus = { channel, certificate ->
+        CardChannelAdapter(channel).use { verifyKeycardSetup(it, certificate) }
+    },
+) {
+    var view = KeycardSetupView()
+        private set
+    private var setup: KeycardSetupPort? = null
+    private var certificate: ByteArray? = null
+    private var activeChannel: CardChannel? = null
+    private var epoch = 0L
+    private var taps = 0L
+    private var closed = true
+    private var inFlight = false
+
+    fun start() {
+        host.checkOwner()
+        if (!closed) return
+        closed = false
+        epoch++
+        try {
+            certificate = journal.read()
+            publish(KeycardSetupView(stage = if (certificate == null) KeycardSetupStage.WARNING else KeycardSetupStage.PENDING))
+        } catch (_: Exception) {
+            publish(KeycardSetupView(stage = KeycardSetupStage.STOPPED,
+                notice = "无法读取待核查记录。为避免重复写卡，请检查设备存储。"))
+        }
+    }
+
+    fun confirmWrite() {
+        if (!ready() || view.stage != KeycardSetupStage.WARNING) return
+        host.beginSecretSession()
+        var current: KeycardSetupPort? = null
+        var publicCertificate: ByteArray? = null
+        try {
+            current = create()
+            setup = current
+            publicCertificate = current.certificate()
+            journal.begin(publicCertificate)
+            certificate = publicCertificate
+            current.confirm()
+            wait(KeycardSetupStage.WAIT_WRITE)
+        } catch (_: Exception) {
+            current?.cancel()
+            current?.close()
+            setup = null
+            if (publicCertificate != null) runCatching { journal.clear(publicCertificate) }
+            certificate = runCatching { journal.read() }.getOrNull()
+            publish(view.copy(stage = KeycardSetupStage.STOPPED,
+                notice = "无法准备身份或保存待核查记录，本次没有发送写入命令。"))
+        }
+    }
+
+    fun checkPending() {
+        if (!ready() || view.stage != KeycardSetupStage.PENDING || certificate == null) return
+        host.beginSecretSession()
+        wait(KeycardSetupStage.WAIT_RECOVERY)
+    }
+
+    private fun wait(stage: KeycardSetupStage) {
+        taps++
+        publish(view.copy(stage = stage, waitingForTap = true, tapToken = taps, notice = null))
+    }
+
+    fun onChannel(channel: CardChannel, token: Long) {
+        host.checkOwner()
+        if (!ready() || !view.waitingForTap || token != view.tapToken) { channel.close(); return }
+        val current = setup
+        val expected = certificate?.copyOf() ?: run { channel.close(); return }
+        val writing = view.stage == KeycardSetupStage.WAIT_WRITE
+        if (writing && current == null) { channel.close(); return }
+        val started = epoch
+        activeChannel = channel
+        inFlight = true
+        publish(view.copy(waitingForTap = false))
+        host.run(work = {
+            try { if (writing) requireNotNull(current).write(channel) else verify(channel, expected) }
+            finally { channel.close() }
+        }) { result ->
+            if (activeChannel === channel) activeChannel = null
+            inFlight = false
+            if (closed || epoch != started) return@run
+            result.onSuccess { status ->
+                current?.close()
+                if (setup === current) setup = null
+                publish(view.copy(stage = KeycardSetupStage.REVIEW,
+                    oldSettings = status.initialized || status.hasWallet, notice = null))
+            }.onFailure {
+                val attempted = current?.attempted() == true
+                current?.cancel()
+                current?.close()
+                if (setup === current) setup = null
+                if (writing && !attempted && runCatching { journal.clear(expected) }.isSuccess) {
+                    certificate = null
+                    publish(view.copy(stage = KeycardSetupStage.STOPPED,
+                        notice = "卡片可能已有身份，或连接和状态不符合要求。本次没有发送写入命令，已有有效身份不可覆盖。"))
+                } else {
+                    publish(view.copy(stage = KeycardSetupStage.PENDING,
+                        notice = "写入结果尚未核实。只能重新贴卡只读核对，不会再次写入。"))
+                }
+            }
+        }
+    }
+
+    fun confirmRegistration() {
+        if (!ready() || view.stage != KeycardSetupStage.REVIEW) return
+        val expected = certificate ?: return
+        try {
+            val key = expected.copyOfRange(0, 33)
+            val backup = keycardIdentityBackup(key)
+            registry.addFromNfc(key)
+            journal.clear(expected)
+            certificate = null
+            publish(view.copy(stage = KeycardSetupStage.SUCCESS, backupText = backup, notice = null))
+        } catch (_: Exception) {
+            publish(view.copy(stage = KeycardSetupStage.PENDING,
+                notice = "登记保存未完成，身份尚未显示为可信。请只读核对后重试保存。"))
+        }
+    }
+
+    fun onTapCancelled() {
+        host.checkOwner()
+        if (closed || !(view.waitingForTap || inFlight)) return
+        epoch++
+        setup?.cancel()
+        activeChannel?.close()
+        val expected = certificate
+        if (expected != null && setup?.attempted() == false && runCatching { journal.clear(expected) }.isSuccess) {
+            certificate = null
+            publish(view.copy(stage = KeycardSetupStage.STOPPED, waitingForTap = false,
+                notice = "本次没有发送身份写入命令。"))
+        } else {
+            publish(view.copy(stage = KeycardSetupStage.PENDING, waitingForTap = false,
+                notice = "写入结果可能未知，只能重新贴卡只读核对。"))
+        }
+    }
+
+    /** Caller revokes immediately and disposes after the worker drains. */
+    internal fun close(): KeycardSetupPort? {
+        host.checkOwner()
+        closed = true
+        epoch++
+        activeChannel?.close()
+        activeChannel = null
+        setup?.cancel()
+        val expected = certificate
+        if (expected != null && setup?.attempted() == false) runCatching { journal.clear(expected) }
+        return setup.also { setup = null }
+    }
+
+    private fun ready(): Boolean { host.checkOwner(); return !closed && !inFlight && host.available() }
+    private fun publish(next: KeycardSetupView) { view = next; host.publish(next) }
+}

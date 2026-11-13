@@ -1,0 +1,62 @@
+package org.oms.signer.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import org.oms.signer.card.NfcAvailability
+import org.oms.signer.qr.QrPlayer
+import org.oms.signer.session.HostState
+import org.oms.signer.session.KeycardSetupStage
+import org.oms.signer.session.SessionController
+
+@Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
+    val view = state.keycardSetup ?: return
+    val enabled = !state.busy && nfc == NfcAvailability.ENABLED
+    Page {
+        when (view.stage) {
+            KeycardSetupStage.WARNING -> {
+                Title("设置自刷卡身份")
+                Sub("仅用于你自行刷好 Applet 的无真实资金测试卡。")
+                HintCard("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片来源、刷写过程和现场可信。")
+                HintCard("身份私钥将通过 NFC 明文发送，附近设备可能复制它；写后核对不能发现复制。")
+                Primary("我已了解风险，继续", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
+            }
+            KeycardSetupStage.WAIT_WRITE -> {
+                Title("贴卡写入身份")
+                Sub("请贴同一张已确认来源的测试卡。身份最多写入一次，完成前请保持贴卡。")
+            }
+            KeycardSetupStage.PENDING -> {
+                Title("核对上次写入")
+                Sub("卡片可能已经被修改。只能只读核对，不会重新写入身份。")
+                Primary("贴卡只读核对", enabled = enabled, onClick = session.keycardSetup::checkPending)
+            }
+            KeycardSetupStage.WAIT_RECOVERY -> {
+                Title("贴卡只读核对")
+                Sub("请贴上次写入的卡。只有证书与新握手均匹配，才可以登记。")
+            }
+            KeycardSetupStage.REVIEW -> {
+                Title("确认登记卡片")
+                if (view.oldSettings) {
+                    HintCard("卡片报告已有 PIN 或钱包。新身份已经写入；此步骤没有修改旧设置。请确认这是你的卡，并用独立备份核对钱包。")
+                } else {
+                    Sub("身份已读回并通过新握手。登记后请保存公开身份备份。")
+                }
+                Primary("确认登记身份", enabled = !state.busy, onClick = session.keycardSetup::confirmRegistration)
+            }
+            KeycardSetupStage.SUCCESS -> {
+                Title("备份卡片身份")
+                Sub("登记已保存。这是公开身份，不含 PIN 或钱包。请通过独立可信渠道保存。")
+                view.backupText?.let { text ->
+                    var failed by remember(text) { mutableStateOf(false) }
+                    if (failed) HintCard("无法生成二维码。可在重新打开应用后，从已登记卡片的详情中导出备份。")
+                    else QrPlayer("", null, text, 0, false, onFrame = {}, onFailure = { failed = true }, description = "卡片身份备份二维码")
+                }
+                Primary("结束会话", onClick = session::leaveKeycardSetup)
+            }
+            KeycardSetupStage.STOPPED -> Title("本次操作已停止")
+        }
+        view.notice?.let { HintCard(it) }
+    }
+}

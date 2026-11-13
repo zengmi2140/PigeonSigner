@@ -73,16 +73,24 @@ private const val CHECKSUM_SIZE = 32
 private const val MAX_REGISTRY_BYTES = 3 + MAX_RECORDS * RECORD_SIZE + CHECKSUM_SIZE
 private const val VERSION: Byte = 1
 private const val SOURCE_BACKUP: Byte = 1
+private const val SOURCE_NFC: Byte = 2
 
-data class KeycardRecord(val key: ByteArray) {
+enum class KeycardRecordSource { BACKUP, NFC_SETUP }
+
+data class KeycardRecord(val key: ByteArray, val source: KeycardRecordSource = KeycardRecordSource.BACKUP) {
     val keyHex: String get() = key.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     val fingerprint: String get() = java.security.MessageDigest.getInstance("SHA-256").digest(key)
         .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
 /** Stores public card identities; invalid files never become an empty registry. */
-class KeycardRegistry internal constructor(private val file: RegistryFile) {
+class KeycardRegistry internal constructor(private val file: RegistryFile, private val journal: KeycardSetupJournal? = null) {
     fun read(): List<KeycardRecord> {
+        val pending = journal?.read()?.copyOfRange(0, 33)
+        return readRecords().filterNot { pending != null && it.key.contentEquals(pending) }
+    }
+
+    private fun readRecords(): List<KeycardRecord> {
         val bytes = file.read() ?: return emptyList()
         require(bytes.size >= 3 + CHECKSUM_SIZE && bytes[0] == VERSION)
         val count = ((bytes[1].toInt() and 0xff) shl 8) or (bytes[2].toInt() and 0xff)
@@ -93,23 +101,45 @@ class KeycardRegistry internal constructor(private val file: RegistryFile) {
         val records = (0 until count).map { index ->
             val offset = 3 + index * RECORD_SIZE
             val key = bytes.copyOfRange(offset, offset + 33)
-            require(bytes[offset + 33] == SOURCE_BACKUP)
+            val source = when (bytes[offset + 33]) {
+                SOURCE_BACKUP -> KeycardRecordSource.BACKUP
+                SOURCE_NFC -> KeycardRecordSource.NFC_SETUP
+                else -> error("Unknown registration source")
+            }
             keycardIdentityBackup(key)
-            KeycardRecord(key)
+            KeycardRecord(key, source)
         }
         require(records.map { it.keyHex }.distinct().size == records.size)
         return records
     }
 
     fun addFromBackup(key: ByteArray) {
+        add(key, KeycardRecordSource.BACKUP)
+    }
+
+    fun addFromNfc(key: ByteArray) {
         keycardIdentityBackup(key)
-        val records = read()
+        val pending = journal?.read()
+        require(pending != null && pending.copyOfRange(0, 33).contentEquals(key))
+        val existing = readRecords().singleOrNull { it.key.contentEquals(key) }
+        if (existing != null) {
+            require(existing.source == KeycardRecordSource.NFC_SETUP)
+            return
+        }
+        add(key, KeycardRecordSource.NFC_SETUP)
+    }
+
+    private fun add(key: ByteArray, source: KeycardRecordSource) {
+        keycardIdentityBackup(key)
+        journal?.read()
+        val records = readRecords()
         require(records.size < MAX_RECORDS && records.none { it.key.contentEquals(key) })
-        write(records + KeycardRecord(key.copyOf()))
+        write(records + KeycardRecord(key.copyOf(), source))
     }
 
     fun delete(key: ByteArray) {
-        val records = read()
+        journal?.read()
+        val records = readRecords()
         require(records.any { it.key.contentEquals(key) })
         write(records.filterNot { it.key.contentEquals(key) })
     }
@@ -131,7 +161,10 @@ class KeycardRegistry internal constructor(private val file: RegistryFile) {
         records.forEachIndexed { index, record ->
             val offset = 3 + index * RECORD_SIZE
             record.key.copyInto(bytes, offset)
-            bytes[offset + 33] = SOURCE_BACKUP
+            bytes[offset + 33] = when (record.source) {
+                KeycardRecordSource.BACKUP -> SOURCE_BACKUP
+                KeycardRecordSource.NFC_SETUP -> SOURCE_NFC
+            }
         }
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes.copyOf(payloadSize))
             .copyInto(bytes, payloadSize)

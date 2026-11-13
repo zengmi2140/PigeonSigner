@@ -22,6 +22,7 @@ mod info;
 mod random;
 mod secret;
 mod secure_channel;
+mod setup;
 mod signer;
 mod tlv;
 mod trust;
@@ -35,6 +36,7 @@ pub use info::{APPLICATION_VERSION, ApplicationInfo, ApplicationStatus, Capabili
 pub use random::{HKDF_SALT_LEN, RandomError, RandomSource, SystemRandom, handshake_salt};
 pub use secret::{CARD_PIN_LEN, CardPin, SESSION_KEY_LEN, SESSION_OKM_LEN, SessionKeys};
 pub use secure_channel::SecureChannel;
+pub use setup::{IdentitySetupStatus, PendingIdentity, verify_identity_write};
 pub use signer::KeycardSigner;
 pub use trust::{TEST_CA_ANCHOR, TrustAnchors};
 
@@ -52,3 +54,6 @@ mod signer_tests;
 
 #[cfg(test)]
 mod select_tests;
+
+#[cfg(test)]
+mod setup_tests;

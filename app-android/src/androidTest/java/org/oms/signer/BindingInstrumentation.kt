@@ -38,6 +38,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardInitFinishSuite = false
     private var entryUiSuite = false
     private var keycardRegistrySuite = false
+    private var keycardSetupSuite = false
     private var keycardUnknownSuite = false
     private var startupUiSuite = false
     private var startupPreferenceScenario: String? = null
@@ -53,6 +54,7 @@ class BindingInstrumentation : HostInstrumentation() {
         startupUiSuite = arguments?.getString("suite") == "startupui"
         entryUiSuite = startupUiSuite || arguments?.getString("suite") == "entryui"
         keycardRegistrySuite = arguments?.getString("suite") == "keycardregistry"
+        keycardSetupSuite = arguments?.getString("suite") == "keycardsetup"
         keycardUnknownSuite = arguments?.getString("suite") == "keycardunknown"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
@@ -88,6 +90,7 @@ class BindingInstrumentation : HostInstrumentation() {
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardRegistrySuite) {result.putString("result",checkKeycardRegistryUi(this));finish(Activity.RESULT_OK,result);return}
+            if (keycardSetupSuite) {result.putString("result",checkKeycardSetupUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardUnknownSuite) {result.putString("result",checkKeycardUnknownUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}

@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.KeycardSetupStatus
 import org.oms.signer.bindings.keycardIdentityBackup
 import org.oms.signer.camera.PublicScanResult
 import java.io.File
@@ -24,6 +25,106 @@ private class MemoryRegistryFile : RegistryFile {
         this.bytes = bytes.copyOf()
     }
     override fun reset(bytes: ByteArray) = write(bytes)
+}
+
+private class MemorySetupJournal : KeycardSetupJournal {
+    var certificate: ByteArray? = null
+    var failClear = false
+    override fun read() = certificate?.copyOf()
+    override fun begin(certificate: ByteArray) {
+        check(this.certificate == null)
+        this.certificate = certificate.copyOf()
+    }
+    override fun clear(certificate: ByteArray) {
+        if (failClear) error("clear failure")
+        check(this.certificate?.contentEquals(certificate) == true)
+        this.certificate = null
+    }
+}
+
+private class SetupTestPort(private val publicCertificate: ByteArray) : KeycardSetupPort {
+    var didAttempt = false
+    var rejected = false
+    var lostResponse = false
+    var oldSettings = false
+    var cancelled = false
+    var writes = 0
+    override fun certificate() = publicCertificate.copyOf()
+    override fun confirm() = Unit
+    override fun attempted() = didAttempt
+    override fun write(channel: CardChannel): KeycardSetupStatus {
+        if (rejected) error("preflight rejected")
+        didAttempt = true
+        writes++
+        if (lostResponse) error("response lost")
+        return KeycardSetupStatus(oldSettings, oldSettings)
+    }
+    override fun cancel() { cancelled = true }
+    override fun close() = Unit
+}
+
+private class SetupTestHost : KeycardSetupHost {
+    var view = KeycardSetupView()
+    var secretSession = false
+    override fun checkOwner() = Unit
+    override fun available() = true
+    override fun beginSecretSession() { secretSession = true }
+    override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
+    override fun publish(view: KeycardSetupView) { this.view = view }
+}
+
+private class SetupTestChannel : CardChannel {
+    override fun transmit(apdu: ByteArray): ByteArray = error("not used by this state-machine test")
+    override fun isConnected() = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() = Unit
+}
+
+/** Uses the generated test identity to answer the real Rust handshake via OpenSSL. */
+private class WritableSetupCard(private val keyFile: File) : CardChannel {
+    private var certificate: ByteArray? = null
+    private var identity: ByteArray? = null
+    private val v2 = File("../test-vectors/keycard/v2-vectors.json").readText()
+    private val cardPublic = hex(Regex("\"handshake_response\"\\s*:\\s*\"([^\"]+)\"")
+        .find(v2)!!.groupValues[1]).copyOfRange(0, 65)
+    val instructions = mutableListOf<Int>()
+    var closed = false
+
+    override fun transmit(apdu: ByteArray): ByteArray {
+        try {
+            val ins = apdu[1].toInt() and 0xff
+            instructions += ins
+            if (ins == 0xa4 && apdu[12] == 4.toByte()) {
+                return (certificate ?: byteArrayOf()) + byteArrayOf(0x90.toByte(), 0)
+            }
+            if (ins == 0xa4) {
+                val cert = certificate ?: return byteArrayOf(0x69, 0x85.toByte())
+                return byteArrayOf(0xa4.toByte(), 111, 2, 2, 4, 0, 0x8c.toByte(), 1, 0,
+                    0x8e.toByte(), 0, 0x8d.toByte(), 1, 1, 0x8a.toByte(), 98) + cert + byteArrayOf(0x90.toByte(), 0)
+            }
+            if (ins == 0xe2) {
+                check(certificate == null && apdu.size == 135)
+                certificate = apdu.copyOfRange(5, 103)
+                identity = apdu.copyOfRange(103, 135)
+                return byteArrayOf(0x90.toByte(), 0)
+            }
+            check(ins == 0x10 && apdu.size == 102)
+            val key = hex("302e0201010420") + requireNotNull(identity) + hex("a00706052b8104000a")
+            try {
+                keyFile.writeBytes(key)
+                val transcript = "sc_v2_ccm".toByteArray() + apdu.copyOfRange(5, 102) + cardPublic
+                val process = ProcessBuilder("openssl", "dgst", "-sha256", "-sign", keyFile.absolutePath,
+                    "-keyform", "DER").start()
+                process.outputStream.use { it.write(transcript) }
+                val signature = process.inputStream.readBytes()
+                check(process.waitFor() == 0)
+                return cardPublic + signature + byteArrayOf(0x90.toByte(), 0)
+            } finally { key.fill(0); keyFile.delete() }
+        } finally { apdu.fill(0) }
+    }
+    override fun isConnected() = !closed
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closed = true; identity?.fill(0); identity = null }
 }
 
 private fun hex(text: String): ByteArray = ByteArray(text.length / 2) { i ->
@@ -84,7 +185,7 @@ fun main() = runBlocking {
     }
     for (bad in listOf(valid.copyOf(valid.size - 1), valid + 0, valid.copyOf().apply { this[0] = 2 },
         valid.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() },
-        reseal(valid.copyOf().apply { this[36] = 2 }),
+        reseal(valid.copyOf().apply { this[36] = 3 }),
         reseal(valid.copyOf().apply { fill(0, 3, 36) }))) {
         file.bytes = bad
         check(runCatching { registry.read() }.isFailure)
@@ -103,10 +204,106 @@ fun main() = runBlocking {
     check(runCatching { registry.read() }.isFailure)
     registry.reset()
     check(registry.read().isEmpty())
+    val journal = MemorySetupJournal()
+    val guarded = KeycardRegistry(file, journal)
+    val certificate = key + ByteArray(65)
+    journal.begin(certificate)
+    guarded.addFromNfc(key)
+    check(guarded.read().isEmpty())
+    journal.clear(certificate)
+    check(guarded.read().single().source == KeycardRecordSource.NFC_SETUP)
+    guarded.delete(key)
+    val setupHost = SetupTestHost()
+    val setupJournal = MemorySetupJournal()
+    val setupRegistry = KeycardRegistry(file, setupJournal)
+    val setupPort = SetupTestPort(certificate).apply { lostResponse = true }
+    val setup = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { setupPort },
+        verify = { _, _ -> KeycardSetupStatus(false, false) })
+    setup.start()
+    check(setupHost.view.stage == KeycardSetupStage.WARNING && setupJournal.read() == null)
+    setup.confirmWrite()
+    check(setupHost.secretSession && setupJournal.read() != null && setupHost.view.waitingForTap)
+    setup.onChannel(SetupTestChannel(), setupHost.view.tapToken)
+    check(setupPort.writes == 1 && setupHost.view.stage == KeycardSetupStage.PENDING)
+    check(setupRegistry.read().isEmpty())
+    setup.close()
+    val recoveredHost = SetupTestHost()
+    var readOnlyChecks = 0
+    val recovered = KeycardSetupFlow(setupRegistry, setupJournal, recoveredHost,
+        verify = { _, _ -> readOnlyChecks++; KeycardSetupStatus(true, true) })
+    recovered.start()
+    check(recoveredHost.view.stage == KeycardSetupStage.PENDING)
+    recovered.checkPending()
+    recovered.onChannel(SetupTestChannel(), recoveredHost.view.tapToken)
+    check(readOnlyChecks == 1 && recoveredHost.view.stage == KeycardSetupStage.REVIEW && recoveredHost.view.oldSettings)
+    check(setupRegistry.read().isEmpty())
+    file.failWrite = true
+    recovered.confirmRegistration()
+    check(setupRegistry.read().isEmpty() && setupJournal.read() != null)
+    file.failWrite = false
+    recovered.checkPending()
+    recovered.onChannel(SetupTestChannel(), recoveredHost.view.tapToken)
+    recovered.confirmRegistration()
+    check(recoveredHost.view.stage == KeycardSetupStage.SUCCESS && setupJournal.read() == null)
+    check(setupRegistry.read().single().source == KeycardRecordSource.NFC_SETUP && setupPort.writes == 1)
+    setupRegistry.delete(key)
+
+    val refusedHost = SetupTestHost()
+    val refusedPort = SetupTestPort(certificate).apply { rejected = true }
+    val refused = KeycardSetupFlow(setupRegistry, setupJournal, refusedHost, create = { refusedPort })
+    refused.start()
+    refused.confirmWrite()
+    refused.onChannel(SetupTestChannel(), refusedHost.view.tapToken)
+    check(refusedHost.view.stage == KeycardSetupStage.STOPPED && refusedPort.writes == 0 && setupJournal.read() == null)
+    refused.close()
+    val cancelledHost = SetupTestHost()
+    val cancelledPort = SetupTestPort(certificate)
+    val cancelled = KeycardSetupFlow(setupRegistry, setupJournal, cancelledHost, create = { cancelledPort })
+    cancelled.start()
+    cancelled.confirmWrite()
+    cancelled.close()?.close()
+    check(cancelledPort.cancelled && cancelledPort.writes == 0 && setupJournal.read() == null)
+
+    val clearHost = SetupTestHost()
+    val clearPort = SetupTestPort(certificate)
+    val clearFlow = KeycardSetupFlow(setupRegistry, setupJournal, clearHost, create = { clearPort },
+        verify = { _, _ -> KeycardSetupStatus(false, false) })
+    clearFlow.start()
+    clearFlow.confirmWrite()
+    clearFlow.onChannel(SetupTestChannel(), clearHost.view.tapToken)
+    setupJournal.failClear = true
+    clearFlow.confirmRegistration()
+    check(clearHost.view.stage == KeycardSetupStage.PENDING && setupRegistry.read().isEmpty())
+    setupJournal.failClear = false
+    clearFlow.checkPending()
+    clearFlow.onChannel(SetupTestChannel(), clearHost.view.tapToken)
+    clearFlow.confirmRegistration()
+    check(clearHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().size == 1)
+    setupRegistry.delete(key)
     val testKey = File.createTempFile("oms-public-test-key-", ".der")
     try {
+        val writable = WritableSetupCard(testKey)
+        val ffiSetup = FfiKeycardSetupPort()
+        ffiSetup.confirm()
+        val setupStatus = ffiSetup.write(writable)
+        check(!setupStatus.initialized && !setupStatus.hasWallet && ffiSetup.attempted())
+        check(writable.closed && writable.instructions == listOf(0xa4, 0xa4, 0xe2, 0xa4, 0xa4, 0x10))
+        ffiSetup.close()
         testKey.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
         val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+        val lifecycleJournal = MemorySetupJournal()
+        val lifecycleRegistry = KeycardRegistry(MemoryRegistryFile(), lifecycleJournal)
+        var exited = false
+        val lifecycle = SessionController(true, dispatcher = dispatcher, exitProcess = { exited = true },
+            keycardRegistry = lifecycleRegistry, keycardSetupJournal = lifecycleJournal)
+        lifecycle.showCardTypes()
+        lifecycle.showCardActions(CardModel.KEYCARD4)
+        lifecycle.beginKeycardSetup()
+        lifecycle.keycardSetup.confirmWrite()
+        check(lifecycle.state.value.keycardSetup?.stage == KeycardSetupStage.WAIT_WRITE && lifecycleJournal.read() != null)
+        lifecycle.background()
+        withTimeout(5000) { while (!exited) delay(1) }
+        check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry)
         controller.showCardTypes()
         controller.showCardActions(CardModel.KEYCARD4)
@@ -213,5 +410,5 @@ fun main() = runBlocking {
     } finally {
         testKey.delete()
     }
-    println("PASS: Keycard registry refuses corruption; unknown-card consent, stale callbacks and invalid PIN response fail closed")
+    println("PASS: Keycard identity setup, read-only recovery, registry failures and unknown-card authorization")
 }

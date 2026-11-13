@@ -9,6 +9,7 @@ mod factory_reset;
 mod generation;
 mod identity;
 mod initialization;
+mod keycard_setup;
 mod newpassphrase;
 mod review;
 mod secret;
@@ -27,6 +28,7 @@ pub use initialization::{
     CardInitAccount, CardInitCardState, CardInitError, CardInitOutcome, CardInitPinKind,
     CardInitStep, inspect_initialization_card, inspect_initialization_card_for_model,
 };
+pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard_setup};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,
@@ -66,6 +68,10 @@ mod card_session_tests;
 #[cfg(test)]
 #[path = "../tests/unit/initialization.rs"]
 mod initialization_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/keycard_setup.rs"]
+mod keycard_setup_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/factory_reset.rs"]

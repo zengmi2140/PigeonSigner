@@ -9,6 +9,7 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.session.HostState
 import org.oms.signer.session.KeycardRecord
+import org.oms.signer.session.KeycardRecordSource
 import org.oms.signer.session.SessionController
 
 @Composable internal fun KeycardRegistryScreen(state: HostState, session: SessionController) {
@@ -28,7 +29,8 @@ import org.oms.signer.session.SessionController
         } else {
             if (state.keycardRecords.isEmpty()) Sub("这台手机还没有登记记录。可以从独立备份恢复。")
             state.keycardRecords.forEach { record ->
-                ModeCard("卡片 ${record.fingerprint}", "来自独立备份 · 查看完整公钥", enabled = !state.busy, appIcon = IconKind.SIGN) {
+                val source = if (record.source == KeycardRecordSource.BACKUP) "来自独立备份" else "本机 NFC 初始化"
+                ModeCard("卡片 ${record.fingerprint}", "$source · 查看完整公钥", enabled = !state.busy, appIcon = IconKind.SIGN) {
                     session.showKeycardDetail(record.key)
                 }
             }
@@ -48,7 +50,7 @@ import org.oms.signer.session.SessionController
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     Page {
         Title("卡片身份")
-        Sub("登记来源：独立可信备份。身份公钥与钱包指纹是不同的信息。")
+        Sub("登记来源：${record.source.label()}。身份公钥与钱包指纹是不同的信息。")
         IdentityDetails(record)
         state.keycardRegistryError?.let { HintCard(it) }
         if (deleting) {
@@ -61,6 +63,11 @@ import org.oms.signer.session.SessionController
             Ghost("删除本机记录") { deleting = true }
         }
     }
+}
+
+private fun KeycardRecordSource.label() = when (this) {
+    KeycardRecordSource.BACKUP -> "独立可信备份"
+    KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
 }
 
 @Composable internal fun KeycardBackupScreen(state: HostState) {

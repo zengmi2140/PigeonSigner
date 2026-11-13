@@ -36,6 +36,9 @@
       "files": [
         {"path": "LICENSE", "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"},
         {"path": "src/main/java/im/status/keycard/KeycardApplet.java", "sha256": "efb78a546ecb09cccc22b2790886de71c67af3e3a71beafb10a9d57ea69b4e4e"},
+        {"path": "src/main/java/im/status/keycard/IdentApplet.java", "sha256": "d0da1538d8073db52f4e3b3f8558d435e071659d6d4b88d497a5fbbaf7e08098"},
+        {"path": "src/main/java/im/status/keycard/SharedMemory.java", "sha256": "72e7b26428372ed7efad7f55f3085e62a87e7b7f7d19bfd96948dd9701e884ba"},
+        {"path": "src/main/java/im/status/keycard/Crypto.java", "sha256": "da40d8e8d9bbc7a346251773cbf2b1d2cd4710462467fb95c8e1b1b1cc6df496"},
         {"path": "src/main/java/im/status/keycard/SecureChannelV2.java", "sha256": "d67cf7c8af786925f633444d6a299c62a6d08dc60c22e194ada250befb0b4720"}
       ]
     },
@@ -52,6 +55,8 @@
         {"path": "LICENSE.md", "sha256": "86299535d4d06830eb8e53a37d074d7b51345eedfbe7edd89a1656bf35077662"},
         {"path": "go.mod", "sha256": "b1c8741b92e39a507ce59a969a43faaf8be3e172d389cb29548d14ddca1f2fb0"},
         {"path": "command_set.go", "sha256": "78f49ae88a69b379eadb86979bb628dc5f9823084332264210a4b77b7d8677e8"},
+        {"path": "ident_command_set.go", "sha256": "5e73be753b73473df8acbbde977bd93fe576956ed30dcc968d1c6d4323cf6d1a"},
+        {"path": "identifiers/identifiers.go", "sha256": "20de53b83843944a2587e0a046b356329dfb4bf7d3cbe0b78257e2c41fc3d3e5"},
         {"path": "constants.go", "sha256": "8308ccd2023a15dcdf1f92ae4ebbe1a89150e7c8ecaa75035eb3c3b93a6540e8"},
         {"path": "types/certificate.go", "sha256": "2985b4da33ddc233ac73e05ac585d2c9fff3f49ead598b1905eeac689e48206b"},
         {"path": "secure_channel_v2.go", "sha256": "1d57e939bb940747d16cc4c4e0faca86c5aeeffc8d37c6ab55bcb28dc72abe7d"},
