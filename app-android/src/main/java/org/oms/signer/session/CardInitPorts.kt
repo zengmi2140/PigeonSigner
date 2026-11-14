@@ -3,6 +3,7 @@ package org.oms.signer.session
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardEntropyHandle
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitBackupEntry
 import org.oms.signer.bindings.CardInitCardState
@@ -17,11 +18,18 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.inspectInitializationCardForModel
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.KeycardWalletSetup
+import org.oms.signer.bindings.fetchKeycardCardEntropy
 import org.oms.signer.bindings.inspectInitializationCard
 
 /** Production ports over the generated UniFFI objects; [trusted] is the registered Keycard. */
 internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) : CardInitPorts {
     override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()), trusted)
+    override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort =
+        CardChannelAdapter(channel).use { FfiCardEntropy(fetchKeycardCardEntropy(it, trusted)) }
+    override fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort {
+        val handle = (entropy as FfiCardEntropy).inner
+        return FfiGeneration(CardInitGeneration.newMixed(handle), trusted)
+    }
     override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry(), trusted)
     override fun inspect(channel: CardChannel): CardInitCardState = inspectInitializationCard(CardChannelAdapter(channel))
     override fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState =
@@ -51,6 +59,11 @@ private class FfiSetup(val inner: CardSetupSession, private val trusted: ByteArr
     override fun setupSent(): Boolean = inner.setupSent()
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
+}
+
+/** One-use card bytes for the Keycard mixed path; the FFI handle erases them on discard. */
+private class FfiCardEntropy(val inner: CardEntropyHandle) : CardEntropyPort {
+    override fun discard() = inner.discard()
 }
 
 internal class FfiGeneration(private val inner: CardInitGeneration, private val trusted: ByteArray) : CardInitGenerationPort {

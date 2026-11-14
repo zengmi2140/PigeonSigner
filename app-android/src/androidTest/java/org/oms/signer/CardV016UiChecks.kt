@@ -63,7 +63,7 @@ private class V016Setup(private val scenario: Int) : CardSetupPort {
     override fun discardGeneration() = Unit
     // The device UI substitute deliberately uses phone-only Rust generation.
     // Protocol and entropy provenance are checked by the fixed Applet simulator.
-    override fun generateMnemonic(): CardInitGenerationPort = org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newForV016(null), ByteArray(0))
+    override fun generateMnemonic(): CardInitGenerationPort = org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
     override fun fetchCardRandom(channel: CardChannel): CardInitStep {
         channel.close(); fetches++
         return if (availability == CardRandomAvailability.COLLECTED) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION

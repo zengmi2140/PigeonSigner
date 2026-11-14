@@ -768,6 +768,8 @@ external fun uniffi_oms_ffi_checksum_func_verify_keycard_reset(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_verify_keycard_setup(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy(
+): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_card_model_info(
@@ -892,7 +894,7 @@ external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_v016(
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word(
 ): Int
@@ -1090,7 +1092,7 @@ external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_for_v016(
+external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_mixed(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardsetupsession_new(
 ): Int
@@ -1337,7 +1339,7 @@ external fun uniffi_oms_ffi_fn_free_cardinitgeneration(`handle`: Long,uniffi_out
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new(`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_for_v016(`entropy`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_mixed(`entropy`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1345,7 +1347,7 @@ external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish(`ptr`: Long,`pas
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(`ptr`: Long,`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_v016(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_mixed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_set_verification_word(`ptr`: Long,`position`: Int,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1587,6 +1589,8 @@ external fun uniffi_oms_ffi_fn_func_verify_keycard_reset(`channel`: Long,`expect
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_verify_keycard_setup(`channel`: Long,`certificate`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(`channel`: Long,`trusted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_card_model_info(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1735,6 +1739,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_verify_keycard_setup() != 53383) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy() != 33157) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
@@ -1923,7 +1930,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate() != 37229) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_v016() != 53944) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed() != 51456) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word() != 10361) {
@@ -2220,7 +2227,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new() != 9296) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_for_v016() != 53558) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_mixed() != 21361) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new() != 62353) {
@@ -3709,7 +3716,10 @@ public interface CardInitGenerationInterface {
 
     fun `regenerate`(`wordCount`: kotlin.UInt)
 
-    fun `regenerateV016`()
+    /**
+     * Draws a fresh mnemonic in the same mode; the card bytes are not fetched again.
+     */
+    fun `regenerateMixed`()
 
     fun `setVerificationWord`(`position`: kotlin.UInt, `index`: kotlin.UShort)
 
@@ -3869,11 +3879,14 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
-    @Throws(CardInitException::class)override fun `regenerateV016`()
+    /**
+     * Draws a fresh mnemonic in the same mode; the card bytes are not fetched again.
+     */
+    @Throws(CardInitException::class)override fun `regenerateMixed`()
         =
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_v016(
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_mixed(
         it,
         _status)
 }
@@ -3943,10 +3956,16 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
     companion object {
 
-    @Throws(CardInitException::class) fun `newForV016`(`entropy`: CardEntropyHandle?): CardInitGeneration {
+    /**
+     * Mixed generation: 24 words from phone randomness and one card challenge.
+     *
+     * `Some` is the Satochip 0.16 and Keycard 4.0 path. `None` keeps the 0.16 phone-only
+     * mode the user explicitly confirmed after a card that could not supply randomness.
+     */
+    @Throws(CardInitException::class) fun `newMixed`(`entropy`: CardEntropyHandle?): CardInitGeneration {
             return FfiConverterTypeCardInitGeneration.lift(
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_for_v016(
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_mixed(
 
         FfiConverterOptionalTypeCardEntropyHandle.lower(`entropy`),_status)
 }
@@ -14578,6 +14597,24 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_verify_keycard_setup(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`certificate`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Reads the card's 32-byte `GET CHALLENGE` answer for BIP39 entropy mixing.
+         *
+         * Only the v2 handshake and the identity the caller already authorized are needed: the
+         * pinned applet allows this command before a PIN and on an uninitialized card. The
+         * returned handle is one-use and is consumed by `CardInitGeneration::new_mixed`.
+         */
+    @Throws(CardInitException::class) fun `fetchKeycardCardEntropy`(`channel`: CardChannelAdapter, `trusted`: kotlin.ByteArray): CardEntropyHandle {
+            return FfiConverterTypeCardEntropyHandle.lift(
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`trusted`),_status)
 }
     )
     }

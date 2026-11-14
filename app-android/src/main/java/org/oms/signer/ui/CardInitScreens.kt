@@ -118,18 +118,24 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             BigMark(Mark.OK)
             CardInstruction("现在可以创建或导入备份。", center = true)
         }
-        CardInitStage.CARD_ENTROPY -> InitPage(center = true, foot = {
-            if (!view.waitingForTap && !view.writing) Primary("贴卡获取随机数", enabled = enabled, onClick = flow::waitForTap)
-        }) {
-            if (view.waitingForTap || view.writing) {
-                TapWaiting(if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status),
-                    title = if (view.writing) "保持贴合" else "贴回同一张卡，读取卡内随机数",
-                    instruction = if (view.writing) "正在读取卡片随机数。" else "将卡片贴近手机背部 NFC 区域。",
-                    placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
-                    animate = visible && state.foreground && !state.endConfirmation)
-            } else {
-                TapWaiting("", title = "", placement = CardTapPlacement.READY,
-                    instruction = "贴回同一张卡，读取卡内随机数")
+        CardInitStage.CARD_ENTROPY -> {
+            val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
+            val tapTitle = if (keycard) "贴卡读取卡内随机数" else "贴回同一张卡，读取卡内随机数"
+            InitPage(center = true, foot = {
+                if (!view.waitingForTap && !view.writing) Primary(if (view.notice == null) "贴卡获取随机数" else "重新贴卡获取",
+                    enabled = enabled, onClick = flow::waitForTap)
+            }) {
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
+                if (view.waitingForTap || view.writing) {
+                    TapWaiting(if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status),
+                        title = if (view.writing) "保持贴合" else tapTitle,
+                        instruction = if (view.writing) "正在读取卡片随机数。" else "将卡片贴近手机背部 NFC 区域。",
+                        placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
+                        animate = visible && state.foreground && !state.endConfirmation)
+                } else {
+                    TapWaiting("", title = "", placement = CardTapPlacement.READY,
+                        instruction = tapTitle)
+                }
             }
         }
         CardInitStage.CARD_ENTROPY_NOTICE -> InitPage(center = view.waitingForTap || view.writing, foot = {
@@ -162,21 +168,20 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }
         }
         CardInitStage.COPY_GUIDE -> {
-            val usesCardEntropyFlow = view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
-            InitPage(center = usesCardEntropyFlow, foot = {
+            val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
+            val mixed = keycard || view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
+            InitPage(center = mixed, foot = {
                 Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
-                if (!usesCardEntropyFlow) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
+                if (!mixed) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
             }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (usesCardEntropyFlow) {
-                        if (view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.COLLECTED) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                CardInstruction("手机随机数 ＋ 卡内随机数", center = true)
-                                Tiny("混合后生成助记词", center = true)
-                            }
-                        } else {
-                            CardInstruction("本次仅用手机随机数生成助记词", center = true)
+                    if (keycard || view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.COLLECTED) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            CardInstruction("手机随机数 ＋ 卡内随机数", center = true)
+                            Tiny("混合后生成助记词", center = true)
                         }
+                    } else if (mixed) {
+                        CardInstruction("本次仅用手机随机数生成助记词", center = true)
                     } else {
                         CardInstruction("共 ${view.wordCount} 个词")
                     }

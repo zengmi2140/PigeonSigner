@@ -274,7 +274,7 @@ fn generate_backup(
     entropy: Option<Arc<CardEntropyHandle>>,
 ) -> Result<Arc<CardInitMaterial>, String> {
     let generator = if options.profile == CardModel::SatochipV0_16 {
-        CardInitGeneration::new_for_v016(entropy)
+        CardInitGeneration::new_mixed(entropy)
     } else {
         CardInitGeneration::new(options.word_count as u32)
     }
@@ -294,7 +294,7 @@ fn generate_backup(
         match answer.trim() {
             "regenerate" => {
                 if options.profile == CardModel::SatochipV0_16 {
-                    generator.regenerate_v016()
+                    generator.regenerate_mixed()
                 } else {
                     generator.regenerate(options.word_count as u32)
                 }

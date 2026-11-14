@@ -19,6 +19,10 @@ import org.oms.signer.input.WordPrefix
 /** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
 internal interface CardInitPorts {
     fun generate(wordCount: Int): CardInitGenerationPort
+    /** Reads the card's 32 bytes; Keycard only, and a failure never falls back to phone. */
+    fun fetchCardEntropy(channel: CardChannel): CardEntropyPort = error("unsupported profile")
+    /** Mixed generation from those bytes; the handle is consumed and fixed at 24 words. */
+    fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort = error("unsupported profile")
     fun backupEntry(): CardInitBackupPort
     /** SELECT and GET_STATUS only; no PIN is sent and the channel is closed afterwards. */
     fun inspect(channel: CardChannel): CardInitCardState
@@ -51,6 +55,11 @@ internal interface CardSetupPort : AutoCloseable {
     fun finishSetup(): CardInitStep
     fun setupSent(): Boolean
     fun cancel()
+}
+
+/** One-use card bytes; discarding before consumption ends that generation round. */
+internal interface CardEntropyPort {
+    fun discard()
 }
 
 internal interface CardInitGenerationPort : AutoCloseable {
@@ -250,7 +259,15 @@ class CardInitFlow internal constructor(
     // Source choice.
     fun chooseGenerate() {
         if (!ready(CardInitStage.SOURCE) || (!view.setupComplete && view.cardRandom == null)) return
-        if (model != CardModel.SATOCHIP_V0_16) {
+        if (model == CardModel.KEYCARD4) {
+            // Keycard always mixes card randomness, so the first tap of the round comes
+            // before any word exists. A failed tap is retried; it never becomes phone-only.
+            freshRandom = true
+            retryingRandom = true
+            publish(view.copy(stage = CardInitStage.CARD_ENTROPY, source = CardInitSource.GENERATE,
+                cardRandom = null, notice = null))
+            waitForTap()
+        } else if (model != CardModel.SATOCHIP_V0_16) {
             publish(view.copy(stage = CardInitStage.WORD_COUNT, source = CardInitSource.GENERATE, notice = null))
         } else {
             val setup = setupSession ?: return
@@ -327,7 +344,9 @@ class CardInitFlow internal constructor(
     }
 
     fun changeWordCount() {
-        if (model != CardModel.SATOCHIP_V0_16 && ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
+        // Mixed generation is fixed at 24 words; only the phone-only profiles choose.
+        if (model == CardModel.SATOCHIP_V0_16 || model == CardModel.KEYCARD4) return
+        if (ready(CardInitStage.COPY_GUIDE)) publish(view.copy(stage = CardInitStage.WORD_COUNT, notice = null))
     }
 
     fun startDisplay() {
@@ -366,7 +385,7 @@ class CardInitFlow internal constructor(
 
     fun previousWord() {
         if (!ready(CardInitStage.SHOW_WORD)) return
-        if (model == CardModel.SATOCHIP_V0_16) returnToSource()
+        if (model == CardModel.SATOCHIP_V0_16 || model == CardModel.KEYCARD4) returnToSource()
         else {
             clearShownWords()
             publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0))
@@ -869,7 +888,9 @@ class CardInitFlow internal constructor(
         tapCounter++
         if (view.stage == CardInitStage.IDENTIFY) identify(channel)
         else if (view.stage == CardInitStage.VERIFY) walletVerify(channel)
-        else if (view.stage in setOf(CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE) && retryingRandom) retryRandomTap(channel)
+        else if (view.stage in setOf(CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE) && retryingRandom) {
+            if (model == CardModel.KEYCARD4) keycardRandomTap(channel) else retryRandomTap(channel)
+        }
         else if (!view.setupComplete && setupSession != null) setupCard(channel)
         else if (model == CardModel.KEYCARD4) walletWrite(channel)
         else write(channel)
@@ -1097,6 +1118,34 @@ class CardInitFlow internal constructor(
         }
     }
 
+    /**
+     * One Keycard tap: 32 card bytes and the phone input become the fixed 24 words.
+     *
+     * The card bytes are consumed by the mixed generator. A failure keeps this page open
+     * for another tap, because this card family has no phone-only fallback.
+     */
+    private fun keycardRandomTap(channel: CardChannel) {
+        publish(view.copy(waitingForTap = false, tapToken = tapCounter, writing = true, notice = null))
+        launch(work = {
+            val entropy = ports.fetchCardEntropy(channel)
+            try {
+                ports.generateMixed(entropy)
+            } finally {
+                entropy.discard()
+            }
+        }, discard = ::dispose, refused = { channel.close() }) { result ->
+            result.onSuccess {
+                generation = it
+                retryingRandom = false
+                freshRandom = false
+                publish(view.copy(stage = CardInitStage.COPY_GUIDE, source = CardInitSource.GENERATE,
+                    setupComplete = true, wordCount = 24, position = 0, writing = false, notice = null))
+            }.onFailure { failure ->
+                publish(view.copy(writing = false, waitingForTap = false, notice = noticeFor(failure)))
+            }
+        }
+    }
+
     /** Creates the one wallet setup for the entered PIN, or replaces a PIN the card refused. */
     private fun submitKeycardPin(bytes: ByteArray) {
         val handle = material
@@ -1293,7 +1342,7 @@ class CardInitFlow internal constructor(
             CardInitStage.WORD_COUNT -> publish(view.copy(stage = if (generation == null) CardInitStage.SOURCE else CardInitStage.COPY_GUIDE,
                 source = if (generation == null) null else view.source))
             CardInitStage.SHOW_WORD -> previousWord()
-            CardInitStage.COPY_GUIDE -> if (model == CardModel.SATOCHIP_V0_16) returnToSource() else return false
+            CardInitStage.COPY_GUIDE -> if (model == CardModel.SATOCHIP_V0_16 || model == CardModel.KEYCARD4) returnToSource() else return false
             CardInitStage.CARD_ENTROPY -> {
                 if (view.waitingForTap) stopWaiting()
                 returnToSource()
@@ -1488,7 +1537,8 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = Ca
     CardInitProblem.CARD_STATE_CHANGED -> if (model == CardModel.KEYCARD4)
         "卡片状态与预期不符：可能尚未设置 PIN，或已有钱包。本次没有发送 PIN 或助记词。"
         else "卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。"
-    CardInitProblem.CHANNEL_LOST -> "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片身份。"
+    CardInitProblem.CHANNEL_LOST -> if (model == CardModel.KEYCARD4) "卡片连接中断。请重新贴同一张卡继续；会先核对登记身份。"
+        else "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片身份。"
     CardInitProblem.ALREADY_SEEDED -> if (model == CardModel.KEYCARD4) "卡片已有钱包，拒绝写入，也不会覆盖。"
         else "卡片已有种子，拒绝写入。"
     CardInitProblem.PARTIAL_SETUP -> "SETUP 结果不明且卡片仍显示未设置，已停止。不会重发 SETUP，也不会轮试 PIN；请用外部工具诊断这张卡。"

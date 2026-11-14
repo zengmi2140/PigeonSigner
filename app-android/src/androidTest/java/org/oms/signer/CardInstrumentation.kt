@@ -129,10 +129,10 @@ fun checkCardDeviceFfi() {
         mismatchPin.close()
         mismatchAdapter.close()
     }
-    val phoneOnly = CardInitGeneration.newForV016(null)
+    val phoneOnly = CardInitGeneration.newMixed(null)
     try {
         check(phoneOnly.wordCount() == 24u)
-        phoneOnly.regenerateV016()
+        phoneOnly.regenerateMixed()
         check(phoneOnly.wordCount() == 24u)
         for (count in intArrayOf(12, 24)) {
             try {

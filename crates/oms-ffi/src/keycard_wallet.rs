@@ -13,11 +13,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use oms_signer_api::CardChannel as _;
 use oms_signer_keycard::{
     BIP39_SEED_LEN, CardPin, CardTrust, ExpectedWalletAccount, KeycardError, PendingWallet,
-    TrustAnchors, WalletSetupStatus, verify_wallet,
+    TrustAnchors, WalletSetupStatus, authorize, verify_wallet,
 };
+use oms_signer_seed::ExternalEntropy;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::{CardChannelAdapter, CardInitError, CardInitMaterial};
+use crate::{CardChannelAdapter, CardEntropyHandle, CardInitError, CardInitMaterial};
 
 /// What the card reported about its wallet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
@@ -369,6 +370,31 @@ impl KeycardWalletSetup {
 impl Drop for KeycardWalletSetup {
     fn drop(&mut self) {
         self.cancel();
+    }
+}
+
+/// Reads the card's 32-byte `GET CHALLENGE` answer for BIP39 entropy mixing.
+///
+/// Only the v2 handshake and the identity the caller already authorized are needed: the
+/// pinned applet allows this command before a PIN and on an uninitialized card. The
+/// returned handle is one-use and is consumed by `CardInitGeneration::new_mixed`.
+#[uniffi::export]
+pub fn fetch_keycard_card_entropy(
+    channel: Arc<CardChannelAdapter>,
+    trusted: Vec<u8>,
+) -> Result<Arc<CardEntropyHandle>, CardInitError> {
+    let trusted = <[u8; 33]>::try_from(trusted).map_err(|_| CardInitError::InvalidCardIdentity)?;
+    let anchors = TrustAnchors::default();
+    let trust = CardTrust::new(&anchors, std::slice::from_ref(&trusted));
+    let result =
+        authorize(channel.clone(), &trust).and_then(|mut session| session.card_challenge());
+    channel.close();
+    match result {
+        Ok(challenge) => Ok(CardEntropyHandle::new(ExternalEntropy::new(challenge))),
+        // The applet refused the command itself, which is a card-side rejection rather
+        // than a malformed response.
+        Err(KeycardError::CardRejected(_)) => Err(CardInitError::CardSecurityFailure),
+        Err(error) => Err(map_error(error)),
     }
 }
 

@@ -30,7 +30,9 @@ mod tlv;
 mod trust;
 mod wallet;
 
-pub use authorize::{AuthorizedSession, CardTrust, authorize, authorize_locked};
+pub use authorize::{
+    AuthorizedSession, CARD_CHALLENGE_LEN, CardTrust, authorize, authorize_locked,
+};
 pub use backup::{encode_identity_backup, parse_identity_backup};
 pub use credentials::{
     CredentialSetupStatus, PendingCredentials, verify_credential_setup, verify_pin_once,
@@ -65,6 +67,9 @@ mod card_double;
 
 #[cfg(test)]
 mod credentials_tests;
+
+#[cfg(test)]
+mod entropy_tests;
 
 #[cfg(test)]
 mod schnorr_tests;

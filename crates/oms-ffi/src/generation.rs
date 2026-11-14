@@ -115,15 +115,17 @@ impl CardInitGeneration {
     #[uniffi::constructor]
     pub fn new(word_count: u32) -> Result<Arc<Self>, CardInitError> {
         let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
-        let generator = Self::empty(GenerationMode::V0_12, None);
+        let generator = Self::empty(GenerationMode::PhoneOnly, None);
         generator.generate_using(|_| GeneratedMnemonic::generate(count))?;
         Ok(generator)
     }
 
+    /// Mixed generation: 24 words from phone randomness and one card challenge.
+    ///
+    /// `Some` is the Satochip 0.16 and Keycard 4.0 path. `None` keeps the 0.16 phone-only
+    /// mode the user explicitly confirmed after a card that could not supply randomness.
     #[uniffi::constructor]
-    pub fn new_for_v016(
-        entropy: Option<Arc<CardEntropyHandle>>,
-    ) -> Result<Arc<Self>, CardInitError> {
+    pub fn new_mixed(entropy: Option<Arc<CardEntropyHandle>>) -> Result<Arc<Self>, CardInitError> {
         let generator = if let Some(entropy) = entropy {
             let mut state = entropy.state.lock().map_err(|_| CardInitError::Internal)?;
             if !matches!(*state, EntropyState::Available(_)) {
@@ -134,26 +136,27 @@ impl CardInitGeneration {
             else {
                 return Err(CardInitError::Internal);
             };
-            let generator = Self::empty(GenerationMode::V0_16Mixed, Some(card));
+            let generator = Self::empty(GenerationMode::Mixed, Some(card));
             *state = EntropyState::Consumed(Arc::downgrade(&generator));
             generator
         } else {
-            Self::empty(GenerationMode::V0_16Phone, None)
+            Self::empty(GenerationMode::PhoneOnlyFixed24, None)
         };
-        generator.regenerate_v016()?;
+        generator.regenerate_mixed()?;
         Ok(generator)
     }
 
     pub fn regenerate(&self, word_count: u32) -> Result<(), CardInitError> {
-        if self.mode != GenerationMode::V0_12 {
+        if self.mode != GenerationMode::PhoneOnly {
             return Err(CardInitError::InvalidState);
         }
         let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
         self.generate_using(|_| GeneratedMnemonic::generate(count))
     }
 
-    pub fn regenerate_v016(&self) -> Result<(), CardInitError> {
-        if self.mode == GenerationMode::V0_12 {
+    /// Draws a fresh mnemonic in the same mode; the card bytes are not fetched again.
+    pub fn regenerate_mixed(&self) -> Result<(), CardInitError> {
+        if self.mode == GenerationMode::PhoneOnly {
             return Err(CardInitError::InvalidState);
         }
         self.generate_using(|card| match card {

@@ -136,6 +136,21 @@ cmp /tmp/oms-keycard-schnorr-vectors.json test-vectors/keycard/schnorr-vectors.j
 
 向量只核对命令、响应与密码学期望，不构成实体卡签名或 Android 入口结论。
 
+## 卡内熵向量
+
+`challenge-vectors.json` 固定 `GET CHALLENGE` 的内层命令形状 `80 84 20 00 00`、P1 的合法范围 1–245、零长度与超长的拒绝状态字 `0x6A86`，以及两版 Applet 与官方 SDK 的源码事实。生成器先核对固定 Applet 4.0 / 4.0.1 的 `INS_GET_CHALLENGE`、`getChallenge` 的 P1 读取与上限检查、`crypto.random.generateData` 调用、`secureChannel.respond(apdu, len, SW_NO_ERROR)` 响应封装，以及 `processSecured` 中未初始化分支同样放行该命令的事实，再核对 keycard-go v4.0.2 的 `NewCommandGetChallenge` 与 `GetChallenge`，断言失败即停止生成。
+
+- **不需要 PIN**：Applet 在 `pin == null` 分支也放行该命令，取熵与凭据无关；向量只固定这一源码事实，不证明实体卡行为。
+- **响应认证**：卡内随机数在 Secure Channel v2 密文内返回并带 CCM 标签，命令本身不含主机提供的随机输入。
+- **Rust 测试**：脚本卡按该形状返回 32 字节，覆盖长度不符、状态字拒绝与取熵不验 PIN；混合后的 24 词与 [熵混合向量](../bip/card-entropy-mix.json)的固定输入一致。
+
+```bash
+python3 test-vectors/keycard/generate-challenge-vectors.py /tmp/oms-keycard-challenge-vectors.json
+cmp /tmp/oms-keycard-challenge-vectors.json test-vectors/keycard/challenge-vectors.json
+```
+
+向量只核对命令形状与源码事实，不证明卡内随机数质量，也不构成实体卡结论。
+
 ## 钱包写入向量
 
 `wallet-vectors.json` 固定 BIP39 种子、BIP84 账户与代表性子公钥，以及 `LOAD KEY` 的命令形状。生成器先核对固定 Applet 4.0 / 4.0.1 的 `INS_LOAD_KEY`、`LOAD_KEY_P1_SEED`、`CHAIN_CODE_SIZE`、`KEY_UID_LENGTH`、`BIP39_SEED_SIZE`、种子长度范围、`pin.isValidated()` 前置条件与 `LOAD KEY` 返回 32 字节 key UID，再核对 keycard-go v4.0.2 的 `LoadSeed` 与常量，断言失败即停止生成。

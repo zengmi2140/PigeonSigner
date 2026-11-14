@@ -38,7 +38,7 @@ pub use keycard_manage::{
     KeycardCardState, KeycardResetReadback, identify_keycard, verify_keycard_reset,
 };
 pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard_setup};
-pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus};
+pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus, fetch_keycard_card_entropy};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,

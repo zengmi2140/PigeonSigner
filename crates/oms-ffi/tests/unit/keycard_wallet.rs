@@ -6,7 +6,7 @@ use oms_signer_keycard::{KeycardError, WalletSetupStatus};
 use crate::keycard_wallet::{KeycardWalletSetup, WalletCard};
 use crate::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitBackupEntry,
-    CardInitError, CardInitGeneration, CardInitMaterial,
+    CardInitError, CardInitGeneration, CardInitMaterial, fetch_keycard_card_entropy,
 };
 
 fn wallet_vector() -> serde_json::Value {
@@ -418,4 +418,17 @@ fn a_successful_write_erases_the_setup() {
         setup.verify(Channel::new().adapter()),
         Err(CardInitError::InvalidState)
     ));
+}
+
+#[test]
+fn a_malformed_identity_fetches_no_entropy_and_touches_no_card() {
+    let card = Channel::new();
+    let adapter = card.adapter();
+    assert_eq!(
+        fetch_keycard_card_entropy(adapter.clone(), vec![0x02; 32]).err(),
+        Some(CardInitError::InvalidCardIdentity)
+    );
+    // The fake refuses every command, so reaching it would have reported a channel
+    // failure instead; a 32-byte identity is refused before any APDU exists.
+    assert!(!card.closed.load(Ordering::SeqCst));
 }

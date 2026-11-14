@@ -10,6 +10,7 @@
 use std::sync::Arc;
 
 use oms_signer_api::{AccountInfo, CardChannel, ChildNumber, DerivationPath};
+use zeroize::Zeroizing;
 
 use crate::account::{ExportedKey, SchnorrSignedDigest, SignedDigest, assemble, path_data};
 use crate::error::KeycardError;
@@ -39,6 +40,10 @@ const INS_LOAD_KEY: u8 = 0xD0;
 const P1_LOAD_KEY_SEED: u8 = 0x03;
 /// The applet answers LOAD KEY with the key UID: SHA-256 of the master public key.
 const KEY_UID_LEN: usize = 32;
+/// `GET CHALLENGE`: the applet returns P1 bytes of its own random data.
+const INS_GET_CHALLENGE: u8 = 0x84;
+/// Bytes of card randomness mixed into BIP39 entropy, the same size Satochip returns.
+pub const CARD_CHALLENGE_LEN: usize = 32;
 
 /// Which cards this session may authorize before a PIN is sent.
 pub struct CardTrust<'a> {
@@ -150,6 +155,22 @@ impl AuthorizedSession {
     /// Reads the authenticated status: PIN and PUK tries left, key present or not.
     pub fn read_status(&mut self) -> Result<ApplicationStatus, KeycardError> {
         self.channel.read_status()
+    }
+
+    /// Reads one card-generated 32-byte challenge for BIP39 entropy mixing.
+    ///
+    /// The pinned applet allows `GET CHALLENGE` before a PIN and on an uninitialized
+    /// card, so this needs only the authenticated channel. The bytes come back inside
+    /// the v2 envelope, so the CCM tag covers what the card produced.
+    pub fn card_challenge(&mut self) -> Result<Zeroizing<[u8; CARD_CHALLENGE_LEN]>, KeycardError> {
+        let response = self
+            .channel
+            .exchange([0x80, INS_GET_CHALLENGE, CARD_CHALLENGE_LEN as u8, 0], &[])?;
+        let bytes: [u8; CARD_CHALLENGE_LEN] = response
+            .as_slice()
+            .try_into()
+            .map_err(|_| KeycardError::InvalidResponse)?;
+        Ok(Zeroizing::new(bytes))
     }
 
     /// Reads the public account data the `Signer` contract requires.

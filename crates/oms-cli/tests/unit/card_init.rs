@@ -730,10 +730,10 @@ fn simulator_v016_ffi_random_retry_preserves_pin_only_after_transport_loss() {
         );
         let handle = setup.take_card_entropy().unwrap();
         assert!(setup.take_card_entropy().is_err());
-        let generator = CardInitGeneration::new_for_v016(Some(handle.clone())).unwrap();
+        let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
         setup.cancel();
         assert_eq!(generator.word_at(0), Err(CardInitError::Ended));
-        assert!(CardInitGeneration::new_for_v016(Some(handle)).is_err());
+        assert!(CardInitGeneration::new_mixed(Some(handle)).is_err());
     }
 }
 
@@ -785,7 +785,7 @@ fn simulator_v016_ffi_fallback_requires_confirmation_and_import_discards_entropy
         .unwrap();
     let handle = setup.take_card_entropy().unwrap();
     setup.finish_setup_for_import().unwrap();
-    assert!(CardInitGeneration::new_for_v016(Some(handle)).is_err());
+    assert!(CardInitGeneration::new_mixed(Some(handle)).is_err());
 }
 
 #[test]
@@ -946,7 +946,7 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
             .count(),
         1
     );
-    let generation = CardInitGeneration::new_for_v016(Some(handle)).unwrap();
+    let generation = CardInitGeneration::new_mixed(Some(handle)).unwrap();
     setup.cancel();
     assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
 }

@@ -110,9 +110,12 @@ pub struct CardInitGeneration {
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum GenerationMode {
-    V0_12,
-    V0_16Phone,
-    V0_16Mixed,
+    /// Phone randomness only, with the word count the caller asks for.
+    PhoneOnly,
+    /// Phone randomness only, fixed at 24 words after an explicit fallback.
+    PhoneOnlyFixed24,
+    /// Phone and card randomness mixed, fixed at 24 words.
+    Mixed,
 }
 
 pub(crate) struct GenerationState {

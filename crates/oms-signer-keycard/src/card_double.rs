@@ -197,6 +197,25 @@ pub(crate) enum SignBehaviour {
     DisconnectOnSign(usize),
 }
 
+/// How the double answers `GET CHALLENGE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChallengeBehaviour {
+    Honest,
+    /// Answer one byte short of the requested length.
+    Short,
+    /// Reject the command with the applet's bad-parameter status word.
+    Rejected,
+}
+
+/// The double's card randomness: a ramp, so a shifted or reordered copy cannot pass.
+pub(crate) fn challenge_bytes() -> [u8; 32] {
+    let mut bytes = [0u8; 32];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        *byte = index as u8;
+    }
+    bytes
+}
+
 struct CardState {
     counter: [u8; 13],
     pin: Option<String>,
@@ -228,6 +247,8 @@ struct CardState {
     bad_handshake: bool,
     /// Every plaintext factory reset that reached the applet.
     resets: Vec<Vec<u8>>,
+    /// How the applet answers `GET CHALLENGE`.
+    challenge: ChallengeBehaviour,
 }
 
 pub(crate) struct SimulatedCard {
@@ -271,6 +292,7 @@ impl SimulatedCard {
                 lose_reset_response: false,
                 bad_handshake: false,
                 resets: Vec::new(),
+                challenge: ChallengeBehaviour::Honest,
             }),
             log: Arc::new(Mutex::new(Vec::new())),
             nodes: Nodes::from_vectors(&vectors.bip32),
@@ -294,6 +316,18 @@ impl SimulatedCard {
         state.puk = None;
         state.pin_tries = 3;
         state.puk_tries = 5;
+        Arc::clone(self)
+    }
+
+    /// A card whose `GET CHALLENGE` answer is one byte short.
+    pub(crate) fn with_short_challenge(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").challenge = ChallengeBehaviour::Short;
+        Arc::clone(self)
+    }
+
+    /// A card that refuses `GET CHALLENGE` with the applet's bad-parameter status.
+    pub(crate) fn with_rejected_challenge(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").challenge = ChallengeBehaviour::Rejected;
         Arc::clone(self)
     }
 
@@ -555,11 +589,25 @@ impl SimulatedCard {
                     0x9000,
                 )
             }
+            0x84 => self.challenge(state, header),
             0xD0 => self.load_key(state, header, data),
             0xC2 => self.export(state, header, data),
             0xC0 if header[3] == 0x03 => self.sign_schnorr(state, header, data),
             0xC0 => self.sign(state, header, data),
             _ => (Vec::new(), 0x6A81),
+        }
+    }
+
+    /// Applies `GET CHALLENGE`: P1 is the byte count, and no PIN is involved.
+    fn challenge(&self, state: &mut CardState, header: [u8; 4]) -> (Vec<u8>, u16) {
+        let length = usize::from(header[2]);
+        if length == 0 || length > 245 || header[3] != 0 {
+            return (Vec::new(), 0x6A86);
+        }
+        match state.challenge {
+            ChallengeBehaviour::Honest => (challenge_bytes()[..length].to_vec(), 0x9000),
+            ChallengeBehaviour::Short => (challenge_bytes()[..length - 1].to_vec(), 0x9000),
+            ChallengeBehaviour::Rejected => (Vec::new(), 0x6A86),
         }
     }
 

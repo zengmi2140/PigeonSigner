@@ -302,11 +302,41 @@ private class WalletTestBackup(private val material: CardInitMaterialPort) : Car
     override fun close() {}
 }
 
-private class WalletTestPorts(private val backup: CardInitBackupPort) : CardInitPorts {
+private class WalletTestPorts(
+    private val backup: CardInitBackupPort,
+    private val onEntropy: (() -> CardEntropyPort)? = null,
+    private val onMixed: ((CardEntropyPort) -> CardInitGenerationPort)? = null,
+) : CardInitPorts {
+    var entropyFetches = 0
+    var mixedGenerations = 0
     override fun generate(wordCount: Int): CardInitGenerationPort = error("not used")
+    override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort {
+        entropyFetches++
+        return onEntropy?.invoke() ?: error("not used")
+    }
+    override fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort {
+        mixedGenerations++
+        return onMixed?.invoke(entropy) ?: error("not used")
+    }
     override fun backupEntry(): CardInitBackupPort = backup
     override fun inspect(channel: CardChannel): CardInitCardState = error("not used")
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = error("not used")
+}
+
+private class EntropyTestHandle : CardEntropyPort {
+    var discards = 0
+    override fun discard() { discards++ }
+}
+
+private class EntropyTestGeneration : CardInitGenerationPort {
+    var closed = false
+    override fun regenerate(wordCount: Int) = Unit
+    override fun wordAt(position: Int) = position
+    override fun setVerificationWord(position: Int, index: Int) = Unit
+    override fun verifyBackup() = Unit
+    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort = error("not used")
+    override fun cancel() {}
+    override fun close() { closed = true }
 }
 
 private class WalletTestHost : CardInitHost {
@@ -356,6 +386,58 @@ private class WalletFlowRig(port: WalletTestPort) {
     }
 
     fun tap() = flow.onChannel(WalletTestChannel(), host.view.tapToken)
+}
+
+private fun checkKeycardEntropyFlow() {
+    // Generation taps the card first: 32 card bytes plus phone input, fixed at 24 words.
+    var handle: EntropyTestHandle? = null
+    var generation: EntropyTestGeneration? = null
+    val ports = WalletTestPorts(
+        // The generation path never touches the import backup.
+        backup = WalletTestBackup(WalletTestMaterial(WalletTestPort())),
+        onEntropy = { EntropyTestHandle().also { handle = it } },
+        onMixed = { EntropyTestGeneration().also { generation = it } },
+    )
+    val host = WalletTestHost()
+    val flow = CardInitFlow(ports, host, AppNetwork.BITCOIN, CardModel.KEYCARD4)
+    flow.start(List(2048) { "w$it" })
+    check(host.view.stage == CardInitStage.SOURCE)
+    flow.chooseGenerate()
+    check(host.view.stage == CardInitStage.CARD_ENTROPY && host.view.waitingForTap)
+    flow.onChannel(WalletTestChannel(), host.view.tapToken)
+    check(ports.entropyFetches == 1 && ports.mixedGenerations == 1)
+    check(handle?.discards == 1)
+    check(host.view.stage == CardInitStage.COPY_GUIDE && host.view.wordCount == 24 && !host.view.waitingForTap)
+    // Leaving the word page discards the round; the next generation taps the card again.
+    check(flow.back())
+    check(host.view.stage == CardInitStage.SOURCE)
+    check(generation?.closed == true)
+    flow.close()
+
+    // A failed tap keeps the page open for another tap; nothing falls back to phone-only.
+    var failures = 1
+    val retryPorts = WalletTestPorts(
+        // The generation path never touches the import backup.
+        backup = WalletTestBackup(WalletTestMaterial(WalletTestPort())),
+        onEntropy = {
+            if (failures-- > 0) throw CardInitException.CardChannelFailed()
+            EntropyTestHandle()
+        },
+        onMixed = { EntropyTestGeneration() },
+    )
+    val retryHost = WalletTestHost()
+    val retryFlow = CardInitFlow(retryPorts, retryHost, AppNetwork.BITCOIN, CardModel.KEYCARD4)
+    retryFlow.start(List(2048) { "w$it" })
+    retryFlow.chooseGenerate()
+    retryFlow.onChannel(WalletTestChannel(), retryHost.view.tapToken)
+    check(retryHost.view.stage == CardInitStage.CARD_ENTROPY && !retryHost.view.waitingForTap)
+    check(retryHost.view.notice?.problem == CardInitProblem.CHANNEL_LOST)
+    check(retryPorts.mixedGenerations == 0)
+    retryFlow.waitForTap()
+    check(retryHost.view.waitingForTap)
+    retryFlow.onChannel(WalletTestChannel(), retryHost.view.tapToken)
+    check(retryHost.view.stage == CardInitStage.COPY_GUIDE && retryHost.view.wordCount == 24)
+    retryFlow.close()
 }
 
 private fun checkKeycardWalletFlow() {
@@ -788,5 +870,6 @@ fun main() = runBlocking {
     }
     checkCredentialFlow()
     checkKeycardWalletFlow()
+    checkKeycardEntropyFlow()
     println("PASS: Keycard identity setup, credential and wallet flows, read-only recovery, registry failures and unknown-card authorization")
 }

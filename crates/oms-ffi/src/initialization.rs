@@ -808,7 +808,7 @@ impl CardSetupSession {
             state.generated = true;
             (entropy, state.round)
         };
-        let generator = crate::CardInitGeneration::new_for_v016(entropy)?;
+        let generator = crate::CardInitGeneration::new_mixed(entropy)?;
         let mut state = lock(&self.entropy)?;
         if state.ended || state.round != round {
             generator.cancel();

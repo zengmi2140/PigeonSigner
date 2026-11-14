@@ -1,0 +1,28 @@
+{
+  "schema": "oms-keycard-challenge-v1",
+  "source": "status-keycard 4.0 / 4.0.1; keycard-go v4.0.2 b08c0f5f516e03c15671038426f3c700504454ba",
+  "scope": "Command shape and applet facts only; no claim about the card's randomness",
+  "command": {
+    "cla": "80",
+    "ins": "84",
+    "p1": "20",
+    "p2": "00",
+    "lc": "00",
+    "data": "",
+    "inner_apdu": "8084200000"
+  },
+  "response": {
+    "length": 32
+  },
+  "length": {
+    "min": 1,
+    "max": 245,
+    "applet_max_plain": 247,
+    "status_word": "6a86"
+  },
+  "behaviour": {
+    "requires_secure_channel": true,
+    "requires_pin": false,
+    "available_before_init": true
+  }
+}
