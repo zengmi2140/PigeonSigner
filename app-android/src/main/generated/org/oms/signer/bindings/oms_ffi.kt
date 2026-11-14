@@ -762,6 +762,10 @@ external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_verify_keycard_credentials(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_identify_keycard(
+): Int
+external fun uniffi_oms_ffi_checksum_func_verify_keycard_reset(
+): Int
 external fun uniffi_oms_ffi_checksum_func_verify_keycard_setup(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
@@ -1573,6 +1577,10 @@ external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`chann
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_verify_keycard_credentials(`channel`: Long,`trustedCards`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_identify_keycard(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_verify_keycard_reset(`channel`: Long,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_verify_keycard_setup(`channel`: Long,`certificate`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
@@ -1714,6 +1722,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_verify_keycard_credentials() != 34107) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_identify_keycard() != 54405) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_verify_keycard_reset() != 38347) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_verify_keycard_setup() != 53383) {
@@ -10479,6 +10493,71 @@ public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
 
 
 /**
+ * What one read-only SELECT reports about a Keycard.
+ */
+data class KeycardCardState (
+    /**
+     * False when the applet refuses because it holds no identity; the other fields
+     * are then unknown and reported empty.
+     */
+    var `hasIdentity`: kotlin.Boolean
+    ,
+    var `certificate`: kotlin.ByteArray
+    ,
+    var `identityPublicKey`: kotlin.ByteArray
+    ,
+    var `pinSet`: kotlin.Boolean
+    ,
+    var `hasWallet`: kotlin.Boolean
+    ,
+    var `factoryReset`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKeycardCardState: FfiConverterRustBuffer<KeycardCardState> {
+    override fun read(buf: ByteBuffer): KeycardCardState {
+        return KeycardCardState(
+            FfiConverterBoolean.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KeycardCardState) = (
+            FfiConverterBoolean.allocationSize(value.`hasIdentity`) +
+            FfiConverterByteArray.allocationSize(value.`certificate`) +
+            FfiConverterByteArray.allocationSize(value.`identityPublicKey`) +
+            FfiConverterBoolean.allocationSize(value.`pinSet`) +
+            FfiConverterBoolean.allocationSize(value.`hasWallet`) +
+            FfiConverterBoolean.allocationSize(value.`factoryReset`)
+    )
+
+    override fun write(value: KeycardCardState, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`hasIdentity`, buf)
+            FfiConverterByteArray.write(value.`certificate`, buf)
+            FfiConverterByteArray.write(value.`identityPublicKey`, buf)
+            FfiConverterBoolean.write(value.`pinSet`, buf)
+            FfiConverterBoolean.write(value.`hasWallet`, buf)
+            FfiConverterBoolean.write(value.`factoryReset`, buf)
+    }
+}
+
+
+
+/**
  * Public result of a read-only credential status check.
  */
 data class KeycardCredentialStatus (
@@ -10524,6 +10603,52 @@ public object FfiConverterTypeKeycardCredentialStatus: FfiConverterRustBuffer<Ke
             FfiConverterUByte.write(value.`pinTries`, buf)
             FfiConverterUByte.write(value.`pukTries`, buf)
             FfiConverterBoolean.write(value.`keysInitialized`, buf)
+    }
+}
+
+
+
+/**
+ * What the card reports after a reset; no write command is sent.
+ */
+data class KeycardResetReadback (
+    var `blank`: kotlin.Boolean
+    ,
+    var `pinSet`: kotlin.Boolean
+    ,
+    var `hasWallet`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKeycardResetReadback: FfiConverterRustBuffer<KeycardResetReadback> {
+    override fun read(buf: ByteBuffer): KeycardResetReadback {
+        return KeycardResetReadback(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: KeycardResetReadback) = (
+            FfiConverterBoolean.allocationSize(value.`blank`) +
+            FfiConverterBoolean.allocationSize(value.`pinSet`) +
+            FfiConverterBoolean.allocationSize(value.`hasWallet`)
+    )
+
+    override fun write(value: KeycardResetReadback, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`blank`, buf)
+            FfiConverterBoolean.write(value.`pinSet`, buf)
+            FfiConverterBoolean.write(value.`hasWallet`, buf)
     }
 }
 
@@ -12237,6 +12362,24 @@ sealed class CardResetException: kotlin.Exception() {
             get() = ""
     }
 
+    /**
+     * The card holds no identity, so there is nothing this reset could address.
+     */
+    class NoIdentity(
+        ) : CardResetException() {
+        override val message
+            get() = ""
+    }
+
+    /**
+     * The card does not advertise the reset command this family needs.
+     */
+    class UnsupportedCapability(
+        ) : CardResetException() {
+        override val message
+            get() = ""
+    }
+
     class Internal(
         ) : CardResetException() {
         override val message
@@ -12276,7 +12419,9 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
             12 -> CardResetException.TwoFactorEnabled()
             13 -> CardResetException.InvalidResponse()
             14 -> CardResetException.ChannelFailed()
-            15 -> CardResetException.Internal()
+            15 -> CardResetException.NoIdentity()
+            16 -> CardResetException.UnsupportedCapability()
+            17 -> CardResetException.Internal()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -12336,6 +12481,14 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
                 4UL
             )
             is CardResetException.ChannelFailed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardResetException.NoIdentity -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is CardResetException.UnsupportedCapability -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -12404,8 +12557,16 @@ public object FfiConverterTypeCardResetError : FfiConverterRustBuffer<CardResetE
                 buf.putInt(14)
                 Unit
             }
-            is CardResetException.Internal -> {
+            is CardResetException.NoIdentity -> {
                 buf.putInt(15)
+                Unit
+            }
+            is CardResetException.UnsupportedCapability -> {
+                buf.putInt(16)
+                Unit
+            }
+            is CardResetException.Internal -> {
+                buf.putInt(17)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -14365,6 +14526,28 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_verify_keycard_credentials(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterSequenceByteArray.lower(`trustedCards`),_status)
+}
+    )
+    }
+
+
+    @Throws(SessionException::class) fun `identifyKeycard`(`channel`: CardChannelAdapter): KeycardCardState {
+            return FfiConverterTypeKeycardCardState.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_identify_keycard(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    )
+    }
+
+
+    @Throws(CardResetException::class) fun `verifyKeycardReset`(`channel`: CardChannelAdapter, `expectedIdentity`: kotlin.ByteArray): KeycardResetReadback {
+            return FfiConverterTypeKeycardResetReadback.lift(
+    uniffiRustCallWithError(CardResetException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_verify_keycard_reset(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`expectedIdentity`),_status)
 }
     )
     }

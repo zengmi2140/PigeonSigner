@@ -41,6 +41,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
 @Composable internal fun CardResetScreen(state: HostState, session: SessionController, nfc: NfcReaderState, words: List<String>) {
     val flow = session.cardReset
     val view = state.cardReset ?: return
+    val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
     val enabled = !state.busy && state.foreground
     Page(spacing = 12.dp, centerBody = view.stage != CardResetStage.STOPPED, foot = {
         when (view.stage) {
@@ -54,8 +55,12 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                 when { view.waitingForTap -> "等待贴卡"; !view.removed -> "等待移卡"; view.stage == CardResetStage.VERIFY -> "贴卡检查结果"; view.totalSteps == 1 -> "贴卡重置"; else -> "继续第 ${view.rounds + 1} 次" },
                 enabled = enabled && view.removed && !view.waitingForTap && nfc.availability == NfcAvailability.ENABLED, onClick = flow::waitForTap)
             CardResetStage.RESULT -> {
-                if (!view.removed) Tiny("请先移开卡片，再进入初始化。", center = true)
-                Primary("初始化这张卡", enabled = enabled && view.removed) { session.initializeAfterReset(words) }
+                if (keycard) {
+                    Primary("返回卡片操作", enabled = enabled, onClick = session::cancelCardReset)
+                } else {
+                    if (!view.removed) Tiny("请先移开卡片，再进入初始化。", center = true)
+                    Primary("初始化这张卡", enabled = enabled && view.removed) { session.initializeAfterReset(words) }
+                }
             }
             CardResetStage.STOPPED -> Primary("返回卡片操作", enabled = enabled, onClick = session::cancelCardReset)
         }
@@ -76,8 +81,15 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
             }
             CardResetStage.CONFIRM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HintCard("重置会清除卡内钱包、PIN 和标签，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
-                    CardInstruction("恢复原钱包需要助记词和原密码短语（如使用）。")
+                    if (keycard) {
+                        HintCard("重置会清除卡内钱包密钥与 PIN／PUK，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
+                        CardInstruction("没有可靠备份时，原钱包可能无法恢复。")
+                        CardInstruction("身份证书按固定 Applet 源码预计保留，实际结果只以随后的只读核对为准。")
+                        CardInstruction("该协议的重置命令不要求 PIN；这一步只防本 App 内误操作。")
+                    } else {
+                        HintCard("重置会清除卡内钱包、PIN 和标签，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
+                        CardInstruction("恢复原钱包需要助记词和原密码短语（如使用）。")
+                    }
                     CardInstruction("请使用刚才识别的同一张卡。")
                 }
             }
@@ -129,7 +141,11 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                     BigMark(Mark.OK)
                     CardInstruction(if (view.alreadyBlank) "卡片原本已是未设置状态，本次没有执行重置。"
                         else "卡片返回未设置状态。", center = true)
-                    Tiny("可以重新设置 PIN，再创建或导入备份。", center = true)
+                    if (keycard) {
+                        Tiny("身份记录仍保留。回到卡片操作后重新设置 PIN，再创建或导入钱包。", center = true)
+                    } else {
+                        Tiny("可以重新设置 PIN，再创建或导入备份。", center = true)
+                    }
                     Text("只核对卡片返回状态，不代表硬件已物理擦除。", fontSize = 16.sp, lineHeight = 24.sp, color = Mid)
                 }
             }

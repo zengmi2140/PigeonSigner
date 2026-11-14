@@ -7,8 +7,6 @@ use zeroize::Zeroizing;
 pub use crate::secret::PendingIdentity;
 use crate::{KeycardError, SecureChannel, TrustAnchors, identify};
 
-const SELECT_IDENT: [u8; 15] = [0, 0xa4, 4, 0, 9, 0xa0, 0, 0, 8, 4, 0, 1, 4, 1, 0];
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IdentitySetupStatus {
     pub initialized: bool,
@@ -34,10 +32,12 @@ impl PendingIdentity {
         channel: &dyn CardChannel,
         before_send: impl FnOnce() -> bool,
     ) -> Result<(), KeycardError> {
-        if transmit(channel, &crate::apdu::select_command())? != [0x69, 0x85] {
+        if transmit(channel, &crate::apdu::select_command())?
+            != crate::apdu::IDENTITY_MISSING_STATUS
+        {
             return Err(KeycardError::InvalidResponse);
         }
-        if transmit(channel, &SELECT_IDENT)? != [0x90, 0] {
+        if transmit(channel, &crate::apdu::select_ident_command())? != [0x90, 0] {
             return Err(KeycardError::InvalidResponse);
         }
         let mut command = Zeroizing::new(Vec::with_capacity(135));
@@ -63,7 +63,7 @@ pub fn verify_identity_write(
         if certificate.len() != crate::CERTIFICATE_LEN {
             return Err(KeycardError::InvalidCertificate);
         }
-        let response = transmit(channel.as_ref(), &SELECT_IDENT)?;
+        let response = transmit(channel.as_ref(), &crate::apdu::select_ident_command())?;
         if crate::apdu::response_data(&response)? != certificate {
             return Err(KeycardError::IdentityMismatch);
         }

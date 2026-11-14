@@ -42,6 +42,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var keycardCredentialSuite = false
     private var keycardWalletSuite = false
     private var keycardUnknownSuite = false
+    private var keycardManageSuite = false
     private var startupUiSuite = false
     private var startupPreferenceScenario: String? = null
     private var wordLayoutSuite = false
@@ -60,6 +61,7 @@ class BindingInstrumentation : HostInstrumentation() {
         keycardCredentialSuite = arguments?.getString("suite") == "keycardcredentials"
         keycardWalletSuite = arguments?.getString("suite") == "keycardwallet"
         keycardUnknownSuite = arguments?.getString("suite") == "keycardunknown"
+        keycardManageSuite = arguments?.getString("suite") == "keycardmanage"
         wordLayoutSuite = arguments?.getString("suite") == "wordlayout"
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
         settingsSuite = arguments?.getString("suite") == "settings"
@@ -98,6 +100,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (keycardCredentialSuite) {result.putString("result",checkKeycardCredentialsUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardWalletSuite) {result.putString("result",checkKeycardWalletUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardUnknownSuite) {result.putString("result",checkKeycardUnknownUi(this));finish(Activity.RESULT_OK,result);return}
+            if (keycardManageSuite) {checkKeycardManageUi(this);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}

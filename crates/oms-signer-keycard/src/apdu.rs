@@ -17,6 +17,16 @@ pub(crate) const SW_OK: u16 = 0x9000;
 pub(crate) const KEYCARD_INSTANCE_AID: [u8; 9] =
     [0xA0, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x01, 0x01];
 
+/// The applet refuses every command with this status while the card holds no identity.
+pub(crate) const IDENTITY_MISSING_STATUS: [u8; 2] = [0x69, 0x85];
+
+/// `SELECT` by DF name of the IdentApplet, `Le = 0`.
+pub(crate) fn select_ident_command() -> [u8; 15] {
+    [
+        0x00, 0xA4, 0x04, 0x00, 0x09, 0xA0, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x01, 0x00,
+    ]
+}
+
 /// `SELECT` by DF name of the first Keycard instance, `Le = 0`.
 pub(crate) fn select_command() -> [u8; 15] {
     let mut command = [0u8; 15];

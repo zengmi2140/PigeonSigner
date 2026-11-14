@@ -36,6 +36,7 @@ import org.oms.signer.session.SessionController
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.KeycardRegistry
 import org.oms.signer.session.AndroidKeycardSetupJournal
+import org.oms.signer.session.AndroidKeycardPendingReset
 import org.oms.signer.card.AndroidIsoDepTransportFactory
 import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
@@ -107,6 +108,7 @@ open class MainActivity : ComponentActivity() {
                     startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
                     keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), setupJournal),
                     keycardSetupJournal = setupJournal,
+                    keycardPendingReset = AndroidKeycardPendingReset(runCatching { noBackupFilesDir }.getOrNull()),
                     onAccountRestartRequired = {
                         android.widget.Toast.makeText(applicationContext, "账户状态已变化，会话已结束。请重新打开应用。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!

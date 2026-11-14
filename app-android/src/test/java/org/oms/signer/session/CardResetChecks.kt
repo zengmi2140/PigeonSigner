@@ -32,7 +32,8 @@ private class ResetHost : CardResetHost {
 }
 
 private class ResetPort(private val model: org.oms.signer.bindings.CardModel = org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) : CardResetPort {
-    private val total = if (model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) 1 else 5
+    private val keycard = model == org.oms.signer.bindings.CardModel.KEYCARD4
+    private val total = if (model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 || keycard) 1 else 5
     var step = CardResetStep.AWAITING_INSPECTION
     var rounds = 0
     var outcome = CardResetOutcome.NOT_SENT
@@ -60,8 +61,9 @@ private class ResetPort(private val model: org.oms.signer.bindings.CardModel = o
         writes++
         failure?.let { step = CardResetStep.AWAITING_VERIFICATION; outcome = CardResetOutcome.RESULT_UNKNOWN; throw it }
         rounds++
-        step = if (rounds == total && total == 1) CardResetStep.COMPLETED else if (rounds == total) CardResetStep.AWAITING_VERIFICATION else CardResetStep.AWAITING_RESET
-        outcome = if (rounds == total && total == 1) CardResetOutcome.VERIFIED_BLANK else if (rounds == total) CardResetOutcome.RESET_REPORTED else CardResetOutcome.COUNTDOWN_STARTED
+        val single = total == 1 && !keycard
+        step = if (rounds < total) CardResetStep.AWAITING_RESET else if (single) CardResetStep.COMPLETED else CardResetStep.AWAITING_VERIFICATION
+        outcome = if (rounds < total) CardResetOutcome.COUNTDOWN_STARTED else if (single) CardResetOutcome.VERIFIED_BLANK else CardResetOutcome.RESET_REPORTED
         return progress()
     }
     override fun verify(channel: CardChannel, tagId: ByteArray): CardResetProgress {
@@ -143,6 +145,19 @@ fun main() {
     tap(v16Flow, v16Host)
     check(v16Flow.view.stage == CardResetStage.RESULT && v16Port.writes == 1 && v16Port.verifications == 0)
     v16Flow.close()?.cancel()
+
+    val keycardPort = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4)
+    val keycardHost = ResetHost()
+    val keycardFlow = CardResetFlow({ keycardPort }, keycardHost)
+    identified(keycardFlow, keycardHost)
+    check(keycardFlow.view.totalSteps == 1 && keycardFlow.view.model == org.oms.signer.bindings.CardModel.KEYCARD4)
+    keycardFlow.setBackupConfirmed(true); keycardFlow.confirm(); keycardHost.drain()
+    tap(keycardFlow, keycardHost)
+    check(keycardFlow.view.stage == CardResetStage.VERIFY && keycardPort.writes == 1)
+    check(keycardFlow.view.outcome == CardResetOutcome.RESET_REPORTED)
+    tap(keycardFlow, keycardHost)
+    check(keycardFlow.view.stage == CardResetStage.RESULT && keycardPort.writes == 1 && keycardPort.verifications == 1)
+    keycardFlow.close()?.cancel()
 
     val v16Failure = ResetPort(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16).also {
         it.failure = CardResetException.ChannelFailed()

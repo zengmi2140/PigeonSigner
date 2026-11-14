@@ -164,3 +164,14 @@ cmp /tmp/oms-keycard-credential-vectors.json test-vectors/keycard/credentials-ve
 向量只核对字节与默认值；Rust 脚本卡覆盖未登记或错卡零凭据、单次 INIT、结果未知只读核对、剩余次数与锁定、PUK 与 PIN 冲突重抽，不替代实体卡。
 
 钱包 key UID 由 OpenSSL 将 BIP84 根公钥转换为 65 字节未压缩格式后计算 SHA-256。
+
+## 恢复出厂向量
+
+`reset-vectors.json` 固定 Keycard 4.0 / 4.0.1 的 `FACTORY RESET`：明文命令 `80 FD AA 55`（无 Lc、无 Le）、P1／P2 魔数、能力位 `0x10`、身份门禁 `6985`、错误 P1／P2 的 `6A86`，以及身份证书与私钥不在清除范围。生成器先核对 `sources.json` 的摘要，再断言两版 Applet 的命令号、魔数、能力位、`process` 的身份门禁、`factoryReset` 的清除项与「不触碰 `idCert`」、`shouldRespond` 依赖安全通道，以及 keycard-go v4.0.2 的 CLA `0x80`、命令形状、空数据不写 Lc、明文发送与 IdentApplet AID；断言失败即停止生成。
+
+```bash
+python3 test-vectors/keycard/generate-reset-vectors.py /tmp/oms-keycard-reset-vectors.json
+cmp /tmp/oms-keycard-reset-vectors.json test-vectors/keycard/reset-vectors.json
+```
+
+Rust 脚本卡以同一向量覆盖识别分支、无重置能力、确认拒绝、坏握手、一次发送、掉响应后的只读核对与取消不重发。向量只核对命令与状态事实，不构成实体卡擦除或 NFC 结论。

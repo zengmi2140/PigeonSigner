@@ -48,15 +48,14 @@ import org.oms.signer.bindings.PendingCardPin
 
 /** Only list models with a wired reset flow. A new model must make an explicit choice. */
 internal fun supportsCardFactoryReset(model: CardModel): Boolean = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> true
-    CardModel.KEYCARD4 -> false
+    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16, CardModel.KEYCARD4 -> true
 }
 
 /** This is the existing PIN-first screen, not a general card authentication flow. */
 internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = info.pinBeforeIdentity
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
@@ -149,6 +148,7 @@ data class HostState(
     val keycardResetConfirmation: Boolean = false,
     val keycardRecovering: Boolean = false,
     val keycardSetup: KeycardSetupView? = null,
+    val keycardManage: KeycardManageView? = null,
     val keycardCredentials: KeycardCredentialView? = null,
     val unverifiedMultisigScan: Boolean = false,
     val scanRevision: Long = 0,
@@ -182,6 +182,7 @@ class SessionController(
     private val onAccountRestartRequired: () -> Unit = {},
     private val keycardRegistry: KeycardRegistry? = null,
     private val keycardSetupJournal: KeycardSetupJournal? = null,
+    private val keycardPendingReset: KeycardPendingResetStore? = null,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
@@ -218,6 +219,8 @@ class SessionController(
     private var cardSetupType = AccountType.P2WPKH
     private var cardModel = CardModel.SATOCHIP_V0_12
     private var cardInitTrusted: ByteArray = ByteArray(0)
+    /** Identity of the Keycard whose reset was started; only its public key is persisted. */
+    private var pendingResetIdentity: ByteArray? = null
     private var initializationReturnRequested = false
     private var resetReturnPending = false
     private var accountCancelPending = false
@@ -482,7 +485,13 @@ class SessionController(
         val record = try {
             registry.read().single { it.key.contentEquals(selected.key) }
         } catch (_: Exception) { showKeycardRegistry(); return }
-        val flow = KeycardCredentialsFlow(record.key, object : KeycardCredentialHost {
+        startKeycardCredentials(record.key)
+    }
+
+    /** Card management already read the identity; no registry record is required. */
+    private fun startKeycardCredentials(trusted: ByteArray) {
+        if (activeKeycardCredentials != null) return
+        val flow = KeycardCredentialsFlow(trusted, object : KeycardCredentialHost {
             override fun checkOwner() = this@SessionController.checkOwner()
             override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_CREDENTIALS
             override fun beginSecretSession() { nativeSessionStarted = true }
@@ -512,13 +521,14 @@ class SessionController(
         if (nativeSessionStarted) { endSession(); return }
         activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
         activeKeycardCredentials = null
-        update { it.copy(page = HostPage.KEYCARD_DETAIL, keycardCredentials = null) }
+        val returnPage = if (state.value.keycardSelected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
+        update { it.copy(page = returnPage, keycardCredentials = null) }
     }
 
     fun beginKeycardSetup() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
-            !state.value.connectivity.offline || activeKeycardSetup != null) return
+        if (!available() || state.value.page !in setOf(HostPage.CARD_ACTIONS, HostPage.KEYCARD_MANAGE) ||
+            cardModel != CardModel.KEYCARD4 || !state.value.connectivity.offline || activeKeycardSetup != null) return
         val registry = keycardRegistry ?: return
         val journal = keycardSetupJournal ?: return
         val flow = KeycardSetupFlow(registry, journal, object : KeycardSetupHost {
@@ -554,10 +564,136 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_ACTIONS, keycardSetup = null) }
     }
 
+    val keycardManage: KeycardManageFlow = KeycardManageFlow(
+        { FfiKeycardManagePort() },
+        isRegistered = { key ->
+            keycardRegistry?.let { registry ->
+                runCatching { registry.read().any { record -> record.key.contentEquals(key) } }.getOrDefault(false)
+            } ?: false
+        },
+        hasPendingReset = { key ->
+            keycardPendingReset?.let { store ->
+                runCatching { store.read()?.contentEquals(key) == true }.getOrDefault(false)
+            } ?: false
+        },
+        host = object : KeycardManageHost {
+            override fun checkOwner() = this@SessionController.checkOwner()
+            override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_MANAGE
+            override fun publish(view: KeycardManageView) { if (!closing) update { it.copy(keycardManage = view) } }
+            override fun clearPendingReset(key: ByteArray) { runCatching { keycardPendingReset?.clear() } }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
+                val started = generation
+                update { it.copy(busy = true, error = null) }
+                scope.launch {
+                    val result = try {
+                        Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
+                    } catch (failure: Exception) { Result.failure(failure) }
+                    if (!closing && generation == started) {
+                        update { it.copy(busy = false) }
+                        done(result)
+                    }
+                }
+            }
+        },
+    )
+
+    /** Read-only identification entry: no PIN, no write and no secure channel. */
+    fun beginKeycardManage() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+            state.value.wallet != null || !state.value.connectivity.offline) return
+        clearInputBuffers()
+        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null, error = null) }
+        keycardManage.start()
+    }
+
+    fun leaveKeycardManage() {
+        checkOwner()
+        if (state.value.page != HostPage.KEYCARD_MANAGE || closing) return
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+    }
+
+    /** Registered identity, or one the user confirmed for this operation only. */
+    private fun manageTrusted(): Boolean {
+        val view = keycardManage.view
+        return view.registered || view.trustedForOperation
+    }
+
+    fun manageKeycardInitializeIdentity() {
+        checkOwner()
+        if (state.value.page != HostPage.KEYCARD_MANAGE || keycardManage.view.card?.hasIdentity != false) return
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        beginKeycardSetup()
+    }
+
+    fun manageKeycardCredentials() {
+        checkOwner()
+        val card = keycardManage.view.card ?: return
+        if (!manageTrusted() || !state.value.connectivity.offline || state.value.busy) return
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        cardModel = CardModel.KEYCARD4
+        startKeycardCredentials(card.identityPublicKey)
+    }
+
+    fun manageKeycardWallet(words: List<String>) {
+        checkOwner()
+        val card = keycardManage.view.card ?: return
+        if (!manageTrusted() || !state.value.connectivity.offline || state.value.wallet != null || state.value.busy) return
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        startKeycardWallet(card.identityPublicKey, words)
+    }
+
+    fun manageKeycardUseWallet() {
+        checkOwner()
+        val card = keycardManage.view.card ?: return
+        if (!manageTrusted() || state.value.wallet != null) return
+        val key = card.identityPublicKey
+        val registered = keycardManage.view.registered
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        if (registered) {
+            try {
+                val record = requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) }
+                update { it.copy(page = HostPage.KEYCARD_DETAIL, keycardSelected = record) }
+            } catch (_: Exception) { showKeycardRegistry() }
+        } else {
+            showKeycardFirstTap()
+        }
+    }
+
+    fun manageKeycardRegistry() {
+        checkOwner()
+        if (!keycardManage.view.registered) return
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        showKeycardRegistry()
+    }
+
+    fun manageKeycardReset() {
+        checkOwner()
+        val card = keycardManage.view.card ?: return
+        if (!manageTrusted() || !card.factoryReset || !state.value.connectivity.offline) return
+        pendingResetIdentity = card.identityPublicKey
+        keycardManage.close()?.close()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        beginCardReset()
+    }
+
     val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(cardModel) }, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
-        override fun publish(view: CardResetView) { if (!closing) update { it.copy(cardReset = view) } }
+        override fun publish(view: CardResetView) {
+            if (!closing) update { it.copy(cardReset = view) }
+            // A lost reset response is persisted immediately; a process exit must not hide it.
+            if (view.model == CardModel.KEYCARD4 && view.stage == CardResetStage.VERIFY &&
+                view.outcome == org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN) {
+                pendingResetIdentity?.let { identity -> runCatching { keycardPendingReset?.write(identity) } }
+            }
+        }
         override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
             val started = generation
             update { it.copy(busy = true, error = null) }
@@ -571,12 +707,13 @@ class SessionController(
                 }
             }
         }
-    })
+    }, { cardModel })
 
     fun beginCardReset() {
         checkOwner()
         if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
             !state.value.connectivity.offline || !supportsCardFactoryReset(cardModel)) return
+        if (cardModel != CardModel.KEYCARD4) pendingResetIdentity = null
         clearInputBuffers()
         nativeSessionStarted = true
         update { it.copy(page = HostPage.CARD_RESET, error = null, cardInitFinished = false) }
@@ -601,6 +738,21 @@ class SessionController(
         scope.launch {
             try {
                 val outcome = operations.withLock { withContext(Dispatchers.Default) { handle.outcome() } }
+                if (cardModel == CardModel.KEYCARD4) {
+                    val identity = pendingResetIdentity
+                    val store = keycardPendingReset
+                    if (identity != null && store != null) {
+                        runCatching {
+                            when (outcome) {
+                                org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN -> store.write(identity)
+                                // Only this card's own marker is cleared; another card's stays.
+                                org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK ->
+                                    if (store.read()?.contentEquals(identity) == true) store.clear()
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
                 if (!closing) {
                     if (outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT ||
                         outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK) {
@@ -623,6 +775,7 @@ class SessionController(
         checkOwner()
         if (!available() || state.value.page != HostPage.CARD_RESET ||
             cardReset.view.stage != CardResetStage.RESULT || !cardReset.view.removed) return
+        if (cardReset.view.model == CardModel.KEYCARD4) return
         if (!freezeNetwork()) return
         cardReset.close()?.let { it.cancel(); it.close() }
         activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), cardModel)
@@ -652,12 +805,17 @@ class SessionController(
         val record = state.value.keycardSelected ?: return
         if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || state.value.wallet != null ||
             !state.value.connectivity.offline || state.value.busy) return
+        startKeycardWallet(record.key, words)
+    }
+
+    /** Card management already read the identity; no registry record is required. */
+    private fun startKeycardWallet(trusted: ByteArray, words: List<String>) {
         if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
         cardModel = CardModel.KEYCARD4
-        cardInitTrusted = record.key
-        activeCardInit = CardInitFlow(FfiCardInitPorts(record.key), cardInitHost, requireNotNull(sessionNetwork), CardModel.KEYCARD4)
+        cardInitTrusted = trusted
+        activeCardInit = CardInitFlow(FfiCardInitPorts(trusted), cardInitHost, requireNotNull(sessionNetwork), CardModel.KEYCARD4)
         update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
         cardInit.start(words)
     }
@@ -2178,6 +2336,8 @@ class SessionController(
         val resetHandle = cardReset.close()
         val keycardSetupHandle = activeKeycardSetup?.close()
         activeKeycardSetup = null
+        val keycardManageHandle = keycardManage.close()
+        keycardManageHandle?.close()
         val keycardCredentialHandle = activeKeycardCredentials?.close()
         activeKeycardCredentials = null
         generation++

@@ -10,6 +10,7 @@ mod generation;
 mod identity;
 mod initialization;
 mod keycard_credentials;
+mod keycard_manage;
 mod keycard_setup;
 mod keycard_wallet;
 mod newpassphrase;
@@ -32,6 +33,9 @@ pub use initialization::{
 };
 pub use keycard_credentials::{
     KeycardCredentialSetup, KeycardCredentialStatus, verify_keycard_credentials,
+};
+pub use keycard_manage::{
+    KeycardCardState, KeycardResetReadback, identify_keycard, verify_keycard_reset,
 };
 pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard_setup};
 pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus};
@@ -86,6 +90,10 @@ mod keycard_credentials_tests;
 #[cfg(test)]
 #[path = "../tests/unit/keycard_wallet.rs"]
 mod keycard_wallet_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/keycard_manage.rs"]
+mod keycard_manage_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/factory_reset.rs"]

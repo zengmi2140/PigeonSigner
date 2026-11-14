@@ -178,6 +178,18 @@ internal fun SignerApp(
         }
         onDispose { if (readKeycardCredentials) nfcReader.stop() }
     }
+    val manageView = state.keycardManage
+    val readKeycardManage = visible && state.foreground && state.page == HostPage.KEYCARD_MANAGE && manageView?.waitingForTap == true
+    DisposableEffect(nfcReader, readKeycardManage, manageView?.tapToken) {
+        if (readKeycardManage) {
+            val token = manageView.tapToken
+            nfcReader.start { channel: CardChannel ->
+                if (!nfcReader.transferChannel(channel)) channel.close()
+                else session.keycardManage.onChannel(channel, token)
+            }
+        }
+        onDispose { if (readKeycardManage) nfcReader.stop() }
+    }
     val readResetCard = visible && state.foreground && state.page == HostPage.CARD_RESET && resetView?.waitingForTap == true
     DisposableEffect(nfcReader, readResetCard, resetView?.tapToken) {
         if (readResetCard) {
@@ -279,6 +291,7 @@ internal fun SignerApp(
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
                         HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session)
                         HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session, nfcState.availability, wordList)
+                        HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
                         HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
                         HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
                         HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability)
@@ -629,6 +642,9 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         if (model == org.oms.signer.bindings.CardModel.KEYCARD4) {
             ModeCard("使用已登记卡", "查看、备份或恢复本机卡片身份", enabled = !state.busy, appIcon = IconKind.SIGN) {
                 session.showKeycardRegistry()
+            }
+            ModeCard("设置或管理卡片", "先识别卡片状态，再设置 PIN、钱包或恢复出厂", enabled = enabled, appIcon = IconKind.CARD) {
+                session.beginKeycardManage()
             }
             ModeCard("连接其他卡", "贴卡核验身份并查看证书状态", enabled = enabled, appIcon = IconKind.SCAN) {
                 session.showKeycardFirstTap()

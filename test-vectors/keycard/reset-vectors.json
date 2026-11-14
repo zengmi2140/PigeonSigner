@@ -1,0 +1,50 @@
+{
+  "scope": "Keycard 4.0 / 4.0.1 factory reset: the plaintext command, its magic P1/P2, the capability bit, the identity gate and the state the card reports after it.",
+  "generator": "test-vectors/keycard/generate-reset-vectors.py",
+  "sources": {
+    "applets": [
+      {
+        "id": "applet-4.0",
+        "commit": "c1f85d607a2e89fe2f85f6a7bab661dc1118dc3e",
+        "release": "https://github.com/keycard-tech/status-keycard/releases/tag/4.0"
+      },
+      {
+        "id": "applet-4.0.1",
+        "commit": "37393a2cbe9a54352cc8d69e97fc7ea08a840625",
+        "release": "https://github.com/keycard-tech/status-keycard/releases/tag/4.0.1"
+      }
+    ],
+    "sdk": {
+      "id": "sdk-keycard-go-v4.0.2",
+      "commit": "b08c0f5f516e03c15671038426f3c700504454ba"
+    },
+    "cli": {
+      "id": "cli-keycard-cli-v4.0.1",
+      "commit": "7c523fa75034434b0d12c7e5722849aa3ac41558"
+    }
+  },
+  "facts": {
+    "ins_factory_reset": "fd",
+    "p1_magic": "aa",
+    "p2_magic": "55",
+    "capability_factory_reset": "10",
+    "certificate_len": 98,
+    "plaintext": true,
+    "requires_pin": false,
+    "clears_identity": false,
+    "identity_gate_status": "6985",
+    "wrong_p1p2_status": "6a86",
+    "success_status": "9000",
+    "cla_gp": "80",
+    "keycard_instance_aid": "a00000080400010101",
+    "ident_instance_aid": "a00000080400010401",
+    "cli_requires_pin": false
+  },
+  "command": "80fdaa55",
+  "response": "9000",
+  "post_reset": {
+    "pin_set": false,
+    "key_uid_empty": true,
+    "identity_present": true
+  }
+}

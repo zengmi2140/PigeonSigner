@@ -298,7 +298,7 @@ fn unlock(
     }))
 }
 
-fn map_error(error: KeycardError) -> SessionError {
+pub(crate) fn map_error(error: KeycardError) -> SessionError {
     match error {
         KeycardError::AppletUnavailable => SessionError::CardAppletUnavailable,
         KeycardError::UnsupportedVersion(_) | KeycardError::SecureChannelUnavailable => {

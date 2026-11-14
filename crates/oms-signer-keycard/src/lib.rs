@@ -21,6 +21,7 @@ mod identify;
 mod identity;
 mod info;
 mod random;
+mod reset;
 mod secret;
 mod secure_channel;
 mod setup;
@@ -35,10 +36,14 @@ pub use credentials::{
     CredentialSetupStatus, PendingCredentials, verify_credential_setup, verify_pin_once,
 };
 pub use error::KeycardError;
-pub use identify::{Identification, identify};
+pub use identify::{CardPresence, Identification, identify, identify_presence};
 pub use identity::{CERTIFICATE_LEN, COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
 pub use info::{APPLICATION_VERSION, ApplicationInfo, ApplicationStatus, Capabilities};
 pub use random::{HKDF_SALT_LEN, RandomError, RandomSource, SystemRandom, handshake_salt};
+pub use reset::{
+    INS_FACTORY_RESET, ResetError, ResetOutcome, ResetReadback, ResetSession, ResetStep,
+    factory_reset_command, verify_reset_readback,
+};
 pub use secret::{
     BIP39_SEED_LEN, CARD_PIN_LEN, CARD_PUK_LEN, CardPin, CardPuk, PendingWallet, SESSION_KEY_LEN,
     SESSION_OKM_LEN, SessionKeys,
@@ -69,6 +74,9 @@ mod signer_tests;
 
 #[cfg(test)]
 mod select_tests;
+
+#[cfg(test)]
+mod reset_tests;
 
 #[cfg(test)]
 mod setup_tests;

@@ -197,3 +197,4 @@ registerJvmChecks("keycardRegistryChecks", "org.oms.signer.session.KeycardRegist
 registerJvmChecks("cardErrorChecks", "org.oms.signer.session.CardErrorChecksKt")
 registerJvmChecks("cardInitChecks", "org.oms.signer.session.CardInitChecksKt", inProjectDir = true)
 registerJvmChecks("cardResetChecks", "org.oms.signer.session.CardResetChecksKt")
+registerJvmChecks("keycardManageChecks", "org.oms.signer.session.KeycardManageChecksKt")

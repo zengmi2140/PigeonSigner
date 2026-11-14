@@ -28,6 +28,8 @@ use crate::{
 
 type Cipher = Ccm<Aes128, U8, U13>;
 const TAG_LEN: usize = 8;
+/// IdentApplet AID `A0 00 00 08 04 00 01 04 01`, instance 1.
+const IDENT_APPLET_AID: [u8; 9] = [0xA0, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x01];
 
 /// The fixed vectors this double plays against.
 pub(crate) struct Vectors {
@@ -214,6 +216,18 @@ struct CardState {
     sign: SignBehaviour,
     signs_seen: usize,
     selects: usize,
+    /// The main applet gate: when false, every command including SELECT is refused.
+    main_identity: bool,
+    /// Whether the IdentApplet answers SELECT with the certificate.
+    ident_certificate: bool,
+    /// Whether SELECT advertises the factory-reset capability bit.
+    factory_reset: bool,
+    /// Applies the reset but loses its response.
+    lose_reset_response: bool,
+    /// Answers the handshake with a corrupted signature.
+    bad_handshake: bool,
+    /// Every plaintext factory reset that reached the applet.
+    resets: Vec<Vec<u8>>,
 }
 
 pub(crate) struct SimulatedCard {
@@ -251,6 +265,12 @@ impl SimulatedCard {
                 sign: SignBehaviour::Honest,
                 signs_seen: 0,
                 selects: 0,
+                main_identity: true,
+                ident_certificate: true,
+                factory_reset: true,
+                lose_reset_response: false,
+                bad_handshake: false,
+                resets: Vec::new(),
             }),
             log: Arc::new(Mutex::new(Vec::new())),
             nodes: Nodes::from_vectors(&vectors.bip32),
@@ -275,6 +295,52 @@ impl SimulatedCard {
         state.pin_tries = 3;
         state.puk_tries = 5;
         Arc::clone(self)
+    }
+
+    /// A card whose applet gate refuses every command because it holds no identity.
+    pub(crate) fn without_identity(self: &Arc<Self>) -> Arc<Self> {
+        let mut state = self.state.lock().expect("state");
+        state.main_identity = false;
+        state.ident_certificate = false;
+        Arc::clone(self)
+    }
+
+    /// A card whose main applet refuses while the IdentApplet still returns a
+    /// certificate, the inconsistent state identification must reject.
+    pub(crate) fn refusing_with_ident_certificate(self: &Arc<Self>) -> Arc<Self> {
+        let mut state = self.state.lock().expect("state");
+        state.main_identity = false;
+        state.ident_certificate = true;
+        Arc::clone(self)
+    }
+
+    /// A card whose IdentApplet returns no certificate while the main applet answers.
+    pub(crate) fn with_empty_ident_applet(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").ident_certificate = false;
+        Arc::clone(self)
+    }
+
+    /// A card whose SELECT does not advertise the factory-reset capability.
+    pub(crate) fn without_factory_reset(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").factory_reset = false;
+        Arc::clone(self)
+    }
+
+    /// Answers the handshake with a corrupted signature.
+    pub(crate) fn with_bad_handshake(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").bad_handshake = true;
+        Arc::clone(self)
+    }
+
+    /// Applies FACTORY RESET but loses its response.
+    pub(crate) fn losing_reset_response(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").lose_reset_response = true;
+        Arc::clone(self)
+    }
+
+    /// Commands that carried the plaintext factory reset.
+    pub(crate) fn reset_commands(&self) -> Vec<Vec<u8>> {
+        self.state.lock().expect("state").resets.clone()
     }
 
     pub(crate) fn with_pin_tries(self: &Arc<Self>, tries: u8) -> Arc<Self> {
@@ -550,7 +616,8 @@ impl SimulatedCard {
             }
             None => body.push(0),
         }
-        body.extend_from_slice(&[0x8D, 1, 1, 0x8A, 98]);
+        body.extend_from_slice(&[0x8D, 1, if state.factory_reset { 0x11 } else { 0x01 }]);
+        body.extend_from_slice(&[0x8A, 98]);
         body.extend_from_slice(&self.certificate);
         // Applet 4.0 reports one byte less than the content it emitted; the parser accepts
         // it. The applet writes lengths above 127 in the single-byte long form.
@@ -704,13 +771,59 @@ impl CardChannel for SimulatedCard {
         }
         match (apdu[0], apdu[1]) {
             (0x00, 0xA4) => {
-                // The applet resets its secure channel and verification state on SELECT.
-                state.selects += 1;
-                state.counter = [0; 13];
-                state.pin_verified = false;
-                Ok(self.select_response(&state))
+                let aid = apdu.get(5..14);
+                if aid == Some(&crate::apdu::KEYCARD_INSTANCE_AID[..]) {
+                    // The applet resets its secure channel and verification state on SELECT.
+                    state.selects += 1;
+                    state.counter = [0; 13];
+                    state.pin_verified = false;
+                    if !state.main_identity {
+                        return Ok(vec![0x69, 0x85]);
+                    }
+                    Ok(self.select_response(&state))
+                } else if aid == Some(&IDENT_APPLET_AID[..]) {
+                    // The IdentApplet answers with its certificate, or with nothing at all.
+                    if !state.ident_certificate {
+                        return Ok(vec![0x90, 0]);
+                    }
+                    let mut response = self.certificate.clone();
+                    response.extend_from_slice(&[0x90, 0]);
+                    Ok(response)
+                } else {
+                    Ok(vec![0x6A, 0x82])
+                }
             }
-            (0x80, 0x10) => Ok(state.handshake.clone()),
+            (0x80, 0xFD) => {
+                // Plaintext reset: magic P1/P2, then the wallet, credentials and channel keys.
+                if !state.main_identity {
+                    return Ok(vec![0x69, 0x85]);
+                }
+                state.resets.push(apdu.to_vec());
+                if apdu.get(2) != Some(&0xAA) || apdu.get(3) != Some(&0x55) {
+                    return Ok(vec![0x6A, 0x86]);
+                }
+                state.pin = None;
+                state.puk = None;
+                state.pin_tries = 3;
+                state.puk_tries = 5;
+                state.pin_verified = false;
+                state.wallet = None;
+                state.empty = true;
+                state.counter = [0; 13];
+                if state.lose_reset_response {
+                    state.lose_reset_response = false;
+                    return Err(ChannelError::Timeout);
+                }
+                Ok(vec![0x90, 0])
+            }
+            (0x80, 0x10) => {
+                let mut handshake = state.handshake.clone();
+                if state.bad_handshake {
+                    let last = handshake.len() - 1;
+                    handshake[last] ^= 1;
+                }
+                Ok(handshake)
+            }
             (0x80, 0x18) => {
                 let inner = self.open_request(&mut state, apdu);
                 self.log.lock().expect("log").push(inner.clone());

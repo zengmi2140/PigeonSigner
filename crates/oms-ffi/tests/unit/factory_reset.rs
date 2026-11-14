@@ -148,3 +148,80 @@ fn reset_profile_progress_and_target_guard_apply_to_v016() {
     );
     assert_eq!(calls.lock().unwrap().commands.len(), 1);
 }
+
+fn keycard_select_response(name: &str) -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/keycard/select-vectors.json"
+    ))
+    .expect("select vectors");
+    unhex(
+        values["responses"][name]["response"]
+            .as_str()
+            .expect("response"),
+    )
+}
+
+/// The IdentApplet answers SELECT with the same 98-byte certificate.
+fn keycard_ident_response(select: &[u8]) -> Vec<u8> {
+    let mut response = select[select.len() - 2 - 98..select.len() - 2].to_vec();
+    response.extend_from_slice(&[0x90, 0]);
+    response
+}
+
+#[test]
+fn keycard_reset_dispatch_reports_its_own_profile() {
+    let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
+    let progress = session.progress().unwrap();
+    assert_eq!(progress.model, crate::CardModel::Keycard4);
+    assert_eq!(progress.total_steps, 1);
+    assert_eq!(progress.completed_rounds, 0);
+    assert_eq!(progress.step, CardResetStep::AwaitingInspection);
+    assert_eq!(progress.outcome, CardResetOutcome::NotSent);
+}
+
+#[test]
+fn keycard_inspect_without_identity_is_refused_before_any_write() {
+    let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
+    let (channel, calls) = channel(vec![vec![0x69, 0x85], vec![0x90, 0]]);
+    assert_eq!(
+        session.inspect(channel, vec![1, 2, 3, 4]),
+        Err(CardResetError::NoIdentity)
+    );
+    assert!(
+        calls
+            .lock()
+            .unwrap()
+            .commands
+            .iter()
+            .all(|command| command.get(1) != Some(&0xFD))
+    );
+    assert_eq!(calls.lock().unwrap().closes, 1);
+}
+
+#[test]
+fn keycard_inspect_reads_the_configured_state_and_keeps_the_target() {
+    let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
+    let select = keycard_select_response("initialized_applet_4_0");
+    let (first, first_calls) = channel(vec![select.clone(), keycard_ident_response(&select)]);
+    let progress = session.inspect(first, vec![1, 2, 3, 4]).unwrap();
+    assert_eq!(progress.step, CardResetStep::AwaitingConfirmation);
+    assert_eq!(first_calls.lock().unwrap().commands.len(), 2);
+    assert_eq!(
+        session.confirm(true).unwrap().step,
+        CardResetStep::AwaitingReset
+    );
+    let (second, second_calls) = channel(vec![]);
+    assert_eq!(
+        session.reset_tap(second, vec![9, 9]),
+        Err(CardResetError::TargetChanged)
+    );
+    assert!(second_calls.lock().unwrap().commands.is_empty());
+    assert_eq!(session.outcome(), CardResetOutcome::NotSent);
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    assert!(text.len().is_multiple_of(2), "even hex length");
+    (0..text.len() / 2)
+        .map(|index| u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).expect("hex"))
+        .collect()
+}

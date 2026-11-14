@@ -183,6 +183,17 @@ impl SecureChannel {
             self.transport.close();
         }
     }
+
+    /// Hands the connection back after wiping the session keys, without closing it.
+    ///
+    /// `FACTORY RESET` is answered in plaintext outside the channel and resets the
+    /// card-side keys itself, so the one command is sent on this connection after the
+    /// handshake proved the identity and before the caller closes it.
+    pub(crate) fn release(mut self) -> Arc<dyn CardChannel> {
+        self.pending = false;
+        self.keys = None;
+        Arc::clone(&self.transport)
+    }
 }
 
 impl Drop for SecureChannel {

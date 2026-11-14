@@ -58,6 +58,7 @@ data class CardResetView(
 class CardResetFlow internal constructor(
     private val create: () -> CardResetPort,
     private val host: CardResetHost,
+    private val model: () -> CardModel = { CardModel.SATOCHIP_V0_12 },
 ) {
     var view = CardResetView()
         private set
@@ -73,7 +74,7 @@ class CardResetFlow internal constructor(
         session = create()
         closed = false
         epoch++
-        publish(CardResetView())
+        publish(CardResetView(model = model()))
     }
 
     fun setBackupConfirmed(confirmed: Boolean) {
