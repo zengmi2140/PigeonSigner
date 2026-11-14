@@ -51,6 +51,7 @@ internal class AndroidKeycardPendingReset(private val directory: File?) : Keycar
 
     override fun write(key: ByteArray) {
         require(key.size == KEY_LEN)
+        check(read() == null) { "a reset is already awaiting verification" }
         val body = byteArrayOf(VERSION) + key
         val bytes = body + MessageDigest.getInstance("SHA-256").digest(body)
         val output = atomic.startWrite()

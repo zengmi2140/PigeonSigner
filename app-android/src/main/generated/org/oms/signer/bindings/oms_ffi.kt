@@ -1070,6 +1070,8 @@ external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_keycard(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardtapauthorization_first_use(
@@ -1178,6 +1180,8 @@ external fun uniffi_oms_ffi_fn_clone_cardresetsession(`handle`: Long,uniffi_out_
 external fun uniffi_oms_ffi_fn_free_cardresetsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new(uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_keycard(`identity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_model(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -2184,6 +2188,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new() != 12046) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_keycard() != 7093) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model() != 9116) {
@@ -5042,6 +5049,18 @@ open class CardResetSession: Disposable, AutoCloseable, CardResetSessionInterfac
 
 
     companion object {
+
+    @Throws(CardResetException::class) fun `newForKeycard`(`identity`: kotlin.ByteArray): CardResetSession {
+            return FfiConverterTypeCardResetSession.lift(
+    uniffiRustCallWithError(CardResetException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_keycard(
+
+        FfiConverterByteArray.lower(`identity`),_status)
+}
+    )
+    }
+
+
 
     @Throws(CardResetException::class) fun `newForModel`(`model`: CardModel): CardResetSession {
             return FfiConverterTypeCardResetSession.lift(

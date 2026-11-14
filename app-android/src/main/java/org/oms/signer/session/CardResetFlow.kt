@@ -19,8 +19,9 @@ internal interface CardResetPort : AutoCloseable {
     fun cancel(): CardResetOutcome
 }
 
-internal class FfiCardResetPort(model: CardModel) : CardResetPort {
-    private val session = CardResetSession.newForModel(model)
+internal class FfiCardResetPort(model: CardModel, identity: ByteArray? = null) : CardResetPort {
+    private val session = if (model == CardModel.KEYCARD4) CardResetSession.newForKeycard(requireNotNull(identity))
+        else CardResetSession.newForModel(model)
     override fun inspect(channel: CardChannel, tagId: ByteArray) = session.inspect(CardChannelAdapter(channel), tagId)
     override fun confirm(backupConfirmed: Boolean) = session.confirm(backupConfirmed)
     override fun resetTap(channel: CardChannel, tagId: ByteArray) = session.resetTap(CardChannelAdapter(channel), tagId)
@@ -36,7 +37,11 @@ internal interface CardResetHost {
     fun available(): Boolean
     fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
     fun publish(view: CardResetView)
+    fun prepareKeycardReset() { error("Keycard reset marker unavailable") }
+    fun finishKeycardReset(outcome: CardResetOutcome) = Unit
 }
+
+private class PendingResetUnavailable : Exception()
 
 enum class CardResetStage { IDENTIFY, CONFIRM, ROUNDS, VERIFY, RESULT, STOPPED }
 
@@ -104,8 +109,24 @@ class CardResetFlow internal constructor(
         launch {
             when (stage) {
                 CardResetStage.IDENTIFY -> current.inspect(channel, tagId)
-                CardResetStage.ROUNDS -> current.resetTap(channel, tagId)
-                CardResetStage.VERIFY -> current.verify(channel, tagId)
+                CardResetStage.ROUNDS -> {
+                    if (model() == CardModel.KEYCARD4) {
+                        try { host.prepareKeycardReset() } catch (failure: Exception) {
+                            channel.close()
+                            throw PendingResetUnavailable()
+                        }
+                    }
+                    try { current.resetTap(channel, tagId) } finally {
+                        if (model() == CardModel.KEYCARD4 && current.outcome() == CardResetOutcome.NOT_SENT)
+                            host.finishKeycardReset(CardResetOutcome.NOT_SENT)
+                    }
+                }
+                CardResetStage.VERIFY -> {
+                    val progress = current.verify(channel, tagId)
+                    if (model() == CardModel.KEYCARD4 && progress.outcome == CardResetOutcome.VERIFIED_BLANK)
+                        host.finishKeycardReset(progress.outcome)
+                    progress
+                }
                 else -> { channel.close(); error("no reset tap expected") }
             }
         }
@@ -188,6 +209,7 @@ class CardResetFlow internal constructor(
 }
 
 internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
+    is PendingResetUnavailable -> "无法保存待核查记录，或已有记录尚未核查。本次没有发送重置命令。"
     is CardResetException.TargetUnavailable -> "卡片没有可用的固定标签标识，无法在本机恢复出厂。没有发送重置命令。"
     is CardResetException.TargetChanged -> "卡片标签标识已变化，本次操作已停止；没有向这个标签发送重置命令。请勿换卡。"
     is CardResetException.AppletUnavailable -> "未找到兼容的 Satochip Applet。"

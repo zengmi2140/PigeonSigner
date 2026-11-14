@@ -98,6 +98,7 @@ pub struct ResetSession {
     state: Mutex<State>,
     ended: AtomicBool,
     outcome: AtomicU8,
+    expected_identity: Option<[u8; crate::COMPRESSED_PUBLIC_KEY_LEN]>,
 }
 
 impl Default for ResetSession {
@@ -115,6 +116,15 @@ impl ResetSession {
             }),
             ended: AtomicBool::new(false),
             outcome: AtomicU8::new(ResetOutcome::NotSent as u8),
+            expected_identity: None,
+        }
+    }
+
+    /// Bind inspection and reset to the identity selected before opening the flow.
+    pub fn new_for_identity(identity: [u8; crate::COMPRESSED_PUBLIC_KEY_LEN]) -> Self {
+        Self {
+            expected_identity: Some(identity),
+            ..Self::new()
         }
     }
 
@@ -148,6 +158,12 @@ impl ResetSession {
             CardPresence::NoIdentity => return Err(ResetError::NoIdentity),
             CardPresence::Identified(identification) => *identification,
         };
+        if self
+            .expected_identity
+            .is_some_and(|expected| identification.identity().identity_public_key() != &expected)
+        {
+            return Err(ResetError::IdentityMismatch);
+        }
         if !identification.application().capabilities().factory_reset() {
             return Err(ResetError::Unsupported);
         }

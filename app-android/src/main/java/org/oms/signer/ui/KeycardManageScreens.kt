@@ -59,8 +59,7 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
                     if (view.pendingReset) {
                         Primary("贴卡只读核查", enabled = enabled && !view.waitingForTap,
                             onClick = flow::verifyPendingReset)
-                    }
-                    if (!view.registered && !view.trustedForOperation) {
+                    } else if (!view.registered && !view.trustedForOperation) {
                         Primary("确认本次使用该身份", enabled = enabled, onClick = flow::confirmTrust)
                     } else {
                         when {

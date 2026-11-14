@@ -11,6 +11,14 @@ import org.oms.signer.bindings.CardResetOutcome
 import org.oms.signer.bindings.CardResetProgress
 import org.oms.signer.bindings.CardResetStep
 
+internal class MemoryPendingReset : KeycardPendingResetStore {
+    private var key: ByteArray? = null
+    var failRead = false
+    override fun read(): ByteArray? { check(!failRead); return key?.copyOf() }
+    override fun write(key: ByteArray) { this.key = key.copyOf() }
+    override fun clear() { key = null }
+}
+
 private class ResetChannel : CardChannel {
     var closes = 0
     override fun transmit(apdu: ByteArray): ByteArray = error("fake port must not send APDUs")
@@ -22,9 +30,13 @@ private class ResetChannel : CardChannel {
 private class ResetHost : CardResetHost {
     val queue = ArrayDeque<() -> Unit>()
     var publishes = 0
+    var marker = false
+    var failPrepare = false
     override fun checkOwner() = Unit
     override fun available() = true
     override fun publish(view: CardResetView) { publishes++ }
+    override fun prepareKeycardReset() { check(!failPrepare && !marker); marker = true }
+    override fun finishKeycardReset(outcome: CardResetOutcome) { check(marker); marker = false }
     override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
         queue.add { done(runCatching(work)) }
     }
@@ -101,6 +113,41 @@ private fun tap(flow: CardResetFlow, host: ResetHost, removeBeforeReply: Boolean
 }
 
 fun main() {
+    // The public recovery marker must exist before the first reset command can run.
+    val durableHost = ResetHost()
+    val durableBase = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4)
+    val durablePort = object : CardResetPort by durableBase {
+        override fun resetTap(channel: CardChannel, tagId: ByteArray): CardResetProgress {
+            check(durableHost.marker) { "reset started without a durable recovery marker" }
+            return durableBase.resetTap(channel, tagId)
+        }
+    }
+    val durableFlow = CardResetFlow({ durablePort }, durableHost, { org.oms.signer.bindings.CardModel.KEYCARD4 })
+    identified(durableFlow, durableHost)
+    durableFlow.setBackupConfirmed(true); durableFlow.confirm(); durableHost.drain()
+    tap(durableFlow, durableHost)
+    check(durableBase.writes == 1) { "reset did not run after recording recovery marker" }
+    check(durableHost.marker) { "marker must remain until read-only verification" }
+    tap(durableFlow, durableHost)
+    check(!durableHost.marker)
+
+    // A pending card must never be overwritten by a reset of another card.
+    val blockedHost = ResetHost().also { it.marker = true }
+    val blockedPort = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4)
+    val blockedFlow = CardResetFlow({ blockedPort }, blockedHost, { org.oms.signer.bindings.CardModel.KEYCARD4 })
+    identified(blockedFlow, blockedHost)
+    blockedFlow.setBackupConfirmed(true); blockedFlow.confirm(); blockedHost.drain()
+    tap(blockedFlow, blockedHost)
+    check(blockedPort.writes == 0 && blockedHost.marker && blockedFlow.view.stage == CardResetStage.STOPPED)
+
+    val markerFailureHost = ResetHost().also { it.failPrepare = true }
+    val markerFailurePort = ResetPort(org.oms.signer.bindings.CardModel.KEYCARD4)
+    val markerFailureFlow = CardResetFlow({ markerFailurePort }, markerFailureHost, { org.oms.signer.bindings.CardModel.KEYCARD4 })
+    identified(markerFailureFlow, markerFailureHost)
+    markerFailureFlow.setBackupConfirmed(true); markerFailureFlow.confirm(); markerFailureHost.drain()
+    tap(markerFailureFlow, markerFailureHost)
+    check(markerFailurePort.writes == 0 && markerFailureFlow.view.stage == CardResetStage.STOPPED)
+
     check(cardResetOutcomeMessage(CardResetOutcome.NOT_SENT).contains("没有发送"))
     check(cardResetOutcomeMessage(CardResetOutcome.COUNTDOWN_STARTED).contains("不会撤销"))
     check(cardResetOutcomeMessage(CardResetOutcome.RESET_REPORTED).contains("尚未完成"))

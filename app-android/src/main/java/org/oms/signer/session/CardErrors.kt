@@ -7,6 +7,7 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderStatus
 
 enum class HostError {
+    KEYCARD_RESET_PENDING,
     INVALID_WORD,
     INVALID_CHECKSUM,
     INVALID_PASSPHRASE,
@@ -98,6 +99,7 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
 /** Card copy that names a card family comes from [cardAppletUnavailableMessage]; [model] is the
  *  card type the session is running, so a seed-mode page simply never reaches that branch. */
 internal fun hostErrorMessage(error: HostError, model: CardModel): String = when (error) {
+    HostError.KEYCARD_RESET_PENDING -> "存在待核查的卡片重置记录，或记录无法读取。请先进入卡片管理并只读核查。"
     HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
     HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
     HostError.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"

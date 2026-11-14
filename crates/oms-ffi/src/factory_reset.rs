@@ -184,6 +184,16 @@ impl CardResetSession {
         };
         Ok(Self::from_backend(backend))
     }
+
+    #[uniffi::constructor]
+    pub fn new_for_keycard(identity: Vec<u8>) -> Result<Arc<Self>, CardResetError> {
+        let identity = identity
+            .try_into()
+            .map_err(|_| CardResetError::IdentityMismatch)?;
+        Ok(Self::from_backend(ResetBackend::Keycard(
+            ResetSession::new_for_identity(identity),
+        )))
+    }
 }
 
 impl CardResetSession {

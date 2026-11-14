@@ -128,7 +128,11 @@ class KeycardManageFlow internal constructor(
             result.onSuccess { card ->
                 val key = card.identityPublicKey
                 val registered = card.hasIdentity && runCatching { isRegistered(key) }.getOrDefault(false)
-                val pending = card.hasIdentity && runCatching { hasPendingReset(key) }.getOrDefault(false)
+                val pending = try { card.hasIdentity && hasPendingReset(key) } catch (_: Exception) {
+                    publish(view.copy(stage = KeycardManageStage.STOPPED, verifying = false,
+                        notice = "无法读取待核查记录，已停止。请勿重置或使用卡片。"))
+                    return@run
+                }
                 publish(view.copy(stage = KeycardManageStage.STATE, card = card, registered = registered,
                     pendingReset = pending, verifying = false))
             }.onFailure { failure ->
@@ -145,14 +149,15 @@ class KeycardManageFlow internal constructor(
             if (closed || started != epoch) return@run
             inFlight = false
             result.onSuccess { readback ->
-                if (readback.blank) {
-                    runCatching { host.clearPendingReset(identity) }
-                    publish(view.copy(stage = KeycardManageStage.STATE, pendingReset = false, verifying = false,
-                        notice = "已读到未设置 PIN 和钱包的状态，待核查标记已解除。"))
-                } else {
+                try { host.clearPendingReset(identity) } catch (_: Exception) {
                     publish(view.copy(stage = KeycardManageStage.STATE, pendingReset = true, verifying = false,
-                        notice = "卡片仍报告已设置，未核实恢复出厂。可再次只读检查；不会自动重发重置。"))
+                        notice = "无法解除待核查记录，请再次只读核查。"))
+                    return@run
                 }
+                publish(view.copy(stage = KeycardManageStage.STATE, pendingReset = false, verifying = false,
+                    card = view.card?.copy(pinSet = readback.pinSet, hasWallet = readback.hasWallet),
+                    notice = if (readback.blank) "已读到未设置 PIN 和钱包的状态，待核查标记已解除。"
+                    else "卡片仍报告已设置，未核实恢复出厂。再次重置须重新识别并确认；不会自动重发。"))
             }.onFailure { failure ->
                 publish(view.copy(stage = KeycardManageStage.STATE, verifying = false,
                     notice = manageErrorMessage(failure)))

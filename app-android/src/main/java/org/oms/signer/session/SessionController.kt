@@ -465,7 +465,7 @@ class SessionController(
         checkOwner()
         val selected = state.value.keycardSelected ?: return
         if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || !cameraPermissionGranted ||
-            !state.value.connectivity.offline || wallet != null) return
+            !state.value.connectivity.offline || wallet != null || !keycardResetResolved()) return
         try {
             requireNotNull(keycardRegistry).read().single { it.key.contentEquals(selected.key) }
             showAccountSelection(HostPage.KEYCARD_DETAIL, cardModelInfo(cardModel).accountTypes)
@@ -480,7 +480,7 @@ class SessionController(
         checkOwner()
         val selected = state.value.keycardSelected ?: return
         if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || cardModel != CardModel.KEYCARD4 ||
-            !state.value.connectivity.offline || activeKeycardCredentials != null) return
+            !state.value.connectivity.offline || activeKeycardCredentials != null || !keycardResetResolved()) return
         val registry = keycardRegistry ?: return
         val record = try {
             registry.read().single { it.key.contentEquals(selected.key) }
@@ -572,15 +572,18 @@ class SessionController(
             } ?: false
         },
         hasPendingReset = { key ->
-            keycardPendingReset?.let { store ->
-                runCatching { store.read()?.contentEquals(key) == true }.getOrDefault(false)
-            } ?: false
+            requireNotNull(keycardPendingReset).read()?.contentEquals(key) == true
         },
         host = object : KeycardManageHost {
             override fun checkOwner() = this@SessionController.checkOwner()
             override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_MANAGE
             override fun publish(view: KeycardManageView) { if (!closing) update { it.copy(keycardManage = view) } }
-            override fun clearPendingReset(key: ByteArray) { runCatching { keycardPendingReset?.clear() } }
+            override fun clearPendingReset(key: ByteArray) {
+                val store = requireNotNull(keycardPendingReset)
+                check(store.read()?.contentEquals(key) == true)
+                store.clear()
+                check(store.read() == null)
+            }
             override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
                 val started = generation
                 update { it.copy(busy = true, error = null) }
@@ -617,7 +620,13 @@ class SessionController(
     /** Registered identity, or one the user confirmed for this operation only. */
     private fun manageTrusted(): Boolean {
         val view = keycardManage.view
-        return view.registered || view.trustedForOperation
+        return !view.pendingReset && (view.registered || view.trustedForOperation) && keycardResetResolved()
+    }
+
+    private fun keycardResetResolved(): Boolean {
+        val clear = runCatching { requireNotNull(keycardPendingReset).read() == null }.getOrDefault(false)
+        if (!clear) update { it.copy(error = HostError.KEYCARD_RESET_PENDING) }
+        return clear
     }
 
     fun manageKeycardInitializeIdentity() {
@@ -683,16 +692,27 @@ class SessionController(
         beginCardReset()
     }
 
-    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(cardModel) }, object : CardResetHost {
+    val cardReset: CardResetFlow = CardResetFlow({ FfiCardResetPort(cardModel, pendingResetIdentity) }, object : CardResetHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
         override fun publish(view: CardResetView) {
             if (!closing) update { it.copy(cardReset = view) }
-            // A lost reset response is persisted immediately; a process exit must not hide it.
-            if (view.model == CardModel.KEYCARD4 && view.stage == CardResetStage.VERIFY &&
-                view.outcome == org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN) {
-                pendingResetIdentity?.let { identity -> runCatching { keycardPendingReset?.write(identity) } }
-            }
+        }
+        override fun prepareKeycardReset() {
+            val identity = requireNotNull(pendingResetIdentity)
+            val store = requireNotNull(keycardPendingReset)
+            check(store.read() == null) { "pending reset already exists" }
+            store.write(identity)
+            check(store.read()?.contentEquals(identity) == true)
+        }
+        override fun finishKeycardReset(outcome: org.oms.signer.bindings.CardResetOutcome) {
+            check(outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT ||
+                outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK)
+            val identity = requireNotNull(pendingResetIdentity)
+            val store = requireNotNull(keycardPendingReset)
+            check(store.read()?.contentEquals(identity) == true)
+            store.clear()
+            check(store.read() == null)
         }
         override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
             val started = generation
@@ -713,6 +733,7 @@ class SessionController(
         checkOwner()
         if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
             !state.value.connectivity.offline || !supportsCardFactoryReset(cardModel)) return
+        if (cardModel == CardModel.KEYCARD4 && pendingResetIdentity == null) return
         if (cardModel != CardModel.KEYCARD4) pendingResetIdentity = null
         clearInputBuffers()
         nativeSessionStarted = true
@@ -738,21 +759,6 @@ class SessionController(
         scope.launch {
             try {
                 val outcome = operations.withLock { withContext(Dispatchers.Default) { handle.outcome() } }
-                if (cardModel == CardModel.KEYCARD4) {
-                    val identity = pendingResetIdentity
-                    val store = keycardPendingReset
-                    if (identity != null && store != null) {
-                        runCatching {
-                            when (outcome) {
-                                org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN -> store.write(identity)
-                                // Only this card's own marker is cleared; another card's stays.
-                                org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK ->
-                                    if (store.read()?.contentEquals(identity) == true) store.clear()
-                                else -> Unit
-                            }
-                        }
-                    }
-                }
                 if (!closing) {
                     if (outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT ||
                         outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK) {
@@ -803,7 +809,7 @@ class SessionController(
     fun beginKeycardWallet(words: List<String>) {
         checkOwner()
         val record = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || state.value.wallet != null ||
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || state.value.wallet != null || !keycardResetResolved() ||
             !state.value.connectivity.offline || state.value.busy) return
         startKeycardWallet(record.key, words)
     }
@@ -1709,7 +1715,7 @@ class SessionController(
     internal fun showKeycardFirstTap() {
         checkOwner()
         if (state.value.page != HostPage.CARD_ACTIONS) return
-        if (!available() || !cameraPermissionGranted || !state.value.connectivity.offline) return
+        if (!available() || !cameraPermissionGranted || !state.value.connectivity.offline || !keycardResetResolved()) return
         showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
     }
 

@@ -17,6 +17,19 @@ fn configured_card(vectors: &Vectors) -> Arc<SimulatedCard> {
 }
 
 #[test]
+fn reset_inspection_rejects_a_card_other_than_the_selected_identity() {
+    let vectors = Vectors::load();
+    let card = configured_card(&vectors);
+    let session = ResetSession::new_for_identity([3; 33]);
+    assert_eq!(
+        session.inspect(card.clone()),
+        Err(ResetError::IdentityMismatch)
+    );
+    assert!(card.reset_commands().is_empty());
+    assert_eq!(session.outcome(), ResetOutcome::NotSent);
+}
+
+#[test]
 fn the_reset_command_is_the_pinned_plaintext_shape() {
     assert_eq!(factory_reset_command(), [0x80, 0xFD, 0xAA, 0x55]);
 }

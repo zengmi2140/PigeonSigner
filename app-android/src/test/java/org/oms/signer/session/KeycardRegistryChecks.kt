@@ -656,7 +656,8 @@ fun main() = runBlocking {
         var credentialExited = false
         val credentialLifecycle = SessionController(true, dispatcher = dispatcher,
             exitProcess = { credentialExited = true },
-            keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal)
+            keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
+            keycardPendingReset = MemoryPendingReset())
         credentialLifecycle.showCardTypes()
         credentialLifecycle.showCardActions(CardModel.KEYCARD4)
         credentialLifecycle.showKeycardRegistry()
@@ -666,7 +667,8 @@ fun main() = runBlocking {
         credentialLifecycle.keycardCredentials.confirmRisk()
         credentialLifecycle.background()
         withTimeout(5000) { while (!credentialExited) delay(1) }
-        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry)
+        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry,
+            keycardPendingReset = MemoryPendingReset())
         controller.showCardTypes()
         controller.showCardActions(CardModel.KEYCARD4)
         controller.showKeycardRegistry()

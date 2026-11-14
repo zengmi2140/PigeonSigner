@@ -19,10 +19,11 @@ private class ManageHost : KeycardManageHost {
     val queue = ArrayDeque<() -> Unit>()
     var publishes = 0
     var cleared: ByteArray? = null
+    var clearFails = false
     override fun checkOwner() = Unit
     override fun available() = true
     override fun publish(view: KeycardManageView) { publishes++ }
-    override fun clearPendingReset(key: ByteArray) { cleared = key }
+    override fun clearPendingReset(key: ByteArray) { check(!clearFails); cleared = key }
     override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
         queue.add { done(runCatching(work)) }
     }
@@ -144,8 +145,23 @@ fun main() {
     stillFlow.verifyPendingReset()
     stillFlow.onChannel(ManageChannel(), stillFlow.view.tapToken)
     stillHost.drain()
-    check(stillFlow.view.pendingReset && stillHost.cleared == null)
+    check(!stillFlow.view.pendingReset && stillHost.cleared != null)
     check(stillFlow.view.notice?.contains("未核实") == true)
+
+    val failedClearHost = ManageHost().also { it.clearFails = true }
+    val failedClear = KeycardManageFlow({ ManagePort() }, { false }, { true }, failedClearHost)
+    identifyOnce(failedClear, failedClearHost)
+    failedClear.verifyPendingReset()
+    failedClear.onChannel(ManageChannel(), failedClear.view.tapToken)
+    failedClearHost.drain()
+    check(failedClear.view.pendingReset && failedClear.view.notice?.contains("无法解除") == true)
+
+    val brokenStoreHost = ManageHost()
+    val brokenStore = KeycardManageFlow({ ManagePort() }, { false }, { error("unreadable") }, brokenStoreHost)
+    brokenStore.start(); brokenStore.waitForTap()
+    brokenStore.onChannel(ManageChannel(), brokenStore.view.tapToken)
+    brokenStoreHost.drain()
+    check(brokenStore.view.stage == KeycardManageStage.STOPPED)
 
     // A missing identity is a state, not a failure.
     pending = false

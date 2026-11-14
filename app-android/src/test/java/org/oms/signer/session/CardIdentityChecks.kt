@@ -126,9 +126,22 @@ fun main() = runBlocking {
     }
 
     withTimeout(5000) { while (exits != 1) delay(1) }
-    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+    val pendingReset = MemoryPendingReset()
+    controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
+        keycardPendingReset = pendingReset)
     controller.showCardTypes()
     controller.showCardActions(CardModel.KEYCARD4)
+    pendingReset.write(ByteArray(33) { 2 })
+    controller.showKeycardFirstTap()
+    check(controller.state.value.error == HostError.KEYCARD_RESET_PENDING)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
+    pendingReset.clear()
+    controller.dismissError()
+    pendingReset.failRead = true
+    controller.showKeycardFirstTap()
+    check(controller.state.value.error == HostError.KEYCARD_RESET_PENDING)
+    pendingReset.failRead = false
+    controller.dismissError()
     controller.showKeycardFirstTap()
     check(controller.state.value.page == HostPage.ACCOUNT)
     check(controller.state.value.accountSelection?.types?.contains(org.oms.signer.bindings.AccountType.P2WSH) == true)
