@@ -803,7 +803,9 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     for (route in listOf("button", "back", "background", "unknown", "cancel", "cancel-background", "cancel-offline")) {
         var exits = 0
-        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
+        var completion: Pair<Boolean, CardModel?>? = null
+        val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
+            onSessionClosed = { cleaned, model -> completion = cleaned to model })
         controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
         controller.foreground()
         controller.beginCardInit(words)
@@ -849,7 +851,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         if (route == "cancel-offline") controller.updateConnectivity(Connectivity(false, true, false))
         drain.complete(Unit)
         withTimeout(5000) {
-            while (exits == 0 && state.value.page != HostPage.CARD_ACTIONS && state.value.initializationReturn == null) delay(1)
+            while (exits == 0) delay(1)
         }
         check(backupCleared && displayedWords.all { it == 0.toByte() }) { "initialization words survived teardown: $route" }
         val channel = FakeChannel()
@@ -864,18 +866,10 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             }
         } finally { pin.close() }
         if (route == "button" || route == "back") {
-            check(exits == 0 && state.value.cardInitFinished && state.value.cardInit == null && state.value.wallet == null)
+            check(exits == 1 && completion == (true to CardModel.SATOCHIP_V0_12))
             check(flow.displayedWord(0) == -1)
-            controller.dismissCardInitFinished()
-            check(!state.value.cardInitFinished)
-            controller.showCardAccountSelection()
-            check(state.value.page == HostPage.ACCOUNT)
-        } else if (route == "unknown" || route == "cancel") {
-            check(exits == 0 && state.value.initializationReturn == CardModel.SATOCHIP_V0_12 && !state.value.busy)
-            controller.background()
-            check(exits == 1 && state.value.initializationReturn == null)
         } else {
-            check(exits == 1 && state.value.page == HostPage.ENDED && !state.value.cardInitFinished)
+            check(exits == 1 && completion == (true to null) && state.value.page == HostPage.ENDED)
         }
     }
 }

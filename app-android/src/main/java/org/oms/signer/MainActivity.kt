@@ -11,10 +11,13 @@ import android.database.ContentObserver
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
+import android.os.Binder
 import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -33,6 +36,7 @@ import androidx.lifecycle.ViewModelProvider
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.sessionContentReady
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.KeycardRegistry
 import org.oms.signer.session.AndroidKeycardSetupJournal
@@ -42,13 +46,36 @@ import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.ui.CameraPermission
 import org.oms.signer.ui.SignerApp
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
+
+class SessionActivity : MainActivity()
 
 open class MainActivity : ComponentActivity() {
+    companion object {
+        private val sessionProcessClaimed = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
     lateinit var session: SessionController
         private set
     private lateinit var nfcReader: NfcReaderController
     private var resumed = false
-    private var internalReturnModel: org.oms.signer.bindings.CardModel? = null
+    private val sessionActivity get() = this is SessionActivity
+    private val handler = Handler(Looper.getMainLooper())
+    private var handoff: SessionHandoff? = null
+    private var parentHandoff: IBinder? = null
+    private var lifetime: SessionLifetime? = null
+    private var parentDeath: IBinder.DeathRecipient? = null
+    private var sessionAction: SessionAction? = null
+    private var sessionModel: CardModel? = null
+    private var sessionNetwork: AppNetwork? = null
+    private var actionStarted = false
+    private var sessionEntered = false
+    private var sessionFocused = false
+    private var sessionInterrupted = false
+    private var waitingForSession by mutableStateOf(false)
+    private var sessionClosing by mutableStateOf(false)
+    private var sessionNotice by mutableStateOf<String?>(null)
+    private var wordList: List<String> = emptyList()
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -60,8 +87,10 @@ open class MainActivity : ComponentActivity() {
             // A late screen-off event must still invalidate the old session.
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 contentVisible = false
+                if (sessionActivity) sessionInterrupted = true
                 session.background()
                 nfcReader.onBackground()
+                if (sessionActivity) session.endSession()
             }
         }
     }
@@ -78,15 +107,137 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun registerSessionActivity(savedInstanceState: Bundle?): Boolean {
+        if (savedInstanceState != null) return false
+        val extras = intent.extras ?: return false
+        val parent = extras.getBinder(HANDOFF_BINDER) ?: return false
+        val action = SessionAction.entries.getOrNull(extras.getInt(HANDOFF_ACTION, -1)) ?: return false
+        val modelCode = extras.getInt(HANDOFF_MODEL, -1)
+        val model = cardModelFromCode(modelCode)
+        if ((action == SessionAction.IMPORT && modelCode != -1) ||
+            (action != SessionAction.IMPORT && model == null)) return false
+        if (action in setOf(SessionAction.KEYCARD_REGISTRY, SessionAction.KEYCARD_MANAGE,
+                SessionAction.KEYCARD_OTHER, SessionAction.KEYCARD_SETUP) && model != CardModel.KEYCARD4) return false
+        if (action in setOf(SessionAction.CARD_ACCOUNT, SessionAction.CARD_INIT, SessionAction.CARD_RESET) &&
+            model == CardModel.KEYCARD4) return false
+        val network = AppNetwork.entries.getOrNull(extras.getInt(HANDOFF_NETWORK, -1)) ?: return false
+        val child = SessionLifetime(handler) { abortSession() }
+        val death = IBinder.DeathRecipient { handler.post { abortSession() } }
+        try { parent.linkToDeath(death, 0) } catch (_: android.os.RemoteException) { return false }
+        if (!registerSession(parent, child)) {
+            runCatching { parent.unlinkToDeath(death, 0) }
+            return false
+        }
+        parentHandoff = parent
+        parentDeath = death
+        lifetime = child
+        sessionAction = action
+        sessionModel = model
+        sessionNetwork = network
+        intent.replaceExtras(Bundle())
+        return true
+    }
+
+    private fun abortSession() {
+        if (!::session.isInitialized) {
+            Process.killProcess(Process.myPid())
+            return
+        }
+        contentVisible = false
+        session.background()
+        nfcReader.onBackground()
+        session.endSession()
+    }
+
+    private fun startSessionAction() {
+        val action = sessionAction ?: return
+        actionStarted = true
+        session.selectHomeNetwork(requireNotNull(sessionNetwork))
+        if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel))
+        when (action) {
+            SessionAction.IMPORT -> session.beginImport()
+            SessionAction.CARD_ACCOUNT -> session.showCardAccountSelection()
+            SessionAction.CARD_INIT -> session.beginCardInit(wordList)
+            SessionAction.CARD_RESET -> session.beginCardReset()
+            SessionAction.KEYCARD_REGISTRY -> session.showKeycardRegistry()
+            SessionAction.KEYCARD_MANAGE -> session.beginKeycardManage()
+            SessionAction.KEYCARD_OTHER -> session.showKeycardFirstTap()
+            SessionAction.KEYCARD_SETUP -> session.beginKeycardSetup()
+        }
+        sessionAction = null
+        if (!session.state.value.busy && session.state.value.page in setOf(HostPage.HOME, HostPage.CARD_ACTIONS)) {
+            session.endSession()
+        }
+    }
+
+    private fun launchSession(action: SessionAction) {
+        if (sessionActivity || waitingForSession || !resumed || !hasWindowFocus() ||
+            isInMultiWindowMode || !safeInitializationReturn()) return
+        if (sessionProcessRunning()) {
+            waitingForSession = true
+            awaitOrphanSession()
+            return
+        }
+        val model = if (action == SessionAction.IMPORT) null else session.selectedCardModel
+        val gateway = SessionHandoff(handler, onClosing = { sessionClosing = true }) { result ->
+            handoff = null
+            waitingForSession = false
+            sessionClosing = false
+            session.returnFromSession(result?.cardModel)
+            sessionNotice = if (result?.cleaned == true) {
+                val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
+                reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
+            }
+                else "会话已中断，请重新开始。"
+        }
+        handoff = gateway
+        waitingForSession = true
+        sessionClosing = false
+        sessionNotice = null
+        val extras = Bundle().apply {
+            putBinder(HANDOFF_BINDER, gateway)
+            putInt(HANDOFF_ACTION, action.ordinal)
+            putInt(HANDOFF_MODEL, model?.let(::cardModelCode) ?: -1)
+            putInt(HANDOFF_NETWORK, session.state.value.homeNetwork.ordinal)
+        }
+        try {
+            startActivity(Intent(this, SessionActivity::class.java).putExtras(extras))
+            handler.postDelayed({
+                if (handoff === gateway && gateway.revokeIfUnregistered()) {
+                    handoff = null
+                    awaitOrphanSession()
+                }
+            }, 10_000)
+        } catch (_: Exception) {
+            gateway.revoke()
+            handoff = null
+            waitingForSession = false
+            sessionNotice = "无法开始会话，请重试。"
+        }
+    }
+
+    private fun awaitOrphanSession() {
+        handler.postDelayed({
+            if (!sessionProcessRunning()) {
+                waitingForSession = false
+                session.returnFromSession(null)
+                sessionNotice = "会话已中断，请重新开始。"
+            } else if (!isDestroyed) awaitOrphanSession()
+        }, 300)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (this is InitializationReturnActivity && savedInstanceState == null) {
-            internalReturnModel = when (intent.getIntExtra(RETURN_PROFILE, -1)) {
-                0 -> org.oms.signer.bindings.CardModel.SATOCHIP_V0_12
-                1 -> org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
-                else -> null
+        if (sessionActivity) {
+            if (!sessionProcessClaimed.compareAndSet(false, true)) {
+                finish()
+                return
             }
-            intent.removeExtra(RETURN_PROFILE)
+            if (!registerSessionActivity(savedInstanceState)) {
+                finish()
+                Process.killProcess(Process.myPid())
+                return
+            }
         }
         // Debug permits UI screenshots; non-debuggable release windows remain protected (A-102).
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) {
@@ -99,22 +250,43 @@ open class MainActivity : ComponentActivity() {
         nfcReader = NfcReaderController(AndroidNfcReaderPlatform(this), AndroidIsoDepTransportFactory())
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
-        val wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
+        wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
         val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
-                return modelClass.cast(SessionController(preferences.getBoolean("deployment_camera_checked", false),
+                return modelClass.cast(SessionController(sessionActivity || preferences.getBoolean("deployment_camera_checked", false),
+                    exitProcess = {
+                        if (sessionActivity) {
+                            finish()
+                            Process.killProcess(Process.myPid())
+                        }
+                    },
+                    onSessionClosed = { cleaned, model ->
+                        if (sessionActivity) parentHandoff?.let { reportSessionResult(it, cleaned, model, sessionInterrupted) }
+                    },
+                    onSessionClosing = {
+                        if (sessionActivity) {
+                            contentVisible = false
+                            parentHandoff?.let(::reportSessionClosing)
+                            nfcReader.onBackground()
+                        }
+                    },
                     startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
                     keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), setupJournal),
                     keycardSetupJournal = setupJournal,
                     keycardPendingReset = AndroidKeycardPendingReset(runCatching { noBackupFilesDir }.getOrNull()),
+                    secretsAllowed = sessionActivity,
                     onAccountRestartRequired = {
-                        android.widget.Toast.makeText(applicationContext, "账户状态已变化，会话已结束。请重新打开应用。", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(applicationContext, "账户状态已变化，请重新开始会话。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!
             }
         })[SessionController::class.java]
         if (savedInstanceState != null) session.resetHomeNetworkAfterRecreation()
+        if (!sessionActivity && sessionProcessRunning()) {
+            waitingForSession = true
+            awaitOrphanSession()
+        }
         session.background()
         session.updateCameraPermission(checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         nfcReader.setOnPinAttemptCancelled(session::onCardAttemptCancelled)
@@ -133,6 +305,7 @@ open class MainActivity : ComponentActivity() {
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (!sessionActivity && waitingForSession) return
                 val state = session.state.value
                 if (state.endConfirmation) { session.keepSession(); return }
                 if (state.error != null) { session.dismissError(); return }
@@ -143,6 +316,7 @@ open class MainActivity : ComponentActivity() {
                     HostPage.CARD_VERSION -> session.backToCardTypes()
                     HostPage.CARD_ACTIONS -> session.backToCardVersions()
                     HostPage.KEYCARD_REGISTRY -> session.backFromKeycardRegistry()
+                    HostPage.KEYCARD_MANAGE -> session.leaveKeycardManage()
                     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY -> session.showKeycardRegistry()
                     HostPage.KEYCARD_SETUP -> session.leaveKeycardSetup()
                     HostPage.KEYCARD_CREDENTIALS -> session.leaveKeycardCredentials()
@@ -170,18 +344,20 @@ open class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
-            androidx.compose.runtime.LaunchedEffect(state.initializationReturn) {
-                state.initializationReturn?.let { model ->
-                    try {
-                        if (resumed && hasWindowFocus() && !isInMultiWindowMode && safeInitializationReturn()) {
-                            returnAfterInitialization(if (model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) 1 else 0)
-                        }
-                    } finally {
-                        android.os.Process.killProcess(android.os.Process.myPid())
-                    }
+            androidx.compose.runtime.LaunchedEffect(state.page, actionStarted) {
+                if (sessionActivity && actionStarted) {
+                    if (state.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)) sessionEntered = true
+                    else if (sessionEntered && state.page == HostPage.CARD_ACTIONS) session.endAtCardActions()
+                    else if (sessionEntered && state.page == HostPage.HOME) session.endSession()
                 }
             }
+            if (!sessionActivity || sessionContentReady(actionStarted, state.page, contentVisible, state.foreground)) {
             SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
+                startSession = if (sessionActivity) null else ::launchSession,
+                sessionWaiting = waitingForSession,
+                sessionClosing = sessionClosing,
+                sessionNotice = sessionNotice,
+                dismissSessionNotice = { sessionNotice = null },
                 acknowledgeStartupRisk = {
                     session.saveStartupRisk {
                         val previous = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)
@@ -213,41 +389,52 @@ open class MainActivity : ComponentActivity() {
                         preferences.edit { putBoolean("deployment_camera_checked", true) }
                     }
                 })
+            }
         }
     }
     override fun onResume() {
         super.onResume()
         resumed = true
-        refreshForeground()
+        if (::session.isInitialized) refreshForeground()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!::session.isInitialized) return
-        if (hasFocus) refreshForeground() else {
+        if (hasFocus) {
+            if (sessionActivity) sessionFocused = true
+            refreshForeground()
+        } else {
             contentVisible = false
+            if (sessionActivity && sessionFocused) sessionInterrupted = true
             session.pauseDisplay()
             nfcReader.onBackground()
+            if (sessionActivity && sessionFocused) session.endSession()
         }
     }
     private fun refreshForeground() {
         permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         session.updateCameraPermission(permission.granted)
         session.updateConnectivity(readConnectivity())
+        if (session.state.value.page == HostPage.ENDED) {
+            contentVisible = false
+            nfcReader.onBackground()
+            return
+        }
         val unlocked = !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val interactive = getSystemService(PowerManager::class.java).isInteractive
         if (resumed && hasWindowFocus() && unlocked && interactive && !isInMultiWindowMode) {
             session.foreground()
-            internalReturnModel?.let {
-                internalReturnModel = null
-                session.restoreCardActions(it)
-            }
+            if (sessionActivity && !actionStarted) startSessionAction()
+            if (session.state.value.page == HostPage.ENDED) return
             contentVisible = true
             // Focus can return without onResume (notification shade, quick settings); the reader must leave background too.
             nfcReader.onForeground()
         } else {
             contentVisible = false
+            if (sessionActivity && sessionFocused) sessionInterrupted = true
             session.background()
             nfcReader.onBackground()
+            if (sessionActivity && sessionFocused) session.endSession()
         }
     }
     /**
@@ -266,23 +453,30 @@ open class MainActivity : ComponentActivity() {
         )
     }
     override fun onPause() {
-        internalReturnModel = null
         resumed = false
         contentVisible = false
-        session.pauseDisplay()
-        nfcReader.onBackground()
+        if (sessionActivity && sessionFocused) sessionInterrupted = true
+        if (::session.isInitialized) {
+            session.pauseDisplay()
+            nfcReader.onBackground()
+            if (sessionActivity && sessionFocused) session.endSession()
+        }
         super.onPause()
     }
     override fun onStop() {
-        session.background()
+        if (::session.isInitialized) session.background()
         super.onStop()
     }
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        refreshForeground()
+        if (::session.isInitialized) refreshForeground()
     }
     override fun onDestroy() {
+        if (!::session.isInitialized) { super.onDestroy(); return }
         session.background()
+        if (sessionActivity) session.endSession() else handoff?.revoke()
+        parentDeath?.let { death -> runCatching { parentHandoff?.unlinkToDeath(death, 0) } }
+        handler.removeCallbacksAndMessages(null)
         unregisterReceiver(screenOff)
         unregisterReceiver(nfcStateChanged)
         contentResolver.unregisterContentObserver(connectivityChanged)

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.SessionAction
 import org.oms.signer.camera.CameraCheckPreview
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
@@ -81,7 +82,7 @@ private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.H
     HostPage.KEYCARD_CREDENTIALS)
 private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
-    HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
+    HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
@@ -107,8 +108,19 @@ internal fun SignerApp(
     openSystemSettings: () -> Unit,
     completeGuide: () -> Unit,
     back: () -> Unit,
+    startSession: ((SessionAction) -> Unit)? = null,
+    sessionWaiting: Boolean = false,
+    sessionClosing: Boolean = false,
+    sessionNotice: String? = null,
+    dismissSessionNotice: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(sessionNotice) {
+        if (sessionNotice != null) {
+            kotlinx.coroutines.delay(5000)
+            dismissSessionNotice()
+        }
+    }
     @Suppress("DEPRECATION")
     val appVersion = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val pageScroll = rememberScrollState()
@@ -230,7 +242,16 @@ internal fun SignerApp(
         }
         previousPage = state.page
     }
-    val paused = !visible || !state.foreground
+    val publicHandoff = sessionWaiting && startSession != null && state.page in setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
+    val paused = (!visible || !state.foreground) && !publicHandoff
+    var waitingLong by remember { mutableStateOf(false) }
+    LaunchedEffect(sessionWaiting, sessionClosing, visible) {
+        waitingLong = false
+        if (sessionWaiting && (visible || sessionClosing)) {
+            kotlinx.coroutines.delay(1000)
+            waitingLong = true
+        }
+    }
     val gated = !state.connectivity.offline && state.page in entryPages
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
     MaterialTheme(colorScheme = lightColorScheme(primary = DeepInk, onPrimary = Color.White,
@@ -243,7 +264,7 @@ internal fun SignerApp(
             state.page in setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
         Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(PaperColor).statusBarsPadding().paperSurface().safeDrawingPadding()
-            .then(if (showStartupRisk) Modifier.clearAndSetSemantics { } else Modifier)) {
+            .then(if (showStartupRisk || sessionWaiting) Modifier.clearAndSetSemantics { } else Modifier)) {
             val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
             if (network == AppNetwork.SIGNET && !paused && state.page !in setOf(HostPage.CARD_INIT, HostPage.CARD_RESET, HostPage.ENDED)) {
                 Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
@@ -267,7 +288,7 @@ internal fun SignerApp(
                 when {
                     paused -> Page {
                         Title("请在前台单窗口使用")
-                        Sub("秘密输入或钱包会话离开前台即结束，清理后退出。")
+                        Sub("秘密输入或钱包会话离开前台即结束。")
                     }
                     state.page == HostPage.HOME && !cameraPermission.granted && !gated -> Page {
                         Title("先准备相机权限")
@@ -285,10 +306,10 @@ internal fun SignerApp(
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings) {
                             completeGuide()
                         }
-                        HostPage.HOME -> HomePage(state, session, nfcState.availability)
+                        HostPage.HOME -> HomePage(state, session, nfcState.availability, startSession)
                         HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
-                        HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList)
+                        HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession)
                         HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session)
                         HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session, nfcState.availability, wordList)
                         HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
@@ -336,14 +357,14 @@ internal fun SignerApp(
                     Sheet(onDismiss = session::keepSession) {
                         Title("结束本次会话？")
                         Sub(when (state.page) {
-                            HostPage.CARD_RESET -> "将停止恢复出厂并退出；已发送的卡片命令无法撤销。结果未知时请保留备份，重新识别并检查卡片。"
-                            HostPage.CARD_INIT -> "将清理本次初始化信息，并返回卡片操作页。" + CARD_INIT_CANCEL_NOTE
-                            else -> "钱包与交易会从内存中销毁，应用随后退出。"
+                            HostPage.CARD_RESET -> "将停止恢复出厂并返回首页。已发送的卡片命令无法撤销。结果未知时请保留备份，重新识别并检查卡片。"
+                            HostPage.CARD_INIT -> "将清理本次初始化信息，并返回首页。" + CARD_INIT_CANCEL_NOTE
+                            else -> "本次会话结束后将返回首页。"
                         })
                         if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
                             HintCard(cardResetOutcomeMessage(it.outcome))
                         }
-                        Primary(if (state.page == HostPage.CARD_INIT) "结束并返回" else "结束并退出") {
+                        Primary("结束并返回") {
                             if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
                         }
                         Quiet("继续使用", onClick = session::keepSession)
@@ -351,7 +372,21 @@ internal fun SignerApp(
                 }
             }
         }
-        if (showStartupRisk) {
+        if (sessionNotice != null && !sessionWaiting && !paused) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(20.dp)) {
+                HintCard(sessionNotice, kind = HintKind.INFO)
+            }
+        }
+        if (sessionWaiting && !paused) {
+            Box(Modifier.fillMaxSize().clickable(enabled = true) {}, contentAlignment = Alignment.BottomCenter) {
+                if (waitingLong) {
+                    Box(Modifier.fillMaxWidth().padding(20.dp)) {
+                        HintCard("请稍候", kind = HintKind.INFO)
+                    }
+                }
+            }
+        }
+        if (showStartupRisk && !sessionWaiting) {
             StartupRiskNotice(saving = state.startupRiskSavePending, saveFailed = state.startupRiskSaveFailed,
                 onExit = { session.endSession() }, onAcknowledge = acknowledgeStartupRisk)
         }
@@ -501,14 +536,14 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     Page {
         if (state.error == org.oms.signer.session.HostError.INTERNAL) {
             Title("会话已结束")
-            Sub("内部网络状态不一致。会话正在清理，应用随后退出。")
+            Sub("内部网络状态不一致。会话正在清理。")
         } else if (state.externalConnection) {
             BigMark(Mark.ALERT)
             Title("检测到外部连接")
-            Sub("${connectionSummary(state.connectivity).ifEmpty { "外部连接已开启" }}。当前会话已结束，内存中的钱包与交易已销毁，应用随即退出。")
+            Sub("${connectionSummary(state.connectivity).ifEmpty { "外部连接已开启" }}。正在结束本次会话。")
         } else {
             Title(if (state.timedOut) "会话已到期" else "正在结束会话")
-            Sub("正在释放当前会话。应用随后退出，下次打开时请重新导入种子或重新贴卡。")
+            Sub("正在释放当前会话。重新使用时请再次导入种子或贴卡。")
         }
     }
 }
@@ -519,15 +554,15 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     Page(foot = {
         if (cardAction == null) {
             Primary("返回重试", enabled = !state.busy, onClick = session::dismissError)
-            Quiet("结束并退出", enabled = !state.busy) { session.endSession() }
+            Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
         } else when (cardAction.kind) {
             CardErrorActionKind.RETURN_TO_FLOW -> {
                 Primary(cardAction.label, enabled = !state.busy, onClick = session::dismissError)
-                Quiet("结束并退出", enabled = !state.busy) { session.endSession() }
+                Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
             }
             CardErrorActionKind.CLOSE_FLOW -> {
                 Primary(cardAction.label, enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
-                Quiet("结束并退出", enabled = !state.busy) { session.endSession() }
+                Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
             }
             CardErrorActionKind.END_SESSION -> Primary(cardAction.label, enabled = !state.busy) { session.endSession() }
         }
@@ -581,6 +616,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     state: HostState,
     session: SessionController,
     nfc: NfcAvailability,
+    startSession: ((SessionAction) -> Unit)?,
 ) {
     Page(modifier = Modifier.paperSurface()) {
         Spacer(Modifier.height(12.dp))
@@ -592,7 +628,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         }
         ModeCard("临时助记词", "仅在当次会话载入手机内存，切出应用即结束会话",
             enabled = !state.busy, appIcon = IconKind.SEED) {
-            session.beginImport()
+            if (startSession == null) session.beginImport() else startSession(SessionAction.IMPORT)
         }
 
     }
@@ -628,7 +664,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>) {
+@Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>, startSession: ((SessionAction) -> Unit)?) {
     val model = session.selectedCardModel
     val pinFirst = remember(model) { supportsPinFirstTap(model) }
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
@@ -641,23 +677,31 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         cardEntryMessage(nfc, model)?.let { Sub(it) }
         if (model == org.oms.signer.bindings.CardModel.KEYCARD4) {
             ModeCard("使用已登记卡", "查看、备份或恢复本机卡片身份", enabled = !state.busy, appIcon = IconKind.SIGN) {
-                session.showKeycardRegistry()
+                if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
             }
             ModeCard("设置或管理卡片", "先识别卡片状态，再设置 PIN、钱包或恢复出厂", enabled = enabled, appIcon = IconKind.CARD) {
-                session.beginKeycardManage()
+                if (startSession == null) session.beginKeycardManage() else startSession(SessionAction.KEYCARD_MANAGE)
             }
             ModeCard("连接其他卡", "贴卡核验身份并查看证书状态", enabled = enabled, appIcon = IconKind.SCAN) {
-                session.showKeycardFirstTap()
+                if (startSession == null) session.showKeycardFirstTap() else startSession(SessionAction.KEYCARD_OTHER)
             }
-            SymbolRow("✳", "设置自刷卡身份", "为已刷好 Applet 的测试卡写入身份", enabled = enabled, onClick = session::beginKeycardSetup)
+            SymbolRow("✳", "设置自刷卡身份", "为已刷好 Applet 的测试卡写入身份", enabled = enabled, onClick = {
+                if (startSession == null) session.beginKeycardSetup() else startSession(SessionAction.KEYCARD_SETUP)
+            })
             return@Page
         }
         if (pinFirst) {
-            ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = session::showCardAccountSelection)
+            ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = {
+                if (startSession == null) session.showCardAccountSelection() else startSession(SessionAction.CARD_ACCOUNT)
+            })
         }
-        SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = { session.beginCardInit(wordList) })
+        SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = {
+            if (startSession == null) session.beginCardInit(wordList) else startSession(SessionAction.CARD_INIT)
+        })
         if (supportsCardFactoryReset(model)) {
-            SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = session::beginCardReset)
+            SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = {
+                if (startSession == null) session.beginCardReset() else startSession(SessionAction.CARD_RESET)
+            })
         }
     }
 }

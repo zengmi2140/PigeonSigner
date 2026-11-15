@@ -127,7 +127,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验失败，通道已关闭。为避免暴露协议细节，不显示底层错误或 APDU；请结束会话并核查卡片。"
     HostError.CARD_WALLET_MISMATCH -> "卡片派生的钱包账户与已确认的钱包指纹不匹配，钱包没有建立或切换。请核对独立钱包记录。"
     HostError.CARD_AUTHORIZATION -> "卡片授权未通过，通道已关闭，不会自动重试。请确认使用的是本会话的同一张卡。"
-    HostError.SESSION_ENDED -> "当前会话已经结束，请重新打开应用并重新开始。"
+    HostError.SESSION_ENDED -> "当前会话已经结束，请返回首页重新开始。"
     HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束当前会话后重新开始。"
 }
 

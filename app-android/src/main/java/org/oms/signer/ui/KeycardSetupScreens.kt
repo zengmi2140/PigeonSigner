@@ -50,7 +50,7 @@ import org.oms.signer.session.SessionController
                 Sub("登记已保存。这是公开身份，不含 PIN 或钱包。请通过独立可信渠道保存。")
                 view.backupText?.let { text ->
                     var failed by remember(text) { mutableStateOf(false) }
-                    if (failed) HintCard("无法生成二维码。可在重新打开应用后，从已登记卡片的详情中导出备份。")
+                    if (failed) HintCard("无法生成二维码。可返回首页后，从已登记卡片的详情中导出备份。")
                     else QrPlayer("", null, text, 0, false, onFrame = {}, onFailure = { failed = true }, description = "卡片身份备份二维码")
                 }
                 Primary("结束会话", onClick = session::leaveKeycardSetup)

@@ -9,6 +9,12 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 
 fun main() = runBlocking {
+    check(!sessionContentReady(false, HostPage.HOME, false, false))
+    check(!sessionContentReady(true, HostPage.HOME, true, true))
+    check(sessionContentReady(true, HostPage.IMPORT, true, true))
+    check(!sessionContentReady(true, HostPage.IMPORT, false, true))
+    check(!sessionContentReady(true, HostPage.IMPORT, true, false))
+    check(!sessionContentReady(true, HostPage.ENDED, true, true))
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var now = 100L
     var exits = 0
@@ -96,6 +102,42 @@ fun main() = runBlocking {
     check(fresh.state.value.wallet == null && fresh.state.value.wordCount == 0)
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
+    run {
+        var completed: Boolean? = null
+        var finished = 0
+        var stopped = 0
+        val host = SessionController(true, dispatcher, { finished++ },
+            onSessionClosed = { cleaned, _ -> completed = cleaned }, onSessionClosing = { stopped++ })
+        val drain = java.util.concurrent.CompletableFuture<Unit>()
+        check(host.trackCameraDrain(drain))
+        host.endSession()
+        host.endSession()
+        delay(10)
+        check(stopped == 1 && finished == 0 && completed == null) { "session exited before camera drain" }
+        drain.completeExceptionally(IllegalStateException("test drain failure"))
+        withTimeout(5000) { while (finished == 0) delay(1) }
+        check(finished == 1 && completed == false) { "failed cleanup was reported as complete" }
+    }
+    run {
+        var completed: Boolean? = null
+        var finished = false
+        val host = SessionController(true, dispatcher, { finished = true },
+            onSessionClosed = { cleaned, _ -> completed = cleaned },
+            onSessionClosing = { throw IllegalStateException("test platform failure") })
+        host.endSession()
+        withTimeout(5000) { while (!finished) delay(1) }
+        check(completed == false) { "platform cleanup failure was reported as complete" }
+    }
+    run {
+        var completed: Boolean? = null
+        var finished = false
+        val host = SessionController(true, dispatcher, { finished = true },
+            onSessionClosed = { cleaned, _ -> completed = cleaned })
+        host.registerSecretCleanup { throw IllegalStateException("test buffer cleanup failure") }
+        host.endSession()
+        withTimeout(5000) { while (!finished) delay(1) }
+        check(completed == false) { "buffer cleanup failure was reported as complete" }
+    }
     var pending = ByteArray(0)
     var pendingExited = false
     val interrupted = SessionController(true, dispatcher, {

@@ -749,6 +749,28 @@ fun main() = runBlocking {
         credentialLifecycle.keycardCredentials.confirmRisk()
         credentialLifecycle.background()
         withTimeout(5000) { while (!credentialExited) delay(1) }
+        for (verified in listOf(true, false)) {
+            var result: Pair<Boolean, CardModel?>? = null
+            var finished = false
+            val host = SessionController(true, dispatcher = dispatcher, exitProcess = { finished = true },
+                onSessionClosed = { cleaned, model -> result = cleaned to model },
+                keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
+                keycardPendingReset = MemoryPendingReset())
+            host.showCardTypes()
+            host.showCardActions(CardModel.KEYCARD4)
+            host.showKeycardRegistry()
+            host.showKeycardDetail(key)
+            host.beginKeycardCredentials()
+            host.keycardCredentials.confirmRisk()
+            val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val state = stateField.get(host) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+            state.value = state.value.copy(keycardCredentials = KeycardCredentialView(
+                stage = KeycardCredentialStage.VERIFIED, pinVerified = verified))
+            host.leaveKeycardCredentials()
+            withTimeout(5000) { while (!finished) delay(1) }
+            check(result == (true to if (verified) CardModel.KEYCARD4 else null))
+        }
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         controller.showCardTypes()

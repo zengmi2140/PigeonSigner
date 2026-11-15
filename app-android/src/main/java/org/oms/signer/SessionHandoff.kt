@@ -1,0 +1,187 @@
+package org.oms.signer
+
+import android.app.ActivityManager
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Binder
+import android.os.Handler
+import android.os.IBinder
+import android.os.Parcel
+import android.os.Process
+import android.os.PowerManager
+import android.os.RemoteException
+import android.provider.Settings
+import org.oms.signer.bindings.CardModel
+
+/** Values passed between the public entry and a fresh session contain no wallet data. */
+internal enum class SessionAction { IMPORT, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP }
+
+internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean)
+
+internal const val HANDOFF_BINDER = "handoff"
+internal const val HANDOFF_ACTION = "action"
+internal const val HANDOFF_MODEL = "model"
+internal const val HANDOFF_NETWORK = "network"
+private const val REGISTER = IBinder.FIRST_CALL_TRANSACTION
+private const val COMPLETE = IBinder.FIRST_CALL_TRANSACTION + 1
+private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2
+private const val CLOSING = IBinder.FIRST_CALL_TRANSACTION + 3
+
+internal fun Context.sessionProcessRunning(): Boolean {
+    val manager = getSystemService(ActivityManager::class.java)
+    return manager.runningAppProcesses?.any {
+        it.uid == Process.myUid() && it.processName == "$packageName:session"
+    } ?: true
+}
+
+internal fun Context.safeInitializationReturn(): Boolean {
+    fun radioOff(setting: String, feature: String): Boolean =
+        !packageManager.hasSystemFeature(feature) ||
+            Settings.Global.getInt(contentResolver, setting, 1) !in 1..2
+    return !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 &&
+        radioOff(Settings.Global.WIFI_ON, PackageManager.FEATURE_WIFI) &&
+        radioOff(Settings.Global.BLUETOOTH_ON, PackageManager.FEATURE_BLUETOOTH)
+}
+
+/** The object is an unforgeable, one-use capability for one Activity instance. */
+internal class SessionHandoff(
+    private val handler: Handler,
+    private val onClosing: () -> Unit = {},
+    private val onDeath: (SessionResult?) -> Unit,
+) : Binder() {
+    private val lock = Any()
+    private var registered = false
+    private var revoked = false
+    private var dead = false
+    private var remote: IBinder? = null
+    private var result: SessionResult? = null
+
+    private val death = IBinder.DeathRecipient {
+        synchronized(lock) {
+            if (revoked) return@DeathRecipient
+            dead = true
+            remote = null
+        }
+        // A frozen entry process may receive the one-way result after the death notification.
+        handler.postDelayed({
+            val value = synchronized(lock) {
+                if (revoked) return@postDelayed
+                revoked = true
+                result
+            }
+            onDeath(value)
+        }, 500)
+    }
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (Binder.getCallingUid() != Process.myUid()) return false
+        return when (code) {
+            REGISTER -> {
+                val child = data.readStrongBinder() ?: return false
+                synchronized(lock) {
+                    if (registered || revoked || dead) return false
+                    try { child.linkToDeath(death, 0) } catch (_: RemoteException) { return false }
+                    registered = true
+                    remote = child
+                }
+                reply?.writeNoException()
+                true
+            }
+            COMPLETE -> {
+                val clean = data.readInt() == 1
+                val model = data.readInt()
+                val interrupted = data.readInt() == 1
+                val card = when (model) {
+                    0 -> CardModel.SATOCHIP_V0_12
+                    1 -> CardModel.SATOCHIP_V0_16
+                    2 -> CardModel.KEYCARD4
+                    else -> null
+                }
+                synchronized(lock) {
+                    if (!registered || revoked || result != null || model !in -1..2) return false
+                    result = SessionResult(clean, if (clean && !interrupted) card else null, interrupted)
+                }
+                reply?.writeNoException()
+                true
+            }
+            CLOSING -> {
+                synchronized(lock) { if (!registered || revoked || dead) return false }
+                handler.post(onClosing)
+                true
+            }
+            else -> super.onTransact(code, data, reply, flags)
+        }
+    }
+
+    fun revoke() {
+        val child = synchronized(lock) {
+            if (revoked) return
+            revoked = true
+            remote.also { remote = null }
+        }
+        if (child != null) runCatching { child.unlinkToDeath(death, 0) }
+        if (child != null) transactOneWay(child, ABORT)
+    }
+
+    fun revokeIfUnregistered(): Boolean = synchronized(lock) {
+        if (registered || revoked) false else {
+            revoked = true
+            true
+        }
+    }
+}
+
+internal fun cardModelCode(model: CardModel): Int = when (model) {
+    CardModel.SATOCHIP_V0_12 -> 0
+    CardModel.SATOCHIP_V0_16 -> 1
+    CardModel.KEYCARD4 -> 2
+}
+
+internal fun cardModelFromCode(code: Int): CardModel? = when (code) {
+    0 -> CardModel.SATOCHIP_V0_12
+    1 -> CardModel.SATOCHIP_V0_16
+    2 -> CardModel.KEYCARD4
+    else -> null
+}
+
+internal fun registerSession(parent: IBinder, child: IBinder): Boolean {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        data.writeStrongBinder(child)
+        parent.transact(REGISTER, data, reply, 0) && run { reply.readException(); true }
+    } catch (_: Exception) { false }
+    finally { data.recycle(); reply.recycle() }
+}
+
+internal fun reportSessionResult(parent: IBinder, cleaned: Boolean, model: CardModel?, interrupted: Boolean) {
+    val data = Parcel.obtain()
+    try {
+        data.writeInt(if (cleaned) 1 else 0)
+        data.writeInt(model?.let(::cardModelCode) ?: -1)
+        data.writeInt(if (interrupted) 1 else 0)
+        parent.transact(COMPLETE, data, null, IBinder.FLAG_ONEWAY)
+    } catch (_: Exception) {
+        // The entry process has already gone away.
+    } finally { data.recycle() }
+}
+
+internal fun reportSessionClosing(parent: IBinder) = transactOneWay(parent, CLOSING)
+
+private fun transactOneWay(target: IBinder, code: Int) {
+    val data = Parcel.obtain()
+    try { target.transact(code, data, null, IBinder.FLAG_ONEWAY) }
+    catch (_: RemoteException) { }
+    finally { data.recycle() }
+}
+
+internal class SessionLifetime(private val handler: Handler, private val abort: () -> Unit) : Binder() {
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+        if (code != ABORT || Binder.getCallingUid() != Process.myUid()) return super.onTransact(code, data, reply, flags)
+        handler.post(abort)
+        return true
+    }
+}

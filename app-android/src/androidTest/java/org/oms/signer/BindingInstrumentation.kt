@@ -50,6 +50,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cardAccountSelectionSuite = false
     private var settingsSuite = false
     private var refinementSuite = false
+    private var handoffSuite = false
     override fun onCreate(arguments: Bundle?) {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
@@ -68,6 +69,7 @@ class BindingInstrumentation : HostInstrumentation() {
         cardAccountSelectionSuite = arguments?.getString("suite") == "cardaccountselection"
         settingsSuite = arguments?.getString("suite") == "settings"
         refinementSuite = settingsSuite || arguments?.getString("suite") == "uirefinement"
+        handoffSuite = arguments?.getString("suite") == "handoffbinder"
         if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
@@ -95,6 +97,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (hostSuite) { super.onStart(); return }
         val result = Bundle()
         try {
+            if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardRegistrySuite) {result.putString("result",checkKeycardRegistryUi(this));finish(Activity.RESULT_OK,result);return}

@@ -26,13 +26,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".InitializationHandoffActivity"
-            android:process=":initialization_return" android:exported="false"
+        <activity android:name=".SessionActivity"
+            android:process=":session" android:exported="false"
+            android:theme="@style/SessionWindow"
             android:screenOrientation="portrait" android:resizeableActivity="false"
-            tools:ignore="LockedOrientationActivity,NonResizeableActivity,DiscouragedApi" />
-        <activity android:name=".InitializationReturnActivity"
-            android:exported="false" android:screenOrientation="portrait"
-            android:resizeableActivity="false"
             tools:ignore="LockedOrientationActivity,NonResizeableActivity,DiscouragedApi" />
     </application>
 </manifest>

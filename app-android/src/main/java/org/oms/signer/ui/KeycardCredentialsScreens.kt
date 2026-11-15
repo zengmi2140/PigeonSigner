@@ -100,7 +100,7 @@ import org.oms.signer.session.SessionController
                         view.verifyBlocked -> "PIN 已锁定。请用 PUK 解锁，或按备份恢复卡片。"
                         else -> "PIN 不正确，剩余 ${view.verifyRemaining} 次尝试。没有自动重试。"
                     })
-                    Primary("结束会话", onClick = session::leaveKeycardCredentials)
+                    Primary(if (view.pinVerified) "完成" else "结束会话", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.STOPPED -> Title("本次操作已停止")
             }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -56,6 +57,8 @@ internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardMod
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
+    started && visible && foreground && page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
@@ -170,7 +173,6 @@ data class HostState(
     val startupRiskAcknowledged: Boolean = false,
     val startupRiskSavePending: Boolean = false,
     val startupRiskSaveFailed: Boolean = false,
-    val initializationReturn: CardModel? = null,
 )
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
@@ -178,11 +180,14 @@ class SessionController(
     guideComplete: Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
+    private val onSessionClosed: (Boolean, CardModel?) -> Unit = { _, _ -> },
+    private val onSessionClosing: () -> Unit = {},
     startupNoticeRevision: Int = 0,
     private val onAccountRestartRequired: () -> Unit = {},
     private val keycardRegistry: KeycardRegistry? = null,
     private val keycardSetupJournal: KeycardSetupJournal? = null,
     private val keycardPendingReset: KeycardPendingResetStore? = null,
+    private val secretsAllowed: Boolean = true,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
@@ -197,6 +202,10 @@ class SessionController(
     @Volatile private var wallet: WalletSession? = null
     private var fingerprint: ByteArray? = null // Public identifier, never seed material.
     private var nativeSessionStarted = false
+        set(value) {
+            check(!value || secretsAllowed) { "Secret sessions require the session process" }
+            field = value
+        }
     private var sessionNetwork: AppNetwork? = null
     private var cameraPermissionGranted = true
     private var generation = 0L
@@ -266,7 +275,6 @@ class SessionController(
 
     private fun endCardInitialization() {
         if (state.value.page != HostPage.CARD_INIT || closing) return
-        initializationReturnRequested = state.value.foreground && state.value.connectivity.offline
         endSession()
     }
 
@@ -296,6 +304,21 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_ACTIONS) }
     }
 
+    fun returnFromSession(model: CardModel?) {
+        checkOwner()
+        if (closing || nativeSessionStarted) return
+        if (model != null) cardModel = model
+        update { it.copy(page = if (model == null) HostPage.HOME else HostPage.CARD_ACTIONS,
+            cardInitFinished = false, error = null) }
+    }
+
+    fun endAtCardActions() {
+        checkOwner()
+        if (closing || state.value.page != HostPage.CARD_ACTIONS) return
+        initializationReturnRequested = true
+        endSession()
+    }
+
     fun finishCardInit() {
         checkOwner()
         val current = state.value
@@ -303,37 +326,8 @@ class SessionController(
         val flow = activeCardInit ?: return
         if (flow.current.stage != CardInitStage.RESULT ||
             flow.current.outcome != org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) return
-        update { it.copy(busy = true) }
-        generation++
-        scope.launch {
-            try {
-                operations.withLock {
-                    if (closing) return@launch
-                    clearInputBuffers()
-                    val handles = flow.close()
-                    val drains = cameraDrains.toList()
-                    cameraDrains.clear()
-                    withContext(Dispatchers.Default) {
-                        try {
-                            for (drain in drains) drain.get()
-                        } finally {
-                            check(CardInitFlow.disposeAllChecked(handles))
-                        }
-                    }
-                }
-                if (closing) return@launch
-                if (!state.value.foreground || !state.value.connectivity.offline) {
-                    endSession()
-                    return@launch
-                }
-                activeCardInit = null
-                nativeSessionStarted = false
-                sessionNetwork = null
-                update { it.copy(page = HostPage.CARD_ACTIONS, busy = false, cardInit = null, cardInitFinished = true) }
-            } catch (_: Exception) {
-                endSession(internalError = true)
-            }
-        }
+        initializationReturnRequested = true
+        endSession()
     }
 
     fun dismissCardInitFinished() {
@@ -518,7 +512,13 @@ class SessionController(
     fun leaveKeycardCredentials() {
         checkOwner()
         if (state.value.page != HostPage.KEYCARD_CREDENTIALS || closing) return
-        if (nativeSessionStarted) { endSession(); return }
+        if (nativeSessionStarted) {
+            val view = state.value.keycardCredentials
+            initializationReturnRequested = view?.stage == KeycardCredentialStage.REVIEW ||
+                (view?.stage == KeycardCredentialStage.VERIFIED && view.pinVerified)
+            endSession()
+            return
+        }
         activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
         activeKeycardCredentials = null
         val returnPage = if (state.value.keycardSelected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
@@ -1359,13 +1359,15 @@ class SessionController(
         choosePassphrase(bytes)
     }
     private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
-    private fun clearInputBuffers() {
-        secretCleanups.toList().forEach { runCatching { it() } }
+    private fun clearInputBuffers(): Boolean {
+        var cleared = true
+        secretCleanups.toList().forEach { if (runCatching { it() }.isFailure) cleared = false }
         closeShownWords()
         prefix?.close(); prefix = null
         typedPassphrase?.close(); typedPassphrase = null
         clearCardIdentityFlow()
         resetUnicode()
+        return cleared
     }
     fun showCameraCheck() = navigate(HostPage.CAMERA_CHECK, HostPage.GUIDE)
     fun completeGuide() = navigate(HostPage.HOME, HostPage.CAMERA_CHECK)
@@ -2248,7 +2250,7 @@ class SessionController(
     }
     fun requestEnd() {
         checkOwner()
-        if (closing || !nativeSessionStarted) return
+        if (closing) return
         update { it.copy(endConfirmation = true) }
     }
     fun keepSession() {
@@ -2297,9 +2299,7 @@ class SessionController(
         checkOwner()
         initializationReturnRequested = false
         if (closing) {
-            val ready = state.value.initializationReturn != null
-            update { it.copy(foreground = false, initializationReturn = null) }
-            if (ready) exitProcess()
+            update { it.copy(foreground = false) }
             return
         }
         update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,
@@ -2333,18 +2333,23 @@ class SessionController(
         checkOwner()
         if (closing) return
         closing = true
+        var preparationCleaned = runCatching(onSessionClosing).isSuccess
+        fun <T> prepare(work: () -> T): T? = try { work() } catch (_: Exception) {
+            preparationCleaned = false
+            null
+        }
         pendingCardAccount = null
         pendingCardAccountType = null
         pendingCardSigning = null
         cardReturnPage = null
-        clearInputBuffers()
-        val initHandles = activeCardInit?.close() ?: emptyList()
-        val resetHandle = cardReset.close()
-        val keycardSetupHandle = activeKeycardSetup?.close()
+        if (prepare { clearInputBuffers() } != true) preparationCleaned = false
+        val initHandles = prepare { activeCardInit?.close() } ?: emptyList()
+        val resetHandle = prepare { cardReset.close() }
+        val keycardSetupHandle = prepare { activeKeycardSetup?.close() }
         activeKeycardSetup = null
-        val keycardManageHandle = keycardManage.close()
-        keycardManageHandle?.close()
-        val keycardCredentialHandle = activeKeycardCredentials?.close()
+        val keycardManageHandle = prepare { keycardManage.close() }
+        prepare { keycardManageHandle?.close() }
+        val keycardCredentialHandle = prepare { activeKeycardCredentials?.close() }
         activeKeycardCredentials = null
         generation++
         fingerprint = null
@@ -2354,49 +2359,49 @@ class SessionController(
         // Revoke independently of the serialized worker, then drain it before destroying handles.
         val drains=cameraDrains.toList()
         cameraDrains.clear()
-        val revoke = scope.launch(Dispatchers.Default) {
-            try { wallet?.endSession() } finally {
-                try { initHandles.forEach(CardInitFlow::revoke) } finally {
-                    try { resetHandle?.cancel() } finally {
-                        try { keycardSetupHandle?.cancel() } finally { keycardCredentialHandle?.cancel() }
-                    }
-                }
-            }
+        val revoke = scope.async(Dispatchers.Default) {
+            val checks = mutableListOf<Boolean>()
+            checks += runCatching { wallet?.endSession() }.isSuccess
+            checks += runCatching { initHandles.forEach(CardInitFlow::revoke) }.isSuccess
+            checks += runCatching { resetHandle?.cancel() }.isSuccess
+            checks += runCatching { keycardSetupHandle?.cancel() }.isSuccess
+            checks += runCatching { keycardCredentialHandle?.cancel() }.isSuccess
+            checks.all { it }
         }
         scope.launch {
             var cleaned = false
             try {
-                revoke.join()
+                val revoked = revoke.await()
                 operations.withLock {
                     withContext(Dispatchers.Default) {
-                        for(drain in drains)drain.get()
-                        initHandles.forEach(CardInitFlow::dispose)
-                        resetHandle?.close()
-                        keycardSetupHandle?.close()
-                        keycardCredentialHandle?.close()
-                        try {
-                            wallet?.endSession()
-                        } finally {
-                            try {
-                                transaction?.close()
-                                transaction = null
-                                wallet?.close()
-                                wallet = null
-                            } finally {
-                                try { entry?.endImport() } finally {
-                                    entry?.close()
-                                    entry = null
-                                }
-                            }
+                        var resourcesCleaned = true
+                        fun attempt(work: () -> Unit) {
+                            if (runCatching(work).isFailure) resourcesCleaned = false
                         }
+                        for (drain in drains) attempt { drain.get() }
+                        if (!CardInitFlow.disposeAllChecked(initHandles)) resourcesCleaned = false
+                        attempt { resetHandle?.close() }
+                        attempt { keycardSetupHandle?.close() }
+                        attempt { keycardCredentialHandle?.close() }
+                        attempt { wallet?.endSession() }
+                        attempt { transaction?.close() }
+                        transaction = null
+                        attempt { wallet?.close() }
+                        wallet = null
+                        attempt { entry?.endImport() }
+                        attempt { entry?.close() }
+                        entry = null
+                        cleaned = preparationCleaned && revoked && resourcesCleaned
                     }
                 }
-                cleaned = true
+            } catch (_: Exception) {
+                cleaned = false
             } finally {
                 val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
                     state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
-                update { it.copy(busy = false, initializationReturn = if (returnReady) cardModel else null) }
-                try { if (!returnReady) exitProcess() } finally { scope.cancel() }
+                update { it.copy(busy = false) }
+                try { onSessionClosed(cleaned, if (returnReady) cardModel else null) }
+                finally { try { exitProcess() } finally { scope.cancel() } }
             }
         }
     }

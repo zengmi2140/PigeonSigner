@@ -1,0 +1,5 @@
+<resources>
+    <style name="SessionWindow" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#f6f1e6</item>
+    </style>
+</resources>
