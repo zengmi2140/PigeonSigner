@@ -6,6 +6,7 @@ import android.os.Bundle
 import org.oms.signer.bindings.bindingVersion
 import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.SignProgress
 import org.oms.signer.bindings.SignState
@@ -90,13 +91,27 @@ class BindingInstrumentation : HostInstrumentation() {
         cardResetScenario = Integer.parseInt(arguments?.getString("start_case") ?: "0")
         hostSuite = arguments?.getString("suite") == "host"
         super.onCreate(arguments)
+        watchSessionActivities(targetContext.applicationContext as android.app.Application)
     }
 
     override fun onStart() {
         opticalArguments?.let { OpticalChecks(this).run(it); return }
         if (hostSuite) { super.onStart(); return }
+        val sessionProcess = android.app.Application.getProcessName().endsWith(":session")
         val result = Bundle()
         try {
+            if (cardInitSuite) {
+                // Card initialization runs in :session: the entry instance starts the session through the
+                // same one-use handoff the home uses, and the session instance drives the pages.
+                if (sessionProcess) { runCardInitInSession(this, cardInitBackup, cardInitScenario); return }
+                result.putString("result", runCardInitFromEntry(this,
+                    if (cardInitScenario >= 2) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            // Every other suite belongs to the entry process; the session copy must stay idle and
+            // must not finish the shared instrumentation session.
+            if (sessionProcess) return
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}

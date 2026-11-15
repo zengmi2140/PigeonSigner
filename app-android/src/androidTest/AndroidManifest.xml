@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Card initialization lives in the app's :session process, so its UI checks run there too. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation
+        android:name="org.oms.signer.BindingInstrumentation"
+        android:targetPackage="org.oms.signer"
+        android:targetProcesses="*" />
+</manifest>

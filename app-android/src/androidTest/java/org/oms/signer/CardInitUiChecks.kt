@@ -181,20 +181,31 @@ internal fun typeWord(ui: UiActions, words: List<String>, index: Int, position: 
     ui.click("选择候选 $ordinal · 第 ${position + 1} 词 · $count 个字母")
 }
 
-private fun openCardInit(test: Instrumentation): MainActivity {
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+/**
+ * Waits for the session activity the entry instance started and opens the card-init page.
+ * The public entry pages are covered by the entry UI suite.
+ */
+internal fun openCardInitPage(test: Instrumentation): MainActivity {
+    val activity = awaitSessionActivity()
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
-    val host = activity.session
     isolateCardUiNfc(test, activity)
-    check(host.state.value.page == HostPage.HOME) { "card init UI checks start from the home page" }
-    ui.acknowledgeStartup()
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
-    ui.click("初始化卡片")
-    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
+    // A cold session process may take longer than the generic UI timeout to reach its first page.
+    val deadline = SystemClock.elapsedRealtime() + 60_000
+    var state = activity.session.state.value
+    while (SystemClock.elapsedRealtime() < deadline) {
+        state = activity.session.state.value
+        if (state.page == HostPage.CARD_INIT && state.cardInit?.stage == CardInitStage.IDENTIFY) return activity
+        SystemClock.sleep(200)
+    }
+    error("session did not open card init: page=${state.page} stage=${state.cardInit?.stage} " +
+        "notice=${state.cardInit?.notice} offline=${state.connectivity.offline}")
+}
+
+private fun openCardInit(test: Instrumentation): MainActivity {
+    val activity = openCardInitPage(test)
+    val ui = UiActions(test)
+    val host = activity.session
     ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用于无真实资金") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
@@ -264,6 +275,7 @@ private fun finish(test: Instrumentation, ui: UiActions, host: SessionController
         putString("cardinit_checks", summary)
         putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit")
     })
+    writeCardInitStatus(test, summary)
     ui.click("结束并返回")
     SystemClock.sleep(15000)
     error("card init process survived shutdown")

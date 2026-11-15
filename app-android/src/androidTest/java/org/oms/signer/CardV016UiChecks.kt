@@ -91,17 +91,9 @@ private class V016Ports(val setup: V016Setup) : CardInitPorts by FfiCardInitPort
 }
 
 fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val activity = openCardInitPage(test)
     val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
     val host = activity.session
-    isolateCardUiNfc(test, activity)
-    ui.acknowledgeStartup()
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
-    ui.click("初始化卡片")
     ui.await { host.state.value.page == HostPage.CARD_INIT }
     val setup = V016Setup(scenario)
     val ports = host.cardInit.javaClass.getDeclaredField("ports").apply { isAccessible = true }
@@ -126,6 +118,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
             putInt("pid", android.os.Process.myPid())
             putString("ready", "cardinit")
         })
+        writeCardInitStatus(test, "PASS: 0.16 UI refuses legacy applet before PIN")
         ui.click("结束会话")
         ui.await { host.state.value.endConfirmation }
         ui.click("结束并退出")
@@ -152,6 +145,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
                 putInt("pid", android.os.Process.myPid())
                 putString("ready", "cardinit")
             })
+            writeCardInitStatus(test, "PASS: 0.16 setup cancellation exits the process")
             ui.click("返回")
             SystemClock.sleep(15000)
             error("card init process survived setup cancellation")
@@ -203,6 +197,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         check(setup.fetches == 2)
     }
     test.sendStatus(1, Bundle().apply { putString("cardinit_checks", "PASS: 0.16 page navigation scenario $scenario with scripted setup"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit") })
+    writeCardInitStatus(test, "PASS: 0.16 page navigation scenario $scenario with scripted setup")
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
     ui.click("结束并退出")
