@@ -47,6 +47,11 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
 private class PublicUiGeneration(test: Instrumentation, private var count: Int) : org.oms.signer.session.CardInitGenerationPort {
     private val fixtures = java.util.HashMap<Int, IntArray>()
     private var verified = 0
+    private val entered = IntArray(24) { -1 }
+    companion object {
+        /** The UI check types one deliberately wrong word to reach the mismatch page. */
+        var allowWrong = false
+    }
     init {
         // try/finally, not kotlin .use{}: the shrunken release app does not keep kotlin.io.CloseableKt.
         val input = java.io.DataInputStream(test.context.assets.open("seed-ui.bin"))
@@ -59,10 +64,19 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
             }
         } finally { input.close() }
     }
-    override fun regenerate(wordCount: Int) { count = wordCount; verified = 0 }
+    override fun regenerate(wordCount: Int) { count = wordCount; verified = 0; entered.fill(-1) }
     override fun wordAt(position: Int) = checkNotNull(fixtures[count]).getOrElse(position) { -1 }
-    override fun setVerificationWord(position: Int, index: Int) { check(index == wordAt(position)); verified = position + 1 }
-    override fun verifyBackup() { check(verified == count) }
+    override fun setVerificationWord(position: Int, index: Int) {
+        if (!allowWrong) check(index == wordAt(position))
+        entered[position] = index
+        verified = position + 1
+    }
+    override fun verifyBackup() {
+        check(verified == count)
+        for (position in 0 until count) if (entered[position] != wordAt(position)) {
+            throw org.oms.signer.bindings.CardInitException.BackupMismatch(position.toUInt())
+        }
+    }
     override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: org.oms.signer.bindings.AppNetwork, account: UInt): org.oms.signer.session.CardInitMaterialPort {
         check(passphrase.contentEquals(confirmation))
         val entry = FfiCardInitPorts().backupEntry()
@@ -299,7 +313,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     UiSnapshots.capture(test,"14-backup-12-public")
     ui.click("已全部抄写，开始核对")
     var verificationKeys: android.graphics.Rect? = null
-    for (position in 0 until 12) {
+    fun enterWord(position: Int, index: Int) {
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
         ui.seek("字母 q")
         val keys = ui.onScreen("字母 q")
@@ -311,8 +325,31 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         }
         else check(verificationKeys == keys) { "verification keyboard moved between words" }
         assertNoWords(test, secret)
-        typeWord(ui, words, shown[position], position)
+        typeWord(ui, words, index, position)
     }
+    enterWord(0, shown[0])
+    enterWord(1, shown[1])
+    // Reviewing mid-verification shows the same words and returns to the first word.
+    ui.click("查看完整助记词")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
+    ui.seek("查看助记词")
+    check((0 until 12).all { host.cardInit.displayedWord(it) == shown[it] }) { "a review must show the generated words" }
+    UiSnapshots.capture(test, "14b-backup-review-public")
+    ui.click("返回核对（从第 1 词开始）")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
+    check(host.cardInit.displayedWord(0) == -1)
+    for (position in 0 until 11) enterWord(position, shown[position])
+    // A wrong last word reaches the mismatch page, which offers review and restart.
+    PublicUiGeneration.allowWrong = true
+    try { enterWord(11, (shown[11] + 1) % 2048) } finally { PublicUiGeneration.allowWrong = false }
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
+    ui.seek("输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。")
+    ui.seek("查看完整助记词")
+    ui.seek("重新核对")
+    UiSnapshots.capture(test, "14c-backup-mismatch-public")
+    ui.click("重新核对")
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
+    for (position in 0 until 12) enterWord(position, shown[position])
     java.util.Arrays.fill(shown, 0)
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }

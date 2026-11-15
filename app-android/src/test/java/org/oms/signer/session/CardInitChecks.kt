@@ -276,6 +276,15 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
         generateFailure?.let { throw it }
         return FakeGeneration(wordCount, network).also { generations += it }
     }
+    var mixedGenerations = 0
+    override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort {
+        channel.close()
+        return object : CardEntropyPort { override fun discard() = Unit }
+    }
+    override fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort {
+        mixedGenerations++
+        return FakeGeneration(24, network).also { generations += it }
+    }
     override fun backupEntry(): CardInitBackupPort = FakeBackup(network).also { backups += it }
     override fun inspect(channel: CardChannel): CardInitCardState {
         inspections++
@@ -1198,6 +1207,159 @@ private fun accountFailureIsMootAfterTheFlowCloses(words: List<String>) {
     check(rig.flow.close().isEmpty()) { "a second close owns nothing" }
 }
 
+/** Types one dictionary word through the shared keypad path and drains the queued result. */
+private fun enterWord(flow: CardInitFlow, host: FakeHost, words: List<String>, index: Int) {
+    for (letter in words[index].take(4)) flow.typeLetter(letter)
+    flow.selectWord(index, flow.current.inputRevision)
+    host.drain()
+}
+
+/**
+ * The generated backup stays reviewable from verification, a wrong word fails without naming it,
+ * and only a full ordered re-entry continues. Shared by every card family.
+ */
+private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<String>, count: Int, generation: FakeGeneration) {
+    val expected = generation.words.copyOf()
+    val field = CardInitFlow::class.java.getDeclaredField("shownWords").apply { isAccessible = true }
+    try {
+        check(flow.current.stage == CardInitStage.COPY_GUIDE && !flow.current.backupShown)
+        flow.startDisplay(); host.drain()
+        check(flow.current.stage == CardInitStage.SHOW_WORD && !flow.current.reviewing && flow.current.backupShown)
+        check((0 until count).all { flow.displayedWord(it) == expected[it] })
+        flow.nextWord(); host.drain()
+        check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0)
+        for (position in 0 until 3) enterWord(flow, host, words, expected[position])
+        check(flow.current.position == 3)
+        // Reviewing twice mid-verification shows the same words and erases the display buffer on the way out.
+        repeat(2) {
+            flow.startDisplay(); host.drain()
+            val shown = field.get(flow) as ByteArray
+            check(flow.current.stage == CardInitStage.SHOW_WORD && flow.current.reviewing)
+            check((0 until count).all { flow.displayedWord(it) == expected[it] }) { "a review must show the generated words" }
+            flow.nextWord(); host.drain()
+            check(shown.all { it == 0.toByte() }) { "the display buffer must be erased when leaving the review" }
+            check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0 && flow.current.prefixLength == 0)
+        }
+        // 「重新核对」 drops the typed prefix and starts again at the first word.
+        flow.typeLetter(words[expected[0]][0]); flow.typeLetter(words[expected[0]][1])
+        check(flow.current.prefixLength == 2)
+        val revision = flow.current.inputRevision
+        flow.restartVerification()
+        check(flow.current.stage == CardInitStage.REENTER && flow.current.prefixLength == 0 &&
+            flow.current.position == 0 && flow.current.inputRevision == revision + 1 && flow.current.notice == null)
+        // A wrong last word fails without naming it, and the words stay available.
+        for (position in 0 until count - 1) enterWord(flow, host, words, expected[position])
+        enterWord(flow, host, words, (expected[count - 1] + 1) % 2048)
+        check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0)
+        val notice = checkNotNull(flow.current.notice)
+        check(notice.problem == CardInitProblem.BACKUP_MISMATCH)
+        val message = cardInitNoticeMessage(notice)
+        check(message.contains("与生成的助记词不一致")) { message }
+        check(!message.contains("第 ${count}") && !message.contains("第 4")) { "the notice must not name the word: $message" }
+        flow.startDisplay(); host.drain()
+        check(flow.current.stage == CardInitStage.SHOW_WORD && flow.current.reviewing &&
+            (0 until count).all { flow.displayedWord(it) == expected[it] })
+        flow.nextWord(); host.drain()
+        // A partial attempt cannot pass, and a wrong word anywhere in the new attempt fails.
+        for (position in 0 until count - 1) enterWord(flow, host, words, expected[position])
+        check(flow.current.stage == CardInitStage.REENTER && flow.current.position == count - 1)
+        flow.restartVerification()
+        for (position in 0 until 5) enterWord(flow, host, words, expected[position])
+        enterWord(flow, host, words, (expected[5] + 1) % 2048)
+        for (position in 6 until count) enterWord(flow, host, words, expected[position])
+        check(flow.current.notice?.problem == CardInitProblem.BACKUP_MISMATCH) { "the new attempt must be compared in full" }
+        flow.restartVerification()
+        for (position in 0 until count) enterWord(flow, host, words, expected[position])
+        check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE) { "only a full ordered re-entry continues" }
+    } finally { expected.fill(0) }
+}
+
+private fun reviewChecks(words: List<String>) {
+    // Satochip 0.12: the word count is chosen, then the shared display and verification pages.
+    val rig = Rig(words)
+    rig.flow.chooseGenerate(); rig.flow.chooseWordCount(12); rig.host.drain()
+    reviewAndRestart(rig.flow, rig.host, words, 12, rig.generation())
+    rig.flow.close().forEach(CardInitFlow::dispose)
+
+    // Satochip 0.16: a session PIN and one tap produce the fixed 24 words, then the same pages.
+    val ports = FakePorts().also { it.nextAvailability = CardRandomAvailability.COLLECTED }
+    val host = FakeHost()
+    val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
+    flow.start(words)
+    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
+    flow.acceptRisk(); host.drain()
+    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.stage == CardInitStage.SETUP_DONE)
+    flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+    check(flow.current.stage == CardInitStage.CARD_ENTROPY)
+    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
+    reviewAndRestart(flow, host, words, 24, ports.generations.last())
+    flow.close().forEach(CardInitFlow::dispose)
+
+    // Keycard: the mixed generator is the only source; the same pages follow.
+    val keycardPorts = FakePorts()
+    val keycardHost = FakeHost()
+    val keycard = CardInitFlow(keycardPorts, keycardHost, AppNetwork.SIGNET, CardModel.KEYCARD4)
+    keycard.start(words)
+    check(keycard.current.stage == CardInitStage.SOURCE && keycard.current.setupComplete)
+    keycard.chooseGenerate()
+    check(keycard.current.stage == CardInitStage.CARD_ENTROPY && keycard.current.waitingForTap)
+    keycard.onChannel(FakeChannel(), keycard.current.tapToken); keycardHost.drain()
+    check(keycard.current.stage == CardInitStage.COPY_GUIDE && keycard.current.wordCount == 24)
+    reviewAndRestart(keycard, keycardHost, words, 24, keycardPorts.generations.last())
+    keycard.close().forEach(CardInitFlow::dispose)
+}
+
+/** Ending the session or losing the foreground leaves no reviewable words behind. */
+private fun reviewStopsWithTheSession(words: List<String>) {
+    val rig = Rig(words)
+    rig.flow.chooseGenerate(); rig.flow.chooseWordCount(12); rig.host.drain()
+    rig.flow.startDisplay(); rig.host.drain()
+    rig.flow.nextWord(); rig.host.drain()
+    enterWord(rig.flow, rig.host, words, rig.generation().words[0])
+    check(rig.view.position == 1)
+    rig.host.isAvailable = false
+    rig.flow.startDisplay(); rig.flow.restartVerification()
+    check(rig.host.queue.isEmpty() && rig.view.stage == CardInitStage.REENTER && rig.view.position == 1)
+    rig.host.isAvailable = true
+    val handles = rig.flow.close()
+    check(rig.flow.displayedWord(0) == -1)
+    rig.flow.startDisplay(); rig.flow.restartVerification()
+    check(rig.host.queue.isEmpty()) { "a closed flow must not start review work" }
+    handles.forEach(CardInitFlow::dispose)
+}
+
+/** Pages that can replace the backup warn that the written words are no longer this flow's. */
+private fun regenerationWarnsAboutTheOldBackup(words: List<String>) {
+    val rig = Rig(words)
+    check(!rig.view.backupShown)
+    rig.flow.chooseGenerate(); rig.flow.chooseWordCount(12); rig.host.drain()
+    check(rig.view.stage == CardInitStage.COPY_GUIDE && !rig.view.backupShown)
+    rig.flow.startDisplay(); rig.host.drain()
+    check(rig.view.backupShown) { "displaying the words must mark the backup as written" }
+    rig.flow.previousWord(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.backupShown)
+    rig.flow.changeWordCount()
+    check(rig.view.stage == CardInitStage.WORD_COUNT && rig.view.backupShown) { "the word-count page must warn" }
+    rig.flow.chooseWordCount(24); rig.host.drain()
+    check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24 && rig.view.backupShown)
+    rig.flow.close().forEach(CardInitFlow::dispose)
+
+    // A card family that returns to the source page keeps the warning there.
+    val ports = FakePorts()
+    val host = FakeHost()
+    val keycard = CardInitFlow(ports, host, AppNetwork.SIGNET, CardModel.KEYCARD4)
+    keycard.start(words)
+    keycard.chooseGenerate(); keycard.onChannel(FakeChannel(), keycard.current.tapToken); host.drain()
+    keycard.startDisplay(); host.drain()
+    check(keycard.current.stage == CardInitStage.SHOW_WORD && keycard.current.backupShown)
+    keycard.previousWord(); host.drain()
+    check(keycard.current.stage == CardInitStage.SOURCE && keycard.current.backupShown) { "the source page must warn" }
+    keycard.close().forEach(CardInitFlow::dispose)
+}
+
 fun main() {
     startupUseChecks()
     val modelPorts = FakePorts()
@@ -1227,6 +1389,9 @@ fun main() {
     accountFailureIsMootAfterTheFlowCloses(words)
     reentryMismatchBlocks(words)
     regenerationInvalidatesReentry(words)
+    reviewChecks(words)
+    reviewStopsWithTheSession(words)
+    regenerationWarnsAboutTheOldBackup(words)
     randomFailureStops(words)
     passphraseIsDoubleEnteredAndZeroed(words)
     cardStatesRouteBeforePin(words)

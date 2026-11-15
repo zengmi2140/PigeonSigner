@@ -158,6 +158,10 @@ data class CardInitView(
     val wordCount: Int = 12,
     val position: Int = 0,
     val wordRevision: Long = 0,
+    /** The word display was opened from verification; the same words are only being reviewed. */
+    val reviewing: Boolean = false,
+    /** This round already displayed words, so regenerating replaces what the user wrote down. */
+    val backupShown: Boolean = false,
     val enteredWords: Int = 0,
     /** Public position being corrected in backup entry. */
     val editingPosition: Int? = null,
@@ -350,7 +354,8 @@ class CardInitFlow internal constructor(
     }
 
     fun startDisplay() {
-        if (!ready(CardInitStage.COPY_GUIDE) && !ready(CardInitStage.REENTER)) return
+        val reviewing = ready(CardInitStage.REENTER)
+        if (!reviewing && !ready(CardInitStage.COPY_GUIDE)) return
         val current = generation ?: return
         val count = view.wordCount
         clearShownWords()
@@ -372,8 +377,8 @@ class CardInitFlow internal constructor(
             result.onSuccess {
                 shownWords = it
                 closePrefix()
-                publish(view.copy(stage = CardInitStage.SHOW_WORD, position = 0,
-                    wordRevision = view.wordRevision + 1, notice = null))
+                publish(view.copy(stage = CardInitStage.SHOW_WORD, position = 0, reviewing = reviewing,
+                    backupShown = true, wordRevision = view.wordRevision + 1, notice = null))
             }.onFailure(::stop)
         }
     }
@@ -383,12 +388,18 @@ class CardInitFlow internal constructor(
         startReentry()
     }
 
+    /** 「重新核对」: drop the answers entered so far and start again at the first word. */
+    fun restartVerification() {
+        if (!ready(CardInitStage.REENTER)) return
+        startReentry()
+    }
+
     fun previousWord() {
         if (!ready(CardInitStage.SHOW_WORD)) return
         if (model == CardModel.SATOCHIP_V0_16 || model == CardModel.KEYCARD4) returnToSource()
         else {
             clearShownWords()
-            publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0))
+            publish(view.copy(stage = CardInitStage.COPY_GUIDE, position = 0, reviewing = false))
         }
     }
 
@@ -396,7 +407,7 @@ class CardInitFlow internal constructor(
         clearShownWords()
         closePrefix()
         prefix = WordPrefix(dictionary)
-        publish(view.copy(stage = CardInitStage.REENTER, position = 0, prefixLength = 0,
+        publish(view.copy(stage = CardInitStage.REENTER, position = 0, prefixLength = 0, reviewing = false,
             inputRevision = view.inputRevision + 1, wordRevision = view.wordRevision + 1, notice = notice))
     }
 
@@ -838,8 +849,8 @@ class CardInitFlow internal constructor(
         val setup = setupSession
         launch(work = { if (model == CardModel.SATOCHIP_V0_16) setup?.discardGeneration() }) { result ->
             result.onSuccess {
-                publish(CardInitView(stage = CardInitStage.SOURCE, model = model,
-                    setupComplete = true, wordRevision = view.wordRevision + 1, tapToken = ++tapCounter))
+                publish(CardInitView(stage = CardInitStage.SOURCE, model = model, setupComplete = true,
+                    backupShown = view.backupShown, wordRevision = view.wordRevision + 1, tapToken = ++tapCounter))
             }.onFailure(::stop)
         }
     }
@@ -1522,7 +1533,7 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
 
 internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (notice.problem) {
     CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请结束会话后重试。"
-    CardInitProblem.BACKUP_MISMATCH -> "输入的助记词不一致。请核对抄写的备份，然后重新完整输入。"
+    CardInitProblem.BACKUP_MISMATCH -> "输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。"
     CardInitProblem.INVALID_CHECKSUM -> "词数或校验和不正确，已清除已输入的词。请核对备份后重新输入。"
     CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
     CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"

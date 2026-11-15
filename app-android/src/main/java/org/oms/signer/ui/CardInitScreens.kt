@@ -3,6 +3,7 @@ package org.oms.signer.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.session.CARD_INIT_CANCEL_NOTE
 import org.oms.signer.session.CardInitFlow
+import org.oms.signer.session.CardInitProblem
 import org.oms.signer.session.CardInitSource
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.CardInitView
@@ -53,7 +55,8 @@ internal fun fingerprintHex(account: CardInitAccount?): String =
 
 internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
     CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE -> "获取随机数"
-    CardInitStage.COPY_GUIDE, CardInitStage.SHOW_WORD -> "抄写助记词"
+    CardInitStage.COPY_GUIDE -> "抄写助记词"
+    CardInitStage.SHOW_WORD -> if (view.reviewing) "查看助记词" else "抄写助记词"
     CardInitStage.REENTER -> "核对助记词"
     CardInitStage.BACKUP_WORDS -> "输入助记词"
     CardInitStage.BACKUP_SCAN -> "扫描 SeedQR"
@@ -109,6 +112,8 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
     }
     when (view.stage) {
         CardInitStage.SOURCE -> InitPage {
+            if (view.backupShown) HintCard("之前抄写的助记词不再是本流程的助记词；再次生成会得到新的一组。",
+                kind = HintKind.WARNING, fontSize = 16.sp)
             ModeCard("创建新备份", "生成助记词，抄写后完整核对", enabled = enabled, icon = "✳", onClick = flow::chooseGenerate)
             ModeCard("导入已有备份", "扫描二维码或输入助记词", enabled = enabled, icon = "▦", onClick = flow::chooseBackup)
         }
@@ -162,6 +167,8 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.WORD_COUNT -> InitPage {
             CardInstruction("生成后请完整抄写，并按顺序重新输入核对。")
+            if (view.backupShown) HintCard("改选词数会生成一组新的助记词，之前抄写的备份不再是本流程的助记词。",
+                kind = HintKind.WARNING, fontSize = 16.sp)
             Column {
                 ListRow(IconKind.LIST, "12 个词", enabled = enabled) { flow.chooseWordCount(12) }
                 ListRow(IconKind.LIST, "24 个词", enabled = enabled) { flow.chooseWordCount(24) }
@@ -194,9 +201,10 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }
         }
         CardInitStage.SHOW_WORD -> InitPage(foot = {
-            Primary("已全部抄写，开始核对", enabled = enabled, onClick = flow::nextWord)
+            Primary(if (view.reviewing) "返回核对（从第 1 词开始）" else "已全部抄写，开始核对",
+                enabled = enabled, onClick = flow::nextWord)
         }) {
-            CardInstruction("按编号抄写在纸上，不要拍照。")
+            CardInstruction(if (view.reviewing) "核对抄写内容，不要拍照。" else "按编号抄写在纸上，不要拍照。")
             key(view.wordRevision) { DisplayedWords(flow, words, view.wordCount) }
         }
         CardInitStage.REENTER -> Column(
@@ -207,10 +215,20 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             Spacer(Modifier.weight(1f))
             CardInstruction("第 ${view.position + 1} / ${view.wordCount} 词", center = true)
             Progress(view.position.toFloat() / view.wordCount)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
+            val mismatch = view.notice?.problem == CardInitProblem.BACKUP_MISMATCH
+            if (mismatch) {
+                // Compact so the keypad stays on screen: the two actions carry the guidance.
+                Tiny(cardInitNoticeMessage(checkNotNull(view.notice), view.model), center = true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("查看完整助记词", Modifier.weight(1f), enabled = enabled, onClick = flow::startDisplay)
+                    Chip("重新核对", Modifier.weight(1f), enabled = enabled, onClick = flow::restartVerification)
+                }
+            } else {
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
+                Ghost("查看完整助记词", enabled = enabled, onClick = flow::startDisplay)
+            }
             WordKeypad(WordKeys(view.position, view.prefixLength, view.inputRevision, enabled, view.position > 0,
                 flow::canTypeLetter, flow::matchesWord, flow::typeLetter, flow::deleteLetter, flow::selectWord, flow::undoWord), words)
-            Quiet("重新查看助记词", enabled = enabled, onClick = flow::startDisplay)
         }
         CardInitStage.BACKUP_ENTRY -> InitPage {
             CardInstruction("请在无人窥视的环境中操作。", center = true)
