@@ -118,6 +118,23 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
+            if (cardResetSuite) {
+                // Card reset pages live in :session, so the suite runs there and the entry starts it.
+                if (sessionProcess) {
+                    runInSession(this, CARD_RESET_STATUS) {
+                        if (cardResetScenario == 3) checkCardV016ResetUi(this)
+                        else checkCardResetUi(this, cardResetScenario)
+                    }
+                    return
+                }
+                clearSessionStatus(this, CARD_RESET_STATUS)
+                val home = startEntryHome(this)
+                launchSessionFromHome(home, SessionAction.CARD_RESET,
+                    if (cardResetScenario == 3) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12)
+                result.putString("result", awaitSessionStatus(this, CARD_RESET_STATUS))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (cardInitFinishSuite) {
                 // The cleanup notice is a home page. A real session death would end the instrumentation
                 // session, so this check drives the home controller directly; the session half is covered
@@ -150,7 +167,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
             if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
-            if (cardResetSuite) { if (cardResetScenario == 3) checkCardV016ResetUi(this) else checkCardResetUi(this,cardResetScenario); return }
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))

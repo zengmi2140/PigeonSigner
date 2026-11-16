@@ -20,6 +20,7 @@ import org.oms.signer.bindings.CardModel
  * session through the product path (which kills the process). No card command or secret crosses over.
  */
 internal const val CARD_INIT_STATUS = "cardinit-status.txt"
+internal const val CARD_RESET_STATUS = "cardreset-status.txt"
 
 private var sessionActivity: SessionActivity? = null
 private val sessionStarted = java.util.concurrent.CountDownLatch(1)

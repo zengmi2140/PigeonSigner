@@ -1,7 +1,6 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import org.oms.signer.bindings.CardChannel
@@ -78,22 +77,28 @@ internal fun isolateCardUiNfc(test: Instrumentation, activity: MainActivity): Re
     return platform
 }
 
-private lateinit var resetPlatform: ResetTestPlatform
+internal lateinit var resetPlatform: ResetTestPlatform
 
-fun checkCardResetUi(test: Instrumentation, scenario: Int) {
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+/** Waits for the session activity the entry instance started and opens the reset page. */
+internal fun openCardResetPage(test: Instrumentation): MainActivity {
+    val activity = awaitSessionActivity()
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
-    val host = activity.session
-    check(host.state.value.page == HostPage.HOME)
     resetPlatform = isolateCardUiNfc(test, activity)
-    ui.acknowledgeStartup()
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
-    ui.click("重置卡片")
-    ui.await { host.state.value.page == HostPage.CARD_RESET }
+    val deadline = SystemClock.elapsedRealtime() + 60_000
+    var state = activity.session.state.value
+    while (SystemClock.elapsedRealtime() < deadline) {
+        state = activity.session.state.value
+        if (state.page == HostPage.CARD_RESET) return activity
+        SystemClock.sleep(200)
+    }
+    error("session did not open card reset: page=${state.page} stage=${state.cardReset?.stage}")
+}
+
+fun checkCardResetUi(test: Instrumentation, scenario: Int) {
+    val activity = openCardResetPage(test)
+    val ui = UiActions(test)
+    val host = activity.session
     UiSnapshots.capture(test,"15-reset-entry")
     ui.seek("贴卡示意：将卡片靠近手机背面")
     ui.click("结束会话")
@@ -198,4 +203,5 @@ private fun readyReset(test: Instrumentation, summary: String) {
         putInt("pid", android.os.Process.myPid())
         putString("ready", "cardreset")
     })
+    writeSessionStatus(test, CARD_RESET_STATUS, summary)
 }

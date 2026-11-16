@@ -1,7 +1,6 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import org.oms.signer.bindings.CardChannel
@@ -231,23 +230,15 @@ private class V016ResetPort : org.oms.signer.session.CardResetPort {
 }
 
 fun checkCardV016ResetUi(test: Instrumentation) {
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val activity = openCardResetPage(test)
     val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
     val host = activity.session
-    val platform = isolateCardUiNfc(test, activity)
-    ui.acknowledgeStartup()
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
+    val platform = resetPlatform
     val port = V016ResetPort()
-    val factory = host.cardReset.javaClass.getDeclaredField("create").apply { isAccessible = true }
-    val replacement: () -> org.oms.signer.session.CardResetPort = { port }
-    factory.set(host.cardReset, replacement)
-    check(factory.get(host.cardReset) === replacement)
-    ui.click("重置卡片")
-    ui.await { host.state.value.page == HostPage.CARD_RESET }
+    // The flow is created by the session action, so replace the port it already holds.
+    val sessionField = host.cardReset.javaClass.getDeclaredField("session").apply { isAccessible = true }
+    sessionField.set(host.cardReset, port)
+    check(sessionField.get(host.cardReset) === port)
     fun tap(channel: ResetUiChannel = ResetUiChannel()) {
         ui.await { host.state.value.cardReset?.waitingForTap == true }
         ui.seek("贴卡示意：将卡片靠近手机背面")
@@ -277,6 +268,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     ui.seek("卡片已重置")
     check(port.writes == 1 && port.verifications == 0)
     test.sendStatus(1, Bundle().apply { putString("cardreset_checks", "PASS: 0.16 single-tap reset navigation with scripted port"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardreset") })
+    writeSessionStatus(test, CARD_RESET_STATUS, "PASS: 0.16 single-tap reset navigation with scripted port")
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
     ui.click("结束并退出")
