@@ -50,10 +50,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.SessionAction
+import org.oms.signer.sessionAction
 import org.oms.signer.camera.CameraCheckPreview
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
+import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.supportsCardFactoryReset
 import org.oms.signer.session.supportsPinFirstTap
@@ -65,6 +67,9 @@ import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.cardProtocolLabel
+import org.oms.signer.session.cardNfcMessage
 import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardErrorAction
 import org.oms.signer.session.hostErrorMessage
@@ -77,11 +82,11 @@ import org.oms.signer.ui.transaction.SigningScreen
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
 
 private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
-    HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
+    HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS)
 private val backPages = setOf(
-    HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
+    HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
@@ -163,6 +168,25 @@ internal fun SignerApp(
             }
         }
         onDispose { if (readCard) nfcReader.stop() }
+    }
+    val identifyView = state.cardIdentify
+    val readIdentifyCard = visible && state.foreground && state.page == HostPage.CARD_IDENTIFY &&
+        identifyView?.waitingForTap == true
+    DisposableEffect(nfcReader, readIdentifyCard, identifyView?.tapToken) {
+        if (readIdentifyCard) {
+            val token = identifyView.tapToken
+            nfcReader.start { channel: CardChannel ->
+                if (!nfcReader.transferChannel(channel)) channel.close()
+                else session.identifyCard(channel, token)
+            }
+        }
+        onDispose { if (readIdentifyCard) nfcReader.stop() }
+    }
+    val pendingLaunch = state.pendingSessionLaunch
+    LaunchedEffect(pendingLaunch, startSession) {
+        if (pendingLaunch == null || startSession == null) return@LaunchedEffect
+        val action = session.consumePendingSessionLaunch() ?: return@LaunchedEffect
+        startSession(action.sessionAction())
     }
     val initView = state.cardInit
     val resetView = state.cardReset
@@ -308,6 +332,7 @@ internal fun SignerApp(
                         }
                         HostPage.HOME -> HomePage(state, session, nfcState.availability, startSession)
                         HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
+                        HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession)
                         HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session, nfcState.availability)
@@ -397,7 +422,7 @@ internal fun SignerApp(
 
 private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "检查相机"
-    HostPage.CARD_TYPES, HostPage.CARD_VERSION -> null
+    HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
     HostPage.CARD_ACTIONS -> null
     HostPage.KEYCARD_REGISTRY -> "已登记的卡"
     HostPage.KEYCARD_DETAIL -> "卡片身份"
@@ -642,7 +667,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Spacer(Modifier.height(12.dp))
         ModeCard("Satochip", "多种单签账户与卡内密钥隔离", badge = "已适配", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            brandResource = org.oms.signer.R.drawable.brand_satochip, onClick = session::showCardVersions)
+            brandResource = org.oms.signer.R.drawable.brand_satochip, onClick = session::showSatochipActions)
         ModeCard("Keycard 4.0", "先贴卡核验身份", badge = "身份检查", brandResource = org.oms.signer.R.drawable.brand_keycard,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED) {
             session.showCardActions(org.oms.signer.bindings.CardModel.KEYCARD4)
@@ -653,14 +678,52 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 @Composable private fun CardVersionPage(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
         Spacer(Modifier.height(12.dp))
-        Title("选择 Satochip 版本")
-        Sub(cardEntryMessage(nfc, null) ?: "以下版本号指 Satochip 协议版本。")
+        Title("手动选择 Satochip 版本")
+        Sub(cardEntryMessage(nfc, null) ?: "只读识别没有成功。以下版本号指 Satochip 协议版本，选择后仍会在授权时复检。")
         ModeCard("Satochip 0.12", "Applet 0.5 · 三种 ECDSA 单签账户", badge = "当前支持", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            onClick = { session.showCardActions(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) })
+            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) })
         ModeCard("Satochip 0.16", "Applet 0.1 · ECDSA 与 Taproot 单签", badge = "当前支持", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            onClick = { session.showCardActions(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) })
+            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) })
+    }
+}
+
+@Composable private fun CardIdentifyPage(
+    state: HostState, session: SessionController, nfc: NfcAvailability, status: NfcReaderStatus,
+) {
+    val view = state.cardIdentify ?: return
+    val identified = view.identified
+    Page(foot = {
+        if (identified == null) {
+            if (view.waitingForTap) {
+                Primary("正在等待贴卡…", enabled = false, onClick = {})
+            } else {
+                Primary(if (view.notice == null) "贴卡识别" else "重新贴卡",
+                    enabled = !state.busy && nfc == NfcAvailability.ENABLED) { session.waitForCardIdentify() }
+            }
+            if (view.notice != null) {
+                Quiet("手动选择版本", enabled = !state.busy) { session.showCardVersionFallback() }
+            }
+            Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
+        } else {
+            Primary("继续", enabled = !state.busy, onClick = { session.continueCardIdentify() })
+            Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
+        }
+    }) {
+        Title("识别卡片版本")
+        if (identified == null) {
+            Sub(cardEntryMessage(nfc, null) ?: "将卡片贴近手机背部，只读识别 Satochip 协议版本。不会发送 PIN，也不会写卡。")
+            if (view.waitingForTap) Tiny(cardNfcMessage(status), center = true)
+            view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
+        } else {
+            Sub("已识别 ${cardProtocolLabel(identified)}")
+            HintCard(when (view.action) {
+                CardEntryAction.SIGN -> "只读识别完成，没有发送 PIN。继续后选择账户；首次贴卡时卡片身份尚未验证，PIN 会在未认证的通道中发送。"
+                CardEntryAction.INIT -> "只读识别完成，没有发送 PIN。继续进入初始化流程，为这张卡设置身份、PIN 与种子。"
+                CardEntryAction.RESET -> "只读识别完成，没有发送 PIN。继续进入恢复出厂，会先只读核对再执行重置。"
+            }, kind = HintKind.INFO)
+        }
     }
 }
 
@@ -678,25 +741,25 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         ModeCard("签名交易", if (keycard) "贴卡核验身份，再核对并签署交易" else "进入钱包，核对并签署交易",
             enabled = enabled, appIcon = IconKind.SIGN) {
             when {
-                startSession != null -> startSession(if (keycard) SessionAction.KEYCARD_SIGN else SessionAction.CARD_ACCOUNT)
+                keycard && startSession != null -> startSession(SessionAction.KEYCARD_SIGN)
                 keycard -> session.beginKeycardSign()
-                else -> session.showCardAccountSelection()
+                else -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             }
         }
         SymbolRow("✳", "初始化卡片", if (keycard) "识别卡片状态，再设置 PIN、钱包或身份" else "设置 PIN，准备并写入种子",
             enabled = enabled, onClick = {
                 when {
-                    startSession != null -> startSession(if (keycard) SessionAction.KEYCARD_MANAGE else SessionAction.CARD_INIT)
+                    keycard && startSession != null -> startSession(SessionAction.KEYCARD_MANAGE)
                     keycard -> session.beginKeycardManage()
-                    else -> session.beginCardInit(wordList)
+                    else -> session.beginCardAction(CardEntryAction.INIT, wordList)
                 }
             })
         if (supportsCardFactoryReset(model)) {
             SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = {
                 when {
-                    startSession != null -> startSession(if (keycard) SessionAction.KEYCARD_RESET else SessionAction.CARD_RESET)
+                    keycard && startSession != null -> startSession(SessionAction.KEYCARD_RESET)
                     keycard -> session.beginKeycardReset()
-                    else -> session.beginCardReset()
+                    else -> session.beginCardAction(CardEntryAction.RESET, wordList)
                 }
             })
         }

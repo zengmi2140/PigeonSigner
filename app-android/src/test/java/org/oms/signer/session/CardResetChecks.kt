@@ -32,15 +32,42 @@ private class ResetHost : CardResetHost {
     var publishes = 0
     var marker = false
     var failPrepare = false
+    var resolvedModel: org.oms.signer.bindings.CardModel? = null
     override fun checkOwner() = Unit
     override fun available() = true
     override fun publish(view: CardResetView) { publishes++ }
+    override fun resolveCardModel(model: org.oms.signer.bindings.CardModel) { resolvedModel = model }
     override fun prepareKeycardReset() { check(!failPrepare && !marker); marker = true }
     override fun finishKeycardReset(outcome: CardResetOutcome) { check(marker); marker = false }
     override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
         queue.add { done(runCatching(work)) }
     }
     fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
+}
+
+/** Resolves the protocol version on the inspect tap, like the FFI auto session. */
+private class AutoResetPort : CardResetPort {
+    private var step = CardResetStep.AWAITING_INSPECTION
+    private var resolved: org.oms.signer.bindings.CardModel? = null
+    private fun current() = CardResetProgress(step, 0u, CardResetOutcome.NOT_SENT, resolved,
+        if (resolved == null) 0u else 1u)
+    override fun inspect(channel: CardChannel, tagId: ByteArray): CardResetProgress {
+        channel.close()
+        resolved = org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
+        step = CardResetStep.AWAITING_CONFIRMATION
+        return current()
+    }
+    override fun confirm(backupConfirmed: Boolean): CardResetProgress {
+        check(backupConfirmed && step == CardResetStep.AWAITING_CONFIRMATION)
+        step = CardResetStep.AWAITING_RESET
+        return current()
+    }
+    override fun resetTap(channel: CardChannel, tagId: ByteArray) = current()
+    override fun verify(channel: CardChannel, tagId: ByteArray) = current()
+    override fun progress() = current()
+    override fun outcome() = CardResetOutcome.NOT_SENT
+    override fun cancel() = CardResetOutcome.NOT_SENT
+    override fun close() = Unit
 }
 
 private class ResetPort(private val model: org.oms.signer.bindings.CardModel = org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) : CardResetPort {
@@ -205,6 +232,22 @@ fun main() {
     tap(keycardFlow, keycardHost)
     check(keycardFlow.view.stage == CardResetStage.RESULT && keycardPort.writes == 1 && keycardPort.verifications == 1)
     keycardFlow.close()?.cancel()
+
+    // Auto reset resolves the version on the same read-only inspect tap, without an extra page.
+    val autoPort = AutoResetPort()
+    val autoHost = ResetHost()
+    val autoFlow = CardResetFlow({ autoPort }, autoHost, { autoHost.resolvedModel })
+    autoFlow.start()
+    check(autoFlow.view.model == null && autoFlow.view.totalSteps == 0) { "no version before the tap" }
+    autoFlow.waitForTap()
+    tap(autoFlow, autoHost)
+    check(autoFlow.view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    check(autoFlow.view.totalSteps == 1 && autoFlow.view.stage == CardResetStage.CONFIRM)
+    check(autoHost.resolvedModel == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    autoFlow.setBackupConfirmed(true); autoFlow.confirm(); autoHost.drain()
+    check(autoFlow.view.stage == CardResetStage.ROUNDS &&
+        autoFlow.view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) { "resolved model stays for later steps" }
+    autoFlow.close()?.cancel()
 
     val v16Failure = ResetPort(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16).also {
         it.failure = CardResetException.ChannelFailed()
@@ -437,9 +480,11 @@ private fun sessionLifecycleChecks() = runBlocking {
     check(backgroundExits == 1 && pending.state.value.page == HostPage.ENDED)
 
     val reset = SessionController(true, dispatcher, {})
+    // The first reset tap identifies the protocol version, then the blank check rereads it.
+    val status = byteArrayOf(0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90.toByte(), 0)
     val inspectReplies = java.util.ArrayDeque(listOf(
-        byteArrayOf(0x90.toByte(), 0),
-        byteArrayOf(0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90.toByte(), 0),
+        byteArrayOf(0x90.toByte(), 0), status,
+        byteArrayOf(0x90.toByte(), 0), status,
     ))
     val inspectChannel = object : CardChannel {
         override fun transmit(apdu: ByteArray) = inspectReplies.removeFirst()

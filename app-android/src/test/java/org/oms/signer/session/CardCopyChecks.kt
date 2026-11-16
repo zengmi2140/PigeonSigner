@@ -31,7 +31,9 @@ private const val SIGNING_DETAIL =
 
 private const val LOCKED_TAP_SUMMARY = "新的贴卡会先核对本会话锁定的卡片身份"
 
-private const val SESSION_LABEL = "本次会话 · Satochip 卡片"
+private const val SESSION_LABEL_012 = "本次会话 · Satochip 协议 0.12 / Applet 0.5"
+
+private const val SESSION_LABEL_016 = "本次会话 · Satochip 协议 0.16 / Applet 0.1"
 
 private const val APPLET_UNAVAILABLE =
     "没有检测到兼容的 Satochip Applet。本次通道已关闭，尚未发送 PIN；请确认卡片型号与 Applet。"
@@ -62,14 +64,20 @@ fun main() {
         }
         check(cardLockedTapSummary(model) == LOCKED_TAP_SUMMARY) { "$model locked-tap summary" }
         check(cardTrustDisclosure(model) == FIRST_TAP_DETAILS.subList(3, 5)) { "$model trust disclosure" }
-        check(cardSessionLabel(model) == SESSION_LABEL) { "$model session label" }
+        check(cardSessionLabel(model) == if (model == CardModel.SATOCHIP_V0_12) SESSION_LABEL_012 else SESSION_LABEL_016) {
+            "$model session label"
+        }
         check(cardAppletUnavailableMessage(model) == APPLET_UNAVAILABLE) { "$model applet message" }
         check(cardEntryMessage(NfcAvailability.NO_HARDWARE, model) == NO_NFC_WITH_MODEL) { "$model no-NFC message" }
     }
 
-    // Both Satochip models share one wording today; a divergence would be a deliberate product change.
+    // Both Satochip models share one wording until the read-only identification names the version.
     check(cardTrustDisclosure(CardModel.SATOCHIP_V0_12) == cardTrustDisclosure(CardModel.SATOCHIP_V0_16))
-    check(cardSessionLabel(CardModel.SATOCHIP_V0_12) == cardSessionLabel(CardModel.SATOCHIP_V0_16))
+    check(cardSessionLabel(CardModel.SATOCHIP_V0_12) != cardSessionLabel(CardModel.SATOCHIP_V0_16))
+    check(cardProtocolLabel(CardModel.SATOCHIP_V0_12) == "Satochip 协议 0.12 / Applet 0.5")
+    check(cardProtocolLabel(CardModel.SATOCHIP_V0_16) == "Satochip 协议 0.16 / Applet 0.1")
+    check(cardProtocolLabel(CardModel.KEYCARD4) == null)
+    check(supportsCardFactoryReset(null)) { "an unidentified Satochip can still start the auto reset" }
     check(cardAppletUnavailableMessage(CardModel.SATOCHIP_V0_12) == cardAppletUnavailableMessage(CardModel.SATOCHIP_V0_16))
 
     // Pages that run before a card type is chosen must not name a card family.

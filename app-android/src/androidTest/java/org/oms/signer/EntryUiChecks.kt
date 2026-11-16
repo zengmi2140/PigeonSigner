@@ -126,29 +126,17 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         "身份管理，查看、备份、恢复或删除本机卡片身份")
     ui.seek("身份管理，查看、备份、恢复或删除本机卡片身份")
     UiSnapshots.capture(test, "04-keycard-card-actions")
-    test.runOnMainSync { host.backToCardVersions() }
+    test.runOnMainSync { host.backFromCardActions() }
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     settle("Keycard 4.0，先贴卡核验身份")
-    test.runOnMainSync { host.showCardVersions() }
-    ui.await { host.state.value.page == HostPage.CARD_VERSION }
-    settle("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
-    test.runOnMainSync { host.showCardActions(CardModel.SATOCHIP_V0_16) }
+    // Satochip no longer asks for a version: the action entry identifies it with a read-only tap.
+    test.runOnMainSync { host.showSatochipActions() }
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     settle("签名交易，进入钱包，核对并签署交易")
     requireOrder("签名交易，进入钱包，核对并签署交易", "初始化卡片", "重置卡片")
     check(ui.find(test.uiAutomation.rootInActiveWindow,
         "身份管理，查看、备份、恢复或删除本机卡片身份") == null)
-    UiSnapshots.capture(test, "04-satochip-016-card-actions")
-    test.runOnMainSync { host.backToCardVersions() }
-    ui.await { host.state.value.page == HostPage.CARD_VERSION }
-    settle("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
-    test.runOnMainSync { host.showCardActions(CardModel.SATOCHIP_V0_12) }
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    settle("签名交易，进入钱包，核对并签署交易")
-    requireOrder("签名交易，进入钱包，核对并签署交易", "初始化卡片", "重置卡片")
-    check(ui.find(test.uiAutomation.rootInActiveWindow,
-        "身份管理，查看、备份、恢复或删除本机卡片身份") == null)
-    UiSnapshots.capture(test, "04-satochip-012-card-actions")
+    UiSnapshots.capture(test, "04-satochip-card-actions")
     return "PASS: entry menus, order and NFC-unavailable state for both card types"
 }
 

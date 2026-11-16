@@ -34,6 +34,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.oms.signer.session.Connectivity
+import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.sessionContentReady
@@ -154,12 +155,13 @@ open class MainActivity : ComponentActivity() {
         val action = sessionAction ?: return
         actionStarted = true
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
-        if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel))
+        if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel),
+            identified = action != SessionAction.CARD_RESET)
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
-            SessionAction.CARD_ACCOUNT -> session.showCardAccountSelection()
-            SessionAction.CARD_INIT -> session.beginCardInit(wordList)
-            SessionAction.CARD_RESET -> session.beginCardReset()
+            SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
+            SessionAction.CARD_INIT -> session.beginCardAction(CardEntryAction.INIT, wordList)
+            SessionAction.CARD_RESET -> session.beginCardAction(CardEntryAction.RESET, wordList)
             SessionAction.KEYCARD_REGISTRY -> session.showKeycardRegistry()
             SessionAction.KEYCARD_MANAGE -> session.beginKeycardManage()
             SessionAction.KEYCARD_OTHER -> session.beginKeycardVerify()
@@ -318,8 +320,9 @@ open class MainActivity : ComponentActivity() {
                     HostPage.CAMERA_CHECK -> session.showGuide()
                     HostPage.HOME, HostPage.GUIDE -> finish()
                     HostPage.CARD_TYPES -> session.backToHome()
-                    HostPage.CARD_VERSION -> session.backToCardTypes()
-                    HostPage.CARD_ACTIONS -> session.backToCardVersions()
+                    HostPage.CARD_IDENTIFY -> session.cancelCardIdentify()
+                    HostPage.CARD_VERSION -> session.leaveCardVersions()
+                    HostPage.CARD_ACTIONS -> session.backFromCardActions()
                     HostPage.KEYCARD_REGISTRY -> session.backFromKeycardRegistry()
                     HostPage.KEYCARD_MANAGE -> session.leaveKeycardManage()
                     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY -> session.showKeycardRegistry()

@@ -13,9 +13,17 @@ import android.os.PowerManager
 import android.os.RemoteException
 import android.provider.Settings
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.session.CardEntryAction
 
 /** Values passed between the public entry and a fresh session contain no wallet data. */
 internal enum class SessionAction { IMPORT, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET }
+
+/** Satochip entry actions still hand off a card-type-only action; the model rides in [HANDOFF_MODEL]. */
+internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
+    CardEntryAction.SIGN -> SessionAction.CARD_ACCOUNT
+    CardEntryAction.INIT -> SessionAction.CARD_INIT
+    CardEntryAction.RESET -> SessionAction.CARD_RESET
+}
 
 internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean,
     val initializationFinished: Boolean)

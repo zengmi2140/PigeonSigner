@@ -49,8 +49,16 @@ internal fun cardTrustDisclosure(model: CardModel): List<String> = when (model) 
     CardModel.KEYCARD4 -> listOf("先验证身份，再发送 PIN；手机仍负责审核交易并独立验签。")
 }
 
+/** Protocol and Applet versions as read from the card; null for a card type without a version pair. */
+internal fun cardProtocolLabel(model: CardModel): String? = when (model) {
+    CardModel.SATOCHIP_V0_12 -> "Satochip 协议 0.12 / Applet 0.5"
+    CardModel.SATOCHIP_V0_16 -> "Satochip 协议 0.16 / Applet 0.1"
+    CardModel.KEYCARD4 -> null
+}
+
 internal fun cardSessionLabel(model: CardModel): String = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> "本次会话 · Satochip 卡片"
+    CardModel.SATOCHIP_V0_12 -> "本次会话 · Satochip 协议 0.12 / Applet 0.5"
+    CardModel.SATOCHIP_V0_16 -> "本次会话 · Satochip 协议 0.16 / Applet 0.1"
     CardModel.KEYCARD4 -> "本次会话 · Keycard"
 }
 

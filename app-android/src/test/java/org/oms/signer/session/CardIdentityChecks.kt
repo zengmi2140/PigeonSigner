@@ -47,6 +47,7 @@ fun main() = runBlocking {
     check(!attempts.accepts(second)) { "a newer identity attempt must reject late callbacks" }
 
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    identifyEntryChecks(dispatcher)
     var exits = 0
     var controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
     suspend fun idle() = withTimeout(5000) {
@@ -60,15 +61,12 @@ fun main() = runBlocking {
     check(controller.state.value.accountSelection?.types == cardV012) { "0.12 card account types and order" }
     controller.leaveAccountSelection()
     check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.accountSelection == null)
-    // The version chosen on the entry page decides the list: 0.16 adds Taproot before P2WSH.
-    controller.backToCardVersions()
-    check(controller.state.value.page == HostPage.CARD_VERSION)
-    controller.showCardActions(CardModel.SATOCHIP_V0_16)
+    // The identified version decides the list: 0.16 adds Taproot before P2WSH.
+    controller.enterCardActions(CardModel.SATOCHIP_V0_16)
     controller.showCardAccountSelection()
     check(controller.state.value.accountSelection?.types == cardV016) { "0.16 card account types and order" }
     controller.leaveAccountSelection()
-    controller.backToCardVersions()
-    controller.showCardActions(CardModel.SATOCHIP_V0_12)
+    controller.enterCardActions(CardModel.SATOCHIP_V0_12)
     controller.showCardAccountSelection()
     check(controller.state.value.accountSelection?.types == cardV012) { "0.12 list returns after 0.16" }
     controller.applyAccountSelection(3u, AccountType.P2TR)
@@ -225,7 +223,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         var exits = 0
         val controller = SessionController(true, dispatcher, { exits++ })
         suspend fun idle() = withTimeout(10000) { while (controller.state.value.busy) delay(1) }
-        controller.showCardTypes(); controller.showCardVersions(); controller.showCardActions(CardModel.SATOCHIP_V0_16)
+        controller.enterCardActions(CardModel.SATOCHIP_V0_16)
         controller.showCardAccountSelection(); controller.applyAccountSelection(0u, AccountType.P2WPKH)
         check(controller.submitCardPin("123456".toByteArray()))
         controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardAttemptToken); idle()
@@ -306,7 +304,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         var raceExits = 0
         var restartNotices = 0
         val controller = SessionController(true, dispatcher, { raceExits++ }, onAccountRestartRequired = { restartNotices++ })
-        controller.showCardTypes(); controller.showCardVersions(); controller.showCardActions(CardModel.SATOCHIP_V0_16)
+        controller.enterCardActions(CardModel.SATOCHIP_V0_16)
         controller.showCardFirstTap(); check(controller.submitCardPin("123456".toByteArray()))
         controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardAttemptToken)
         withTimeout(10000) { while (controller.state.value.busy) delay(1) }
@@ -380,7 +378,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
 
         var backgroundExits = 0
         val background = SessionController(true, dispatcher, { backgroundExits++ })
-        background.showCardTypes(); background.showCardVersions(); background.showCardActions(CardModel.SATOCHIP_V0_16)
+        background.enterCardActions(CardModel.SATOCHIP_V0_16)
         background.showCardFirstTap(); check(background.submitCardPin("123456".toByteArray()))
         background.authorizeCardFirstUse(simulator.tap(), background.state.value.cardAttemptToken)
         withTimeout(10000) { while (background.state.value.busy) delay(1) }
@@ -410,7 +408,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         // The UI session PIN flag follows Rust's answer after a failed tap, not the error type.
         var pinExits = 0
         val pinFlow = SessionController(true, dispatcher, { pinExits++ })
-        pinFlow.showCardTypes(); pinFlow.showCardVersions(); pinFlow.showCardActions(CardModel.SATOCHIP_V0_16)
+        pinFlow.enterCardActions(CardModel.SATOCHIP_V0_16)
         pinFlow.showCardFirstTap(); check(pinFlow.submitCardPin("123456".toByteArray()))
         pinFlow.authorizeCardFirstUse(simulator.tap(), pinFlow.state.value.cardAttemptToken)
         withTimeout(10000) { while (pinFlow.state.value.busy) delay(1) }
@@ -450,4 +448,91 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
             ended.wallet == null && ended.cardIdentityKey == null) { "session end resets the whole card UI" }
         println("PASS: SessionEnded clears the UI session PIN; ending the session resets the card UI")
     }
+}
+
+/** The entry identifies the Satochip version with one read-only tap; only failure offers the manual page. */
+private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
+    suspend fun idle(controller: SessionController) = withTimeout(5000) {
+        while (controller.state.value.busy) delay(1)
+    }
+    val v016 = byteArrayOf(0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90.toByte(), 0)
+    val controller = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    controller.finishStartupRiskSave(true)
+    controller.showCardTypes()
+    controller.showSatochipActions()
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
+    check(controller.selectedCardModel == CardModel.SATOCHIP_V0_12) { "unidentified placeholder is not the result" }
+    controller.beginCardAction(CardEntryAction.SIGN, emptyList())
+    check(controller.state.value.page == HostPage.CARD_IDENTIFY)
+    check(controller.state.value.cardIdentify?.action == CardEntryAction.SIGN)
+    check(controller.continueCardIdentify() == null) { "nothing continues before identification" }
+    controller.waitForCardIdentify()
+    val token = checkNotNull(controller.state.value.cardIdentify?.tapToken)
+    check(controller.consumePendingSessionLaunch() == null) { "identification must not launch a session" }
+    val channel = SatochipSelectChannel(v016)
+    controller.identifyCard(channel, token)
+    idle(controller)
+    check(controller.state.value.cardIdentify?.identified == CardModel.SATOCHIP_V0_16)
+    check(controller.selectedCardModel == CardModel.SATOCHIP_V0_16)
+    check(channel.closes == 1) { "the identification channel is always closed" }
+    controller.showCardVersionFallback()
+    check(controller.state.value.page == HostPage.CARD_IDENTIFY) { "a result cannot fall back to the manual page" }
+    check(controller.continueCardIdentify() == null) { "the entry hands the action to the session process" }
+    check(controller.consumePendingSessionLaunch() == CardEntryAction.SIGN)
+    check(controller.consumePendingSessionLaunch() == null)
+
+    // Cancelled taps stay stale and cannot set a version.
+    controller.waitForCardIdentify()
+    val cancelled = checkNotNull(controller.state.value.cardIdentify?.tapToken)
+    controller.onCardAttemptCancelled()
+    check(controller.state.value.cardIdentify?.waitingForTap == false && controller.state.value.cardIdentify?.notice != null)
+    val late = SatochipSelectChannel(v016)
+    controller.identifyCard(late, cancelled)
+    idle(controller)
+    check(late.closes == 1 && controller.state.value.cardIdentify?.identified == CardModel.SATOCHIP_V0_16)
+
+    // A failed identification is the only route to the manual version page.
+    val failed = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    failed.finishStartupRiskSave(true)
+    failed.showCardTypes()
+    failed.showSatochipActions()
+    failed.beginCardAction(CardEntryAction.INIT, emptyList())
+    failed.waitForCardIdentify()
+    failed.identifyCard(SatochipSelectChannel(byteArrayOf(0x6a, 0x82.toByte())),
+        checkNotNull(failed.state.value.cardIdentify?.tapToken))
+    idle(failed)
+    check(failed.state.value.page == HostPage.CARD_IDENTIFY && failed.state.value.cardIdentify?.identified == null)
+    check(!failed.state.value.cardIdentify?.notice.isNullOrBlank()) { "a failed identification explains itself" }
+    check(failed.continueCardIdentify() == null)
+    failed.showCardVersionFallback()
+    check(failed.state.value.page == HostPage.CARD_VERSION)
+    failed.chooseCardVersion(CardModel.SATOCHIP_V0_12)
+    check(failed.state.value.page == HostPage.CARD_ACTIONS && failed.selectedCardModel == CardModel.SATOCHIP_V0_12)
+    failed.beginCardAction(CardEntryAction.INIT, emptyList())
+    check(failed.state.value.page == HostPage.CARD_ACTIONS)
+    check(failed.consumePendingSessionLaunch() == CardEntryAction.INIT)
+
+    // Cancelling the identification page returns to the actions without a model.
+    val cancelledPage = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    cancelledPage.finishStartupRiskSave(true)
+    cancelledPage.showCardTypes()
+    cancelledPage.showSatochipActions()
+    cancelledPage.beginCardAction(CardEntryAction.RESET, emptyList())
+    check(cancelledPage.state.value.page == HostPage.CARD_ACTIONS) { "reset identifies inside its own flow" }
+    println("PASS: read-only identification locks the protocol version, stale taps are dropped and only failure offers the manual page")
+}
+
+private class SatochipSelectChannel(private val response: ByteArray) : CardChannel {
+    var closes = 0
+    override fun transmit(apdu: ByteArray): ByteArray = response
+    override fun isConnected(): Boolean = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() { closes++ }
+}
+
+/** The session process receives the model from the handoff after the entry identified it. */
+private fun SessionController.enterCardActions(model: CardModel) {
+    if (!state.value.startupRiskAcknowledged) finishStartupRiskSave(true)
+    restoreCardActions(model)
+    check(state.value.page == HostPage.CARD_ACTIONS) { "card actions for $model" }
 }

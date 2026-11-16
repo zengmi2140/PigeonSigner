@@ -550,7 +550,6 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     val host = home.session
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
     val message = "初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
