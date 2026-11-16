@@ -76,7 +76,27 @@ pub struct FactoryResetSession {
     active: Mutex<Option<Arc<Tap>>>,
     ended: AtomicBool,
     outcome: AtomicU8,
-    profile: CardProfile,
+    /// Zero until an auto session reads the card; a fixed session expects the given profile.
+    profile: AtomicU8,
+}
+
+const PROFILE_UNRESOLVED: u8 = 0;
+const PROFILE_V0_12: u8 = 1;
+const PROFILE_V0_16: u8 = 2;
+
+fn profile_value(profile: CardProfile) -> u8 {
+    match profile {
+        CardProfile::V0_12 => PROFILE_V0_12,
+        CardProfile::V0_16 => PROFILE_V0_16,
+    }
+}
+
+fn profile_from_value(value: u8) -> Option<CardProfile> {
+    match value {
+        PROFILE_V0_12 => Some(CardProfile::V0_12),
+        PROFILE_V0_16 => Some(CardProfile::V0_16),
+        _ => None,
+    }
 }
 
 impl Default for FactoryResetSession {
@@ -91,6 +111,15 @@ impl FactoryResetSession {
     }
 
     pub fn new_for_profile(profile: CardProfile) -> Self {
+        Self::with_profile(profile_value(profile))
+    }
+
+    /// The profile is resolved by the read-only identification inside the first `inspect` tap.
+    pub fn new_auto() -> Self {
+        Self::with_profile(PROFILE_UNRESOLVED)
+    }
+
+    fn with_profile(profile: u8) -> Self {
         Self {
             state: Mutex::new(State {
                 step: FactoryResetStep::AwaitingInspection,
@@ -100,7 +129,7 @@ impl FactoryResetSession {
             active: Mutex::new(None),
             ended: AtomicBool::new(false),
             outcome: AtomicU8::new(FactoryResetOutcome::NotSent as u8),
-            profile,
+            profile: AtomicU8::new(profile),
         }
     }
 
@@ -111,8 +140,17 @@ impl FactoryResetSession {
         Ok(self.state.try_lock().map_err(lock_error)?.step)
     }
 
-    pub fn profile(&self) -> CardProfile {
-        self.profile
+    /// None until an auto session completed its read-only identification.
+    pub fn profile(&self) -> Option<CardProfile> {
+        profile_from_value(self.profile.load(Ordering::SeqCst))
+    }
+
+    fn set_profile(&self, profile: CardProfile) {
+        self.profile.store(profile_value(profile), Ordering::SeqCst);
+    }
+
+    fn require_profile(&self) -> Result<CardProfile, FactoryResetError> {
+        self.profile().ok_or(FactoryResetError::NotReady)
     }
 
     pub fn completed_rounds(&self) -> Result<u8, FactoryResetError> {
@@ -145,7 +183,16 @@ impl FactoryResetSession {
             if state.step != FactoryResetStep::AwaitingInspection {
                 return Err(FactoryResetError::NotReady);
             }
-            let blank = if self.profile == CardProfile::V0_16 {
+            let profile = match self.profile() {
+                Some(profile) => profile,
+                None => {
+                    // Read-only identification: no PIN, no secure channel, no write.
+                    let profile = crate::profile::identify(tap).map_err(reset_satochip_error)?;
+                    self.set_profile(profile);
+                    profile
+                }
+            };
+            let blank = if profile == CardProfile::V0_16 {
                 let status = self.select_v016(tap)?;
                 if !status.setup && !status.seeded {
                     true
@@ -220,7 +267,7 @@ impl FactoryResetSession {
             if state.step != FactoryResetStep::AwaitingReset {
                 return Err(FactoryResetError::NotReady);
             }
-            if self.profile == CardProfile::V0_16 {
+            if self.require_profile()? == CardProfile::V0_16 {
                 return self.reset_v016(state, tap, random);
             }
             let result = (|| {
@@ -267,7 +314,7 @@ impl FactoryResetSession {
             ) {
                 return Err(FactoryResetError::NotReady);
             }
-            let blank = if self.profile == CardProfile::V0_16 {
+            let blank = if self.require_profile()? == CardProfile::V0_16 {
                 let status = self.select_v016(tap)?;
                 !status.setup && !status.seeded
             } else {

@@ -38,7 +38,8 @@ pub struct CardResetProgress {
     pub step: CardResetStep,
     pub completed_rounds: u8,
     pub outcome: CardResetOutcome,
-    pub model: CardModel,
+    /// Null until an auto Satochip session identified the protocol version.
+    pub model: Option<CardModel>,
     pub total_steps: u8,
 }
 
@@ -78,18 +79,19 @@ enum ResetBackend {
 }
 
 impl ResetBackend {
-    fn model(&self) -> CardModel {
+    fn model(&self) -> Option<CardModel> {
         match self {
-            Self::Satochip(card) => model_from_profile(card.profile()),
-            Self::Keycard(_) => CardModel::Keycard4,
+            Self::Satochip(card) => card.profile().map(model_from_profile),
+            Self::Keycard(_) => Some(CardModel::Keycard4),
         }
     }
 
     fn total_steps(&self) -> u8 {
         match self {
             Self::Satochip(card) => match card.profile() {
-                oms_signer_satochip::CardProfile::V0_12 => 5,
-                oms_signer_satochip::CardProfile::V0_16 => 1,
+                Some(oms_signer_satochip::CardProfile::V0_12) => 5,
+                Some(oms_signer_satochip::CardProfile::V0_16) => 1,
+                None => 0,
             },
             Self::Keycard(_) => 1,
         }
@@ -183,6 +185,12 @@ impl CardResetSession {
             }
         };
         Ok(Self::from_backend(backend))
+    }
+
+    /// Satochip reset that resolves the protocol version during the first read-only inspect tap.
+    #[uniffi::constructor]
+    pub fn new_auto() -> Arc<Self> {
+        Self::from_backend(ResetBackend::Satochip(FactoryResetSession::new_auto()))
     }
 
     #[uniffi::constructor]

@@ -19,9 +19,12 @@ internal interface CardResetPort : AutoCloseable {
     fun cancel(): CardResetOutcome
 }
 
-internal class FfiCardResetPort(model: CardModel, identity: ByteArray? = null) : CardResetPort {
-    private val session = if (model == CardModel.KEYCARD4) CardResetSession.newForKeycard(requireNotNull(identity))
-        else CardResetSession.newForModel(model)
+internal class FfiCardResetPort(model: CardModel?, identity: ByteArray? = null) : CardResetPort {
+    private val session = when (model) {
+        null -> CardResetSession.newAuto()
+        CardModel.KEYCARD4 -> CardResetSession.newForKeycard(requireNotNull(identity))
+        else -> CardResetSession.newForModel(model)
+    }
     override fun inspect(channel: CardChannel, tagId: ByteArray) = session.inspect(CardChannelAdapter(channel), tagId)
     override fun confirm(backupConfirmed: Boolean) = session.confirm(backupConfirmed)
     override fun resetTap(channel: CardChannel, tagId: ByteArray) = session.resetTap(CardChannelAdapter(channel), tagId)
@@ -37,6 +40,8 @@ internal interface CardResetHost {
     fun available(): Boolean
     fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
     fun publish(view: CardResetView)
+    /** The auto session identified the profile during its inspect tap; later steps and the label use it. */
+    fun resolveCardModel(model: CardModel) = Unit
     fun prepareKeycardReset() { error("Keycard reset marker unavailable") }
     fun finishKeycardReset(outcome: CardResetOutcome) = Unit
 }
@@ -45,11 +50,12 @@ private class PendingResetUnavailable : Exception()
 
 enum class CardResetStage { IDENTIFY, CONFIRM, ROUNDS, VERIFY, RESULT, STOPPED }
 
+/** The model stays null until an auto session reads it on the identification tap. */
 data class CardResetView(
     val stage: CardResetStage = CardResetStage.IDENTIFY,
     val rounds: Int = 0,
-    val model: CardModel = CardModel.SATOCHIP_V0_12,
-    val totalSteps: Int = 5,
+    val model: CardModel? = null,
+    val totalSteps: Int = 0,
     val backupConfirmed: Boolean = false,
     val waitingForTap: Boolean = false,
     val removed: Boolean = false,
@@ -63,7 +69,7 @@ data class CardResetView(
 class CardResetFlow internal constructor(
     private val create: () -> CardResetPort,
     private val host: CardResetHost,
-    private val model: () -> CardModel = { CardModel.SATOCHIP_V0_12 },
+    private val model: () -> CardModel? = { CardModel.SATOCHIP_V0_12 },
 ) {
     var view = CardResetView()
         private set
@@ -195,7 +201,9 @@ class CardResetFlow internal constructor(
             CardResetStep.ALREADY_BLANK, CardResetStep.COMPLETED -> CardResetStage.RESULT
             CardResetStep.ENDED -> CardResetStage.STOPPED
         }
-        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), model = progress.model,
+        val resolved = progress.model
+        if (resolved != null && model() == null) host.resolveCardModel(resolved)
+        publish(view.copy(stage = stage, rounds = progress.completedRounds.toInt(), model = resolved ?: view.model,
             totalSteps = progress.totalSteps.toInt(), outcome = progress.outcome,
             alreadyBlank = progress.step == CardResetStep.ALREADY_BLANK,
             notice = if (progress.step == CardResetStep.NOT_BLANK) "卡片仍已设置，尚未核实恢复出厂。可再次只读检查，或结束后重新识别；不会自动续擦。" else null))

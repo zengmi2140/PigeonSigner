@@ -79,6 +79,54 @@ fn ready() -> FactoryResetSession {
 }
 
 #[test]
+fn auto_reset_identifies_a_v012_profile_in_the_first_inspect_tap() {
+    let session = FactoryResetSession::new_auto();
+    assert_eq!(session.profile(), None);
+    let status = hex(vectors()["states"]["seeded"].as_str().unwrap());
+    let mut seeded = status.clone();
+    seeded.extend_from_slice(&[0x90, 0]);
+    let channel = Channel::new(vec![vec![0x90, 0], seeded.clone(), vec![0x90, 0], seeded]);
+    assert_eq!(
+        session.inspect(channel.clone()),
+        Ok(FactoryResetStep::AwaitingConfirmation)
+    );
+    assert_eq!(session.profile(), Some(crate::CardProfile::V0_12));
+    let commands = channel.commands.lock().unwrap();
+    assert_eq!(commands.len(), 4);
+    assert_eq!(commands[1][..2], [0xB0, 0x3C]);
+    assert_eq!(commands[3][..2], [0xB0, 0x3C]);
+    assert_eq!(channel.closed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn auto_reset_reads_a_v016_profile_on_the_same_inspect_tap() {
+    let session = FactoryResetSession::new_auto();
+    assert_eq!(session.profile(), None);
+    let vectors = v016_vectors();
+    let blank = vectors["states"]["blank"].as_str().unwrap();
+    let channel = Channel::new(vec![v016_response(blank), v016_response(blank)]);
+    assert_eq!(
+        session.inspect(channel.clone()),
+        Ok(FactoryResetStep::AlreadyBlank)
+    );
+    assert_eq!(session.profile(), Some(crate::CardProfile::V0_16));
+    assert_eq!(channel.commands.lock().unwrap().len(), 2);
+    assert_eq!(channel.closed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn auto_reset_rejects_an_unknown_profile_without_setting_one() {
+    let session = FactoryResetSession::new_auto();
+    let channel = Channel::new(vec![vec![0x6a, 0x82]]);
+    assert_eq!(
+        session.inspect(channel.clone()),
+        Err(FactoryResetError::AppletUnavailable)
+    );
+    assert_eq!(session.profile(), None);
+    assert_eq!(channel.closed.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn factory_reset_replays_five_rounds_and_checks_blank_on_a_separate_tap() {
     let session = ready();
     for (i, response) in vectors()["round_responses"]

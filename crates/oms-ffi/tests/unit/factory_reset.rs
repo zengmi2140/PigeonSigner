@@ -127,10 +127,46 @@ fn reset_ffi_decline_and_transport_failure_never_rearm_reset() {
 }
 
 #[test]
+fn reset_ffi_auto_identifies_the_profile_on_the_inspect_tap() {
+    let session = CardResetSession::new_auto();
+    let progress = session.progress().unwrap();
+    assert_eq!(progress.model, None);
+    assert_eq!(progress.total_steps, 0);
+    assert_eq!(progress.step, CardResetStep::AwaitingInspection);
+    let (channel, calls) = channel(vec![
+        vec![0x90, 0],
+        vec![0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90, 0],
+        vec![0x90, 0],
+        vec![0, 12, 0, 5, 5, 1, 1, 1, 0, 1, 1, 1, 0x90, 0],
+    ]);
+    let progress = session.inspect(channel, vec![1, 2, 3, 4]).unwrap();
+    assert_eq!(progress.model, Some(crate::CardModel::SatochipV0_12));
+    assert_eq!(progress.total_steps, 5);
+    assert_eq!(progress.step, CardResetStep::AwaitingConfirmation);
+    assert_eq!(calls.lock().unwrap().commands.len(), 4);
+    assert_eq!(calls.lock().unwrap().closes, 1);
+}
+
+#[test]
+fn reset_ffi_auto_reads_v016_without_an_extra_tap() {
+    let session = CardResetSession::new_auto();
+    let status = vec![
+        0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90, 0,
+    ];
+    let (channel, calls) = channel(vec![status.clone(), status]);
+    let progress = session.inspect(channel, vec![1]).unwrap();
+    assert_eq!(progress.model, Some(crate::CardModel::SatochipV0_16));
+    assert_eq!(progress.total_steps, 1);
+    assert_eq!(progress.step, CardResetStep::AlreadyBlank);
+    assert_eq!(calls.lock().unwrap().commands.len(), 2);
+    assert_eq!(calls.lock().unwrap().closes, 1);
+}
+
+#[test]
 fn reset_profile_progress_and_target_guard_apply_to_v016() {
     let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_16).unwrap();
     let progress = session.progress().unwrap();
-    assert_eq!(progress.model, crate::CardModel::SatochipV0_16);
+    assert_eq!(progress.model, Some(crate::CardModel::SatochipV0_16));
     assert_eq!(progress.total_steps, 1);
     let legacy = CardResetSession::new();
     assert_eq!(legacy.progress().unwrap().total_steps, 5);
@@ -172,7 +208,7 @@ fn keycard_ident_response(select: &[u8]) -> Vec<u8> {
 fn keycard_reset_dispatch_reports_its_own_profile() {
     let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
     let progress = session.progress().unwrap();
-    assert_eq!(progress.model, crate::CardModel::Keycard4);
+    assert_eq!(progress.model, Some(crate::CardModel::Keycard4));
     assert_eq!(progress.total_steps, 1);
     assert_eq!(progress.completed_rounds, 0);
     assert_eq!(progress.step, CardResetStep::AwaitingInspection);

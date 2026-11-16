@@ -1082,6 +1082,8 @@ external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_agai
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_auto(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_keycard(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_model(
@@ -1200,6 +1202,8 @@ external fun uniffi_oms_ffi_fn_clone_cardresetsession(`handle`: Long,uniffi_out_
 external fun uniffi_oms_ffi_fn_free_cardresetsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new(uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_auto(uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_cardresetsession_new_for_keycard(`identity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -2230,6 +2234,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new() != 12046) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_auto() != 59099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_keycard() != 7093) {
@@ -5103,6 +5110,20 @@ open class CardResetSession: Disposable, AutoCloseable, CardResetSessionInterfac
 
 
     companion object {
+
+    /**
+     * Satochip reset that resolves the protocol version during the first read-only inspect tap.
+     */ fun `newAuto`(): CardResetSession {
+            return FfiConverterTypeCardResetSession.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardresetsession_new_auto(
+
+        _status)
+}
+    )
+    }
+
+
 
     @Throws(CardResetException::class) fun `newForKeycard`(`identity`: kotlin.ByteArray): CardResetSession {
             return FfiConverterTypeCardResetSession.lift(
@@ -10540,7 +10561,10 @@ data class CardResetProgress (
     ,
     var `outcome`: CardResetOutcome
     ,
-    var `model`: CardModel
+    /**
+     * Null until an auto Satochip session identified the protocol version.
+     */
+    var `model`: CardModel?
     ,
     var `totalSteps`: kotlin.UByte
 
@@ -10562,7 +10586,7 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.read(buf),
             FfiConverterUByte.read(buf),
             FfiConverterTypeCardResetOutcome.read(buf),
-            FfiConverterTypeCardModel.read(buf),
+            FfiConverterOptionalTypeCardModel.read(buf),
             FfiConverterUByte.read(buf),
         )
     }
@@ -10571,7 +10595,7 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.allocationSize(value.`step`) +
             FfiConverterUByte.allocationSize(value.`completedRounds`) +
             FfiConverterTypeCardResetOutcome.allocationSize(value.`outcome`) +
-            FfiConverterTypeCardModel.allocationSize(value.`model`) +
+            FfiConverterOptionalTypeCardModel.allocationSize(value.`model`) +
             FfiConverterUByte.allocationSize(value.`totalSteps`)
     )
 
@@ -10579,7 +10603,7 @@ public object FfiConverterTypeCardResetProgress: FfiConverterRustBuffer<CardRese
             FfiConverterTypeCardResetStep.write(value.`step`, buf)
             FfiConverterUByte.write(value.`completedRounds`, buf)
             FfiConverterTypeCardResetOutcome.write(value.`outcome`, buf)
-            FfiConverterTypeCardModel.write(value.`model`, buf)
+            FfiConverterOptionalTypeCardModel.write(value.`model`, buf)
             FfiConverterUByte.write(value.`totalSteps`, buf)
     }
 }
@@ -14463,6 +14487,38 @@ public object FfiConverterOptionalTypeCardInitError: FfiConverterRustBuffer<Card
         } else {
             buf.put(1)
             FfiConverterTypeCardInitError.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCardModel: FfiConverterRustBuffer<CardModel?> {
+    override fun read(buf: ByteBuffer): CardModel? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardModel.read(buf)
+    }
+
+    override fun allocationSize(value: CardModel?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardModel.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardModel?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardModel.write(value, buf)
         }
     }
 }
