@@ -14,7 +14,7 @@ application_id, _ = application_ids()
 component = instrumentation_component()
 
 mode = sys.argv[1]
-suites = ('camera', 'account', 'review', 'signing', 'singlesig', 'cardinit', 'cardreset',
+suites = ('camera', 'account', 'review', 'signing', 'singlesig', 'multisig', 'cardinit', 'cardreset',
     'keycardregistry', 'keycardsetup', 'keycardcredentials', 'keycardwallet', 'keycardunknown',
     'keycardmanage', 'keycardentropy')
 assert mode in ('exit', 'background', 'typed', 'matrix') + suites
@@ -44,7 +44,13 @@ for line in process.stdout:
 code = process.wait(timeout=5)
 assert pid is not None and ready is not None, 'test did not reach the real termination action'
 assert not any('host watchdog' in line or 'result=FAIL' in line for line in lines), 'host test failed'
-check = subprocess.run(adb + ['shell', 'pidof', application_id], capture_output=True, text=True)
+# The entry process can outlive the instrumentation result for a moment while it shuts down.
+shutdown_deadline = time.monotonic() + 8
+while True:
+    check = subprocess.run(adb + ['shell', 'pidof', application_id], capture_output=True, text=True)
+    if not check.stdout.strip() or time.monotonic() > shutdown_deadline:
+        break
+    time.sleep(0.5)
 assert not check.stdout.strip(), 'app process survived or restarted: ' + check.stdout
 crash = subprocess.run(adb + ['logcat', '-d', '-b', 'crash', '--pid=' + str(pid)], capture_output=True, text=True, check=True)
 assert 'FATAL EXCEPTION' not in crash.stdout and 'Fatal signal' not in crash.stdout, 'app crashed during termination'
