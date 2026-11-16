@@ -129,6 +129,6 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putString("single_sig_checks","PASS: $name native type selection, account 0/1 export, receive/change lookup, three verified signatures, QR codec roundtrip and stale request/cancel checks; optical/NFC untested")
         putInt("pid",android.os.Process.myPid());putString("ready","singlesig")
     })
-    ui.click("结束会话");ui.click("结束并退出")
+    ui.click("结束会话");ui.click("结束并返回")
     SystemClock.sleep(15000);error("single-sig process survived shutdown")
 }

@@ -175,6 +175,28 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
+            if (lifecycleSuite) {
+                // Entry and permissions checks are home pages; every other lifecycle case needs a real
+                // secret session, so the entry starts it and the session instance runs the case.
+                val homeSide = lifecycleOperation in setOf("permissions", "entry")
+                if (homeSide) {
+                    if (sessionProcess) return
+                    checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
+                    finish(Activity.RESULT_OK, result)
+                    return
+                }
+                if (sessionProcess) {
+                    checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
+                    return
+                }
+                val home = startEntryHome(this)
+                when (lifecyclePhase) {
+                    7 -> launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
+                    6 -> launchSessionFromHome(home, SessionAction.CARD_ACCOUNT, CardModel.SATOCHIP_V0_16)
+                    else -> launchSessionFromHome(home, SessionAction.IMPORT, null)
+                }
+                holdForSessionDeath(this.targetContext)
+            }
             // Every other suite belongs to the entry process; the session copy must stay idle and
             // must not finish the shared instrumentation session.
             if (sessionProcess) return
@@ -191,7 +213,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
-            if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (multisigSuite) {checkMultisigUi(this);return}
             if (singleSigCase >= 0) {checkSingleSigUi(this,singleSigCase);return}

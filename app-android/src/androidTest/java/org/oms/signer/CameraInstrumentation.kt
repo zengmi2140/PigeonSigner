@@ -135,7 +135,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     })
     writeSessionStatus(test, CAMERA_STATUS, summary)
     test.runOnMainSync {activity.session.requestEnd()}
-    click("结束并退出")
+    click("结束并返回")
     SystemClock.sleep(15000)
     error("camera session process survived explicit shutdown")
 }

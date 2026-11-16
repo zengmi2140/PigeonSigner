@@ -101,6 +101,22 @@ internal fun clearSessionStatus(test: Instrumentation, statusFile: String) {
     test.targetContext.filesDir.resolve(statusFile).delete()
 }
 
+/**
+ * Entry side: keeps the one-use handoff alive while the session runs, then exits so the package has no
+ * surviving process once the session ends.
+ */
+internal fun holdForSessionDeath(context: android.content.Context): Nothing {
+    val started = SystemClock.elapsedRealtime()
+    while (!context.sessionProcessRunning()) {
+        check(SystemClock.elapsedRealtime() - started < 10_000) { "the session process did not start" }
+        SystemClock.sleep(100)
+    }
+    while (context.sessionProcessRunning()) SystemClock.sleep(200)
+    SystemClock.sleep(500)
+    android.os.Process.killProcess(android.os.Process.myPid())
+    error("entry process survived session death")
+}
+
 /** Written before the session ends; the entry instance reads it after the process dies. */
 internal fun writeSessionStatus(test: Instrumentation, statusFile: String, summary: String) {
     runCatching { test.targetContext.filesDir.resolve(statusFile).writeText(summary) }

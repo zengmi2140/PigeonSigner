@@ -208,7 +208,7 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val host = activity.session
     ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用于无真实资金") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并返回")==null)
     UiSnapshots.capture(test,"12-initialization")
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
     ports.isAccessible = true

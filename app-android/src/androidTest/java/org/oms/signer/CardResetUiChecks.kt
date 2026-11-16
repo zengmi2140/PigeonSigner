@@ -116,7 +116,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     ui.seek("恢复原钱包需要助记词和原密码短语（如使用）。")
     ui.seek("请使用刚才识别的同一张卡。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "确认重置卡片") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并退出")==null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并返回")==null)
     UiSnapshots.capture(test,"15-reset-confirm")
     ui.click("我已备份，开始重置")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }

@@ -230,7 +230,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     test.runOnMainSync{host.requestEnd()}
     ui.seek("结束本次会话？")
     UiSnapshots.capture(test,"31-end-session")
-    ui.click("结束并退出")
+    ui.click("结束并返回")
     android.os.SystemClock.sleep(15000)
     error("word layout process survived shutdown")
 }

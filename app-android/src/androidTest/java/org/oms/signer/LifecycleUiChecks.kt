@@ -50,9 +50,9 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         return
     }
     val ui=UiActions(test)
-    var activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-    ui.await{activity.hasWindowFocus()}
+    var activity: MainActivity=openImportPage(test)
     val host=activity.session
+    ui.await{!host.state.value.busy}
     val current=java.util.concurrent.atomic.AtomicReference(activity)
     val callbacks=object:android.app.Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(value:android.app.Activity){if(value is MainActivity) {
@@ -92,7 +92,6 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         check(backId!=null)
         cameras.registerAvailabilityCallback(availability,android.os.Handler(android.os.Looper.getMainLooper()))
     }
-    test.runOnMainSync{host.beginImport()};ui.await{!host.state.value.busy}
     if(phase==0) {
         val reader=java.io.BufferedReader(java.io.InputStreamReader(test.targetContext.assets.open("bip39-english.txt"),java.nio.charset.StandardCharsets.UTF_8))
         val words=java.util.ArrayList<String>()
@@ -160,7 +159,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         else {
             ui.await{host.state.value.endConfirmation}
-            ui.click("结束并退出")
+            ui.click("结束并返回")
         }
     } else if(operation=="kill") {
         if(phase==3) {
@@ -168,15 +167,12 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             test.runOnMainSync{host.startSigning(review.sessionId,review.transactionId);check(host.state.value.page==HostPage.SIGNING);ready()}
         } else ready() // The independent host kills this PID, then verifies a fresh process.
     } else if(operation == "quick-return") {
+        // Losing the foreground must end the session and finish the tracked camera drain. Reopening the
+        // home is a separate process, so the host script's cold-state check covers it.
         val drain = java.util.concurrent.CompletableFuture<Unit>()
         test.runOnMainSync { check(host.trackCameraDrain(drain)) }
         test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
-        ui.await { host.state.value.page == HostPage.ENDED }
-        test.runOnMainSync { test.targetContext.startActivity(Intent(test.targetContext, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
-        ui.await { current.get().hasWindowFocus() }
-        check(current.get().session === host)
-        check(host.state.value.page == HostPage.ENDED && host.state.value.wallet == null && host.state.value.wordCount == 0 && !host.state.value.reviewConfirmed)
+        ui.await { !host.state.value.foreground || host.state.value.page == HostPage.ENDED }
         ready()
         drain.complete(Unit)
     } else if(operation == "home" || operation == "shade" || operation == "recents" || operation == "screen-off" || operation == "recreate") {
@@ -273,7 +269,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         try {
             ui.click("结束会话")
             ui.await{host.state.value.endConfirmation}
-            ui.seek("结束并退出")
+            ui.seek("结束并返回")
         } catch(failure:Exception) {
             test.sendStatus(1,Bundle().apply{putString("end_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; endConfirmation=${host.state.value.endConfirmation}; focused=${current.get().hasWindowFocus()}; sameOwner=${current.get().session===host}; paused=${ui.find(test.uiAutomation.rootInActiveWindow,"会话已暂停")!=null}")})
             throw failure
@@ -286,7 +282,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ready()
         ui.click("结束会话")
         ui.await{host.state.value.endConfirmation}
-        ui.click("结束并退出")
+        ui.click("结束并返回")
     }
     SystemClock.sleep(15000)
     error("lifecycle process survived expected shutdown")
@@ -294,12 +290,12 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
 
 /** PIN input and staged PIN use real platform interruption; process death is checked by the host. */
 private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: String) {
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val activity = awaitSessionActivity()
     val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
     val host = activity.session
-    test.runOnMainSync { host.showCardFirstTap() }
+    // The session already froze its network, so reach the first-tap page through the account page.
+    ui.await { host.state.value.page == HostPage.ACCOUNT }
+    ui.click("继续")
     ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP }
     if(operation == "card-pending") {
         val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)

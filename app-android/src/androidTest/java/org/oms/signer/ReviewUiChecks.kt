@@ -106,6 +106,6 @@ fun checkReviewUi(test: Instrumentation) {
     writeSessionStatus(test, REVIEW_STATUS, summary)
     ui.click("结束会话")
     ui.await{host.state.value.endConfirmation}
-    ui.click("结束并退出")
+    ui.click("结束并返回")
     SystemClock.sleep(15000);error("review process survived shutdown")
 }

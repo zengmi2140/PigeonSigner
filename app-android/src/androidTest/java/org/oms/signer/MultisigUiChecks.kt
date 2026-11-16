@@ -109,7 +109,7 @@ fun checkMultisigUi(test: Instrumentation) {
     })
     ui.click("完成")
     ui.click("结束会话")
-    ui.click("结束并退出")
+    ui.click("结束并返回")
     SystemClock.sleep(15000)
     error("session did not end")
 }
