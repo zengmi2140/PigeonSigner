@@ -118,6 +118,22 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK, result)
                 return
             }
+            if (singleSigCase >= 0 || multisigSuite) {
+                // Both run seed sessions, so the entry starts the import session and the session drives it.
+                val statusFile = if (multisigSuite) MULTISIG_STATUS else SINGLESIG_STATUS
+                if (sessionProcess) {
+                    runInSession(this, statusFile) {
+                        if (multisigSuite) checkMultisigUi(this) else checkSingleSigUi(this, singleSigCase)
+                    }
+                    return
+                }
+                clearSessionStatus(this, statusFile)
+                val home = startEntryHome(this)
+                launchSessionFromHome(home, SessionAction.IMPORT, null)
+                result.putString("result", awaitSessionStatus(this, statusFile, 600_000))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (signingSuite) {
                 // Seed import, review and signing live in :session; the entry starts the session.
                 if (sessionProcess) {
@@ -214,8 +230,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
-            if (multisigSuite) {checkMultisigUi(this);return}
-            if (singleSigCase >= 0) {checkSingleSigUi(this,singleSigCase);return}
             if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))

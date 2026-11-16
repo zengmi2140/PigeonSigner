@@ -1,7 +1,6 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import org.oms.signer.bindings.SeedEntry
@@ -15,17 +14,9 @@ fun checkMultisigUi(test: Instrumentation) {
     val psbt = fixture.readUTF()
     fixture.close()
     val ui = UiActions(test)
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-    ui.await { activity.hasWindowFocus() }
+    val activity = openImportPage(test)
     val host = activity.session
-    if (host.state.value.page == HostPage.GUIDE) ui.click("开始相机检查")
-    if (host.state.value.page == HostPage.CAMERA_CHECK) {
-        ui.seek("相机预览已开启")
-        ui.click("画面正常，开始使用")
-    }
-    test.runOnMainSync { host.beginImport() }
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.IMPORT }
+    ui.await { !host.state.value.busy }
     test.runOnMainSync { host.showSeedScanner() }
     val entry = SeedEntry()
     repeat(11) { entry.pushWord(0u) }
@@ -103,10 +94,13 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
     check(host.state.value.signProgress?.completed == 2u)
+    val summary = "PASS: multisig account, policy confirmation, address, review and signing"
     test.sendStatus(1, Bundle().apply {
         putString("multisig_signed", android.util.Base64.encodeToString(checkNotNull(host.state.value.signedPsbt), android.util.Base64.NO_WRAP))
-        putString("result", "PASS: multisig account, policy confirmation, address, review and signing")
+        putString("result", summary)
+        putInt("pid", android.os.Process.myPid()); putString("ready", "multisig")
     })
+    writeSessionStatus(test, MULTISIG_STATUS, summary)
     ui.click("完成")
     ui.click("结束会话")
     ui.click("结束并返回")

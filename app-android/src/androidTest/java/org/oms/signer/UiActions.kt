@@ -40,24 +40,37 @@ class UiActions(private val test: Instrumentation) {
         for(i in 0 until node.childCount)if(scroll(node.getChild(i),action))return true
         return false
     }
+    /** Visible text of the current screen; scrolling changes it, a swallowed gesture does not. */
+    private fun signature(node:AccessibilityNodeInfo?):String {
+        val text=StringBuilder()
+        fun walk(current:AccessibilityNodeInfo?) {
+            if(current==null)return
+            if(current.isVisibleToUser){text.append(current.text).append(current.contentDescription)}
+            for(i in 0 until current.childCount)walk(current.getChild(i))
+        }
+        walk(node)
+        return text.toString()
+    }
     fun scrollToBottom(confirmText: String = "确认并签名") {
         val metrics=DisplayMetrics()
         @Suppress("DEPRECATION")
         test.targetContext.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
         var swipes=0
         // Small emulator screens need more swipes than a phone; the gate itself is unchanged.
-        while(swipes++<40) {
+        while(swipes++<60) {
             test.waitForIdleSync()
             var action=find(test.uiAutomation.rootInActiveWindow,confirmText)
             while(action!=null && !action.isClickable)action=action.parent
             if(action?.isEnabled==true)return
+            val before=signature(test.uiAutomation.rootInActiveWindow)
             if (scroll(test.uiAutomation.rootInActiveWindow, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
                 SystemClock.sleep(180)
-                continue
+                // A scrollable can accept the action without moving; only real movement counts.
+                if (signature(test.uiAutomation.rootInActiveWindow)!=before) continue
             }
             val x=metrics.widthPixels/2f
-            val fromY=metrics.heightPixels*.78f
-            val toY=metrics.heightPixels*.25f
+            val fromY=metrics.heightPixels*if(swipes%2==0).78f else .58f
+            val toY=metrics.heightPixels*.22f
             val downTime=SystemClock.uptimeMillis()
             fun inject(eventTime:Long,kind:Int,y:Float) {
                 val event=MotionEvent.obtain(downTime,eventTime,kind,x,y,0)
@@ -66,13 +79,11 @@ class UiActions(private val test: Instrumentation) {
             }
             inject(downTime,MotionEvent.ACTION_DOWN,fromY)
             repeat(8){index->
-                SystemClock.sleep(24)
                 val fraction=(index+1)/8f
-                inject(SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,fromY+(toY-fromY)*fraction)
+                inject(downTime+(index+1)*8L,MotionEvent.ACTION_MOVE,fromY+(toY-fromY)*fraction)
             }
-            SystemClock.sleep(24)
-            inject(SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,toY)
-            SystemClock.sleep(180)
+            inject(downTime+80L,MotionEvent.ACTION_UP,toY)
+            SystemClock.sleep(240)
         }
         error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,confirmText)?.parent?.isEnabled}")
     }

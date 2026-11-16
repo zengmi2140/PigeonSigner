@@ -24,6 +24,8 @@ internal const val CARD_RESET_STATUS = "cardreset-status.txt"
 internal const val SIGNING_STATUS = "signing-status.txt"
 internal const val REVIEW_STATUS = "review-status.txt"
 internal const val CAMERA_STATUS = "camera-status.txt"
+internal const val SINGLESIG_STATUS = "singlesig-status.txt"
+internal const val MULTISIG_STATUS = "multisig-status.txt"
 
 private var sessionActivity: SessionActivity? = null
 private val sessionStarted = java.util.concurrent.CountDownLatch(1)
