@@ -1,7 +1,7 @@
 //! Card initialization assembly: seed entry, public expectations and the Satochip
 //! write session. Platform code only sees word indices, progress and public results.
 
-use crate::card_family::satochip::backend_profile;
+use crate::card_family::satochip::{backend_profile, model_from_profile};
 use crate::secret::{SessionPin, SetupEntropy};
 use crate::{
     AppNetwork, CardChannelAdapter, CardEntropyHandle, CardInitBackupEntry, CardInitMaterial,
@@ -27,6 +27,14 @@ pub enum CardInitCardState {
     NeedsSetup,
     NeedsSeed,
     Seeded,
+}
+
+/// One read-only initialization inspection. The model only selects the protocol
+/// rule set and the PIN page; nothing here is trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct CardInitInspection {
+    pub model: CardModel,
+    pub state: CardInitCardState,
 }
 
 /// `New` sets the PIN during SETUP; `Existing` is the PIN of an already set-up card.
@@ -327,14 +335,37 @@ pub fn inspect_initialization_card_for_model(
         .map_err(|_| CardInitError::CardUnsupportedVersion)
         .and_then(|profile| {
             InitializationSession::inspect_for_profile(channel.as_ref(), profile)
+                .map(init_card_state)
                 .map_err(CardInitError::from)
         });
     SignerCardChannel::close(channel.as_ref());
-    Ok(match result? {
+    result
+}
+
+/// Read-only inspection for an entry flow that does not know the version yet.
+/// The card's response shape picks the profile and the same tap reports the
+/// state that chooses the PIN page. No PIN, no secure channel, no write, and the
+/// channel is closed before returning.
+#[uniffi::export]
+pub fn inspect_initialization_card_auto(
+    channel: Arc<CardChannelAdapter>,
+) -> Result<CardInitInspection, CardInitError> {
+    let result = InitializationSession::inspect_auto(channel.as_ref())
+        .map(|(profile, state)| CardInitInspection {
+            model: model_from_profile(profile),
+            state: init_card_state(state),
+        })
+        .map_err(CardInitError::from);
+    SignerCardChannel::close(channel.as_ref());
+    result
+}
+
+fn init_card_state(state: InitializationCardState) -> CardInitCardState {
+    match state {
         InitializationCardState::NeedsSetup => CardInitCardState::NeedsSetup,
         InitializationCardState::NeedsSeed => CardInitCardState::NeedsSeed,
         InitializationCardState::Seeded => CardInitCardState::Seeded,
-    })
+    }
 }
 
 pub(crate) fn account_path(

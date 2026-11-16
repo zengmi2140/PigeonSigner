@@ -1,14 +1,16 @@
 use crate::initialization::InitializationCard;
 use crate::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitBackupEntry,
-    CardInitError, CardInitGeneration, CardInitMaterial, CardInitOutcome, CardInitPinKind,
-    CardInitStep, CardSetupSession, ImportStep, PendingCardPin, inspect_initialization_card,
+    CardInitCardState, CardInitError, CardInitGeneration, CardInitInspection, CardInitMaterial,
+    CardInitOutcome, CardInitPinKind, CardInitStep, CardModel, CardSetupSession, ImportStep,
+    PendingCardPin, inspect_initialization_card, inspect_initialization_card_auto,
 };
 use oms_signer_api::CardChannel as SignerCardChannel;
 use oms_signer_satochip::{
     ExpectedCardAccount, InitializationError, InitializationPinKind, InitializationProgress,
     InitializationTermination, SatochipError, SecretPin,
 };
+use std::collections::VecDeque;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -896,4 +898,118 @@ fn backup_entry_checksum_failure_clears_words() {
     assert_eq!(entry.finish_words(), Err(CardInitError::InvalidChecksum));
     assert_eq!(entry.word_count(), Ok(0));
     assert_eq!(entry.word_at(0), Err(CardInitError::InvalidPosition));
+}
+
+#[derive(Default)]
+struct ReplayCalls {
+    commands: Vec<Vec<u8>>,
+    closes: u32,
+}
+
+struct ReplayChannel {
+    replies: Mutex<VecDeque<Vec<u8>>>,
+    calls: Arc<Mutex<ReplayCalls>>,
+}
+
+impl CardChannel for ReplayChannel {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        self.calls.lock().unwrap().commands.push(apdu);
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or(CardChannelError::Timeout)
+    }
+
+    fn is_connected(&self) -> bool {
+        self.calls.lock().unwrap().closes == 0
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.calls.lock().unwrap().closes += 1;
+    }
+}
+
+fn replay(replies: Vec<Vec<u8>>) -> (Arc<CardChannelAdapter>, Arc<Mutex<ReplayCalls>>) {
+    let calls = Arc::new(Mutex::new(ReplayCalls::default()));
+    (
+        CardChannelAdapter::new(Box::new(ReplayChannel {
+            replies: Mutex::new(replies.into()),
+            calls: calls.clone(),
+        })),
+        calls,
+    )
+}
+
+fn with_status(mut data: Vec<u8>, status_word: u16) -> Vec<u8> {
+    data.extend_from_slice(&status_word.to_be_bytes());
+    data
+}
+
+fn vector_status(values: &serde_json::Value, key: &str) -> Vec<u8> {
+    let text = values[key].as_str().expect("status hex");
+    text.as_bytes()
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn inspect_initialization_card_auto_reports_the_model_and_state() {
+    let v012: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/signer-vectors.json"
+    ))
+    .expect("0.12 vectors");
+    let (card, calls) = replay(vec![
+        with_status(Vec::new(), 0x9000),
+        with_status(
+            vector_status(&v012["status"], "response_data_supported_profile"),
+            0x9000,
+        ),
+    ]);
+    assert_eq!(
+        inspect_initialization_card_auto(card).expect("0.12 inspection"),
+        CardInitInspection {
+            model: CardModel::SatochipV0_12,
+            state: CardInitCardState::Seeded,
+        }
+    );
+    let v012_calls = calls.lock().unwrap();
+    assert_eq!(v012_calls.commands.len(), 2, "SELECT then GET STATUS");
+    assert_eq!(v012_calls.commands[1][..2], [0xB0, 0x3C]);
+    assert_eq!(v012_calls.closes, 1, "inspection closes the channel");
+    drop(v012_calls);
+
+    let v016: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .expect("0.16 vectors");
+    let (card, calls) = replay(vec![with_status(
+        vector_status(&v016, "status_supported"),
+        0x9000,
+    )]);
+    assert_eq!(
+        inspect_initialization_card_auto(card).expect("0.16 inspection"),
+        CardInitInspection {
+            model: CardModel::SatochipV0_16,
+            state: CardInitCardState::Seeded,
+        }
+    );
+    assert_eq!(
+        calls.lock().unwrap().commands.len(),
+        1,
+        "0.16 answers in SELECT"
+    );
+    assert_eq!(calls.lock().unwrap().closes, 1);
+
+    let (card, calls) = replay(vec![with_status(Vec::new(), 0x6A82)]);
+    assert_eq!(
+        inspect_initialization_card_auto(card).unwrap_err(),
+        CardInitError::CardAppletUnavailable
+    );
+    assert_eq!(calls.lock().unwrap().closes, 1);
 }

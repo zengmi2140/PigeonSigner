@@ -5,6 +5,7 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardInitException
+import org.oms.signer.bindings.CardInitInspection
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
@@ -24,12 +25,8 @@ internal interface CardInitPorts {
     /** Mixed generation from those bytes; the handle is consumed and fixed at 24 words. */
     fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort = error("unsupported profile")
     fun backupEntry(): CardInitBackupPort
-    /** SELECT and GET_STATUS only; no PIN is sent and the channel is closed afterwards. */
-    fun inspect(channel: CardChannel): CardInitCardState
-    fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState {
-        check(model == CardModel.SATOCHIP_V0_12)
-        return inspect(channel)
-    }
+    /** SELECT, plus GET_STATUS on 0.12; no PIN is sent and the channel is closed afterwards. */
+    fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection
     fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
         check(model == CardModel.SATOCHIP_V0_12)
         return setup(pin, confirmation, kind)
@@ -122,6 +119,8 @@ internal interface CardInitHost {
     /** Runs [work] off the owner thread, one operation at a time; a stale result goes to [discard]. */
     fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit)
     fun publish(view: CardInitView)
+    /** The first read-only tap settled the Satochip protocol version for this session. */
+    fun resolveCardModel(model: CardModel) = Unit
     fun leave()
     fun end()
 }
@@ -205,9 +204,13 @@ class CardInitFlow internal constructor(
     private val ports: CardInitPorts,
     private val host: CardInitHost,
     private val network: AppNetwork,
-    private val model: CardModel = CardModel.SATOCHIP_V0_12,
+    initialModel: CardModel? = null,
 ) {
     private var view = CardInitView()
+    /** Placeholder until [modelResolved]; only pages shared by both Satochip versions may show before then. */
+    private var model: CardModel = initialModel ?: CardModel.SATOCHIP_V0_12
+    /** True once the version was handed in or settled by the first read-only tap. */
+    private var modelResolved = initialModel != null
     private var dictionary: List<String> = emptyList()
     private var generation: CardInitGenerationPort? = null
     private var backup: CardInitBackupPort? = null
@@ -909,14 +912,24 @@ class CardInitFlow internal constructor(
 
     private fun identify(channel: CardChannel) {
         publish(view.copy(waitingForTap = false, tapToken = tapCounter, notice = null))
-        launch(work = { ports.inspectForModel(channel, model) }, refused = { channel.close() }) { result ->
-            result.onSuccess { state ->
-                when (state) {
-                    CardInitCardState.SEEDED -> publish(view.copy(stage = CardInitStage.SEEDED, cardState = state))
+        val expected = if (modelResolved) model else null
+        launch(work = { ports.inspect(channel, expected) }, refused = { channel.close() }) { result ->
+            result.onSuccess { inspection ->
+                if (modelResolved && inspection.model != model) {
+                    publish(view.copy(notice = CardInitNotice(CardInitProblem.VERSION_MISMATCH)))
+                    return@onSuccess
+                }
+                if (!modelResolved) {
+                    model = inspection.model
+                    modelResolved = true
+                    host.resolveCardModel(model)
+                }
+                when (inspection.state) {
+                    CardInitCardState.SEEDED -> publish(view.copy(model = model, stage = CardInitStage.SEEDED, cardState = inspection.state))
                     CardInitCardState.NEEDS_SETUP -> if (view.setupComplete) {
-                        publish(view.copy(cardState = state, notice = CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)))
-                    } else showPin(CardInitPinKind.NEW, state, null)
-                    CardInitCardState.NEEDS_SEED -> showPin(CardInitPinKind.EXISTING, state, null)
+                        publish(view.copy(model = model, cardState = inspection.state, notice = CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)))
+                    } else showPin(CardInitPinKind.NEW, inspection.state, null)
+                    CardInitCardState.NEEDS_SEED -> showPin(CardInitPinKind.EXISTING, inspection.state, null)
                 }
             }.onFailure { publish(view.copy(notice = noticeFor(it))) }
         }
@@ -924,7 +937,7 @@ class CardInitFlow internal constructor(
 
     private fun showPin(kind: CardInitPinKind, state: CardInitCardState?, notice: CardInitNotice?) {
         clearFirstPin()
-        publish(view.copy(stage = CardInitStage.PIN, pinKind = kind, cardState = state ?: view.cardState,
+        publish(view.copy(model = model, stage = CardInitStage.PIN, pinKind = kind, cardState = state ?: view.cardState,
             pinConfirming = false, pinRevision = view.pinRevision + 1, waitingForTap = false, notice = notice))
     }
 

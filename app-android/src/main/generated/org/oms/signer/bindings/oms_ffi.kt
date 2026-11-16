@@ -760,6 +760,8 @@ external fun uniffi_oms_ffi_checksum_func_identify_satochip(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_auto(
+): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_verify_keycard_credentials(
@@ -1603,6 +1605,8 @@ external fun uniffi_oms_ffi_fn_func_identify_satochip(`channel`: Long,uniffi_out
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_auto(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_verify_keycard_credentials(`channel`: Long,`trustedCards`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1751,6 +1755,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card() != 51189) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card_auto() != 50828) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model() != 28273) {
@@ -10495,6 +10502,48 @@ public object FfiConverterTypeCardInitAccount: FfiConverterRustBuffer<CardInitAc
 
 
 /**
+ * One read-only initialization inspection. The model only selects the protocol
+ * rule set and the PIN page; nothing here is trusted.
+ */
+data class CardInitInspection (
+    var `model`: CardModel
+    ,
+    var `state`: CardInitCardState
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardInitInspection: FfiConverterRustBuffer<CardInitInspection> {
+    override fun read(buf: ByteBuffer): CardInitInspection {
+        return CardInitInspection(
+            FfiConverterTypeCardModel.read(buf),
+            FfiConverterTypeCardInitCardState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardInitInspection) = (
+            FfiConverterTypeCardModel.allocationSize(value.`model`) +
+            FfiConverterTypeCardInitCardState.allocationSize(value.`state`)
+    )
+
+    override fun write(value: CardInitInspection, buf: ByteBuffer) {
+            FfiConverterTypeCardModel.write(value.`model`, buf)
+            FfiConverterTypeCardInitCardState.write(value.`state`, buf)
+    }
+}
+
+
+
+/**
  * Rules a shell needs before the first tap of a session. The card's own
  * capabilities still decide what it accepts after that tap.
  */
@@ -14754,6 +14803,23 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
             return FfiConverterTypeCardInitCardState.lift(
     uniffiRustCallWithError(CardInitException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_func_inspect_initialization_card(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Read-only inspection for an entry flow that does not know the version yet.
+         * The card's response shape picks the profile and the same tap reports the
+         * state that chooses the PIN page. No PIN, no secure channel, no write, and the
+         * channel is closed before returning.
+         */
+    @Throws(CardInitException::class) fun `inspectInitializationCardAuto`(`channel`: CardChannelAdapter): CardInitInspection {
+            return FfiConverterTypeCardInitInspection.lift(
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_inspect_initialization_card_auto(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
 }

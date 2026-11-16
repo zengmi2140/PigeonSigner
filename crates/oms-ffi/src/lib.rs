@@ -29,8 +29,9 @@ pub use factory_reset::{
 };
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{
-    CardInitAccount, CardInitCardState, CardInitError, CardInitOutcome, CardInitPinKind,
-    CardInitStep, inspect_initialization_card, inspect_initialization_card_for_model,
+    CardInitAccount, CardInitCardState, CardInitError, CardInitInspection, CardInitOutcome,
+    CardInitPinKind, CardInitStep, inspect_initialization_card, inspect_initialization_card_auto,
+    inspect_initialization_card_for_model,
 };
 pub use keycard_credentials::{
     KeycardCredentialSetup, KeycardCredentialStatus, verify_keycard_credentials,

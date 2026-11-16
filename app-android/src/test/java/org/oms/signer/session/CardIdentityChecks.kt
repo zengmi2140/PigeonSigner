@@ -496,7 +496,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     failed.finishStartupRiskSave(true)
     failed.showCardTypes()
     failed.showSatochipActions()
-    failed.beginCardAction(CardEntryAction.INIT, emptyList())
+    failed.beginCardAction(CardEntryAction.SIGN, emptyList())
     failed.waitForCardIdentify()
     failed.identifyCard(SatochipSelectChannel(byteArrayOf(0x6a, 0x82.toByte())),
         checkNotNull(failed.state.value.cardIdentify?.tapToken))
@@ -508,9 +508,18 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     check(failed.state.value.page == HostPage.CARD_VERSION)
     failed.chooseCardVersion(CardModel.SATOCHIP_V0_12)
     check(failed.state.value.page == HostPage.CARD_ACTIONS && failed.selectedCardModel == CardModel.SATOCHIP_V0_12)
-    failed.beginCardAction(CardEntryAction.INIT, emptyList())
+    failed.beginCardAction(CardEntryAction.SIGN, emptyList())
     check(failed.state.value.page == HostPage.CARD_ACTIONS)
-    check(failed.consumePendingSessionLaunch() == CardEntryAction.INIT)
+    check(failed.consumePendingSessionLaunch() == CardEntryAction.SIGN)
+
+    // Initiating a card identifies inside its own first read-only tap; the entry hands it over directly.
+    val initializing = SessionController(true, dispatcher, {}, secretsAllowed = false)
+    initializing.finishStartupRiskSave(true)
+    initializing.showCardTypes()
+    initializing.showSatochipActions()
+    initializing.beginCardAction(CardEntryAction.INIT, emptyList())
+    check(initializing.state.value.page == HostPage.CARD_ACTIONS) { "init identifies inside its own flow" }
+    check(initializing.consumePendingSessionLaunch() == CardEntryAction.INIT)
 
     // Cancelling the identification page returns to the actions without a model.
     val cancelledPage = SessionController(true, dispatcher, {}, secretsAllowed = false)

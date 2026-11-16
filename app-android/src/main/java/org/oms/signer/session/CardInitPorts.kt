@@ -6,8 +6,8 @@ import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardEntropyHandle
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitBackupEntry
-import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardInitGeneration
+import org.oms.signer.bindings.CardInitInspection
 import org.oms.signer.bindings.CardInitMaterial
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
@@ -15,11 +15,11 @@ import org.oms.signer.bindings.CardInitSession
 import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.inspectInitializationCardForModel
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.KeycardWalletSetup
 import org.oms.signer.bindings.fetchKeycardCardEntropy
-import org.oms.signer.bindings.inspectInitializationCard
+import org.oms.signer.bindings.inspectInitializationCardAuto
+import org.oms.signer.bindings.inspectInitializationCardForModel
 
 /** Production ports over the generated UniFFI objects; [trusted] is the identity this operation must match. */
 internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) : CardInitPorts {
@@ -31,9 +31,9 @@ internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) :
         return FfiGeneration(CardInitGeneration.newMixed(handle), trusted)
     }
     override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry(), trusted)
-    override fun inspect(channel: CardChannel): CardInitCardState = inspectInitializationCard(CardChannelAdapter(channel))
-    override fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState =
-        inspectInitializationCardForModel(CardChannelAdapter(channel), model)
+    override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection =
+        if (model == null) inspectInitializationCardAuto(CardChannelAdapter(channel))
+        else CardInitInspection(model, inspectInitializationCardForModel(CardChannelAdapter(channel), model))
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort =
         FfiSetup(CardSetupSession.newForModel(pin, confirmation, kind, model), trusted)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort =

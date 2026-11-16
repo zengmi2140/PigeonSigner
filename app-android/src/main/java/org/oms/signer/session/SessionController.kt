@@ -293,6 +293,10 @@ class SessionController(
             }
         }
         override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
+        override fun resolveCardModel(model: CardModel) {
+            this@SessionController.cardModel = model
+            this@SessionController.cardVersionResolved = true
+        }
         override fun leave() = endCardInitialization()
         override fun end() = endSession()
     }
@@ -339,14 +343,19 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
-    fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false) {
+    /**
+     * A card session returns to the action menu even when it ended before settling the protocol
+     * version: that page only needs the card family, and Rust re-checks the version before a PIN.
+     * Wallet import returns home.
+     */
+    fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false, cardFlow: Boolean = false) {
         checkOwner()
         if (closing || nativeSessionStarted) return
         if (model != null) {
             cardModel = model
             cardVersionResolved = true
         }
-        update { it.copy(page = if (model == null) HostPage.HOME else HostPage.CARD_ACTIONS,
+        update { it.copy(page = if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME,
             cardInitFinished = initializationFinished, error = null, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
@@ -431,15 +440,15 @@ class SessionController(
     fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
 
     /**
-     * A Satochip action first identifies the protocol version with a read-only tap. The result only
-     * selects the rule set; the session still re-checks the profile before sending a PIN.
+     * Signing first identifies the protocol version with a read-only tap. Init and reset settle it
+     * on their own first read-only tap; every session still re-checks the profile before a PIN.
      */
     fun beginCardAction(action: CardEntryAction, words: List<String>) {
         checkOwner()
         val current = state.value
         if (!available() || current.page != HostPage.CARD_ACTIONS || current.wallet != null ||
             !current.connectivity.offline || cardModel == CardModel.KEYCARD4) return
-        if (!cardVersionResolved && action != CardEntryAction.RESET) {
+        if (!cardVersionResolved && action == CardEntryAction.SIGN) {
             cardAttemptGate.invalidate()
             update { it.copy(page = HostPage.CARD_IDENTIFY, cardIdentify = CardIdentifyView(action = action),
                 error = null, cardInitFinished = false) }
@@ -957,7 +966,7 @@ class SessionController(
         if (cardReset.view.model == CardModel.KEYCARD4) return
         if (!freezeNetwork()) return
         cardReset.close()?.let { it.cancel(); it.close() }
-        activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), cardModel)
+        activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), resolvedCardModel())
         update { it.copy(page = HostPage.CARD_INIT, cardReset = null) }
         cardInit.start(words)
     }
@@ -970,7 +979,7 @@ class SessionController(
         if (!freezeNetwork()) return
         clearInputBuffers()
         nativeSessionStarted = true
-        activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), cardModel)
+        activeCardInit = CardInitFlow(FfiCardInitPorts(), cardInitHost, requireNotNull(sessionNetwork), resolvedCardModel())
         update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
         cardInit.start(words)
     }
@@ -2679,7 +2688,7 @@ class SessionController(
                 val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
                     state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
                 update { it.copy(busy = false) }
-                try { onSessionClosed(cleaned, if (returnReady) cardModel else null, returnReady && initializationFinished) }
+                try { onSessionClosed(cleaned, if (returnReady) resolvedCardModel() else null, returnReady && initializationFinished) }
                 finally { try { exitProcess() } finally { scope.cancel() } }
             }
         }

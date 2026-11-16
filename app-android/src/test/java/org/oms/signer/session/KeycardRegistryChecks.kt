@@ -8,7 +8,7 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitBackupEntry
-import org.oms.signer.bindings.CardInitCardState
+import org.oms.signer.bindings.CardInitInspection
 import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitMaterial
 import org.oms.signer.bindings.CardInitOutcome
@@ -319,7 +319,7 @@ private class WalletTestPorts(
         return onMixed?.invoke(entropy) ?: error("not used")
     }
     override fun backupEntry(): CardInitBackupPort = backup
-    override fun inspect(channel: CardChannel): CardInitCardState = error("not used")
+    override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection = error("not used")
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = error("not used")
 }
 

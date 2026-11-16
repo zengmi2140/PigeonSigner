@@ -212,6 +212,18 @@ impl InitializationSession {
         result
     }
 
+    /// Read-only selection for an entry flow that does not know the version yet:
+    /// the card's own response shape decides the profile, which the caller then
+    /// uses for every later step. No PIN, no secure channel, no write.
+    pub fn inspect_auto(
+        channel: &dyn CardChannel,
+    ) -> Result<(CardProfile, InitializationCardState), InitializationError> {
+        let result =
+            read_status_state(channel, None).map(|(status, state)| (status.profile, state));
+        channel.close();
+        result
+    }
+
     pub fn progress(&self) -> Result<InitializationProgress, InitializationError> {
         if self.lifecycle.has(ENDED) {
             return Ok(InitializationProgress::Ended);
@@ -1199,7 +1211,21 @@ fn select_status(
     channel: &dyn CardChannel,
     profile: CardProfile,
 ) -> Result<(crate::profile::CardStatus, InitializationCardState), InitializationError> {
-    let status = crate::profile::select(channel, profile).map_err(map_status)?;
+    read_status_state(channel, Some(profile))
+}
+
+/// Reads the status with an expected profile when one is known, and without an
+/// expectation when the caller still has to learn it. The status is
+/// unauthenticated and only selects a branch (04 section 5.1).
+fn read_status_state(
+    channel: &dyn CardChannel,
+    expected: Option<CardProfile>,
+) -> Result<(crate::profile::CardStatus, InitializationCardState), InitializationError> {
+    let status = match expected {
+        Some(profile) => crate::profile::select(channel, profile),
+        None => crate::profile::read_status(channel),
+    }
+    .map_err(map_status)?;
     let state = validate_initialization_status(&status)?;
     if status.nfc_policy != 0 {
         return Err(SatochipError::NfcDisabled.into());

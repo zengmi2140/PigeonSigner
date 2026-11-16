@@ -156,7 +156,7 @@ open class MainActivity : ComponentActivity() {
         actionStarted = true
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
         if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel),
-            identified = action != SessionAction.CARD_RESET)
+            identified = action !in setOf(SessionAction.CARD_RESET, SessionAction.CARD_INIT))
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
@@ -176,19 +176,21 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun launchSession(action: SessionAction) {
+        val cardFlow = action != SessionAction.IMPORT
         if (sessionActivity || waitingForSession || !resumed || !hasWindowFocus() ||
             isInMultiWindowMode || !safeInitializationReturn()) return
         if (sessionProcessRunning()) {
             waitingForSession = true
-            awaitOrphanSession()
+            awaitOrphanSession(cardFlow)
             return
         }
-        val model = if (action == SessionAction.IMPORT) null else session.selectedCardModel
+        val model = if (cardFlow) session.selectedCardModel else null
         val gateway = SessionHandoff(handler, onClosing = { sessionClosing = true }) { result ->
             handoff = null
             waitingForSession = false
             sessionClosing = false
-            session.returnFromSession(result?.cardModel, result?.initializationFinished == true)
+            session.returnFromSession(result?.cardModel, result?.initializationFinished == true,
+                cardFlow = cardFlow)
             sessionNotice = if (result?.cleaned == true) {
                 val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
                 reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
@@ -210,7 +212,7 @@ open class MainActivity : ComponentActivity() {
             handler.postDelayed({
                 if (handoff === gateway && gateway.revokeIfUnregistered()) {
                     handoff = null
-                    awaitOrphanSession()
+                    awaitOrphanSession(cardFlow)
                 }
             }, 10_000)
         } catch (_: Exception) {
@@ -221,13 +223,13 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun awaitOrphanSession() {
+    private fun awaitOrphanSession(cardFlow: Boolean = false) {
         handler.postDelayed({
             if (!sessionProcessRunning()) {
                 waitingForSession = false
-                session.returnFromSession(null)
+                session.returnFromSession(null, cardFlow = cardFlow)
                 sessionNotice = "会话已中断，请重新开始。"
-            } else if (!isDestroyed) awaitOrphanSession()
+            } else if (!isDestroyed) awaitOrphanSession(cardFlow)
         }, 300)
     }
 

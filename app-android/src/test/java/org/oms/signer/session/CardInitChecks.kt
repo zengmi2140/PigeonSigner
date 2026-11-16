@@ -11,6 +11,7 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardInitException
+import org.oms.signer.bindings.CardInitInspection
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
@@ -33,6 +34,7 @@ private class FakeHost : CardInitHost {
     var publishes = 0
     var leaves = 0
     var ends = 0
+    var resolvedModel: CardModel? = null
     override fun checkOwner() = Unit
     override fun available() = isAvailable
     override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) {
@@ -42,6 +44,7 @@ private class FakeHost : CardInitHost {
         }
     }
     override fun publish(view: CardInitView) { publishes++ }
+    override fun resolveCardModel(model: CardModel) { resolvedModel = model }
     override fun leave() { leaves++ }
     override fun end() { ends++ }
     fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
@@ -248,10 +251,10 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
     var inspections = 0
     val inspectedModels = mutableListOf<CardModel>()
     val setupModels = mutableListOf<CardModel>()
-    override fun inspectForModel(channel: CardChannel, model: CardModel): CardInitCardState {
-        inspectedModels += model
-        return inspect(channel)
-    }
+    /** What the fake card reports when the flow does not expect a version yet. */
+    var nextModel: CardModel = CardModel.SATOCHIP_V0_12
+    /** Forces a reported model regardless of the expectation, to exercise the flow's own guard. */
+    var reportModel: CardModel? = null
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
         setupModels += model
         return setup(pin, confirmation, kind).also { (it as FakeSetup).v16 = model == CardModel.SATOCHIP_V0_16 }
@@ -286,9 +289,10 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
         return FakeGeneration(24, network).also { generations += it }
     }
     override fun backupEntry(): CardInitBackupPort = FakeBackup(network).also { backups += it }
-    override fun inspect(channel: CardChannel): CardInitCardState {
+    override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection {
         inspections++
-        try { return nextState() } finally { channel.close() }
+        model?.let { inspectedModels += it }
+        try { return CardInitInspection(reportModel ?: model ?: nextModel, nextState()) } finally { channel.close() }
     }
 }
 
@@ -738,12 +742,11 @@ private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
 private fun rustPorts(words: List<String>) {
     val host = FakeHost()
     val ports = object : CardInitPorts by FfiCardInitPorts() {
-        override fun inspect(channel: CardChannel): CardInitCardState {
+        override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection {
             channel.close()
-            return CardInitCardState.NEEDS_SETUP
+            return CardInitInspection(model ?: CardModel.SATOCHIP_V0_12, CardInitCardState.NEEDS_SETUP)
         }
         override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup()
-        override fun inspectForModel(channel: CardChannel, model: CardModel) = inspect(channel)
         override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel) = setup(pin, confirmation, kind)
     }
     val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
@@ -819,6 +822,9 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             })
         controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
         controller.foreground()
+        controller.finishStartupRiskSave(true)
+        // The session already knows the version here; late binding is covered separately above.
+        controller.restoreCardActions(CardModel.SATOCHIP_V0_12)
         controller.beginCardInit(words)
         val flow = controller.cardInit
         val result = flow.current.copy(
@@ -901,6 +907,17 @@ private fun initializationReturnNotice() = runBlocking {
     check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
     controller.returnFromSession(null)
     check(controller.state.value.page == HostPage.HOME && !controller.state.value.cardInitFinished)
+    // A card session that ended before settling the version still returns to the action menu.
+    controller.returnFromSession(null, cardFlow = true)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
+    // The menu keeps the version unknown, so signing still starts at the read-only identify page.
+    val unresolved = SessionController(true, dispatcher = dispatcher, exitProcess = {})
+    unresolved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    unresolved.foreground()
+    unresolved.returnFromSession(null, cardFlow = true)
+    check(unresolved.state.value.page == HostPage.CARD_ACTIONS)
+    unresolved.beginCardAction(CardEntryAction.SIGN, emptyList())
+    check(unresolved.state.value.page == HostPage.CARD_IDENTIFY) { "an unsettled version must identify before signing" }
 }
 
 private fun v16SetupOwnershipCheck(classpath: String) {
@@ -1391,6 +1408,23 @@ fun main() {
     modelFlow.submitPin("1234".toByteArray()); modelFlow.submitPin("1234".toByteArray()); modelHost.drain()
     check(modelPorts.setupModels == listOf(CardModel.SATOCHIP_V0_16))
     modelFlow.close().forEach(CardInitFlow::dispose)
+    // Init late binding: the entry flow no longer knows the version; the first read-only tap settles it.
+    val latePorts = FakePorts().apply { nextModel = CardModel.SATOCHIP_V0_16 }
+    val lateHost = FakeHost()
+    val lateFlow = CardInitFlow(latePorts, lateHost, AppNetwork.SIGNET)
+    lateFlow.start(File("src/main/assets/bip39-english.txt").readLines())
+    check(lateFlow.current.stage == CardInitStage.IDENTIFY) { "init starts at the shared identify page" }
+    lateFlow.waitForTap(); lateFlow.onChannel(FakeChannel(), lateFlow.current.tapToken); lateHost.drain()
+    check(lateFlow.current.model == CardModel.SATOCHIP_V0_16) { "the first tap's report wins" }
+    check(lateHost.resolvedModel == CardModel.SATOCHIP_V0_16) { "the session controller learns the version" }
+    check(latePorts.inspectedModels.isEmpty()) { "the first tap must not expect a version" }
+    check(lateFlow.current.stage == CardInitStage.PIN && lateFlow.current.pinKind == CardInitPinKind.NEW)
+    lateFlow.identifyAgain()
+    latePorts.reportModel = CardModel.SATOCHIP_V0_12
+    lateFlow.waitForTap(); lateFlow.onChannel(FakeChannel(), lateFlow.current.tapToken); lateHost.drain()
+    check(lateFlow.current.notice?.problem == CardInitProblem.VERSION_MISMATCH) { "a different version is rejected" }
+    check(latePorts.inspectedModels == listOf(CardModel.SATOCHIP_V0_16)) { "later taps expect the settled version" }
+    lateFlow.close().forEach(CardInitFlow::dispose)
     check(noticeFor(CardInitException.CardVersionMismatch()).problem == CardInitProblem.VERSION_MISMATCH)
     check(noticeFor(CardInitException.CardNfcDisabled()).problem == CardInitProblem.NFC_DISABLED)
     check(cardInitNoticeMessage(noticeFor(CardInitException.CardVersionMismatch())).contains("没有发送 PIN"))

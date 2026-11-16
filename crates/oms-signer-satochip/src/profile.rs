@@ -101,7 +101,9 @@ pub(crate) fn select(
     Ok(status)
 }
 
-fn read_status(channel: &dyn CardChannel) -> Result<CardStatus, SatochipError> {
+/// Reads the status without expecting a profile. Callers that must stay on one
+/// profile compare it themselves; the result authenticates nothing.
+pub(crate) fn read_status(channel: &dyn CardChannel) -> Result<CardStatus, SatochipError> {
     let selected = transmit_plain(
         channel,
         &CommandApdu::new(

@@ -1284,3 +1284,47 @@ fn v016_initialization_external_status_is_recognized() {
         Ok(InitializationCardState::NeedsSetup)
     );
 }
+
+#[test]
+fn initialization_inspect_auto_reads_the_profile_from_the_response_shape() {
+    let v012 = ScriptCard::new(vec![Step::empty(0xA4), Step::ok(0x3C, status("not_setup"))]);
+    assert_eq!(
+        InitializationSession::inspect_auto(&v012),
+        Ok((
+            crate::CardProfile::V0_12,
+            InitializationCardState::NeedsSetup
+        ))
+    );
+    assert_eq!(v012.commands().len(), 2);
+    assert!(!v012.is_connected());
+
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/init-vectors.json"
+    ))
+    .unwrap();
+    let v016 = ScriptCard::new(vec![Step::ok(0xA4, bytes(&vectors["status"]["blank"]))]);
+    assert_eq!(
+        InitializationSession::inspect_auto(&v016),
+        Ok((
+            crate::CardProfile::V0_16,
+            InitializationCardState::NeedsSetup
+        ))
+    );
+    assert_eq!(v016.commands().len(), 1);
+    assert!(!v016.is_connected());
+}
+
+#[test]
+fn initialization_inspect_auto_rejects_an_unknown_shape() {
+    let card = ScriptCard::new(vec![
+        Step::empty(0xA4),
+        Step::ok(0x3C, vec![0, 12, 0, 9, 5, 1, 1, 1, 0, 1, 1, 1]),
+    ]);
+    assert_eq!(
+        InitializationSession::inspect_auto(&card),
+        Err(InitializationError::Backend(
+            SatochipError::UnsupportedApplet
+        ))
+    );
+    assert!(!card.is_connected());
+}

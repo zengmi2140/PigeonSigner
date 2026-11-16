@@ -33,6 +33,7 @@ private class V016StatusChannel(private val legacy: Boolean = false) : CardChann
     override fun close() { closed = true }
 }
 
+/** A 0.12 / Applet 0.5 card that still needs setup: empty SELECT, then a 12-byte GET STATUS. */
 private class LegacyAppletStatusChannel : CardChannel {
     val instructions = mutableListOf<Int>()
     var closed = false
@@ -41,8 +42,8 @@ private class LegacyAppletStatusChannel : CardChannel {
         instructions += instruction
         return when (instruction) {
             0xa4 -> byteArrayOf(0x90.toByte(), 0)
-            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 1, 1, 1, 0x90.toByte(), 0)
-            else -> error("a profile mismatch must not send PIN or secure-channel commands")
+            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0x90.toByte(), 0)
+            else -> error("an inspection must not send PIN or secure-channel commands")
         }
     }
     override fun isConnected() = !closed
@@ -105,19 +106,29 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
     }
     if (scenario == 5) {
+        // Late binding: the first tap takes the version from the card's own response shape, so a
+        // legacy 0.12 applet is accepted as 0.12 instead of a mismatch.
         val legacy = LegacyAppletStatusChannel()
         tap(legacy)
-        ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.VERSION_MISMATCH }
-        check(host.state.value.cardInit?.stage == CardInitStage.IDENTIFY)
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PIN }
+        check(host.state.value.cardInit?.model == CardModel.SATOCHIP_V0_12)
         check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
             legacy.instructions[1] == 0x3c && legacy.closed)
+        // A later tap must keep the settled version; a 0.16 applet is then a version mismatch.
+        test.runOnMainSync { host.cardInit.identifyAgain() }
+        ui.click("开始识别")
+        val changed = V016StatusChannel()
+        tap(changed)
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.VERSION_MISMATCH }
+        check(host.state.value.cardInit?.stage == CardInitStage.IDENTIFY)
+        check(changed.commands == 1 && changed.closed)
         ui.seek("卡片版本与所选版本不符，通道已关闭，没有发送 PIN。")
         test.sendStatus(1, Bundle().apply {
-            putString("cardinit_checks", "PASS: 0.16 UI refuses legacy applet before PIN")
+            putString("cardinit_checks", "PASS: 0.16 UI settles the version on the first tap and rejects a later change")
             putInt("pid", android.os.Process.myPid())
             putString("ready", "cardinit")
         })
-        writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 UI refuses legacy applet before PIN")
+        writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 UI settles the version on the first tap and rejects a later change")
         ui.click("结束会话")
         ui.await { host.state.value.endConfirmation }
         ui.click("结束并返回")
