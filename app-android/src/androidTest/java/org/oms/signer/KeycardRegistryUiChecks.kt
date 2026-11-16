@@ -42,6 +42,12 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     UiSnapshots.capture(test, "keycard-registry-list")
+    ui.click("核验其他卡")
+    ui.seek("首次贴卡")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "接受风险并选择账户") == null)
+    ui.click("返回")
+    ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
     val label = "卡片 ${KeycardRecord(key).fingerprint}，来自独立备份 · 查看完整公钥"
     ui.click(label)
     ui.seek("完整身份公钥")

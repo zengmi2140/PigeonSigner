@@ -47,8 +47,8 @@ import org.oms.signer.session.SessionController
             when (view.stage) {
                 KeycardCredentialStage.WARNING -> {
                     Title("设置卡片 PIN／PUK")
-                    Sub("仅适用于已登记、尚未设置 PIN 的 Keycard 测试卡。")
-                    HintCard("凭据只在已登记身份的 v2 通道发送；未登记或身份不符的卡收不到任何凭据。")
+                    Sub("仅适用于本次识别出身份、尚未设置 PIN 的 Keycard 测试卡。")
+                    HintCard("凭据只在本次已核验身份的 v2 通道发送；身份不符的卡收不到任何凭据。")
                     HintCard("卡片已有 PIN 时不会发送凭据，也不会覆盖。")
                     HintCard("PUK 由本机生成并只显示一次。应用不保存 PIN 或 PUK。")
                     Primary("我已了解，输入 PIN", enabled = enabled, onClick = flow::confirmRisk)
@@ -68,7 +68,7 @@ import org.oms.signer.session.SessionController
                 }
                 KeycardCredentialStage.WAIT_WRITE -> {
                     Title("贴卡设置 PIN／PUK")
-                    Sub("请贴这张已登记的卡并保持贴合。凭据只发送一次，完成前不要移开。")
+                    Sub("请贴这张已核验的卡并保持贴合。凭据只发送一次，完成前不要移开。")
                 }
                 KeycardCredentialStage.WAIT_CHECK -> {
                     Title("贴卡核对状态")

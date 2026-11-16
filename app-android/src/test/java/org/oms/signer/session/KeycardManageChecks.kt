@@ -75,9 +75,8 @@ private fun identifyOnce(flow: KeycardManageFlow, host: ManageHost) {
 fun main() {
     val port = ManagePort()
     val host = ManageHost()
-    var registered = false
     var pending = false
-    val flow = KeycardManageFlow({ port }, { registered }, { pending }, host)
+    val flow = KeycardManageFlow({ port }, { pending }, host)
     flow.start()
     check(flow.view.stage == KeycardManageStage.IDENTIFY)
     flow.waitForTap()
@@ -91,40 +90,25 @@ fun main() {
     host.drain()
     check(duplicate.closes == 1)
     check(flow.view.stage == KeycardManageStage.STATE && port.identifies == 1)
-    check(flow.view.card?.hasIdentity == true && !flow.view.registered)
-    check(!flow.view.trustedForOperation)
-    flow.confirmTrust()
-    check(flow.view.trustedForOperation)
+    check(flow.view.card?.hasIdentity == true)
     flow.verifyPendingReset()
     check(!flow.view.waitingForTap) { "no marker means no read-only check" }
     flow.close()?.close()
     check(port.closes == 1)
 
-    // An unregistered identity can be used for this operation only.
-    registered = false
+    // Management has no registration gate: an unregistered identity is just a card state.
     val unregisteredPort = ManagePort()
     val unregisteredHost = ManageHost()
-    val unregistered = KeycardManageFlow({ unregisteredPort }, { registered }, { pending }, unregisteredHost)
+    val unregistered = KeycardManageFlow({ unregisteredPort }, { pending }, unregisteredHost)
     identifyOnce(unregistered, unregisteredHost)
-    check(!unregistered.view.registered && !unregistered.view.trustedForOperation)
-    unregistered.confirmTrust()
-    check(unregistered.view.trustedForOperation && !unregistered.view.registered)
-
-    // A registered identity is trusted without a new confirmation.
-    registered = true
-    val registeredPort = ManagePort()
-    val registeredHost = ManageHost()
-    val known = KeycardManageFlow({ registeredPort }, { registered }, { pending }, registeredHost)
-    identifyOnce(known, registeredHost)
-    check(known.view.registered)
-    known.close()?.close()
+    check(unregistered.view.card?.hasIdentity == true)
+    unregistered.close()?.close()
 
     // The pending marker drives a read-only check and is cleared only by a blank read.
-    registered = false
     pending = true
     val pendingPort = ManagePort()
     val pendingHost = ManageHost()
-    val pendingFlow = KeycardManageFlow({ pendingPort }, { registered }, { pending }, pendingHost)
+    val pendingFlow = KeycardManageFlow({ pendingPort }, { pending }, pendingHost)
     identifyOnce(pendingFlow, pendingHost)
     check(pendingFlow.view.pendingReset)
     pendingFlow.verifyPendingReset()
@@ -140,7 +124,7 @@ fun main() {
         it.readback = KeycardResetReadback(blank = false, pinSet = true, hasWallet = true)
     }
     val stillHost = ManageHost()
-    val stillFlow = KeycardManageFlow({ stillPort }, { registered }, { pending }, stillHost)
+    val stillFlow = KeycardManageFlow({ stillPort }, { pending }, stillHost)
     identifyOnce(stillFlow, stillHost)
     stillFlow.verifyPendingReset()
     stillFlow.onChannel(ManageChannel(), stillFlow.view.tapToken)
@@ -149,7 +133,7 @@ fun main() {
     check(stillFlow.view.notice?.contains("未核实") == true)
 
     val failedClearHost = ManageHost().also { it.clearFails = true }
-    val failedClear = KeycardManageFlow({ ManagePort() }, { false }, { true }, failedClearHost)
+    val failedClear = KeycardManageFlow({ ManagePort() }, { true }, failedClearHost)
     identifyOnce(failedClear, failedClearHost)
     failedClear.verifyPendingReset()
     failedClear.onChannel(ManageChannel(), failedClear.view.tapToken)
@@ -157,7 +141,7 @@ fun main() {
     check(failedClear.view.pendingReset && failedClear.view.notice?.contains("无法解除") == true)
 
     val brokenStoreHost = ManageHost()
-    val brokenStore = KeycardManageFlow({ ManagePort() }, { false }, { error("unreadable") }, brokenStoreHost)
+    val brokenStore = KeycardManageFlow({ ManagePort() }, { error("unreadable") }, brokenStoreHost)
     brokenStore.start(); brokenStore.waitForTap()
     brokenStore.onChannel(ManageChannel(), brokenStore.view.tapToken)
     brokenStoreHost.drain()
@@ -169,15 +153,15 @@ fun main() {
         it.state = KeycardCardState(false, ByteArray(0), ByteArray(0), false, false, false)
     }
     val missingHost = ManageHost()
-    val missing = KeycardManageFlow({ missingPort }, { registered }, { pending }, missingHost)
+    val missing = KeycardManageFlow({ missingPort }, { pending }, missingHost)
     identifyOnce(missing, missingHost)
     check(missing.view.card?.hasIdentity == false)
-    check(!missing.view.registered && !missing.view.pendingReset)
+    check(!missing.view.pendingReset)
 
     // Failures stop the flow and keep the message.
     val failedPort = ManagePort().also { it.failure = SessionException.CardChannelFailed() }
     val failedHost = ManageHost()
-    val failed = KeycardManageFlow({ failedPort }, { registered }, { pending }, failedHost)
+    val failed = KeycardManageFlow({ failedPort }, { pending }, failedHost)
     failed.start()
     failed.waitForTap()
     failed.onChannel(ManageChannel(), failed.view.tapToken)
@@ -188,7 +172,7 @@ fun main() {
     // Late results never revive a closed flow.
     val latePort = ManagePort()
     val lateHost = ManageHost()
-    val late = KeycardManageFlow({ latePort }, { registered }, { pending }, lateHost)
+    val late = KeycardManageFlow({ latePort }, { pending }, lateHost)
     late.start()
     late.waitForTap()
     late.onChannel(ManageChannel(), late.view.tapToken)
@@ -203,5 +187,5 @@ fun main() {
     check(manageErrorMessage(CardResetException.NoIdentity()).contains("身份"))
     check(manageErrorMessage(CardResetException.UnsupportedCapability()).contains("恢复出厂"))
     check(manageErrorMessage(CardResetException.IdentityMismatch()).contains("不符"))
-    println("PASS: card management identification, operation-only trust, pending marker and late taps")
+    println("PASS: card management identification, no registration gate, pending marker and late taps")
 }

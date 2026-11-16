@@ -141,6 +141,8 @@ data class HostState(
     val cardPinRevision: Int = 0,
     val cardAttemptToken: Long = 0,
     val keycardIdentityStatus: KeycardIdentityStatus? = null,
+    val keycardVerifiedKey: String? = null,
+    val keycardMatchedRecord: KeycardRecord? = null,
     val keycardPinAllowed: Boolean = false,
     val keycardCanAcceptRisk: Boolean = false,
     val keycardRecords: List<KeycardRecord> = emptyList(),
@@ -150,6 +152,10 @@ data class HostState(
     val keycardRegistryDamaged: Boolean = false,
     val keycardResetConfirmation: Boolean = false,
     val keycardRecovering: Boolean = false,
+    /** Identity-management verification: one probe, no confirmation, no PIN. */
+    val keycardVerifyOnly: Boolean = false,
+    /** The reset entry opens the read-only identification with only the reset branch. */
+    val keycardResetIntent: Boolean = false,
     val keycardSetup: KeycardSetupView? = null,
     val keycardManage: KeycardManageView? = null,
     val keycardCredentials: KeycardCredentialView? = null,
@@ -220,6 +226,10 @@ class SessionController(
     private var keycardProbe: KeycardIdentityProbe? = null
     private var keycardChannel: CardChannel? = null
     private var keycardUnknownMode = false
+    /** The signing entry matches the probe against the registry; manage uses the just-read key. */
+    private var keycardMatchRegistry = false
+    private var keycardVerifyOnly = false
+    private var keycardVerifyReturn = HostPage.CARD_ACTIONS
     private var activeKeycardSetup: KeycardSetupFlow? = null
     private var activeKeycardCredentials: KeycardCredentialsFlow? = null
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
@@ -458,17 +468,6 @@ class SessionController(
         startKeycardTap(selected.key, recovery = true)
     }
 
-    fun useRegisteredKeycard() {
-        checkOwner()
-        val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || !cameraPermissionGranted ||
-            !state.value.connectivity.offline || wallet != null || !keycardResetResolved()) return
-        try {
-            requireNotNull(keycardRegistry).read().single { it.key.contentEquals(selected.key) }
-            showAccountSelection(HostPage.KEYCARD_DETAIL, cardModelInfo(cardModel).accountTypes)
-        } catch (_: Exception) { showKeycardRegistry() }
-    }
-
     val keycardSetup: KeycardSetupFlow get() = requireNotNull(activeKeycardSetup)
 
     val keycardCredentials: KeycardCredentialsFlow get() = requireNotNull(activeKeycardCredentials)
@@ -533,6 +532,14 @@ class SessionController(
         if (!available() || state.value.page !in setOf(HostPage.CARD_ACTIONS, HostPage.KEYCARD_MANAGE) ||
             cardModel != CardModel.KEYCARD4 || !state.value.connectivity.offline || activeKeycardSetup != null) return
         val registry = keycardRegistry ?: return
+        // Writing a new identity is only useful if the phone can record it afterwards. This is a
+        // storage preflight, not a trust decision about the card that is about to be written.
+        if (runCatching { registry.read() }.isFailure) {
+            keycardManage.close()?.close()
+            update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardSetup = null) }
+            showKeycardRegistry()
+            return
+        }
         val journal = keycardSetupJournal ?: return
         val flow = KeycardSetupFlow(registry, journal, object : KeycardSetupHost {
             override fun checkOwner() = this@SessionController.checkOwner()
@@ -569,11 +576,6 @@ class SessionController(
 
     val keycardManage: KeycardManageFlow = KeycardManageFlow(
         { FfiKeycardManagePort() },
-        isRegistered = { key ->
-            keycardRegistry?.let { registry ->
-                runCatching { registry.read().any { record -> record.key.contentEquals(key) } }.getOrDefault(false)
-            } ?: false
-        },
         hasPendingReset = { key ->
             requireNotNull(keycardPendingReset).read()?.contentEquals(key) == true
         },
@@ -609,7 +611,7 @@ class SessionController(
         if (!available() || state.value.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
             state.value.wallet != null || !state.value.connectivity.offline) return
         clearInputBuffers()
-        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null, error = null) }
+        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null, keycardResetIntent = false, error = null) }
         keycardManage.start()
     }
 
@@ -617,13 +619,16 @@ class SessionController(
         checkOwner()
         if (state.value.page != HostPage.KEYCARD_MANAGE || closing) return
         keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardResetIntent = false) }
     }
 
-    /** Registered identity, or one the user confirmed for this operation only. */
+    /**
+     * Configuration never depends on the local registration list. The only extra gate is a
+     * previous factory reset whose outcome is still unknown; that must be read back first.
+     */
     private fun manageTrusted(): Boolean {
         val view = keycardManage.view
-        return !view.pendingReset && (view.registered || view.trustedForOperation) && keycardResetResolved()
+        return !view.pendingReset && keycardResetResolved()
     }
 
     private fun keycardResetResolved(): Boolean {
@@ -661,28 +666,10 @@ class SessionController(
 
     fun manageKeycardUseWallet() {
         checkOwner()
-        val card = keycardManage.view.card ?: return
         if (!manageTrusted() || state.value.wallet != null) return
-        val key = card.identityPublicKey
-        val registered = keycardManage.view.registered
         keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
-        if (registered) {
-            try {
-                val record = requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) }
-                update { it.copy(page = HostPage.KEYCARD_DETAIL, keycardSelected = record) }
-            } catch (_: Exception) { showKeycardRegistry() }
-        } else {
-            showKeycardFirstTap()
-        }
-    }
-
-    fun manageKeycardRegistry() {
-        checkOwner()
-        if (!keycardManage.view.registered) return
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
-        showKeycardRegistry()
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardResetIntent = false) }
+        beginKeycardSign()
     }
 
     fun manageKeycardReset() {
@@ -691,7 +678,7 @@ class SessionController(
         if (!manageTrusted() || !card.factoryReset || !state.value.connectivity.offline) return
         pendingResetIdentity = card.identityPublicKey
         keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
+        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardResetIntent = false) }
         beginCardReset()
     }
 
@@ -806,7 +793,7 @@ class SessionController(
     }
 
     /**
-     * Keycard wallet setup for the selected registered card: the existing generation or
+     * Keycard wallet setup for the selected card identity: the existing generation or
      * import flow prepares the backup, then one LOAD KEY writes it to this card.
      */
     fun beginKeycardWallet(words: List<String>) {
@@ -1663,20 +1650,19 @@ class SessionController(
         if (selection.returnPage == HostPage.FINGERPRINT) {
             establishSeedWallet(account, type)
         } else {
+            if (selection.returnPage == HostPage.CARD_FIRST_TAP && keycardProbe?.isConfirmed() != true) {
+                expireKeycardConfirmation()
+                return
+            }
             cardSetupAccount = account
             cardSetupType = type
-            if (cardModel == CardModel.KEYCARD4) {
-                val selected = if (selection.returnPage == HostPage.KEYCARD_DETAIL) {
-                    val key = state.value.keycardSelected?.key ?: return
-                    try { requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) }.key }
-                    catch (_: Exception) {
-                        update { it.copy(page = HostPage.KEYCARD_DETAIL, accountSelection = null) }
-                        showKeycardRegistry()
-                        return
-                    }
-                } else null
-                startKeycardTap(selected, recovery = false)
-            } else showCardFirstTap()
+            if (selection.returnPage == HostPage.CARD_FIRST_TAP) {
+                // The signing entry picks the account after the identity check; the next tap sends PIN.
+                update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
+                    keycardPinAllowed = true, cardWaitingForTap = false) }
+            } else {
+                showCardFirstTap()
+            }
         }
     }
 
@@ -1693,6 +1679,9 @@ class SessionController(
         val selection = state.value.accountSelection
         if (selection == null) {
             keepAccount()
+        } else if (selection.returnPage == HostPage.CARD_FIRST_TAP) {
+            // Leaving the account page revokes the confirmed probe instead of keeping it usable.
+            cancelCardIdentityFlow()
         } else {
             update { it.copy(page = selection.returnPage, accountSelection = null) }
         }
@@ -1716,25 +1705,62 @@ class SessionController(
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }
     }
 
-    /** The optional key is the user's selected registration, obtained before discovery. */
-    internal fun showKeycardFirstTap() {
+    /** 签名交易: one tap identifies the card, then the account is chosen, then the PIN tap. */
+    fun beginKeycardSign() {
         checkOwner()
-        if (state.value.page != HostPage.CARD_ACTIONS) return
-        if (!available() || !cameraPermissionGranted || !state.value.connectivity.offline || !keycardResetResolved()) return
-        showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+            !cameraPermissionGranted || !current.connectivity.offline || wallet != null || !keycardResetResolved()) return
+        // A damaged registry must not degrade into an unregistered card; reuse its recovery page.
+        if (runCatching { requireNotNull(keycardRegistry).read() }.isFailure) { showKeycardRegistry(); return }
+        startKeycardTap(expectedIdentity = null, recovery = false, matchRegistry = true)
     }
 
-    private fun startKeycardTap(expectedIdentity: ByteArray?, recovery: Boolean) {
+    /** 身份管理 → 核验其他卡: the same probe, but it never confirms or opens PIN input. */
+    fun beginKeycardVerify() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page !in setOf(HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY) ||
+            cardModel != CardModel.KEYCARD4 || !cameraPermissionGranted || !current.connectivity.offline ||
+            wallet != null) return
+        keycardVerifyReturn = current.page
+        startKeycardTap(expectedIdentity = null, recovery = false, matchRegistry = true, verifyOnly = true,
+            verifyReturn = current.page)
+    }
+
+    /** 重置卡片: identify the card read-only, then continue through the existing reset flow. */
+    fun beginKeycardReset() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+            current.wallet != null || !current.connectivity.offline) return
+        clearInputBuffers()
+        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null, keycardResetIntent = true, error = null) }
+        keycardManage.start()
+    }
+
+    private fun startKeycardTap(
+        expectedIdentity: ByteArray?,
+        recovery: Boolean,
+        matchRegistry: Boolean = false,
+        verifyOnly: Boolean = false,
+        verifyReturn: HostPage = HostPage.CARD_ACTIONS,
+    ) {
         if (!available() || cardModel != CardModel.KEYCARD4 ||
             !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
         clearCardIdentityFlow()
         keycardExpectedIdentity = expectedIdentity?.copyOf()
         keycardRecoveryKey = if (recovery) expectedIdentity?.copyOf() else null
+        keycardMatchRegistry = matchRegistry
+        keycardVerifyOnly = verifyOnly
+        keycardVerifyReturn = verifyReturn
         nativeSessionStarted = true
         val token = cardAttemptGate.begin()
         update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
             cardWaitingForTap = true, cardAttemptToken = token,
             keycardIdentityStatus = null, keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = recovery,
+            keycardVerifiedKey = null, keycardMatchedRecord = null,
+            keycardVerifyOnly = verifyOnly,
             cardMessage = null, error = null) }
     }
 
@@ -1749,11 +1775,18 @@ class SessionController(
             current.keycardRecovering || current.cardWaitingForTap || !cardAttemptGate.accepts(current.cardAttemptToken)) return
         if (acceptUnknownRisk && !current.keycardCanAcceptRisk) return
         if (!acceptUnknownRisk && current.keycardIdentityStatus != KeycardIdentityStatus.REGISTERED) return
+        if (keycardVerifyOnly) return
         val probe = keycardProbe ?: return
         try {
             if (acceptUnknownRisk) probe.confirmUnknownRisk() else probe.confirm()
             keycardUnknownMode = acceptUnknownRisk
-            update { it.copy(keycardPinAllowed = true, keycardCanAcceptRisk = false) }
+            if (keycardMatchRegistry) {
+                // The signing entry keeps the confirmed handle open while the account is chosen.
+                update { it.copy(keycardPinAllowed = false, keycardCanAcceptRisk = false) }
+                showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
+            } else {
+                update { it.copy(keycardPinAllowed = true, keycardCanAcceptRisk = false) }
+            }
         } catch (_: SessionException) {
             clearKeycardProbe()
             update { it.copy(keycardIdentityStatus = null, keycardCanAcceptRisk = false,
@@ -1775,8 +1808,18 @@ class SessionController(
         }
         if (!current.keycardPinAllowed) {
             val expectedIdentity = keycardExpectedIdentity
+            val matchRegistry = keycardMatchRegistry
+            val verifyOnly = keycardVerifyOnly
             submitCardFlow(token, cleanup = closeChannel, discard = { it.close() }, work = {
-                CardChannelAdapter(channel).use { KeycardIdentityProbe.probe(it, expectedIdentity) }
+                CardChannelAdapter(channel).use { adapter ->
+                    if (matchRegistry) {
+                        // A damaged registry fails the probe instead of trusting the card.
+                        val registered = requireNotNull(keycardRegistry).read().map { it.key }
+                        KeycardIdentityProbe.probeAgainstRegistry(adapter, registered)
+                    } else {
+                        KeycardIdentityProbe.probe(adapter, expectedIdentity)
+                    }
+                }
             }) { probe ->
                 val recoveryKey = keycardRecoveryKey
                 if (recoveryKey != null) {
@@ -1808,8 +1851,21 @@ class SessionController(
                     }
                     return@submitCardFlow
                 }
+                val key = probe.identityPublicKey()
+                val matched = if (matchRegistry && probe.status() == KeycardIdentityStatus.REGISTERED) {
+                    try { requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) } }
+                    catch (_: Exception) {
+                        probe.cancel()
+                        probe.close()
+                        update { it.copy(cardWaitingForTap = false,
+                            cardMessage = "无法读取匹配的登记记录，请返回后检查登记库。") }
+                        return@submitCardFlow
+                    }
+                } else null
                 keycardProbe = probe
-                update { it.copy(keycardIdentityStatus = probe.status(), keycardCanAcceptRisk = probe.canConfirmUnknownRisk(),
+                update { it.copy(keycardIdentityStatus = if (verifyOnly) probe.issuerStatus() else probe.status(),
+                    keycardVerifiedKey = authentikeyHex(key), keycardMatchedRecord = matched,
+                    keycardCanAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
                     cardWaitingForTap = false) }
             }
             return
@@ -1854,6 +1910,10 @@ class SessionController(
         try {
             checkOwner()
             val keycardFirstUse = cardModel == CardModel.KEYCARD4 && state.value.page == HostPage.CARD_FIRST_TAP
+            if (keycardFirstUse && state.value.keycardPinAllowed && keycardProbe?.isConfirmed() != true) {
+                expireKeycardConfirmation()
+                return false
+            }
             val identityReady = if (state.value.cardMode) {
                 (pendingCardAccount != null || pendingCardSigning != null) &&
                     state.value.cardIdentityKey != null
@@ -1875,6 +1935,23 @@ class SessionController(
         } finally {
             bytes.fill(0)
         }
+    }
+
+    fun checkKeycardConfirmation() {
+        checkOwner()
+        if (state.value.page == HostPage.CARD_FIRST_TAP && state.value.keycardPinAllowed &&
+            !state.value.cardWaitingForTap && !state.value.busy && keycardProbe?.isConfirmed() != true) {
+            expireKeycardConfirmation()
+        }
+    }
+
+    private fun expireKeycardConfirmation() {
+        clearKeycardProbe()
+        clearPendingCardPin()
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null, keycardPinAllowed = false,
+            keycardIdentityStatus = null, keycardVerifiedKey = null, keycardMatchedRecord = null,
+            keycardCanAcceptRisk = false, cardWaitingForTap = false,
+            cardMessage = "本次身份核验已失效，请返回后重新贴卡。") }
     }
 
     /** One tap and one PIN: Rust binds the card identity, then the same tap reads the fingerprint. */
@@ -2127,18 +2204,25 @@ class SessionController(
 
     fun cancelCardIdentityFlow() {
         checkOwner()
-        if (state.value.page !in cardPages || accountCancelPending) return
+        val current = state.value
+        val awaitingAccount = current.page == HostPage.ACCOUNT &&
+            current.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
+        if ((current.page !in cardPages && !awaitingAccount) || accountCancelPending) return
+        val cancelPage = if (keycardVerifyOnly) keycardVerifyReturn else HostPage.CARD_ACTIONS
         clearCardIdentityFlow()
         val cardWalletActive = state.value.cardMode && wallet != null
         if (!cardWalletActive) {
             nativeSessionStarted = false
             sessionNetwork = null
             cardIdentity = null
-            update { it.copy(page = HostPage.CARD_ACTIONS, cardMessage = null, cardWaitingForTap = false,
+            update { it.copy(page = cancelPage, cardMessage = null, cardWaitingForTap = false,
                 cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardIdentityKey = null,
                 keycardIdentityStatus = null, keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = false,
+                keycardVerifiedKey = null, keycardMatchedRecord = null,
+                keycardVerifyOnly = false,
                 cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
                 error = null, busy = false) }
+            if (cancelPage == HostPage.KEYCARD_REGISTRY) showKeycardRegistry()
             return
         }
         if (pendingCardAccount != null && state.value.busy) {
@@ -2226,6 +2310,9 @@ class SessionController(
         cardAttemptGate.invalidate()
         clearKeycardProbe()
         keycardUnknownMode = false
+        keycardMatchRegistry = false
+        keycardVerifyOnly = false
+        keycardVerifyReturn = HostPage.CARD_ACTIONS
         cardCandidate?.candidate?.close()
         cardCandidate = null
         cardIdentity?.close()

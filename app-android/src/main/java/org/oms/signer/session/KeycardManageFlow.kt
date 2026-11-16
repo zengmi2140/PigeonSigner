@@ -39,8 +39,6 @@ data class KeycardManageView(
     val waitingForTap: Boolean = false,
     val tapToken: Long = 0,
     val card: KeycardCardState? = null,
-    val registered: Boolean = false,
-    val trustedForOperation: Boolean = false,
     val pendingReset: Boolean = false,
     val verifying: Boolean = false,
     val notice: String? = null,
@@ -52,7 +50,6 @@ data class KeycardManageView(
  */
 class KeycardManageFlow internal constructor(
     private val create: () -> KeycardManagePort,
-    private val isRegistered: (ByteArray) -> Boolean,
     private val hasPendingReset: (ByteArray) -> Boolean,
     private val host: KeycardManageHost,
 ) {
@@ -85,12 +82,6 @@ class KeycardManageFlow internal constructor(
             !view.pendingReset || view.card == null) return
         taps++
         publish(view.copy(waitingForTap = true, tapToken = taps, verifying = true, notice = null))
-    }
-
-    fun confirmTrust() {
-        if (!ready() || view.stage != KeycardManageStage.STATE) return
-        if (view.registered || view.trustedForOperation) return
-        publish(view.copy(trustedForOperation = true))
     }
 
     fun onChannel(channel: CardChannel, token: Long) {
@@ -127,13 +118,12 @@ class KeycardManageFlow internal constructor(
             inFlight = false
             result.onSuccess { card ->
                 val key = card.identityPublicKey
-                val registered = card.hasIdentity && runCatching { isRegistered(key) }.getOrDefault(false)
                 val pending = try { card.hasIdentity && hasPendingReset(key) } catch (_: Exception) {
                     publish(view.copy(stage = KeycardManageStage.STOPPED, verifying = false,
                         notice = "无法读取待核查记录，已停止。请勿重置或使用卡片。"))
                     return@run
                 }
-                publish(view.copy(stage = KeycardManageStage.STATE, card = card, registered = registered,
+                publish(view.copy(stage = KeycardManageStage.STATE, card = card,
                     pendingReset = pending, verifying = false))
             }.onFailure { failure ->
                 publish(view.copy(stage = KeycardManageStage.STOPPED, verifying = false,

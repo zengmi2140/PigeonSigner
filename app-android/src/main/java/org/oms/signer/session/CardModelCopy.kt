@@ -4,7 +4,7 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
 
 internal fun keycardIdentityMessage(status: KeycardIdentityStatus): String = when (status) {
-    KeycardIdentityStatus.REGISTERED -> "已核对所选登记卡的身份，握手验证通过。"
+    KeycardIdentityStatus.REGISTERED -> "这张卡的完整身份公钥与本机登记记录一致，握手验证通过。"
     KeycardIdentityStatus.OFFICIAL_CANDIDATE -> "握手验证通过；证书匹配官方候选，当前版本尚未启用此证书授权。"
     KeycardIdentityStatus.TEST_CERTIFICATE -> "这张卡持有与测试证书匹配的密钥，手机没有可信登记。"
     KeycardIdentityStatus.UNKNOWN_ISSUER -> "这张卡持有与证书匹配的密钥，签发者未知，手机没有可信登记。"

@@ -24,7 +24,7 @@ import org.oms.signer.camera.PublicScanResult
 import java.io.File
 import kotlin.coroutines.ContinuationInterceptor
 
-private class MemoryRegistryFile : RegistryFile {
+internal class MemoryRegistryFile : RegistryFile {
     var bytes: ByteArray? = null
     var failRead = false
     var failWrite = false
@@ -39,7 +39,7 @@ private class MemoryRegistryFile : RegistryFile {
     override fun reset(bytes: ByteArray) = write(bytes)
 }
 
-private class MemorySetupJournal : KeycardSetupJournal {
+internal class MemorySetupJournal : KeycardSetupJournal {
     var certificate: ByteArray? = null
     var failClear = false
     override fun read() = certificate?.copyOf()
@@ -732,6 +732,21 @@ fun main() = runBlocking {
         lifecycle.background()
         withTimeout(5000) { while (!exited) delay(1) }
         check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
+        val preflightFile = MemoryRegistryFile().also { it.failRead = true }
+        val preflightRegistry = KeycardRegistry(preflightFile, MemorySetupJournal())
+        val preflight = SessionController(true, dispatcher = dispatcher, exitProcess = {},
+            keycardRegistry = preflightRegistry, keycardSetupJournal = MemorySetupJournal())
+        preflight.showCardTypes()
+        preflight.showCardActions(CardModel.KEYCARD4)
+        preflight.beginKeycardSetup()
+        check(preflight.state.value.page == HostPage.KEYCARD_REGISTRY && preflight.state.value.keycardRegistryDamaged) {
+            "a new identity must not be written when the registry cannot be read"
+        }
+        check(preflight.state.value.keycardSetup == null)
+        preflightFile.failRead = false
+        preflight.backFromKeycardRegistry()
+        preflight.beginKeycardSetup()
+        check(preflight.state.value.page == HostPage.KEYCARD_SETUP && preflight.state.value.keycardSetup != null)
         val credentialJournal = MemorySetupJournal()
         val credentialRegistry = KeycardRegistry(MemoryRegistryFile(), credentialJournal)
         credentialRegistry.addFromBackup(key)
@@ -794,14 +809,28 @@ fun main() = runBlocking {
         check(registry.read().single().key.contentEquals(card.identity))
         check(controller.state.value.keycardRecords.single().key.contentEquals(card.identity))
         controller.showKeycardDetail(card.identity)
-        controller.useRegisteredKeycard()
+        check(controller.state.value.page == HostPage.KEYCARD_DETAIL)
+        controller.showKeycardRegistry()
+        controller.backFromKeycardRegistry()
+        controller.beginKeycardSign()
+        check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardWaitingForTap)
+        val signProbe = VectorCard(testKey)
+        controller.authorizeCardFirstUse(signProbe, controller.state.value.cardAttemptToken)
+        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+        check(controller.state.value.keycardIdentityStatus ==
+            org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED)
+        controller.confirmKeycardIdentity()
         check(controller.state.value.page == HostPage.ACCOUNT)
         controller.leaveAccountSelection()
-        check(controller.state.value.page == HostPage.KEYCARD_DETAIL)
-        controller.useRegisteredKeycard()
+        check(controller.state.value.page == HostPage.CARD_ACTIONS)
+        controller.beginKeycardSign()
+        val accountProbe = VectorCard(testKey)
+        controller.authorizeCardFirstUse(accountProbe, controller.state.value.cardAttemptToken)
+        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+        controller.confirmKeycardIdentity()
         controller.applyAccountSelection(3u, org.oms.signer.bindings.AccountType.P2WSH)
         check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
-        check(controller.state.value.accountSelection == null)
+        check(controller.state.value.accountSelection == null && controller.state.value.keycardPinAllowed)
         controller.cancelCardIdentityFlow()
         controller.showKeycardRegistry()
         controller.showKeycardDetail(card.identity)
@@ -850,8 +879,7 @@ fun main() = runBlocking {
         controller.backFromKeycardRegistry()
         suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         suspend fun probeUnknown(): Long {
-            controller.showKeycardFirstTap()
-            controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
+            controller.beginKeycardSign()
             val token = controller.state.value.cardAttemptToken
             val probe = VectorCard(testKey)
             controller.authorizeCardFirstUse(probe, token)
@@ -865,6 +893,8 @@ fun main() = runBlocking {
         val withoutConsent = "246810".toByteArray()
         check(!controller.submitCardPin(withoutConsent) && withoutConsent.all { it == 0.toByte() })
         controller.acceptUnknownKeycardRisk()
+        check(controller.state.value.page == HostPage.ACCOUNT)
+        controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
         check(controller.state.value.keycardPinAllowed)
         check(controller.submitCardPin("246810".toByteArray()))
         val cancelledToken = controller.state.value.cardAttemptToken
@@ -875,6 +905,7 @@ fun main() = runBlocking {
 
         val probeToken = probeUnknown()
         controller.acceptUnknownKeycardRisk()
+        controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
         check(controller.submitCardPin("246810".toByteArray()))
         val stale = VectorCard(testKey)
         controller.authorizeCardFirstUse(stale, probeToken)

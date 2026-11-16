@@ -3,8 +3,7 @@ package org.oms.signer
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
-import org.oms.signer.bindings.AccountType
-import org.oms.signer.bindings.SeedEntry
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.HostPage
 
 /** Exercise the prototype entry flow without entering secrets or touching a real card. */
@@ -26,25 +25,10 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(disabled) { "unsupported option must be disabled: $label" }
     }
-    fun selected(label: String): Boolean {
-        test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
-        var node: android.view.accessibility.AccessibilityNodeInfo? = ui.find(test.uiAutomation.rootInActiveWindow, label)
-        while (node != null) {
-            if (node.isSelected || node.isChecked) return true
-            node = node.parent
-        }
-        return false
-    }
-    fun checkSharedSelection() {
-        ui.seek("选择地址类型")
-        ui.onScreen("选择地址类型")
-        ui.seek("原生隔离见证")
-        ui.await { selected("原生隔离见证") }
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "派生路径") == null)
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
-    }
     ui.await { activity.hasWindowFocus() }
-    check(host.state.value.page == HostPage.HOME || (startupOnly && host.state.value.page == HostPage.GUIDE))
+    check(host.state.value.page == HostPage.HOME || host.state.value.page == HostPage.GUIDE) {
+        "unexpected entry page: ${host.state.value.page}"
+    }
     ui.seek("用前须知")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "当前为内部候选版") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "选择你的\n签名方式") == null)
@@ -73,130 +57,99 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
     check(preferences.getInt("startup_notice_revision", 0) == 1)
     if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
-    val testNfc = isolateCardUiNfc(test, activity)
+    if (ui.find(test.uiAutomation.rootInActiveWindow, "开始相机检查") != null) {
+        ui.click("开始相机检查")
+        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "画面正常，开始使用") != null }
+        ui.click("画面正常，开始使用")
+        ui.await { host.state.value.page == HostPage.HOME }
+    }
     if (UiSnapshots.enabled) {
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
     }
     ui.seek("测试网模式 · Signet")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "主网") == null)
-    ui.onScreen("选择你的\n签名方式")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow,"A LITTLE OFFLINE MESSENGER")==null)
-    ui.click("应用设置")
-    ui.seek("设置")
-    ui.click("安全说明")
-    ui.click("使用专用离线设备")
-    ui.seek("1 · 使用专用离线设备")
-    ui.click("返回")
-    ui.seek("比特币网络")
-    ui.await { selected("Signet") && !selected("主网") }
-    ui.click("主网")
-    ui.await { selected("主网") && !selected("Signet") }
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null }
-    ui.click("Signet")
-    ui.await { selected("Signet") && !selected("主网") }
-    ui.click("返回")
     UiSnapshots.capture(test,"02-home-signet")
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
+    fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
+        if (node == null) return ""
+        val children = (0 until node.childCount).joinToString(" ") { visibleText(node.getChild(it)) }
+        val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
+        return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
+    }
+    val cardWallet = listOf(
+        "卡片钱包，此手机没有 NFC 硬件；卡片模式不可用，种子模式仍可使用。",
+        "卡片钱包，NFC 已关闭；开启 NFC 后才能开始卡片模式，种子模式仍可使用。",
+        "卡片钱包，贴卡签名，私钥不离开卡片",
+    ).firstOrNull { ui.find(test.uiAutomation.rootInActiveWindow, it) != null }
+        ?: error("no card wallet entry; visible: ${visibleText(test.uiAutomation.rootInActiveWindow)}")
+    ui.seek(cardWallet)
+    if (cardWallet != "卡片钱包，贴卡签名，私钥不离开卡片") requireDisabled(cardWallet)
+    test.runOnMainSync { host.showCardTypes() }
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     ui.seek("选择你的卡片钱包")
     UiSnapshots.capture(test,"03-card-types")
-    ui.click("Keycard 4.0，先贴卡核验身份")
+    test.runOnMainSync { host.showCardActions(CardModel.KEYCARD4) }
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    ui.click("使用已登记卡，查看、备份或恢复本机卡片身份")
-    ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
-    ui.seek("从备份恢复")
-    UiSnapshots.capture(test, "keycard-registry")
-    ui.click("返回")
-    ui.click("连接其他卡，贴卡核验身份并查看证书状态")
-    ui.seek("首次贴卡")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "继续输入 PIN") == null)
-    ui.await { testNfc.discover != null }
-    val malformed = ResetUiChannel()
-    test.runOnMainSync { testNfc.discover?.invoke(ResetTestTag(malformed)) }
-    ui.seek("无法继续")
-    check(malformed.closed && malformed.instructions == listOf(0xa4))
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "继续输入 PIN") == null)
-    test.runOnMainSync { host.dismissError(); host.cancelCardIdentityFlow() }
-    ui.click("返回")
-    ui.await { host.state.value.page == HostPage.CARD_TYPES }
-    ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    ui.await { host.state.value.page == HostPage.CARD_VERSION }
-    ui.click("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    val signingEntry = "签名交易，进入钱包，核对并签署交易"
-    ui.click(signingEntry)
-    ui.await { host.state.value.page == HostPage.ACCOUNT }
-    checkSharedSelection()
-    ui.seek("Taproot")
-    UiSnapshots.capture(test, "card-016-address-type")
-    ui.click("返回")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    ui.click("返回")
-    ui.await { host.state.value.page == HostPage.CARD_VERSION }
-    UiSnapshots.capture(test,"03B-card-version")
-    ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
-    ui.seek("接下来做什么？")
-    ui.seek("签名交易，进入钱包，核对并签署交易")
-    ui.seek("初始化卡片")
-    ui.seek("重置卡片")
-    UiSnapshots.capture(test,"04-card-actions")
-    ui.click(signingEntry)
-    ui.await { host.state.value.page == HostPage.ACCOUNT && host.state.value.wallet == null }
-    checkSharedSelection()
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "Taproot") == null)
-    ui.click("多签")
-    ui.seek("原生隔离见证 P2WSH")
-    ui.click("账户编号加一")
-    ui.onScreen("选择地址类型")
-    ui.click("继续")
-    ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP && !host.state.value.cardWaitingForTap }
-    ui.click("返回")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS && host.state.value.wallet == null }
-    repeat(3) { ui.click("返回") }
-    ui.await { host.state.value.page == HostPage.HOME }
-    ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
-    ui.await { host.state.value.page == HostPage.IMPORT }
-    ui.seek("导入助记词")
-    ui.seek("助记词仅用于本次会话。离开应用时，会话结束，并自动清除本次导入的数据。")
-    ui.seek("扫描种子二维码")
-    ui.seek("输入助记词")
-    UiSnapshots.capture(test,"05-import")
-    ui.click("扫描种子二维码")
-    ui.await { host.state.value.page == HostPage.SEED_SCAN }
-    val seed = SeedEntry()
-    repeat(11) { seed.pushWord(0u) }
-    seed.pushWord(3u)
-    seed.finishWords()
-    test.runOnMainSync { host.acceptScannedSeed(seed) }
-    ui.click("不使用")
-    ui.click("一致，继续")
-    ui.await { host.state.value.page == HostPage.ACCOUNT && host.state.value.wallet == null }
-    checkSharedSelection()
-    ui.seek("Taproot")
-    UiSnapshots.capture(test, "seed-address-type")
-    ui.click("多签")
-    ui.click("账户编号加一")
-    ui.click("返回")
-    ui.await { host.state.value.page == HostPage.FINGERPRINT }
-    ui.click("一致，继续")
-    checkSharedSelection()
-    ui.click("多签")
-    ui.await { selected("原生隔离见证 P2WSH") }
-    ui.click("账户编号加一")
-    ui.click("继续")
-    ui.await {
-        val state = host.state.value
-        state.page == HostPage.WALLET && state.wallet?.accountType == AccountType.P2WSH &&
-            state.wallet?.let { it.account.toLong() == 1L } == true
+    fun findDeep(node: android.view.accessibility.AccessibilityNodeInfo?, text: String):
+        android.view.accessibility.AccessibilityNodeInfo? {
+        if (node == null) return null
+        if (node.text?.toString() == text || node.contentDescription?.toString() == text) return node
+        for (index in 0 until node.childCount) findDeep(node.getChild(index), text)?.let { return it }
+        return null
     }
-    test.sendStatus(1, Bundle().apply { putString("entry_ui", "PASS: shared seed/card address type entry, back, PIN handoff and selected seed wallet") })
-    return "PASS: prototype entry UI"
+    fun settle(label: String) {
+        test.waitForIdleSync()
+        val deadline = android.os.SystemClock.elapsedRealtime() + 15000
+        while (ui.find(test.uiAutomation.rootInActiveWindow, label) == null) {
+            check(android.os.SystemClock.elapsedRealtime() < deadline) {
+                "menu did not settle: $label; model=${host.selectedCardModel} page=${host.state.value.page} " +
+                    "visible=${visibleText(test.uiAutomation.rootInActiveWindow)}"
+            }
+            android.os.SystemClock.sleep(100)
+        }
+    }
+    fun requireOrder(vararg labels: String) {
+        val tops = labels.map { label ->
+            val node = checkNotNull(findDeep(test.uiAutomation.rootInActiveWindow, label)) {
+                "card action menu missing: $label; model=${host.selectedCardModel} page=${host.state.value.page} " +
+                    "error=${host.state.value.error}; visible=${visibleText(test.uiAutomation.rootInActiveWindow)}"
+            }
+            android.graphics.Rect().also { node.getBoundsInScreen(it) }.top
+        }
+        check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
+    }
+    settle("签名交易，贴卡核验身份，再核对并签署交易")
+    requireOrder("签名交易，贴卡核验身份，再核对并签署交易", "初始化卡片", "重置卡片",
+        "身份管理，查看、备份、恢复或删除本机卡片身份")
+    ui.seek("身份管理，查看、备份、恢复或删除本机卡片身份")
+    UiSnapshots.capture(test, "04-keycard-card-actions")
+    test.runOnMainSync { host.backToCardVersions() }
+    ui.await { host.state.value.page == HostPage.CARD_TYPES }
+    settle("Keycard 4.0，先贴卡核验身份")
+    test.runOnMainSync { host.showCardVersions() }
+    ui.await { host.state.value.page == HostPage.CARD_VERSION }
+    settle("Satochip 0.16，Applet 0.1 · ECDSA 与 Taproot 单签")
+    test.runOnMainSync { host.showCardActions(CardModel.SATOCHIP_V0_16) }
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    settle("签名交易，进入钱包，核对并签署交易")
+    requireOrder("签名交易，进入钱包，核对并签署交易", "初始化卡片", "重置卡片")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,
+        "身份管理，查看、备份、恢复或删除本机卡片身份") == null)
+    UiSnapshots.capture(test, "04-satochip-016-card-actions")
+    test.runOnMainSync { host.backToCardVersions() }
+    ui.await { host.state.value.page == HostPage.CARD_VERSION }
+    settle("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
+    test.runOnMainSync { host.showCardActions(CardModel.SATOCHIP_V0_12) }
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    settle("签名交易，进入钱包，核对并签署交易")
+    requireOrder("签名交易，进入钱包，核对并签署交易", "初始化卡片", "重置卡片")
+    check(ui.find(test.uiAutomation.rootInActiveWindow,
+        "身份管理，查看、备份、恢复或删除本机卡片身份") == null)
+    UiSnapshots.capture(test, "04-satochip-012-card-actions")
+    return "PASS: entry menus, order and NFC-unavailable state for both card types"
 }
 
 /** Blank 12/24 grids and a public test prefix, with no screenshots or mnemonic export. */

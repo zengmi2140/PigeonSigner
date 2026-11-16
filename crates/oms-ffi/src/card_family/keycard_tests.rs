@@ -87,6 +87,23 @@ fn never_confirmed_cancelled_and_expired_probes_send_no_apdus() {
 }
 
 #[test]
+fn confirmed_probe_reports_expiry_and_cancellation() {
+    let probe = KeycardIdentityProbe::verified(
+        KeycardIdentityStatus::Registered,
+        [2; 33],
+        Instant::now() + Duration::from_millis(50),
+        true,
+    );
+    assert!(!probe.is_confirmed());
+    probe.confirm().unwrap();
+    assert!(probe.is_confirmed());
+    std::thread::sleep(Duration::from_millis(75));
+    assert!(!probe.is_confirmed());
+    probe.cancel();
+    assert!(!probe.is_confirmed());
+}
+
+#[test]
 fn even_a_failed_second_tap_consumes_the_proof() {
     let probe = KeycardIdentityProbe::verified(
         KeycardIdentityStatus::Registered,
@@ -123,7 +140,7 @@ fn only_a_selected_matching_key_can_confirm() {
             (Some(key), KeycardIdentityStatus::Registered),
         ] {
             assert_eq!(
-                KeycardIdentityStatus::classify(issuer, &key, expected),
+                KeycardIdentityStatus::classify(issuer, &key, expected, &[]),
                 status
             );
             let probe = KeycardIdentityProbe::verified(
@@ -202,6 +219,76 @@ fn test_ca_select() -> (Vec<u8>, [u8; 33]) {
             .try_into()
             .unwrap(),
     )
+}
+
+#[test]
+fn a_registry_match_confirms_like_a_selected_record() {
+    let key = [2; 33];
+    let other = [3; 33];
+    for (issuer, unregistered) in [
+        (
+            CardIssuer::Production,
+            KeycardIdentityStatus::OfficialCandidate,
+        ),
+        (CardIssuer::Test, KeycardIdentityStatus::TestCertificate),
+        (CardIssuer::Other, KeycardIdentityStatus::UnknownIssuer),
+    ] {
+        assert_eq!(
+            KeycardIdentityStatus::classify(issuer, &key, None, &[other, key]),
+            KeycardIdentityStatus::Registered
+        );
+        assert_eq!(
+            KeycardIdentityStatus::classify(issuer, &key, None, &[other]),
+            unregistered
+        );
+        assert_eq!(
+            KeycardIdentityStatus::classify(issuer, &key, None, &[]),
+            unregistered
+        );
+        let probe = KeycardIdentityProbe::verified(
+            KeycardIdentityStatus::Registered,
+            key,
+            Instant::now() + Duration::from_secs(60),
+            true,
+        );
+        probe.confirm().unwrap();
+    }
+}
+
+#[test]
+fn registry_probe_rejects_a_key_that_is_not_compressed() {
+    let (card, traffic) = channel(vec![]);
+    assert!(matches!(
+        KeycardIdentityProbe::probe_against_registry(card.clone(), vec![vec![0; 32]]),
+        Err(SessionError::InvalidCardIdentity)
+    ));
+    let traffic = traffic.lock().unwrap();
+    assert!(traffic.commands.is_empty());
+    assert!(traffic.closed);
+}
+
+#[test]
+fn invalid_registry_point_is_rejected_before_discovery_and_closes_channel() {
+    let (card, traffic) = channel(vec![]);
+    assert!(matches!(
+        KeycardIdentityProbe::probe_against_registry(card.clone(), vec![vec![0; 33]]),
+        Err(SessionError::InvalidCardIdentity)
+    ));
+    let traffic = traffic.lock().unwrap();
+    assert!(traffic.commands.is_empty());
+    assert!(traffic.closed);
+}
+
+#[test]
+fn invalid_selected_identity_closes_channel() {
+    let (card, traffic) = channel(vec![]);
+    assert!(matches!(
+        KeycardIdentityProbe::probe(card.clone(), Some(vec![0; 32])),
+        Err(SessionError::InvalidCardIdentity)
+    ));
+    let traffic = traffic.lock().unwrap();
+    assert!(traffic.commands.is_empty());
+    assert!(traffic.closed);
 }
 
 #[test]

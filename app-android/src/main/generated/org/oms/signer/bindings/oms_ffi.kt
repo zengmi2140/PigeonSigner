@@ -786,6 +786,12 @@ external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_status(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_unknown_risk(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_identity_public_key(
+): Int
+external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_is_confirmed(
+): Int
+external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_issuer_status(
+): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_status(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardresetsession_cancel(
@@ -1070,6 +1076,8 @@ external fun uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_against_registry(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_for_keycard(
@@ -1163,6 +1171,8 @@ external fun uniffi_oms_ffi_fn_free_keycardidentityprobe(`handle`: Long,uniffi_o
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_keycardidentityprobe_probe(`channel`: Long,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_constructor_keycardidentityprobe_probe_against_registry(`channel`: Long,`registered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_authorize(`ptr`: Long,`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_can_confirm_unknown_risk(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1175,6 +1185,12 @@ external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm_status(`ptr`:
 ): Unit
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_confirm_unknown_risk(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_identity_public_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_is_confirmed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
+external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_issuer_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_cardresetsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1768,6 +1784,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_confirm_unknown_risk() != 28690) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_identity_public_key() != 3579) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_is_confirmed() != 53732) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_issuer_status() != 18004) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_status() != 39775) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2192,6 +2217,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe() != 17862) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_against_registry() != 47420) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardresetsession_new() != 12046) {
@@ -6799,6 +6827,18 @@ public interface KeycardIdentityProbeInterface {
 
     fun `confirmUnknownRisk`()
 
+    /**
+     * Public identity obtained from the successfully verified first handshake.
+     */
+    fun `identityPublicKey`(): kotlin.ByteArray
+
+    fun `isConfirmed`(): kotlin.Boolean
+
+    /**
+     * The issuer classification does not itself grant trust.
+     */
+    fun `issuerStatus`(): KeycardIdentityStatus
+
     fun `status`(): KeycardIdentityStatus
 
     companion object
@@ -6978,6 +7018,51 @@ open class KeycardIdentityProbe: Disposable, AutoCloseable, KeycardIdentityProbe
 
 
 
+
+    /**
+     * Public identity obtained from the successfully verified first handshake.
+     */override fun `identityPublicKey`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_identity_public_key(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `isConfirmed`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_is_confirmed(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * The issuer classification does not itself grant trust.
+     */override fun `issuerStatus`(): KeycardIdentityStatus {
+            return FfiConverterTypeKeycardIdentityStatus.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardidentityprobe_issuer_status(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
     override fun `status`(): KeycardIdentityStatus {
             return FfiConverterTypeKeycardIdentityStatus.lift(
     callWithHandle {
@@ -7008,6 +7093,23 @@ open class KeycardIdentityProbe: Disposable, AutoCloseable, KeycardIdentityProbe
     UniffiLib.uniffi_oms_ffi_fn_constructor_keycardidentityprobe_probe(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterOptionalByteArray.lower(`expectedIdentity`),_status)
+}
+    )
+    }
+
+
+
+    /**
+     * Every key must come from the on-device registry, never this tap. A match is `Registered`;
+     * otherwise the issuer class is reported so an unregistered card still needs the per-use
+     * risk confirmation.
+     */
+    @Throws(SessionException::class) fun `probeAgainstRegistry`(`channel`: CardChannelAdapter, `registered`: List<kotlin.ByteArray>): KeycardIdentityProbe {
+            return FfiConverterTypeKeycardIdentityProbe.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_keycardidentityprobe_probe_against_registry(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterSequenceByteArray.lower(`registered`),_status)
 }
     )
     }

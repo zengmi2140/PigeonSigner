@@ -127,27 +127,31 @@ fun main() = runBlocking {
 
     withTimeout(5000) { while (exits != 1) delay(1) }
     val pendingReset = MemoryPendingReset()
+    val signJournal = MemorySetupJournal()
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
-        keycardPendingReset = pendingReset)
+        keycardRegistry = KeycardRegistry(MemoryRegistryFile(), signJournal),
+        keycardSetupJournal = signJournal, keycardPendingReset = pendingReset)
     controller.showCardTypes()
     controller.showCardActions(CardModel.KEYCARD4)
     pendingReset.write(ByteArray(33) { 2 })
-    controller.showKeycardFirstTap()
+    controller.beginKeycardSign()
     check(controller.state.value.error == HostError.KEYCARD_RESET_PENDING)
     check(controller.state.value.page == HostPage.CARD_ACTIONS)
+    controller.dismissError()
+    controller.beginKeycardReset()
+    check(controller.state.value.page == HostPage.KEYCARD_MANAGE && controller.state.value.keycardResetIntent) {
+        "pending reset must remain reachable for read-only verification"
+    }
+    controller.leaveKeycardManage()
     pendingReset.clear()
     controller.dismissError()
     pendingReset.failRead = true
-    controller.showKeycardFirstTap()
+    controller.beginKeycardSign()
     check(controller.state.value.error == HostError.KEYCARD_RESET_PENDING)
     pendingReset.failRead = false
     controller.dismissError()
-    controller.showKeycardFirstTap()
-    check(controller.state.value.page == HostPage.ACCOUNT)
-    check(controller.state.value.accountSelection?.types?.contains(org.oms.signer.bindings.AccountType.P2WSH) == true)
-    controller.applyAccountSelection(7u, org.oms.signer.bindings.AccountType.P2WSH)
+    controller.beginKeycardSign()
     check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardWaitingForTap)
-    controller.confirmKeycardIdentity()
     val prematurePin = "246810".toByteArray()
     check(!controller.submitCardPin(prematurePin) && prematurePin.all { it == 0.toByte() })
     val invalidSelect = StaleCardChannel()
@@ -159,8 +163,7 @@ fun main() = runBlocking {
     controller.confirmKeycardIdentity()
     check(controller.state.value.keycardIdentityStatus == null && !controller.state.value.keycardPinAllowed)
     controller.cancelCardIdentityFlow()
-    controller.showKeycardFirstTap()
-    controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
+    controller.beginKeycardSign()
     val cancelledKeycardTap = controller.state.value.cardAttemptToken
     controller.cancelCardIdentityFlow()
     val lateKeycardTap = StaleCardChannel()

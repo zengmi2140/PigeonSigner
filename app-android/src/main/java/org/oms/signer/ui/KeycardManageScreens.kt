@@ -52,6 +52,18 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
                 onClick = flow::waitForTap,
             )
             KeycardManageStage.STATE -> {
+                if (state.keycardResetIntent) {
+                    if (card?.hasIdentity == true) {
+                        if (view.pendingReset) {
+                            Primary("贴卡只读核查", enabled = enabled && !view.waitingForTap,
+                                onClick = flow::verifyPendingReset)
+                        } else if (card.factoryReset) {
+                            Primary("确认恢复出厂", enabled = enabled, onClick = session::manageKeycardReset)
+                        }
+                    }
+                    Ghost("返回卡片操作", enabled = enabled && !view.waitingForTap, onClick = session::leaveKeycardManage)
+                    return@Page
+                }
                 if (card?.hasIdentity == false) {
                     Primary("初始化身份", enabled = enabled, onClick = session::manageKeycardInitializeIdentity)
                 }
@@ -59,8 +71,6 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
                     if (view.pendingReset) {
                         Primary("贴卡只读核查", enabled = enabled && !view.waitingForTap,
                             onClick = flow::verifyPendingReset)
-                    } else if (!view.registered && !view.trustedForOperation) {
-                        Primary("确认本次使用该身份", enabled = enabled, onClick = flow::confirmTrust)
                     } else {
                         when {
                             !card.pinSet -> Primary("设置 PIN／PUK", enabled = enabled,
@@ -69,12 +79,6 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
                                 onClick = { session.manageKeycardWallet(words) })
                             else -> Primary("使用已有钱包", enabled = enabled,
                                 onClick = session::manageKeycardUseWallet)
-                        }
-                        if (card.factoryReset) {
-                            Ghost("恢复出厂", enabled = enabled, onClick = session::manageKeycardReset)
-                        }
-                        if (view.registered) {
-                            Ghost("查看已登记卡", enabled = !state.busy, onClick = session::manageKeycardRegistry)
                         }
                     }
                 }
@@ -111,13 +115,10 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
                         HintCard("只有主 Applet 返回预期的身份缺失状态、IdentApplet 正常且没有返回证书时，才允许为内部测试卡写入一次身份。", fontSize = 16.sp)
                     } else {
                         BigMark(Mark.OK)
-                        CardInstruction(if (view.registered) "已识别并登记的身份" else "已识别的未登记身份", center = true)
+                        CardInstruction("已识别的卡片身份", center = true)
                         Tiny("身份公钥 ${identityHint(card.identityPublicKey)}，仅用于辨认", center = true)
                         Tiny("PIN：${if (card.pinSet) "已设置" else "未设置"}　钱包：${if (card.hasWallet) "已有" else "没有"}", center = true)
                         Tiny("恢复出厂：${if (card.factoryReset) "卡片声明支持" else "卡片未声明支持"}", center = true)
-                        if (!view.registered) {
-                            HintCard("这个身份不在本机登记库。确认只对本次操作有效，不会登记为可信卡。", fontSize = 16.sp)
-                        }
                         if (view.pendingReset) {
                             HintCard("上次恢复出厂的结果未知。请先贴同一张卡只读核查，再决定是否使用这张卡。",
                                 kind = HintKind.DANGER, fontSize = 16.sp)

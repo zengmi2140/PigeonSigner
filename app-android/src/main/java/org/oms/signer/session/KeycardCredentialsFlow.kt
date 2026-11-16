@@ -59,9 +59,9 @@ data class KeycardCredentialView(
 )
 
 /**
- * Sets PIN and PUK once on one registered card. The PUK exists only in Rust and in this
- * flow's wipeable buffer; the status check uses a new connection and never proves the
- * PIN, and verifying the PIN is a separate user-started, single-send step.
+ * Sets PIN and PUK once on one card identity read by the manage flow. The PUK exists only
+ * in Rust and in this flow's wipeable buffer; the status check uses a new connection and
+ * never proves the PIN, and verifying the PIN is a separate user-started, single-send step.
  */
 class KeycardCredentialsFlow internal constructor(
     private val trusted: ByteArray,
@@ -247,7 +247,7 @@ class KeycardCredentialsFlow internal constructor(
                             pinVerified = false, verifyBlocked = true, notice = null))
                         is SessionException.InvalidCardIdentity, is SessionException.CardUninitialized ->
                             publish(view.copy(stage = KeycardCredentialStage.WAIT_VERIFY,
-                                notice = "没有发送 PIN：卡片不是所选登记卡或状态不符。请重新贴同一张卡。"))
+                                notice = "没有发送 PIN：卡片不是本次识别的卡或状态不符。请重新贴同一张卡。"))
                         else -> publish(view.copy(stage = KeycardCredentialStage.STOPPED,
                             notice = "验证未完成，PIN 可能已经发送过一次，不再重试。"))
                     }
@@ -307,7 +307,7 @@ class KeycardCredentialsFlow internal constructor(
 }
 
 internal fun credentialError(failure: Throwable): String = when (failure) {
-    is SessionException.InvalidCardIdentity -> "这张卡不是所选已登记卡，或身份核验失败。本次没有发送任何凭据。"
+    is SessionException.InvalidCardIdentity -> "这张卡不是本次识别的卡，或身份核验失败。本次没有发送任何凭据。"
     is SessionException.CardAlreadyInitialized -> "卡片已经设置过 PIN。本步骤不会覆盖，也不会发送凭据。"
     is SessionException.CardUninitialized -> "卡片尚未设置 PIN，无法验证。"
     is SessionException.CardWrongPin -> "PIN 不正确，剩余 ${failure.remaining} 次尝试。"

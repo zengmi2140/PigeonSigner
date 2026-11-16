@@ -11,7 +11,11 @@ import org.oms.signer.session.SessionController
  * `initialized_applet_4_0` SELECT vector, and the IdentApplet answers with the same
  * certificate, as the pinned applet does.
  */
-internal class ManageUiChannel(private val hasIdentity: Boolean) : CardChannel {
+internal class ManageUiChannel(
+    private val hasIdentity: Boolean,
+    private val pinSet: Boolean = true,
+    private val hasWallet: Boolean = true,
+) : CardChannel {
     val instructions = mutableListOf<Int>()
     var closed = false
 
@@ -22,9 +26,17 @@ internal class ManageUiChannel(private val hasIdentity: Boolean) : CardChannel {
         return when {
             !hasIdentity && !identApplet -> byteArrayOf(0x69, 0x85.toByte())
             !hasIdentity && identApplet -> byteArrayOf(0x90.toByte(), 0)
-            !identApplet -> unhex(SELECT_RESPONSE)
+            !identApplet -> selectResponse()
             else -> unhex(CERTIFICATE) + byteArrayOf(0x90.toByte(), 0)
         }
+    }
+
+    /** The applet 4.0 template, with the PIN and key-UID facts the next page must route on. */
+    private fun selectResponse(): ByteArray {
+        var content = bytes(0x02, 0x02, 0x04, 0x00, 0x8c, 0x01, if (pinSet) 0x11 else 0x01)
+        content += if (hasWallet) bytes(0x8e, 0x20) + unhex(KEY_UID) else bytes(0x8e, 0x00)
+        content += bytes(0x8d, 0x01, 0x1f, 0x8a, 0x62) + unhex(CERTIFICATE)
+        return bytes(0xa4, 0x81, content.size - 1) + content + bytes(0x90, 0x00)
     }
 
     override fun isConnected() = !closed
@@ -32,12 +44,10 @@ internal class ManageUiChannel(private val hasIdentity: Boolean) : CardChannel {
     override fun close() { closed = true }
 }
 
-private const val SELECT_RESPONSE =
-        "a4818f020204008c01118e20101112131415161718191a1b1c1d1e1f2021222324" +
-        "25262728292a2b2c2d2e2f8d011f8a6202904fc446a088f2fe2970ad73096183e7" +
-        "ad491c218e91ad4e31462f44b62bc9e513d521d534ec6f3b7179c915b8fe0960a8" +
-        "9960f3f467c4951b8baf58d1ff3fe34e014a9cd5a65e96ab99d56e2946a390aff7" +
-        "1e414839f884c9a0eeb85eee5f61019000"
+private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+private const val KEY_UID =
+        "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f"
 
 private const val CERTIFICATE =
         "02904fc446a088f2fe2970ad73096183e7ad491c218e91ad4e31462f44b62bc9e5" +
@@ -65,14 +75,33 @@ private fun tapResetIdentify(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
 }
 
+/** Opens an identified manage state with the PIN/wallet combination the caller's flow needs. */
+internal fun tapManageCard(
+    test: Instrumentation,
+    ui: UiActions,
+    host: SessionController,
+    platform: ResetTestPlatform,
+    pinSet: Boolean,
+    hasWallet: Boolean,
+): ManageUiChannel {
+    if (host.state.value.keycardManage?.waitingForTap != true) ui.click("贴卡识别")
+    ui.await { host.state.value.keycardManage?.waitingForTap == true }
+    ui.await { platform.discover != null }
+    val channel = ManageUiChannel(hasIdentity = true, pinSet = pinSet, hasWallet = hasWallet)
+    test.runOnMainSync { checkNotNull(platform.discover).invoke(ResetTestTag(channel)) }
+    ui.await { !host.state.value.busy && host.state.value.keycardManage?.waitingForTap == false }
+    ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
+    return channel
+}
+
 /**
- * Card management. The session ends when the flow returns to the card actions page, so the two
- * identification outcomes run as separate cases: 0 is the missing-identity state, 1 the identified
- * card with the operation-only trust and the reset entry.
+ * Card management. Identification outcomes run as separate cases: 0 is the missing-identity
+ * state, 1 the identified card with no registration gate, and 2 the direct reset entry.
  */
-fun checkKeycardManageUi(test: Instrumentation): String {
+fun checkKeycardManageUi(test: Instrumentation, manageCase: Int): String {
     val home = startEntryHome(test)
-    launchSessionFromHome(home, SessionAction.KEYCARD_MANAGE, CardModel.KEYCARD4)
+    val action = if (manageCase == 2) SessionAction.KEYCARD_RESET else SessionAction.KEYCARD_MANAGE
+    launchSessionFromHome(home, action, CardModel.KEYCARD4)
     return awaitSessionStatus(test, KEYCARD_MANAGE_STATUS, 600_000)
 }
 
@@ -105,20 +134,33 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     tapManage(test, ui, host, present)
     check(present.instructions == listOf(0xa4, 0xa4))
     ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
-    ui.seek("已识别的未登记身份")
-    ui.seek("这个身份不在本机登记库。确认只对本次操作有效，不会登记为可信卡。")
-    ui.seek("确认本次使用该身份")
-    check(host.state.value.keycardManage?.registered == false)
-    check(host.state.value.keycardManage?.trustedForOperation == false)
-    UiSnapshots.capture(test, "20-keycard-manage-identified")
+    ui.seek("已识别的卡片身份")
+    if (manageCase != 2) {
+        ui.seek("使用已有钱包")
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "确认本次使用该身份") == null) {
+            "initialization must not ask for registration trust"
+        }
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "恢复出厂") == null) {
+            "reset is a separate task, not an initialization shortcut"
+        }
+        UiSnapshots.capture(test, "20-keycard-manage-identified")
+        if (manageCase == 1) {
+            finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
+                "PASS: manage entry and wallet action without a registration gate; no physical NFC")
+        }
+    } else {
+        check(host.state.value.keycardResetIntent) { "case 2 must use the direct reset entry" }
+        ui.seek("确认恢复出厂")
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "确认本次使用该身份") == null) {
+            "reset must not ask for registration trust"
+        }
+        check(ui.find(test.uiAutomation.rootInActiveWindow, "使用已有钱包") == null) {
+            "reset entry must not offer the manage wallet action"
+        }
+        UiSnapshots.capture(test, "20-keycard-manage-reset-entry")
+    }
 
-    ui.click("确认本次使用该身份")
-    ui.seek("使用已有钱包")
-    ui.seek("恢复出厂")
-    check(host.state.value.keycardManage?.trustedForOperation == true)
-    UiSnapshots.capture(test, "20-keycard-manage-confirmed")
-
-    ui.click("恢复出厂")
+    ui.click("确认恢复出厂")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
     check(host.state.value.cardReset?.model == CardModel.KEYCARD4)
     ui.seek("贴卡识别")
@@ -138,5 +180,5 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     ui.click("继续使用")
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
     finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
-        "PASS: manage entry, operation-only trust, wallet and reset entry from an identified card; no physical NFC")
+        "PASS: direct reset entry from an identified card without registration trust; no physical NFC")
 }

@@ -21,7 +21,7 @@ import org.oms.signer.bindings.KeycardWalletSetup
 import org.oms.signer.bindings.fetchKeycardCardEntropy
 import org.oms.signer.bindings.inspectInitializationCard
 
-/** Production ports over the generated UniFFI objects; [trusted] is the registered Keycard. */
+/** Production ports over the generated UniFFI objects; [trusted] is the identity this operation must match. */
 internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) : CardInitPorts {
     override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()), trusted)
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort =

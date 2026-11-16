@@ -12,7 +12,7 @@ import org.oms.signer.session.KeycardRecord
 import org.oms.signer.session.KeycardRecordSource
 import org.oms.signer.session.SessionController
 
-@Composable internal fun KeycardRegistryScreen(state: HostState, session: SessionController) {
+@Composable internal fun KeycardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
         Title("已登记的 Keycard")
         Sub("身份记录只保存在这台手机。备份可用于在另一台离线手机上恢复。")
@@ -35,6 +35,7 @@ import org.oms.signer.session.SessionController
                 }
             }
             Primary("从备份恢复", onClick = session::showKeycardBackupScanner)
+            Ghost("核验其他卡", enabled = nfc == NfcAvailability.ENABLED, onClick = session::beginKeycardVerify)
         }
     }
 }
@@ -45,7 +46,7 @@ import org.oms.signer.session.SessionController
     Tiny(record.keyHex.chunked(22).joinToString("\n"), mono = true)
 }
 
-@Composable internal fun KeycardDetailScreen(state: HostState, session: SessionController, nfc: NfcAvailability, words: List<String>) {
+@Composable internal fun KeycardDetailScreen(state: HostState, session: SessionController) {
     val record = state.keycardSelected ?: return
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     Page {
@@ -58,9 +59,8 @@ import org.oms.signer.session.SessionController
             Primary("确认删除本机记录", onClick = session::deleteKeycardRecord)
             Ghost("取消删除") { deleting = false }
         } else {
-            Primary("使用这张卡", enabled = nfc == NfcAvailability.ENABLED, onClick = session::useRegisteredKeycard)
-            Ghost("生成或导入钱包", enabled = nfc == NfcAvailability.ENABLED, onClick = { session.beginKeycardWallet(words) })
-            Ghost("设置 PIN／PUK", enabled = nfc == NfcAvailability.ENABLED, onClick = session::beginKeycardCredentials)
+            Tiny("签名请回到卡片操作页，用「签名交易」先贴卡核验身份。")
+            Tiny("设置 PIN、生成或导入钱包请走「初始化卡片」；这里只管理本机登记记录。")
             Ghost("导出身份备份", onClick = session::showKeycardBackup)
             Ghost("删除本机记录") { deleting = true }
         }

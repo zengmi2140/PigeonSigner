@@ -245,7 +245,7 @@ class BindingInstrumentation : HostInstrumentation() {
                     keycardCredentialSuite -> checkKeycardCredentialsUi(this)
                     keycardWalletSuite -> checkKeycardWalletUi(this)
                     keycardUnknownSuite -> checkKeycardUnknownUi(this)
-                    keycardManageSuite -> checkKeycardManageUi(this)
+                    keycardManageSuite -> checkKeycardManageUi(this, keycardManageCase)
                     else -> checkKeycardEntropyUi(this)
                 }
                 result.putString("result", summary)

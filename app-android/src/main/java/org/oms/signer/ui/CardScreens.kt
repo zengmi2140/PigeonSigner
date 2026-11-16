@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.delay
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
@@ -42,6 +43,7 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.HostState
+import org.oms.signer.session.KeycardRecordSource
 import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
@@ -179,30 +181,51 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 
 @Composable internal fun KeycardIdentityScreen(state: HostState, session: SessionController, nfc: NfcReaderState) {
     val status = state.keycardIdentityStatus
+    val verifyOnly = state.keycardVerifyOnly
+    val canConfirm = !verifyOnly && status == KeycardIdentityStatus.REGISTERED && !state.keycardRecovering
     Page(centerBody = state.cardWaitingForTap, foot = {
-        if (status == KeycardIdentityStatus.REGISTERED && !state.keycardRecovering) {
-            Primary("继续输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+        if (canConfirm) {
+            Primary("继续选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::confirmKeycardIdentity)
         }
-        if (state.keycardCanAcceptRisk) {
-            Primary("接受风险并输入 PIN", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+        if (!verifyOnly && state.keycardCanAcceptRisk) {
+            Primary("接受风险并选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::acceptUnknownKeycardRisk)
         }
-        Ghost(if (state.cardWaitingForTap || status == KeycardIdentityStatus.REGISTERED || state.keycardCanAcceptRisk) "取消" else "返回",
+        Ghost(if (!verifyOnly && (state.cardWaitingForTap || canConfirm || state.keycardCanAcceptRisk)) "取消" else "返回",
             onClick = session::cancelCardIdentityFlow)
     }) {
         if (state.cardWaitingForTap) {
             TapWaiting(if (state.keycardRecovering) "核对备份中的完整公钥，不会读取或发送 PIN。" else "这次贴卡只核验卡片身份，不会读取或发送 PIN。", title = "首次贴卡",
                 animate = state.foreground && !state.endConfirmation)
         } else {
-            Title("Keycard 身份核验")
-            Sub(state.cardMessage ?: status?.let(::keycardIdentityMessage) ?: "本次未取得可验证的卡片身份。")
-            if (status == KeycardIdentityStatus.REGISTERED) Tiny("请先移开卡片。输入 PIN 后，再贴回同一张卡。")
-            if (state.keycardCanAcceptRisk) {
+            Title(if (verifyOnly) "卡片身份核验" else "Keycard 身份核验")
+            val issuer = when (status) {
+                KeycardIdentityStatus.OFFICIAL_CANDIDATE -> "证书匹配官方候选，尚未启用此证书授权。"
+                KeycardIdentityStatus.TEST_CERTIFICATE -> "证书匹配测试签发者。"
+                KeycardIdentityStatus.UNKNOWN_ISSUER -> "证书签发者未知。"
+                else -> null
+            }
+            Sub(state.cardMessage ?: (if (verifyOnly) issuer else status?.let(::keycardIdentityMessage))
+                ?: "本次未取得可验证的卡片身份。")
+            if (verifyOnly) state.keycardVerifiedKey?.let { key ->
+                Tiny("完整身份公钥")
+                Tiny(key.chunked(22).joinToString("\n"), mono = true)
+            }
+            state.keycardMatchedRecord?.let { record ->
+                val source = if (record.source == KeycardRecordSource.BACKUP) "独立可信备份" else "本机 NFC 初始化"
+                Tiny("卡片标识 ${record.fingerprint}，登记来源：$source。身份标识不同于钱包指纹。")
+            }
+            if (verifyOnly) {
+                Tiny("只读核验：不会读取或发送 PIN，也不会修改卡片。")
+            } else if (canConfirm) {
+                Tiny("请先移开卡片，选择账户后再输入 PIN 并贴回同一张卡。")
+            }
+            if (!verifyOnly && state.keycardCanAcceptRisk) {
                 HintCard("如果这张卡是冒充的，对方可能读到 PIN，或提供由对方控制的钱包。", kind = HintKind.DANGER)
                 Sub("仅在本次会话使用卡内已有的钱包。手机不会登记这张卡，也不会保留 PIN。")
-                Tiny("请先移开卡片。接受风险并输入 PIN 后，再贴回同一张卡。")
-            } else if (status == KeycardIdentityStatus.TEST_CERTIFICATE || status == KeycardIdentityStatus.UNKNOWN_ISSUER) {
+                Tiny("请先移开卡片，选择账户后再输入 PIN 并贴回同一张卡。")
+            } else if (!verifyOnly && (status == KeycardIdentityStatus.TEST_CERTIFICATE || status == KeycardIdentityStatus.UNKNOWN_ISSUER)) {
                 Tiny("卡片须已设置 PIN 且有已有钱包，才能在本次会话使用。")
             }
         }
@@ -216,6 +239,14 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     firstUse: Boolean,
 ) {
     val model = session.selectedCardModel
+    LaunchedEffect(model, state.keycardPinAllowed) {
+        if (firstUse && model == CardModel.KEYCARD4 && state.keycardPinAllowed) {
+            while (true) {
+                session.checkKeycardConfirmation()
+                delay(1000)
+            }
+        }
+    }
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability, model) ?: "" else cardNfcMessage(nfcState.status)
     val accountChange = state.cardMode && state.cardTargetAccount != null

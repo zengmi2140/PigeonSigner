@@ -128,12 +128,14 @@ def main():
             logs = []
             # The slow ones need more than the default budget: seed import plus signing, or the
             # twelve-word backup entry, each take several minutes on a cold session process.
-            slow = {"singlesig": 480, "multisig": 360, "keycardwallet": 360, "keycardcredentials": 300}
+            slow = {"singlesig": 480, "multisig": 360, "keycardwallet": 360, "keycardcredentials": 300,
+                    "keycardunknown": 420, "keycardmanage": 300}
             for suite, case in (("camera", "0"), ("account", "0"), ("review", "0"), ("signing", "0"), ("signing", "1"),
                     ("cardinit", "0"), ("cardinit", "1"), ("cardinit", "2"), ("cardinit", "3"), ("cardinit", "4"),
                     ("cardinit", "5"), ("cardinit", "6"), ("cardreset", "0"), ("cardreset", "1"), ("cardreset", "2"),
                     ("cardreset", "3"), ("singlesig", "3"), ("multisig", "0"), ("keycardwallet", "0"),
-                    ("keycardcredentials", "0")):
+                    ("keycardcredentials", "0"), ("keycardunknown", "0"), ("keycardmanage", "0"),
+                    ("keycardmanage", "1"), ("keycardmanage", "2")):
                 logs.append(run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case,
                     slow.get(suite, 180), device_env))
             cases = [(phase, "retain") for phase in range(5)] + [(phase, event) for phase in (0, 1, 2, 4, 5, 6) for event in ("home", "shade", "recents", "screen-off", "recreate")]

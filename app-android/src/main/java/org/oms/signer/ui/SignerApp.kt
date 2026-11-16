@@ -310,8 +310,8 @@ internal fun SignerApp(
                         HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession)
-                        HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session)
-                        HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session, nfcState.availability, wordList)
+                        HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session, nfcState.availability)
+                        HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session)
                         HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
                         HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
                         HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
@@ -666,7 +666,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 
 @Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>, startSession: ((SessionAction) -> Unit)?) {
     val model = session.selectedCardModel
-    val pinFirst = remember(model) { supportsPinFirstTap(model) }
+    val keycard = model == org.oms.signer.bindings.CardModel.KEYCARD4
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     Page(foot = {
         if (state.cardInitFinished) {
@@ -675,33 +675,35 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }) {
         Title("接下来做什么？")
         cardEntryMessage(nfc, model)?.let { Sub(it) }
-        if (model == org.oms.signer.bindings.CardModel.KEYCARD4) {
-            ModeCard("使用已登记卡", "查看、备份或恢复本机卡片身份", enabled = !state.busy, appIcon = IconKind.SIGN) {
-                if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
+        ModeCard("签名交易", if (keycard) "贴卡核验身份，再核对并签署交易" else "进入钱包，核对并签署交易",
+            enabled = enabled, appIcon = IconKind.SIGN) {
+            when {
+                startSession != null -> startSession(if (keycard) SessionAction.KEYCARD_SIGN else SessionAction.CARD_ACCOUNT)
+                keycard -> session.beginKeycardSign()
+                else -> session.showCardAccountSelection()
             }
-            ModeCard("设置或管理卡片", "先识别卡片状态，再设置 PIN、钱包或恢复出厂", enabled = enabled, appIcon = IconKind.CARD) {
-                if (startSession == null) session.beginKeycardManage() else startSession(SessionAction.KEYCARD_MANAGE)
-            }
-            ModeCard("连接其他卡", "贴卡核验身份并查看证书状态", enabled = enabled, appIcon = IconKind.SCAN) {
-                if (startSession == null) session.showKeycardFirstTap() else startSession(SessionAction.KEYCARD_OTHER)
-            }
-            SymbolRow("✳", "设置自刷卡身份", "为已刷好 Applet 的测试卡写入身份", enabled = enabled, onClick = {
-                if (startSession == null) session.beginKeycardSetup() else startSession(SessionAction.KEYCARD_SETUP)
-            })
-            return@Page
         }
-        if (pinFirst) {
-            ModeCard("签名交易", "进入钱包，核对并签署交易", enabled = enabled, appIcon = IconKind.SIGN, onClick = {
-                if (startSession == null) session.showCardAccountSelection() else startSession(SessionAction.CARD_ACCOUNT)
+        SymbolRow("✳", "初始化卡片", if (keycard) "识别卡片状态，再设置 PIN、钱包或身份" else "设置 PIN，准备并写入种子",
+            enabled = enabled, onClick = {
+                when {
+                    startSession != null -> startSession(if (keycard) SessionAction.KEYCARD_MANAGE else SessionAction.CARD_INIT)
+                    keycard -> session.beginKeycardManage()
+                    else -> session.beginCardInit(wordList)
+                }
             })
-        }
-        SymbolRow("✳", "初始化卡片", "设置 PIN，准备并写入种子", enabled = enabled, onClick = {
-            if (startSession == null) session.beginCardInit(wordList) else startSession(SessionAction.CARD_INIT)
-        })
         if (supportsCardFactoryReset(model)) {
             SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = {
-                if (startSession == null) session.beginCardReset() else startSession(SessionAction.CARD_RESET)
+                when {
+                    startSession != null -> startSession(if (keycard) SessionAction.KEYCARD_RESET else SessionAction.CARD_RESET)
+                    keycard -> session.beginKeycardReset()
+                    else -> session.beginCardReset()
+                }
             })
+        }
+        if (keycard) {
+            ModeCard("身份管理", "查看、备份、恢复或删除本机卡片身份", enabled = !state.busy, appIcon = IconKind.CARD) {
+                if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
+            }
         }
     }
 }

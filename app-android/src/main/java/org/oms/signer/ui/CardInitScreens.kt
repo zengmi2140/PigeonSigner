@@ -403,7 +403,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp), color = Ink, trackColor = Soft)
         } else TapStage(view, nfcState, flow, enabled, nfcReady,
             if (view.setupComplete) "贴卡写入" else "贴卡设置",
-            if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "写入助记词并读回账户。请贴这张已登记的卡。"
+            if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "写入助记词并读回账户。请贴这张已识别的卡。"
             else if (view.setupComplete) "写入备份并核对账户。贴回刚才识别的同一张卡。"
             else "完成 PIN 设置并核对卡片，不会写入种子。",
             animate = visible && state.foreground && !state.endConfirmation)

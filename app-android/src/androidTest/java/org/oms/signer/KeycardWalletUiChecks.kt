@@ -3,50 +3,35 @@ package org.oms.signer
 import android.app.Instrumentation
 import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.keycardIdentityBackup
-import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.CardInitNotice
 import org.oms.signer.session.CardInitProblem
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.CardInitView
 import org.oms.signer.session.HostPage
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRegistry
 
 private fun walletHex(text: String): ByteArray = text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-
-private val WALLET_REGISTERED =
-    walletHex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
 
 /**
  * The Keycard wallet pages with real Rust backup entry and a scripted identity, so no seed
  * reaches a card. The write tap is refused before any PIN because the scripted certificate
- * is not the registered identity; the remaining result pages use public synthetic states.
+ * is not the identified identity; the remaining result pages use public synthetic states.
  */
 fun checkKeycardWalletUi(test: Instrumentation): String {
-    val context = test.targetContext
-    keycardIdentityBackup(WALLET_REGISTERED)
-    val registry = KeycardRegistry(AndroidRegistryFile(context.noBackupFilesDir))
-    if (registry.read().none { it.key.contentEquals(WALLET_REGISTERED) }) registry.addFromBackup(WALLET_REGISTERED)
-    try {
-        val home = startEntryHome(test)
-        launchSessionFromHome(home, SessionAction.KEYCARD_REGISTRY, CardModel.KEYCARD4)
-        return awaitSessionStatus(test, KEYCARD_WALLET_STATUS, 600_000)
-    } finally {
-        if (registry.read().any { it.key.contentEquals(WALLET_REGISTERED) }) registry.delete(WALLET_REGISTERED)
-    }
+    val home = startEntryHome(test)
+    launchSessionFromHome(home, SessionAction.KEYCARD_MANAGE, CardModel.KEYCARD4)
+    return awaitSessionStatus(test, KEYCARD_WALLET_STATUS, 600_000)
 }
 
-/** Session side: registry detail to the wallet pages the entry's registry handoff reaches. */
+/** Session side: the identified card's no-wallet route to the wallet pages. */
 internal fun keycardWalletSession(test: Instrumentation) {
     val certificate = walletHex(
         "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798" +
             "ebbaed6f0203e3fe193538f047ecb28f68dcbb2aa31eadb8fa0db947d74fc87426" +
             "8dd2a2c9ba354c678e363ceebb1b09d4186c6e1d418c006efbf92589f734f900")
-    val (activity, nfc) = openKeycardPage(test, HostPage.KEYCARD_REGISTRY)
+    val (activity, platform) = openKeycardPage(test, HostPage.KEYCARD_MANAGE)
     val host = activity.session
     val ui = UiActions(test)
-    ui.click("卡片 ${KeycardRecord(WALLET_REGISTERED).fingerprint}，来自独立备份 · 查看完整公钥")
+    tapManageCard(test, ui, host, platform, pinSet = true, hasWallet = false)
     ui.click("生成或导入钱包")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
     ui.seek("创建新备份")
@@ -86,9 +71,9 @@ internal fun keycardWalletSession(test: Instrumentation) {
     ui.seek("贴卡写入")
     UiSnapshots.capture(test, "keycard-wallet-write")
 
-    // The scripted card is not the registered identity: refused after SELECT, no PIN or seed.
+    // The scripted card is not the identified identity: refused after SELECT, no PIN or seed.
     val refused = KeycardCredentialUiChannel(certificate)
-    test.runOnMainSync { nfc.discover?.invoke(ResetTestTag(refused)) }
+    test.runOnMainSync { platform.discover?.invoke(ResetTestTag(refused)) }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.WRITE &&
         host.state.value.cardInit?.waitingForTap == false && host.state.value.cardInit?.notice != null }
     ui.seek("卡片身份核验失败，没有写入种子，通道已关闭。")
@@ -113,5 +98,5 @@ internal fun keycardWalletSession(test: Instrumentation) {
         ui.seek("只读核对显示卡片仍没有钱包。本次没有重发助记词；如需继续，请重新开始流程。")
     }
     finishKeycardSuite(test, activity, KEYCARD_WALLET_STATUS, "keycardwallet",
-        "PASS: Keycard wallet source, backup entry, fingerprint, 6-digit PIN, write page and untrusted-card refusal; no physical NFC")
+        "PASS: manage no-wallet route, Keycard wallet source, backup entry, fingerprint, 6-digit PIN, write page and identity-mismatch refusal; no physical NFC")
 }

@@ -51,13 +51,21 @@ impl KeycardIdentityStatus {
         matches!(self, Self::TestCertificate | Self::UnknownIssuer)
     }
 
-    pub(super) fn classify(issuer: CardIssuer, key: &[u8; 33], expected: Option<[u8; 33]>) -> Self {
+    pub(super) fn classify(
+        issuer: CardIssuer,
+        key: &[u8; 33],
+        expected: Option<[u8; 33]>,
+        registered: &[[u8; 33]],
+    ) -> Self {
         if let Some(expected) = expected {
             return if expected == *key {
                 Self::Registered
             } else {
                 Self::Mismatch
             };
+        }
+        if registered.contains(key) {
+            return Self::Registered;
         }
         match issuer {
             CardIssuer::Production => Self::OfficialCandidate,
@@ -77,6 +85,8 @@ enum ProbeState {
 #[derive(uniffi::Object)]
 pub struct KeycardIdentityProbe {
     status: KeycardIdentityStatus,
+    issuer_status: KeycardIdentityStatus,
+    identity_key: [u8; 33],
     deadline: Instant,
     state: Mutex<ProbeState>,
 }
@@ -89,33 +99,60 @@ impl KeycardIdentityProbe {
         channel: Arc<CardChannelAdapter>,
         expected_identity: Option<Vec<u8>>,
     ) -> Result<Arc<Self>, SessionError> {
-        let result = (|| {
-            let expected = expected_identity
-                .map(<[u8; 33]>::try_from)
-                .transpose()
-                .map_err(|_| SessionError::InvalidCardIdentity)?;
-            let classification =
-                TrustAnchors::new(vec![PRODUCTION_CANDIDATE], vec![TEST_CA_ANCHOR]);
-            let identification = identify(channel.as_ref(), &classification).map_err(map_error)?;
-            drop(SecureChannel::open(channel.clone(), &identification).map_err(map_error)?);
-            let key = *identification.identity().identity_public_key();
-            let has_wallet = identification.application().initialized()
-                && identification.application().key_uid().is_some();
-            let status =
-                KeycardIdentityStatus::classify(identification.identity().issuer(), &key, expected);
-            Ok(Arc::new(Self::verified(
-                status,
-                key,
-                Instant::now() + PROBE_LIFETIME,
-                has_wallet,
-            )))
-        })();
-        channel.close();
-        result
+        let expected = match expected_identity.map(<[u8; 33]>::try_from).transpose() {
+            Ok(expected) => expected,
+            Err(_) => {
+                channel.close();
+                return Err(SessionError::InvalidCardIdentity);
+            }
+        };
+        Self::probe_with(channel, expected, &[])
+    }
+
+    /// Every key must come from the on-device registry, never this tap. A match is `Registered`;
+    /// otherwise the issuer class is reported so an unregistered card still needs the per-use
+    /// risk confirmation.
+    #[uniffi::constructor]
+    pub fn probe_against_registry(
+        channel: Arc<CardChannelAdapter>,
+        registered: Vec<Vec<u8>>,
+    ) -> Result<Arc<Self>, SessionError> {
+        let registered = match registered
+            .iter()
+            .map(|key| {
+                let key = <[u8; 33]>::try_from(key.as_slice())
+                    .map_err(|_| SessionError::InvalidCardIdentity)?;
+                oms_signer_keycard::encode_identity_backup(&key)
+                    .map_err(|_| SessionError::InvalidCardIdentity)?;
+                Ok(key)
+            })
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(registered) => registered,
+            Err(error) => {
+                channel.close();
+                return Err(error);
+            }
+        };
+        Self::probe_with(channel, None, &registered)
     }
 
     pub fn status(&self) -> KeycardIdentityStatus {
         self.status
+    }
+
+    /// The issuer classification does not itself grant trust.
+    pub fn issuer_status(&self) -> KeycardIdentityStatus {
+        self.issuer_status
+    }
+
+    /// Public identity obtained from the successfully verified first handshake.
+    pub fn identity_public_key(&self) -> Vec<u8> {
+        self.identity_key.to_vec()
+    }
+
+    pub fn is_confirmed(&self) -> bool {
+        Instant::now() < self.deadline && matches!(*self.lock(), ProbeState::Confirmed(_))
     }
 
     pub fn confirm(&self) -> Result<(), SessionError> {
@@ -203,6 +240,39 @@ impl KeycardIdentityProbe {
 }
 
 impl KeycardIdentityProbe {
+    fn probe_with(
+        channel: Arc<CardChannelAdapter>,
+        expected: Option<[u8; 33]>,
+        registered: &[[u8; 33]],
+    ) -> Result<Arc<Self>, SessionError> {
+        let result = (|| {
+            let classification =
+                TrustAnchors::new(vec![PRODUCTION_CANDIDATE], vec![TEST_CA_ANCHOR]);
+            let identification = identify(channel.as_ref(), &classification).map_err(map_error)?;
+            drop(SecureChannel::open(channel.clone(), &identification).map_err(map_error)?);
+            let key = *identification.identity().identity_public_key();
+            let has_wallet = identification.application().initialized()
+                && identification.application().key_uid().is_some();
+            let status = KeycardIdentityStatus::classify(
+                identification.identity().issuer(),
+                &key,
+                expected,
+                registered,
+            );
+            let mut probe =
+                Self::verified(status, key, Instant::now() + PROBE_LIFETIME, has_wallet);
+            probe.issuer_status = KeycardIdentityStatus::classify(
+                identification.identity().issuer(),
+                &key,
+                None,
+                &[],
+            );
+            Ok(Arc::new(probe))
+        })();
+        channel.close();
+        result
+    }
+
     pub(super) fn verified(
         status: KeycardIdentityStatus,
         key: [u8; 33],
@@ -211,6 +281,8 @@ impl KeycardIdentityProbe {
     ) -> Self {
         Self {
             status,
+            issuer_status: status,
+            identity_key: key,
             deadline,
             state: Mutex::new(
                 if status == KeycardIdentityStatus::Registered

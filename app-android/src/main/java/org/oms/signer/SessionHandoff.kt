@@ -15,7 +15,7 @@ import android.provider.Settings
 import org.oms.signer.bindings.CardModel
 
 /** Values passed between the public entry and a fresh session contain no wallet data. */
-internal enum class SessionAction { IMPORT, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP }
+internal enum class SessionAction { IMPORT, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET }
 
 internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean,
     val initializationFinished: Boolean)

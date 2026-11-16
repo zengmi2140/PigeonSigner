@@ -2,9 +2,11 @@ package org.oms.signer
 
 import android.app.Instrumentation
 import android.os.SystemClock
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
+import org.oms.signer.session.AccountSelection
 import org.oms.signer.session.CardWalletReference
 import org.oms.signer.session.HostPage
 
@@ -12,23 +14,22 @@ import org.oms.signer.session.HostPage
 fun checkKeycardUnknownUi(test: Instrumentation): String {
     check(UiSnapshots.enabled) { "Use capture_ui=true with this public fixture suite" }
     val home = startEntryHome(test)
-    launchSessionFromHome(home, SessionAction.KEYCARD_OTHER, CardModel.KEYCARD4)
+    launchSessionFromHome(home, SessionAction.KEYCARD_SIGN, CardModel.KEYCARD4)
     return awaitSessionStatus(test, KEYCARD_UNKNOWN_STATUS, 600_000)
 }
 
 /**
- * Session side: the account selection, first tap and unknown-issuer pages the handoff opens. Cancelling
- * the first tap returns to the card actions page, which ends the session, so the summary is written first.
+ * Session side: the first tap, unknown-issuer disclosure and the account page the signing entry
+ * opens after the risk is accepted. Cancelling the first tap returns to the card actions page,
+ * which ends the session, so the summary is written first.
  */
 internal fun keycardUnknownSession(test: Instrumentation) {
-    val (activity, _) = openKeycardPage(test, HostPage.ACCOUNT)
+    val (activity, _) = openKeycardPage(test, HostPage.CARD_FIRST_TAP)
     val host = activity.session
     val ui = UiActions(test)
-    ui.click("多签")
-    ui.seek("原生隔离见证 P2WSH")
-    ui.click("继续")
     ui.seek("首次贴卡")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     // The live page is waiting for a tap; the disclosure state is the one shown after it.
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FIRST_TAP,
@@ -36,9 +37,20 @@ internal fun keycardUnknownSession(test: Instrumentation) {
         keycardIdentityStatus = KeycardIdentityStatus.UNKNOWN_ISSUER,
         keycardCanAcceptRisk = true,
     ), "keycard-unknown-risk") {
-        ui.seek("接受风险并输入 PIN")
+        ui.seek("接受风险并选择账户")
         ui.seek("如果这张卡是冒充的，对方可能读到 PIN，或提供由对方控制的钱包。")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
+    }
+    // 未登记身份确认之后才选账户；从账户页返回会撤销这次身份核验。
+    UiSnapshots.state(test, activity, host.state.value.copy(
+        page = HostPage.ACCOUNT,
+        accountSelection = AccountSelection(HostPage.CARD_FIRST_TAP, listOf(
+            AccountType.P2PKH, AccountType.P2WPKH, AccountType.P2WSH)),
+    ), "keycard-unknown-account") {
+        ui.seek("选择地址类型")
+        ui.click("多签")
+        ui.seek("原生隔离见证 P2WSH")
+        ui.click("继续")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FINGERPRINT,

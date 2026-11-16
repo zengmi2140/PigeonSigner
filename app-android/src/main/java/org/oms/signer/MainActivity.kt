@@ -117,7 +117,8 @@ open class MainActivity : ComponentActivity() {
         if ((action == SessionAction.IMPORT && modelCode != -1) ||
             (action != SessionAction.IMPORT && model == null)) return false
         if (action in setOf(SessionAction.KEYCARD_REGISTRY, SessionAction.KEYCARD_MANAGE,
-                SessionAction.KEYCARD_OTHER, SessionAction.KEYCARD_SETUP) && model != CardModel.KEYCARD4) return false
+                SessionAction.KEYCARD_OTHER, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_SIGN,
+                SessionAction.KEYCARD_RESET) && model != CardModel.KEYCARD4) return false
         if (action in setOf(SessionAction.CARD_ACCOUNT, SessionAction.CARD_INIT, SessionAction.CARD_RESET) &&
             model == CardModel.KEYCARD4) return false
         val network = AppNetwork.entries.getOrNull(extras.getInt(HANDOFF_NETWORK, -1)) ?: return false
@@ -161,8 +162,10 @@ open class MainActivity : ComponentActivity() {
             SessionAction.CARD_RESET -> session.beginCardReset()
             SessionAction.KEYCARD_REGISTRY -> session.showKeycardRegistry()
             SessionAction.KEYCARD_MANAGE -> session.beginKeycardManage()
-            SessionAction.KEYCARD_OTHER -> session.showKeycardFirstTap()
+            SessionAction.KEYCARD_OTHER -> session.beginKeycardVerify()
             SessionAction.KEYCARD_SETUP -> session.beginKeycardSetup()
+            SessionAction.KEYCARD_SIGN -> session.beginKeycardSign()
+            SessionAction.KEYCARD_RESET -> session.beginKeycardReset()
         }
         sessionAction = null
         if (!session.state.value.busy && session.state.value.page in setOf(HostPage.HOME, HostPage.CARD_ACTIONS)) {
