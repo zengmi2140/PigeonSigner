@@ -22,6 +22,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var lifecycleOperation = "retain"
     private var multisigSuite = false
     private var singleSigCase = -1
+    private var keycardManageCase = 0
     private var signingSuite = false
     private var signingMulti = false
     private var reviewSuite = false
@@ -75,6 +76,7 @@ class BindingInstrumentation : HostInstrumentation() {
         lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
         lifecycleOperation = arguments?.getString("operation") ?: "retain"
         if (arguments?.getString("suite") == "singlesig") singleSigCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
+        if (arguments?.getString("suite") == "keycardmanage") keycardManageCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         signingSuite = arguments?.getString("suite") == "signing"
         signingMulti = arguments?.getString("start_case") == "1"
         reviewSuite = arguments?.getString("suite") == "review"
@@ -210,19 +212,52 @@ class BindingInstrumentation : HostInstrumentation() {
                 }
                 holdForSessionDeath(this.targetContext)
             }
+            if (keycardRegistrySuite || keycardSetupSuite || keycardCredentialSuite || keycardWalletSuite ||
+                keycardUnknownSuite || keycardManageSuite || keycardEntropySuite) {
+                // Keycard pages live in :session; the entry prepares the registry and starts the action.
+                val statusFile = when {
+                    keycardRegistrySuite -> KEYCARD_REGISTRY_STATUS
+                    keycardSetupSuite -> KEYCARD_SETUP_STATUS
+                    keycardCredentialSuite -> KEYCARD_CREDENTIALS_STATUS
+                    keycardWalletSuite -> KEYCARD_WALLET_STATUS
+                    keycardUnknownSuite -> KEYCARD_UNKNOWN_STATUS
+                    keycardManageSuite -> KEYCARD_MANAGE_STATUS
+                    else -> KEYCARD_ENTROPY_STATUS
+                }
+                if (sessionProcess) {
+                    runInSession(this, statusFile) {
+                        when {
+                            keycardRegistrySuite -> keycardRegistrySession(this)
+                            keycardSetupSuite -> keycardSetupSession(this)
+                            keycardCredentialSuite -> keycardCredentialsSession(this)
+                            keycardWalletSuite -> keycardWalletSession(this)
+                            keycardUnknownSuite -> keycardUnknownSession(this)
+                            keycardManageSuite -> keycardManageSession(this, keycardManageCase)
+                            else -> keycardEntropySession(this)
+                        }
+                    }
+                    return
+                }
+                clearSessionStatus(this, statusFile)
+                val summary = when {
+                    keycardRegistrySuite -> checkKeycardRegistryUi(this)
+                    keycardSetupSuite -> checkKeycardSetupUi(this)
+                    keycardCredentialSuite -> checkKeycardCredentialsUi(this)
+                    keycardWalletSuite -> checkKeycardWalletUi(this)
+                    keycardUnknownSuite -> checkKeycardUnknownUi(this)
+                    keycardManageSuite -> checkKeycardManageUi(this)
+                    else -> checkKeycardEntropyUi(this)
+                }
+                result.putString("result", summary)
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             // Every other suite belongs to the entry process; the session copy must stay idle and
             // must not finish the shared instrumentation session.
             if (sessionProcess) return
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardRegistrySuite) {result.putString("result",checkKeycardRegistryUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardSetupSuite) {result.putString("result",checkKeycardSetupUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardCredentialSuite) {result.putString("result",checkKeycardCredentialsUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardWalletSuite) {result.putString("result",checkKeycardWalletUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardUnknownSuite) {result.putString("result",checkKeycardUnknownUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardEntropySuite) {result.putString("result",checkKeycardEntropyUi(this));finish(Activity.RESULT_OK,result);return}
-            if (keycardManageSuite) {checkKeycardManageUi(this);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}

@@ -14,7 +14,9 @@ application_id, _ = application_ids()
 component = instrumentation_component()
 
 mode = sys.argv[1]
-suites = ('camera', 'account', 'review', 'signing', 'singlesig', 'cardinit', 'cardreset')
+suites = ('camera', 'account', 'review', 'signing', 'singlesig', 'cardinit', 'cardreset',
+    'keycardregistry', 'keycardsetup', 'keycardcredentials', 'keycardwallet', 'keycardunknown',
+    'keycardmanage', 'keycardentropy')
 assert mode in ('exit', 'background', 'typed', 'matrix') + suites
 # USB by default; OMS_ADB_SERIAL selects an emulator or a specific device.
 serial = os.environ.get('OMS_ADB_SERIAL')
@@ -23,8 +25,10 @@ start_case = sys.argv[2] if len(sys.argv) > 2 else '0'
 assert start_case in tuple(str(i) for i in range(7))
 subprocess.run(adb + ['shell', 'am', 'force-stop', application_id], check=True)
 started = time.monotonic()
+# The public fixture suites that render synthetic states save Debug-only screenshots on purpose.
+capture = ['-e', 'capture_ui', 'true'] if mode in ('keycardunknown', 'keycardentropy') else []
 process = subprocess.Popen(adb + ['shell', 'am', 'instrument', '-w', '-e', 'suite', mode if mode in suites else 'host',
-    '-e', 'mode', mode, '-e', 'start_case', start_case, component],
+    '-e', 'mode', mode, '-e', 'start_case', start_case] + capture + [component],
     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 lines = []
 pid = None

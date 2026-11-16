@@ -26,6 +26,13 @@ internal const val REVIEW_STATUS = "review-status.txt"
 internal const val CAMERA_STATUS = "camera-status.txt"
 internal const val SINGLESIG_STATUS = "singlesig-status.txt"
 internal const val MULTISIG_STATUS = "multisig-status.txt"
+internal const val KEYCARD_REGISTRY_STATUS = "keycardregistry-status.txt"
+internal const val KEYCARD_SETUP_STATUS = "keycardsetup-status.txt"
+internal const val KEYCARD_CREDENTIALS_STATUS = "keycardcredentials-status.txt"
+internal const val KEYCARD_WALLET_STATUS = "keycardwallet-status.txt"
+internal const val KEYCARD_UNKNOWN_STATUS = "keycardunknown-status.txt"
+internal const val KEYCARD_MANAGE_STATUS = "keycardmanage-status.txt"
+internal const val KEYCARD_ENTROPY_STATUS = "keycardentropy-status.txt"
 
 private var sessionActivity: SessionActivity? = null
 private val sessionStarted = java.util.concurrent.CountDownLatch(1)
@@ -140,4 +147,48 @@ internal fun runInSession(test: Instrumentation, statusFile: String, work: () ->
         SystemClock.sleep(1000)
         android.os.Process.killProcess(android.os.Process.myPid())
     }
+}
+
+/**
+ * Session side: waits for the session activity, replaces its NFC platform with the scripted stub and
+ * waits for the page the entry instance's handoff opens.
+ */
+internal fun openKeycardPage(test: Instrumentation, expected: org.oms.signer.session.HostPage): Pair<MainActivity, ResetTestPlatform> {
+    val activity = awaitSessionActivity()
+    val platform = isolateCardUiNfc(test, activity)
+    // A cold session process may take longer than the generic UI timeout to reach its first page.
+    val deadline = SystemClock.elapsedRealtime() + 60_000
+    var page = activity.session.state.value.page
+    while (SystemClock.elapsedRealtime() < deadline) {
+        page = activity.session.state.value.page
+        if (page == expected) return activity to platform
+        SystemClock.sleep(200)
+    }
+    error("session did not open $expected: page=$page")
+}
+
+
+/** Session side: publishes the summary without ending; the suite's own last click must end the session. */
+internal fun publishKeycardSuite(test: Instrumentation, statusFile: String, ready: String, summary: String) {
+    writeSessionStatus(test, statusFile, summary)
+    test.sendStatus(1, Bundle().apply {
+        putString("session_checks", summary)
+        putInt("pid", android.os.Process.myPid())
+        putString("ready", ready)
+    })
+}
+
+/**
+ * Session side: publishes the summary, then leaves through the product's own end-session button so the
+ * process exits the way a user ends it. A surviving process is a failure, not a pass.
+ */
+internal fun finishKeycardSuite(test: Instrumentation, activity: MainActivity, statusFile: String,
+    ready: String, summary: String) {
+    publishKeycardSuite(test, statusFile, ready, summary)
+    val ui = UiActions(test)
+    ui.click("结束会话")
+    ui.await { activity.session.state.value.endConfirmation }
+    ui.click("结束并返回")
+    SystemClock.sleep(15000)
+    error("$ready session process survived shutdown")
 }

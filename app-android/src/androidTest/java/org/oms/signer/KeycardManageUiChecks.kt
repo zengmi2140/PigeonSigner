@@ -1,9 +1,8 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
-import android.os.Bundle
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 
@@ -66,41 +65,41 @@ private fun tapResetIdentify(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }
 }
 
-/** Card management: identify, show the reported state, then choose the next step. */
-fun checkKeycardManageUi(test: Instrumentation) {
-    val activity = test.startActivitySync(
-        Intent(test.targetContext, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    ) as MainActivity
+/**
+ * Card management. The session ends when the flow returns to the card actions page, so the two
+ * identification outcomes run as separate cases: 0 is the missing-identity state, 1 the identified
+ * card with the operation-only trust and the reset entry.
+ */
+fun checkKeycardManageUi(test: Instrumentation): String {
+    val home = startEntryHome(test)
+    launchSessionFromHome(home, SessionAction.KEYCARD_MANAGE, CardModel.KEYCARD4)
+    return awaitSessionStatus(test, KEYCARD_MANAGE_STATUS, 600_000)
+}
+
+/** Session side: the management and reset pages the handoff opens. */
+internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
+    val (activity, platform) = openKeycardPage(test, HostPage.KEYCARD_MANAGE)
+    managePlatform = platform
     val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
     val host = activity.session
-    check(host.state.value.page == HostPage.HOME)
-    managePlatform = isolateCardUiNfc(test, activity)
-    ui.acknowledgeStartup()
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Keycard 4.0，先贴卡核验身份")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    ui.click("设置或管理卡片，先识别卡片状态，再设置 PIN、钱包或恢复出厂")
-    ui.await { host.state.value.page == HostPage.KEYCARD_MANAGE }
     ui.seek("贴卡识别")
     UiSnapshots.capture(test, "20-keycard-manage-entry")
 
-    ui.click("贴卡识别")
-    val missing = ManageUiChannel(hasIdentity = false)
-    tapManage(test, ui, host, missing)
-    check(missing.instructions == listOf(0xa4, 0xa4)) { "identification must only send two SELECTs" }
-    check(missing.closed)
-    ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
-    ui.seek("未发现卡片身份；PIN 和钱包状态暂时无法判断。")
-    ui.seek("初始化身份")
-    check(host.state.value.keycardManage?.card?.hasIdentity == false)
-    UiSnapshots.capture(test, "20-keycard-manage-no-identity")
+    if (manageCase == 0) {
+        ui.click("贴卡识别")
+        val missing = ManageUiChannel(hasIdentity = false)
+        tapManage(test, ui, host, missing)
+        check(missing.instructions == listOf(0xa4, 0xa4)) { "identification must only send two SELECTs" }
+        check(missing.closed)
+        ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
+        ui.seek("未发现卡片身份；PIN 和钱包状态暂时无法判断。")
+        ui.seek("初始化身份")
+        check(host.state.value.keycardManage?.card?.hasIdentity == false)
+        UiSnapshots.capture(test, "20-keycard-manage-no-identity")
+        finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
+            "PASS: manage entry and read-only identification without a card identity; no physical NFC")
+    }
 
-    ui.click("返回卡片操作")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    ui.click("设置或管理卡片，先识别卡片状态，再设置 PIN、钱包或恢复出厂")
-    ui.await { host.state.value.page == HostPage.KEYCARD_MANAGE }
     ui.click("贴卡识别")
     val present = ManageUiChannel(hasIdentity = true)
     tapManage(test, ui, host, present)
@@ -117,12 +116,11 @@ fun checkKeycardManageUi(test: Instrumentation) {
     ui.seek("使用已有钱包")
     ui.seek("恢复出厂")
     check(host.state.value.keycardManage?.trustedForOperation == true)
-    ui.seek("返回卡片操作")
     UiSnapshots.capture(test, "20-keycard-manage-confirmed")
 
     ui.click("恢复出厂")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
-    check(host.state.value.cardReset?.model == org.oms.signer.bindings.CardModel.KEYCARD4)
+    check(host.state.value.cardReset?.model == CardModel.KEYCARD4)
     ui.seek("贴卡识别")
     ui.click("贴卡识别")
     val resetTap = ManageUiChannel(hasIdentity = true)
@@ -134,17 +132,11 @@ fun checkKeycardManageUi(test: Instrumentation) {
     ui.seek("身份证书按固定 Applet 源码预计保留，实际结果只以随后的只读核对为准。")
     UiSnapshots.capture(test, "20-keycard-reset-confirm")
 
+    // The end confirmation cancels once, so the suite still ends on the page it asserted.
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
     ui.click("继续使用")
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }
-    test.sendStatus(1, Bundle().apply {
-        putString("keycard_manage_checks",
-            "PASS: manage entry, read-only identification, no-identity state, operation-only trust and Keycard reset entry")
-        putInt("pid", android.os.Process.myPid())
-        putString("ready", "keycardmanage")
-    })
-    test.runOnMainSync { host.background() }
-    android.os.SystemClock.sleep(15000)
-    error("card management UI process survived shutdown")
+    finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
+        "PASS: manage entry, operation-only trust, wallet and reset entry from an identified card; no physical NFC")
 }

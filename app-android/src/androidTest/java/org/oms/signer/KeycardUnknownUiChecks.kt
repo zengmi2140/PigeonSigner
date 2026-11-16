@@ -1,37 +1,38 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Context
-import android.content.Intent
+import android.os.SystemClock
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.session.CardWalletReference
 import org.oms.signer.session.HostPage
 
 /** Renders public fixtures only; host JVM checks exercise live scripted handshakes. */
 fun checkKeycardUnknownUi(test: Instrumentation): String {
-    val context = test.targetContext
     check(UiSnapshots.enabled) { "Use capture_ui=true with this public fixture suite" }
-    check(context.getSharedPreferences("onboarding", Context.MODE_PRIVATE).edit()
-        .putBoolean("deployment_camera_checked", true).putInt("startup_notice_revision", 1).commit())
-    val ui = UiActions(test)
-    val activity = test.startActivitySync(Intent(context, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val home = startEntryHome(test)
+    launchSessionFromHome(home, SessionAction.KEYCARD_OTHER, CardModel.KEYCARD4)
+    return awaitSessionStatus(test, KEYCARD_UNKNOWN_STATUS, 600_000)
+}
+
+/**
+ * Session side: the account selection, first tap and unknown-issuer pages the handoff opens. Cancelling
+ * the first tap returns to the card actions page, which ends the session, so the summary is written first.
+ */
+internal fun keycardUnknownSession(test: Instrumentation) {
+    val (activity, _) = openKeycardPage(test, HostPage.ACCOUNT)
     val host = activity.session
-    ui.await { activity.hasWindowFocus() && host.state.value.page == HostPage.HOME }
-    isolateCardUiNfc(test, activity)
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Keycard 4.0，先贴卡核验身份")
-    ui.click("连接其他卡，贴卡核验身份并查看证书状态")
+    val ui = UiActions(test)
     ui.click("多签")
     ui.seek("原生隔离见证 P2WSH")
     ui.click("继续")
     ui.seek("首次贴卡")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
-    ui.click("取消")
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    // The live page is waiting for a tap; the disclosure state is the one shown after it.
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FIRST_TAP,
+        cardWaitingForTap = false,
         keycardIdentityStatus = KeycardIdentityStatus.UNKNOWN_ISSUER,
         keycardCanAcceptRisk = true,
     ), "keycard-unknown-risk") {
@@ -45,7 +46,7 @@ fun checkKeycardUnknownUi(test: Instrumentation): String {
         cardFingerprintPreview = "73c5da0a",
         cardWalletReference = CardWalletReference(
             "m/84h/0h/0h",
-            "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V",
+            "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPj4ZeZXYVUhLv1VMrjPC7PW6V",
             "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
         ),
     ), "keycard-unknown-wallet") {
@@ -54,5 +55,10 @@ fun checkKeycardUnknownUi(test: Instrumentation): String {
         ui.seek("收款地址 0")
         ui.seek("可以移开卡片。没有独立参照也可继续，应用不会将此钱包标为已核验。")
     }
-    return "PASS: Keycard first tap, risk disclosure and independent wallet reference UI"
+    publishKeycardSuite(test, KEYCARD_UNKNOWN_STATUS, "keycardunknown",
+        "PASS: Keycard first tap, risk disclosure and independent wallet reference UI")
+    ui.click("取消")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    SystemClock.sleep(15000)
+    error("keycardunknown session process survived shutdown")
 }
