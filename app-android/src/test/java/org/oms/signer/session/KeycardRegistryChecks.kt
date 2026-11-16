@@ -753,7 +753,7 @@ fun main() = runBlocking {
             var result: Pair<Boolean, CardModel?>? = null
             var finished = false
             val host = SessionController(true, dispatcher = dispatcher, exitProcess = { finished = true },
-                onSessionClosed = { cleaned, model -> result = cleaned to model },
+                onSessionClosed = { cleaned, model, _ -> result = cleaned to model },
                 keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
                 keycardPendingReset = MemoryPendingReset())
             host.showCardTypes()

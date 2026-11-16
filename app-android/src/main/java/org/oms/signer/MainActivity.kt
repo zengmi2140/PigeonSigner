@@ -183,7 +183,7 @@ open class MainActivity : ComponentActivity() {
             handoff = null
             waitingForSession = false
             sessionClosing = false
-            session.returnFromSession(result?.cardModel)
+            session.returnFromSession(result?.cardModel, result?.initializationFinished == true)
             sessionNotice = if (result?.cleaned == true) {
                 val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
                 reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
@@ -262,8 +262,10 @@ open class MainActivity : ComponentActivity() {
                             Process.killProcess(Process.myPid())
                         }
                     },
-                    onSessionClosed = { cleaned, model ->
-                        if (sessionActivity) parentHandoff?.let { reportSessionResult(it, cleaned, model, sessionInterrupted) }
+                    onSessionClosed = { cleaned, model, initializationFinished ->
+                        if (sessionActivity) parentHandoff?.let {
+                            reportSessionResult(it, cleaned, model, sessionInterrupted, initializationFinished)
+                        }
                     },
                     onSessionClosing = {
                         if (sessionActivity) {

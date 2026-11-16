@@ -180,7 +180,7 @@ class SessionController(
     guideComplete: Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
-    private val onSessionClosed: (Boolean, CardModel?) -> Unit = { _, _ -> },
+    private val onSessionClosed: (Boolean, CardModel?, Boolean) -> Unit = { _, _, _ -> },
     private val onSessionClosing: () -> Unit = {},
     startupNoticeRevision: Int = 0,
     private val onAccountRestartRequired: () -> Unit = {},
@@ -231,6 +231,8 @@ class SessionController(
     /** Identity of the Keycard whose reset was started; only its public key is persisted. */
     private var pendingResetIdentity: ByteArray? = null
     private var initializationReturnRequested = false
+    /** Set when the user finished a successful initialization and returned to the card actions. */
+    private var initializationFinished = false
     private var resetReturnPending = false
     private var accountCancelPending = false
     private var pendingCardAccount: UInt? = null
@@ -304,12 +306,12 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_ACTIONS) }
     }
 
-    fun returnFromSession(model: CardModel?) {
+    fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false) {
         checkOwner()
         if (closing || nativeSessionStarted) return
         if (model != null) cardModel = model
         update { it.copy(page = if (model == null) HostPage.HOME else HostPage.CARD_ACTIONS,
-            cardInitFinished = false, error = null) }
+            cardInitFinished = initializationFinished, error = null) }
     }
 
     fun endAtCardActions() {
@@ -327,6 +329,7 @@ class SessionController(
         if (flow.current.stage != CardInitStage.RESULT ||
             flow.current.outcome != org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) return
         initializationReturnRequested = true
+        initializationFinished = true
         endSession()
     }
 
@@ -2400,7 +2403,7 @@ class SessionController(
                 val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
                     state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
                 update { it.copy(busy = false) }
-                try { onSessionClosed(cleaned, if (returnReady) cardModel else null) }
+                try { onSessionClosed(cleaned, if (returnReady) cardModel else null, returnReady && initializationFinished) }
                 finally { try { exitProcess() } finally { scope.cancel() } }
             }
         }

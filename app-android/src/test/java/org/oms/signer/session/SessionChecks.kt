@@ -107,7 +107,7 @@ fun main() = runBlocking {
         var finished = 0
         var stopped = 0
         val host = SessionController(true, dispatcher, { finished++ },
-            onSessionClosed = { cleaned, _ -> completed = cleaned }, onSessionClosing = { stopped++ })
+            onSessionClosed = { cleaned, _, _ -> completed = cleaned }, onSessionClosing = { stopped++ })
         val drain = java.util.concurrent.CompletableFuture<Unit>()
         check(host.trackCameraDrain(drain))
         host.endSession()
@@ -122,7 +122,7 @@ fun main() = runBlocking {
         var completed: Boolean? = null
         var finished = false
         val host = SessionController(true, dispatcher, { finished = true },
-            onSessionClosed = { cleaned, _ -> completed = cleaned },
+            onSessionClosed = { cleaned, _, _ -> completed = cleaned },
             onSessionClosing = { throw IllegalStateException("test platform failure") })
         host.endSession()
         withTimeout(5000) { while (!finished) delay(1) }
@@ -132,7 +132,7 @@ fun main() = runBlocking {
         var completed: Boolean? = null
         var finished = false
         val host = SessionController(true, dispatcher, { finished = true },
-            onSessionClosed = { cleaned, _ -> completed = cleaned })
+            onSessionClosed = { cleaned, _, _ -> completed = cleaned })
         host.registerSecretCleanup { throw IllegalStateException("test buffer cleanup failure") }
         host.endSession()
         withTimeout(5000) { while (!finished) delay(1) }

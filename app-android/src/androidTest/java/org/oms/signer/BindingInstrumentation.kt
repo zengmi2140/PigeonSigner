@@ -103,9 +103,27 @@ class BindingInstrumentation : HostInstrumentation() {
             if (cardInitSuite) {
                 // Card initialization runs in :session: the entry instance starts the session through the
                 // same one-use handoff the home uses, and the session instance drives the pages.
-                if (sessionProcess) { runCardInitInSession(this, cardInitBackup, cardInitScenario); return }
-                result.putString("result", runCardInitFromEntry(this,
-                    if (cardInitScenario >= 2) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12))
+                if (sessionProcess) {
+                    runInSession(this, CARD_INIT_STATUS) {
+                        if (cardInitScenario >= 2) checkCardV016Ui(this, cardInitScenario)
+                        else checkCardInitUi(this, cardInitBackup)
+                    }
+                    return
+                }
+                clearSessionStatus(this, CARD_INIT_STATUS)
+                val home = startEntryHome(this)
+                launchSessionFromHome(home, SessionAction.CARD_INIT,
+                    if (cardInitScenario >= 2) CardModel.SATOCHIP_V0_16 else CardModel.SATOCHIP_V0_12)
+                result.putString("result", awaitSessionStatus(this, CARD_INIT_STATUS))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
+            if (cardInitFinishSuite) {
+                // The cleanup notice is a home page. A real session death would end the instrumentation
+                // session, so this check drives the home controller directly; the session half is covered
+                // by cardInitChecks.
+                if (sessionProcess) return
+                result.putString("result", checkCardInitFinishUi(this))
                 finish(Activity.RESULT_OK, result)
                 return
             }
@@ -123,7 +141,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (keycardEntropySuite) {result.putString("result",checkKeycardEntropyUi(this));finish(Activity.RESULT_OK,result);return}
             if (keycardManageSuite) {checkKeycardManageUi(this);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
-            if (cardInitFinishSuite) {result.putString("result",checkCardInitFinishUi(this));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
             if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (lifecycleSuite) {checkProductLifecycle(this,lifecyclePhase,lifecycleOperation);return}

@@ -14,13 +14,14 @@ internal fun checkSessionHandoffBinder(): String {
     check(!registerSession(gateway, SessionLifetime(handler) {}))
     check(!gateway.revokeIfUnregistered())
 
-    fun complete(model: Int): Boolean {
+    fun complete(model: Int, initializationFinished: Boolean = false): Boolean {
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         return try {
             data.writeInt(1)
             data.writeInt(model)
             data.writeInt(0)
+            data.writeInt(if (initializationFinished) 1 else 0)
             gateway.transact(IBinder.FIRST_CALL_TRANSACTION + 1, data, reply, 0)
         } finally {
             data.recycle()

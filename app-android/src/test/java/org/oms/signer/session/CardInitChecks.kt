@@ -812,9 +812,11 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     for (route in listOf("button", "back", "background", "unknown", "cancel", "cancel-background", "cancel-offline")) {
         var exits = 0
-        var completion: Pair<Boolean, CardModel?>? = null
+        var completion: Triple<Boolean, CardModel?, Boolean>? = null
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
-            onSessionClosed = { cleaned, model -> completion = cleaned to model })
+            onSessionClosed = { cleaned, model, initializationFinished ->
+                completion = Triple(cleaned, model, initializationFinished)
+            })
         controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
         controller.foreground()
         controller.beginCardInit(words)
@@ -875,12 +877,30 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
             }
         } finally { pin.close() }
         if (route == "button" || route == "back") {
-            check(exits == 1 && completion == (true to CardModel.SATOCHIP_V0_12))
+            check(exits == 1 && completion == Triple(true, CardModel.SATOCHIP_V0_12, true)) {
+                "a finished initialization must report the cleanup notice: $route -> $completion"
+            }
             check(flow.displayedWord(0) == -1)
         } else {
-            check(exits == 1 && completion == (true to null) && state.value.page == HostPage.ENDED)
+            check(exits == 1 && completion == Triple(true, null, false) && state.value.page == HostPage.ENDED)
         }
     }
+}
+
+/** The entry process shows the cleanup notice only for a finished initialization, then clears it. */
+private fun initializationReturnNotice() = runBlocking {
+    val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {})
+    controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    controller.foreground()
+    controller.returnFromSession(CardModel.SATOCHIP_V0_12, initializationFinished = true)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.cardInitFinished)
+    controller.dismissCardInitFinished()
+    check(!controller.state.value.cardInitFinished)
+    controller.returnFromSession(CardModel.SATOCHIP_V0_12, initializationFinished = false)
+    check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
+    controller.returnFromSession(null)
+    check(controller.state.value.page == HostPage.HOME && !controller.state.value.cardInitFinished)
 }
 
 private fun v16SetupOwnershipCheck(classpath: String) {
@@ -1408,6 +1428,7 @@ fun main() {
     sessionNetworksReachBothInitializationSources(words)
     sessionControllerEntry(words)
     finishInitializationChecks(words)
+    initializationReturnNotice()
     rustPorts(words)
     println("PASS: card init flow routing, single write, stale taps, material return, failure notices, buffer zeroing and Rust ports")
 }

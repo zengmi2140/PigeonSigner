@@ -275,7 +275,7 @@ private fun finish(test: Instrumentation, ui: UiActions, host: SessionController
         putString("cardinit_checks", summary)
         putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit")
     })
-    writeCardInitStatus(test, summary)
+    writeSessionStatus(test, CARD_INIT_STATUS, summary)
     ui.click("结束并返回")
     SystemClock.sleep(15000)
     error("card init process survived shutdown")
@@ -534,41 +534,36 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
 }
 
 
-/** Public synthetic readback outcome exercises the real navigation and teardown. */
-fun checkCardInitFinishUi(test: Instrumentation): String {
-    val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+/**
+ * Home side of the initialization return: the notice appears only for a finished initialization,
+ * returns to the card actions, disappears on its own, and a fresh signing entry still works.
+ *
+ * The session reports the finished flag over the handoff; that half and the controller state are covered
+ * by `cardInitChecks`. A real session death ends the instrumentation session, so this check drives the
+ * home controller directly instead of spanning two processes.
+ */
+internal fun checkCardInitFinishUi(test: Instrumentation): String {
+    val home = startEntryHome(test)
+    // The emulator has no NFC; the entry pages only need the card mode to look available.
+    isolateCardUiNfc(test, home)
     val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
-    isolateCardUiNfc(test, activity)
-    ui.acknowledgeStartup()
+    val host = home.session
     ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
     ui.click("Satochip，多种单签账户与卡内密钥隔离")
     ui.click("Satochip 0.12，Applet 0.5 · 三种 ECDSA 单签账户")
-    val host = activity.session
     val message = "初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。"
-    for (index in 0..1) {
-        val button = index == 0
-        ui.click("初始化卡片")
-        ui.await { host.state.value.cardInit?.stage == CardInitStage.IDENTIFY }
-        test.runOnMainSync {
-            val result = host.cardInit.current.copy(stage = CardInitStage.RESULT,
-                outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)
-            host.cardInit.javaClass.getDeclaredField("view").apply { isAccessible = true }.set(host.cardInit, result)
-            val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
-            @Suppress("UNCHECKED_CAST")
-            val state = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
-            state.value = state.value.copy(cardInit = result)
-        }
-        ui.seek("初始化完成")
-        if (button) ui.click("返回卡片钱包") else test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        ui.seek("接下来做什么？")
-        ui.onScreen(message)
-        check(host.state.value.cardInit == null && host.state.value.wallet == null)
-        ui.await { !host.state.value.cardInitFinished }
-        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) == null }
-    }
+    test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
+        initializationFinished = true) }
+    ui.seek("接下来做什么？")
+    ui.onScreen(message)
+    check(host.state.value.cardInit == null && host.state.value.wallet == null)
+    ui.await { !host.state.value.cardInitFinished }
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) == null }
+    // A session that did not finish an initialization must not show the notice.
+    test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
+        initializationFinished = false) }
+    check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
     ui.click("签名交易，进入钱包，核对并签署交易")
     ui.seek("选择地址类型")
-    return "PASS: initialization button and back, cleanup notice and fresh signing entry"
+    return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh signing entry"
 }

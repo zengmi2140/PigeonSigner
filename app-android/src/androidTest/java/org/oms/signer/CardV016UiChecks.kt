@@ -118,7 +118,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
             putInt("pid", android.os.Process.myPid())
             putString("ready", "cardinit")
         })
-        writeCardInitStatus(test, "PASS: 0.16 UI refuses legacy applet before PIN")
+        writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 UI refuses legacy applet before PIN")
         ui.click("结束会话")
         ui.await { host.state.value.endConfirmation }
         ui.click("结束并退出")
@@ -145,7 +145,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
                 putInt("pid", android.os.Process.myPid())
                 putString("ready", "cardinit")
             })
-            writeCardInitStatus(test, "PASS: 0.16 setup cancellation exits the process")
+            writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 setup cancellation exits the process")
             ui.click("返回")
             SystemClock.sleep(15000)
             error("card init process survived setup cancellation")
@@ -197,7 +197,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         check(setup.fetches == 2)
     }
     test.sendStatus(1, Bundle().apply { putString("cardinit_checks", "PASS: 0.16 page navigation scenario $scenario with scripted setup"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit") })
-    writeCardInitStatus(test, "PASS: 0.16 page navigation scenario $scenario with scripted setup")
+    writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 page navigation scenario $scenario with scripted setup")
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
     ui.click("结束并退出")

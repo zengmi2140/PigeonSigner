@@ -1,0 +1,119 @@
+package org.oms.signer
+
+import android.app.Activity
+import android.app.Application
+import android.app.Instrumentation
+import android.content.Intent
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
+
+/**
+ * Shared plumbing for device suites whose pages live in the app's `:session` process.
+ *
+ * The instrumentation declares `android:targetProcesses="*"`, so it starts one instance in the entry
+ * process and another in `:session`. The entry instance starts the session the way the home does; the
+ * session instance drives the real pages, writes its summary for the entry instance, and ends the
+ * session through the product path (which kills the process). No card command or secret crosses over.
+ */
+internal const val CARD_INIT_STATUS = "cardinit-status.txt"
+
+private var sessionActivity: SessionActivity? = null
+private val sessionStarted = java.util.concurrent.CountDownLatch(1)
+private var entryHandoff: SessionHandoff? = null
+
+/** Registered before any activity can be created, so the session copy never misses its own activity. */
+internal fun watchSessionActivities(application: Application) {
+    application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+            if (activity is SessionActivity) {
+                sessionActivity = activity
+                sessionStarted.countDown()
+            }
+        }
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    })
+}
+
+internal fun awaitSessionActivity(): SessionActivity {
+    check(sessionStarted.await(90, java.util.concurrent.TimeUnit.SECONDS)) { "the session activity did not start" }
+    return checkNotNull(sessionActivity)
+}
+
+/** Entry side: opens the home page the suites drive, with the startup notice already acknowledged. */
+internal fun startEntryHome(test: Instrumentation): MainActivity {
+    // Both the entry activity and the session controller read the acknowledged-notice preference at
+    // startup, so write it first. The entry instance writes it directly: a second UiAutomation
+    // connection would block the session instance's checks.
+    test.targetContext.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
+        .edit().putInt(org.oms.signer.session.STARTUP_NOTICE_PREFERENCE, org.oms.signer.session.STARTUP_NOTICE_REVISION)
+        .commit()
+    val home = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
+    val deadline = SystemClock.elapsedRealtime() + 10_000
+    while (!home.hasWindowFocus() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+    return home
+}
+
+/** Entry side: hands the session its one-use credential, as the home does for a card action. */
+internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?) {
+    val handoff = SessionHandoff(Handler(Looper.getMainLooper()), onDeath = {})
+    entryHandoff = handoff
+    val extras = Bundle().apply {
+        putBinder(HANDOFF_BINDER, handoff)
+        putInt(HANDOFF_ACTION, action.ordinal)
+        putInt(HANDOFF_MODEL, model?.let(::cardModelCode) ?: -1)
+        putInt(HANDOFF_NETWORK, AppNetwork.SIGNET.ordinal)
+    }
+    home.startActivity(Intent(home, SessionActivity::class.java).putExtras(extras))
+}
+
+/** Entry side: waits for the session instance's summary file. */
+internal fun awaitSessionStatus(test: Instrumentation, statusFile: String, timeoutMs: Long = 240_000): String {
+    val status = test.targetContext.filesDir.resolve(statusFile)
+    val deadline = SystemClock.elapsedRealtime() + timeoutMs
+    while (SystemClock.elapsedRealtime() < deadline) {
+        if (status.isFile) {
+            val summary = status.readText()
+            if (summary.isNotBlank()) return summary
+        }
+        SystemClock.sleep(200)
+    }
+    return "FAIL: the session process did not report a result"
+}
+
+/** Clears the previous summary so a stale file cannot be read as this run's result. */
+internal fun clearSessionStatus(test: Instrumentation, statusFile: String) {
+    test.targetContext.filesDir.resolve(statusFile).delete()
+}
+
+/** Written before the session ends; the entry instance reads it after the process dies. */
+internal fun writeSessionStatus(test: Instrumentation, statusFile: String, summary: String) {
+    runCatching { test.targetContext.filesDir.resolve(statusFile).writeText(summary) }
+}
+
+/** Session side: runs [work]; a failure is reported, then the process exits so the entry instance returns. */
+internal fun runInSession(test: Instrumentation, statusFile: String, work: () -> Unit) {
+    try {
+        work()
+    } catch (failure: Throwable) {
+        writeSessionStatus(test, statusFile, "FAIL: " + failure.javaClass.simpleName + ": " + failure.message)
+        val writer = java.io.StringWriter()
+        failure.printStackTrace(java.io.PrintWriter(writer))
+        test.sendStatus(1, Bundle().apply {
+            putString("session_checks", "FAIL: " + failure.javaClass.simpleName)
+            putString("failure", writer.toString())
+            putInt("pid", android.os.Process.myPid())
+        })
+        SystemClock.sleep(1000)
+        android.os.Process.killProcess(android.os.Process.myPid())
+    }
+}

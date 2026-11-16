@@ -17,7 +17,8 @@ import org.oms.signer.bindings.CardModel
 /** Values passed between the public entry and a fresh session contain no wallet data. */
 internal enum class SessionAction { IMPORT, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP }
 
-internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean)
+internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean,
+    val initializationFinished: Boolean)
 
 internal const val HANDOFF_BINDER = "handoff"
 internal const val HANDOFF_ACTION = "action"
@@ -94,6 +95,7 @@ internal class SessionHandoff(
                 val clean = data.readInt() == 1
                 val model = data.readInt()
                 val interrupted = data.readInt() == 1
+                val initializationFinished = data.readInt() == 1
                 val card = when (model) {
                     0 -> CardModel.SATOCHIP_V0_12
                     1 -> CardModel.SATOCHIP_V0_16
@@ -102,7 +104,8 @@ internal class SessionHandoff(
                 }
                 synchronized(lock) {
                     if (!registered || revoked || result != null || model !in -1..2) return false
-                    result = SessionResult(clean, if (clean && !interrupted) card else null, interrupted)
+                    result = SessionResult(clean, if (clean && !interrupted) card else null, interrupted,
+                        clean && !interrupted && initializationFinished)
                 }
                 reply?.writeNoException()
                 true
@@ -157,12 +160,14 @@ internal fun registerSession(parent: IBinder, child: IBinder): Boolean {
     finally { data.recycle(); reply.recycle() }
 }
 
-internal fun reportSessionResult(parent: IBinder, cleaned: Boolean, model: CardModel?, interrupted: Boolean) {
+internal fun reportSessionResult(parent: IBinder, cleaned: Boolean, model: CardModel?, interrupted: Boolean,
+    initializationFinished: Boolean) {
     val data = Parcel.obtain()
     try {
         data.writeInt(if (cleaned) 1 else 0)
         data.writeInt(model?.let(::cardModelCode) ?: -1)
         data.writeInt(if (interrupted) 1 else 0)
+        data.writeInt(if (initializationFinished) 1 else 0)
         parent.transact(COMPLETE, data, null, IBinder.FLAG_ONEWAY)
     } catch (_: Exception) {
         // The entry process has already gone away.
