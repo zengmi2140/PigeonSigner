@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify the installed independent host test actually loses its target PID."""
+import os
 import re
 import subprocess
 import sys
@@ -15,7 +16,9 @@ component = instrumentation_component()
 mode = sys.argv[1]
 suites = ('camera', 'account', 'review', 'signing', 'singlesig', 'cardinit', 'cardreset')
 assert mode in ('exit', 'background', 'typed', 'matrix') + suites
-adb = ['adb', '-d']
+# USB by default; OMS_ADB_SERIAL selects an emulator or a specific device.
+serial = os.environ.get('OMS_ADB_SERIAL')
+adb = ['adb'] + (['-s', serial] if serial else ['-d'])
 start_case = sys.argv[2] if len(sys.argv) > 2 else '0'
 assert start_case in tuple(str(i) for i in range(7))
 subprocess.run(adb + ['shell', 'am', 'force-stop', application_id], check=True)

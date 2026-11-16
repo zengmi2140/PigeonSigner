@@ -1,7 +1,6 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -12,14 +11,28 @@ import org.oms.signer.qr.QrImage
 import org.oms.signer.qr.cborBytes
 import org.oms.signer.session.HostPage
 
+/** Waits for the session activity the entry instance started with the import action. */
+internal fun openSigningPage(test: Instrumentation): MainActivity {
+    val activity = awaitSessionActivity()
+    // The session only starts its action once the activity holds focus; wait for the page instead of
+    // touching the window while it is still being laid out.
+    val deadline = SystemClock.elapsedRealtime() + 60_000
+    var state = activity.session.state.value
+    while (SystemClock.elapsedRealtime() < deadline) {
+        state = activity.session.state.value
+        if (state.page == HostPage.IMPORT) return activity
+        SystemClock.sleep(200)
+    }
+    error("session did not open the seed import: page=${state.page} error=${state.error}")
+}
+
 /** Public fixture transport is machine acceptance; screen-to-camera return remains 3.15. */
 fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     val ui=UiActions(test)
     val name=if(multi) "multi" else "review"
-    val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-    ui.await{activity.hasWindowFocus()}
+    val activity=openSigningPage(test)
     val host=activity.session
-    test.runOnMainSync{host.beginImport()};ui.await{!host.state.value.busy}
+    ui.await{!host.state.value.busy}
     test.runOnMainSync{host.showSeedScanner()}
     val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("$name-words.bin"))
     try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
@@ -107,10 +120,12 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         ui.click("完成");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         check(host.state.value.signedPsbt==null && host.state.value.review==null)
     }
+    val summary = "PASS: $name native product signing, verified count, trimmed public export, fountain/ZXing readback, pause/speed/density, consecutive transactions"
     test.sendStatus(1,Bundle().apply {
-        putString("signing_checks","PASS: $name native product signing, verified count, trimmed public export, fountain/ZXing readback, pause/speed/density, consecutive transactions")
+        putString("signing_checks",summary)
         putInt("pid",android.os.Process.myPid());putString("ready","signing")
     })
+    writeSessionStatus(test, SIGNING_STATUS, summary)
     ui.click("结束会话")
     ui.await{host.state.value.endConfirmation}
     ui.click("结束并退出")

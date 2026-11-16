@@ -21,6 +21,7 @@ import org.oms.signer.bindings.CardModel
  */
 internal const val CARD_INIT_STATUS = "cardinit-status.txt"
 internal const val CARD_RESET_STATUS = "cardreset-status.txt"
+internal const val SIGNING_STATUS = "signing-status.txt"
 
 private var sessionActivity: SessionActivity? = null
 private val sessionStarted = java.util.concurrent.CountDownLatch(1)
@@ -29,14 +30,15 @@ private var entryHandoff: SessionHandoff? = null
 /** Registered before any activity can be created, so the session copy never misses its own activity. */
 internal fun watchSessionActivities(application: Application) {
     application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+        // Resumed, not created: the controller and its window are ready by then.
+        override fun onActivityResumed(activity: Activity) {
             if (activity is SessionActivity) {
                 sessionActivity = activity
                 sessionStarted.countDown()
             }
         }
-        override fun onActivityStarted(activity: Activity) = Unit
-        override fun onActivityResumed(activity: Activity) = Unit
         override fun onActivityPaused(activity: Activity) = Unit
         override fun onActivityStopped(activity: Activity) = Unit
         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit

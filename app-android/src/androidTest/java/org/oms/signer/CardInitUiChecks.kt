@@ -187,8 +187,8 @@ internal fun typeWord(ui: UiActions, words: List<String>, index: Int, position: 
  */
 internal fun openCardInitPage(test: Instrumentation): MainActivity {
     val activity = awaitSessionActivity()
-    val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
+    // The session activity may still be laying out its translucent window; the page wait below is the
+    // real gate, and the session only starts its action once the activity holds focus.
     isolateCardUiNfc(test, activity)
     // A cold session process may take longer than the generic UI timeout to reach its first page.
     val deadline = SystemClock.elapsedRealtime() + 60_000
@@ -554,8 +554,9 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     val message = "初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
-    ui.seek("接下来做什么？")
-    ui.onScreen(message)
+    // The notice dismisses itself after three seconds, so look for it before anything else.
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) != null }
+    check(host.state.value.page == HostPage.CARD_ACTIONS && host.state.value.cardInitFinished)
     check(host.state.value.cardInit == null && host.state.value.wallet == null)
     ui.await { !host.state.value.cardInitFinished }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, message) == null }

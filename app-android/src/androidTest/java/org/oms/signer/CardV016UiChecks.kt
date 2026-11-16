@@ -235,8 +235,13 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     val host = activity.session
     val platform = resetPlatform
     val port = V016ResetPort()
-    // The flow is created by the session action, so replace the port it already holds.
+    // The flow is created by the session action; replace the port only once it exists, otherwise start()
+    // would overwrite the substitute.
     val sessionField = host.cardReset.javaClass.getDeclaredField("session").apply { isAccessible = true }
+    val portDeadline = SystemClock.elapsedRealtime() + 5_000
+    while (sessionField.get(host.cardReset) == null && SystemClock.elapsedRealtime() < portDeadline) {
+        SystemClock.sleep(50)
+    }
     sessionField.set(host.cardReset, port)
     check(sessionField.get(host.cardReset) === port)
     fun tap(channel: ResetUiChannel = ResetUiChannel()) {

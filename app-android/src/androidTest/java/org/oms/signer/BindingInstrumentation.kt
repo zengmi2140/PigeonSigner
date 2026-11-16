@@ -100,6 +100,19 @@ class BindingInstrumentation : HostInstrumentation() {
         val sessionProcess = android.app.Application.getProcessName().endsWith(":session")
         val result = Bundle()
         try {
+            if (signingSuite) {
+                // Seed import, review and signing live in :session; the entry starts the session.
+                if (sessionProcess) {
+                    runInSession(this, SIGNING_STATUS) { checkSigningUi(this, signingMulti) }
+                    return
+                }
+                clearSessionStatus(this, SIGNING_STATUS)
+                val home = startEntryHome(this)
+                launchSessionFromHome(home, SessionAction.IMPORT, null)
+                result.putString("result", awaitSessionStatus(this, SIGNING_STATUS, 600_000))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (cardInitSuite) {
                 // Card initialization runs in :session: the entry instance starts the session through the
                 // same one-use handoff the home uses, and the session instance drives the pages.
@@ -164,7 +177,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (multisigSuite) {checkMultisigUi(this);return}
             if (singleSigCase >= 0) {checkSingleSigUi(this,singleSigCase);return}
-            if (signingSuite) {checkSigningUi(this,signingMulti);return}
             if (reviewSuite) {checkReviewUi(this);return}
             if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
             if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}

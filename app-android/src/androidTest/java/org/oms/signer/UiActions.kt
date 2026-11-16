@@ -45,7 +45,8 @@ class UiActions(private val test: Instrumentation) {
         @Suppress("DEPRECATION")
         test.targetContext.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
         var swipes=0
-        while(swipes++<12) {
+        // Small emulator screens need more swipes than a phone; the gate itself is unchanged.
+        while(swipes++<40) {
             test.waitForIdleSync()
             var action=find(test.uiAutomation.rootInActiveWindow,confirmText)
             while(action!=null && !action.isClickable)action=action.parent

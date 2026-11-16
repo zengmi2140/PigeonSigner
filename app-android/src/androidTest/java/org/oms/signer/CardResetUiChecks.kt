@@ -82,8 +82,8 @@ internal lateinit var resetPlatform: ResetTestPlatform
 /** Waits for the session activity the entry instance started and opens the reset page. */
 internal fun openCardResetPage(test: Instrumentation): MainActivity {
     val activity = awaitSessionActivity()
-    val ui = UiActions(test)
-    ui.await { activity.hasWindowFocus() }
+    // The session only starts its action once the activity holds focus; wait for the page instead of
+    // touching the window while it is still being laid out.
     resetPlatform = isolateCardUiNfc(test, activity)
     val deadline = SystemClock.elapsedRealtime() + 60_000
     var state = activity.session.state.value
