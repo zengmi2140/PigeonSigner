@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Observe real lifecycle actions, target PID death, and a fresh unseeded process."""
 import argparse
+import os
 import re
 import subprocess
 import threading
@@ -18,7 +19,9 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--phase',type=int,choices=range(8),required=True)
 parser.add_argument('--operation',choices=['retain','permissions','entry','quick-return','home','shade','recents','screen-off','recreate','kill','sign-cancel','sign-background','card-pending'],required=True)
 args=parser.parse_args()
-adb=['adb','-d']
+# USB by default; OMS_ADB_SERIAL selects an emulator or a specific device.
+serial=os.environ.get('OMS_ADB_SERIAL')
+adb=['adb']+(['-s',serial] if serial else ['-d'])
 subprocess.run(adb+['shell','cmd','statusbar','collapse'],check=True)
 subprocess.run(adb+['shell','am','force-stop',application_id],check=True)
 if args.operation == 'permissions':

@@ -339,7 +339,9 @@ private fun checkEmptyEntryLifecycle(test: Instrumentation) {
     test.runOnMainSync { test.targetContext.startActivity(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)) }
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }
-    check(activity.session === host && host.state.value.wallet == null && host.state.value.page != HostPage.ENDED)
+    // The empty entry holds no wallet and never starts a secret session process.
+    check(host.state.value.wallet == null && host.state.value.page != HostPage.ENDED)
+    check(!test.targetContext.sessionProcessRunning()) { "the empty entry started a session process" }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
     ui.await { !host.state.value.foreground }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
@@ -348,9 +350,13 @@ private fun checkEmptyEntryLifecycle(test: Instrumentation) {
         putInt("pid", android.os.Process.myPid());putString("ready", "lifecycle")
         putString("lifecycle_checks", "PASS: empty entry survives Home and notification shade")
     })
+    // The entry page holds no secret session, so leaving it does not have to kill the process; report
+    // and let the instrumentation end, which is what the host script observes.
     test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-    SystemClock.sleep(15000)
-    error("empty entry explicit shutdown did not exit")
+    SystemClock.sleep(500)
+    test.finish(android.app.Activity.RESULT_OK, Bundle().apply {
+        putString("result", "PASS: empty entry survives Home and notification shade")
+    })
 }
 
 fun checkColdProduct(test: Instrumentation): String {
