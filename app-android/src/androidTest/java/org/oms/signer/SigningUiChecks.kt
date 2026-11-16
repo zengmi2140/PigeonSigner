@@ -12,7 +12,7 @@ import org.oms.signer.qr.cborBytes
 import org.oms.signer.session.HostPage
 
 /** Waits for the session activity the entry instance started with the import action. */
-internal fun openSigningPage(test: Instrumentation): MainActivity {
+internal fun openImportPage(test: Instrumentation): MainActivity {
     val activity = awaitSessionActivity()
     // The session only starts its action once the activity holds focus; wait for the page instead of
     // touching the window while it is still being laid out.
@@ -30,7 +30,7 @@ internal fun openSigningPage(test: Instrumentation): MainActivity {
 fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     val ui=UiActions(test)
     val name=if(multi) "multi" else "review"
-    val activity=openSigningPage(test)
+    val activity=openImportPage(test)
     val host=activity.session
     ui.await{!host.state.value.busy}
     test.runOnMainSync{host.showSeedScanner()}

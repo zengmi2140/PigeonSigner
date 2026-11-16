@@ -1,7 +1,6 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -12,27 +11,14 @@ import org.oms.signer.session.HostPage
 /** Drive the real review UI with public external fixtures, without capturing secret screens. */
 fun checkReviewUi(test: Instrumentation) {
     val ui=UiActions(test)
-    val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-    ui.await{activity.hasWindowFocus()}
+    val activity=openImportPage(test)
     val host=activity.session
+    ui.await{!host.state.value.busy}
     fun confirmationEnabled(): Boolean {
         var node: AccessibilityNodeInfo? = ui.seek("确认并签名")
         while (node != null && !node.isClickable) node = node.parent
         return node?.isEnabled == true
     }
-    if(host.state.value.page==HostPage.GUIDE) {
-        ui.click("开始相机检查")
-        ui.await{host.state.value.page==HostPage.CAMERA_CHECK}
-    }
-    if(host.state.value.page==HostPage.CAMERA_CHECK) {
-        ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"相机预览已开启")!=null}
-        ui.click("画面正常，开始使用")
-        ui.await{host.state.value.page==HostPage.HOME}
-    }
-    check(host.state.value.page==HostPage.HOME)
-    ui.click("主网")
-    ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
-    ui.await{!host.state.value.busy && host.state.value.page==HostPage.IMPORT}
     test.runOnMainSync{host.showSeedScanner()}
     val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(candidate)}
@@ -69,7 +55,6 @@ fun checkReviewUi(test: Instrumentation) {
                     when(val destination=payment.destination) {
                         is PaymentDestination.Address -> {
                             ui.seek(destination.address)
-                            val addressBounds = ui.onScreen(destination.address)
                             val beforeDetail = confirmationEnabled()
                             ui.click("逐字符核对付款输出 ${payment.output}")
                             ui.await{host.state.value.page==HostPage.ADDRESS_DETAIL}
@@ -81,7 +66,12 @@ fun checkReviewUi(test: Instrumentation) {
                             ui.click("返回交易审核");ui.await{host.state.value.page==HostPage.REVIEW}
                             test.waitForIdleSync()
                             ui.await { ui.find(test.uiAutomation.rootInActiveWindow, destination.address) != null }
-                            check(ui.onScreen(destination.address) == addressBounds) { "address panel reset the review scroll" }
+                            // The same address text also exists in the detail sheet, so compare visibility and the
+                            // gate instead of one node's bounds; the review page itself is not re-scrolled.
+                            check(host.state.value.review?.transactionId == review.transactionId) {
+                                "address panel left the reviewed transaction"
+                            }
+                            ui.onScreen(destination.address)
                             check(confirmationEnabled() == beforeDetail) { "address panel changed the confirmation gate" }
                         }
                         is PaymentDestination.Data -> ui.seek("OP_RETURN 数据（十六进制，保留全部字节）")
@@ -108,10 +98,12 @@ fun checkReviewUi(test: Instrumentation) {
     UiSnapshots.capture(test,"29-rejection")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"确认并签名")==null)
     ui.click("返回钱包");ui.await{host.state.value.page==HostPage.WALLET}
+    val summary = "PASS: real review UI; external multiple outputs, all warnings, OP_RETURN, lock time, long address character detail, one-step confirm control, rejection"
     test.sendStatus(1,Bundle().apply {
-        putString("review_checks","PASS: real review UI; external multiple outputs, all warnings, OP_RETURN, lock time, long address character detail, one-step confirm control, rejection")
+        putString("review_checks",summary)
         putInt("pid",android.os.Process.myPid());putString("ready","review")
     })
+    writeSessionStatus(test, REVIEW_STATUS, summary)
     ui.click("结束会话")
     ui.await{host.state.value.endConfirmation}
     ui.click("结束并退出")

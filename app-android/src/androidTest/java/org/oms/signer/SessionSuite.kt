@@ -22,6 +22,8 @@ import org.oms.signer.bindings.CardModel
 internal const val CARD_INIT_STATUS = "cardinit-status.txt"
 internal const val CARD_RESET_STATUS = "cardreset-status.txt"
 internal const val SIGNING_STATUS = "signing-status.txt"
+internal const val REVIEW_STATUS = "review-status.txt"
+internal const val CAMERA_STATUS = "camera-status.txt"
 
 private var sessionActivity: SessionActivity? = null
 private val sessionStarted = java.util.concurrent.CountDownLatch(1)
@@ -67,14 +69,15 @@ internal fun startEntryHome(test: Instrumentation): MainActivity {
 }
 
 /** Entry side: hands the session its one-use credential, as the home does for a card action. */
-internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?) {
+internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?,
+    network: AppNetwork = AppNetwork.SIGNET) {
     val handoff = SessionHandoff(Handler(Looper.getMainLooper()), onDeath = {})
     entryHandoff = handoff
     val extras = Bundle().apply {
         putBinder(HANDOFF_BINDER, handoff)
         putInt(HANDOFF_ACTION, action.ordinal)
         putInt(HANDOFF_MODEL, model?.let(::cardModelCode) ?: -1)
-        putInt(HANDOFF_NETWORK, AppNetwork.SIGNET.ordinal)
+        putInt(HANDOFF_NETWORK, network.ordinal)
     }
     home.startActivity(Intent(home, SessionActivity::class.java).putExtras(extras))
 }

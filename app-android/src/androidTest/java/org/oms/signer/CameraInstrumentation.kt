@@ -1,7 +1,6 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -62,19 +61,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         check(discarded.scan(bytes,240,240)==SeedFrameResult.IMPORTED)
         check(bytes.all {it==0.toByte()});discarded.close();check(discarded.takeImported()==null)
     } finally {java.util.Arrays.fill(bytes,0.toByte());discarded.close()}
-    val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-    await {activity.hasWindowFocus()}
-    if(activity.session.state.value.page==HostPage.GUIDE) {
-        click("开始相机检查")
-        await {activity.session.state.value.page==HostPage.CAMERA_CHECK}
-    }
-    if(activity.session.state.value.page==HostPage.CAMERA_CHECK) {
-        await {node("相机预览已开启")!=null}
-        click("画面正常，开始使用")
-        await {activity.session.state.value.page==HostPage.HOME}
-    }
-    check(activity.session.state.value.page==HostPage.HOME)
-    test.runOnMainSync {activity.session.beginImport()}
+    val activity=openImportPage(test)
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.IMPORT}
     repeat(3) {
         click("扫描种子二维码")
@@ -141,10 +128,12 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         check(decoded is org.oms.signer.camera.PublicScanResult.Psbt && decoded.bytes.contentEquals(expected))
     } finally {cases.close();publicScanner.close()}
     if(accountSuite)checkAccountUi(test,activity,::click,::await)
+    val summary = "PASS: native candidate discard/transfer; real camera repeated reopen and internal confirmation; explicit passphrase/fingerprint; public camera restart and native transport; optical untested"
     test.sendStatus(1,Bundle().apply {
-        putString("camera_checks","PASS: native candidate discard/transfer; real camera repeated reopen and internal confirmation; explicit passphrase/fingerprint; public camera restart and native transport; optical untested")
+        putString("camera_checks",summary)
         putInt("pid",android.os.Process.myPid());putString("ready",if(accountSuite) "account" else "camera")
     })
+    writeSessionStatus(test, CAMERA_STATUS, summary)
     test.runOnMainSync {activity.session.requestEnd()}
     click("结束并退出")
     SystemClock.sleep(15000)

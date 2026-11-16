@@ -100,6 +100,24 @@ class BindingInstrumentation : HostInstrumentation() {
         val sessionProcess = android.app.Application.getProcessName().endsWith(":session")
         val result = Bundle()
         try {
+            if (reviewSuite || cameraSuite || accountSuite) {
+                // Review, camera and account pages live in :session; the entry starts the import session.
+                val statusFile = if (reviewSuite) REVIEW_STATUS else CAMERA_STATUS
+                if (sessionProcess) {
+                    runInSession(this, statusFile) {
+                        if (reviewSuite) checkReviewUi(this) else checkCameraPipeline(this, accountSuite)
+                    }
+                    return
+                }
+                clearSessionStatus(this, statusFile)
+                val home = startEntryHome(this)
+                // The review fixtures are mainnet; camera and account use signet goldens.
+                launchSessionFromHome(home, SessionAction.IMPORT, null,
+                    if (reviewSuite) AppNetwork.BITCOIN else AppNetwork.SIGNET)
+                result.putString("result", awaitSessionStatus(this, statusFile, 600_000))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (signingSuite) {
                 // Seed import, review and signing live in :session; the entry starts the session.
                 if (sessionProcess) {
@@ -177,9 +195,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (multisigSuite) {checkMultisigUi(this);return}
             if (singleSigCase >= 0) {checkSingleSigUi(this,singleSigCase);return}
-            if (reviewSuite) {checkReviewUi(this);return}
             if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
-            if (cameraSuite || accountSuite) {checkCameraPipeline(this,accountSuite);return}
             if (qrSuite) {
                 result.putString("result",checkQrTransport(context))
                 finish(Activity.RESULT_OK,result);return
