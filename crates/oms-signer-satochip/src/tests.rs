@@ -1824,14 +1824,99 @@ fn hex_bytes(value: &str) -> Vec<u8> {
         .collect()
 }
 
-#[test]
-fn v016_status_accepts_external_seeded_vector() {
+fn v016_status_bytes() -> Vec<u8> {
     let vectors: Value = serde_json::from_str(include_str!(
         "../../../test-vectors/satochip/v0.16/signer-vectors.json"
     ))
     .expect("vectors");
-    crate::signer::validate_status(&hex_bytes(vectors["status_supported"].as_str().unwrap()))
-        .expect("supported 0.16 status");
+    hex_bytes(vectors["status_supported"].as_str().expect("status"))
+}
+
+#[test]
+fn identify_reads_the_profile_from_the_card_response_shape() {
+    let v012 = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+    ]);
+    assert_eq!(
+        crate::identify(&v012).expect("0.12 identification"),
+        crate::CardProfile::V0_12
+    );
+    assert_eq!(v012.commands().len(), 2, "0.12 needs SELECT and GET_STATUS");
+
+    let v016 = FakeChannel::new(vec![Ok(with_status(v016_status_bytes(), 0x9000))]);
+    assert_eq!(
+        crate::identify(&v016).expect("0.16 identification"),
+        crate::CardProfile::V0_16
+    );
+    assert_eq!(
+        v016.commands().len(),
+        1,
+        "0.16 returns the status in SELECT"
+    );
+
+    // Identification reports the shape; the caller's expectation is still enforced afterwards.
+    let mismatch = FakeChannel::new(vec![Ok(with_status(v016_status_bytes(), 0x9000))]);
+    assert!(matches!(
+        crate::profile::select(&mismatch, crate::CardProfile::V0_12),
+        Err(crate::SatochipError::ProfileMismatch)
+    ));
+}
+
+#[test]
+fn identify_rejects_unknown_shapes_and_status_words() {
+    let mut wrong_protocol = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    wrong_protocol[1] = 0x0b;
+    let card = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(wrong_protocol, 0x9000)),
+    ]);
+    assert!(matches!(
+        crate::identify(&card),
+        Err(crate::SatochipError::UnsupportedProtocol)
+    ));
+
+    let mut wrong_applet = v016_status_bytes();
+    wrong_applet[3] = 0x03;
+    let card = FakeChannel::new(vec![Ok(with_status(wrong_applet, 0x9000))]);
+    assert!(matches!(
+        crate::identify(&card),
+        Err(crate::SatochipError::UnsupportedApplet)
+    ));
+
+    let truncated = FakeChannel::new(vec![Ok(with_status(vec![0x00, 0x10, 0x00], 0x9000))]);
+    assert!(matches!(
+        crate::identify(&truncated),
+        Err(crate::SatochipError::InvalidResponse)
+    ));
+
+    let nfc_disabled = FakeChannel::new(vec![Ok(with_status(Vec::new(), 0x9C48))]);
+    assert!(matches!(
+        crate::identify(&nfc_disabled),
+        Err(crate::SatochipError::NfcDisabled)
+    ));
+
+    let no_applet = FakeChannel::new(vec![Ok(with_status(Vec::new(), 0x6A82))]);
+    assert!(matches!(
+        crate::identify(&no_applet),
+        Err(crate::SatochipError::AppletUnavailable)
+    ));
+
+    let disconnected = FakeChannel::new(vec![Err(oms_signer_api::ChannelError::Disconnected)]);
+    assert!(matches!(
+        crate::identify(&disconnected),
+        Err(crate::SatochipError::Channel(
+            oms_signer_api::ChannelError::Disconnected
+        ))
+    ));
+}
+
+#[test]
+fn v016_status_accepts_external_seeded_vector() {
+    crate::signer::validate_status(&v016_status_bytes()).expect("supported 0.16 status");
 }
 
 #[path = "tests_v016.rs"]

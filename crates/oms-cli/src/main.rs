@@ -105,6 +105,18 @@ fn cli() -> Command {
                 .arg(Arg::new("simulator").long("simulator").action(ArgAction::SetTrue))
         )
         .subcommand(
+            Command::new("satochip-identify")
+                .about("Read-only Satochip protocol identification (SELECT + GET STATUS); sends no PIN")
+                .arg(Arg::new("reader").long("reader").conflicts_with("simulator"))
+                .arg(
+                    Arg::new("simulator")
+                        .long("simulator")
+                        .value_parser(["0.12", "0.16"])
+                        .conflicts_with("reader")
+                        .help("Start the opt-in jCardSim applet for this profile (development only)"),
+                ),
+        )
+        .subcommand(
             Command::new("card-init")
                 .arg(card_profile_arg())
                 .arg(Arg::new("generate").long("generate").action(ArgAction::SetTrue).help("Generate and verify a new backup; 0.16 always uses 24 words"))
@@ -259,6 +271,7 @@ fn main() -> ExitCode {
         Some(("keycard-probe", args)) => keycard_probe::run(args),
         Some(("keycard-account", args)) => keycard_account::run(args),
         Some(("card-reset", args)) => card_reset_command(args),
+        Some(("satochip-identify", args)) => satochip_identify_command(args),
         _ => Err("unknown command".to_owned()),
     };
     match result {
@@ -981,6 +994,40 @@ fn card_reset_command(args: &ArgMatches) -> Result<(), String> {
         let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
         card_reset::run(&mut console, &mut card_init::PcscCards { reader })
     }
+}
+
+fn satochip_identify_command(args: &ArgMatches) -> Result<(), String> {
+    let mut source: Box<dyn card_init::CardSource> =
+        if let Some(simulated) = args.get_one::<String>("simulator") {
+            let model = match simulated.as_str() {
+                "0.16" => oms_ffi::CardModel::SatochipV0_16,
+                _ => oms_ffi::CardModel::SatochipV0_12,
+            };
+            eprintln!("Using the jCardSim simulator; this is not real-card evidence.");
+            Box::new(card_init::SimulatorCards(
+                simulator::Simulator::from_environment_for_profile(model)?,
+            ))
+        } else {
+            let reader = resolve_reader(args.get_one::<String>("reader").map(String::as_str))?;
+            Box::new(card_init::PcscCards { reader })
+        };
+    let channel = source.present()?;
+    let profile = oms_signer_satochip::identify(channel.as_ref());
+    oms_signer_api::CardChannel::close(channel.as_ref());
+    match profile.map_err(|error| format!("identification failed: {error}"))? {
+        oms_signer_satochip::CardProfile::V0_12 => {
+            println!("protocol: 0.12");
+            println!("applet: 0.5");
+            println!("model: SatochipV0_12");
+        }
+        oms_signer_satochip::CardProfile::V0_16 => {
+            println!("protocol: 0.16");
+            println!("applet: 0.1");
+            println!("model: SatochipV0_16");
+        }
+    }
+    println!("read-only identification; no PIN, secure channel or write was sent");
+    Ok(())
 }
 
 fn generation_word_count(args: &ArgMatches) -> Result<usize, String> {

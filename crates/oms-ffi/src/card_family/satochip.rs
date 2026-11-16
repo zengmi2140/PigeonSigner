@@ -28,6 +28,26 @@ pub(crate) fn model_from_profile(profile: oms_signer_satochip::CardProfile) -> C
     }
 }
 
+/// The card model one read-only identification reports. Nothing here is
+/// trusted: authorization still re-checks the profile before sending a PIN.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct SatochipCardInfo {
+    pub model: CardModel,
+}
+
+/// Read-only identification: SELECT, plus GET_STATUS for 0.12. No PIN, no
+/// secure channel and no write; the channel is closed before returning.
+#[uniffi::export]
+pub fn identify_satochip(
+    channel: Arc<CardChannelAdapter>,
+) -> Result<SatochipCardInfo, SessionError> {
+    let result = oms_signer_satochip::identify(channel.as_ref()).map_err(map_card_error);
+    SignerCardChannel::close(channel.as_ref());
+    result.map(|profile| SatochipCardInfo {
+        model: model_from_profile(profile),
+    })
+}
+
 /// Session first use: the PIN is sent before the card identity is trusted
 /// (session-scoped trust on first use, docs/02 section 5).
 pub(crate) fn authorize_first_use(

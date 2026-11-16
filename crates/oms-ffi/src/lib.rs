@@ -23,6 +23,7 @@ pub use card_family::keycard::{
     KeycardIdentityProbe, KeycardIdentityStatus, keycard_identity_backup,
     parse_keycard_identity_backup,
 };
+pub use card_family::satochip::{SatochipCardInfo, identify_satochip};
 pub use factory_reset::{
     CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
 };
@@ -94,6 +95,10 @@ mod keycard_wallet_tests;
 #[cfg(test)]
 #[path = "../tests/unit/keycard_manage.rs"]
 mod keycard_manage_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/satochip_identify.rs"]
+mod satochip_identify_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/factory_reset.rs"]

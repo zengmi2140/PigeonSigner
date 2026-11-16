@@ -756,6 +756,8 @@ external fun uniffi_oms_ffi_checksum_func_keycard_identity_backup(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_identify_satochip(
+): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_for_model(
@@ -1593,6 +1595,8 @@ external fun uniffi_oms_ffi_fn_func_keycard_identity_backup(`key`: RustBuffer.By
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_identify_satochip(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_for_model(`channel`: Long,`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1737,6 +1741,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup() != 60231) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_identify_satochip() != 51733) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card() != 51189) {
@@ -11140,6 +11147,43 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
 
 
 
+/**
+ * The card model one read-only identification reports. Nothing here is
+ * trusted: authorization still re-checks the profile before sending a PIN.
+ */
+data class SatochipCardInfo (
+    var `model`: CardModel
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSatochipCardInfo: FfiConverterRustBuffer<SatochipCardInfo> {
+    override fun read(buf: ByteBuffer): SatochipCardInfo {
+        return SatochipCardInfo(
+            FfiConverterTypeCardModel.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SatochipCardInfo) = (
+            FfiConverterTypeCardModel.allocationSize(value.`model`)
+    )
+
+    override fun write(value: SatochipCardInfo, buf: ByteBuffer) {
+            FfiConverterTypeCardModel.write(value.`model`, buf)
+    }
+}
+
+
+
 data class SignProgress (
     var `sessionId`: kotlin.ULong
     ,
@@ -14626,6 +14670,21 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(
 
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Read-only identification: SELECT, plus GET_STATUS for 0.12. No PIN, no
+         * secure channel and no write; the channel is closed before returning.
+         */
+    @Throws(SessionException::class) fun `identifySatochip`(`channel`: CardChannelAdapter): SatochipCardInfo {
+            return FfiConverterTypeSatochipCardInfo.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_identify_satochip(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
 }
     )
     }

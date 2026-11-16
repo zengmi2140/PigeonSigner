@@ -83,10 +83,25 @@ impl CardStatus {
     }
 }
 
+/// Reads the profile from the card's own response shape, without expecting one:
+/// 0.16 returns the status inside SELECT, while 0.12 needs the follow-up GET_STATUS.
+/// The result only selects a protocol rule set; it authenticates nothing.
+pub fn identify(channel: &dyn CardChannel) -> Result<CardProfile, SatochipError> {
+    Ok(read_status(channel)?.profile)
+}
+
 pub(crate) fn select(
     channel: &dyn CardChannel,
     expected: CardProfile,
 ) -> Result<CardStatus, SatochipError> {
+    let status = read_status(channel)?;
+    if status.profile != expected {
+        return Err(SatochipError::ProfileMismatch);
+    }
+    Ok(status)
+}
+
+fn read_status(channel: &dyn CardChannel) -> Result<CardStatus, SatochipError> {
     let selected = transmit_plain(
         channel,
         &CommandApdu::new(
@@ -112,9 +127,6 @@ pub(crate) fn select(
     } else {
         CardStatus::parse(CardProfile::V0_16, &selected)?
     };
-    if status.profile != expected {
-        return Err(SatochipError::ProfileMismatch);
-    }
     Ok(status)
 }
 

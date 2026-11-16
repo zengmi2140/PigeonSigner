@@ -22,7 +22,7 @@ pub use initialization::{
     InitializationPinKind, InitializationProgress, InitializationSession,
     InitializationTermination,
 };
-pub use profile::CardProfile;
+pub use profile::{CardProfile, identify};
 pub use secret::{CardRandom, SecretPin};
 pub use signer::{CardIdentity, ConfirmedCardIdentity, SatochipSigner};
 
