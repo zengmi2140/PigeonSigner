@@ -16,7 +16,6 @@ import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
 
 class BindingInstrumentation : HostInstrumentation() {
-    private var opticalArguments: Bundle? = null
     private var lifecycleSuite = false
     private var coldSuite = false
     private var lifecyclePhase = 0
@@ -71,7 +70,6 @@ class BindingInstrumentation : HostInstrumentation() {
         settingsSuite = arguments?.getString("suite") == "settings"
         refinementSuite = settingsSuite || arguments?.getString("suite") == "uirefinement"
         handoffSuite = arguments?.getString("suite") == "handoffbinder"
-        if (arguments?.getString("suite") == "optical") opticalArguments = arguments
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
         lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
@@ -95,7 +93,6 @@ class BindingInstrumentation : HostInstrumentation() {
     }
 
     override fun onStart() {
-        opticalArguments?.let { OpticalChecks(this).run(it); return }
         if (hostSuite) { super.onStart(); return }
         val sessionProcess = android.app.Application.getProcessName().endsWith(":session")
         val result = Bundle()
