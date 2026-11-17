@@ -21,6 +21,8 @@ import org.oms.signer.bindings.KeycardSetupStatus
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.keycardIdentityBackup
 import org.oms.signer.camera.PublicScanResult
+import org.oms.signer.ui.sourceLabel
+import org.oms.signer.ui.sourceListLabel
 import java.io.File
 import kotlin.coroutines.ContinuationInterceptor
 
@@ -650,6 +652,11 @@ fun main() = runBlocking {
     check(registry.read().single().key.contentEquals(key))
     check(registry.readFor(CardModel.SATOCHIP_V0_12).single().source == KeycardRecordSource.FIRST_USE_CONFIRMED)
     check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == KeycardRecordSource.NFC_SETUP)
+    check(KeycardRecord(key, KeycardRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceLabel() == "本机 NFC 明文写入")
+    check(KeycardRecord(key, KeycardRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceListLabel() == "本机 NFC 明文写入")
+    check(KeycardRecord(scKey, KeycardRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16).sourceLabel() == "本机 NFC 初始化")
+    check(KeycardRecord(key, KeycardRecordSource.BACKUP, CardModel.KEYCARD4).sourceLabel() == "独立可信备份")
+    check(KeycardRecord(key, KeycardRecordSource.BACKUP, CardModel.KEYCARD4).sourceListLabel() == "来自独立备份")
     check(registry.readSatochip().size == 2)
     registry.delete(scKey, CardModel.SATOCHIP_V0_16)
     registry.delete(key, CardModel.SATOCHIP_V0_12)

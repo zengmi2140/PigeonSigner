@@ -44,7 +44,6 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.HostState
-import org.oms.signer.session.KeycardRecordSource
 import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
@@ -249,12 +248,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 }
             }
             state.keycardMatchedRecord?.let { record ->
-                val source = when (record.source) {
-                    KeycardRecordSource.BACKUP -> "独立可信备份"
-                    KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
-                    KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
-                }
-                Tiny("卡片标识 ${record.fingerprint}，登记来源：$source。身份标识不同于钱包指纹。")
+                Tiny("卡片标识 ${record.fingerprint}，登记来源：${record.sourceLabel()}。身份标识不同于钱包指纹。")
             }
             if (verifyOnly) {
                 Tiny("只读核验：不会读取或发送 PIN，也不会修改卡片。")

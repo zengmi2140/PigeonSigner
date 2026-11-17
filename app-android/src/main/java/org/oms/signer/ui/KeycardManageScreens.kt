@@ -112,7 +112,7 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
                     } else if (!card.hasIdentity) {
                         BigMark(Mark.ALERT)
                         CardInstruction("未发现卡片身份；PIN 和钱包状态暂时无法判断。", center = true)
-                        HintCard("只有主 Applet 返回预期的身份缺失状态、IdentApplet 正常且没有返回证书时，才允许为内部测试卡写入一次身份。", fontSize = 16.sp)
+                        HintCard("只有主 Applet 返回预期的身份缺失状态、IdentApplet 正常且没有返回证书时，才允许写入一次身份。", fontSize = 16.sp)
                     } else {
                         BigMark(Mark.OK)
                         CardInstruction("已识别的卡片身份", center = true)

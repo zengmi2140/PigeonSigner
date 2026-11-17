@@ -47,7 +47,7 @@ import org.oms.signer.session.SessionController
             when (view.stage) {
                 KeycardCredentialStage.WARNING -> {
                     Title("设置卡片 PIN／PUK")
-                    Sub("仅适用于本次识别出身份、尚未设置 PIN 的 Keycard 测试卡。")
+                    Sub("适用于本次已识别身份、尚未设置 PIN 的 Keycard。")
                     HintCard("凭据只在本次已核验身份的 v2 通道发送；身份不符的卡收不到任何凭据。")
                     HintCard("卡片已有 PIN 时不会发送凭据，也不会覆盖。")
                     HintCard("PUK 由本机生成并只显示一次。应用不保存 PIN 或 PUK。")

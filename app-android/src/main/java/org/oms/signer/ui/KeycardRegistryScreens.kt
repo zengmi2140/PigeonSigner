@@ -30,7 +30,7 @@ import org.oms.signer.session.SessionController
         } else {
             if (state.keycardRecords.isEmpty()) Sub("这台手机还没有登记记录。可以从独立备份恢复。")
             state.keycardRecords.forEach { record ->
-                val source = record.source.listLabel()
+                val source = record.sourceListLabel()
                 val summary = if (record.model == CardModel.KEYCARD4) {
                     "$source · 查看完整公钥"
                 } else {
@@ -58,8 +58,14 @@ import org.oms.signer.session.SessionController
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     Page {
         Title("卡片身份")
-        Sub("登记来源：${record.source.label()}。身份公钥与钱包指纹是不同的信息。")
+        Sub("登记来源：${record.sourceLabel()}。身份公钥与钱包指纹是不同的信息。")
         IdentityDetails(record)
+        when {
+            record.model == CardModel.KEYCARD4 && record.source == KeycardRecordSource.NFC_SETUP ->
+                Tiny("由本机经 NFC 明文写入自签身份，不含官方 CA 认证；证书签发类别在每次贴卡核验时实时判定。")
+            record.source == KeycardRecordSource.BACKUP ->
+                Tiny("仅保存独立备份中的公开身份公钥；卡片所持证书的签发类别在每次贴卡核验时实时判定。")
+        }
         state.keycardRegistryError?.let { HintCard(it) }
         if (deleting) {
             HintCard("删除只影响这台手机，不会修改卡片。请确认已另行保存身份备份。")
@@ -74,15 +80,15 @@ import org.oms.signer.session.SessionController
     }
 }
 
-private fun KeycardRecordSource.label() = when (this) {
+internal fun KeycardRecord.sourceLabel(): String = when (source) {
     KeycardRecordSource.BACKUP -> "独立可信备份"
-    KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
+    KeycardRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 明文写入" else "本机 NFC 初始化"
     KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
 }
 
-private fun KeycardRecordSource.listLabel() = when (this) {
+internal fun KeycardRecord.sourceListLabel(): String = when (source) {
     KeycardRecordSource.BACKUP -> "来自独立备份"
-    KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
+    KeycardRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 明文写入" else "本机 NFC 初始化"
     KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
 }
 

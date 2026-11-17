@@ -44,8 +44,9 @@ internal fun keycardSetupSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     ui.await { host.state.value.keycardSetup?.stage == KeycardSetupStage.WARNING }
-    ui.seek("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片来源、刷写过程和现场可信。")
-    ui.seek("身份私钥将通过 NFC 明文发送，附近设备可能复制它；写后核对不能发现复制。")
+    ui.seek("面向尚未设置身份的自刷 Keycard。身份一经写入不可更改。")
+    ui.seek("请在私密、无人旁观的离线环境贴卡一次写入。身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
+    ui.seek("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片物理来源与刷写环境可信。")
     check(nfc.discover == null)
     UiSnapshots.capture(test, "keycard-setup-warning")
     ui.click("我已了解风险，继续")

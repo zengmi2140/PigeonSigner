@@ -18,14 +18,14 @@ import org.oms.signer.session.SessionController
         when (view.stage) {
             KeycardSetupStage.WARNING -> {
                 Title("设置自刷卡身份")
-                Sub("仅用于你自行刷好 Applet 的无真实资金测试卡。")
-                HintCard("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片来源、刷写过程和现场可信。")
-                HintCard("身份私钥将通过 NFC 明文发送，附近设备可能复制它；写后核对不能发现复制。")
+                Sub("面向尚未设置身份的自刷 Keycard。身份一经写入不可更改。")
+                HintCard("请在私密、无人旁观的离线环境贴卡一次写入。身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
+                HintCard("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片物理来源与刷写环境可信。")
                 Primary("我已了解风险，继续", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
             }
             KeycardSetupStage.WAIT_WRITE -> {
                 Title("贴卡写入身份")
-                Sub("请贴同一张已确认来源的测试卡。身份最多写入一次，完成前请保持贴卡。")
+                Sub("请贴同一张已确认来源与刷写环境的卡。身份最多写入一次，完成前请保持贴卡。")
             }
             KeycardSetupStage.PENDING -> {
                 Title("核对上次写入")

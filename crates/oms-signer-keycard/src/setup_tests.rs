@@ -226,3 +226,63 @@ fn wrong_certificate_and_random_failure_fail_closed() {
     assert_eq!(card.writes(), 1);
     assert!(PendingIdentity::generate_with_random(&mut FixedRandom(2)).is_err());
 }
+
+#[test]
+fn keycard_identity_provisioning_capture() {
+    // Capture wire APDUs during identity provisioning.
+    let real_card = Card::empty();
+    let identity = PendingIdentity::generate_with_random(&mut FixedRandom(0)).unwrap();
+    let expected_pubkey: [u8; 33] = identity.certificate()[..33].try_into().unwrap();
+    identity.write(real_card.as_ref()).unwrap();
+
+    let commands = real_card.state.lock().unwrap().commands.clone();
+    let store_apdu = commands
+        .iter()
+        .find(|apdu| apdu.get(1) == Some(&0xe2))
+        .expect("STORE DATA APDU transmitted during identity write");
+
+    // 1. Plaintext APDU leaks the exact 98-byte cert + 32-byte identity private key,
+    //    and carries no PIN (0x20) or BIP39 seed (0xD0) commands.
+    assert_eq!(store_apdu.len(), 5 + 130);
+    assert_eq!(&store_apdu[..5], &[0x80, 0xe2, 0, 0, 130]);
+    let captured_cert = &store_apdu[5..103];
+    let captured_secret = &store_apdu[103..135];
+    assert_eq!(captured_cert, vector("certificate").as_slice());
+    assert_eq!(captured_secret, vector("identity_secret").as_slice());
+    assert!(
+        commands
+            .iter()
+            .all(|apdu| !matches!(apdu.get(1), Some(0x20 | 0xd0)))
+    );
+
+    // 2. An attacker cloning those captured bytes onto another card passes
+    //    identification, read-only check, and SecureChannel v2 handshake.
+    let clone_card = Card::empty();
+    {
+        let mut clone_state = clone_card.state.lock().unwrap();
+        clone_state.certificate = Some(captured_cert.to_vec());
+        clone_state.secret = Some(captured_secret.to_vec());
+    }
+    let anchors = crate::TrustAnchors::test_cards_only();
+    let trust = crate::CardTrust::new(&anchors, std::slice::from_ref(&expected_pubkey));
+    let session = crate::authorize_locked(clone_card.clone(), &trust, Some(&expected_pubkey))
+        .expect("captured identity secret lets a cloned card pass v2 handshake");
+    assert_eq!(
+        session.identification().identity().issuer(),
+        crate::CardIssuer::Other
+    );
+    assert_eq!(
+        session.identification().identity().identity_public_key(),
+        &expected_pubkey
+    );
+    assert!(verify_identity_write(clone_card, captured_cert).is_ok());
+
+    // 3. Without the captured identity private key, another card cannot pass v2 handshake.
+    let wrong_secret_card = Card::empty();
+    {
+        let mut state = wrong_secret_card.state.lock().unwrap();
+        state.certificate = Some(captured_cert.to_vec());
+        state.secret = Some(vec![0x77; 32]);
+    }
+    assert!(crate::authorize_locked(wrong_secret_card, &trust, Some(&expected_pubkey)).is_err());
+}
