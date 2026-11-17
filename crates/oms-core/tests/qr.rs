@@ -1,8 +1,8 @@
 //! External SeedSigner byte expectations and approved scanner lifecycle rules.
 use bitcoin::base64::{Engine, engine::general_purpose::STANDARD};
 use oms_core::{
-    DecodedPayload, MultiPartFormat, PartProgress, PsbtScanner, QrCodec, QrCodecError, QrLimits,
-    ScanError, ScanEvent,
+    DecodedPayload, MultiPartFormat, PartProgress, PolicyScanEvent, PolicyScanner, PsbtScanner,
+    QrCodec, QrCodecError, QrLimits, ScanError, ScanEvent,
 };
 use std::sync::{Arc, Mutex};
 
@@ -426,5 +426,114 @@ fn ur_dedup_count_exact_limit_then_one_over() {
     assert_eq!(
         s.receive(g, "ur:crypto-psbt/4096", 4097),
         Err(ScanError::TooLarge)
+    );
+}
+
+#[test]
+fn ur_bytes_accepts_raw_and_base64_psbt_and_rejects_mixed_or_malformed() {
+    let raw_psbt = b"psbt\xff\0".to_vec();
+    let b64_psbt = STANDARD.encode(&raw_psbt);
+    let mut cbor_raw = vec![0x40 + raw_psbt.len() as u8];
+    cbor_raw.extend_from_slice(&raw_psbt);
+    let mut cbor_b64 = vec![0x40 + b64_psbt.len() as u8];
+    cbor_b64.extend_from_slice(b64_psbt.as_bytes());
+
+    for (frame, kind, cbor) in [
+        ("UR:BYTES/ABCD", "bytes", cbor_raw.clone()),
+        ("ur:bytes/abcd", "bytes", cbor_b64.clone()),
+        ("ur:crypto-psbt/abcd", "crypto-psbt", cbor_b64),
+    ] {
+        let (mut s, c) = scanner();
+        let g = s.restart(0);
+        *c.next.lock().expect("test fixture or lock") =
+            Some(Ok(PartProgress::Complete(DecodedPayload {
+                kind: kind.into(),
+                bytes: cbor,
+            })));
+        assert_eq!(
+            s.receive(g, frame, 0).expect("accepted ur psbt"),
+            ScanEvent::Complete(raw_psbt.clone()),
+            "{frame}"
+        );
+    }
+
+    // Switching UR type between crypto-psbt and bytes mid-scan must conflict.
+    let (mut s, _) = scanner();
+    let g = s.restart(0);
+    s.receive(g, "ur:crypto-psbt/1-2/abcd", 0)
+        .expect("first frame ok");
+    assert_eq!(
+        s.receive(g, "ur:bytes/2-2/efgh", 1),
+        Err(ScanError::Conflict)
+    );
+
+    // Corrupted base64 inside ur:bytes must be rejected as Malformed; non-psbt as NotPsbt.
+    for (payload, expected) in [
+        (b"\x48cHNidP!!".to_vec(), ScanError::Malformed),
+        (b"\x46hello!".to_vec(), ScanError::NotPsbt),
+    ] {
+        let (mut s, c) = scanner();
+        let g = s.restart(0);
+        *c.next.lock().expect("test fixture or lock") =
+            Some(Ok(PartProgress::Complete(DecodedPayload {
+                kind: "bytes".into(),
+                bytes: payload,
+            })));
+        assert_eq!(s.receive(g, "ur:bytes/abcd", 0), Err(expected));
+    }
+}
+
+#[test]
+fn policy_scanner_handles_text_ur_bytes_and_crypto_output() {
+    let codec = Arc::new(Codec::default());
+    let mut s = PolicyScanner::new(codec.clone());
+
+    // Single-frame ASCII policy text (BSMS / raw descriptor)
+    let g = s.restart(0);
+    let bsms =
+        "BSMS 1.0\nwsh(sortedmulti(2,[fp/48h/1h/0h/2h]tpub/**))\nNo path restrictions\ntb1q...";
+    assert_eq!(
+        s.receive(g, bsms, 0).expect("single-frame policy"),
+        PolicyScanEvent::Text(bsms.into())
+    );
+
+    // ur:bytes wrapping BSMS text
+    let g = s.restart(1);
+    let mut cbor_bytes = vec![0x58, bsms.len() as u8];
+    cbor_bytes.extend_from_slice(bsms.as_bytes());
+    *codec.next.lock().expect("test fixture or lock") =
+        Some(Ok(PartProgress::Complete(DecodedPayload {
+            kind: "bytes".into(),
+            bytes: cbor_bytes,
+        })));
+    assert_eq!(
+        s.receive(g, "UR:BYTES/1-2/ABCD", 1)
+            .expect("ur:bytes policy"),
+        PolicyScanEvent::Text(bsms.into())
+    );
+
+    // Reject unsupported UR type, BBQr, over-size text, mixed ur:bytes + text, and malformed crypto-output CBOR
+    for bad in ["ur:crypto-psbt/abcd", "B$2P0100AA"] {
+        let g = s.restart(2);
+        assert_eq!(s.receive(g, bad, 2), Err(ScanError::Malformed));
+    }
+    let g = s.restart(3);
+    assert_eq!(s.receive(g, &"a".repeat(2049), 3), Err(ScanError::TooLarge));
+    let g = s.restart(4);
+    s.receive(g, "ur:bytes/1-2/abcd", 4).expect("in progress");
+    assert_eq!(
+        s.receive(g, "BSMS 1.0\nx\ny\nz", 5),
+        Err(ScanError::Conflict)
+    );
+
+    let g = s.restart(6);
+    *codec.next.lock().expect("test fixture or lock") =
+        Some(Ok(PartProgress::Complete(DecodedPayload {
+            kind: "crypto-output".into(),
+            bytes: vec![0x00],
+        })));
+    assert_eq!(
+        s.receive(g, "ur:crypto-output/abcd", 6),
+        Err(ScanError::Malformed)
     );
 }

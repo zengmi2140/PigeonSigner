@@ -815,7 +815,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
                 QrScanPreview(
                     Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
                         .clip(RoundedCornerShape(8.dp)),
-                    if (seed) CameraScanMode.SEED else if (address || policy || identity) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
+                    if (seed) CameraScanMode.SEED else if (policy) CameraScanMode.POLICY else if (address || identity) CameraScanMode.ADDRESS else CameraScanMode.PSBT, state.scanRevision,
                     session::acceptScannedSeed, session::publicScanResult, session::scanFailed,
                     session::scanCameraRunning, session::trackCameraDrain, session::registerSecretCleanup
                 )
@@ -824,12 +824,12 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Tiny(when {
             seed -> "将二维码放入取景框内。"
             address -> "将桌面钱包的地址放入取景框内。"
-            policy -> "请扫描含完整带校验和描述符的文本二维码。"
+            policy -> "请扫描描述文件、BSMS 或 UR 动态配置码。"
             identity -> "扫描从独立可信渠道取得的卡片身份备份。"
             else -> "将电脑上的二维码放入取景框内。"
         }, center = true)
         if (seed) Tiny("请只展示一个种子二维码。", center = true)
-        if (!seed && !address && !policy && !identity) {
+        if (!seed && !address && !identity) {
             if (state.scanPercent > 0) {
                 Spacer(Modifier.height(6.dp))
                 Tiny("已接收 ${state.scanPercent}%", center = true)

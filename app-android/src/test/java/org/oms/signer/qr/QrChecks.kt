@@ -145,5 +145,49 @@ fun main() {
         session.stopEncoding();check(session.nextEncodedPart()==null)
         check(!session.startEncoding("crypto-psbt",cborBytes(sample),11u))
     }
-    println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header and compression limits")
+    // BlueWallet / Nunchuk interoperability: ur:bytes raw PSBT & base64-in-ur:bytes, plus conflict rejection.
+    val base64Sample=Base64.getEncoder().encode(sample)
+    for (bytesPayload in listOf(sample, base64Sample)) {
+        val encoder=UrEncoder("bytes",cborBytes(bytesPayload),30)
+        QrSession(QrCodecBridge(setOf("crypto-psbt","bytes"))).use { session ->
+            val g=session.restart(0u)
+            var out:ByteArray?=null
+            var t=0uL
+            repeat(encoder.partCount*3+5) {
+                if (out==null) {
+                    val res=session.receive(g,encoder.nextPart(),++t)
+                    check(res !is QrUpdate.Rejected) { "ur:bytes PSBT failed: $res" }
+                    if (res is QrUpdate.Complete) out=res.bytes
+                }
+            }
+            check(out.contentEquals(sample)) { "ur:bytes PSBT content mismatch" }
+        }
+        encoder.close()
+    }
+    QrSession(QrCodecBridge(setOf("crypto-psbt","bytes"))).use { mixed ->
+        val g=mixed.restart(0u)
+        val e1=UrEncoder("crypto-psbt",cborBytes(sample),10)
+        val e2=UrEncoder("bytes",cborBytes(sample),10)
+        check(mixed.receive(g,e1.nextPart(),1u) is QrUpdate.Progress)
+        check(mixed.receive(g,e2.nextPart(),2u) is QrUpdate.Rejected)
+        e1.close();e2.close()
+    }
+    // Multi-part ur:bytes policy scanning via QrSession.newPolicy
+    val bsmsText="BSMS 1.0\nwsh(sortedmulti(2,[73c5da0a/48'/1'/0'/2']tpub/**))\nNo path restrictions\ntb1qexample"
+    val bsmsEncoder=UrEncoder("bytes",cborBytes(bsmsText.toByteArray()),30)
+    QrSession.newPolicy(QrCodecBridge(setOf("bytes","crypto-output"))).use { policyScan ->
+        val g=policyScan.restart(0u)
+        var recoveredText:String?=null
+        var t=0uL
+        repeat(bsmsEncoder.partCount*3+5) {
+            if (recoveredText==null) {
+                val res=policyScan.receive(g,bsmsEncoder.nextPart(),++t)
+                check(res !is QrUpdate.Rejected) { "ur:bytes policy failed: $res" }
+                if (res is QrUpdate.PolicyText) recoveredText=res.text
+            }
+        }
+        check(recoveredText==bsmsText) { "ur:bytes BSMS mismatch" }
+    }
+    bsmsEncoder.close()
+    println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header, compression limits and ur:bytes interop")
 }

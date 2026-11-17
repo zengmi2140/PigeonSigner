@@ -10,13 +10,18 @@ import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.*
 import org.oms.signer.camera.PublicScanResult
+import org.oms.signer.camera.PublicQrScanner
 import org.oms.signer.qr.accountCbor
+import org.oms.signer.qr.hdkeyCbor
 import org.oms.signer.qr.UrEncoder
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.HostPage
 import com.sparrowwallet.hummingbird.URDecoder
 import com.sparrowwallet.hummingbird.registry.CryptoAccount
 import com.sparrowwallet.hummingbird.registry.CryptoCoinInfo
+import com.sparrowwallet.hummingbird.registry.CryptoHDKey
+import com.sparrowwallet.hummingbird.registry.CryptoOutput
+import com.sparrowwallet.hummingbird.registry.MultiKey
 import com.sparrowwallet.hummingbird.registry.ScriptExpression
 
 fun main()=runBlocking {
@@ -121,6 +126,9 @@ fun main()=runBlocking {
             val expressions=when(kind){AccountType.P2PKH->listOf(ScriptExpression.PUBLIC_KEY_HASH);AccountType.P2SH_P2WPKH->listOf(ScriptExpression.SCRIPT_HASH,ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2WPKH->listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2TR->listOf(ScriptExpression.TAPROOT);else->error("single-signature fixture")}
             check(recovered.outputDescriptors.single().scriptExpressions==expressions)
             check(recovered.outputDescriptors.single().hdKey.origin.path=="${purpose}'/${if(network==AppNetwork.BITCOIN)0 else 1}'/${account}'")
+            val recoveredHdKey=com.sparrowwallet.hummingbird.UR("crypto-hdkey",hdkeyCbor(value)).decodeFromRegistry() as CryptoHDKey
+            check(!recoveredHdKey.isPrivateKey && hex(recoveredHdKey.key)==publicKey && hex(recoveredHdKey.chainCode)==chainCode)
+            check(recoveredHdKey.origin.path=="${purpose}'/${if(network==AppNetwork.BITCOIN)0 else 1}'/${account}'")
             host.returnToWallet();host.showAddress();idle()
             check(host.state.value.addressRows.take(3)==receive)
             host.showAddressPage(AddressChain.CHANGE,0);idle();check(host.state.value.addressRows.take(3)==change)
@@ -182,13 +190,107 @@ fun main()=runBlocking {
         check(host.state.value.page == HostPage.WALLET)
         host.showAccountQr()
         idle()
-        check(host.state.value.accountExport?.text == cosigner)
+        val multisigExport = checkNotNull(host.state.value.accountExport)
+        check(multisigExport.text == cosigner)
+        val msAccount = com.sparrowwallet.hummingbird.UR("crypto-account", accountCbor(multisigExport)).decodeFromRegistry() as CryptoAccount
+        check(msAccount.outputDescriptors.single().scriptExpressions == listOf(ScriptExpression.SCRIPT_HASH, ScriptExpression.COSIGNER))
+        check(msAccount.outputDescriptors.single().hdKey.origin.path == "45'")
+        val msHdKey = com.sparrowwallet.hummingbird.UR("crypto-hdkey", hdkeyCbor(multisigExport)).decodeFromRegistry() as CryptoHDKey
+        check(msHdKey.origin.path == "45'" && hex(msHdKey.key) == hex(multisigExport.publicKey))
         host.returnToWallet()
         host.showMultisigScanner()
         host.publicScanResult(PublicScanResult.Address(descriptor.substringBefore('#')))
         idle()
         check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError != null)
         host.restartScanner()
+        host.publicScanResult(PublicScanResult.Address(descriptor))
+        idle()
+        check(host.state.value.page == HostPage.POLICY_REVIEW && host.state.value.wallet?.descriptor == "")
+        // BSMS 1.0 single-frame text scan path
+        host.returnToWallet()
+        host.showMultisigScanner()
+        val bsmsBody = descriptor.substringBefore('#').replace("/<0;1>/*", "/**")
+        val bsms = "BSMS 1.0\n$bsmsBody\nNo path restrictions\n$receiveAddress"
+        host.publicScanResult(PublicScanResult.PolicyText(bsms))
+        idle()
+        check(host.state.value.page == HostPage.POLICY_REVIEW)
+        // Hummingbird CryptoOutput -> multi-part ur:crypto-output -> PolicyUrOutput -> oms-core preview verification
+        fun decodeBase58(input: String): ByteArray {
+            val alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+            var num = java.math.BigInteger.ZERO
+            val base = java.math.BigInteger.valueOf(58)
+            for (ch in input) {
+                val idx = alphabet.indexOf(ch)
+                check(idx >= 0)
+                num = num.multiply(base).add(java.math.BigInteger.valueOf(idx.toLong()))
+            }
+            val raw = num.toByteArray().let { if (it.isNotEmpty() && it[0] == 0.toByte()) it.copyOfRange(1, it.size) else it }
+            val pad = ByteArray(82 - raw.size)
+            return pad + raw
+        }
+        restartWallet(AppNetwork.SIGNET)
+        DataInputStream(FileInputStream("build/generated/qr-fixtures/multisig-native.bin")).use { nativeFixture ->
+            val nativePolicy = nativeFixture.readUTF()
+            val nativeCosigner = nativeFixture.readUTF()
+            host.showAccountSettings(); host.changeAccount(0u, AccountType.P2WSH); idle()
+            host.showAccountQr(); idle()
+            val nativeExport = checkNotNull(host.state.value.accountExport)
+            check(nativeExport.text == nativeCosigner)
+            val wshAccount = com.sparrowwallet.hummingbird.UR("crypto-account", accountCbor(nativeExport)).decodeFromRegistry() as CryptoAccount
+            check(wshAccount.outputDescriptors.single().scriptExpressions == listOf(ScriptExpression.WITNESS_SCRIPT_HASH, ScriptExpression.COSIGNER))
+            check(wshAccount.outputDescriptors.single().hdKey.origin.path == "48'/1'/0'/2'")
+            host.returnToWallet()
+            val body = nativePolicy.substringBefore('#').removePrefix("wsh(sortedmulti(").substringBeforeLast("))")
+            val segs = body.split(',')
+            val threshold = segs[0].toInt()
+            val hdKeys = segs.drop(1).map { expr ->
+                val bracket = expr.substringAfter('[').substringBefore(']')
+                val fpHex = bracket.substringBefore('/')
+                val fpBytes = fpHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                val pathParts = bracket.substringAfter('/').split('/').map { s ->
+                    com.sparrowwallet.hummingbird.registry.pathcomponent.IndexPathComponent(s.trimEnd('h', '\'').toInt(), s.endsWith('h') || s.endsWith('\''))
+                }
+                val xpubText = expr.substringAfter(']').substringBefore('/')
+                val decoded58 = decodeBase58(xpubText)
+                val parentFp = decoded58.copyOfRange(5, 9)
+                val chainCode = decoded58.copyOfRange(13, 45)
+                val pubKey = decoded58.copyOfRange(45, 78)
+                CryptoHDKey(
+                    false,
+                    pubKey,
+                    chainCode,
+                    CryptoCoinInfo(CryptoCoinInfo.Type.BITCOIN, CryptoCoinInfo.Network.TESTNET),
+                    com.sparrowwallet.hummingbird.registry.CryptoKeypath(pathParts, fpBytes, pathParts.size),
+                    null,
+                    parentFp,
+                )
+            }
+            val outputCbor = CryptoOutput(
+                listOf(ScriptExpression.WITNESS_SCRIPT_HASH, ScriptExpression.SORTED_MULTISIG),
+                MultiKey(threshold, null, hdKeys),
+            ).toUR().cborBytes
+            val encoder = UrEncoder("crypto-output", outputCbor, 30)
+            var scanned: PublicScanResult = PublicScanResult.NoCode
+            var tick = 0L
+            PublicQrScanner.policy { ++tick }.use { scanner ->
+                repeat(encoder.partCount * 3 + 5) {
+                    if (scanned !is PublicScanResult.PolicyUrOutput) {
+                        scanned = scanner.receive(encoder.nextPart().toByteArray())
+                        check(scanned !is PublicScanResult.Error) { "unexpected error: $scanned" }
+                    }
+                }
+            }
+            encoder.close()
+            check(scanned is PublicScanResult.PolicyUrOutput) { "did not recover crypto-output: $scanned" }
+            host.showMultisigScanner()
+            host.publicScanResult(scanned)
+            idle()
+            check(host.state.value.page == HostPage.POLICY_REVIEW)
+        }
+        // Reload p2sh-multisig cleanly to confirm remaining original assertions
+        restartWallet(AppNetwork.SIGNET)
+        host.showAccountSettings(); host.changeAccount(0u, AccountType.P2SH_MULTISIG); idle()
+        host.showMultisigScanner()
         host.publicScanResult(PublicScanResult.Address(descriptor))
         idle()
         check(host.state.value.page == HostPage.POLICY_REVIEW && host.state.value.wallet?.descriptor == "")

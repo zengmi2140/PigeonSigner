@@ -449,6 +449,22 @@ impl WalletSession {
         })
     }
 
+    pub fn preview_multisig_ur_output(
+        &self,
+        cbor: Vec<u8>,
+    ) -> Result<crate::MultisigPreview, SessionError> {
+        let guard = self.lock()?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        if state.running {
+            return Err(SessionError::Busy);
+        }
+        Ok(crate::MultisigPreview {
+            session_id: self.id,
+            revision: self.revision.load(Ordering::SeqCst),
+            descriptor: state.wallet.preview_multisig_ur_output(&cbor)?,
+        })
+    }
+
     pub fn confirm_multisig(&self, preview: crate::MultisigPreview) -> Result<(), SessionError> {
         let mut guard = self.lock()?;
         let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;

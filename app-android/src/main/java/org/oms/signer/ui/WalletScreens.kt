@@ -46,6 +46,7 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.qr.isMultisig
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.accountCbor
+import org.oms.signer.qr.hdkeyCbor
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardSessionLabel
@@ -276,41 +277,48 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     }
 }
 
+private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
+
 @Composable internal fun AccountExportScreen(state: HostState, session: SessionController, visible: Boolean) {
     val data = state.accountExport ?: return
-    var textMode by remember(data) { mutableStateOf(data.accountType.isMultisig) }
+    var mode by remember(data) { mutableStateOf(AccountExportMode.UR_ACCOUNT) }
     var density by remember(data) { mutableStateOf(30) }
     var interval by remember(data) { mutableStateOf(200L) }
     var paused by remember(data) { mutableStateOf(false) }
     var failed by remember(data) { mutableStateOf(false) }
-    val cbor = remember(data) { if (data.accountType.isMultisig) null else accountCbor(data) }
+    val cbor = remember(data, mode) {
+        when (mode) {
+            AccountExportMode.UR_ACCOUNT -> accountCbor(data)
+            AccountExportMode.UR_HDKEY -> hdkeyCbor(data)
+            AccountExportMode.TEXT -> null
+        }
+    }
+    val urType = if (mode == AccountExportMode.UR_HDKEY) "crypto-hdkey" else "crypto-account"
     Page(spacing = 6.dp, foot = { Ghost("完成", onClick = session::returnToWallet) }) {
         val height = qrSize(320.dp * LocalDensity.current.fontScale)
-        if (!data.accountType.isMultisig) Segmented(listOf("UR 动态码", "文本"), if (textMode) 1 else 0) {
-            textMode = it == 1; paused = false
+        Segmented(listOf("UR 账户", "UR 公钥", "文本"), mode.ordinal) {
+            mode = AccountExportMode.entries[it]; paused = false
         }
         PigeonMessenger("信鸽正在送信")
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
         else if (visible && state.foreground) {
             AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                QrPlayer("crypto-account", if (textMode) null else cbor, if (textMode) data.text else null,
+                QrPlayer(urType, cbor, if (mode == AccountExportMode.TEXT) data.text else null,
                     density, paused, interval, onFrame = {}, onFailure = { failed = true }, height = height)
             }
         }
+        Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
         if (data.accountType.isMultisig) {
-            Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
             Tiny("此账户只代表本机共同签名者。", center = true)
-            Tiny("单帧文本二维码", center = true)
-            Tiny("请用电脑钱包扫描", center = true)
-        } else {
-            Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
+        }
+        if (mode != AccountExportMode.TEXT) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (!textMode) {
-                    QrControls(density, paused, interval, onDensity = { density = it },
-                        onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
-                    Tiny("扫码困难可调整密度、速度或距离。", center = true)
-                }
+                QrControls(density, paused, interval, onDensity = { density = it },
+                    onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
+                Tiny("扫码困难可调整密度、速度或距离。", center = true)
             }
+        } else if (data.accountType.isMultisig) {
+            Tiny("单帧文本二维码", center = true)
         }
     }
 }

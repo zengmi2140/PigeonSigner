@@ -3,6 +3,7 @@
 //! The local account comes from the backend. A multisig wallet additionally
 //! needs a separately confirmed public policy.
 
+pub(crate) mod crypto_output;
 pub(crate) mod multisig;
 
 use std::fmt;

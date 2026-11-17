@@ -319,3 +319,29 @@ fn explicit_stop_and_drop_release_the_encoder() {
     // One release for the explicit stop, one for dropping the session.
     assert_eq!(recorded.stop_ur_encode, 2);
 }
+
+#[test]
+fn policy_session_delivers_single_frame_text_and_ur_bytes() {
+    let calls = recorder();
+    let session = QrSession::new_policy(Box::new(fake(
+        calls.clone(),
+        vec![CodecResult::Complete {
+            kind: "bytes".into(),
+            bytes: cbor_byte_string(b"BSMS 1.0\nx\ny\nz"),
+        }],
+    )));
+    let generation = session.restart(1_000);
+    assert_eq!(
+        session.receive(generation, "BSMS 1.0\nx\ny\nz".into(), 1_001),
+        QrUpdate::PolicyText {
+            text: "BSMS 1.0\nx\ny\nz".into()
+        }
+    );
+    let generation = session.restart(1_002);
+    assert_eq!(
+        session.receive(generation, "ur:bytes/1".into(), 1_003),
+        QrUpdate::PolicyText {
+            text: "BSMS 1.0\nx\ny\nz".into()
+        }
+    );
+}

@@ -1125,7 +1125,10 @@ class SessionController(
         }
         if (state.value.page == HostPage.POLICY_SCAN) {
             when (result) {
+                is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent = result.percent) }
                 is org.oms.signer.camera.PublicScanResult.Address -> previewMultisig(result.text)
+                is org.oms.signer.camera.PublicScanResult.PolicyText -> previewMultisig(result.text)
+                is org.oms.signer.camera.PublicScanResult.PolicyUrOutput -> previewMultisigUrOutput(result.cbor)
                 is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
                 else -> Unit
             }
@@ -1728,19 +1731,27 @@ class SessionController(
     fun showMultisigScanner() {
         checkOwner()
         if (available() && state.value.page == HostPage.WALLET && state.value.wallet?.accountType?.isMultisig == true) {
-            update { it.copy(page = HostPage.POLICY_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
+            update { it.copy(page = HostPage.POLICY_SCAN, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
         }
     }
 
-    private fun previewMultisig(text: String) {
+    private fun previewMultisig(text: String) = submitMultisigPreview {
+        requireNotNull(wallet).previewMultisig(text)
+    }
+
+    private fun previewMultisigUrOutput(cbor: ByteArray) = submitMultisigPreview {
+        requireNotNull(wallet).previewMultisigUrOutput(cbor)
+    }
+
+    private fun submitMultisigPreview(load: () -> MultisigPreview) {
         submit(work = {
-            try { requireNotNull(wallet).previewMultisig(text) }
+            try { load() }
             catch (_: SessionException) { null }
         }) { preview ->
             if (preview == null) {
-                update { it.copy(scanError = "配置无效，或与本机账户、脚本类型及网络不一致。") }
+                update { it.copy(scanError = "配置无效，或与本机账户、脚本类型及网络不一致。", scanPercent = 0) }
             } else {
-                update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null) }
+                update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null, scanPercent = 0) }
             }
         }
     }

@@ -4,12 +4,21 @@ use miniscript::descriptor::{ShInner, Wildcard, WshInner, checksum::desc_checksu
 
 use super::*;
 
-const MAX_POLICY_BYTES: usize = 2048;
+pub(crate) const MAX_POLICY_BYTES: usize = 2048;
 
 impl CurrentWallet {
     /// Returns the canonical public policy for review. Does not activate it.
     pub fn preview_multisig(&self, text: &str) -> Result<String, WalletError> {
         Ok(self.parse_multisig(text)?.to_string())
+    }
+
+    /// Parses and verifies a BCR-2020-010 `ur:crypto-output` CBOR payload.
+    pub fn preview_multisig_ur_output(&self, cbor: &[u8]) -> Result<String, WalletError> {
+        if !self.account_type.is_multisig() {
+            return Err(WalletError::InvalidPolicy);
+        }
+        let descriptor = crypto_output::to_descriptor(cbor, self.network)?;
+        Ok(self.validate_multisig_descriptor(descriptor)?.to_string())
     }
 
     /// Call only after the user confirms the displayed complete policy.
@@ -23,7 +32,12 @@ impl CurrentWallet {
         if text.len() > MAX_POLICY_BYTES || !text.is_ascii() || !self.account_type.is_multisig() {
             return Err(invalid);
         }
-        let mut lines = text.trim().lines();
+        let normalized = text.replace("\r\n", "\n");
+        let trimmed = normalized.trim();
+        if trimmed.starts_with("BSMS ") {
+            return self.parse_bsms(trimmed);
+        }
+        let mut lines = trimmed.lines();
         let first = checked_body(lines.next().ok_or(WalletError::InvalidPolicy)?)?;
         let combined;
         let body = if let Some(second) = lines.next() {
@@ -41,6 +55,68 @@ impl CurrentWallet {
         };
         let descriptor =
             Descriptor::<DescriptorPublicKey>::from_str(body).map_err(|_| invalid.clone())?;
+        self.validate_multisig_descriptor(descriptor)
+    }
+
+    fn parse_bsms(&self, text: &str) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+        let lines: Vec<&str> = text.lines().collect();
+        if lines.len() != 4 || lines[0] != "BSMS 1.0" {
+            return Err(WalletError::InvalidPolicy);
+        }
+        let raw_body = if lines[1].contains('#') {
+            checked_body(lines[1])?
+        } else {
+            lines[1]
+        };
+        let expanded;
+        let body = if raw_body.contains("/**") {
+            if raw_body.contains("/<") {
+                return Err(WalletError::InvalidPolicy);
+            }
+            expanded = raw_body.replace("/**", "/<0;1>/*");
+            &expanded
+        } else {
+            raw_body
+        };
+        let restriction = lines[2].trim();
+        let allowed_restriction = restriction == "No path restrictions"
+            || restriction
+                .split(',')
+                .map(str::trim)
+                .eq(["/0/*", "/1/*"].iter().copied());
+        if !allowed_restriction {
+            return Err(WalletError::InvalidPolicy);
+        }
+        let first_address = lines[3].trim();
+        Address::from_str(first_address)
+            .map_err(|_| WalletError::InvalidPolicy)?
+            .require_network(self.network.to_bitcoin())
+            .map_err(|_| WalletError::InvalidPolicy)?;
+        let descriptor = Descriptor::<DescriptorPublicKey>::from_str(body)
+            .map_err(|_| WalletError::InvalidPolicy)?;
+        let validated = self.validate_multisig_descriptor(descriptor)?;
+        let derived = validated
+            .clone()
+            .into_single_descriptors()
+            .map_err(|_| WalletError::InvalidPolicy)?
+            .into_iter()
+            .next()
+            .ok_or(WalletError::InvalidPolicy)?
+            .at_derivation_index(0)
+            .map_err(|_| WalletError::InvalidPolicy)?
+            .address(self.network.to_bitcoin())
+            .map_err(|_| WalletError::InvalidPolicy)?;
+        if derived.to_string() != first_address {
+            return Err(WalletError::InvalidPolicy);
+        }
+        Ok(validated)
+    }
+
+    fn validate_multisig_descriptor(
+        &self,
+        descriptor: Descriptor<DescriptorPublicKey>,
+    ) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+        let invalid = WalletError::InvalidPolicy;
         let (kind, threshold, keys) = policy_parts(&descriptor).ok_or_else(|| invalid.clone())?;
         if kind != self.account_type
             || !(2..=5).contains(&keys.len())
@@ -93,6 +169,10 @@ impl CurrentWallet {
         }
         Ok(descriptor)
     }
+}
+
+pub(crate) fn validate_ur_crypto_output_shape(bytes: &[u8]) -> Result<(), WalletError> {
+    crypto_output::validate_shape(bytes)
 }
 
 fn checked_body(line: &str) -> Result<&str, WalletError> {

@@ -92,11 +92,66 @@ pub enum QrUpdate {
     Ignored,
     Progress { percent: u8 },
     Complete { bytes: Vec<u8> },
+    PolicyText { text: String },
+    PolicyUrOutput { bytes: Vec<u8> },
     Rejected { reason: String },
+}
+enum Scanner {
+    Psbt(oms_core::PsbtScanner),
+    Policy(oms_core::PolicyScanner),
+}
+impl Scanner {
+    fn restart(&mut self, now_ms: u64) -> u64 {
+        match self {
+            Self::Psbt(s) => s.restart(now_ms),
+            Self::Policy(s) => s.restart(now_ms),
+        }
+    }
+    fn stop(&mut self) {
+        match self {
+            Self::Psbt(s) => s.stop(),
+            Self::Policy(s) => s.stop(),
+        }
+    }
+    fn tick(&mut self, generation: u64, now_ms: u64) -> QrUpdate {
+        let result = match self {
+            Self::Psbt(s) => s.tick(generation, now_ms),
+            Self::Policy(s) => s.tick(generation, now_ms),
+        };
+        match result {
+            Ok(()) => QrUpdate::Ignored,
+            Err(e) => QrUpdate::Rejected {
+                reason: e.to_string(),
+            },
+        }
+    }
+    fn receive(&mut self, generation: u64, text: &str, now_ms: u64) -> QrUpdate {
+        match self {
+            Self::Psbt(s) => match s.receive(generation, text, now_ms) {
+                Ok(oms_core::ScanEvent::Ignored) => QrUpdate::Ignored,
+                Ok(oms_core::ScanEvent::Progress(percent)) => QrUpdate::Progress { percent },
+                Ok(oms_core::ScanEvent::Complete(bytes)) => QrUpdate::Complete { bytes },
+                Err(e) => QrUpdate::Rejected {
+                    reason: e.to_string(),
+                },
+            },
+            Self::Policy(s) => match s.receive(generation, text, now_ms) {
+                Ok(oms_core::PolicyScanEvent::Ignored) => QrUpdate::Ignored,
+                Ok(oms_core::PolicyScanEvent::Progress(percent)) => QrUpdate::Progress { percent },
+                Ok(oms_core::PolicyScanEvent::Text(text)) => QrUpdate::PolicyText { text },
+                Ok(oms_core::PolicyScanEvent::CryptoOutput(bytes)) => {
+                    QrUpdate::PolicyUrOutput { bytes }
+                }
+                Err(e) => QrUpdate::Rejected {
+                    reason: e.to_string(),
+                },
+            },
+        }
+    }
 }
 #[derive(uniffi::Object)]
 pub struct QrSession {
-    scanner: Mutex<oms_core::PsbtScanner>,
+    scanner: Mutex<Scanner>,
     codec: Arc<Adapter>,
 }
 #[uniffi::export]
@@ -105,7 +160,15 @@ impl QrSession {
     pub fn new(codec: Box<dyn QrCodec>) -> Self {
         let codec = Arc::new(Adapter(codec));
         Self {
-            scanner: Mutex::new(oms_core::PsbtScanner::new(codec.clone())),
+            scanner: Mutex::new(Scanner::Psbt(oms_core::PsbtScanner::new(codec.clone()))),
+            codec,
+        }
+    }
+    #[uniffi::constructor]
+    pub fn new_policy(codec: Box<dyn QrCodec>) -> Self {
+        let codec = Arc::new(Adapter(codec));
+        Self {
+            scanner: Mutex::new(Scanner::Policy(oms_core::PolicyScanner::new(codec.clone()))),
             codec,
         }
     }
@@ -133,32 +196,16 @@ impl QrSession {
             .stop();
     }
     pub fn tick(&self, generation: u64, now_ms: u64) -> QrUpdate {
-        match self
-            .scanner
+        self.scanner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .tick(generation, now_ms)
-        {
-            Ok(()) => QrUpdate::Ignored,
-            Err(e) => QrUpdate::Rejected {
-                reason: e.to_string(),
-            },
-        }
     }
     pub fn receive(&self, generation: u64, text: String, now_ms: u64) -> QrUpdate {
-        match self
-            .scanner
+        self.scanner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .receive(generation, &text, now_ms)
-        {
-            Ok(oms_core::ScanEvent::Ignored) => QrUpdate::Ignored,
-            Ok(oms_core::ScanEvent::Progress(percent)) => QrUpdate::Progress { percent },
-            Ok(oms_core::ScanEvent::Complete(bytes)) => QrUpdate::Complete { bytes },
-            Err(e) => QrUpdate::Rejected {
-                reason: e.to_string(),
-            },
-        }
     }
 }
 

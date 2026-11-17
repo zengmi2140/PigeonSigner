@@ -12,14 +12,31 @@ sealed class PublicScanResult {
     data class Progress(val percent:Int):PublicScanResult()
     data class Psbt(val bytes:ByteArray):PublicScanResult()
     data class Address(val text:String):PublicScanResult()
+    data class PolicyText(val text:String):PublicScanResult()
+    data class PolicyUrOutput(val cbor:ByteArray):PublicScanResult()
     data class Error(val message:String):PublicScanResult()
 }
 
+private enum class PublicScanKind { PSBT, ADDRESS, POLICY }
+
 /** Public data only. Seed pages never instantiate this scanner or ZXing-C++. */
-class PublicQrScanner(private val addressMode:Boolean=false,private val clock:()->Long=SystemClock::elapsedRealtime):AutoCloseable {
-    private val native=QrSession(QrCodecBridge())
+class PublicQrScanner private constructor(
+    private val kind:PublicScanKind,
+    private val clock:()->Long,
+):AutoCloseable {
+    constructor(addressMode:Boolean=false,clock:()->Long=SystemClock::elapsedRealtime):this(
+        if(addressMode) PublicScanKind.ADDRESS else PublicScanKind.PSBT, clock
+    )
+    companion object {
+        fun policy(clock:()->Long=SystemClock::elapsedRealtime):PublicQrScanner = PublicQrScanner(PublicScanKind.POLICY,clock)
+    }
+    private val native=when(kind) {
+        PublicScanKind.POLICY -> QrSession.newPolicy(QrCodecBridge(setOf("bytes","crypto-output")))
+        PublicScanKind.PSBT -> QrSession(QrCodecBridge(setOf("crypto-psbt","bytes")))
+        PublicScanKind.ADDRESS -> QrSession(QrCodecBridge(emptySet()))
+    }
     private val generation=native.restart(clock().toULong())
-    private val reader=zxingcpp.BarcodeReader()
+    private val reader by lazy { zxingcpp.BarcodeReader() }
     private val maxFrame=qrBudget().maxFrameBytes.toInt()
     private var terminal=false
     private var closed=false
@@ -37,7 +54,7 @@ class PublicQrScanner(private val addressMode:Boolean=false,private val clock:()
             terminal=true;native.stop();return PublicScanResult.Error("二维码文本格式无效或超过大小限制")
         }
         val text=String(bytes,java.nio.charset.StandardCharsets.US_ASCII)
-        if(addressMode) {
+        if(kind==PublicScanKind.ADDRESS) {
             val deadline=native.tick(generation,clock().toULong())
             if(deadline is QrUpdate.Rejected)return event(deadline)
             terminal=true;native.stop();return PublicScanResult.Address(text)
@@ -49,6 +66,8 @@ class PublicQrScanner(private val addressMode:Boolean=false,private val clock:()
         is QrUpdate.Ignored -> PublicScanResult.NoCode
         is QrUpdate.Progress -> PublicScanResult.Progress(value.percent.toInt())
         is QrUpdate.Complete -> {terminal=true;PublicScanResult.Psbt(value.bytes)}
+        is QrUpdate.PolicyText -> {terminal=true;PublicScanResult.PolicyText(value.text)}
+        is QrUpdate.PolicyUrOutput -> {terminal=true;PublicScanResult.PolicyUrOutput(value.bytes)}
         is QrUpdate.Rejected -> {terminal=true;PublicScanResult.Error(value.reason)}
     }
     override fun close() {if(!closed) {closed=true;terminal=true;try {native.stop()} finally {native.close()}}}

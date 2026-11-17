@@ -19,8 +19,8 @@ pub use psbt::{
     TransactionReview, Warning, format_btc, review_psbt, review_psbt_with_policy, to_base64,
 };
 pub use qr::{
-    DecodedPayload, MultiPartFormat, PartProgress, PsbtScanner, QrCodec, QrCodecError, QrFrameSink,
-    QrLimits, QrScanner, ScanError, ScanEvent,
+    DecodedPayload, MultiPartFormat, PartProgress, PolicyScanEvent, PolicyScanner, PsbtScanner,
+    QrCodec, QrCodecError, QrFrameSink, QrLimits, QrScanner, ScanError, ScanEvent,
 };
 pub use wallet::{
     ADDRESS_LOOKUP_LIMIT, AccountExport, AccountType, AddressCheck, AddressLookup, Chain,

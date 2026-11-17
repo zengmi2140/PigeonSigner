@@ -6,7 +6,9 @@ import org.oms.signer.bindings.QrCodec
 import org.oms.signer.bindings.QrFormat
 
 /** Serialized by QrSession. No callback reentry into Rust. */
-class QrCodecBridge:QrCodec {
+class QrCodecBridge(
+    private val allowedUrTypes: Set<String> = UrCodec.DEFAULT_UR_TYPES,
+):QrCodec {
     private var encoder:UrEncoder?=null
     @Synchronized override fun startUrEncode(urType:String,cbor:ByteArray,maxFragmentLen:UInt):Boolean {
         stopUrEncode()
@@ -22,7 +24,7 @@ class QrCodecBridge:QrCodec {
     private var progress:CodecResult=CodecResult.Progress(0u,0u)
     @Synchronized override fun startDecode(format:QrFormat,budget:QrBudget) {
         stopDecode();this.budget=budget
-        when(format) {QrFormat.UR -> ur=UrCodec(budget);QrFormat.BBQR -> bbqr=BbqrCodec(budget)}
+        when(format) {QrFormat.UR -> ur=UrCodec(budget,allowedUrTypes);QrFormat.BBQR -> bbqr=BbqrCodec(budget)}
     }
     @Synchronized override fun stopDecode() { ur=null;bbqr=null;budget=null;seen.clear();cached=0;progress=CodecResult.Progress(0u,0u) }
     @Synchronized override fun receivePart(part:String):CodecResult {

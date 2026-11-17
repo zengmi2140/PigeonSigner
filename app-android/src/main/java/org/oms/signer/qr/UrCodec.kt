@@ -42,13 +42,20 @@ private class FountainHeader(private val bytes:ByteArray) {
         return listOf(parts,length,checksum,fragment)
     }
 }
-internal class UrCodec(private val budget:QrBudget) {
+internal class UrCodec(
+    private val budget: QrBudget,
+    private val allowedTypes: Set<String> = DEFAULT_UR_TYPES,
+) {
     private val decoder=URDecoder()
     private var identity:List<Long>?=null
     private var single:Boolean?=null
+    private var urType:String?=null
     fun receive(frame:String):CodecResult {
         val parts=frame.lowercase(Locale.ROOT).split('/')
-        bounded(parts.size in 2..3 && parts[0]=="ur:crypto-psbt")
+        bounded(parts.size in 2..3 && parts[0].startsWith("ur:"))
+        val type=parts[0].removePrefix("ur:")
+        bounded(type in allowedTypes)
+        bounded(urType==null || urType==type,CodecResult.Conflict)
         val body=parts.last()
         bounded(body.isNotEmpty() && body.length%2==0 && body.all { it in 'a'..'z' })
         // Bytewords allocation is bounded by the already checked frame bytes.
@@ -64,6 +71,7 @@ internal class UrCodec(private val budget:QrBudget) {
             bounded(identity==null || identity==header,CodecResult.Conflict)
             identity=header
         } else bounded(bytes.size<=budget.maxPayloadBytes.toLong()+5,CodecResult.TooLarge)
+        urType=type
         single=!multi
         bounded(decoder.receivePart(frame))
         val result=decoder.result
@@ -74,6 +82,9 @@ internal class UrCodec(private val budget:QrBudget) {
             return CodecResult.Complete(result.ur.type,recovered)
         }
         return CodecResult.Progress(minOf(99,(decoder.estimatedPercentComplete*100).toInt()).toUByte(),decoder.receivedPartIndexes.size.toUInt())
+    }
+    companion object {
+        val DEFAULT_UR_TYPES = setOf("crypto-psbt", "bytes", "crypto-output")
     }
 }
 

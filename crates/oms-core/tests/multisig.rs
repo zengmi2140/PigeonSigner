@@ -380,3 +380,307 @@ fn unverified_native_multisig_requires_opt_in_and_shows_all_outputs() {
         ))
     ));
 }
+
+fn cbor_uint(n: u64, out: &mut Vec<u8>) {
+    cbor_head(0, n, out);
+}
+
+fn cbor_tag(tag: u64, out: &mut Vec<u8>) {
+    cbor_head(6, tag, out);
+}
+
+fn cbor_bytes(bytes: &[u8], out: &mut Vec<u8>) {
+    cbor_head(2, bytes.len() as u64, out);
+    out.extend_from_slice(bytes);
+}
+
+fn cbor_head(major: u8, val: u64, out: &mut Vec<u8>) {
+    let prefix = major << 5;
+    if val < 24 {
+        out.push(prefix | val as u8);
+    } else if val <= u8::MAX as u64 {
+        out.push(prefix | 24);
+        out.push(val as u8);
+    } else if val <= u16::MAX as u64 {
+        out.push(prefix | 25);
+        out.extend_from_slice(&(val as u16).to_be_bytes());
+    } else if val <= u32::MAX as u64 {
+        out.push(prefix | 26);
+        out.extend_from_slice(&(val as u32).to_be_bytes());
+    } else {
+        out.push(prefix | 27);
+        out.extend_from_slice(&val.to_be_bytes());
+    }
+}
+
+fn cbor_bool(v: bool, out: &mut Vec<u8>) {
+    out.push(if v { 0xf5 } else { 0xf4 });
+}
+
+fn encode_keypath(path_parts: &[(u32, bool)], fp: [u8; 4], out: &mut Vec<u8>) {
+    cbor_tag(304, out);
+    cbor_head(5, 3, out); // map of 3
+    cbor_uint(1, out);
+    cbor_head(4, (path_parts.len() * 2) as u64, out);
+    for &(index, hardened) in path_parts {
+        cbor_uint(u64::from(index), out);
+        cbor_bool(hardened, out);
+    }
+    cbor_uint(2, out);
+    cbor_uint(u64::from(u32::from_be_bytes(fp)), out);
+    cbor_uint(3, out);
+    cbor_uint(path_parts.len() as u64, out);
+}
+
+fn encode_multipath_children(out: &mut Vec<u8>) {
+    cbor_tag(304, out);
+    cbor_head(5, 1, out);
+    cbor_uint(1, out);
+    // PairPathComponent(0,false,1,false) followed by WildcardPathComponent(false):
+    // [ [0, false, 1, false], [], false ]
+    cbor_head(4, 3, out);
+    cbor_head(4, 4, out);
+    cbor_uint(0, out);
+    cbor_bool(false, out);
+    cbor_uint(1, out);
+    cbor_bool(false, out);
+    cbor_head(4, 0, out);
+    cbor_bool(false, out);
+}
+
+fn encode_hdkey_from_descriptor_xpub(
+    xpub_str: &str,
+    origin_fp: [u8; 4],
+    origin_parts: &[(u32, bool)],
+    network: Option<u64>,
+    include_children: bool,
+    out: &mut Vec<u8>,
+) {
+    let xpub: bitcoin::bip32::Xpub = xpub_str.parse().expect("valid test xpub");
+    cbor_tag(303, out);
+    let len = 5 + usize::from(network.is_some()) + usize::from(include_children);
+    cbor_head(5, len as u64, out);
+    cbor_uint(2, out); // is_private
+    cbor_bool(false, out);
+    cbor_uint(3, out); // key_data
+    cbor_bytes(&xpub.public_key.serialize(), out);
+    cbor_uint(4, out); // chain_code
+    cbor_bytes(xpub.chain_code.as_bytes(), out);
+    if let Some(net) = network {
+        cbor_uint(5, out); // use_info
+        cbor_tag(305, out);
+        cbor_head(5, 2, out);
+        cbor_uint(1, out);
+        cbor_uint(0, out);
+        cbor_uint(2, out);
+        cbor_uint(net, out);
+    }
+    cbor_uint(6, out); // origin
+    encode_keypath(origin_parts, origin_fp, out);
+    if include_children {
+        cbor_uint(7, out); // children
+        encode_multipath_children(out);
+    }
+    cbor_uint(8, out); // parent_fingerprint
+    cbor_uint(
+        u64::from(u32::from_be_bytes(xpub.parent_fingerprint.to_bytes())),
+        out,
+    );
+}
+
+#[test]
+fn accepts_bsms_1_0_and_enforces_first_address_and_restrictions() {
+    let signer = TestSeedSigner::new();
+    for case in cases() {
+        let mut wallet = local_account(&case, &signer, Network::Regtest);
+        let policy = text(&case, "policy");
+        let (body, _) = policy.split_once('#').expect("policy checksum");
+        let first_receive = case["receive"][0].as_str().expect("first address");
+        let canonical = wallet
+            .preview_multisig(policy)
+            .expect("canonical core policy");
+        let template_body = body
+            .replace("/<0;1>/*", "/**")
+            .replace("h/", "'/")
+            .replace("h]", "']");
+        let bsms_unrestricted =
+            format!("BSMS 1.0\r\n{template_body}\r\nNo path restrictions\r\n{first_receive}\r\n");
+        let preview = wallet
+            .preview_multisig(&bsms_unrestricted)
+            .expect("valid BSMS 1.0 without checksum");
+        let preview_h = wallet
+            .preview_multisig(&format!(
+                "BSMS 1.0\n{}\nNo path restrictions\n{first_receive}",
+                body.replace("/<0;1>/*", "/**")
+            ))
+            .expect("valid BSMS 1.0 h notation");
+        assert_eq!(preview, canonical);
+        assert_eq!(preview_h, canonical);
+
+        let bsms_restricted = format!("BSMS 1.0\n{policy}\n/0/*,/1/*\n{first_receive}");
+        assert_eq!(
+            wallet
+                .preview_multisig(&bsms_restricted)
+                .expect("valid BSMS 1.0 with checksum and restrictions"),
+            canonical
+        );
+
+        // Wrong first address must be rejected.
+        let second_receive = case["receive"][1].as_str().expect("second address");
+        let bad_addr = format!("BSMS 1.0\n{template_body}\nNo path restrictions\n{second_receive}");
+        assert_eq!(
+            wallet.preview_multisig(&bad_addr),
+            Err(WalletError::InvalidPolicy)
+        );
+
+        // Unsupported restriction or version or bad checksum must be rejected.
+        let bad_restriction = format!("BSMS 1.0\n{template_body}\n/0/*,/2/*\n{first_receive}");
+        assert_eq!(
+            wallet.preview_multisig(&bad_restriction),
+            Err(WalletError::InvalidPolicy)
+        );
+        let bad_version =
+            format!("BSMS 2.0\n{template_body}\nNo path restrictions\n{first_receive}");
+        assert_eq!(
+            wallet.preview_multisig(&bad_version),
+            Err(WalletError::InvalidPolicy)
+        );
+        let bad_checksum =
+            format!("BSMS 1.0\n{body}#00000000\nNo path restrictions\n{first_receive}");
+        assert_eq!(
+            wallet.preview_multisig(&bad_checksum),
+            Err(WalletError::InvalidPolicy)
+        );
+        let extra_line = format!("{bsms_restricted}\nextra");
+        assert_eq!(
+            wallet.preview_multisig(&extra_line),
+            Err(WalletError::InvalidPolicy)
+        );
+
+        wallet
+            .confirm_multisig(&preview)
+            .expect("confirm canonical");
+        assert_eq!(
+            wallet.address(Chain::Receive, 0).expect("addr").to_string(),
+            first_receive
+        );
+    }
+}
+
+#[test]
+fn accepts_and_validates_ur_crypto_output_multisig_policies() {
+    let signer = TestSeedSigner::new();
+    for (idx, case) in cases().into_iter().enumerate() {
+        let mut wallet = local_account(&case, &signer, Network::Regtest);
+        let policy = text(&case, "policy");
+        let (body, _) = policy.split_once('#').expect("policy checksum");
+        let after_sorted = body.split_once("sortedmulti(").expect("sortedmulti").1;
+        let inner = after_sorted.trim_end_matches(')');
+        let mut parts = inner.split(',');
+        let k: u64 = parts.next().expect("k").parse().expect("u64");
+        let key_exprs: Vec<&str> = parts.collect();
+
+        let script_tags: &[u64] = match text(&case, "type") {
+            "p2sh-multisig" => &[400, 407],
+            "p2sh-p2wsh" => &[400, 401, 407],
+            "p2wsh" => &[401, 407],
+            _ => unreachable!(),
+        };
+
+        let build_cbor = |tags: &[u64], network: Option<u64>, include_children: bool| -> Vec<u8> {
+            let mut out = Vec::new();
+            for &t in tags {
+                cbor_tag(t, &mut out);
+            }
+            cbor_head(5, 2, &mut out); // MultiKey map
+            cbor_uint(1, &mut out);
+            cbor_uint(k, &mut out);
+            cbor_uint(2, &mut out);
+            cbor_head(4, key_exprs.len() as u64, &mut out);
+            for expr in &key_exprs {
+                let (origin_part, rest) = expr.split_once(']').expect("origin");
+                let origin_inner = origin_part.strip_prefix('[').expect("[");
+                let (fp_hex, path_str) = origin_inner.split_once('/').expect("/");
+                let fp_bytes: [u8; 4] = hex::decode(fp_hex).expect("hex").try_into().expect("4");
+                let origin_parts: Vec<(u32, bool)> = path_str
+                    .split('/')
+                    .map(|seg| {
+                        if let Some(num) = seg.strip_suffix('h') {
+                            (num.parse().expect("u32"), true)
+                        } else {
+                            (seg.parse().expect("u32"), false)
+                        }
+                    })
+                    .collect();
+                let xpub_str = rest.split_once('/').expect("xpub").0;
+                encode_hdkey_from_descriptor_xpub(
+                    xpub_str,
+                    fp_bytes,
+                    &origin_parts,
+                    network,
+                    include_children,
+                    &mut out,
+                );
+            }
+            out
+        };
+
+        // Valid with children and use_info=1 (testnet)
+        let canonical = wallet
+            .preview_multisig(policy)
+            .expect("canonical core policy");
+        let cbor_full = build_cbor(script_tags, Some(1), true);
+        let preview = wallet
+            .preview_multisig_ur_output(&cbor_full)
+            .expect("valid crypto-output");
+        assert_eq!(preview, canonical);
+
+        // Valid with omitted children (defaults to /<0;1>/*) when network matches
+        let cbor_no_children = build_cbor(script_tags, Some(1), false);
+        assert_eq!(
+            wallet
+                .preview_multisig_ur_output(&cbor_no_children)
+                .expect("valid without children"),
+            canonical
+        );
+
+        // Unsorted multi (406) must be rejected
+        let mut bad_multi_tags = script_tags.to_vec();
+        *bad_multi_tags.last_mut().expect("last") = 406;
+        assert!(
+            wallet
+                .preview_multisig_ur_output(&build_cbor(&bad_multi_tags, Some(1), true))
+                .is_err()
+        );
+
+        // Wrong network use_info (0 = mainnet on regtest) must be rejected
+        assert!(
+            wallet
+                .preview_multisig_ur_output(&build_cbor(script_tags, Some(0), true))
+                .is_err()
+        );
+
+        // Trailing garbage must be rejected
+        let mut trailing = cbor_full.clone();
+        trailing.push(0x00);
+        assert!(wallet.preview_multisig_ur_output(&trailing).is_err());
+
+        // Taproot (409) rejected
+        assert!(
+            wallet
+                .preview_multisig_ur_output(&build_cbor(&[409, 407], Some(1), true))
+                .is_err()
+        );
+
+        // Confirms seamlessly via existing confirm_multisig
+        if idx == 2 {
+            wallet
+                .confirm_multisig(&preview)
+                .expect("confirm ur policy");
+            assert_eq!(
+                wallet.address(Chain::Receive, 0).expect("addr").to_string(),
+                case["receive"][0].as_str().expect("addr")
+            );
+        }
+    }
+}

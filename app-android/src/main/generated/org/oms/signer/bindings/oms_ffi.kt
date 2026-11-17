@@ -1074,6 +1074,8 @@ external fun uniffi_oms_ffi_checksum_method_walletsession_install_card_authoriza
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_preview_multisig(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_preview_multisig_ur_output(
+): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_snapshot(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
@@ -1103,6 +1105,8 @@ external fun uniffi_oms_ffi_checksum_constructor_keycardidentitysetup_new(
 external fun uniffi_oms_ffi_checksum_constructor_keycardwalletsetup_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_qrsession_new_policy(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
 ): Int
@@ -1306,6 +1310,8 @@ external fun uniffi_oms_ffi_fn_clone_qrsession(`handle`: Long,uniffi_out_err: Un
 external fun uniffi_oms_ffi_fn_free_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_qrsession_new(`codec`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_qrsession_new_policy(`codec`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_qrsession_next_encoded_part(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1588,6 +1594,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(`
 external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization_with_session_pin(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_walletsession_preview_multisig(`ptr`: Long,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_walletsession_preview_multisig_ur_output(`ptr`: Long,`cbor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_snapshot(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -2232,6 +2240,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_preview_multisig() != 40062) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_preview_multisig_ur_output() != 8009) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_snapshot() != 65239) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2275,6 +2286,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new() != 15715) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new_policy() != 15376) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new() != 37024) {
@@ -8848,11 +8862,20 @@ open class QrSession: Disposable, AutoCloseable, QrSessionInterface
 
 
 
+    companion object {
+         fun `newPolicy`(`codec`: QrCodec): QrSession {
+            return FfiConverterTypeQrSession.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_qrsession_new_policy(
 
-    /**
-     * @suppress
-     */
-    companion object
+        FfiConverterTypeQrCodec.lower(`codec`),_status)
+}
+    )
+    }
+
+
+
+    }
 
 }
 
@@ -9859,6 +9882,8 @@ public interface WalletSessionInterface {
 
     fun `previewMultisig`(`text`: kotlin.String): MultisigPreview
 
+    fun `previewMultisigUrOutput`(`cbor`: kotlin.ByteArray): MultisigPreview
+
     fun `snapshot`(): WalletSnapshot
 
     fun `verifyAddress`(`chain`: AddressChain, `index`: kotlin.UInt, `scanned`: kotlin.String): AddressResult
@@ -10189,6 +10214,20 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_preview_multisig(
         it,
         FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `previewMultisigUrOutput`(`cbor`: kotlin.ByteArray): MultisigPreview {
+            return FfiConverterTypeMultisigPreview.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_preview_multisig_ur_output(
+        it,
+        FfiConverterByteArray.lower(`cbor`),_status)
 }
     }
     )
@@ -13298,6 +13337,24 @@ sealed class QrUpdate {
         companion object
     }
 
+    data class PolicyText(
+        val `text`: kotlin.String) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
+    data class PolicyUrOutput(
+        val `bytes`: kotlin.ByteArray) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
     data class Rejected(
         val `reason`: kotlin.String) : QrUpdate()
 
@@ -13330,7 +13387,13 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
             3 -> QrUpdate.Complete(
                 FfiConverterByteArray.read(buf),
                 )
-            4 -> QrUpdate.Rejected(
+            4 -> QrUpdate.PolicyText(
+                FfiConverterString.read(buf),
+                )
+            5 -> QrUpdate.PolicyUrOutput(
+                FfiConverterByteArray.read(buf),
+                )
+            6 -> QrUpdate.Rejected(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -13352,6 +13415,20 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
             )
         }
         is QrUpdate.Complete -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`bytes`)
+            )
+        }
+        is QrUpdate.PolicyText -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+            )
+        }
+        is QrUpdate.PolicyUrOutput -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
@@ -13383,8 +13460,18 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
                 FfiConverterByteArray.write(value.`bytes`, buf)
                 Unit
             }
-            is QrUpdate.Rejected -> {
+            is QrUpdate.PolicyText -> {
                 buf.putInt(4)
+                FfiConverterString.write(value.`text`, buf)
+                Unit
+            }
+            is QrUpdate.PolicyUrOutput -> {
+                buf.putInt(5)
+                FfiConverterByteArray.write(value.`bytes`, buf)
+                Unit
+            }
+            is QrUpdate.Rejected -> {
+                buf.putInt(6)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
