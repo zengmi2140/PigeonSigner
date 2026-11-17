@@ -108,7 +108,12 @@ private class CardTapResult(
     }
 }
 
-data class CardWalletReference(val path: String, val xpub: String, val firstReceiveAddress: String?)
+data class CardWalletReference(
+    val path: String,
+    val xpub: String,
+    val firstReceiveAddress: String?,
+    val unknownIdentity: Boolean = true,
+)
 
 private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET
 
@@ -2521,10 +2526,14 @@ class SessionController(
             }
             try {
                 val snapshot = candidate.snapshot()
-                val reference = if (unknownKeycard) CardWalletReference(
-                    snapshot.path, candidate.exportAccount().xpub,
-                    if (snapshot.accountType.isMultisig) null else candidate.address(AddressChain.RECEIVE, 0u),
-                ) else null
+                val reference = CardWalletReference(
+                    path = snapshot.path,
+                    xpub = candidate.exportAccount().xpub,
+                    firstReceiveAddress = if (unknownKeycard && !snapshot.accountType.isMultisig) {
+                        candidate.address(AddressChain.RECEIVE, 0u)
+                    } else null,
+                    unknownIdentity = unknownKeycard,
+                )
                 return CardTapResult(candidate, snapshot, identity, identityKey,
                     fingerprintHex(snapshot.fingerprint), null, reference)
             } catch (failure: Exception) {
@@ -2556,7 +2565,7 @@ class SessionController(
             cardIdentityKey = result.identityKey,
             cardFingerprintPreview = result.fingerprint,
             cardWalletReference = result.reference,
-            satochipCanRegisterOnFingerprint = result.reference != null && cardModel != CardModel.KEYCARD4,
+            satochipCanRegisterOnFingerprint = result.reference?.unknownIdentity == true && cardModel != CardModel.KEYCARD4,
             satochipRegisteredNotice = false,
             cardTargetAccount = result.snapshot?.account,
             cardWaitingForTap = false,

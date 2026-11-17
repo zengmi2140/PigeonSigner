@@ -307,22 +307,30 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         // 1. Unregistered v0.16: zero-PIN probe extracts Authentikey, session PIN is NOT retained, explicit Option A registration works.
         val unreg = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
         openSatochip016Wallet(unreg, simulator, registered = false)
-        check(unreg.state.value.satochipCanRegisterOnFingerprint && unreg.state.value.cardWalletReference != null)
+        check(unreg.state.value.satochipCanRegisterOnFingerprint &&
+            unreg.state.value.cardWalletReference?.let {
+                it.unknownIdentity && it.path == "m/84h/1h/0h" && it.xpub.isNotBlank() && it.firstReceiveAddress != null
+            } == true)
         unreg.registerCurrentSatochipIdentity()
         check(!unreg.state.value.satochipCanRegisterOnFingerprint && unreg.state.value.satochipRegisteredNotice)
         check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == KeycardRecordSource.FIRST_USE_CONFIRMED)
         unreg.confirmCardWalletFingerprint()
+        check(unreg.state.value.cardWalletReference == null)
         check(!unreg.state.value.cardSessionPin) { "unknown session must not retain PIN" }
         unreg.endSession()
 
-        // 2. Registered v0.16: zero-PIN probe recognizes card, retains session PIN, and verifies backup format.
+        // 2. Registered v0.16 (SEC-05 Option A): neutral path + xpub shown without firstReceiveAddress, session PIN retained.
         val idKey = readSimulator016Identity(simulator)
         val backupQr = org.oms.signer.bindings.satochipIdentityBackup(CardModel.SATOCHIP_V0_16, idKey)
         check(parseSatochipIdentityBackup(backupQr).identityPublicKey.contentEquals(idKey))
         val controller = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
         openSatochip016Wallet(controller, simulator, registered = true)
-        check(!controller.state.value.satochipCanRegisterOnFingerprint && controller.state.value.cardWalletReference == null)
+        check(!controller.state.value.satochipCanRegisterOnFingerprint &&
+            controller.state.value.cardWalletReference?.let {
+                !it.unknownIdentity && it.path == "m/84h/1h/0h" && it.xpub.isNotBlank() && it.firstReceiveAddress == null
+            } == true)
         controller.confirmCardWalletFingerprint()
+        check(controller.state.value.cardWalletReference == null)
         val wallet = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
             .get(controller) as org.oms.signer.bindings.WalletSession
         val psbt = java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()

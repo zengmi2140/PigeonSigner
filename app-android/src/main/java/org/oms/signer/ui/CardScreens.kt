@@ -357,8 +357,9 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 
 @Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
     val reference = state.cardWalletReference
+    val unknown = reference?.unknownIdentity == true
     Page(foot = {
-        Primary(if (reference == null) "一致，建立钱包" else "继续使用此钱包",
+        Primary(if (!unknown) "一致，建立钱包" else "继续使用此钱包",
             enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
         if (state.satochipCanRegisterOnFingerprint && !state.satochipRegisteredNotice) {
             Ghost("确认指纹无误，登记为本机可信卡", enabled = !state.busy,
@@ -366,9 +367,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
-        if (reference == null) Sub("请与备份记录或桌面钱包中的指纹核对。")
-        else if (reference.firstReceiveAddress == null) Sub("请核对 Sparrow 中相同网络及派生路径的本方账户 xpub。如不一致，请取消。")
-        else Sub("请核对 Sparrow 中相同网络及派生路径的账户 xpub，或独立保存的第 0 个收款地址。如不一致，请取消。")
+        when {
+            !unknown -> Sub("请与备份记录或桌面钱包中的主指纹及账户资料核对。")
+            reference.firstReceiveAddress == null -> Sub("请核对 Sparrow 中相同网络及派生路径的本方账户 xpub。如不一致，请取消。")
+            else -> Sub("请核对 Sparrow 中相同网络及派生路径的账户 xpub，或独立保存的第 0 个收款地址。如不一致，请取消。")
+        }
         Spacer(Modifier.height(24.dp))
         Fingerprint(state.cardFingerprintPreview ?: "")
         SubtleCard {
@@ -377,7 +380,9 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             reference?.let {
                 KeyValue("派生路径", it.path)
                 KeyValue("账户 xpub", it.xpub)
-                it.firstReceiveAddress?.let { address -> KeyValue("收款地址 0", address) }
+                if (unknown) {
+                    it.firstReceiveAddress?.let { address -> KeyValue("收款地址 0", address) }
+                }
             }
         }
         if (state.satochipRegisteredNotice) {
@@ -385,7 +390,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 kind = HintKind.INFO)
         }
         state.cardMessage?.let { HintCard(it, kind = HintKind.DANGER) }
-        if (reference == null) Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
+        if (!unknown) Tiny("账户已读取，可以移开卡片。确认主指纹与账户资料一致后进入钱包。", center = true)
         else Tiny("可以移开卡片。没有独立参照也可继续，应用不会将此钱包标为已核验。", center = true)
     }
 }
