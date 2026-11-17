@@ -599,3 +599,251 @@ fn transport_failure_interrupts_the_plan_instead_of_completing_with_internal() {
     assert!(!card.is_connected());
     assert!(signer.session_is_closed_and_zeroized());
 }
+
+struct SyntheticSchnorrFixture {
+    replies: Vec<Result<Vec<u8>, ChannelError>>,
+    item: SigningItem,
+    eph_scalar: [u8; 32],
+    identity: crate::ConfirmedCardIdentity,
+}
+
+fn synthetic_schnorr_card_replies(
+    corrupt_tweak_iv: Option<usize>,
+    corrupt_sig_iv: Option<usize>,
+) -> SyntheticSchnorrFixture {
+    use aes::cipher::{BlockModeEncrypt, KeyIvInit, block_padding::Pkcs7};
+    use bitcoin::secp256k1::{Keypair, Message, Secp256k1, SecretKey};
+
+    let secp = Secp256k1::new();
+    let auth_sk = SecretKey::from_slice(&[0x11; 32]).unwrap();
+    let auth_pk = PublicKey::from_secret_key(&secp, &auth_sk);
+    let card_eph_sk = SecretKey::from_slice(&[0x22; 32]).unwrap();
+    let card_eph_pk = PublicKey::from_secret_key(&secp, &card_eph_sk);
+    let client_eph_sk = SecretKey::from_slice(&[0x33; 32]).unwrap();
+    let client_eph_pk = PublicKey::from_secret_key(&secp, &client_eph_sk);
+    let child_sk = SecretKey::from_slice(&[0x44; 32]).unwrap();
+    let child_pk = PublicKey::from_secret_key(&secp, &child_sk);
+    let tweaked_sk = SecretKey::from_slice(&[0x55; 32]).unwrap();
+    let tweaked_pk = PublicKey::from_secret_key(&secp, &tweaked_sk);
+
+    let sign_ecdsa = |sk: &SecretKey, msg: &[u8]| -> Vec<u8> {
+        let digest = Sha256::digest(msg);
+        secp.sign_ecdsa(&Message::from_digest(digest.into()), sk)
+            .serialize_der()
+            .to_vec()
+    };
+    let push_tlv = |buf: &mut Vec<u8>, data: &[u8]| {
+        buf.extend_from_slice(&(data.len() as u16).to_be_bytes());
+        buf.extend_from_slice(data);
+    };
+
+    // 0.16 handshake: [x(32) | self_sig | auth_sig | auth_x(32)]
+    let mut handshake = Vec::new();
+    push_tlv(
+        &mut handshake,
+        &card_eph_pk.x_only_public_key().0.serialize(),
+    );
+    let self_sig = sign_ecdsa(&card_eph_sk, &handshake);
+    push_tlv(&mut handshake, &self_sig);
+    let auth_sig = sign_ecdsa(&auth_sk, &handshake);
+    push_tlv(&mut handshake, &auth_sig);
+    push_tlv(&mut handshake, &auth_pk.x_only_public_key().0.serialize());
+
+    let keys = crate::secure_channel::derive_keys(&client_eph_pk, &card_eph_sk).unwrap();
+    let encrypt_reply =
+        |counter: u32, plain: &[u8], iv_flip: Option<usize>| -> Result<Vec<u8>, ChannelError> {
+            let mut iv = [0xA5; 16];
+            iv[12..].copy_from_slice(&counter.to_be_bytes());
+            let mut padded = vec![0u8; plain.len() + 16];
+            padded[..plain.len()].copy_from_slice(plain);
+            let ct =
+                cbc::Encryptor::<aes::Aes128>::new_from_slices(keys.encryption.as_array(), &iv)
+                    .unwrap()
+                    .encrypt_padded::<Pkcs7>(&mut padded, plain.len())
+                    .unwrap()
+                    .to_vec();
+            if let Some(idx) = iv_flip {
+                iv[idx] ^= 1;
+            }
+            let mut body = iv.to_vec();
+            body.extend_from_slice(&(ct.len() as u16).to_be_bytes());
+            body.extend_from_slice(&ct);
+            Ok(with_status(body, 0x9000))
+        };
+
+    // BIP32 extended key response (counter 4)
+    let mut derived_plain = vec![0x77; 32]; // chain_code
+    push_tlv(
+        &mut derived_plain,
+        &child_pk.x_only_public_key().0.serialize(),
+    );
+    let child_sig = sign_ecdsa(&child_sk, &derived_plain);
+    push_tlv(&mut derived_plain, &child_sig);
+    let ext_auth_sig = sign_ecdsa(&auth_sk, &derived_plain);
+    push_tlv(&mut derived_plain, &ext_auth_sig);
+
+    // 0x7C Schnorr tweak response (counter 6)
+    let mut tweak_plain = Vec::new();
+    push_tlv(&mut tweak_plain, &tweaked_pk.serialize_uncompressed());
+    let tweak_auth_sig = sign_ecdsa(&auth_sk, &tweak_plain);
+    push_tlv(&mut tweak_plain, &tweak_auth_sig);
+
+    // 0x7B Schnorr signature response (counter 8)
+    let sighash = [0x99; 32];
+    let tweaked_keypair = Keypair::from_secret_key(&secp, &tweaked_sk);
+    let schnorr_sig = secp
+        .sign_schnorr_no_aux_rand(&Message::from_digest(sighash), &tweaked_keypair)
+        .serialize()
+        .to_vec();
+
+    let replies = vec![
+        response(&["status_supported"]),
+        Ok(with_status(handshake, 0x9000)),
+        Ok(vec![0x90, 0]), // VERIFY_PIN (counter 1/2)
+        encrypt_reply(4, &derived_plain, None),
+        encrypt_reply(6, &tweak_plain, corrupt_tweak_iv),
+        encrypt_reply(8, &schnorr_sig, corrupt_sig_iv),
+    ];
+    let item = SigningItem {
+        id: 1,
+        path: "m/86h/1h/0h/0/0".parse().unwrap(),
+        sighash,
+        expected_public_key: child_pk.serialize(),
+        algorithm: SignatureAlgorithm::Schnorr,
+        bip86_output_key: Some(tweaked_pk.x_only_public_key().0.serialize()),
+    };
+    let identity = ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
+        &auth_pk.serialize(),
+        CardProfile::V0_16,
+    )
+    .unwrap();
+    SyntheticSchnorrFixture {
+        replies,
+        item,
+        eph_scalar: [0x33; 32],
+        identity,
+    }
+}
+
+#[test]
+fn satochip_v016_response_iv_bitflip_closes_and_rejects() {
+    // 1. 0.16 0xAD Authentikey bit-flip on IV[0] (length) and IV[2] (x_coord) fails closed.
+    let auth_resp = bytes(&["first_tap", "export_authentikey_response_counter_4"]);
+    for (iv_offset, expected_err) in [
+        (0usize, SatochipError::InvalidAuthentikey),
+        (2usize, SatochipError::InvalidSignature),
+    ] {
+        let mut replies = prefix();
+        replies[3] = Ok(with_status(
+            flip_response_iv_byte(&auth_resp, iv_offset, 1),
+            0x9000,
+        ));
+        let card = Arc::new(FakeChannel::new(replies));
+        let result = SatochipSigner::authorize_first_use_for_profile_with_random(
+            card.clone(),
+            crate::SecretPin::new(b"1234".to_vec()).unwrap(),
+            CardProfile::V0_16,
+            &mut random("first-tap"),
+        );
+        assert!(matches!(result, Err(err) if err == expected_err));
+        assert!(!card.is_connected());
+        assert_eq!(
+            card.commands().len(),
+            4,
+            "no retry on 0.16 Authentikey failure"
+        );
+    }
+
+    // 2. 0.16 0x6D BIP32 chain_code IV[0] bit-flip & 0x7A ECDSA signature IV[4] bit-flip.
+    let root_resp = bytes(&["first_tap", "root_response_counter_6"]);
+    let (signer, _, card) = authorize(vec![Ok(with_status(
+        flip_response_iv_byte(&root_resp, 0, 1),
+        0x9000,
+    ))]);
+    assert_eq!(
+        signer.get_account(&"m/84h/1h/0h".parse().unwrap()),
+        Err(SignerError::Internal)
+    );
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+
+    let sig_resp = bytes(&["first_tap", "signature_low_s_response_counter_14"]);
+    let (signer, _, card) = authorize(vec![
+        response(&["first_tap", "root_response_counter_6"]),
+        response(&["first_tap", "account_response_counter_8"]),
+        response(&["first_tap", "parent_response_counter_10"]),
+        response(&["first_tap", "input_key_response_counter_12"]),
+        Ok(with_status(flip_response_iv_byte(&sig_resp, 4, 1), 0x9000)),
+    ]);
+    signer.get_account(&"m/84h/1h/0h".parse().unwrap()).unwrap();
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer
+            .sign(&plan(), &listener, &CancellationToken::new())
+            .unwrap(),
+        SignOutcome::Completed
+    );
+    assert_eq!(
+        listener.results()[0].outcome,
+        Err(ItemFailure::DeviceRejected)
+    );
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+
+    // 3. 0.16 Schnorr baseline succeeds, then IV[0..12] bit-flips on 0x7C tweak & 0x7B sign fail closed.
+    let baseline = synthetic_schnorr_card_replies(None, None);
+    let card = Arc::new(FakeChannel::new(baseline.replies));
+    let signer = SatochipSigner::authorize_with_random(
+        card.clone(),
+        crate::SecretPin::new(b"1234".to_vec()).unwrap(),
+        baseline.identity,
+        &mut FixedRandom::new(vec![baseline.eph_scalar.to_vec()]),
+    )
+    .unwrap();
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer
+            .sign(
+                &SigningPlan::new(vec![baseline.item]).unwrap(),
+                &listener,
+                &CancellationToken::new(),
+            )
+            .unwrap(),
+        SignOutcome::Completed
+    );
+    assert!(listener.results()[0].outcome.is_ok());
+
+    for (tweak_iv, sig_iv, expect_remaining) in [
+        (Some(0usize), None, 1usize),
+        (Some(2usize), None, 1usize),
+        (None, Some(0usize), 0usize),
+    ] {
+        let fixture = synthetic_schnorr_card_replies(tweak_iv, sig_iv);
+        let card = Arc::new(FakeChannel::new(fixture.replies));
+        let signer = SatochipSigner::authorize_with_random(
+            card.clone(),
+            crate::SecretPin::new(b"1234".to_vec()).unwrap(),
+            fixture.identity,
+            &mut FixedRandom::new(vec![fixture.eph_scalar.to_vec()]),
+        )
+        .unwrap();
+        let listener = RecordingListener::default();
+        assert_eq!(
+            signer
+                .sign(
+                    &SigningPlan::new(vec![fixture.item]).unwrap(),
+                    &listener,
+                    &CancellationToken::new(),
+                )
+                .unwrap(),
+            SignOutcome::Completed
+        );
+        assert!(matches!(
+            listener.results()[0].outcome,
+            Err(ItemFailure::DeviceRejected | ItemFailure::Internal)
+        ));
+        assert_eq!(card.remaining_responses(), expect_remaining);
+        assert!(!card.is_connected());
+        assert!(signer.session_is_closed_and_zeroized());
+    }
+}

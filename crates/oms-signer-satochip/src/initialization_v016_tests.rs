@@ -701,3 +701,75 @@ fn cancellation_racing_authorization_transfer_leaves_no_live_write_session() {
         assert!(!setup.has_session_pin());
     }
 }
+
+#[test]
+fn satochip_v016_get_random_iv_bitflip_and_fail_closed_boundaries() {
+    let f = &vectors()["first_stage"];
+    let valid_random_apdu =
+        envelope(&external_plain(&f["get_random_response_counter_10"]), 4).unwrap();
+
+    // 1. Clean baseline
+    let baseline_session = prepared();
+    let baseline_card = retry_card("setup_unseeded", Ok(valid_random_apdu.clone()));
+    assert_eq!(
+        baseline_session
+            .fetch_card_random_with_random(baseline_card.clone(), &mut retry_random())
+            .unwrap(),
+        InitializationProgress::Completed
+    );
+    let baseline_bytes = baseline_session.take_card_random().unwrap().into_bytes();
+
+    // 2. Flipping IV[0] passes counter/PKCS#7 decryption and silently flips byte 0
+    //    of CardRandom because 0x30 has no MAC or embedded signature. Security against
+    //    this relies on SHA-256 mixing with phone CSPRNG (04 section 5.9.5).
+    let mut flipped_iv_apdu = valid_random_apdu.clone();
+    flipped_iv_apdu[0] ^= 1;
+    let flipped_session = prepared();
+    let flipped_card = retry_card("setup_unseeded", Ok(flipped_iv_apdu));
+    assert_eq!(
+        flipped_session
+            .fetch_card_random_with_random(flipped_card.clone(), &mut retry_random())
+            .unwrap(),
+        InitializationProgress::Completed
+    );
+    let flipped_bytes = flipped_session.take_card_random().unwrap().into_bytes();
+    assert_eq!(flipped_bytes[0], baseline_bytes[0] ^ 1);
+    assert_eq!(&flipped_bytes[1..], &baseline_bytes[1..]);
+
+    // 3. Ciphertext padding corruption or IV[15] counter mismatch fails closed, collapses
+    //    identically to InvalidResponse, does not auto-retry, and immediately erases PIN.
+    let mut wrong_counter_apdu = valid_random_apdu.clone();
+    wrong_counter_apdu[15] ^= 1;
+    let mut bad_padding_apdu = valid_random_apdu;
+    let last_ct = bad_padding_apdu.len() - 3;
+    bad_padding_apdu[last_ct] ^= 1;
+
+    for bad_apdu in [wrong_counter_apdu, bad_padding_apdu] {
+        let s = prepared();
+        let c = retry_card("setup_unseeded", Ok(bad_apdu));
+        assert_eq!(
+            s.fetch_card_random_with_random(c.clone(), &mut retry_random())
+                .unwrap(),
+            InitializationProgress::AwaitingRiskConfirmation
+        );
+        assert_eq!(
+            s.card_random_availability().unwrap(),
+            CardRandomAvailability::Failed
+        );
+        assert_eq!(
+            s.card_random_failure().unwrap(),
+            Some(InitializationError::Backend(SatochipError::InvalidResponse))
+        );
+        assert!(
+            !s.has_session_pin(),
+            "non-comm failure must erase cached PIN"
+        );
+        assert!(s.take_card_random().is_err());
+        c.finished();
+        assert_eq!(
+            c.commands().len(),
+            4,
+            "no automatic retry after decryption/counter error"
+        );
+    }
+}

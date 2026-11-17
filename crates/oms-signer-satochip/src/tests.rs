@@ -2117,5 +2117,188 @@ fn satochip_first_pin_active_mitm_and_zero_pin_probe_behavior() {
     );
 }
 
+fn flip_response_iv_byte(response: &[u8], iv_offset: usize, mask: u8) -> Vec<u8> {
+    assert!(
+        iv_offset < 12,
+        "only flip random IV prefix bits, keep counter intact"
+    );
+    assert!(
+        response.len() > 20,
+        "response must hold 16-byte IV, 2-byte length, ciphertext and SW"
+    );
+    let mut tampered = response.to_vec();
+    tampered[iv_offset] ^= mask;
+    tampered
+}
+
+#[test]
+fn satochip_response_iv_bitflip() {
+    use oms_signer_api::{Signer, SignerError};
+
+    // 1. Direct SecureChannel check: flipping IV[0..12] passes envelope/counter/PKCS#7
+    //    decryption without error, yet fails downstream Authentikey signature check
+    //    and closes + zeroizes the channel.
+    let valid_auth = with_status(
+        signer_vector_bytes(&["identity", "encrypted_authentikey_response_counter_4"]),
+        0x9000,
+    );
+    let tampered_auth_iv2 = flip_response_iv_byte(&valid_auth, 2, 1);
+    let card = FakeChannel::new(vec![
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(tampered_auth_iv2.clone()),
+    ]);
+    let mut random = FixedRandom::new(vec![
+        vector_bytes(&["handshake", "client_ephemeral_private_scalar_test_only"]),
+        vector_bytes(&["request", "iv"])[..12].to_vec(),
+        vec![0x11; 12],
+    ]);
+    let (mut session, _) =
+        SecureChannel::open_with_random(&card, &mut random, None).expect("first-use handshake");
+    let pin = synthetic_pin();
+    let pin_cmd = CommandApdu::new(CLA_SATOCHIP, apdu::INS_VERIFY_PIN, 0, 0, pin.as_slice());
+    assert!(
+        session
+            .transact_with_random(&card, &mut random, &pin_cmd)
+            .is_ok()
+    );
+    let decrypted = session
+        .transact_with_random(
+            &card,
+            &mut random,
+            &CommandApdu::new(CLA_SATOCHIP, apdu::INS_BIP32_GET_AUTHENTIKEY, 0, 0, &[]),
+        )
+        .expect("AES-CBC + PKCS#7 decrypt passes despite IV[2] bit-flip");
+    assert_eq!(
+        crate::signer::parse_authentikey_response(decrypted.as_slice()),
+        Err(crate::SatochipError::InvalidSignature)
+    );
+    session.close(&card);
+    assert!(session.keys_are_zeroized());
+
+    // 2. First-use 0.12 Authentikey read: both length bit-flip (IV[0]) and X-coord
+    //    bit-flip (IV[2]) fail closed without retry and close the channel.
+    let tampered_auth_iv0 = flip_response_iv_byte(&valid_auth, 0, 1);
+    for (tampered, expected_err) in [
+        (tampered_auth_iv0, crate::SatochipError::InvalidAuthentikey),
+        (tampered_auth_iv2, crate::SatochipError::InvalidSignature),
+    ] {
+        let mut responses = bootstrap_responses();
+        *responses.last_mut().expect("authentikey response") = Ok(tampered);
+        let card = Arc::new(FakeChannel::new(responses));
+        let mut random = test_handshake_random();
+        let result = crate::SatochipSigner::authorize_first_use_with_random(
+            card.clone(),
+            synthetic_pin(),
+            &mut random,
+        );
+        assert!(matches!(result, Err(err) if err == expected_err));
+        assert!(!card.is_connected());
+        assert_eq!(card.close_count(), 1);
+        assert_eq!(
+            card.commands().len(),
+            5,
+            "no retry after Authentikey failure"
+        );
+    }
+
+    // 3. BIP32 GET_EXTENDED_KEY (0x6D): IV[0] flips chain_code[0], passes CBC padding,
+    //    and is caught by embedded child/Authentikey signatures covering chain_code.
+    let root_resp = with_status(
+        signer_vector_bytes(&["accounts", "root", "encrypted_response_counter_4"]),
+        0x9000,
+    );
+    let (signer, card) = authorized_signer(vec![Ok(flip_response_iv_byte(&root_resp, 0, 1))]);
+    let account_path: DerivationPath = "m/84h/1h/0h".parse().expect("account path");
+    assert_eq!(
+        signer.get_account(&account_path),
+        Err(SignerError::Internal)
+    );
+    assert!(!card.is_connected());
+    assert_eq!(card.close_count(), 1);
+    assert!(signer.session_is_closed_and_zeroized());
+    assert_eq!(
+        card.commands().len(),
+        5,
+        "no retry after root chain_code bit-flip"
+    );
+
+    let input_resp = with_status(
+        signer_vector_bytes(&["signing", "input_key_encrypted_response_counter_10"]),
+        0x9000,
+    );
+    let (signer, card) = authorized_signer(vec![
+        signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+        signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+        signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+        Ok(flip_response_iv_byte(&input_resp, 0, 1)),
+    ]);
+    signer
+        .get_account(&account_path)
+        .expect("clean account read");
+    let two_items =
+        SigningPlan::new(vec![signer_vector_item(0), signer_vector_item(1)]).expect("plan");
+    let listener = RecordingListener::default();
+    assert_eq!(
+        signer.sign(&two_items, &listener, &CancellationToken::new()),
+        Ok(SignOutcome::Completed)
+    );
+    assert_eq!(
+        listener.results()[0].outcome,
+        Err(ItemFailure::DeviceRejected)
+    );
+    assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
+    assert_eq!(card.commands().len(), 8, "second item never sent to card");
+    assert!(!card.is_connected());
+    assert!(signer.session_is_closed_and_zeroized());
+
+    // 4. ECDSA signature response (0x7A): IV[0] (DER tag) and IV[4] (signature scalar)
+    //    both fail closed before returning any signature, closing and zeroizing session.
+    let sig_resp = with_status(
+        signer_vector_bytes(&["signing", "signature_encrypted_response_counter_12"]),
+        0x9000,
+    );
+    for (iv_offset, expected_failure) in [
+        (0usize, ItemFailure::DeviceRejected),
+        (4usize, ItemFailure::DeviceRejected),
+    ] {
+        let (signer, card) = authorized_signer(vec![
+            signer_vector_response(&["accounts", "root", "encrypted_response_counter_4"]),
+            signer_vector_response(&["accounts", "account", "encrypted_response_counter_6"]),
+            signer_vector_response(&["accounts", "parent", "encrypted_response_counter_8"]),
+            signer_vector_response(&["signing", "input_key_encrypted_response_counter_10"]),
+            Ok(flip_response_iv_byte(&sig_resp, iv_offset, 1)),
+        ]);
+        signer.get_account(&account_path).expect("account read");
+        let listener = RecordingListener::default();
+        assert_eq!(
+            signer.sign(&two_items, &listener, &CancellationToken::new()),
+            Ok(SignOutcome::Completed)
+        );
+        assert_eq!(listener.results()[0].outcome, Err(expected_failure));
+        assert_eq!(listener.results()[1].outcome, Err(ItemFailure::Internal));
+        assert_eq!(card.commands().len(), 9, "second item never reaches card");
+        assert!(!card.is_connected());
+        assert!(signer.session_is_closed_and_zeroized());
+    }
+
+    // 5. All envelope/counter/padding decryption failures collapse to a single error
+    //    category externally without leaking padding oracle distinctions.
+    for err in [
+        ProtocolError::InvalidEnvelope,
+        ProtocolError::Counter,
+        ProtocolError::Decryption,
+        ProtocolError::Encryption,
+        ProtocolError::InvalidResponse,
+    ] {
+        let mapped = crate::SatochipError::from_protocol(err);
+        assert_eq!(mapped, crate::SatochipError::InvalidResponse);
+        assert_eq!(mapped.signer_error(), SignerError::Internal);
+    }
+}
+
 #[path = "tests_v016.rs"]
 mod v016;
