@@ -15,6 +15,7 @@ import org.oms.signer.session.*
 fun main()=runBlocking {
     val matrix=DataInputStream(FileInputStream("build/generated/binding-fixtures/reviews.bin"))
     val cases=matrix.readInt()
+    var multiUnverifiedBytes: ByteArray? = null
     repeat(cases) {
         val name=matrix.readUTF();val network=if(matrix.readUTF()=="signet")AppNetwork.SIGNET else AppNetwork.BITCOIN
         val entry=SeedEntry()
@@ -22,6 +23,7 @@ fun main()=runBlocking {
         entry.finishWords();val fp=entry.choosePassphrase(byteArrayOf())
         val wallet=entry.confirm(fp,network,0u);entry.close()
         val payload=ByteArray(matrix.readInt());matrix.readFully(payload)
+        if(name=="NORMAL-4_multi_input") multiUnverifiedBytes=payload
         val result=matrix.readUTF();val reason=matrix.readUTF();val fee=matrix.readLong()
         val payments=matrix.readInt();val change=matrix.readInt();val lock=matrix.readLong()
         val warnings=List(matrix.readInt()){matrix.readUTF()}
@@ -34,8 +36,13 @@ fun main()=runBlocking {
                 if(change>=0)check(view.change.size==change){name}
                 if(lock>=0)check(view.lockTime.toLong()==lock){name}
                 check(view.warnings.map{it.code}==warnings){name}
+                if(name=="NORMAL-4_multi_input") check(!view.feeVerified && warnings.contains("unverified_input_amounts"))
+                else if(name=="two-inputs" || name=="payment-and-change") check(view.feeVerified)
                 val facts=org.oms.signer.ui.transaction.reviewFacts(view)
-                check(facts.contains("手续费" to "${view.feeSat} sat")){name}
+                val feeLabel=if(view.feeVerified) "手续费" else "声明手续费（未核验）"
+                val rateLabel=if(view.feeVerified) "估算费率" else "估算费率（未核验）"
+                check(facts.contains(feeLabel to "${view.feeSat} sat")){name}
+                check(facts.contains(rateLabel to "${view.feeRate} sat/vB")){name}
                 check(facts.contains("输入 / 输出" to "${view.inputCount} / ${view.outputCount}")){name}
                 if(view.lockTime!=0u)check(facts.contains("nLockTime" to view.lockTime.toString())){name}
                 for(payment in view.payments)check(Regex("[0-9]+\\.[0-9]{8}").matches(payment.amountBtc))
@@ -49,7 +56,7 @@ fun main()=runBlocking {
     val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits=0
     val host=SessionController(true,dispatcher,{exits++})
-    suspend fun idle()=withTimeout(5000){while(host.state.value.busy)delay(1)}
+    suspend fun idle(target: SessionController = host)=withTimeout(5000){while(target.state.value.busy)delay(1)}
     val input=DataInputStream(FileInputStream("build/generated/binding-fixtures/review-words.bin"))
     val words=try{List(12){input.readUnsignedShort()}}finally{input.close()}
     host.beginImport();idle()
@@ -89,5 +96,44 @@ fun main()=runBlocking {
     host.showAccountSettings();host.changeAccount(1u);idle();scan(bytes)
     check(host.state.value.page==HostPage.REJECTED)
     host.endSession();withTimeout(5000){while(exits==0)delay(1)}
-    println("PASS: $cases external cases; external review amounts, rejection, same-transaction confirmation, stale confirmation and account invalidation")
+
+    val unverifiedPsbt=checkNotNull(multiUnverifiedBytes)
+    val shieldWords=List(11){0}+3
+    // Strict mode freezes at session start: rejects multi-input witness-only SegWit v0.
+    var strictExits=0
+    val strictHost=SessionController(true,dispatcher,{strictExits++})
+    strictHost.selectHomeNetwork(AppNetwork.BITCOIN)
+    strictHost.selectStrictFeeVerification(true)
+    strictHost.beginImport();idle(strictHost)
+    for(word in shieldWords){strictHost.pushWord(word.toUShort());idle(strictHost)}
+    strictHost.finishWords();idle(strictHost);strictHost.choosePassphrase(byteArrayOf());idle(strictHost);strictHost.confirmFingerprint();idle(strictHost)
+    strictHost.applyAccountSelection(0u, AccountType.P2WPKH);idle(strictHost)
+    strictHost.showPsbtScanner();strictHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(strictHost)
+    check(strictHost.state.value.page==HostPage.REJECTED && strictHost.state.value.rejection?.code=="missing_full_prevtx") {
+        "unexpected strict state: ${strictHost.state.value.page} / ${strictHost.state.value.rejection}"
+    }
+    strictHost.endSession();withTimeout(5000){while(strictExits==0)delay(1)}
+
+    // Compatible mode degrades UI fee label and blocks same-session repeated signing of the same txid.
+    var compatExits=0
+    val compatHost=SessionController(true,dispatcher,{compatExits++})
+    compatHost.selectHomeNetwork(AppNetwork.BITCOIN)
+    compatHost.beginImport();idle(compatHost)
+    for(word in shieldWords){compatHost.pushWord(word.toUShort());idle(compatHost)}
+    compatHost.finishWords();idle(compatHost);compatHost.choosePassphrase(byteArrayOf());idle(compatHost);compatHost.confirmFingerprint();idle(compatHost)
+    compatHost.applyAccountSelection(0u, AccountType.P2WPKH);idle(compatHost)
+    compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
+    val unverifiedReview=checkNotNull(compatHost.state.value.review)
+    check(!unverifiedReview.feeVerified)
+    check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first=="声明手续费（未核验）" })
+    compatHost.confirmAndSign(unverifiedReview.sessionId,unverifiedReview.transactionId);idle(compatHost)
+    withTimeout(5000){while(compatHost.state.value.page!=HostPage.SIGNED_QR)delay(1)}
+    compatHost.discardTransaction();idle(compatHost)
+    compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
+    check(compatHost.state.value.page==HostPage.REJECTED && compatHost.state.value.rejection?.code=="repeated_unverified_tx") {
+        "unexpected compat repeat state: ${compatHost.state.value.page} / ${compatHost.state.value.rejection}"
+    }
+    compatHost.endSession();withTimeout(5000){while(compatExits==0)delay(1)}
+
+    println("PASS: $cases external cases; external review amounts, rejection, same-transaction confirmation, stale confirmation, strict mode and same-session repeat guard")
 }

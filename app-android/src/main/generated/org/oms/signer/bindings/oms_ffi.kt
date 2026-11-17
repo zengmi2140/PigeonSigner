@@ -1044,6 +1044,8 @@ external fun uniffi_oms_ffi_checksum_method_transaction_status(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_import_transaction_with_policy(
+): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_import_unverified_multisig(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_address(
@@ -1556,6 +1558,8 @@ external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_candidate(`aut
 external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authorization(`authorization`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_walletsession_import_transaction_with_policy(`ptr`: Long,`bytes`: RustBuffer.ByValue,`allowUnverified`: Byte,`requireNonWitnessUtxo`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_import_unverified_multisig(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -2181,6 +2185,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_transaction() != 19401) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_transaction_with_policy() != 51811) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_import_unverified_multisig() != 25909) {
@@ -9803,6 +9810,8 @@ public interface WalletSessionInterface {
 
     fun `importTransaction`(`bytes`: kotlin.ByteArray): Transaction
 
+    fun `importTransactionWithPolicy`(`bytes`: kotlin.ByteArray, `allowUnverified`: kotlin.Boolean, `requireNonWitnessUtxo`: kotlin.Boolean): Transaction
+
     fun `importUnverifiedMultisig`(`bytes`: kotlin.ByteArray): Transaction
 
     fun `address`(`chain`: AddressChain, `index`: kotlin.UInt): kotlin.String
@@ -9961,6 +9970,20 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_walletsession_import_transaction(
         it,
         FfiConverterByteArray.lower(`bytes`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `importTransactionWithPolicy`(`bytes`: kotlin.ByteArray, `allowUnverified`: kotlin.Boolean, `requireNonWitnessUtxo`: kotlin.Boolean): Transaction {
+            return FfiConverterTypeTransaction.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_import_transaction_with_policy(
+        it,
+        FfiConverterByteArray.lower(`bytes`),FfiConverterBoolean.lower(`allowUnverified`),FfiConverterBoolean.lower(`requireNonWitnessUtxo`),_status)
 }
     }
     )
@@ -11130,6 +11153,8 @@ data class ReviewSnapshot (
     ,
     var `feeRate`: kotlin.String
     ,
+    var `feeVerified`: kotlin.Boolean
+    ,
     var `signedInputs`: List<kotlin.UInt>
     ,
     var `multisigThreshold`: kotlin.UInt?
@@ -11168,6 +11193,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceUInt.read(buf),
             FfiConverterOptionalUInt.read(buf),
             FfiConverterUInt.read(buf),
@@ -11189,6 +11215,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.allocationSize(value.`vsize`) +
             FfiConverterULong.allocationSize(value.`feeRateTenths`) +
             FfiConverterString.allocationSize(value.`feeRate`) +
+            FfiConverterBoolean.allocationSize(value.`feeVerified`) +
             FfiConverterSequenceUInt.allocationSize(value.`signedInputs`) +
             FfiConverterOptionalUInt.allocationSize(value.`multisigThreshold`) +
             FfiConverterUInt.allocationSize(value.`thresholdMetAfterSigning`) +
@@ -11209,6 +11236,7 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterULong.write(value.`vsize`, buf)
             FfiConverterULong.write(value.`feeRateTenths`, buf)
             FfiConverterString.write(value.`feeRate`, buf)
+            FfiConverterBoolean.write(value.`feeVerified`, buf)
             FfiConverterSequenceUInt.write(value.`signedInputs`, buf)
             FfiConverterOptionalUInt.write(value.`multisigThreshold`, buf)
             FfiConverterUInt.write(value.`thresholdMetAfterSigning`, buf)

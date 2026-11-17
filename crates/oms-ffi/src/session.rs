@@ -5,7 +5,7 @@ use crate::{
     AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization,
     ImportStep, PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
 };
-use oms_core::{AddressCheck, AddressLookup, CurrentWallet};
+use oms_core::{AddressCheck, AddressLookup, CurrentWallet, SessionTxGuard};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
 use std::sync::{Arc, Mutex, MutexGuard, atomic::Ordering};
 use zeroize::Zeroizing;
@@ -104,6 +104,7 @@ impl SeedEntry {
                 wallet,
                 active: None,
                 running: false,
+                tx_guard: SessionTxGuard::new(),
             })),
         }))
     }
@@ -217,6 +218,7 @@ impl WalletSession {
                 wallet,
                 active: None,
                 running: false,
+                tx_guard: SessionTxGuard::new(),
             })),
         }))
     }

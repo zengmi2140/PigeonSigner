@@ -339,6 +339,7 @@ fn wallet_with_card_backend_on_network(
             wallet,
             active: None,
             running: false,
+            tx_guard: oms_core::SessionTxGuard::new(),
         })),
         revision: std::sync::atomic::AtomicU64::new(0),
         id: crate::signing::next_session_id().expect("session id"),
@@ -1379,11 +1380,16 @@ fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_pro
     assert!(!transaction.signed_psbt().unwrap().is_empty());
     assert!(third_channel.closed.load(Ordering::SeqCst));
 
-    let before_first = wallet
+    let repeated = wallet
         .clone()
         .import_transaction(psbt.clone())
-        .expect("second review");
-    let before_first_review = before_first.review().expect("second review");
+        .expect("repeated import builds rejected tx");
+    assert!(matches!(
+        repeated.review(),
+        Err(crate::SessionError::ReviewRejected { ref code, .. }) if code == "repeated_unverified_tx"
+    ));
+
+    let backend = CardBackend::with_session_pin(TEST_AUTHENTIKEY, Some(session_pin()));
     let fourth = Arc::new(TestSeedSigner::new().with_faults(Faults {
         interrupt_at: Some((0, InterruptReason::Disconnected)),
         ..Faults::default()
@@ -1391,10 +1397,17 @@ fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_pro
     let fourth_channel = Arc::new(ProbeState::default());
     install_fake_authorization(
         &backend,
-        fourth,
+        fourth.clone(),
         CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&fourth_channel)))),
         || {},
     );
+    let second_wallet =
+        wallet_with_card_backend_on_network(&fourth, backend.clone(), Network::Bitcoin);
+    let before_first = second_wallet
+        .clone()
+        .import_transaction(psbt.clone())
+        .expect("second review");
+    let before_first_review = before_first.review().expect("second review");
     before_first
         .sign(before_first_review.transaction_id, Box::new(IgnoreEvents))
         .expect("interruption before the first input");

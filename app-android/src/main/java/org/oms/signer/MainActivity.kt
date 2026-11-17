@@ -52,6 +52,8 @@ import org.oms.signer.bindings.CardModel
 
 class SessionActivity : MainActivity()
 
+private const val STRICT_UTXO_PREFERENCE = "strict_fee_verification"
+
 open class MainActivity : ComponentActivity() {
     companion object {
         private val sessionProcessClaimed = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -69,6 +71,7 @@ open class MainActivity : ComponentActivity() {
     private var sessionAction: SessionAction? = null
     private var sessionModel: CardModel? = null
     private var sessionNetwork: AppNetwork? = null
+    private var sessionStrictUtxo: Boolean = false
     private var actionStarted = false
     private var sessionEntered = false
     private var sessionFocused = false
@@ -123,6 +126,7 @@ open class MainActivity : ComponentActivity() {
         if (action in setOf(SessionAction.CARD_ACCOUNT, SessionAction.CARD_INIT, SessionAction.CARD_RESET) &&
             model == CardModel.KEYCARD4) return false
         val network = AppNetwork.entries.getOrNull(extras.getInt(HANDOFF_NETWORK, -1)) ?: return false
+        val strictUtxo = extras.getBoolean(HANDOFF_STRICT_UTXO, false)
         val child = SessionLifetime(handler) { abortSession() }
         val death = IBinder.DeathRecipient { handler.post { abortSession() } }
         try { parent.linkToDeath(death, 0) } catch (_: android.os.RemoteException) { return false }
@@ -136,6 +140,7 @@ open class MainActivity : ComponentActivity() {
         sessionAction = action
         sessionModel = model
         sessionNetwork = network
+        sessionStrictUtxo = strictUtxo
         intent.replaceExtras(Bundle())
         return true
     }
@@ -155,6 +160,7 @@ open class MainActivity : ComponentActivity() {
         val action = sessionAction ?: return
         actionStarted = true
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
+        session.selectStrictFeeVerification(sessionStrictUtxo)
         if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel),
             identified = action !in setOf(SessionAction.CARD_RESET, SessionAction.CARD_INIT))
         when (action) {
@@ -206,6 +212,7 @@ open class MainActivity : ComponentActivity() {
             putInt(HANDOFF_ACTION, action.ordinal)
             putInt(HANDOFF_MODEL, model?.let(::cardModelCode) ?: -1)
             putInt(HANDOFF_NETWORK, session.state.value.homeNetwork.ordinal)
+            putBoolean(HANDOFF_STRICT_UTXO, session.state.value.strictFeeVerification)
         }
         try {
             startActivity(Intent(this, SessionActivity::class.java).putExtras(extras))
@@ -286,6 +293,9 @@ open class MainActivity : ComponentActivity() {
                     keycardSetupJournal = setupJournal,
                     keycardPendingReset = AndroidKeycardPendingReset(runCatching { noBackupFilesDir }.getOrNull()),
                     secretsAllowed = sessionActivity,
+                    initialStrictFeeVerification = if (sessionActivity) false else runCatching {
+                        preferences.getBoolean(STRICT_UTXO_PREFERENCE, false)
+                    }.getOrDefault(false),
                     onAccountRestartRequired = {
                         android.widget.Toast.makeText(applicationContext, "账户状态已变化，请重新开始会话。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!
@@ -368,6 +378,12 @@ open class MainActivity : ComponentActivity() {
                 sessionClosing = sessionClosing,
                 sessionNotice = sessionNotice,
                 dismissSessionNotice = { sessionNotice = null },
+                onStrictFeeVerification = { enabled ->
+                    if (!sessionActivity) {
+                        preferences.edit { putBoolean(STRICT_UTXO_PREFERENCE, enabled) }
+                        session.selectStrictFeeVerification(enabled)
+                    }
+                },
                 acknowledgeStartupRisk = {
                     session.saveStartupRisk {
                         val previous = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)

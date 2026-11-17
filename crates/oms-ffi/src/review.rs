@@ -1,6 +1,6 @@
 //! Public review views; safety decisions and all amounts come from core.
 use crate::{AppNetwork, SessionError, Transaction, WalletSession};
-use oms_core::{Destination, Flow, FlowState, Rejection, TransactionReview};
+use oms_core::{Destination, Flow, FlowState, Rejection, ReviewPolicy, TransactionReview};
 use std::sync::{Arc, Mutex, atomic::Ordering};
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -44,6 +44,7 @@ pub struct ReviewSnapshot {
     pub vsize: u64,
     pub fee_rate_tenths: u64,
     pub fee_rate: String,
+    pub fee_verified: bool,
     pub signed_inputs: Vec<u32>,
     pub multisig_threshold: Option<u32>,
     pub threshold_met_after_signing: u32,
@@ -74,6 +75,7 @@ fn snapshot(
         vsize: review.vsize(),
         fee_rate_tenths: review.fee_rate_tenths(),
         fee_rate: review.fee_rate(),
+        fee_verified: review.fee_verified(),
         signed_inputs: review.signed_inputs(),
         multisig_threshold: review.multisig_threshold(),
         threshold_met_after_signing: review.threshold_met_after_signing(),
@@ -125,22 +127,49 @@ impl WalletSession {
         self: Arc<Self>,
         bytes: Vec<u8>,
     ) -> Result<Arc<Transaction>, SessionError> {
-        self.import_transaction_with_policy(bytes, false)
+        self.import_transaction_with_options(
+            bytes,
+            ReviewPolicy {
+                allow_unverified_multisig: false,
+                require_non_witness_utxo: false,
+            },
+        )
+    }
+
+    pub fn import_transaction_with_policy(
+        self: Arc<Self>,
+        bytes: Vec<u8>,
+        allow_unverified: bool,
+        require_non_witness_utxo: bool,
+    ) -> Result<Arc<Transaction>, SessionError> {
+        self.import_transaction_with_options(
+            bytes,
+            ReviewPolicy {
+                allow_unverified_multisig: allow_unverified,
+                require_non_witness_utxo,
+            },
+        )
     }
 
     pub fn import_unverified_multisig(
         self: Arc<Self>,
         bytes: Vec<u8>,
     ) -> Result<Arc<Transaction>, SessionError> {
-        self.import_transaction_with_policy(bytes, true)
+        self.import_transaction_with_options(
+            bytes,
+            ReviewPolicy {
+                allow_unverified_multisig: true,
+                require_non_witness_utxo: false,
+            },
+        )
     }
 }
 
 impl WalletSession {
-    fn import_transaction_with_policy(
+    fn import_transaction_with_options(
         self: Arc<Self>,
         bytes: Vec<u8>,
-        allow_unverified: bool,
+        policy: ReviewPolicy,
     ) -> Result<Arc<Transaction>, SessionError> {
         let mut guard = self.state.lock().map_err(|_| SessionError::Internal)?;
         let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
@@ -152,12 +181,8 @@ impl WalletSession {
             cancel.cancel();
         }
         let mut flow = Flow::new(state.wallet.clone());
-        if allow_unverified {
-            flow.import_unverified_multisig(&bytes)
-        } else {
-            flow.import(&bytes)
-        }
-        .map_err(|_| SessionError::Internal)?;
+        flow.import_with_policy(&bytes, policy, Some(&state.tx_guard))
+            .map_err(|_| SessionError::Internal)?;
         let cached_review = if let Some(transaction) = flow.transaction() {
             snapshot(transaction.review(), revision, self.id)
         } else if let FlowState::Rejected(Rejection::Transaction(reason)) = flow.state() {

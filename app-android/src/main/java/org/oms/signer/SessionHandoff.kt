@@ -32,6 +32,7 @@ internal const val HANDOFF_BINDER = "handoff"
 internal const val HANDOFF_ACTION = "action"
 internal const val HANDOFF_MODEL = "model"
 internal const val HANDOFF_NETWORK = "network"
+internal const val HANDOFF_STRICT_UTXO = "strict_utxo"
 private const val REGISTER = IBinder.FIRST_CALL_TRANSACTION
 private const val COMPLETE = IBinder.FIRST_CALL_TRANSACTION + 1
 private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2

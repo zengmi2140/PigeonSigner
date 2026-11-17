@@ -293,6 +293,12 @@ impl Transaction {
         if lease.is_card() {
             self.owner.close_card_authorization_after_operation();
         }
+        if !flow.verified_signatures().is_empty()
+            && let Ok(mut guard) = self.owner.state.lock()
+            && let Some(state) = guard.as_mut()
+        {
+            state.tx_guard.record_flow(&flow);
+        }
         let closed = self.cancel.is_cancelled()
             || self.owner.revision.load(Ordering::SeqCst) != self.revision;
         if closed || result.is_err() {

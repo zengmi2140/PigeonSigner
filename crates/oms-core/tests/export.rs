@@ -100,6 +100,10 @@ fn foreign_inputs_are_left_unsigned() {
     let flow = sign_all(&signer, &original);
     let review = flow.transaction().expect("reviewed").review();
     assert_eq!(review.signed_inputs(), [0, 2]);
-    assert_eq!(review.warnings(), [Warning::ForeignInputs(1)]);
+    assert!(!review.fee_verified());
+    assert_eq!(
+        review.warnings(),
+        [Warning::UnverifiedInputAmounts, Warning::ForeignInputs(1)]
+    );
     check_export(&original, &flow.signed_psbt().expect("export"), &[0, 2]);
 }

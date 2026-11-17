@@ -11,12 +11,12 @@ mod qr;
 mod wallet;
 
 pub use flow::{
-    Flow, FlowError, FlowState, Rejection, ReviewedTransaction, VerifiedProgress,
+    Flow, FlowError, FlowState, Rejection, ReviewedTransaction, SessionTxGuard, VerifiedProgress,
     VerifiedProgressObserver,
 };
 pub use psbt::{
-    Change, Destination, Location, OutputKind, Payment, TransactionRejection, TransactionReview,
-    Warning, format_btc, review_psbt, to_base64,
+    Change, Destination, Location, OutputKind, Payment, ReviewPolicy, TransactionRejection,
+    TransactionReview, Warning, format_btc, review_psbt, review_psbt_with_policy, to_base64,
 };
 pub use qr::{
     DecodedPayload, MultiPartFormat, PartProgress, PsbtScanner, QrCodec, QrCodecError, QrFrameSink,

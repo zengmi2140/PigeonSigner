@@ -23,12 +23,28 @@ pub use review::{
 
 use crate::wallet::CurrentWallet;
 
+/// Policy flags governing transaction review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReviewPolicy {
+    pub allow_unverified_multisig: bool,
+    pub require_non_witness_utxo: bool,
+}
+
 /// Decodes `data` and checks it against `wallet` (docs/04 section 3.1).
 pub fn review_psbt(
     wallet: &CurrentWallet,
     data: &[u8],
 ) -> Result<TransactionReview, TransactionRejection> {
-    review::review(&decode(data)?, wallet, false)
+    review_psbt_with_policy(wallet, data, ReviewPolicy::default())
+}
+
+/// Decodes `data` and checks it against `wallet` under `policy`.
+pub fn review_psbt_with_policy(
+    wallet: &CurrentWallet,
+    data: &[u8],
+    policy: ReviewPolicy,
+) -> Result<TransactionReview, TransactionRejection> {
+    review::review(&decode(data)?, wallet, policy)
 }
 /// Largest binary PSBT accepted. Previous transactions of many inputs can be
 /// large, but a phone-sized review has to stop somewhere.
@@ -77,8 +93,16 @@ pub enum TransactionRejection {
     NoOutputs,
     #[error("{}缺少前序输出信息，无法核对金额", Location::Input(*.input))]
     MissingUtxo { input: u32 },
+    #[error("{}缺少完整前序交易，严格手续费核验模式下无法验证多输入隔离见证交易金额", Location::Input(*.input))]
+    MissingFullPreviousTx { input: u32 },
     #[error("{}的前序交易与引用的输出不一致", Location::Input(*.input))]
     UtxoMismatch { input: u32 },
+    #[error("同一交易在本会话中前后声明的输入金额不一致，疑似篡改，已拒绝签名")]
+    ConflictingUtxoAmounts,
+    #[error(
+        "本会话已签署过同一笔未核验输入金额的交易，禁止重复签名以防手续费欺骗；如确需重新操作，请结束并重开会话"
+    )]
+    RepeatedUnverifiedTx,
     #[error("金额超出比特币总量上限")]
     AmountOutOfRange,
     #[error("输出总额大于输入总额")]
@@ -120,7 +144,10 @@ impl TransactionRejection {
             Self::NoInputs => "no_inputs",
             Self::NoOutputs => "no_outputs",
             Self::MissingUtxo { .. } => "missing_utxo",
+            Self::MissingFullPreviousTx { .. } => "missing_full_prevtx",
             Self::UtxoMismatch { .. } => "utxo_mismatch",
+            Self::ConflictingUtxoAmounts => "conflicting_utxo_amounts",
+            Self::RepeatedUnverifiedTx => "repeated_unverified_tx",
             Self::AmountOutOfRange => "amount_out_of_range",
             Self::NegativeFee => "negative_fee",
             Self::UnsupportedSighash { .. } => "unsupported_sighash",
@@ -142,6 +169,7 @@ impl TransactionRejection {
     pub fn location(&self) -> Option<Location> {
         match self {
             Self::MissingUtxo { input }
+            | Self::MissingFullPreviousTx { input }
             | Self::UtxoMismatch { input }
             | Self::UnsupportedSighash { input }
             | Self::UnexpectedScript { input }

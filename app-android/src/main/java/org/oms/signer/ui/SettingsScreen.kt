@@ -10,15 +10,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import org.oms.signer.bindings.AppNetwork
@@ -33,7 +37,16 @@ internal enum class SettingsPage(val title: String) {
 }
 
 /** Local preferences and help, without network access. */
-@Composable internal fun SettingsScreen(page: SettingsPage, version: String, network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit, open: (SettingsPage) -> Unit) {
+@Composable internal fun SettingsScreen(
+    page: SettingsPage,
+    version: String,
+    network: AppNetwork,
+    strictFeeVerification: Boolean,
+    enabled: Boolean,
+    onNetwork: (AppNetwork) -> Unit,
+    onStrictFeeVerification: (Boolean) -> Unit,
+    open: (SettingsPage) -> Unit,
+) {
     Page(spacing = 10.dp) {
         when (page) {
             SettingsPage.ROOT -> {
@@ -44,6 +57,12 @@ internal enum class SettingsPage(val title: String) {
                         NetworkSwitch(network, enabled, onNetwork)
                     }
                     Tiny("本次使用生效，重新启动后恢复 Signet。")
+                    Divider()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Label("严格手续费核验")
+                        StrictFeeSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
+                    }
+                    Tiny("开启后多输入隔离见证交易必须携带完整前序交易，可能会拒绝 Sparrow、BlueWallet、Nunchuk 导出的精简二维码；关闭时保留兼容并对未核验交易显式提示。单签优先推荐使用 Taproot（P2TR）。")
                     Divider()
                     KeyValue("语言", "简体中文", mono = false)
                 }
@@ -175,8 +194,8 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Sub("请依据独立确认的收款信息核对交易，不要只与生成交易的联网钱包相互比对。联网设备或钱包软件被攻破时，其显示的收款信息与生成的交易可能同时被替换。")
     Sub("收款时，也请使用本机地址核验功能确认收款地址。不要仅凭联网钱包显示的地址收款。")
     Label("重复签名与手续费风险")
-    Sub("某些交易缺少完整的前序交易信息，输入金额与手续费核验存在限制。在特定隔离见证交易场景中，恶意请求方可能利用针对同一组输入的多次签名，组合出实际手续费高于展示值的交易。")
-    Sub("若联网钱包反复要求为同一组输入签名，请先查明原因。不要仅因“失败”“重试”或类似提示反复授权。")
+    Sub("某些多输入隔离见证 v0 交易缺少完整的前序交易信息，输入金额与手续费无法密码学核验。此时审核页会明确降级显示为“声明手续费（未核验）”，且同一会话内禁止对同一未核验交易重复签名。")
+    Sub("如联网或观察钱包在跨次重启后仍要求为同一组输入重复签名，请先查明原因，不要反复授权。可在首页「设置」开启「严格手续费核验」强制要求前序交易，或在单签时优先选用可锁定全部输入金额的 Taproot（P2TR）。")
     Label("签名、广播与确认")
     Sub("本应用不广播交易。签名成功只表示生成了签名，不表示付款符合你的意图，也不表示交易已经广播或获得确认。")
     Sub("有效签名交付给联网钱包或其他人后，可能被用于广播交易。退出应用、结束会话或删除应用，都不能使已经交付的签名失效。本应用无法撤销已确认的链上交易。")
@@ -214,4 +233,12 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Sub("本应用无法消除软件缺陷、设备故障、系统被攻破、恶意交易、备份泄露或丢失、配置错误及操作失误等风险，也不能保证避免资产损失。")
     Sub("本应用不提供资金托管、赔付或恢复保证，开发者与贡献者无法替你找回丢失的恢复资料，也无法撤销已经确认的链上交易。")
     Sub("使用本软件的风险请自行承担。对于因使用本软件造成的资金损失或其他损害，开发者与贡献者不承担责任。若无法接受，请勿使用。")
+}
+
+@Composable private fun StrictFeeSwitch(strict: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Soft).padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        NetworkSegment("关闭", !strict, Mid, enabled) { onToggle(false) }
+        NetworkSegment("开启", strict, AirmailBlue, enabled) { onToggle(true) }
+    }
 }

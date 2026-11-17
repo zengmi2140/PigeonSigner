@@ -17,7 +17,7 @@ use bitcoin::secp256k1::PublicKey;
 use bitcoin::sighash::{EcdsaSighashType, Prevouts, SighashCache, TapSighashType};
 use bitcoin::{Address, Amount, Script, TxOut, bip32};
 
-use super::{Location, TransactionRejection, p2wpkh_sighash};
+use super::{Location, ReviewPolicy, TransactionRejection, p2wpkh_sighash};
 use crate::wallet::{Chain, CurrentWallet, Network};
 
 /// Fee above this percentage of the non-change outputs is warned about (SeedSigner).
@@ -113,6 +113,7 @@ pub struct Change {
 /// Something the user should know before confirming. Signing is still allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warning {
+    UnverifiedInputAmounts,
     ForeignInputs(u32),
     HighFee,
     HighFeeRate,
@@ -123,6 +124,7 @@ impl Warning {
     /// Stable identifier, used by test vectors (`test-vectors/psbt/README.md`).
     pub fn code(&self) -> &'static str {
         match self {
+            Self::UnverifiedInputAmounts => "unverified_input_amounts",
             Self::ForeignInputs(_) => "foreign_inputs",
             Self::HighFee => "high_fee",
             Self::HighFeeRate => "high_fee_rate",
@@ -134,6 +136,10 @@ impl Warning {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnverifiedInputAmounts => write!(
+                f,
+                "交易包含未附带完整前序交易的输入，手续费与输入金额未经过密码学核验；切勿应观察钱包要求对同一交易重复签名"
+            ),
             Self::ForeignInputs(count) => {
                 write!(f, "有 {count} 个输入不属于当前钱包，本机不会为它们签名")
             }
@@ -176,6 +182,8 @@ pub struct TransactionReview {
     owned: Vec<OwnedInput>,
     multisig_threshold: Option<u32>,
     threshold_met_after_signing: u32,
+    fee_verified: bool,
+    input_values_sat: Vec<u64>,
 }
 
 impl TransactionReview {
@@ -246,6 +254,15 @@ impl TransactionReview {
         self.threshold_met_after_signing
     }
 
+    /// Whether every input amount in the transaction is cryptographically verified.
+    pub fn fee_verified(&self) -> bool {
+        self.fee_verified
+    }
+
+    pub(crate) fn input_values_sat(&self) -> &[u64] {
+        &self.input_values_sat
+    }
+
     pub(crate) fn owned_inputs(&self) -> &[OwnedInput] {
         &self.owned
     }
@@ -260,11 +277,12 @@ pub fn format_btc(sat: u64) -> String {
 pub(crate) fn review(
     psbt: &Psbt,
     wallet: &CurrentWallet,
-    allow_unverified: bool,
+    policy: ReviewPolicy,
 ) -> Result<TransactionReview, TransactionRejection> {
     let kind = wallet.account_type();
-    let unverified =
-        allow_unverified && kind == AccountType::P2wsh && wallet.descriptor().is_none();
+    let unverified = policy.allow_unverified_multisig
+        && kind == AccountType::P2wsh
+        && wallet.descriptor().is_none();
     let multisig_threshold = if kind.is_multisig() && !unverified {
         let (_, threshold, _) = wallet
             .descriptor()
@@ -288,11 +306,16 @@ pub(crate) fn review(
     let mut threshold_met_after_signing = 0;
     let mut input_sat = Amount::ZERO;
     let mut witness_wu = 0;
+    let mut missing_prevtx = Vec::new();
     let prevouts: Vec<TxOut> = (0..psbt.inputs.len())
         .map(|i| spent_output(psbt, i, count(i)?))
         .collect::<Result<_, _>>()?;
+    let input_values_sat: Vec<u64> = prevouts.iter().map(|out| out.value.to_sat()).collect();
     for (position, input) in psbt.inputs.iter().enumerate() {
         let index = count(position)?;
+        if input.non_witness_utxo.is_none() {
+            missing_prevtx.push(index);
+        }
         let spent = spent_output(psbt, position, index)?;
         input_sat = add_amount(input_sat, spent.value)?;
         let location = Location::Input(index);
@@ -541,6 +564,27 @@ pub(crate) fn review(
     if owned.is_empty() {
         return Err(TransactionRejection::NoSignableInputs);
     }
+    let taproot_committed = wallet.account_type() == AccountType::P2tr
+        && owned.iter().all(|item| {
+            matches!(
+                item.tap_sighash,
+                Some(TapSighashType::Default | TapSighashType::All)
+            )
+        });
+    let unverified_amounts = !taproot_committed
+        && match missing_prevtx.as_slice() {
+            [] => false,
+            [sole] => !owned.iter().any(|item| item.input == *sole),
+            _ => true,
+        };
+    if unverified_amounts && policy.require_non_witness_utxo {
+        let input = missing_prevtx
+            .iter()
+            .copied()
+            .find(|idx| !owned.iter().any(|item| item.input == *idx))
+            .unwrap_or(missing_prevtx[0]);
+        return Err(TransactionRejection::MissingFullPreviousTx { input });
+    }
     let fee = input_sat
         .checked_sub(output_sat)
         .ok_or(TransactionRejection::NegativeFee)?
@@ -548,6 +592,9 @@ pub(crate) fn review(
     let vsize = estimated_vsize(tx.weight().to_wu(), witness_wu, &prevouts);
 
     let mut warnings = Vec::new();
+    if unverified_amounts {
+        warnings.push(Warning::UnverifiedInputAmounts);
+    }
     if foreign > 0 {
         warnings.push(Warning::ForeignInputs(foreign));
     }
@@ -583,6 +630,8 @@ pub(crate) fn review(
         owned,
         multisig_threshold,
         threshold_met_after_signing,
+        fee_verified: !unverified_amounts,
+        input_values_sat,
     })
 }
 

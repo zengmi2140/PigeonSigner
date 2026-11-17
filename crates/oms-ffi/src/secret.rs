@@ -1,6 +1,6 @@
 //! Secret-bearing handles. No secret content is readable or printable through FFI.
 use crate::backend::SessionBackend;
-use oms_core::CurrentWallet;
+use oms_core::{CurrentWallet, SessionTxGuard};
 use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, SeedImport};
 use std::{
     fmt,
@@ -19,6 +19,7 @@ pub(crate) struct WalletState {
     pub wallet: CurrentWallet,
     pub active: Option<oms_signer_api::CancellationToken>,
     pub running: bool,
+    pub(crate) tx_guard: SessionTxGuard,
 }
 
 #[derive(uniffi::Object)]

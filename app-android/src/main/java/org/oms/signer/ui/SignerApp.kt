@@ -118,6 +118,7 @@ internal fun SignerApp(
     sessionClosing: Boolean = false,
     sessionNotice: String? = null,
     dismissSessionNotice: () -> Unit = {},
+    onStrictFeeVerification: (Boolean) -> Unit = { session.selectStrictFeeVerification(it) },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(sessionNotice) {
@@ -324,7 +325,15 @@ internal fun SignerApp(
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings)
                     state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
-                    settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(requireNotNull(settingsPage), appVersion, state.homeNetwork, !state.busy, session::selectHomeNetwork) { settingsPage = it }
+                    settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(
+                        requireNotNull(settingsPage),
+                        appVersion,
+                        state.homeNetwork,
+                        state.strictFeeVerification,
+                        !state.busy,
+                        session::selectHomeNetwork,
+                        onStrictFeeVerification,
+                    ) { settingsPage = it }
                     else -> when (state.page) {
                         HostPage.GUIDE -> GuidePage(startCameraCheck = session::showCameraCheck)
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings) {
@@ -508,7 +517,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     }
 }
 
-@Composable private fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
+@Composable internal fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
         .background(if (active) color else Color.Transparent)
         .clickable(enabled = enabled && !active, role = Role.Tab, onClick = onClick)

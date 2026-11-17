@@ -410,7 +410,8 @@ fn review_carries_every_confirmation_field() {
     assert_eq!(review.vsize(), 240);
     assert_eq!(review.fee_rate_tenths(), 41);
     assert_eq!(review.signed_inputs(), [0, 1]);
-    assert!(review.warnings().is_empty());
+    assert!(!review.fee_verified());
+    assert_eq!(review.warnings(), [Warning::UnverifiedInputAmounts]);
 
     let payments = review.payments();
     assert_eq!(payments.len(), 2);
@@ -453,4 +454,404 @@ fn finalized_wallet_input_is_refused() {
     let rejection = review_psbt(&wallet, &psbt.serialize()).expect_err("finalized");
     assert_eq!(rejection.code(), "already_finalized");
     assert_eq!(rejection.location(), Some(Location::Input(0)));
+}
+
+#[test]
+fn segwit_v0_two_pass_fee_deception() {
+    use bitcoin::absolute::LockTime;
+    use bitcoin::hashes::Hash;
+    use bitcoin::psbt::{Input, Output, Psbt};
+    use bitcoin::sighash::{EcdsaSighashType, SighashCache};
+    use bitcoin::transaction::Version;
+    use bitcoin::{
+        Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, WPubkeyHash, Witness,
+    };
+    use oms_core::{
+        AccountType, Flow, FlowState, Rejection, ReviewPolicy, SessionTxGuard,
+        TransactionRejection, Warning, review_psbt_with_policy,
+    };
+    use oms_signer_api::{CancellationToken, InterruptReason};
+    use oms_signer_seed_testing::Faults;
+
+    let signer = TestSeedSigner::new();
+    let wallet = common::current_wallet(&signer);
+    let real_sat = 500_000u64;
+    let fake_sat = 1_000u64;
+    let output_sat = 499_000u64; // Real total fee = 501,000 sat (> 50%), displayed fee = 2,000 sat.
+
+    let unsigned = Transaction {
+        version: Version::TWO,
+        lock_time: LockTime::ZERO,
+        input: (0..2u32)
+            .map(|i| TxIn {
+                previous_output: OutPoint {
+                    txid: Txid::hash(&i.to_le_bytes()),
+                    vout: i,
+                },
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+                witness: Witness::new(),
+            })
+            .collect(),
+        output: vec![TxOut {
+            value: Amount::from_sat(output_sat),
+            script_pubkey: ScriptBuf::new_p2wpkh(&WPubkeyHash::hash(b"recipient")),
+        }],
+    };
+
+    let make_pass = |in0_sat: u64, in1_sat: u64| -> Vec<u8> {
+        let mut psbt = Psbt::from_unsigned_tx(unsigned.clone()).expect("psbt");
+        for (i, sat) in [(0u32, in0_sat), (1u32, in1_sat)] {
+            let chain = common::chain_of(i);
+            psbt.inputs[i as usize] = Input {
+                witness_utxo: Some(TxOut {
+                    value: Amount::from_sat(sat),
+                    script_pubkey: wallet.address(chain, i).expect("addr").script_pubkey(),
+                }),
+                bip32_derivation: common::claim(&wallet, chain, i),
+                ..Input::default()
+            };
+        }
+        psbt.outputs = vec![Output::default()];
+        psbt.serialize()
+    };
+
+    let pass_a = make_pass(real_sat, fake_sat);
+    let pass_b = make_pass(fake_sat, real_sat);
+
+    // 1. Strict mode rejects missing non_witness_utxo on multi-input SegWit v0 upfront.
+    let strict = ReviewPolicy {
+        allow_unverified_multisig: false,
+        require_non_witness_utxo: true,
+    };
+    let strict_err = review_psbt_with_policy(&wallet, &pass_a, strict).expect_err("strict rejects");
+    assert_eq!(
+        strict_err,
+        TransactionRejection::MissingFullPreviousTx { input: 0 }
+    );
+    assert_eq!(strict_err.code(), "missing_full_prevtx");
+
+    // 2. Compatible mode downgrades fee verification and emits UnverifiedInputAmounts.
+    let mut guard = SessionTxGuard::new();
+    let mut discarded = Flow::new(wallet.clone());
+    discarded
+        .import_with_policy(&pass_a, ReviewPolicy::default(), Some(&guard))
+        .expect("import");
+    assert_eq!(discarded.state(), &FlowState::Review);
+    // Discarding without signing does NOT record the txid.
+    guard.record_flow(&discarded);
+
+    // 3. Re-scanning and signing pass A succeeds and produces a valid real signature for input 0.
+    let mut flow_a = Flow::new(wallet.clone());
+    flow_a
+        .import_with_policy(&pass_a, ReviewPolicy::default(), Some(&guard))
+        .expect("import");
+    let review_a = flow_a.transaction().expect("reviewed").review();
+    assert!(!review_a.fee_verified());
+    assert_eq!(review_a.fee_sat(), 2_000);
+    assert_eq!(review_a.warnings(), [Warning::UnverifiedInputAmounts]);
+
+    flow_a.confirm().expect("confirm");
+    flow_a.authorize(&signer).expect("auth");
+    flow_a
+        .sign(&signer, &CancellationToken::new())
+        .expect("sign");
+    assert_eq!(flow_a.state(), &FlowState::Export);
+    let sig_a0 = flow_a.verified_signatures().get(&0).expect("sig 0");
+    let mut cache = SighashCache::new(&unsigned);
+    let real_sighash_0 = cache
+        .p2wpkh_signature_hash(
+            0,
+            &wallet
+                .address(common::chain_of(0), 0)
+                .unwrap()
+                .script_pubkey(),
+            Amount::from_sat(real_sat),
+            EcdsaSighashType::All,
+        )
+        .expect("sighash");
+    let key_0 = bitcoin::secp256k1::PublicKey::from_slice(
+        &wallet.public_key(common::chain_of(0), 0).unwrap(),
+    )
+    .unwrap();
+    let parsed_0 = bitcoin::secp256k1::ecdsa::Signature::from_der(&sig_a0.bytes).unwrap();
+    bitcoin::secp256k1::Secp256k1::verification_only()
+        .verify_ecdsa(
+            &bitcoin::secp256k1::Message::from_digest(real_sighash_0.to_byte_array()),
+            &parsed_0,
+            &key_0,
+        )
+        .expect("pass A input 0 signature is valid against real 500,000 sat UTXO");
+    guard.record_flow(&flow_a);
+
+    // 4. Pass B (same txid, swapped witness_utxo amounts) is rejected in the same session.
+    let mut flow_b = Flow::new(wallet.clone());
+    flow_b
+        .import_with_policy(&pass_b, ReviewPolicy::default(), Some(&guard))
+        .expect("import");
+    assert_eq!(
+        flow_b.state(),
+        &FlowState::Rejected(Rejection::Transaction(
+            TransactionRejection::ConflictingUtxoAmounts
+        ))
+    );
+
+    // 5. Re-importing the exact same unverified PSBT (identical amounts) is also blocked.
+    let mut flow_repeat = Flow::new(wallet.clone());
+    flow_repeat
+        .import_with_policy(&pass_a, ReviewPolicy::default(), Some(&guard))
+        .expect("import");
+    assert_eq!(
+        flow_repeat.state(),
+        &FlowState::Rejected(Rejection::Transaction(
+            TransactionRejection::RepeatedUnverifiedTx
+        ))
+    );
+
+    // 6. Resuming the SAME interrupted flow after signing >= 1 input is unaffected,
+    //    while re-importing a new flow for that txid after partial signing is blocked.
+    let mut guard_resume = SessionTxGuard::new();
+    let faulty = TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    });
+    let mut flow_resume = Flow::new(wallet.clone());
+    flow_resume
+        .import_with_policy(&pass_a, ReviewPolicy::default(), Some(&guard_resume))
+        .expect("import");
+    flow_resume.confirm().expect("confirm");
+    flow_resume.authorize(&faulty).expect("auth");
+    flow_resume
+        .sign(&faulty, &CancellationToken::new())
+        .expect("sign");
+    assert!(matches!(flow_resume.state(), FlowState::Interrupted(_)));
+    guard_resume.record_flow(&flow_resume);
+    flow_resume.resume().expect("resume");
+    flow_resume.authorize(&signer).expect("re-auth");
+    flow_resume
+        .sign(&signer, &CancellationToken::new())
+        .expect("complete sign");
+    assert_eq!(flow_resume.state(), &FlowState::Export);
+
+    let mut fresh_after_partial = Flow::new(wallet);
+    fresh_after_partial
+        .import_with_policy(&pass_b, ReviewPolicy::default(), Some(&guard_resume))
+        .expect("import");
+    assert_eq!(
+        fresh_after_partial.state(),
+        &FlowState::Rejected(Rejection::Transaction(
+            TransactionRejection::ConflictingUtxoAmounts
+        ))
+    );
+    let _ = AccountType::P2wpkh;
+}
+
+#[test]
+fn psbt_prevout_conflicts() {
+    use bitcoin::absolute::LockTime;
+    use bitcoin::hashes::Hash;
+    use bitcoin::psbt::{Input, Output, Psbt};
+    use bitcoin::transaction::Version;
+    use bitcoin::{
+        Amount, OutPoint, ScriptBuf, Sequence, Transaction, TxIn, TxOut, Txid, WPubkeyHash, Witness,
+    };
+    use oms_core::{
+        AccountType, Chain, Flow, FlowState, ReviewPolicy, SessionTxGuard, TransactionRejection,
+        Warning, review_psbt_with_policy,
+    };
+    use oms_signer_api::CancellationToken;
+
+    let signer = TestSeedSigner::new();
+    let strict = ReviewPolicy {
+        allow_unverified_multisig: false,
+        require_non_witness_utxo: true,
+    };
+
+    // 1. Single-input P2WPKH without non_witness_utxo is fee-verified and allowed in strict mode.
+    let wpkh_wallet = common::current_wallet(&signer);
+    let single = common::wallet_psbt_bytes(&wpkh_wallet, 1);
+    let single_review = review_psbt_with_policy(&wpkh_wallet, &single, strict).expect("single ok");
+    assert!(single_review.fee_verified());
+    assert!(single_review.warnings().is_empty());
+
+    // 2. Multi-input Taproot (P2TR DEFAULT) without non_witness_utxo is fee-verified and allowed in strict mode.
+    let fp = read_master_fingerprint(&signer).expect("fp");
+    let p2tr_wallet =
+        CurrentWallet::establish_typed(&signer, fp, Network::Signet, 0, AccountType::P2tr)
+            .expect("p2tr");
+    let p2tr_unsigned = Transaction {
+        version: Version::TWO,
+        lock_time: LockTime::ZERO,
+        input: (0..2u32)
+            .map(|i| TxIn {
+                previous_output: OutPoint {
+                    txid: Txid::hash(&i.to_le_bytes()),
+                    vout: i,
+                },
+                script_sig: ScriptBuf::new(),
+                sequence: Sequence::ENABLE_RBF_NO_LOCKTIME,
+                witness: Witness::new(),
+            })
+            .collect(),
+        output: vec![TxOut {
+            value: Amount::from_sat(199_000),
+            script_pubkey: ScriptBuf::new_p2wpkh(&WPubkeyHash::hash(b"recipient")),
+        }],
+    };
+    let mut p2tr_psbt = Psbt::from_unsigned_tx(p2tr_unsigned).expect("psbt");
+    for i in 0..2u32 {
+        let chain = common::chain_of(i);
+        let pubkey = bitcoin::secp256k1::PublicKey::from_slice(
+            &p2tr_wallet.public_key(chain, i).expect("pk"),
+        )
+        .expect("pk");
+        let (xonly, _) = pubkey.x_only_public_key();
+        let path = bitcoin::bip32::DerivationPath::from(vec![
+            bitcoin::bip32::ChildNumber::from_hardened_idx(86).unwrap(),
+            bitcoin::bip32::ChildNumber::from_hardened_idx(1).unwrap(),
+            bitcoin::bip32::ChildNumber::from_hardened_idx(0).unwrap(),
+            bitcoin::bip32::ChildNumber::from_normal_idx(if chain == Chain::Receive {
+                0
+            } else {
+                1
+            })
+            .unwrap(),
+            bitcoin::bip32::ChildNumber::from_normal_idx(i).unwrap(),
+        ]);
+        let mut origins = std::collections::BTreeMap::new();
+        origins.insert(
+            xonly,
+            (Vec::new(), (bitcoin::bip32::Fingerprint::from(fp), path)),
+        );
+        p2tr_psbt.inputs[i as usize] = Input {
+            witness_utxo: Some(TxOut {
+                value: Amount::from_sat(100_000),
+                script_pubkey: p2tr_wallet.address(chain, i).unwrap().script_pubkey(),
+            }),
+            tap_key_origins: origins,
+            ..Input::default()
+        };
+    }
+    p2tr_psbt.outputs = vec![Output::default()];
+    let p2tr_review =
+        review_psbt_with_policy(&p2tr_wallet, &p2tr_psbt.serialize(), strict).expect("p2tr ok");
+    assert!(p2tr_review.fee_verified());
+    assert!(p2tr_review.warnings().is_empty());
+
+    // 3. Two-input P2WPKH: input 0 (owned, no non_witness_utxo) + input 1 (real non_witness_utxo).
+    let prev_tx_1 = Transaction {
+        version: Version::TWO,
+        lock_time: LockTime::ZERO,
+        input: vec![TxIn::default()],
+        output: vec![TxOut {
+            value: Amount::from_sat(100_000),
+            script_pubkey: wpkh_wallet
+                .address(common::chain_of(1), 1)
+                .unwrap()
+                .script_pubkey(),
+        }],
+    };
+    let prev_tx_0 = Transaction {
+        version: Version::TWO,
+        lock_time: LockTime::ZERO,
+        input: vec![TxIn::default()],
+        output: vec![TxOut {
+            value: Amount::from_sat(100_000),
+            script_pubkey: wpkh_wallet
+                .address(common::chain_of(0), 0)
+                .unwrap()
+                .script_pubkey(),
+        }],
+    };
+    let two_tx = Transaction {
+        version: Version::TWO,
+        lock_time: LockTime::ZERO,
+        input: vec![
+            TxIn {
+                previous_output: OutPoint {
+                    txid: prev_tx_0.compute_txid(),
+                    vout: 0,
+                },
+                ..TxIn::default()
+            },
+            TxIn {
+                previous_output: OutPoint {
+                    txid: prev_tx_1.compute_txid(),
+                    vout: 0,
+                },
+                ..TxIn::default()
+            },
+        ],
+        output: vec![TxOut {
+            value: Amount::from_sat(199_000),
+            script_pubkey: ScriptBuf::new_p2wpkh(&WPubkeyHash::hash(b"recipient")),
+        }],
+    };
+    let mut psbt_one_full = Psbt::from_unsigned_tx(two_tx.clone()).unwrap();
+    psbt_one_full.inputs[0] = Input {
+        witness_utxo: Some(prev_tx_0.output[0].clone()),
+        bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(0), 0),
+        ..Input::default()
+    };
+    psbt_one_full.inputs[1] = Input {
+        non_witness_utxo: Some(prev_tx_1.clone()),
+        witness_utxo: Some(prev_tx_1.output[0].clone()),
+        bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(1), 1),
+        ..Input::default()
+    };
+    psbt_one_full.outputs = vec![Output::default()];
+    let sole_missing_review =
+        review_psbt_with_policy(&wpkh_wallet, &psbt_one_full.serialize(), strict)
+            .expect("sole missing owned input is proven");
+    assert!(sole_missing_review.fee_verified());
+
+    // 4. If the sole missing non_witness_utxo input is FOREIGN (not signed by us), it is unverified.
+    let mut psbt_foreign_missing = Psbt::from_unsigned_tx(two_tx).unwrap();
+    psbt_foreign_missing.inputs[0] = Input {
+        non_witness_utxo: Some(prev_tx_0.clone()),
+        witness_utxo: Some(prev_tx_0.output[0].clone()),
+        bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(0), 0),
+        ..Input::default()
+    };
+    psbt_foreign_missing.inputs[1] = Input {
+        witness_utxo: Some(prev_tx_1.output[0].clone()),
+        ..Input::default()
+    };
+    psbt_foreign_missing.outputs = vec![Output::default()];
+    let foreign_missing_review = review_psbt_with_policy(
+        &wpkh_wallet,
+        &psbt_foreign_missing.serialize(),
+        ReviewPolicy::default(),
+    )
+    .expect("compatible allows with warning");
+    assert!(!foreign_missing_review.fee_verified());
+    assert_eq!(
+        foreign_missing_review.warnings(),
+        [Warning::UnverifiedInputAmounts, Warning::ForeignInputs(1)]
+    );
+    assert_eq!(
+        review_psbt_with_policy(&wpkh_wallet, &psbt_foreign_missing.serialize(), strict)
+            .expect_err("strict rejects foreign missing"),
+        TransactionRejection::MissingFullPreviousTx { input: 1 }
+    );
+
+    // 5. Verified multi-input tx allows identical re-import in SessionTxGuard, but rejects amount mismatch.
+    let mut psbt_both_full = psbt_one_full;
+    psbt_both_full.inputs[0].non_witness_utxo = Some(prev_tx_0);
+    let verified_bytes = psbt_both_full.serialize();
+    let mut guard = SessionTxGuard::new();
+    let mut flow = Flow::new(wpkh_wallet.clone());
+    flow.import_with_policy(&verified_bytes, strict, Some(&guard))
+        .unwrap();
+    assert!(flow.transaction().unwrap().review().fee_verified());
+    flow.confirm().unwrap();
+    flow.authorize(&signer).unwrap();
+    flow.sign(&signer, &CancellationToken::new()).unwrap();
+    guard.record_flow(&flow);
+
+    let mut flow_again = Flow::new(wpkh_wallet);
+    flow_again
+        .import_with_policy(&verified_bytes, strict, Some(&guard))
+        .unwrap();
+    assert_eq!(flow_again.state(), &FlowState::Review);
 }

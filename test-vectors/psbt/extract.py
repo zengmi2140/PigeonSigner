@@ -603,13 +603,12 @@ def reject(reason, input=None, output=None):
 
 TAPROOT_IGNORED = "version 1 signs P2WPKH only, so taproot derivation maps carry no ownership meaning and are ignored"
 FP_ZERO = "SeedSigner fills a zero fingerprint with the signer's own; this project treats it as a foreign fingerprint"
-NO_ADVISORY = "no warning: docs/04 section 3.1 defines only the foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
-UNVERIFIED = "no warning for witness_utxo-only inputs: docs/04 section 3.1 accepts them so Sparrow QR PSBTs keep working"
+NO_ADVISORY = "no warning: docs/04 section 3.1 defines only the unverified-input-amounts, foreign-input, fee and change-index warnings; nLockTime is shown when non-zero"
 
 # Name -> (project expectation, difference from upstream or None).
 SHIELDSIGNER_CASES = {
     "NORMAL-1_p2wpkh": (review([0], fee=10_000, own_receive=1), None),
-    "NORMAL-4_multi_input": (review([0, 1, 2], fee=10_000, own_receive=1), UNVERIFIED),
+    "NORMAL-4_multi_input": (review([0, 1, 2], fee=10_000, own_receive=1, warnings=["unverified_input_amounts"]), None),
     "NORMAL-2_wrapped": (reject("path_outside_wallet", input=0), "version 1 signs only the BIP84 account of the current wallet; a P2SH-P2WPKH input at m/49h is refused"),
     "NORMAL-3_legacy": (reject("path_outside_wallet", input=0), "version 1 signs only the BIP84 account of the current wallet; a P2PKH input at m/44h is refused"),
     "NORMAL-1_p2wpkh_V2": (reject("unsupported_version"), "version 1 imports PSBT v0 only (docs/04 section 3 item 1)"),

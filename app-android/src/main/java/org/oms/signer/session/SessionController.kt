@@ -111,6 +111,7 @@ private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET
 data class HostState(
     val page: HostPage,
     val homeNetwork: AppNetwork = DEFAULT_HOME_NETWORK,
+    val strictFeeVerification: Boolean = false,
     val busy: Boolean = false,
     val foreground: Boolean = true,
     val visibilityGeneration: Long = 0,
@@ -213,12 +214,14 @@ class SessionController(
     private val keycardSetupJournal: KeycardSetupJournal? = null,
     private val keycardPendingReset: KeycardPendingResetStore? = null,
     private val secretsAllowed: Boolean = true,
+    initialStrictFeeVerification: Boolean = false,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val operations = Mutex()
     private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE,
+        strictFeeVerification = initialStrictFeeVerification,
         startupRiskAcknowledged = startupNoticeConfirmed(startupNoticeRevision)))
     val state = mutableState.asStateFlow()
     private val cameraDrains=mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
@@ -387,6 +390,13 @@ class SessionController(
         checkOwner()
         if (available() && state.value.page == HostPage.HOME && sessionNetwork == null && !nativeSessionStarted) {
             update { it.copy(homeNetwork = network) }
+        }
+    }
+
+    fun selectStrictFeeVerification(strict: Boolean) {
+        checkOwner()
+        if (available() && state.value.page == HostPage.HOME && sessionNetwork == null && !nativeSessionStarted) {
+            update { it.copy(strictFeeVerification = strict) }
         }
     }
 
@@ -1142,10 +1152,11 @@ class SessionController(
 
     private fun importTransaction(bytes: ByteArray) {
         val unverified = state.value.unverifiedMultisigScan
+        val strictUtxo = state.value.strictFeeVerification
         submit(work = {
             transaction?.close()
             val session = requireNotNull(wallet)
-            val current = if (unverified) session.importUnverifiedMultisig(bytes) else session.importTransaction(bytes)
+            val current = session.importTransactionWithPolicy(bytes, unverified, strictUtxo)
             transaction = current
             try { Pair(current.review(), null) }
             catch (failure: SessionException.ReviewRejected) {

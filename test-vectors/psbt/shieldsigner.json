@@ -70,10 +70,11 @@
         "payment_count": 2,
         "own_receive_payments": 1,
         "change_count": 0,
-        "warnings": [],
+        "warnings": [
+          "unverified_input_amounts"
+        ],
         "fee_sat": 10000
-      },
-      "difference": "no warning for witness_utxo-only inputs: docs/04 section 3.1 accepts them so Sparrow QR PSBTs keep working"
+      }
     },
     {
       "id": "NORMAL-2_wrapped",

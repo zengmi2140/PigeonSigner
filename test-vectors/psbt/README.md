@@ -68,13 +68,13 @@ R="${OMS_DEV_TOOLS:-$HOME/.local/share/oms-dev}/references"
   - 混有他人输入（XTRAS.MIXED_INPUT_TYPES）只签本钱包输入并警告（`04` 第 3.1 节）；全零指纹按他人指纹处理，不像 SeedSigner 那样补成本机指纹。
   - 收款链（`/0/*`）上的输出按对外付款展示并标明"本钱包地址"，不算找零（SeedSigner 把自转账计为找零）。
   - 单签按 04 第 3.4 节覆盖 BIP44/49/84/86；本组 SeedSigner/ShieldSigner 预期最初按 BIP84 P2WPKH 路径固定，其他类型由单签扩展与多签向量验证。PSBT v2 一律拒绝。
-  - 不做时间锁、RBF、粉尘、"未核验输入金额"提示，只有 `04` 第 3.1 节列出的三类警告；`nLockTime` 非零时在审核数据中展示。
+  - 不做时间锁、RBF、粉尘提示；对存在未受密码学认证输入金额的多输入 SegWit v0 交易（如 `NORMAL-4_multi_input`），发出 `unverified_input_amounts` 警告并与 `04` 第 3.1 节列出的其余三类警告共同展示；`nLockTime` 非零时在审核数据中展示。
 - **SeedSigner 组合 PSBT**：SeedSigner 的测试在运行时把输出片段追加到只含输入的夹具上（`create_output`）。脚本按同样方式组合，把片段中的 PSBTv2 字段（`0x03` 金额、`0x04` 脚本）写入未签名交易后去掉；SeedSigner 用随机金额的地方固定为 1,000,000 sat 收款与 5,000 sat 手续费（费率低于 120 sat/vB 警告线），预期金额按其断言公式计算。
 - **变形用例**（`mutations`）：上游在测试中现场修改夹具。这里只记录修改方式与上游结论，由 Rust 测试用 `bitcoin` 类型执行同样的修改。
 
 ## 拒绝原因与警告代码
 
-`expected.reason` 与 `expected.warnings` 的取值和 `oms-core` 的 `TransactionRejection` / `Warning` 一一对应：`malformed`、`unsupported_version`、`v2_field_in_v0`、`missing_utxo`、`utxo_mismatch`、`amount_out_of_range`、`negative_fee`、`unsupported_sighash`、`path_outside_wallet`、`forged_claim`、`duplicate_claim`、`unexpected_script`、`nonzero_op_return`、`undisplayable_output`、`not_owned`；警告 `foreign_inputs`、`high_fee`、`high_fee_rate`、`change_index_far`。
+`expected.reason` 与 `expected.warnings` 的取值和 `oms-core` 的 `TransactionRejection` / `Warning` 一一对应：`malformed`、`unsupported_version`、`v2_field_in_v0`、`missing_utxo`、`missing_full_prevtx`、`utxo_mismatch`、`amount_out_of_range`、`negative_fee`、`unsupported_sighash`、`path_outside_wallet`、`forged_claim`、`duplicate_claim`、`unexpected_script`、`nonzero_op_return`、`undisplayable_output`、`not_owned`、`conflicting_utxo_amounts`、`repeated_unverified_tx`；警告 `unverified_input_amounts`、`foreign_inputs`、`high_fee`、`high_fee_rate`、`change_index_far`。
 
 ## 取舍
 

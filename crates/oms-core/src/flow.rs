@@ -15,7 +15,7 @@ use oms_signer_api::{
     Signature, SignatureAlgorithm, Signer, SignerError, SigningItem, SigningPlan,
 };
 
-use crate::psbt::{self, OwnedInput, TransactionRejection, TransactionReview};
+use crate::psbt::{self, OwnedInput, ReviewPolicy, TransactionRejection, TransactionReview};
 use crate::wallet::{CurrentWallet, WalletError};
 
 /// Public progress emitted only after core independently verifies a signature.
@@ -36,6 +36,67 @@ impl<F: Fn(VerifiedProgress) + Send + Sync> VerifiedProgressObserver for F {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RecordedTransaction {
+    input_values_sat: Vec<u64>,
+    fee_verified: bool,
+}
+
+/// In-memory session record of transactions that have produced at least one
+/// verified signature, preventing two-pass SegWit v0 fee deception within a session.
+#[derive(Debug, Default)]
+pub struct SessionTxGuard {
+    signed: BTreeMap<bitcoin::Txid, RecordedTransaction>,
+}
+
+impl SessionTxGuard {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn check(
+        &self,
+        txid: bitcoin::Txid,
+        input_values_sat: &[u64],
+        fee_verified: bool,
+    ) -> Result<(), TransactionRejection> {
+        let Some(prior) = self.signed.get(&txid) else {
+            return Ok(());
+        };
+        if prior.input_values_sat != input_values_sat {
+            return Err(TransactionRejection::ConflictingUtxoAmounts);
+        }
+        if !fee_verified || !prior.fee_verified {
+            return Err(TransactionRejection::RepeatedUnverifiedTx);
+        }
+        Ok(())
+    }
+
+    /// Records the transaction if the flow verified at least one signature on it.
+    pub fn record_flow(&mut self, flow: &Flow) {
+        if flow.verified_signatures().is_empty() {
+            return;
+        }
+        let Some(tx) = flow.transaction() else {
+            return;
+        };
+        let txid = tx.psbt.unsigned_tx.compute_txid();
+        let fee_verified = tx.review.fee_verified();
+        let entry = RecordedTransaction {
+            input_values_sat: tx.review.input_values_sat().to_vec(),
+            fee_verified,
+        };
+        match self.signed.get_mut(&txid) {
+            Some(prior) => {
+                prior.fee_verified &= entry.fee_verified;
+            }
+            None => {
+                self.signed.insert(txid, entry);
+            }
+        }
+    }
+}
+
 /// A transaction the user reviews, frozen together with the signing plan
 /// generated from that review. Only [`Flow::import`] creates one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,10 +110,10 @@ impl ReviewedTransaction {
     fn from_psbt(
         wallet: &CurrentWallet,
         data: &[u8],
-        allow_unverified: bool,
+        policy: ReviewPolicy,
     ) -> Result<Self, TransactionRejection> {
         let psbt = psbt::decode(data)?;
-        let review = psbt::review::review(&psbt, wallet, allow_unverified)?;
+        let review = psbt::review::review(&psbt, wallet, policy)?;
         let plan = for_wallet_keys(wallet, review.owned_inputs())
             .map_err(|_| TransactionRejection::NotOwned)?;
         Ok(Self { psbt, review, plan })
@@ -198,18 +259,39 @@ impl Flow {
     /// Decodes and reviews a PSBT against this flow's wallet. A refused PSBT
     /// moves the flow to `Rejected` with the reason; it is not an error.
     pub fn import(&mut self, psbt: &[u8]) -> Result<(), FlowError> {
-        self.require(&FlowState::Import)?;
-        self.import_with_policy(psbt, false)
+        self.import_with_policy(psbt, ReviewPolicy::default(), None)
     }
 
     /// The caller must obtain explicit acknowledgement for this transaction.
     pub fn import_unverified_multisig(&mut self, psbt: &[u8]) -> Result<(), FlowError> {
-        self.require(&FlowState::Import)?;
-        self.import_with_policy(psbt, true)
+        self.import_with_policy(
+            psbt,
+            ReviewPolicy {
+                allow_unverified_multisig: true,
+                require_non_witness_utxo: false,
+            },
+            None,
+        )
     }
 
-    fn import_with_policy(&mut self, psbt: &[u8], allow_unverified: bool) -> Result<(), FlowError> {
-        match ReviewedTransaction::from_psbt(&self.wallet, psbt, allow_unverified) {
+    /// Decodes and reviews a PSBT under `policy` and an optional session tx guard.
+    pub fn import_with_policy(
+        &mut self,
+        psbt: &[u8],
+        policy: ReviewPolicy,
+        guard: Option<&SessionTxGuard>,
+    ) -> Result<(), FlowError> {
+        self.require(&FlowState::Import)?;
+        match ReviewedTransaction::from_psbt(&self.wallet, psbt, policy).and_then(|transaction| {
+            if let Some(guard) = guard {
+                guard.check(
+                    transaction.psbt.unsigned_tx.compute_txid(),
+                    transaction.review.input_values_sat(),
+                    transaction.review.fee_verified(),
+                )?;
+            }
+            Ok(transaction)
+        }) {
             Ok(transaction) => {
                 self.transaction = Some(transaction);
                 self.state = FlowState::Review;

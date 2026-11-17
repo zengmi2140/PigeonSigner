@@ -61,8 +61,8 @@ import org.oms.signer.ui.Sheet
 
 /** Presentation only. Amounts, categories, warnings and fee formatting come from core. */
 fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList {
-    add("手续费" to "${review.feeSat} sat")
-    add("估算费率" to "${review.feeRate} sat/vB")
+    add((if (review.feeVerified) "手续费" else "声明手续费（未核验）") to "${review.feeSat} sat")
+    add((if (review.feeVerified) "估算费率" else "估算费率（未核验）") to "${review.feeRate} sat/vB")
     add("输入 / 输出" to "${review.inputCount} / ${review.outputCount}")
     add("网络" to if (review.network == AppNetwork.SIGNET) "signet" else "比特币主网")
     if (review.lockTime != 0u) add("nLockTime" to review.lockTime.toString())
