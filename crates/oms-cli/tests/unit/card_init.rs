@@ -516,12 +516,19 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
     .unwrap();
     assert_matches_vector(&account);
     let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
-    let authorization = oms_ffi::CardTapAuthorization::first_use_for_model(
+    let probe = oms_ffi::SatochipIdentityProbe::probe_against_registry(
         tap(),
-        PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap(),
-        CardModel::SatochipV0_16,
+        Some(CardModel::SatochipV0_16),
+        vec![],
     )
     .unwrap();
+    probe.confirm_unknown_risk().unwrap();
+    let authorization = probe
+        .authorize(
+            tap(),
+            PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap(),
+        )
+        .unwrap();
     assert_eq!(
         authorization
             .read_master_fingerprint(AppNetwork::Signet, 0)

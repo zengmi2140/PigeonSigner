@@ -159,6 +159,22 @@ impl SecureChannel {
         result
     }
 
+    /// Opens a handshake without PIN to verify whether the card matches one of
+    /// `candidates` (0.12 and 0.16) or to recover its self-reported key (0.16).
+    /// No session keys are retained and no encrypted commands are sent.
+    pub(crate) fn probe_handshake(
+        channel: &dyn CardChannel,
+        random: &mut dyn RandomSource,
+        profile: CardProfile,
+        candidates: &[PublicKey],
+    ) -> Result<HandshakeProbeResult, ProtocolError> {
+        let result = probe_handshake_inner(channel, random, profile, candidates);
+        if result.is_err() {
+            channel.close();
+        }
+        result
+    }
+
     #[allow(dead_code)] // Consumed by the 4.5 Signer implementation in this crate.
     pub(crate) fn transact(
         &mut self,
@@ -170,12 +186,18 @@ impl SecureChannel {
     }
 }
 
-fn establish_inner(
+pub(crate) enum HandshakeProbeResult {
+    Matched(PublicKey),
+    UnregisteredV0_16(PublicKey),
+    UnregisteredV0_12,
+}
+
+fn exchange_handshake(
     channel: &dyn CardChannel,
     random: &mut dyn RandomSource,
     expected_authentikey: Option<&PublicKey>,
     profile: CardProfile,
-) -> Result<(SecureChannel, Handshake), ProtocolError> {
+) -> Result<(Handshake, UpstreamSecretKey), ProtocolError> {
     let ephemeral_secret = random_ephemeral_secret(random)?;
     let secret_key = UpstreamSecretKey::from_bytes(ephemeral_secret.as_array())
         .ok_or(ProtocolError::PublicKey)?;
@@ -189,16 +211,64 @@ fn establish_inner(
         0,
         &client_public_key_bytes,
     ))?;
+    drop(ephemeral_secret);
     let response = channel.transmit(command.as_slice())?;
     let response = apdu::parse_response(&response)?;
     if response.status_word != 0x9000 {
         return Err(ProtocolError::StatusWord(response.status_word));
     }
 
-    let mut handshake = parse_handshake(response.data, expected_authentikey, profile)?;
+    let handshake = parse_handshake(response.data, expected_authentikey, profile)?;
+    Ok((handshake, secret_key))
+}
+
+fn probe_handshake_inner(
+    channel: &dyn CardChannel,
+    random: &mut dyn RandomSource,
+    profile: CardProfile,
+    candidates: &[PublicKey],
+) -> Result<HandshakeProbeResult, ProtocolError> {
+    let (handshake, secret_key) = exchange_handshake(channel, random, None, profile)?;
+    drop(secret_key);
+    let proof = handshake.proof.ok_or(ProtocolError::UnverifiedIdentity)?;
+    match profile {
+        CardProfile::V0_16 => {
+            let recovered = proof
+                .recovered_authentikey
+                .ok_or(ProtocolError::UnverifiedIdentity)?;
+            if candidates.contains(&recovered) {
+                Ok(HandshakeProbeResult::Matched(recovered))
+            } else {
+                Ok(HandshakeProbeResult::UnregisteredV0_16(recovered))
+            }
+        }
+        CardProfile::V0_12 => {
+            for candidate in candidates {
+                if verify_signature(
+                    &proof.signed_message,
+                    &proof.authentikey_signature,
+                    candidate,
+                )
+                .is_ok()
+                {
+                    return Ok(HandshakeProbeResult::Matched(*candidate));
+                }
+            }
+            Ok(HandshakeProbeResult::UnregisteredV0_12)
+        }
+    }
+}
+
+fn establish_inner(
+    channel: &dyn CardChannel,
+    random: &mut dyn RandomSource,
+    expected_authentikey: Option<&PublicKey>,
+    profile: CardProfile,
+) -> Result<(SecureChannel, Handshake), ProtocolError> {
+    let (mut handshake, secret_key) =
+        exchange_handshake(channel, random, expected_authentikey, profile)?;
     let keys = derive_keys(&handshake.peer_ephemeral_key, secret_key.get())?;
     drop(secret_key);
-    drop(ephemeral_secret);
 
     let verified = handshake.authentikey_signature_verified;
     let pending_binding = handshake.proof.take();
@@ -276,6 +346,10 @@ impl SecureChannel {
                 Err(error)
             }
         }
+    }
+
+    pub(crate) fn identity_verified(&self) -> bool {
+        self.identity_state == IdentityState::Verified
     }
 
     pub(crate) fn close(&mut self, channel: &dyn CardChannel) {

@@ -1,9 +1,19 @@
 package org.oms.signer.session
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.AtomicFile
+import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.SatochipRegistration
 import org.oms.signer.bindings.keycardIdentityBackup
+import org.oms.signer.bindings.satochipIdentityBackup
 import java.io.File
 import java.io.FileOutputStream
+import java.security.KeyStore
+import java.security.MessageDigest
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
 
 internal interface RegistryFile {
     fun read(): ByteArray?
@@ -11,10 +21,64 @@ internal interface RegistryFile {
     fun reset(bytes: ByteArray)
 }
 
+internal interface RegistryMacProvider {
+    fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray
+    fun verify(payload: ByteArray, tag: ByteArray): Boolean
+}
+
+internal class AndroidKeystoreMacProvider(
+    private val alias: String = DEFAULT_KEYSTORE_ALIAS,
+) : RegistryMacProvider {
+    override fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray {
+        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        val key = if (allowNewKey) {
+            if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
+            generateKey()
+        } else {
+            (keyStore.getKey(alias, null) as? SecretKey) ?: generateKey()
+        }
+        return computeHmac(key, payload)
+    }
+
+    override fun verify(payload: ByteArray, tag: ByteArray): Boolean {
+        if (tag.size != MAC_SIZE) return false
+        val keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        val key = keyStore.getKey(alias, null) as? SecretKey ?: return false
+        val expected = computeHmac(key, payload)
+        return MessageDigest.isEqual(expected, tag)
+    }
+
+    private fun generateKey(): SecretKey {
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, KEYSTORE_PROVIDER)
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY,
+        )
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(false)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun computeHmac(key: SecretKey, payload: ByteArray): ByteArray {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(key)
+        val tag = mac.doFinal(payload)
+        check(tag.size == MAC_SIZE)
+        return tag
+    }
+
+    companion object {
+        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        private const val DEFAULT_KEYSTORE_ALIAS = "oms_card_registry_hmac_v1"
+    }
+}
+
 internal class AndroidRegistryFile(private val directory: File?) : RegistryFile {
-    private val path get() = File(checkNotNull(directory), "keycard-identities")
-    private val backup get() = File(checkNotNull(directory), "keycard-identities.bak")
-    private val pending get() = File(checkNotNull(directory), "keycard-identities.pending")
+    private val path get() = File(checkNotNull(directory), "card-identities")
+    private val backup get() = File(checkNotNull(directory), "card-identities.bak")
+    private val pending get() = File(checkNotNull(directory), "card-identities.pending")
     private val atomic get() = AtomicFile(path)
 
     override fun read(): ByteArray? {
@@ -68,106 +132,168 @@ internal class AndroidRegistryFile(private val directory: File?) : RegistryFile 
 }
 
 private const val MAX_RECORDS = 128
-private const val RECORD_SIZE = 34
-private const val CHECKSUM_SIZE = 32
-private const val MAX_REGISTRY_BYTES = 3 + MAX_RECORDS * RECORD_SIZE + CHECKSUM_SIZE
-private const val VERSION: Byte = 1
+private const val RECORD_SIZE = 35
+private const val MAC_SIZE = 32
+private const val MAX_REGISTRY_BYTES = 3 + MAX_RECORDS * RECORD_SIZE + MAC_SIZE
+private const val VERSION: Byte = 2
+private const val MODEL_KEYCARD4: Byte = 1
+private const val MODEL_SATOCHIP_V0_12: Byte = 2
+private const val MODEL_SATOCHIP_V0_16: Byte = 3
 private const val SOURCE_BACKUP: Byte = 1
 private const val SOURCE_NFC: Byte = 2
+private const val SOURCE_FIRST_USE: Byte = 3
 
-enum class KeycardRecordSource { BACKUP, NFC_SETUP }
+enum class KeycardRecordSource { BACKUP, NFC_SETUP, FIRST_USE_CONFIRMED }
 
-data class KeycardRecord(val key: ByteArray, val source: KeycardRecordSource = KeycardRecordSource.BACKUP) {
+data class KeycardRecord(
+    val key: ByteArray,
+    val source: KeycardRecordSource = KeycardRecordSource.BACKUP,
+    val model: CardModel = CardModel.KEYCARD4,
+) {
     val keyHex: String get() = key.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    val fingerprint: String get() = java.security.MessageDigest.getInstance("SHA-256").digest(key)
+    val fingerprint: String get() = MessageDigest.getInstance("SHA-256").digest(key)
         .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
 
-/** Stores public card identities; invalid files never become an empty registry. */
-class KeycardRegistry internal constructor(private val file: RegistryFile, private val journal: KeycardSetupJournal? = null) {
-    fun read(): List<KeycardRecord> {
+/**
+ * Stores hardware-authenticated public card identities for Keycard and Satochip.
+ * Corrupted records, MAC mismatches or unavailable Keystore keys fail closed and
+ * never degrade into an empty registry.
+ */
+class KeycardRegistry internal constructor(
+    private val file: RegistryFile,
+    private val mac: RegistryMacProvider,
+    private val journal: KeycardSetupJournal? = null,
+) {
+    internal constructor(file: RegistryFile, journal: KeycardSetupJournal? = null) :
+        this(file, AndroidKeystoreMacProvider(), journal)
+
+    fun read(): List<KeycardRecord> = readFor(CardModel.KEYCARD4)
+
+    fun readAll(): List<KeycardRecord> {
         val pending = journal?.read()?.copyOfRange(0, 33)
-        return readRecords().filterNot { pending != null && it.key.contentEquals(pending) }
+        return readRecords().filterNot { record ->
+            record.model == CardModel.KEYCARD4 && pending != null && record.key.contentEquals(pending)
+        }
     }
+
+    fun readFor(model: CardModel): List<KeycardRecord> = readAll().filter { it.model == model }
+
+    fun readSatochip(): List<SatochipRegistration> = readAll()
+        .filter { it.model == CardModel.SATOCHIP_V0_12 || it.model == CardModel.SATOCHIP_V0_16 }
+        .map { SatochipRegistration(it.model, it.key.copyOf()) }
 
     private fun readRecords(): List<KeycardRecord> {
         val bytes = file.read() ?: return emptyList()
-        require(bytes.size >= 3 + CHECKSUM_SIZE && bytes[0] == VERSION)
+        require(bytes.size >= 3 + MAC_SIZE && bytes[0] == VERSION)
         val count = ((bytes[1].toInt() and 0xff) shl 8) or (bytes[2].toInt() and 0xff)
         val payloadSize = 3 + count * RECORD_SIZE
-        require(count <= MAX_RECORDS && bytes.size == payloadSize + CHECKSUM_SIZE)
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes.copyOf(payloadSize))
-        require(java.security.MessageDigest.isEqual(digest, bytes.copyOfRange(payloadSize, bytes.size)))
+        require(count <= MAX_RECORDS && bytes.size == payloadSize + MAC_SIZE)
+        require(mac.verify(bytes.copyOf(payloadSize), bytes.copyOfRange(payloadSize, bytes.size))) {
+            "Card registry MAC verification failed"
+        }
         val records = (0 until count).map { index ->
             val offset = 3 + index * RECORD_SIZE
-            val key = bytes.copyOfRange(offset, offset + 33)
-            val source = when (bytes[offset + 33]) {
+            val model = when (bytes[offset]) {
+                MODEL_KEYCARD4 -> CardModel.KEYCARD4
+                MODEL_SATOCHIP_V0_12 -> CardModel.SATOCHIP_V0_12
+                MODEL_SATOCHIP_V0_16 -> CardModel.SATOCHIP_V0_16
+                else -> error("Unknown card model")
+            }
+            val key = bytes.copyOfRange(offset + 1, offset + 34)
+            val source = when (bytes[offset + 34]) {
                 SOURCE_BACKUP -> KeycardRecordSource.BACKUP
                 SOURCE_NFC -> KeycardRecordSource.NFC_SETUP
+                SOURCE_FIRST_USE -> KeycardRecordSource.FIRST_USE_CONFIRMED
                 else -> error("Unknown registration source")
             }
-            keycardIdentityBackup(key)
-            KeycardRecord(key, source)
+            validatePublicKey(model, key)
+            KeycardRecord(key, source, model)
         }
-        require(records.map { it.keyHex }.distinct().size == records.size)
+        require(records.map { it.model to it.keyHex }.distinct().size == records.size)
         return records
     }
 
-    fun addFromBackup(key: ByteArray) {
-        add(key, KeycardRecordSource.BACKUP)
+    fun addFromBackup(key: ByteArray, model: CardModel = CardModel.KEYCARD4) {
+        add(model, key, KeycardRecordSource.BACKUP)
+    }
+
+    fun addSatochipConfirmed(model: CardModel, key: ByteArray, source: KeycardRecordSource) {
+        require(model == CardModel.SATOCHIP_V0_12 || model == CardModel.SATOCHIP_V0_16)
+        add(model, key, source)
     }
 
     fun addFromNfc(key: ByteArray) {
         keycardIdentityBackup(key)
         val pending = journal?.read()
         require(pending != null && pending.copyOfRange(0, 33).contentEquals(key))
-        val existing = readRecords().singleOrNull { it.key.contentEquals(key) }
+        val existing = readRecords().singleOrNull { it.model == CardModel.KEYCARD4 && it.key.contentEquals(key) }
         if (existing != null) {
             require(existing.source == KeycardRecordSource.NFC_SETUP)
             return
         }
-        add(key, KeycardRecordSource.NFC_SETUP)
+        add(CardModel.KEYCARD4, key, KeycardRecordSource.NFC_SETUP)
     }
 
-    private fun add(key: ByteArray, source: KeycardRecordSource) {
-        keycardIdentityBackup(key)
+    private fun add(model: CardModel, key: ByteArray, source: KeycardRecordSource) {
+        validatePublicKey(model, key)
         journal?.read()
         val records = readRecords()
-        require(records.size < MAX_RECORDS && records.none { it.key.contentEquals(key) })
-        write(records + KeycardRecord(key.copyOf(), source))
+        require(
+            records.size < MAX_RECORDS &&
+                records.none { it.model == model && it.key.contentEquals(key) },
+        )
+        write(records + KeycardRecord(key.copyOf(), source, model))
     }
 
-    fun delete(key: ByteArray) {
+    fun delete(key: ByteArray, model: CardModel? = null) {
         journal?.read()
         val records = readRecords()
-        require(records.any { it.key.contentEquals(key) })
-        write(records.filterNot { it.key.contentEquals(key) })
+        val matches: (KeycardRecord) -> Boolean = { record ->
+            record.key.contentEquals(key) && (model == null || record.model == model)
+        }
+        require(records.any(matches))
+        write(records.filterNot(matches))
     }
 
     fun reset() {
-        file.reset(encode(emptyList()))
+        file.reset(encode(emptyList(), allowNewKey = true))
     }
 
     private fun write(records: List<KeycardRecord>) {
-        file.write(encode(records))
+        file.write(encode(records, allowNewKey = false))
     }
 
-    private fun encode(records: List<KeycardRecord>): ByteArray {
+    private fun validatePublicKey(model: CardModel, key: ByteArray) {
+        when (model) {
+            CardModel.KEYCARD4 -> keycardIdentityBackup(key)
+            CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> satochipIdentityBackup(model, key)
+        }
+    }
+
+    private fun encode(records: List<KeycardRecord>, allowNewKey: Boolean): ByteArray {
         val payloadSize = 3 + records.size * RECORD_SIZE
-        val bytes = ByteArray(payloadSize + CHECKSUM_SIZE)
+        val bytes = ByteArray(payloadSize + MAC_SIZE)
         bytes[0] = VERSION
         bytes[1] = (records.size shr 8).toByte()
         bytes[2] = records.size.toByte()
         records.forEachIndexed { index, record ->
             val offset = 3 + index * RECORD_SIZE
-            record.key.copyInto(bytes, offset)
-            bytes[offset + 33] = when (record.source) {
+            bytes[offset] = when (record.model) {
+                CardModel.KEYCARD4 -> MODEL_KEYCARD4
+                CardModel.SATOCHIP_V0_12 -> MODEL_SATOCHIP_V0_12
+                CardModel.SATOCHIP_V0_16 -> MODEL_SATOCHIP_V0_16
+            }
+            record.key.copyInto(bytes, offset + 1)
+            bytes[offset + 34] = when (record.source) {
                 KeycardRecordSource.BACKUP -> SOURCE_BACKUP
                 KeycardRecordSource.NFC_SETUP -> SOURCE_NFC
+                KeycardRecordSource.FIRST_USE_CONFIRMED -> SOURCE_FIRST_USE
             }
         }
-        java.security.MessageDigest.getInstance("SHA-256").digest(bytes.copyOf(payloadSize))
-            .copyInto(bytes, payloadSize)
+        val tag = mac.sign(bytes.copyOf(payloadSize), allowNewKey)
+        require(tag.size == MAC_SIZE)
+        tag.copyInto(bytes, payloadSize)
         return bytes
     }
 }

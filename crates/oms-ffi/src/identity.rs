@@ -212,7 +212,11 @@ impl CardTapAuthorization {
         Arc::new(Self {
             authorization: Mutex::new(Some(authorization)),
             operation: Mutex::new(()),
-            identity: CardIdentity::Satochip { model, authentikey },
+            identity: CardIdentity::Satochip {
+                model,
+                authentikey,
+                unknown: false,
+            },
             pin: Mutex::new(pin),
         })
     }

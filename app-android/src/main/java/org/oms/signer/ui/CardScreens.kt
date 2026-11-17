@@ -39,6 +39,7 @@ import kotlinx.coroutines.delay
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
+import org.oms.signer.bindings.SatochipIdentityStatus
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
@@ -52,7 +53,10 @@ import org.oms.signer.session.cardFirstTapSummary
 import org.oms.signer.session.cardLockedTapDetails
 import org.oms.signer.session.cardLockedTapSummary
 import org.oms.signer.session.cardNfcMessage
+import org.oms.signer.session.cardProtocolLabel
 import org.oms.signer.session.keycardIdentityMessage
+import org.oms.signer.session.satochipIdentityMessage
+import org.oms.signer.session.satochipProbeTapDetails
 
 /**
  * PIN-only keypad. It never creates a text field, String value, or saveable secret state. After
@@ -180,40 +184,76 @@ import org.oms.signer.session.keycardIdentityMessage
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
 
 @Composable internal fun KeycardIdentityScreen(state: HostState, session: SessionController, nfc: NfcReaderState) {
-    val status = state.keycardIdentityStatus
+    val model = session.selectedCardModel
+    val keycard = model == CardModel.KEYCARD4
+    val keycardStatus = state.keycardIdentityStatus
+    val satochipStatus = state.satochipIdentityStatus
     val verifyOnly = state.keycardVerifyOnly
-    val canConfirm = !verifyOnly && status == KeycardIdentityStatus.REGISTERED && !state.keycardRecovering
+    val registered = if (keycard) keycardStatus == KeycardIdentityStatus.REGISTERED else satochipStatus == SatochipIdentityStatus.REGISTERED
+    val canConfirm = !verifyOnly && registered && !state.keycardRecovering
+    val satochip012Unregistered = !keycard && !verifyOnly && !state.keycardRecovering &&
+        satochipStatus == SatochipIdentityStatus.UNREGISTERED_V0_12
+    val canScanBackup = !keycard && !verifyOnly && !state.keycardRecovering &&
+        satochipStatus in setOf(SatochipIdentityStatus.UNREGISTERED_V0_16, SatochipIdentityStatus.UNREGISTERED_V0_12)
     Page(centerBody = state.cardWaitingForTap, foot = {
         if (canConfirm) {
             Primary("继续选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
-                onClick = session::confirmKeycardIdentity)
+                onClick = session::confirmCardIdentity)
         }
         if (!verifyOnly && state.keycardCanAcceptRisk) {
             Primary("接受风险并选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
-                onClick = session::acceptUnknownKeycardRisk)
+                onClick = session::acceptUnknownCardRisk)
         }
-        Ghost(if (!verifyOnly && (state.cardWaitingForTap || canConfirm || state.keycardCanAcceptRisk)) "取消" else "返回",
+        if (satochip012Unregistered) {
+            Primary("从 PIGEON-SC1 备份导入登记", enabled = !state.busy, onClick = session::scanBackupFromProbe)
+            Ghost("高风险：确认在安全环境，直接输入 PIN 试探", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                onClick = session::acceptUnregisteredSatochip012Fallback)
+        } else if (canScanBackup) {
+            Ghost("扫描 PIGEON-SC1 备份导入", enabled = !state.busy, onClick = session::scanBackupFromProbe)
+        }
+        Ghost(if (!verifyOnly && (state.cardWaitingForTap || canConfirm || state.keycardCanAcceptRisk || satochip012Unregistered)) "取消" else "返回",
             onClick = session::cancelCardIdentityFlow)
     }) {
         if (state.cardWaitingForTap) {
-            TapWaiting(if (state.keycardRecovering) "核对备份中的完整公钥，不会读取或发送 PIN。" else "这次贴卡只核验卡片身份，不会读取或发送 PIN。", title = "首次贴卡",
-                animate = state.foreground && !state.endConfirmation)
-        } else {
-            Title(if (verifyOnly) "卡片身份核验" else "Keycard 身份核验")
-            val issuer = when (status) {
-                KeycardIdentityStatus.OFFICIAL_CANDIDATE -> "证书匹配官方候选，尚未启用此证书授权。"
-                KeycardIdentityStatus.TEST_CERTIFICATE -> "证书匹配测试签发者。"
-                KeycardIdentityStatus.UNKNOWN_ISSUER -> "证书签发者未知。"
-                else -> null
+            val prompt = when {
+                state.keycardRecovering -> "核对备份中的完整公钥，不会读取或发送 PIN。"
+                keycard -> "这次贴卡只核验卡片身份，不会读取或发送 PIN。"
+                else -> "这次贴卡只识别卡片版本并核对身份，不会读取或发送 PIN。"
             }
-            Sub(state.cardMessage ?: (if (verifyOnly) issuer else status?.let(::keycardIdentityMessage))
-                ?: "本次未取得可验证的卡片身份。")
-            if (verifyOnly) state.keycardVerifiedKey?.let { key ->
-                Tiny("完整身份公钥")
-                Tiny(key.chunked(22).joinToString("\n"), mono = true)
+            TapWaiting(prompt, title = "首次贴卡",
+                animate = state.foreground && !state.endConfirmation)
+            if (!keycard && !state.keycardRecovering && !verifyOnly) {
+                HintCard("零 PIN 身份探测", details = satochipProbeTapDetails(), fontSize = 15.sp)
+            }
+        } else {
+            Title(if (verifyOnly) "卡片身份核验" else if (keycard) "Keycard 身份核验" else "Satochip 身份核验")
+            if (!keycard && !state.keycardRecovering && (satochipStatus != null || verifyOnly)) {
+                cardProtocolLabel(model)?.let { Tiny("识别版本：$it") }
+            }
+            if (keycard) {
+                val issuer = when (keycardStatus) {
+                    KeycardIdentityStatus.OFFICIAL_CANDIDATE -> "证书匹配官方候选，尚未启用此证书授权。"
+                    KeycardIdentityStatus.TEST_CERTIFICATE -> "证书匹配测试签发者。"
+                    KeycardIdentityStatus.UNKNOWN_ISSUER -> "证书签发者未知。"
+                    else -> null
+                }
+                Sub(state.cardMessage ?: (if (verifyOnly) issuer else keycardStatus?.let(::keycardIdentityMessage))
+                    ?: "本次未取得可验证的卡片身份。")
+            } else {
+                Sub(state.cardMessage ?: satochipStatus?.let(::satochipIdentityMessage) ?: "本次未取得可验证的卡片身份。")
+            }
+            if (verifyOnly || (!keycard && satochipStatus == SatochipIdentityStatus.UNREGISTERED_V0_16)) {
+                state.keycardVerifiedKey?.let { key ->
+                    Tiny("完整身份公钥")
+                    Tiny(key.chunked(22).joinToString("\n"), mono = true)
+                }
             }
             state.keycardMatchedRecord?.let { record ->
-                val source = if (record.source == KeycardRecordSource.BACKUP) "独立可信备份" else "本机 NFC 初始化"
+                val source = when (record.source) {
+                    KeycardRecordSource.BACKUP -> "独立可信备份"
+                    KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
+                    KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
+                }
                 Tiny("卡片标识 ${record.fingerprint}，登记来源：$source。身份标识不同于钱包指纹。")
             }
             if (verifyOnly) {
@@ -223,9 +263,14 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             }
             if (!verifyOnly && state.keycardCanAcceptRisk) {
                 HintCard("如果这张卡是冒充的，对方可能读到 PIN，或提供由对方控制的钱包。", kind = HintKind.DANGER)
-                Sub("仅在本次会话使用卡内已有的钱包。手机不会登记这张卡，也不会保留 PIN。")
+                Sub(if (keycard) "仅在本次会话使用卡内已有的钱包。手机不会登记这张卡，也不会保留 PIN。"
+                    else "尚未启用官方 CA 验证；自刷卡如无备份，请手动核对卡片或仅在可信环境临时使用。手机不会自动登记这张卡，也不会在贴卡间保留 PIN。")
                 Tiny("请先移开卡片，选择账户后再输入 PIN 并贴回同一张卡。")
-            } else if (!verifyOnly && (status == KeycardIdentityStatus.TEST_CERTIFICATE || status == KeycardIdentityStatus.UNKNOWN_ISSUER)) {
+            } else if (!verifyOnly && satochip012Unregistered) {
+                HintCard("按 Satochip 0.12 协议限制，发送 PIN 前无法得知 Authentikey。若存在中继/假卡，输入 PIN 可能直接暴露 PIN 或误信假钱包。",
+                    kind = HintKind.DANGER)
+                Sub("仅推荐先从独立可信 PIGEON-SC1 备份导入登记；只有确认处于绝对安全环境且没有备份时才使用 PIN 试探。手机不会自动登记，也不会在贴卡间保留 PIN。")
+            } else if (keycard && !verifyOnly && (keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE || keycardStatus == KeycardIdentityStatus.UNKNOWN_ISSUER)) {
                 Tiny("卡片须已设置 PIN 且有已有钱包，才能在本次会话使用。")
             }
         }
@@ -239,10 +284,10 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     firstUse: Boolean,
 ) {
     val model = session.selectedCardModel
-    LaunchedEffect(model, state.keycardPinAllowed) {
-        if (firstUse && model == CardModel.KEYCARD4 && state.keycardPinAllowed) {
+    LaunchedEffect(model, state.keycardPinAllowed, state.satochipFirstUseFallback) {
+        if (firstUse && state.keycardPinAllowed && !state.satochipFirstUseFallback) {
             while (true) {
-                session.checkKeycardConfirmation()
+                session.checkCardProbeConfirmation()
                 delay(1000)
             }
         }
@@ -294,13 +339,16 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 if (!firstUse && !state.cardMode && model != CardModel.KEYCARD4)
                     Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
                 HintCard(summary, details = details,
-                    kind = if (firstUse && model != CardModel.KEYCARD4) HintKind.DANGER else HintKind.INFO, fontSize = 16.sp)
+                    kind = if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.satochipFirstUseFallback) HintKind.DANGER else HintKind.INFO, fontSize = 16.sp)
             },
             waiting = {
-                TapWaiting(tapMessage, title = if (firstUse && model != CardModel.KEYCARD4) "贴卡验证" else "重新贴卡",
-                    instruction = if (model == CardModel.KEYCARD4) "贴回同一张 Keycard，保持不动。手机会再次核对卡片公钥。"
-                    else if (firstUse) "贴回刚才识别的卡片，保持不动。"
-                    else "贴回本会话已核对的同一张卡。",
+                TapWaiting(tapMessage, title = if (firstUse && state.satochipFirstUseFallback) "贴卡验证" else "重新贴卡",
+                    instruction = when {
+                        model == CardModel.KEYCARD4 -> "贴回同一张 Keycard，保持不动。手机会再次核对卡片公钥。"
+                        firstUse && !state.satochipFirstUseFallback -> "贴回刚才核对过的同一张 Satochip，保持不动。手机会再次核对卡片公钥。"
+                        firstUse -> "贴回刚才识别的卡片，保持不动。"
+                        else -> "贴回本会话已核对的同一张卡。"
+                    },
                     animate = state.foreground && !state.endConfirmation)
             },
         )
@@ -312,6 +360,10 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     Page(foot = {
         Primary(if (reference == null) "一致，建立钱包" else "继续使用此钱包",
             enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
+        if (state.satochipCanRegisterOnFingerprint && !state.satochipRegisteredNotice) {
+            Ghost("确认指纹无误，登记为本机可信卡", enabled = !state.busy,
+                onClick = session::registerCurrentSatochipIdentity)
+        }
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
         if (reference == null) Sub("请与备份记录或桌面钱包中的指纹核对。")
@@ -328,6 +380,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 it.firstReceiveAddress?.let { address -> KeyValue("收款地址 0", address) }
             }
         }
+        if (state.satochipRegisteredNotice) {
+            HintCard("已将该 Satochip 登记为本机可信卡。下次起可先零 PIN 核验身份；跨手机备份请到「身份管理」导出。",
+                kind = HintKind.INFO)
+        }
+        state.cardMessage?.let { HintCard(it, kind = HintKind.DANGER) }
         if (reference == null) Tiny("账户已读取，可以移开卡片。确认指纹一致后进入钱包。", center = true)
         else Tiny("可以移开卡片。没有独立参照也可继续，应用不会将此钱包标为已核验。", center = true)
     }

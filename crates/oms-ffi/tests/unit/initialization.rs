@@ -114,6 +114,9 @@ impl InitializationCard for FakeCard {
             InitializationProgress::AwaitingRiskConfirmation,
         )
     }
+    fn identity_public_key(&self) -> Option<Vec<u8>> {
+        None
+    }
     fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
         if !accepted {
             self.advance(

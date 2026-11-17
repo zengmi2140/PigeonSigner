@@ -1328,3 +1328,83 @@ fn initialization_inspect_auto_rejects_an_unknown_shape() {
     );
     assert!(!card.is_connected());
 }
+
+#[test]
+fn seed_import_to_substituted_satochip_is_rejected_before_pin_or_seed() {
+    let wrong_expected: [u8; 33] = bytes(&serde_json::json!(
+        "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+    ))
+    .try_into()
+    .expect("valid key");
+
+    // 0.12 NeedsSeed card whose handshake Authentikey differs from the locked expected_authentikey.
+    let v012_handshake = {
+        let v: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../test-vectors/satochip/crypto-vectors.json"
+        ))
+        .unwrap();
+        bytes(&v["handshake"]["response_payload"])
+    };
+    let substituted_012 = Arc::new(ScriptCard::new(vec![
+        Step::empty(0xA4),
+        Step::ok(0x3C, status("setup_unseeded")),
+        Step::ok(0x81, v012_handshake.clone()),
+    ]));
+    let session = InitializationSession::new_for_profile_with_expected_identity(
+        Zeroizing::new([0x42u8; 64]),
+        SecretPin::new(b"123456".to_vec()).unwrap(),
+        InitializationPinKind::Existing,
+        expected(),
+        crate::CardProfile::V0_12,
+        Some(wrong_expected),
+    )
+    .expect("valid expected key");
+    let err = session
+        .connect(substituted_012.clone())
+        .expect_err("substituted 0.12 card must be rejected before PIN/seed");
+    assert_eq!(
+        err,
+        InitializationError::Backend(SatochipError::IdentityMismatch)
+    );
+    assert!(
+        substituted_012.commands().iter().all(|cmd| cmd[1] != 0x82),
+        "must not send encrypted PIN, SETUP or IMPORT_SEED to substituted card"
+    );
+    assert!(!substituted_012.is_connected());
+
+    // 0.16 setup inspect + probe without PIN works even before setup.
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/init-vectors.json"
+    ))
+    .unwrap();
+    let signer_vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .unwrap();
+    let v016_key: [u8; 33] =
+        bytes(&signer_vectors["identity"]["authentikey_public_key_compressed"])
+            .try_into()
+            .unwrap();
+    let blank_v016 = ScriptCard::new(vec![
+        Step::ok(0xA4, bytes(&vectors["status"]["blank"])),
+        Step::ok(
+            0x81,
+            bytes(&signer_vectors["channels"]["first_tap"]["response_hex"]),
+        ),
+    ]);
+    let (profile, state, probe) = crate::inspect_initialization_card_with_identity(
+        &blank_v016,
+        None,
+        &[(crate::CardProfile::V0_16, v016_key)],
+    )
+    .expect("0.16 inspect with identity probe succeeds without PIN");
+    assert_eq!(profile, crate::CardProfile::V0_16);
+    assert_eq!(state, InitializationCardState::NeedsSetup);
+    assert_eq!(
+        probe,
+        crate::InitializationIdentityProbe::Matched {
+            authentikey: v016_key
+        }
+    );
+    assert!(blank_v016.commands().iter().all(|cmd| cmd[1] != 0x82));
+}

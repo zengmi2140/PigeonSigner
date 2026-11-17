@@ -596,29 +596,85 @@ private fun checkCredentialFlow() {
     cancel.close()
 }
 
+internal class TestRegistryMacProvider : RegistryMacProvider {
+    var keyBytes: ByteArray = ByteArray(32) { (it + 1).toByte() }
+    var keyMissing: Boolean = false
+    var failVerify: Boolean = false
+
+    override fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray {
+        if (allowNewKey) {
+            keyMissing = false
+            keyBytes = ByteArray(32) { (it + 7).toByte() }
+        }
+        check(!keyMissing) { "Keystore key missing" }
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))
+        return mac.doFinal(payload)
+    }
+
+    override fun verify(payload: ByteArray, tag: ByteArray): Boolean {
+        if (failVerify || keyMissing || tag.size != 32) return false
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))
+        return java.security.MessageDigest.isEqual(mac.doFinal(payload), tag)
+    }
+}
+
 fun main() = runBlocking {
     val file = MemoryRegistryFile()
-    val registry = KeycardRegistry(file)
+    val mac = TestRegistryMacProvider()
+    val registry = KeycardRegistry(file, mac)
     val backup = "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f"
     val key = org.oms.signer.bindings.parseKeycardIdentityBackup(backup)
     check(registry.read().isEmpty())
     registry.addFromBackup(key)
     check(registry.read().single().key.contentEquals(key))
     check(runCatching { registry.addFromBackup(key) }.isFailure)
+
+    // Unified Satochip registration alongside Keycard in the same authenticated store
+    val scKey = org.oms.signer.bindings.parseSatochipIdentityBackup(
+        org.oms.signer.bindings.satochipIdentityBackup(
+            CardModel.SATOCHIP_V0_16,
+            hex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"),
+        )
+    ).identityPublicKey
+    check(runCatching {
+        registry.addSatochipConfirmed(
+            CardModel.SATOCHIP_V0_16,
+            byteArrayOf(0x02) + ByteArray(31) { 0x11 } + byteArrayOf(0x01),
+            KeycardRecordSource.NFC_SETUP,
+        )
+    }.isFailure)
+    registry.addSatochipConfirmed(CardModel.SATOCHIP_V0_12, key, KeycardRecordSource.FIRST_USE_CONFIRMED)
+    registry.addSatochipConfirmed(CardModel.SATOCHIP_V0_16, scKey, KeycardRecordSource.NFC_SETUP)
+    check(registry.read().single().key.contentEquals(key))
+    check(registry.readFor(CardModel.SATOCHIP_V0_12).single().source == KeycardRecordSource.FIRST_USE_CONFIRMED)
+    check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == KeycardRecordSource.NFC_SETUP)
+    check(registry.readSatochip().size == 2)
+    registry.delete(scKey, CardModel.SATOCHIP_V0_16)
+    registry.delete(key, CardModel.SATOCHIP_V0_12)
+    check(registry.readSatochip().isEmpty() && registry.read().single().key.contentEquals(key))
+
+    // SEC-06: unkeyed SHA-256 reseal and missing Keystore key fail closed and never mint a replacement key
     val valid = requireNotNull(file.bytes).copyOf()
-    fun reseal(bytes: ByteArray): ByteArray {
+    fun resealUnkeyedSha256(bytes: ByteArray): ByteArray {
         val payloadSize = bytes.size - 32
         java.security.MessageDigest.getInstance("SHA-256").digest(bytes.copyOf(payloadSize)).copyInto(bytes, payloadSize)
         return bytes
     }
-    for (bad in listOf(valid.copyOf(valid.size - 1), valid + 0, valid.copyOf().apply { this[0] = 2 },
+    for (bad in listOf(valid.copyOf(valid.size - 1), valid + 0, valid.copyOf().apply { this[0] = 1 },
         valid.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() },
-        reseal(valid.copyOf().apply { this[36] = 3 }),
-        reseal(valid.copyOf().apply { fill(0, 3, 36) }))) {
+        resealUnkeyedSha256(valid.copyOf()),
+        resealUnkeyedSha256(valid.copyOf().apply { this[37] = 3 }),
+        resealUnkeyedSha256(valid.copyOf().apply { fill(0, 3, 38) }))) {
         file.bytes = bad
         check(runCatching { registry.read() }.isFailure)
     }
     file.bytes = valid
+    mac.keyMissing = true
+    check(runCatching { registry.read() }.isFailure)
+    check(runCatching { registry.addFromBackup(scKey, CardModel.SATOCHIP_V0_16) }.isFailure)
+    mac.keyMissing = false
     file.failRead = true
     check(runCatching { registry.read() }.isFailure)
     file.failRead = false
@@ -630,10 +686,11 @@ fun main() = runBlocking {
     check(registry.read().isEmpty())
     file.bytes = byteArrayOf(1, 2, 3)
     check(runCatching { registry.read() }.isFailure)
+    mac.keyMissing = true
     registry.reset()
-    check(registry.read().isEmpty())
+    check(!mac.keyMissing && registry.read().isEmpty())
     val journal = MemorySetupJournal()
-    val guarded = KeycardRegistry(file, journal)
+    val guarded = KeycardRegistry(file, mac, journal)
     val certificate = key + ByteArray(65)
     journal.begin(certificate)
     guarded.addFromNfc(key)
@@ -643,7 +700,7 @@ fun main() = runBlocking {
     guarded.delete(key)
     val setupHost = SetupTestHost()
     val setupJournal = MemorySetupJournal()
-    val setupRegistry = KeycardRegistry(file, setupJournal)
+    val setupRegistry = KeycardRegistry(file, mac, setupJournal)
     val setupPort = SetupTestPort(certificate).apply { lostResponse = true }
     val setup = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { setupPort },
         verify = { _, _ -> KeycardSetupStatus(false, false) })
@@ -720,7 +777,7 @@ fun main() = runBlocking {
         testKey.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
         val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
         val lifecycleJournal = MemorySetupJournal()
-        val lifecycleRegistry = KeycardRegistry(MemoryRegistryFile(), lifecycleJournal)
+        val lifecycleRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), lifecycleJournal)
         var exited = false
         val lifecycle = SessionController(true, dispatcher = dispatcher, exitProcess = { exited = true },
             keycardRegistry = lifecycleRegistry, keycardSetupJournal = lifecycleJournal)
@@ -733,7 +790,7 @@ fun main() = runBlocking {
         withTimeout(5000) { while (!exited) delay(1) }
         check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
         val preflightFile = MemoryRegistryFile().also { it.failRead = true }
-        val preflightRegistry = KeycardRegistry(preflightFile, MemorySetupJournal())
+        val preflightRegistry = KeycardRegistry(preflightFile, TestRegistryMacProvider(), MemorySetupJournal())
         val preflight = SessionController(true, dispatcher = dispatcher, exitProcess = {},
             keycardRegistry = preflightRegistry, keycardSetupJournal = MemorySetupJournal())
         preflight.showCardTypes()
@@ -748,7 +805,7 @@ fun main() = runBlocking {
         preflight.beginKeycardSetup()
         check(preflight.state.value.page == HostPage.KEYCARD_SETUP && preflight.state.value.keycardSetup != null)
         val credentialJournal = MemorySetupJournal()
-        val credentialRegistry = KeycardRegistry(MemoryRegistryFile(), credentialJournal)
+        val credentialRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), credentialJournal)
         credentialRegistry.addFromBackup(key)
         var credentialExited = false
         val credentialLifecycle = SessionController(true, dispatcher = dispatcher,

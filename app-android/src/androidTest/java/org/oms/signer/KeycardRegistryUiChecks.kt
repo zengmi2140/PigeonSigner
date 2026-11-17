@@ -21,7 +21,7 @@ fun checkKeycardRegistryUi(test: Instrumentation): String {
     val registry = KeycardRegistry(AndroidRegistryFile(context.noBackupFilesDir))
     check(registry.read().none { it.key.contentEquals(key) })
     registry.addFromBackup(key)
-    val pending = java.io.File(context.noBackupFilesDir, "keycard-identities.pending")
+    val pending = java.io.File(context.noBackupFilesDir, "card-identities.pending")
     check(pending.createNewFile())
     try { check(runCatching { registry.read() }.isFailure) } finally { check(pending.delete()) }
     try {
@@ -62,7 +62,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     ui.click("确认删除本机记录")
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY && registry.read().none { it.key.contentEquals(key) } }
     check(nfc.discover == null)
-    val pending = java.io.File(context.noBackupFilesDir, "keycard-identities.pending")
+    val pending = java.io.File(context.noBackupFilesDir, "card-identities.pending")
     check(pending.createNewFile())
     test.runOnMainSync { host.showKeycardRegistry() }
     ui.click("重建登记库")

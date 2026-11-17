@@ -87,6 +87,67 @@ pub enum InitializationError {
     RiskDeclined,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitializationIdentityProbe {
+    /// Card is already seeded; handshake probing was skipped.
+    AlreadySeeded,
+    /// Card matched a candidate Authentikey in the caller's registry without sending a PIN.
+    Matched { authentikey: [u8; 33] },
+    /// 0.16 recovered a handshake Authentikey that is not yet in the registry.
+    UnregisteredV0_16 { authentikey: [u8; 33] },
+    /// 0.12 did not match any registered key and cannot expose its key before PIN.
+    UnregisteredV0_12,
+}
+
+/// One read-only initialization inspect plus zero-PIN handshake identity probe.
+/// Never sends PIN or writes to the card; always closes `channel`.
+pub fn inspect_initialization_card_with_identity(
+    channel: &dyn CardChannel,
+    expected_profile: Option<CardProfile>,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<
+    (
+        CardProfile,
+        InitializationCardState,
+        InitializationIdentityProbe,
+    ),
+    InitializationError,
+> {
+    for (_, bytes) in registered {
+        if let Err(error) = crate::backup::parse_compressed_public_key(bytes) {
+            channel.close();
+            return Err(error.into());
+        }
+    }
+    let result = (|| {
+        let (status, state) = read_status_state(channel, expected_profile)?;
+        if state == InitializationCardState::Seeded {
+            return Ok((
+                status.profile,
+                state,
+                InitializationIdentityProbe::AlreadySeeded,
+            ));
+        }
+        let mut random = SystemRandom;
+        let outcome =
+            crate::signer::probe_identity_for_status(channel, &mut random, &status, registered)?;
+        let identity_probe = match outcome {
+            crate::SatochipProbeOutcome::Matched { authentikey, .. } => {
+                InitializationIdentityProbe::Matched { authentikey }
+            }
+            crate::SatochipProbeOutcome::UnregisteredV0_16 { authentikey } => {
+                InitializationIdentityProbe::UnregisteredV0_16 { authentikey }
+            }
+            crate::SatochipProbeOutcome::UnregisteredV0_12 => {
+                InitializationIdentityProbe::UnregisteredV0_12
+            }
+        };
+        Ok((status.profile, state, identity_probe))
+    })();
+    channel.close();
+    result
+}
+
 /// Public expectations supplied by the Rust assembly layer, independently of the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpectedCardAccount {
@@ -114,6 +175,7 @@ struct State {
 /// platform-defined (PC/SC may wait for its in-flight call).
 pub struct InitializationSession {
     expected: Option<ExpectedCardAccount>,
+    expected_authentikey: Option<PublicKey>,
     profile: CardProfile,
     card_random: Mutex<Option<CardRandom>>,
     pin_kind: InitializationPinKind,
@@ -141,12 +203,27 @@ impl InitializationSession {
         expected: ExpectedCardAccount,
         profile: CardProfile,
     ) -> Result<Self, InitializationError> {
+        Self::new_for_profile_with_expected_identity(seed, pin, pin_kind, expected, profile, None)
+    }
+
+    pub fn new_for_profile_with_expected_identity(
+        seed: Zeroizing<[u8; 64]>,
+        pin: SecretPin,
+        pin_kind: InitializationPinKind,
+        expected: ExpectedCardAccount,
+        profile: CardProfile,
+        expected_authentikey: Option<[u8; 33]>,
+    ) -> Result<Self, InitializationError> {
         validate_expected(&expected)?;
+        let expected_authentikey = expected_authentikey
+            .map(|bytes| crate::backup::parse_compressed_public_key(&bytes))
+            .transpose()?;
         Ok(Self::create(
             pin,
             pin_kind,
             Some(seed),
             Some(expected),
+            expected_authentikey,
             profile,
         ))
     }
@@ -161,7 +238,26 @@ impl InitializationSession {
         pin_kind: InitializationPinKind,
         profile: CardProfile,
     ) -> Self {
-        Self::create(pin, pin_kind, None, None, profile)
+        Self::create(pin, pin_kind, None, None, None, profile)
+    }
+
+    pub fn new_setup_for_profile_with_expected_identity(
+        pin: SecretPin,
+        pin_kind: InitializationPinKind,
+        profile: CardProfile,
+        expected_authentikey: Option<[u8; 33]>,
+    ) -> Result<Self, InitializationError> {
+        let expected_authentikey = expected_authentikey
+            .map(|bytes| crate::backup::parse_compressed_public_key(&bytes))
+            .transpose()?;
+        Ok(Self::create(
+            pin,
+            pin_kind,
+            None,
+            None,
+            expected_authentikey,
+            profile,
+        ))
     }
 
     fn create(
@@ -169,10 +265,12 @@ impl InitializationSession {
         pin_kind: InitializationPinKind,
         seed: Option<Zeroizing<[u8; 64]>>,
         expected: Option<ExpectedCardAccount>,
+        expected_authentikey: Option<PublicKey>,
         profile: CardProfile,
     ) -> Self {
         Self {
             expected,
+            expected_authentikey,
             profile,
             card_random: Mutex::new(None),
             pin_kind,
@@ -307,15 +405,22 @@ impl InitializationSession {
         {
             return Err(InitializationError::CardStateChanged);
         }
+        let expected_key = state.identity.or(self.expected_authentikey);
         state.secure = Some(
             SecureChannel::open_initialization(
                 tap,
                 random,
-                state.identity.as_ref(),
+                expected_key.as_ref(),
                 needs_setup,
                 self.profile,
             )
-            .map_err(map_protocol)?,
+            .map_err(|error| {
+                if expected_key.is_some() && matches!(error, ProtocolError::Signature) {
+                    InitializationError::Backend(SatochipError::IdentityMismatch)
+                } else {
+                    map_protocol(error)
+                }
+            })?,
         );
         if needs_setup {
             let pin = self.pin_copy()?;
@@ -427,16 +532,22 @@ impl InitializationSession {
             } else {
                 parse_authentikey_response(second.as_slice())?
             };
-            if first_identity != authentikey {
+            if first_identity != authentikey
+                || self
+                    .expected_authentikey
+                    .is_some_and(|expected| expected != authentikey)
+            {
                 return Err(SatochipError::IdentityMismatch.into());
             }
-            secure.bind_identity(&tap, &authentikey).map_err(|error| {
-                if matches!(error, ProtocolError::Signature) {
-                    InitializationError::Backend(SatochipError::IdentityMismatch)
-                } else {
-                    map_protocol(error)
-                }
-            })?;
+            if !secure.identity_verified() {
+                secure.bind_identity(&tap, &authentikey).map_err(|error| {
+                    if matches!(error, ProtocolError::Signature) {
+                        InitializationError::Backend(SatochipError::IdentityMismatch)
+                    } else {
+                        map_protocol(error)
+                    }
+                })?;
+            }
             self.require_active()?;
             state.identity = Some(authentikey);
             state.progress = InitializationProgress::AwaitingRiskConfirmation;
@@ -598,6 +709,15 @@ impl InitializationSession {
         !self.lifecycle.has(ENDED) && lock(&self.secrets).is_some()
     }
 
+    /// Public compressed Authentikey verified during this initialization session,
+    /// if already bound.
+    pub fn identity_public_key(&self) -> Option<[u8; 33]> {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|state| state.identity.map(|key| key.serialize()))
+    }
+
     /// Consume setup authorization once, preserving its identity in the write session.
     pub fn begin_write(
         &self,
@@ -629,6 +749,7 @@ impl InitializationSession {
             InitializationPinKind::Existing,
             Some(seed),
             Some(expected),
+            state.identity,
             self.profile,
         );
         next.lifecycle.1 = Arc::clone(&self.lifecycle.1);

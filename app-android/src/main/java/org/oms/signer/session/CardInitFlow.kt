@@ -13,9 +13,18 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.KeycardWalletStatus
 import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.bindings.SatochipIdentityStatus
+import org.oms.signer.bindings.SatochipRegistration
+import org.oms.signer.bindings.parseSatochipIdentityBackup
 import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.input.WordPrefix
+
+internal data class CardInitIdentityInspection(
+    val inspection: CardInitInspection,
+    val identityStatus: SatochipIdentityStatus? = null,
+    val identityPublicKey: ByteArray? = null,
+)
 
 /** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
 internal interface CardInitPorts {
@@ -25,12 +34,23 @@ internal interface CardInitPorts {
     /** Mixed generation from those bytes; the handle is consumed and fixed at 24 words. */
     fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort = error("unsupported profile")
     fun backupEntry(): CardInitBackupPort
+    fun satochipRegistry(): List<SatochipRegistration> = emptyList()
+    fun registerSatochipSetup(model: CardModel, key: ByteArray): Boolean = false
     /** SELECT, plus GET_STATUS on 0.12; no PIN is sent and the channel is closed afterwards. */
     fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection
+    fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection =
+        CardInitIdentityInspection(inspect(channel, model))
     fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
         check(model == CardModel.SATOCHIP_V0_12)
         return setup(pin, confirmation, kind)
     }
+    fun setupForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardSetupPort = setupForModel(pin, confirmation, kind, model)
     fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort
 }
 
@@ -51,6 +71,7 @@ internal interface CardSetupPort : AutoCloseable {
     fun verifyIdentity(): CardInitStep
     fun finishSetup(): CardInitStep
     fun setupSent(): Boolean
+    fun identityPublicKey(): ByteArray? = null
     fun cancel()
 }
 
@@ -99,6 +120,13 @@ internal interface CardInitMaterialPort : AutoCloseable {
         check(model == CardModel.SATOCHIP_V0_12)
         return begin(pin, confirmation, kind)
     }
+    fun beginForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardInitSessionPort = beginForModel(pin, confirmation, kind, model)
     fun cancel()
 }
 
@@ -109,6 +137,7 @@ internal interface CardInitSessionPort : AutoCloseable {
     fun confirmRisk(accepted: Boolean): CardInitStep
     fun writeAndVerify(): CardInitStep
     fun outcome(): CardInitOutcome
+    fun identityPublicKey(): ByteArray? = null
     fun cancel(): CardInitOutcome
 }
 
@@ -129,7 +158,7 @@ enum class CardInitSource { GENERATE, BACKUP }
 
 enum class CardInitStage {
     SOURCE, SETUP_DONE, CARD_ENTROPY, CARD_ENTROPY_NOTICE, WORD_COUNT, COPY_GUIDE, SHOW_WORD, REENTER,
-    BACKUP_ENTRY, BACKUP_WORDS, BACKUP_SCAN,
+    BACKUP_ENTRY, BACKUP_WORDS, BACKUP_SCAN, IDENTITY_SCAN,
     PASSPHRASE_CHOICE, PASSPHRASE, PASSPHRASE_REPEAT, FINGERPRINT,
     IDENTIFY, SEEDED, PIN, CONFIRM, WRITE, VERIFY, RESULT, STOPPED,
 }
@@ -185,6 +214,11 @@ data class CardInitView(
     val outcome: CardInitOutcome? = null,
     val scanRevision: Long = 0,
     val scanError: String? = null,
+    val lockedIdentityHex: String? = null,
+    val identityStatus: SatochipIdentityStatus? = null,
+    val setupIdentityKeyHex: String? = null,
+    val setupIdentityRegistered: Boolean = false,
+    val setupIdentityRegisterError: String? = null,
 )
 
 private class WriteReport(
@@ -234,6 +268,8 @@ class CardInitFlow internal constructor(
     private var closed = false
     /** Rust erases the retained material on the session's first successful connect. */
     private var sessionConnected = false
+    private var expectedIdentity: ByteArray? = null
+    private var setupCompletedIdentity: ByteArray? = null
 
     val current: CardInitView get() = view
 
@@ -330,6 +366,64 @@ class CardInitFlow internal constructor(
         freshRandom = false
         if (view.cardRandomRetryPinRequired) showPin(CardInitPinKind.EXISTING, null, null)
         else waitForTap()
+    }
+
+    fun openIdentityScanner() {
+        if (!ready(CardInitStage.IDENTIFY) || view.setupComplete || view.waitingForTap) return
+        publish(view.copy(stage = CardInitStage.IDENTITY_SCAN, scanError = null, scanRevision = view.scanRevision + 1, notice = null))
+    }
+
+    fun restartIdentityScanner() {
+        if (ready(CardInitStage.IDENTITY_SCAN)) publish(view.copy(scanError = null, scanRevision = view.scanRevision + 1))
+    }
+
+    fun identityScanFailed(message: String) {
+        if (!closed && view.stage == CardInitStage.IDENTITY_SCAN) publish(view.copy(scanError = message))
+    }
+
+    fun acceptIdentityBackupText(text: String) {
+        if (!ready(CardInitStage.IDENTITY_SCAN)) return
+        val parsed = try {
+            parseSatochipIdentityBackup(text)
+        } catch (_: Exception) {
+            publish(view.copy(scanError = "身份备份二维码无效或损坏，请确认是否为 PIGEON-SC1 格式。"))
+            return
+        }
+        if (modelResolved && parsed.model != model) {
+            publish(view.copy(scanError = "备份中的 Satochip 版本与当前已识别卡片不一致。"))
+            return
+        }
+        if (!modelResolved) {
+            model = parsed.model
+            modelResolved = true
+            host.resolveCardModel(model)
+        }
+        expectedIdentity?.fill(0)
+        expectedIdentity = parsed.identityPublicKey.copyOf()
+        publish(view.copy(stage = CardInitStage.IDENTIFY, model = model, scanError = null,
+            scanRevision = view.scanRevision + 1, lockedIdentityHex = initKeyHex(parsed.identityPublicKey), notice = null))
+    }
+
+    fun clearExpectedIdentity() {
+        if (!ready(CardInitStage.IDENTIFY) || view.waitingForTap || view.setupComplete) return
+        expectedIdentity?.fill(0)
+        expectedIdentity = null
+        publish(view.copy(lockedIdentityHex = null, identityStatus = null, notice = null))
+    }
+
+    fun registerCompletedSetupIdentity() {
+        if (!ready(CardInitStage.SETUP_DONE) || view.setupIdentityRegistered) return
+        val key = setupCompletedIdentity ?: return
+        val saved = try {
+            ports.registerSatochipSetup(model, key)
+        } catch (_: Exception) {
+            false
+        }
+        if (saved) {
+            publish(view.copy(setupIdentityRegistered = true, setupIdentityRegisterError = null))
+        } else {
+            publish(view.copy(setupIdentityRegisterError = "无法将这张卡写入本机登记库，请检查设备存储与 Keystore 状态。"))
+        }
     }
 
     fun continueToSeed() {
@@ -912,24 +1006,44 @@ class CardInitFlow internal constructor(
 
     private fun identify(channel: CardChannel) {
         publish(view.copy(waitingForTap = false, tapToken = tapCounter, notice = null))
-        val expected = if (modelResolved) model else null
-        launch(work = { ports.inspect(channel, expected) }, refused = { channel.close() }) { result ->
-            result.onSuccess { inspection ->
+        val expectedModel = if (modelResolved) model else null
+        launch(work = { ports.inspectWithIdentity(channel, expectedModel) }, refused = { channel.close() }) { result ->
+            result.onSuccess { res ->
+                val inspection = res.inspection
                 if (modelResolved && inspection.model != model) {
                     publish(view.copy(notice = CardInitNotice(CardInitProblem.VERSION_MISMATCH)))
                     return@onSuccess
+                }
+                val locked = expectedIdentity
+                val observed = res.identityPublicKey
+                if (locked != null && observed != null && !locked.contentEquals(observed)) {
+                    publish(view.copy(notice = CardInitNotice(CardInitProblem.IDENTITY_FAILED)))
+                    return@onSuccess
+                }
+                if (locked == null && observed != null) {
+                    expectedIdentity = observed.copyOf()
                 }
                 if (!modelResolved) {
                     model = inspection.model
                     modelResolved = true
                     host.resolveCardModel(model)
                 }
+                val activeHex = expectedIdentity?.let(::initKeyHex) ?: view.lockedIdentityHex
                 when (inspection.state) {
-                    CardInitCardState.SEEDED -> publish(view.copy(model = model, stage = CardInitStage.SEEDED, cardState = inspection.state))
+                    CardInitCardState.SEEDED -> publish(view.copy(model = model, stage = CardInitStage.SEEDED,
+                        cardState = inspection.state, lockedIdentityHex = activeHex, identityStatus = res.identityStatus))
                     CardInitCardState.NEEDS_SETUP -> if (view.setupComplete) {
-                        publish(view.copy(model = model, cardState = inspection.state, notice = CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)))
-                    } else showPin(CardInitPinKind.NEW, inspection.state, null)
-                    CardInitCardState.NEEDS_SEED -> showPin(CardInitPinKind.EXISTING, inspection.state, null)
+                        publish(view.copy(model = model, cardState = inspection.state,
+                            lockedIdentityHex = activeHex, identityStatus = res.identityStatus,
+                            notice = CardInitNotice(CardInitProblem.CARD_STATE_CHANGED)))
+                    } else {
+                        publish(view.copy(lockedIdentityHex = activeHex, identityStatus = res.identityStatus))
+                        showPin(CardInitPinKind.NEW, inspection.state, null)
+                    }
+                    CardInitCardState.NEEDS_SEED -> {
+                        publish(view.copy(lockedIdentityHex = activeHex, identityStatus = res.identityStatus))
+                        showPin(CardInitPinKind.EXISTING, inspection.state, null)
+                    }
                 }
             }.onFailure { publish(view.copy(notice = noticeFor(it))) }
         }
@@ -1003,8 +1117,9 @@ class CardInitFlow internal constructor(
             }
             publish(view.copy(pinRevision = view.pinRevision + 1))
             if (!view.setupComplete) {
-                launch(work = { ports.setupForModel(primary, confirmation, kind, model) },
-                    cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
+                val expectedId = expectedIdentity?.copyOf()
+                launch(work = { ports.setupForModelWithExpected(primary, confirmation, kind, model, expectedId) },
+                    cleanup = { primary.cancel(); confirmation?.cancel(); expectedId?.fill(0) }, discard = ::dispose) { result ->
                     result.onSuccess {
                         setupSession = it
                         publish(view.copy(stage = CardInitStage.CONFIRM, pinConfirming = false, notice = null))
@@ -1018,8 +1133,9 @@ class CardInitFlow internal constructor(
                 }
                 return false
             }
-            launch(work = { requireNotNull(handle).beginForModel(primary, confirmation, kind, model) },
-                cleanup = { primary.cancel(); confirmation?.cancel() }, discard = ::dispose) { result ->
+            val expectedId = expectedIdentity?.copyOf()
+            launch(work = { requireNotNull(handle).beginForModelWithExpected(primary, confirmation, kind, model, expectedId) },
+                cleanup = { primary.cancel(); confirmation?.cancel(); expectedId?.fill(0) }, discard = ::dispose) { result ->
                 result.onSuccess {
                     session = it
                     sessionConnected = false
@@ -1075,7 +1191,12 @@ class CardInitFlow internal constructor(
         }
     }
 
-    private data class SetupResult(val availability: CardRandomAvailability?, val pinRequired: Boolean)
+    private data class SetupResult(
+        val availability: CardRandomAvailability?,
+        val pinRequired: Boolean,
+        val identityKey: ByteArray? = null,
+        val alreadyRegistered: Boolean = false,
+    )
 
     private fun readSetupResult(current: CardSetupPort, step: CardInitStep): SetupResult {
         if (model == CardModel.SATOCHIP_V0_12) {
@@ -1092,14 +1213,26 @@ class CardInitFlow internal constructor(
     private fun acceptSetupResult(result: SetupResult, afterRetry: Boolean) {
         retryingRandom = false
         val collected = result.availability == CardRandomAvailability.COLLECTED
+        result.identityKey?.let { key ->
+            setupCompletedIdentity?.fill(0)
+            setupCompletedIdentity = key.copyOf()
+            if (expectedIdentity == null) {
+                expectedIdentity = key.copyOf()
+            }
+        }
         if (model == CardModel.SATOCHIP_V0_12) {
             setupSession?.let(::dispose); setupSession = null
         }
+        val activeKey = result.identityKey ?: setupCompletedIdentity
         publish(view.copy(stage = if (afterRetry && !collected) CardInitStage.CARD_ENTROPY_NOTICE
             else if (result.availability != null && !collected) CardInitStage.CARD_ENTROPY_NOTICE else CardInitStage.SETUP_DONE,
             setupComplete = true, cardRandom = result.availability,
             cardRandomRetryPinRequired = result.pinRequired, writing = false, waitingForTap = false,
-            cardState = CardInitCardState.NEEDS_SEED, pinKind = null, notice = null))
+            cardState = CardInitCardState.NEEDS_SEED, pinKind = null, notice = null,
+            lockedIdentityHex = expectedIdentity?.let(::initKeyHex) ?: view.lockedIdentityHex,
+            setupIdentityKeyHex = activeKey?.let(::initKeyHex) ?: view.setupIdentityKeyHex,
+            setupIdentityRegistered = result.alreadyRegistered || view.setupIdentityRegistered,
+            setupIdentityRegisterError = null))
     }
 
     private fun setupCard(channel: CardChannel) {
@@ -1110,7 +1243,12 @@ class CardInitFlow internal constructor(
             if (step == CardInitStep.AWAITING_IDENTITY) step = current.verifyIdentity()
             if (model == CardModel.SATOCHIP_V0_12 && step == CardInitStep.AWAITING_RISK_CONFIRMATION) step = current.finishSetup()
             check(step == CardInitStep.COMPLETED)
-            SetupResult(null, false)
+            val key = runCatching { current.identityPublicKey() }.getOrNull()
+            val registered = if (key != null) {
+                runCatching { ports.satochipRegistry().any { it.model == model && it.identityPublicKey.contentEquals(key) } }
+                    .getOrDefault(false)
+            } else false
+            SetupResult(null, false, key, registered)
         }, refused = { channel.close() }) { result ->
             result.onSuccess { acceptSetupResult(it, false) }.onFailure {
                 val sent = current.setupSent()
@@ -1384,6 +1522,8 @@ class CardInitFlow internal constructor(
             }
             CardInitStage.BACKUP_SCAN -> publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, scanError = null,
                 scanRevision = view.scanRevision + 1))
+            CardInitStage.IDENTITY_SCAN -> publish(view.copy(stage = CardInitStage.IDENTIFY, scanError = null,
+                scanRevision = view.scanRevision + 1))
             CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> backFromPassphrase()
             CardInitStage.PASSPHRASE_CHOICE -> if (view.source == CardInitSource.GENERATE) startReentry() else return false
             CardInitStage.PIN -> identifyAgain()
@@ -1403,6 +1543,8 @@ class CardInitFlow internal constructor(
         closeDrafts()
         clearFirstPin()
         clearShownWords()
+        expectedIdentity?.fill(0); expectedIdentity = null
+        setupCompletedIdentity?.fill(0); setupCompletedIdentity = null
         backupWords?.close(); backupWords = null
         val handles = listOfNotNull<AutoCloseable>(session, wallet, setupSession, material, backup, generation)
         session = null; wallet = null; setupSession = null; material = null; backup = null; generation = null
@@ -1430,6 +1572,8 @@ class CardInitFlow internal constructor(
         val outcome = if (session != null) null else view.outcome
         closePrefix(); closeDrafts(); clearFirstPin()
         clearShownWords()
+        expectedIdentity?.fill(0); expectedIdentity = null
+        setupCompletedIdentity?.fill(0); setupCompletedIdentity = null
         val generated = generation; generation = null
         val entered = backup; backup = null
         generated?.let(::dispose); entered?.let(::dispose)
@@ -1514,6 +1658,8 @@ class CardInitFlow internal constructor(
 
     }
 }
+
+private fun initKeyHex(key: ByteArray): String = key.joinToString("") { "%02x".format(it) }
 
 internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
     is CardInitException.RandomUnavailable -> CardInitNotice(CardInitProblem.RANDOM_UNAVAILABLE)

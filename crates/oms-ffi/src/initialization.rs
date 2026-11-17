@@ -1,7 +1,10 @@
 //! Card initialization assembly: seed entry, public expectations and the Satochip
 //! write session. Platform code only sees word indices, progress and public results.
 
-use crate::card_family::satochip::{backend_profile, model_from_profile};
+use crate::card_family::satochip::{
+    SatochipIdentityStatus, SatochipRegistration, backend_profile, model_from_profile,
+    parse_registered_entries,
+};
 use crate::secret::{SessionPin, SetupEntropy};
 use crate::{
     AppNetwork, CardChannelAdapter, CardEntropyHandle, CardInitBackupEntry, CardInitMaterial,
@@ -11,9 +14,9 @@ use crate::{
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as SignerCardChannel;
 use oms_signer_satochip::{
-    ExpectedCardAccount, InitializationCardState, InitializationError, InitializationPinKind,
-    InitializationProgress, InitializationSession, InitializationTermination, SatochipError,
-    SecretPin,
+    ExpectedCardAccount, InitializationCardState, InitializationError, InitializationIdentityProbe,
+    InitializationPinKind, InitializationProgress, InitializationSession,
+    InitializationTermination, SatochipError, SecretPin,
 };
 use oms_signer_seed::{
     CardInitializationMaterial, ExpectedInitializationAccount, GenerationError, ImportError,
@@ -35,6 +38,15 @@ pub enum CardInitCardState {
 pub struct CardInitInspection {
     pub model: CardModel,
     pub state: CardInitCardState,
+}
+
+/// Initialization inspection paired with a zero-PIN handshake identity probe.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SatochipInitInspection {
+    pub model: CardModel,
+    pub state: CardInitCardState,
+    pub identity_status: Option<SatochipIdentityStatus>,
+    pub identity_public_key: Option<Vec<u8>>,
 }
 
 /// `New` sets the PIN during SETUP; `Existing` is the PIN of an already set-up card.
@@ -250,6 +262,7 @@ pub(crate) trait InitializationCard: Send + Sync {
         channel: Arc<dyn SignerCardChannel>,
     ) -> Result<InitializationProgress, InitializationError>;
     fn verify_identity(&self) -> Result<InitializationProgress, InitializationError>;
+    fn identity_public_key(&self) -> Option<Vec<u8>>;
     fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError>;
     fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError>;
     fn cancel(&self) -> InitializationTermination;
@@ -268,6 +281,9 @@ impl InitializationCard for InitializationSession {
     }
     fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
         InitializationSession::verify_identity(self)
+    }
+    fn identity_public_key(&self) -> Option<Vec<u8>> {
+        InitializationSession::identity_public_key(self).map(|key| key.to_vec())
     }
     fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
         InitializationSession::confirm_risk(self, accepted)
@@ -295,6 +311,9 @@ impl InitializationCard for Arc<InitializationSession> {
     }
     fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
         InitializationSession::verify_identity(self)
+    }
+    fn identity_public_key(&self) -> Option<Vec<u8>> {
+        InitializationSession::identity_public_key(self).map(|key| key.to_vec())
     }
     fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
         InitializationSession::confirm_risk(self, accepted)
@@ -356,6 +375,52 @@ pub fn inspect_initialization_card_auto(
             state: init_card_state(state),
         })
         .map_err(CardInitError::from);
+    SignerCardChannel::close(channel.as_ref());
+    result
+}
+
+/// Read-only initialization inspect + zero-PIN handshake identity probe against
+/// the host's verified registry. Never sends PIN or writes to the card.
+#[uniffi::export]
+pub fn inspect_satochip_init_with_identity(
+    channel: Arc<CardChannelAdapter>,
+    expected_model: Option<CardModel>,
+    registered: Vec<SatochipRegistration>,
+) -> Result<SatochipInitInspection, CardInitError> {
+    let result = (|| {
+        let expected_profile = expected_model
+            .map(backend_profile)
+            .transpose()
+            .map_err(|_| CardInitError::CardUnsupportedVersion)?;
+        let pairs =
+            parse_registered_entries(registered).map_err(|_| CardInitError::InvalidCardIdentity)?;
+        let (profile, state, probe) =
+            oms_signer_satochip::inspect_initialization_card_with_identity(
+                channel.as_ref(),
+                expected_profile,
+                &pairs,
+            )?;
+        let (identity_status, identity_public_key) = match probe {
+            InitializationIdentityProbe::AlreadySeeded => (None, None),
+            InitializationIdentityProbe::Matched { authentikey } => (
+                Some(SatochipIdentityStatus::Registered),
+                Some(authentikey.to_vec()),
+            ),
+            InitializationIdentityProbe::UnregisteredV0_16 { authentikey } => (
+                Some(SatochipIdentityStatus::UnregisteredV0_16),
+                Some(authentikey.to_vec()),
+            ),
+            InitializationIdentityProbe::UnregisteredV0_12 => {
+                (Some(SatochipIdentityStatus::UnregisteredV0_12), None)
+            }
+        };
+        Ok(SatochipInitInspection {
+            model: model_from_profile(profile),
+            state: init_card_state(state),
+            identity_status,
+            identity_public_key,
+        })
+    })();
     SignerCardChannel::close(channel.as_ref());
     result
 }
@@ -539,7 +604,45 @@ impl CardInitMaterial {
         pin_kind: CardInitPinKind,
         model: CardModel,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
+        self.begin_for_model_with_expected_identity(pin, confirmation, pin_kind, model, None)
+    }
+
+    /// Starts a write session for an already set-up card, optionally locking an
+    /// expected Authentikey that must sign the handshake before PIN or seed is sent.
+    pub fn begin_for_model_with_expected_identity(
+        self: Arc<Self>,
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+        model: CardModel,
+        expected_identity: Option<Vec<u8>>,
+    ) -> Result<Arc<CardInitSession>, CardInitError> {
         let profile = backend_profile(model);
+        let expected_authentikey = match expected_identity
+            .map(|bytes| <[u8; 33]>::try_from(bytes.as_slice()))
+            .transpose()
+        {
+            Ok(Some(key)) => {
+                if let Ok(p) = profile
+                    && oms_signer_satochip::encode_identity_backup(p, &key).is_err()
+                {
+                    pin.cancel();
+                    if let Some(confirmation) = confirmation {
+                        confirmation.cancel();
+                    }
+                    return Err(CardInitError::InvalidCardIdentity);
+                }
+                Some(key)
+            }
+            Ok(None) => None,
+            Err(_) => {
+                pin.cancel();
+                if let Some(confirmation) = confirmation {
+                    confirmation.cancel();
+                }
+                return Err(CardInitError::InvalidCardIdentity);
+            }
+        };
         if pin_kind != CardInitPinKind::Existing || profile.is_err() {
             pin.cancel();
             if let Some(confirmation) = confirmation {
@@ -554,8 +657,15 @@ impl CardInitMaterial {
             confirmation,
             pin_kind,
             &move |seed, pin, kind, expected| {
-                InitializationSession::new_for_profile(seed, pin, kind, expected, profile)
-                    .map(|session| Box::new(session) as Box<dyn InitializationCard>)
+                InitializationSession::new_for_profile_with_expected_identity(
+                    seed,
+                    pin,
+                    kind,
+                    expected,
+                    profile,
+                    expected_authentikey,
+                )
+                .map(|session| Box::new(session) as Box<dyn InitializationCard>)
             },
         )
     }
@@ -707,6 +817,30 @@ impl CardSetupSession {
         pin_kind: CardInitPinKind,
         model: CardModel,
     ) -> Result<Arc<Self>, CardInitError> {
+        Self::new_for_model_with_expected_identity(pin, confirmation, pin_kind, model, None)
+    }
+
+    #[uniffi::constructor]
+    pub fn new_for_model_with_expected_identity(
+        pin: Arc<PendingCardPin>,
+        confirmation: Option<Arc<PendingCardPin>>,
+        pin_kind: CardInitPinKind,
+        model: CardModel,
+        expected_identity: Option<Vec<u8>>,
+    ) -> Result<Arc<Self>, CardInitError> {
+        let expected_authentikey = match expected_identity
+            .map(|bytes| <[u8; 33]>::try_from(bytes.as_slice()))
+            .transpose()
+        {
+            Ok(value) => value,
+            Err(_) => {
+                pin.cancel();
+                if let Some(confirmation) = confirmation {
+                    confirmation.cancel();
+                }
+                return Err(CardInitError::InvalidCardIdentity);
+            }
+        };
         let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
         let confirmation = confirmation
             .map(|value| value.take().map_err(|_| CardInitError::InvalidPin))
@@ -714,8 +848,14 @@ impl CardSetupSession {
         let profile = backend_profile(model).map_err(|_| CardInitError::CardUnsupportedVersion)?;
         let kind = checked_pin_kind(&pin, confirmation.as_ref(), pin_kind)?;
         let secret = satochip_pin(&pin)?;
+        let card = InitializationSession::new_setup_for_profile_with_expected_identity(
+            secret,
+            kind,
+            profile,
+            expected_authentikey,
+        )?;
         Ok(Arc::new(Self {
-            card: InitializationSession::new_setup_for_profile(secret, kind, profile),
+            card,
             entropy: Mutex::new(SetupEntropy::default()),
         }))
     }
@@ -890,6 +1030,11 @@ impl CardSetupSession {
         self.card.setup_sent()
     }
 
+    /// Public compressed Authentikey bound by this setup session, if any.
+    pub fn identity_public_key(&self) -> Option<Vec<u8>> {
+        self.card.identity_public_key().map(|key| key.to_vec())
+    }
+
     pub fn cancel(&self) {
         let (handle, write, generator) = {
             let mut state = self.entropy.lock().unwrap_or_else(|e| e.into_inner());
@@ -941,6 +1086,11 @@ impl CardInitSession {
 
     pub fn verify_identity(&self) -> Result<CardInitStep, CardInitError> {
         Ok(self.card.verify_identity()?.into())
+    }
+
+    /// Public compressed Authentikey verified during this session, if bound.
+    pub fn identity_public_key(&self) -> Option<Vec<u8>> {
+        self.card.identity_public_key()
     }
 
     /// The unified risk prompt answer; declining ends the session without sending the seed.

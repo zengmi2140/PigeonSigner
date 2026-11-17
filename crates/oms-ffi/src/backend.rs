@@ -183,6 +183,7 @@ impl CardBackend {
             CardIdentity::Satochip {
                 model,
                 authentikey: trusted_authentikey,
+                unknown: false,
             },
             session_pin,
         )

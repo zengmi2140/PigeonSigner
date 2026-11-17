@@ -746,8 +746,11 @@ private fun rustPorts(words: List<String>) {
             channel.close()
             return CardInitInspection(model ?: CardModel.SATOCHIP_V0_12, CardInitCardState.NEEDS_SETUP)
         }
+        override fun inspectWithIdentity(channel: CardChannel, model: CardModel?) =
+            CardInitIdentityInspection(inspect(channel, model))
         override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup()
         override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel) = setup(pin, confirmation, kind)
+        override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel, expectedIdentity: ByteArray?) = setup(pin, confirmation, kind)
     }
     val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
     fun enter(index: Int) {
@@ -910,14 +913,17 @@ private fun initializationReturnNotice() = runBlocking {
     // A card session that ended before settling the version still returns to the action menu.
     controller.returnFromSession(null, cardFlow = true)
     check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
-    // The menu keeps the version unknown, so signing still starts at the read-only identify page.
-    val unresolved = SessionController(true, dispatcher = dispatcher, exitProcess = {})
+    // Under SEC-02, returning to CARD_ACTIONS starts signing with the zero-PIN probe (passing a valid registry).
+    val reg = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+    val unresolved = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = reg)
     unresolved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     unresolved.foreground()
     unresolved.returnFromSession(null, cardFlow = true)
     check(unresolved.state.value.page == HostPage.CARD_ACTIONS)
     unresolved.beginCardAction(CardEntryAction.SIGN, emptyList())
-    check(unresolved.state.value.page == HostPage.CARD_IDENTIFY) { "an unsettled version must identify before signing" }
+    check(unresolved.state.value.page == HostPage.CARD_FIRST_TAP && unresolved.state.value.cardWaitingForTap) {
+        "an unsettled Satochip version must probe identity without PIN before signing"
+    }
 }
 
 private fun v16SetupOwnershipCheck(classpath: String) {
@@ -1462,8 +1468,138 @@ fun main() {
     sessionControllerEntry(words)
     finishInitializationChecks(words)
     initializationReturnNotice()
+    sec03TargetLockingAndSetupBridgeChecks(words)
     rustPorts(words)
     println("PASS: card init flow routing, single write, stale taps, material return, failure notices, buffer zeroing and Rust ports")
+}
+
+private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
+    val gHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    val g2Hex = "02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"
+    fun hexBytes(s: String) = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+    val gBytes = hexBytes(gHex)
+    val g2Bytes = hexBytes(g2Hex)
+    val regFile = MemoryRegistryFile()
+    val registry = KeycardRegistry(regFile, TestRegistryMacProvider())
+    var setupExpected: ByteArray? = null
+    var seedExpected: ByteArray? = null
+    var reportedKey: ByteArray? = gBytes.copyOf()
+    var reportedState = CardInitCardState.NEEDS_SETUP
+    var failRegistration = false
+
+    val host = FakeHost()
+    val basePorts = FakePorts()
+    val ports = object : CardInitPorts by basePorts {
+        override fun satochipRegistry() = registry.readSatochip()
+        override fun registerSatochipSetup(model: CardModel, key: ByteArray): Boolean {
+            if (failRegistration) return false
+            registry.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP)
+            return true
+        }
+        override fun inspect(channel: CardChannel, model: CardModel?) = basePorts.inspect(channel, model)
+        override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind) =
+            basePorts.setup(pin, confirmation, kind)
+        override fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection =
+            CardInitIdentityInspection(
+                CardInitInspection(model ?: CardModel.SATOCHIP_V0_12, reportedState),
+                null,
+                reportedKey?.copyOf(),
+            )
+        override fun setupForModelWithExpected(
+            pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind,
+            model: CardModel, expectedIdentity: ByteArray?,
+        ): CardSetupPort {
+            setupExpected = expectedIdentity?.copyOf()
+            return object : CardSetupPort {
+                override fun confirmRisk(accepted: Boolean) = Unit
+                override fun progress() = CardInitStep.COMPLETED
+                override fun connect(channel: CardChannel) = CardInitStep.AWAITING_IDENTITY
+                override fun verifyIdentity() = CardInitStep.AWAITING_RISK_CONFIRMATION
+                override fun finishSetup() = CardInitStep.COMPLETED
+                override fun setupSent() = false
+                override fun identityPublicKey(): ByteArray = gBytes.copyOf()
+                override fun cancel() = Unit
+                override fun close() = Unit
+            }
+        }
+        override fun generate(wordCount: Int): CardInitGenerationPort {
+            val base = basePorts.generate(wordCount)
+            return object : CardInitGenerationPort by base {
+                override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
+                    val m = base.finish(passphrase, confirmation, network, account)
+                    return object : CardInitMaterialPort by m {
+                        override fun beginForModelWithExpected(
+                            pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind,
+                            model: CardModel, expectedIdentity: ByteArray?,
+                        ): CardInitSessionPort {
+                            seedExpected = expectedIdentity?.copyOf()
+                            return m.beginForModelWithExpected(pin, confirmation, kind, model, expectedIdentity)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 1. Scanning PIGEON-SC1 locks expectedIdentity before any tap; wrong card identity fails before PIN.
+    val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
+    flow.start(words)
+    flow.openIdentityScanner()
+    check(flow.current.stage == CardInitStage.IDENTITY_SCAN)
+    flow.acceptIdentityBackupText("invalid-qr")
+    check(!flow.current.scanError.isNullOrBlank())
+    val backup012 = org.oms.signer.bindings.satochipIdentityBackup(CardModel.SATOCHIP_V0_12, gBytes)
+    flow.acceptIdentityBackupText(backup012)
+    check(flow.current.stage == CardInitStage.IDENTIFY && flow.current.lockedIdentityHex == gHex)
+    reportedKey = g2Bytes.copyOf()
+    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.notice?.problem == CardInitProblem.IDENTITY_FAILED && flow.current.stage == CardInitStage.IDENTIFY)
+
+    // Matching card proceeds through SETUP and locks expectedIdentity for both SETUP and Stage 2 seed write.
+    reportedKey = gBytes.copyOf()
+    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.stage == CardInitStage.PIN && flow.current.pinKind == CardInitPinKind.NEW)
+    flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
+    check(setupExpected?.contentEquals(gBytes) == true)
+    flow.acceptRisk(); host.drain()
+    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.stage == CardInitStage.SETUP_DONE && flow.current.setupIdentityKeyHex == gHex && !flow.current.setupIdentityRegistered)
+
+    // Failing registry reports visible error; valid registration persists NFC_SETUP record cleanly.
+    failRegistration = true
+    flow.registerCompletedSetupIdentity()
+    check(!flow.current.setupIdentityRegistered && !flow.current.setupIdentityRegisterError.isNullOrBlank())
+    failRegistration = false
+    flow.registerCompletedSetupIdentity()
+    check(flow.current.setupIdentityRegistered && flow.current.setupIdentityRegisterError == null)
+    check(registry.readFor(CardModel.SATOCHIP_V0_12).single().let {
+        it.key.contentEquals(gBytes) && it.source == KeycardRecordSource.NFC_SETUP
+    })
+
+    // Continuing to seed preserves expectedIdentity for beginForModelWithExpected.
+    flow.continueToSeed()
+    flow.chooseGenerate(); host.drain()
+    flow.chooseWordCount(12); host.drain()
+    flow.startDisplay(); host.drain()
+    val shown = IntArray(12) { flow.displayedWord(it) }
+    flow.nextWord()
+    for (idx in shown) {
+        words[idx].take(4).forEach(flow::typeLetter)
+        flow.selectWord(idx, flow.current.inputRevision); host.drain()
+    }
+    flow.skipPassphrase(); host.drain()
+    check(flow.current.stage == CardInitStage.IDENTIFY && flow.current.lockedIdentityHex == gHex)
+    // A substituted card presented at Stage 2 IDENTIFY is rejected before entering the existing PIN.
+    reportedState = CardInitCardState.NEEDS_SEED
+    reportedKey = g2Bytes.copyOf()
+    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.notice?.problem == CardInitProblem.IDENTITY_FAILED && flow.current.stage == CardInitStage.IDENTIFY)
+    reportedKey = gBytes.copyOf()
+    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.stage == CardInitStage.PIN && flow.current.pinKind == CardInitPinKind.EXISTING)
+    flow.submitPin("1234".toByteArray()); host.drain()
+    check(seedExpected?.contentEquals(gBytes) == true)
+    flow.close().forEach(CardInitFlow::dispose)
 }
 
 private fun backupDisplayBuffer(flow: CardInitFlow): ByteArray? {

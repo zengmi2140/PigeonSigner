@@ -129,13 +129,13 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     test.runOnMainSync { host.backFromCardActions() }
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     settle("Keycard 4.0，先贴卡核验身份")
-    // Satochip no longer asks for a version: the action entry identifies it with a read-only tap.
+    // Satochip shares the unified probe-first signing and identity-management entries with Keycard.
     test.runOnMainSync { host.showSatochipActions() }
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    settle("签名交易，进入钱包，核对并签署交易")
-    requireOrder("签名交易，进入钱包，核对并签署交易", "初始化卡片", "重置卡片")
-    check(ui.find(test.uiAutomation.rootInActiveWindow,
-        "身份管理，查看、备份、恢复或删除本机卡片身份") == null)
+    settle("签名交易，贴卡核验身份，再核对并签署交易")
+    requireOrder("签名交易，贴卡核验身份，再核对并签署交易", "初始化卡片", "重置卡片",
+        "身份管理，查看、备份、恢复或删除本机卡片身份")
+    ui.seek("身份管理，查看、备份、恢复或删除本机卡片身份")
     UiSnapshots.capture(test, "04-satochip-card-actions")
     return "PASS: entry menus, order and NFC-unavailable state for both card types"
 }

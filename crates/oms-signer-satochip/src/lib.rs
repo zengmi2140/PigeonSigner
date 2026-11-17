@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod apdu;
+mod backup;
 mod error;
 mod factory_reset;
 mod initialization;
@@ -13,18 +14,22 @@ mod secret;
 mod secure_channel;
 mod signer;
 
+pub use backup::{encode_identity_backup, parse_identity_backup};
 pub use error::SatochipError;
 pub use factory_reset::{
     FactoryResetError, FactoryResetOutcome, FactoryResetSession, FactoryResetStep,
 };
 pub use initialization::{
     CardRandomAvailability, ExpectedCardAccount, InitializationCardState, InitializationError,
-    InitializationPinKind, InitializationProgress, InitializationSession,
-    InitializationTermination,
+    InitializationIdentityProbe, InitializationPinKind, InitializationProgress,
+    InitializationSession, InitializationTermination, inspect_initialization_card_with_identity,
 };
 pub use profile::{CardProfile, identify};
 pub use secret::{CardRandom, SecretPin};
-pub use signer::{CardIdentity, ConfirmedCardIdentity, SatochipSigner};
+pub use signer::{
+    CardIdentity, ConfirmedCardIdentity, SatochipProbeOutcome, SatochipSigner, probe_card_identity,
+    probe_signing_identity, verify_backup_identity,
+};
 
 pub(crate) use error::ProtocolError;
 pub(crate) use random::RandomSource;

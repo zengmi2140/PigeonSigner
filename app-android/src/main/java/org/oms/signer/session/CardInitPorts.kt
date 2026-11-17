@@ -17,12 +17,17 @@ import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.KeycardWalletSetup
+import org.oms.signer.bindings.SatochipRegistration
 import org.oms.signer.bindings.fetchKeycardCardEntropy
 import org.oms.signer.bindings.inspectInitializationCardAuto
 import org.oms.signer.bindings.inspectInitializationCardForModel
+import org.oms.signer.bindings.inspectSatochipInitWithIdentity
 
 /** Production ports over the generated UniFFI objects; [trusted] is the identity this operation must match. */
-internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) : CardInitPorts {
+internal class FfiCardInitPorts(
+    private val trusted: ByteArray = ByteArray(0),
+    private val registry: KeycardRegistry? = null,
+) : CardInitPorts {
     override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()), trusted)
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort =
         CardChannelAdapter(channel).use { FfiCardEntropy(fetchKeycardCardEntropy(it, trusted)) }
@@ -31,11 +36,39 @@ internal class FfiCardInitPorts(private val trusted: ByteArray = ByteArray(0)) :
         return FfiGeneration(CardInitGeneration.newMixed(handle), trusted)
     }
     override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry(), trusted)
+    override fun satochipRegistry(): List<SatochipRegistration> = registry?.readSatochip() ?: emptyList()
+    override fun registerSatochipSetup(model: CardModel, key: ByteArray): Boolean {
+        val store = registry ?: return false
+        store.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP)
+        return true
+    }
     override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection =
         if (model == null) inspectInitializationCardAuto(CardChannelAdapter(channel))
         else CardInitInspection(model, inspectInitializationCardForModel(CardChannelAdapter(channel), model))
+    override fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection {
+        if (model == CardModel.KEYCARD4) {
+            return CardInitIdentityInspection(inspect(channel, model), null, null)
+        }
+        val registered = satochipRegistry()
+        val res = inspectSatochipInitWithIdentity(CardChannelAdapter(channel), model, registered)
+        return CardInitIdentityInspection(
+            CardInitInspection(res.model, res.state),
+            res.identityStatus,
+            res.identityPublicKey,
+        )
+    }
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort =
         FfiSetup(CardSetupSession.newForModel(pin, confirmation, kind, model), trusted)
+    override fun setupForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardSetupPort = FfiSetup(
+        CardSetupSession.newForModelWithExpectedIdentity(pin, confirmation, kind, model, expectedIdentity),
+        trusted,
+    )
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort =
         FfiSetup(CardSetupSession(pin, confirmation, kind), trusted)
 }
@@ -57,6 +90,7 @@ private class FfiSetup(val inner: CardSetupSession, private val trusted: ByteArr
     override fun verifyIdentity(): CardInitStep = inner.verifyIdentity()
     override fun finishSetup(): CardInitStep = inner.finishSetup()
     override fun setupSent(): Boolean = inner.setupSent()
+    override fun identityPublicKey(): ByteArray? = inner.identityPublicKey()
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }
@@ -102,6 +136,15 @@ private class FfiMaterial(private val inner: CardInitMaterial, private val trust
         FfiSession(inner.begin(pin, confirmation, kind))
     override fun beginForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardInitSessionPort =
         FfiSession(inner.beginForModel(pin, confirmation, kind, model))
+    override fun beginForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardInitSessionPort = FfiSession(
+        inner.beginForModelWithExpectedIdentity(pin, confirmation, kind, model, expectedIdentity),
+    )
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }
@@ -122,6 +165,7 @@ private class FfiSession(private val inner: CardInitSession) : CardInitSessionPo
     override fun confirmRisk(accepted: Boolean): CardInitStep = inner.confirmRisk(accepted)
     override fun writeAndVerify(): CardInitStep = inner.writeAndVerify()
     override fun outcome(): CardInitOutcome = inner.outcome()
+    override fun identityPublicKey(): ByteArray? = inner.identityPublicKey()
     override fun cancel(): CardInitOutcome = inner.cancel()
     override fun close() = inner.close()
 }

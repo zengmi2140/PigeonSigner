@@ -563,7 +563,7 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = false) }
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
-    ui.click("签名交易，进入钱包，核对并签署交易")
-    ui.seek("选择地址类型")
-    return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh signing entry"
+    ui.click("签名交易，贴卡核验身份，再核对并签署交易")
+    ui.seek("首次贴卡")
+    return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh probe-first signing entry"
 }

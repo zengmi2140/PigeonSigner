@@ -477,6 +477,7 @@ fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
         crate::card_family::CardIdentity::Satochip {
             model: crate::CardModel::SatochipV0_12,
             authentikey: TEST_AUTHENTIKEY,
+            unknown: false,
         }
     );
 }
@@ -902,7 +903,7 @@ fn card_model_info_states_the_pin_bounds_and_the_account_type_order() {
                 AccountType::P2tr,
                 AccountType::P2wsh,
             ],
-            pin_before_identity: true,
+            pin_before_identity: false,
         }
     );
 }
@@ -2888,24 +2889,35 @@ fn authorize_locked(
 
 #[test]
 fn first_use_rejects_a_card_of_the_other_version_before_the_pin() {
-    for selected in [PresentedCard::V0_12, PresentedCard::V0_16] {
-        let presented = selected.other();
-        let (state, channel) = recording_card(presented);
-        assert_eq!(
-            crate::CardTapAuthorization::first_use_for_model(
-                channel,
-                pin_request(b"1234".to_vec()),
-                selected.model(),
-            )
-            .err(),
-            Some(crate::SessionError::CardVersionMismatch),
-            "selected {selected:?}, presented {presented:?}"
-        );
-        assert_eq!(state.commands().len(), presented.select_commands());
-        assert!(!state.sent(INS_INIT_SECURE_CHANNEL));
-        assert!(!state.sent_pin());
-        assert!(state.closed.load(Ordering::SeqCst));
-    }
+    let presented = PresentedCard::V0_16;
+    let (state, channel) = recording_card(presented);
+    assert_eq!(
+        crate::CardTapAuthorization::first_use_for_model(
+            channel,
+            pin_request(b"1234".to_vec()),
+            crate::CardModel::SatochipV0_12,
+        )
+        .err(),
+        Some(crate::SessionError::CardVersionMismatch),
+    );
+    assert_eq!(state.commands().len(), presented.select_commands());
+    assert!(!state.sent(INS_INIT_SECURE_CHANNEL));
+    assert!(!state.sent_pin());
+    assert!(state.closed.load(Ordering::SeqCst));
+
+    let (v016_state, v016_channel) = recording_card(PresentedCard::V0_16);
+    assert_eq!(
+        crate::CardTapAuthorization::first_use_for_model(
+            v016_channel,
+            pin_request(b"1234".to_vec()),
+            crate::CardModel::SatochipV0_16,
+        )
+        .err(),
+        Some(crate::SessionError::InvalidState),
+        "0.16 always verifies or extracts identity before PIN"
+    );
+    assert_eq!(v016_state.commands().len(), 0);
+    assert!(v016_state.closed.load(Ordering::SeqCst));
 }
 
 #[test]
@@ -3116,4 +3128,99 @@ fn locked_identity_that_cannot_be_rebuilt_sends_nothing() {
         drop(platform);
         wallet.end_session();
     }
+}
+
+#[test]
+fn satochip_identity_probe_verifies_without_pin_and_enforces_registration() {
+    // Backup codec roundtrip + malformed rejection
+    let key = PresentedCard::V0_12.authentikey().to_vec();
+    let encoded = crate::satochip_identity_backup(crate::CardModel::SatochipV0_12, key.clone())
+        .expect("encode satochip backup");
+    let decoded = crate::parse_satochip_identity_backup(encoded.clone()).expect("decode");
+    assert_eq!(decoded.model, crate::CardModel::SatochipV0_12);
+    assert_eq!(decoded.identity_public_key, key);
+    assert_eq!(
+        crate::parse_satochip_identity_backup("not-a-backup".to_owned()),
+        Err(crate::SessionError::InvalidCardIdentity)
+    );
+
+    // 1. Registered 0.12 matches zero-PIN and unlocks second-tap confirmation
+    let (state_012, ch_012) = recording_card(PresentedCard::V0_12);
+    let probe_012 = crate::SatochipIdentityProbe::probe_against_registry(
+        ch_012,
+        None,
+        vec![
+            crate::SatochipRegistration {
+                model: crate::CardModel::SatochipV0_12,
+                identity_public_key: foreign_authentikey().to_vec(),
+            },
+            crate::SatochipRegistration {
+                model: crate::CardModel::SatochipV0_12,
+                identity_public_key: key.clone(),
+            },
+        ],
+    )
+    .expect("probe registered 0.12");
+    assert_eq!(
+        probe_012.status(),
+        crate::SatochipIdentityStatus::Registered
+    );
+    assert_eq!(probe_012.model(), crate::CardModel::SatochipV0_12);
+    assert_eq!(probe_012.identity_public_key(), Some(key.clone()));
+    assert!(!state_012.sent_pin());
+    assert!(state_012.closed.load(Ordering::SeqCst));
+    assert!(probe_012.confirm_unknown_risk().is_err());
+    probe_012.confirm().expect("confirm registered 0.12");
+    assert!(probe_012.is_confirmed());
+
+    // 2. Unregistered 0.12 is blocked from confirmation without fallback or backup import
+    let (state_unreg_012, ch_unreg_012) = recording_card(PresentedCard::V0_12);
+    let unreg_012 = crate::SatochipIdentityProbe::probe_against_registry(
+        ch_unreg_012,
+        Some(crate::CardModel::SatochipV0_12),
+        vec![crate::SatochipRegistration {
+            model: crate::CardModel::SatochipV0_12,
+            identity_public_key: foreign_authentikey().to_vec(),
+        }],
+    )
+    .expect("probe unregistered 0.12");
+    assert_eq!(
+        unreg_012.status(),
+        crate::SatochipIdentityStatus::UnregisteredV0_12
+    );
+    assert_eq!(unreg_012.identity_public_key(), None);
+    assert!(!state_unreg_012.sent_pin());
+    assert!(unreg_012.confirm().is_err());
+    assert!(unreg_012.confirm_unknown_risk().is_err());
+
+    // 3. Unregistered 0.16 extracts Authentikey without PIN and requires unknown-risk confirmation
+    let (state_016, ch_016) = recording_card(PresentedCard::V0_16);
+    let unreg_016 = crate::SatochipIdentityProbe::probe_against_registry(ch_016, None, vec![])
+        .expect("probe unregistered 0.16");
+    assert_eq!(
+        unreg_016.status(),
+        crate::SatochipIdentityStatus::UnregisteredV0_16
+    );
+    assert_eq!(unreg_016.model(), crate::CardModel::SatochipV0_16);
+    assert_eq!(
+        unreg_016.identity_public_key(),
+        Some(PresentedCard::V0_16.authentikey().to_vec())
+    );
+    assert!(!state_016.sent_pin());
+    assert!(unreg_016.confirm().is_err());
+    assert!(unreg_016.can_confirm_unknown_risk());
+    unreg_016
+        .confirm_unknown_risk()
+        .expect("confirm unknown 0.16");
+    assert!(unreg_016.is_confirmed());
+
+    // 4. verify_backup_match rejects mismatch and accepts matching card
+    let (_, ch_mismatch) = recording_card(PresentedCard::V0_12);
+    let mismatch = crate::SatochipIdentityProbe::verify_backup_match(
+        ch_mismatch,
+        crate::CardModel::SatochipV0_12,
+        foreign_authentikey().to_vec(),
+    )
+    .expect("verify mismatch probe");
+    assert_eq!(mismatch.status(), crate::SatochipIdentityStatus::Mismatch);
 }

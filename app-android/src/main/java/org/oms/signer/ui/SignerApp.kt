@@ -95,7 +95,7 @@ private val backPages = setOf(
 )
 private val initBackStages = setOf(
     CardInitStage.SOURCE, CardInitStage.WORD_COUNT, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
-    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
+    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.IDENTITY_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
     CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED, CardInitStage.SETUP_DONE,
 )
 
@@ -353,7 +353,7 @@ internal fun SignerApp(
                         HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
-                        HostPage.CARD_FIRST_TAP -> if (session.selectedCardModel == org.oms.signer.bindings.CardModel.KEYCARD4 && !state.keycardPinAllowed) {
+                        HostPage.CARD_FIRST_TAP -> if (!state.keycardPinAllowed) {
                             KeycardIdentityScreen(state, session, nfcState)
                         } else CardTapScreen(state, session, nfcState, firstUse = true)
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
@@ -448,7 +448,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.FINGERPRINT -> "核对钱包指纹"
     HostPage.CARD_FINGERPRINT -> if (state.cardWalletReference != null) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
-        if (model == org.oms.signer.bindings.CardModel.KEYCARD4 && state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "核对卡片身份"
+        if (state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "核对卡片身份"
         else if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "钱包地址"
@@ -747,7 +747,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }) {
         Title("接下来做什么？")
         cardEntryMessage(nfc, model)?.let { Sub(it) }
-        ModeCard("签名交易", if (keycard) "贴卡核验身份，再核对并签署交易" else "进入钱包，核对并签署交易",
+        ModeCard("签名交易", "贴卡核验身份，再核对并签署交易",
             enabled = enabled, appIcon = IconKind.SIGN) {
             when {
                 keycard && startSession != null -> startSession(SessionAction.KEYCARD_SIGN)
@@ -772,10 +772,8 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
                 }
             })
         }
-        if (keycard) {
-            ModeCard("身份管理", "查看、备份、恢复或删除本机卡片身份", enabled = !state.busy, appIcon = IconKind.CARD) {
-                if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
-            }
+        ModeCard("身份管理", "查看、备份、恢复或删除本机卡片身份", enabled = !state.busy, appIcon = IconKind.CARD) {
+            if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
         }
     }
 }

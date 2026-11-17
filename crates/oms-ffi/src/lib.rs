@@ -23,15 +23,20 @@ pub use card_family::keycard::{
     KeycardIdentityProbe, KeycardIdentityStatus, keycard_identity_backup,
     parse_keycard_identity_backup,
 };
-pub use card_family::satochip::{SatochipCardInfo, identify_satochip};
+pub use card_family::satochip::{
+    SatochipCardInfo, SatochipIdentityBackup, SatochipIdentityProbe, SatochipIdentityStatus,
+    SatochipRegistration, identify_satochip, parse_satochip_identity_backup,
+    satochip_identity_backup,
+};
 pub use factory_reset::{
     CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
 };
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{
     CardInitAccount, CardInitCardState, CardInitError, CardInitInspection, CardInitOutcome,
-    CardInitPinKind, CardInitStep, inspect_initialization_card, inspect_initialization_card_auto,
-    inspect_initialization_card_for_model,
+    CardInitPinKind, CardInitStep, SatochipInitInspection, inspect_initialization_card,
+    inspect_initialization_card_auto, inspect_initialization_card_for_model,
+    inspect_satochip_init_with_identity,
 };
 pub use keycard_credentials::{
     KeycardCredentialSetup, KeycardCredentialStatus, verify_keycard_credentials,

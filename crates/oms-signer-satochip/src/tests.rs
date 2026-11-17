@@ -1919,5 +1919,203 @@ fn v016_status_accepts_external_seeded_vector() {
     crate::signer::validate_status(&v016_status_bytes()).expect("supported 0.16 status");
 }
 
+#[test]
+fn satochip_identity_backup_roundtrips_and_rejects_corruption() {
+    let key: [u8; 33] = signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+        .try_into()
+        .expect("compressed key");
+    let v012 = crate::encode_identity_backup(crate::CardProfile::V0_12, &key).expect("encode 012");
+    let v016 = crate::encode_identity_backup(crate::CardProfile::V0_16, &key).expect("encode 016");
+    assert!(v012.starts_with("PIGEON-SC1:012:"));
+    assert!(v016.starts_with("PIGEON-SC1:016:"));
+    assert_eq!(
+        crate::parse_identity_backup(&v012),
+        Ok((crate::CardProfile::V0_12, key))
+    );
+    assert_eq!(
+        crate::parse_identity_backup(&v016),
+        Ok((crate::CardProfile::V0_16, key))
+    );
+
+    let mut bad_checksum = v012.clone();
+    bad_checksum.pop();
+    bad_checksum.push(if v012.ends_with('0') { '1' } else { '0' });
+    let mut upper = v012.clone();
+    upper.make_ascii_uppercase();
+    for bad in [
+        bad_checksum,
+        v012.replace("PIGEON-SC1", "PIGEON-KC1"),
+        v012.replace(":012:", ":013:"),
+        upper,
+        format!("PIGEON-SC1:012:{}:00000000", "00".repeat(33)),
+        format!(" {v012}"),
+    ] {
+        assert_eq!(
+            crate::parse_identity_backup(&bad),
+            Err(crate::SatochipError::InvalidAuthentikey),
+            "rejected malformed backup: {bad}"
+        );
+    }
+}
+
+#[test]
+fn satochip_first_pin_active_mitm_and_zero_pin_probe_behavior() {
+    let key: [u8; 33] = signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+        .try_into()
+        .expect("compressed key");
+    let other_key: [u8; 33] =
+        hex_bytes("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
+            .try_into()
+            .expect("valid alt key");
+
+    // 1. Registered 0.12 card matches without sending any PIN or encrypted APDU.
+    let card_012 = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+    ]);
+    let outcome = crate::probe_signing_identity(
+        &card_012,
+        None,
+        &[
+            (crate::CardProfile::V0_12, other_key),
+            (crate::CardProfile::V0_12, key),
+        ],
+    )
+    .expect("0.12 probe matches registered key");
+    assert_eq!(
+        outcome,
+        crate::SatochipProbeOutcome::Matched {
+            profile: crate::CardProfile::V0_12,
+            authentikey: key,
+        }
+    );
+    assert!(!card_012.is_connected());
+    assert!(
+        card_012
+            .commands()
+            .iter()
+            .all(|cmd| cmd[1] != crate::apdu::INS_PROCESS_SECURE_CHANNEL),
+        "probe must send zero PIN / encrypted APDUs"
+    );
+
+    // 2. Active MITM presenting a different 0.12 card fails to match the registered key
+    // and is refused before any PIN is sent when authorize() is attempted with the locked key.
+    let mitm_probe = FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+    ]);
+    assert_eq!(
+        crate::probe_signing_identity(
+            &mitm_probe,
+            Some(crate::CardProfile::V0_12),
+            &[(crate::CardProfile::V0_12, other_key)],
+        ),
+        Ok(crate::SatochipProbeOutcome::UnregisteredV0_12)
+    );
+    assert!(
+        mitm_probe
+            .commands()
+            .iter()
+            .all(|cmd| cmd[1] != crate::apdu::INS_PROCESS_SECURE_CHANNEL)
+    );
+
+    let mitm_auth = Arc::new(FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+    ]));
+    let expected_other = crate::ConfirmedCardIdentity::from_trusted_authentikey_for_profile(
+        &other_key,
+        crate::CardProfile::V0_12,
+    )
+    .unwrap();
+    let Err(err) = crate::SatochipSigner::authorize(
+        mitm_auth.clone(),
+        crate::SecretPin::new(b"1234".to_vec()).unwrap(),
+        expected_other,
+    ) else {
+        panic!("MITM handshake mismatch must fail before PIN");
+    };
+    assert_eq!(err, crate::SatochipError::InvalidSignature);
+    assert!(
+        mitm_auth
+            .commands()
+            .iter()
+            .all(|cmd| cmd[1] != crate::apdu::INS_PROCESS_SECURE_CHANNEL),
+        "locked authorize must send zero PIN bytes when handshake does not verify"
+    );
+
+    // 3. Unregistered 0.16 card recovers Authentikey without sending any PIN.
+    let v016_vectors: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .unwrap();
+    let v016_key: [u8; 33] = hex_bytes(
+        v016_vectors["identity"]["authentikey_public_key_compressed"]
+            .as_str()
+            .unwrap(),
+    )
+    .try_into()
+    .unwrap();
+    let v016_handshake = hex_bytes(
+        v016_vectors["channels"]["first_tap"]["response_hex"]
+            .as_str()
+            .unwrap(),
+    );
+    let card_016_unregistered = FakeChannel::new(vec![
+        Ok(with_status(v016_status_bytes(), 0x9000)),
+        Ok(with_status(v016_handshake.clone(), 0x9000)),
+    ]);
+    assert_eq!(
+        crate::probe_signing_identity(&card_016_unregistered, None, &[]),
+        Ok(crate::SatochipProbeOutcome::UnregisteredV0_16 {
+            authentikey: v016_key
+        })
+    );
+    assert!(!card_016_unregistered.is_connected());
+    assert!(
+        card_016_unregistered
+            .commands()
+            .iter()
+            .all(|cmd| cmd[1] != crate::apdu::INS_PROCESS_SECURE_CHANNEL)
+    );
+
+    let card_016_registered = FakeChannel::new(vec![
+        Ok(with_status(v016_status_bytes(), 0x9000)),
+        Ok(with_status(v016_handshake, 0x9000)),
+    ]);
+    assert_eq!(
+        crate::probe_signing_identity(
+            &card_016_registered,
+            Some(crate::CardProfile::V0_16),
+            &[(crate::CardProfile::V0_16, v016_key)],
+        ),
+        Ok(crate::SatochipProbeOutcome::Matched {
+            profile: crate::CardProfile::V0_16,
+            authentikey: v016_key,
+        })
+    );
+}
+
 #[path = "tests_v016.rs"]
 mod v016;

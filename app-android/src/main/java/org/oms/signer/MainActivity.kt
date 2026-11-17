@@ -38,6 +38,7 @@ import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.sessionContentReady
+import org.oms.signer.session.AndroidKeystoreMacProvider
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.KeycardRegistry
 import org.oms.signer.session.AndroidKeycardSetupJournal
@@ -120,8 +121,8 @@ open class MainActivity : ComponentActivity() {
         val model = cardModelFromCode(modelCode)
         if ((action == SessionAction.IMPORT && modelCode != -1) ||
             (action != SessionAction.IMPORT && model == null)) return false
-        if (action in setOf(SessionAction.KEYCARD_REGISTRY, SessionAction.KEYCARD_MANAGE,
-                SessionAction.KEYCARD_OTHER, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_SIGN,
+        if (action in setOf(SessionAction.KEYCARD_MANAGE,
+                SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_SIGN,
                 SessionAction.KEYCARD_RESET) && model != CardModel.KEYCARD4) return false
         if (action in setOf(SessionAction.CARD_ACCOUNT, SessionAction.CARD_INIT, SessionAction.CARD_RESET) &&
             model == CardModel.KEYCARD4) return false
@@ -162,7 +163,7 @@ open class MainActivity : ComponentActivity() {
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
         session.selectStrictFeeVerification(sessionStrictUtxo)
         if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel),
-            identified = action !in setOf(SessionAction.CARD_RESET, SessionAction.CARD_INIT))
+            identified = action !in setOf(SessionAction.CARD_RESET, SessionAction.CARD_INIT, SessionAction.CARD_ACCOUNT))
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
@@ -289,7 +290,7 @@ open class MainActivity : ComponentActivity() {
                         }
                     },
                     startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
-                    keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), setupJournal),
+                    keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal),
                     keycardSetupJournal = setupJournal,
                     keycardPendingReset = AndroidKeycardPendingReset(runCatching { noBackupFilesDir }.getOrNull()),
                     secretsAllowed = sessionActivity,
@@ -337,7 +338,8 @@ open class MainActivity : ComponentActivity() {
                     HostPage.CARD_ACTIONS -> session.backFromCardActions()
                     HostPage.KEYCARD_REGISTRY -> session.backFromKeycardRegistry()
                     HostPage.KEYCARD_MANAGE -> session.leaveKeycardManage()
-                    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY -> session.showKeycardRegistry()
+                    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP -> session.showKeycardRegistry()
+                    HostPage.KEYCARD_RECOVERY -> session.leaveKeycardRecovery()
                     HostPage.KEYCARD_SETUP -> session.leaveKeycardSetup()
                     HostPage.KEYCARD_CREDENTIALS -> session.leaveKeycardCredentials()
                     HostPage.CARD_FIRST_TAP -> session.cancelCardIdentityFlow()

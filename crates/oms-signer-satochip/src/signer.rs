@@ -24,6 +24,146 @@ use crate::{
 const MAX_CARD_PATH_DEPTH: usize = 10;
 const MAX_DER_SIGNATURE_LEN: usize = 72;
 
+/// Result of a zero-PIN handshake identity probe against registered Satochip keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SatochipProbeOutcome {
+    /// Handshake signature verified against a candidate key supplied by the caller.
+    Matched {
+        profile: CardProfile,
+        authentikey: [u8; 33],
+    },
+    /// Protocol 0.16 recovered a valid Authentikey that signed the handshake,
+    /// but it was not in the registered candidate list.
+    UnregisteredV0_16 { authentikey: [u8; 33] },
+    /// Protocol 0.12 did not match any registered candidate key and cannot
+    /// expose its Authentikey before PIN verification.
+    UnregisteredV0_12,
+}
+
+/// Probes a Satochip card for signing without sending any PIN: checks profile,
+/// signing readiness, and verifies the `INIT_SECURE_CHANNEL` handshake against
+/// `registered` candidate keys. Always closes `channel`.
+pub fn probe_signing_identity(
+    channel: &dyn oms_signer_api::CardChannel,
+    expected_profile: Option<CardProfile>,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<SatochipProbeOutcome, SatochipError> {
+    let mut random = SystemRandom;
+    probe_identity_inner(channel, &mut random, expected_profile, registered, true)
+}
+
+/// Probes any compatible Satochip card's identity without sending any PIN (for
+/// identity management or backup verification). Always closes `channel`.
+pub fn probe_card_identity(
+    channel: &dyn oms_signer_api::CardChannel,
+    expected_profile: Option<CardProfile>,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<SatochipProbeOutcome, SatochipError> {
+    let mut random = SystemRandom;
+    probe_identity_inner(channel, &mut random, expected_profile, registered, false)
+}
+
+/// Verifies without PIN that the presented card matches the backup's profile
+/// and holds the private key matching `expected_authentikey`. Always closes `channel`.
+pub fn verify_backup_identity(
+    channel: &dyn oms_signer_api::CardChannel,
+    profile: CardProfile,
+    expected_authentikey: &[u8; 33],
+) -> Result<(), SatochipError> {
+    let outcome = probe_card_identity(channel, Some(profile), &[(profile, *expected_authentikey)])?;
+    match outcome {
+        SatochipProbeOutcome::Matched {
+            profile: actual_profile,
+            authentikey,
+        } if actual_profile == profile && authentikey == *expected_authentikey => Ok(()),
+        _ => Err(SatochipError::IdentityMismatch),
+    }
+}
+
+pub(crate) fn probe_identity_for_status(
+    channel: &dyn oms_signer_api::CardChannel,
+    random: &mut dyn RandomSource,
+    status: &crate::profile::CardStatus,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<SatochipProbeOutcome, SatochipError> {
+    let candidates = parse_candidate_keys(status.profile, registered)?;
+    let result = SecureChannel::probe_handshake(channel, random, status.profile, &candidates)
+        .map_err(SatochipError::from_protocol);
+    channel.close();
+    Ok(match result? {
+        crate::secure_channel::HandshakeProbeResult::Matched(key) => {
+            SatochipProbeOutcome::Matched {
+                profile: status.profile,
+                authentikey: key.serialize(),
+            }
+        }
+        crate::secure_channel::HandshakeProbeResult::UnregisteredV0_16(key) => {
+            SatochipProbeOutcome::UnregisteredV0_16 {
+                authentikey: key.serialize(),
+            }
+        }
+        crate::secure_channel::HandshakeProbeResult::UnregisteredV0_12 => {
+            SatochipProbeOutcome::UnregisteredV0_12
+        }
+    })
+}
+
+fn parse_candidate_keys(
+    target_profile: CardProfile,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<Vec<PublicKey>, SatochipError> {
+    let mut candidates = Vec::new();
+    for (profile, bytes) in registered {
+        let key = crate::backup::parse_compressed_public_key(bytes)?;
+        if *profile == target_profile && !candidates.contains(&key) {
+            candidates.push(key);
+        }
+    }
+    Ok(candidates)
+}
+
+pub(crate) fn probe_identity_inner(
+    channel: &dyn oms_signer_api::CardChannel,
+    random: &mut dyn RandomSource,
+    expected_profile: Option<CardProfile>,
+    registered: &[(CardProfile, [u8; 33])],
+    require_signing_ready: bool,
+) -> Result<SatochipProbeOutcome, SatochipError> {
+    for (_, bytes) in registered {
+        if let Err(error) = crate::backup::parse_compressed_public_key(bytes) {
+            channel.close();
+            return Err(error);
+        }
+    }
+    let status = match crate::profile::read_status(channel) {
+        Ok(status) => status,
+        Err(error) => {
+            channel.close();
+            return Err(error);
+        }
+    };
+    if let Some(expected) = expected_profile
+        && status.profile != expected
+    {
+        channel.close();
+        return Err(SatochipError::ProfileMismatch);
+    }
+    let readiness = if require_signing_ready {
+        status.validate_signing()
+    } else if !status.secure_channel {
+        Err(SatochipError::SecureChannelNotRequired)
+    } else if status.nfc_policy != 0 {
+        Err(SatochipError::NfcDisabled)
+    } else {
+        Ok(())
+    };
+    if let Err(error) = readiness {
+        channel.close();
+        return Err(error);
+    }
+    probe_identity_for_status(channel, random, &status, registered)
+}
+
 /// Public identity returned by the one-shot, unverified PIN bootstrap.
 /// Callers must compare it with an independent trusted Authentikey before use;
 /// `SatochipSigner::authorize_first_use` is the session-only alternative.

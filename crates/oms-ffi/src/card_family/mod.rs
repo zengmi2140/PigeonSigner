@@ -24,6 +24,7 @@ pub(crate) enum CardIdentity {
     Satochip {
         model: CardModel,
         authentikey: [u8; 33],
+        unknown: bool,
     },
     Keycard4 {
         key: [u8; 33],
@@ -41,8 +42,7 @@ impl CardIdentity {
 
     pub(crate) fn retains_pin(self) -> bool {
         match self {
-            Self::Satochip { .. } => true,
-            Self::Keycard4 { unknown, .. } => !unknown,
+            Self::Satochip { unknown, .. } | Self::Keycard4 { unknown, .. } => !unknown,
         }
     }
 }
@@ -63,18 +63,18 @@ pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
     }
 }
 
-/// PIN-first entry only. An identity-first family must verify the card in a
-/// separate entry before accepting credentials.
+/// PIN-first entry only (`pin_before_identity == true`). Every other model
+/// must verify or extract the card identity in a probe before accepting a PIN.
 pub(crate) fn authorize_first_use(
     model: CardModel,
     channel: Arc<CardChannelAdapter>,
     pin: &SessionPin,
 ) -> Result<(Arc<CardAuthorization>, CardIdentity), SessionError> {
     match model {
-        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
+        CardModel::SatochipV0_12 if model_info(model).pin_before_identity => {
             satochip::authorize_first_use(model, channel, pin)
         }
-        CardModel::Keycard4 => {
+        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 | CardModel::Keycard4 => {
             channel.close();
             Err(SessionError::InvalidState)
         }
@@ -89,9 +89,9 @@ pub(crate) fn authorize_locked(
     pin: &SessionPin,
 ) -> Result<Arc<CardAuthorization>, SessionError> {
     match identity {
-        CardIdentity::Satochip { model, authentikey } => {
-            satochip::authorize_locked(*model, authentikey, channel, pin)
-        }
+        CardIdentity::Satochip {
+            model, authentikey, ..
+        } => satochip::authorize_locked(*model, authentikey, channel, pin),
         CardIdentity::Keycard4 { key, unknown } => {
             keycard::authorize_locked(key, *unknown, channel, pin)
         }

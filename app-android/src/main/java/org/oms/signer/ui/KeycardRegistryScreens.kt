@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.session.HostState
@@ -14,8 +15,8 @@ import org.oms.signer.session.SessionController
 
 @Composable internal fun KeycardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
-        Title("已登记的 Keycard")
-        Sub("身份记录只保存在这台手机。备份可用于在另一台离线手机上恢复。")
+        Title("已登记的卡片")
+        Sub("身份记录只保存在这台手机，受硬件 Keystore 校验保护。备份可用于在另一台离线手机上恢复。")
         if (state.keycardRegistryError != null) {
             HintCard(state.keycardRegistryError)
             if (state.keycardResetConfirmation) {
@@ -29,9 +30,14 @@ import org.oms.signer.session.SessionController
         } else {
             if (state.keycardRecords.isEmpty()) Sub("这台手机还没有登记记录。可以从独立备份恢复。")
             state.keycardRecords.forEach { record ->
-                val source = if (record.source == KeycardRecordSource.BACKUP) "来自独立备份" else "本机 NFC 初始化"
-                ModeCard("卡片 ${record.fingerprint}", "$source · 查看完整公钥", enabled = !state.busy, appIcon = IconKind.SIGN) {
-                    session.showKeycardDetail(record.key)
+                val source = record.source.listLabel()
+                val summary = if (record.model == CardModel.KEYCARD4) {
+                    "$source · 查看完整公钥"
+                } else {
+                    "${record.model.displayLabel()} · $source"
+                }
+                ModeCard("卡片 ${record.fingerprint}", summary, enabled = !state.busy, appIcon = IconKind.SIGN) {
+                    session.showKeycardDetail(record.key, record.model)
                 }
             }
             Primary("从备份恢复", onClick = session::showKeycardBackupScanner)
@@ -41,6 +47,7 @@ import org.oms.signer.session.SessionController
 }
 
 @Composable private fun IdentityDetails(record: KeycardRecord) {
+    Tiny("卡片型号：${record.model.displayLabel()}")
     Tiny("卡片标识 ${record.fingerprint}，仅用于辨认")
     Tiny("完整身份公钥", mono = false)
     Tiny(record.keyHex.chunked(22).joinToString("\n"), mono = true)
@@ -70,6 +77,19 @@ import org.oms.signer.session.SessionController
 private fun KeycardRecordSource.label() = when (this) {
     KeycardRecordSource.BACKUP -> "独立可信备份"
     KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
+    KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
+}
+
+private fun KeycardRecordSource.listLabel() = when (this) {
+    KeycardRecordSource.BACKUP -> "来自独立备份"
+    KeycardRecordSource.NFC_SETUP -> "本机 NFC 初始化"
+    KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
+}
+
+private fun CardModel.displayLabel() = when (this) {
+    CardModel.SATOCHIP_V0_12 -> "Satochip v0.12"
+    CardModel.SATOCHIP_V0_16 -> "Satochip v0.16"
+    CardModel.KEYCARD4 -> "Keycard 4.0"
 }
 
 @Composable internal fun KeycardBackupScreen(state: HostState) {

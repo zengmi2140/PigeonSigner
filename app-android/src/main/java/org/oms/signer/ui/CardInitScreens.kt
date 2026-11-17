@@ -31,6 +31,7 @@ import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.camera.CameraScanMode
+import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
@@ -47,8 +48,8 @@ import org.oms.signer.session.cardInitNoticeMessage
 import org.oms.signer.session.cardInitOutcomeMessage
 import org.oms.signer.session.cardNfcMessage
 
-/** First-PIN disclosure required by docs/02 section 5.1. */
-internal const val CARD_INIT_RISK = "本应用不验证卡片来源；首次发送 PIN 时，附近冒充设备可能截获 PIN。请在可信环境操作。"
+/** Self-flashed card and first-PIN disclosure required by docs/02 section 5.1. */
+internal const val CARD_INIT_RISK = "本应用当前不验证卡片硬件 CA 证书（适用于自刷卡，请确认刷机环境与卡片物理来源可信）；未锁定身份时首次发送 PIN，附近冒充设备可能截获 PIN。请在可信环境操作。"
 
 internal fun fingerprintHex(account: CardInitAccount?): String =
     account?.masterFingerprint?.joinToString("") { "%02x".format(it) } ?: ""
@@ -60,6 +61,7 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
     CardInitStage.REENTER -> "核对助记词"
     CardInitStage.BACKUP_WORDS -> "输入助记词"
     CardInitStage.BACKUP_SCAN -> "扫描 SeedQR"
+    CardInitStage.IDENTITY_SCAN -> "扫描身份备份"
     CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "密码短语"
     CardInitStage.IDENTIFY, CardInitStage.SEEDED -> "初始化卡片"
     CardInitStage.VERIFY -> "核对卡片钱包"
@@ -119,9 +121,23 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.SETUP_DONE -> InitPage(center = true, foot = {
             Primary("准备备份", enabled = enabled, onClick = flow::continueToSeed)
+            if (view.setupIdentityKeyHex != null && !view.setupIdentityRegistered) {
+                Ghost("确认并将此卡登记到本机（防写种子调包）", enabled = enabled,
+                    onClick = flow::registerCompletedSetupIdentity)
+            }
         }) {
             BigMark(Mark.OK)
             CardInstruction("现在可以创建或导入备份。", center = true)
+            view.setupIdentityKeyHex?.let { hex ->
+                Tiny("新设置卡片身份公钥（与钱包指纹不同）", center = true)
+                Tiny(hex.chunked(22).joinToString("\n"), mono = true)
+                if (view.setupIdentityRegistered) {
+                    HintCard("已将该卡登记为本机可信卡；后续步骤与写种子都会强制核对同一张卡。", kind = HintKind.INFO, fontSize = 15.sp)
+                } else {
+                    Tiny("建议先登记为本机可信卡：尤其是 Satochip 0.12，后续写种子或退出重进后才能零 PIN 核对卡片身份。", center = true)
+                }
+            }
+            view.setupIdentityRegisterError?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 15.sp) }
         }
         CardInitStage.CARD_ENTROPY -> {
             val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
@@ -280,6 +296,30 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 CardInstruction("将一个种子二维码放入取景框。", center = true)
             }
         }
+        CardInitStage.IDENTITY_SCAN -> InitPage(center = !cameraPermission.granted, foot = {
+            if (!cameraPermission.granted) Primary(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
+                onClick = if (cameraPermission.blocked) openSettings else requestCamera)
+            Ghost("重新开始", enabled = enabled, onClick = flow::restartIdentityScanner)
+        }) {
+            if (!cameraPermission.granted) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(IconKind.SCAN, AirmailBlue, size = 36.dp)
+                    CardInstruction("需要相机权限读取 PIGEON-SC1 身份备份二维码。", center = true)
+                }
+            } else if (view.scanError != null) {
+                HintCard(view.scanError, kind = HintKind.DANGER, fontSize = 16.sp)
+            } else if (visible && state.foreground) {
+                QrScanPreview(Modifier.fillMaxWidth().height(minOf(320.dp, LocalViewport.current - 200.dp).coerceAtLeast(200.dp))
+                    .clip(RoundedCornerShape(22.dp)), CameraScanMode.ADDRESS, view.scanRevision,
+                    onSeed = { it.endImport(); it.close() },
+                    onPublic = { if (it is PublicScanResult.Address) flow.acceptIdentityBackupText(it.text) },
+                    onFailure = flow::identityScanFailed,
+                    onRunning = session::scanCameraRunning, onDrain = session::trackCameraDrain,
+                    registerCleanup = session::registerSecretCleanup)
+                CardInstruction("将 PIGEON-SC1 身份备份二维码放入取景框。", center = true)
+            }
+        }
         CardInitStage.PASSPHRASE_CHOICE -> InitPage(foot = {
             Primary("不使用密码短语", enabled = enabled, onClick = flow::skipPassphrase)
             Ghost("输入密码短语", enabled = enabled, onClick = flow::enterPassphrase)
@@ -326,9 +366,19 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) {
             InitPage(foot = {
                 Primary("开始识别", enabled = enabled && nfcReady, onClick = flow::waitForTap)
+                if (view.lockedIdentityHex != null) {
+                    Ghost("清除目标卡锁定", enabled = enabled, onClick = flow::clearExpectedIdentity)
+                } else {
+                    Ghost("扫码锁定目标卡（可选）", enabled = enabled, onClick = flow::openIdentityScanner)
+                }
             }) {
-                CardInstruction("准备一张来自可信来源的兼容空白卡。")
-                HintCard("本应用不验证卡片来源。", fontSize = 16.sp)
+                CardInstruction("准备一张来自可信物理来源、且你自己确认过固件环境的兼容卡片。")
+                HintCard("本应用当前不验证卡片硬件 CA 证书（适用于自刷卡）；如需防写种子调包，可先扫码 PIGEON-SC1 备份或使用已登记卡片。", fontSize = 16.sp)
+                view.lockedIdentityHex?.let { hex ->
+                    SubtleCard {
+                        KeyValue("已锁定目标卡", hex.take(16) + "…")
+                    }
+                }
                 view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
                 if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, fontSize = 16.sp) }
             }
@@ -383,7 +433,9 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                         }
                     }
                     CardInstruction("贴回刚才识别的卡片。写入后会读回并核对账户。")
-                    if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) {
+                    if (view.lockedIdentityHex != null) {
+                        CardInstruction("已锁定目标卡身份，发送 PIN 或写入前都会先核对同一张卡；本应用当前不验证硬件 CA 证书（自刷卡适用）。")
+                    } else if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) {
                         HintCard(CARD_INIT_RISK, kind = HintKind.WARNING, fontSize = 16.sp)
                     } else {
                         CardInstruction("发送 PIN 前会核对本次会话已确认的卡片身份。")
@@ -392,7 +444,8 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                     CardNumberedList(listOf(
                         "本次只设置 PIN，不会写入钱包。",
                         "PIN 遗忘或锁定后无法解锁，请妥善保管备份。",
-                        CARD_INIT_RISK,
+                        if (view.lockedIdentityHex != null) "已锁定目标卡身份；当前未验证硬件 CA 证书，请确认刷机来源可信。"
+                        else CARD_INIT_RISK,
                     ))
                 }
             }
