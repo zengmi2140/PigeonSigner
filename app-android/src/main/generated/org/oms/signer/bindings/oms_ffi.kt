@@ -984,8 +984,6 @@ external fun uniffi_oms_ffi_checksum_method_cardsetupsession_discard_generation(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_fetch_card_random(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup(
-): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup_for_import(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardsetupsession_generate_mnemonic(
@@ -1518,8 +1516,6 @@ external fun uniffi_oms_ffi_fn_method_cardsetupsession_connect(`ptr`: Long,`chan
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_discard_generation(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_fetch_card_random(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup_for_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -2183,9 +2179,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_fetch_card_random() != 43401) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup() != 20430) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardsetupsession_finish_setup_for_import() != 24648) {
@@ -5820,8 +5813,6 @@ public interface CardSetupSessionInterface {
      */
     fun `fetchCardRandom`(`channel`: CardChannelAdapter): CardInitStep
 
-    fun `finishSetup`(): CardInitStep
-
     fun `finishSetupForImport`(): CardInitStep
 
     /**
@@ -6066,20 +6057,6 @@ open class CardSetupSession: Disposable, AutoCloseable, CardSetupSessionInterfac
     UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_fetch_card_random(
         it,
         FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(CardInitException::class)override fun `finishSetup`(): CardInitStep {
-            return FfiConverterTypeCardInitStep.lift(
-    callWithHandle {
-    uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardsetupsession_finish_setup(
-        it,
-        _status)
 }
     }
     )

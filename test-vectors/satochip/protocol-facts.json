@@ -87,6 +87,14 @@
       "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py"],
       "authenticated": false,
       "acceptance": "may prompt or reject; cannot alone prove card state, PIN authorization, or signature success"
+    },
+    {
+      "id": "challenge_response_pki_012",
+      "source_files": ["SatochipApplet:CardEdge.java", "pysatochip:CardConnector.py", "pysatochip:CardDataParser.py"],
+      "request": {"cla": "0xB0", "ins": "0x9A", "p1": "0x00", "p2": "0x00", "data": "32-byte host challenge inside PROCESS_SECURE_CHANNEL"},
+      "preconditions": ["setup_done == true", "pins[0].isValidated() == true", "needs_secure_channel == true"],
+      "response": "random32(32 bytes) || sig_len(2-byte big-endian) || DER ECDSA-SHA256 signature over \"Challenge:\" || random32 || host_challenge",
+      "acceptance": "require len >= 34, sig_len > 0, 34 + sig_len == len, and verify DER signature against the session-locked Authentikey before accepting random32"
     }
   ],
   "parser_cases": [
@@ -124,7 +132,11 @@
     {"id": "status_unsupported_profile", "fact": "status_profile_012_05", "mutation": "protocol_or_applet_version_differs", "expect": "reject_before_pin"},
     {"id": "status_uninitialized_seed", "fact": "status_profile_012_05", "mutation": "seeded_or_setup_flag_is_false", "expect": "reject_before_pin"},
     {"id": "sign_hash_without_2fa", "fact": "sign_transaction_hash", "expect": "send_one_sign_hash_apdu_and_validate_signature"},
-    {"id": "unsupported_protocol_or_response_shape", "fact": "legacy_extended_key_response", "mutation": "unknown_protocol_version_or_key_response_layout", "expect": "reject"}
+    {"id": "unsupported_protocol_or_response_shape", "fact": "legacy_extended_key_response", "mutation": "unknown_protocol_version_or_key_response_layout", "expect": "reject"},
+    {"id": "challenge_response_pki_valid", "fact": "challenge_response_pki_012", "expect": "accept_random32"},
+    {"id": "challenge_response_pki_truncated", "fact": "challenge_response_pki_012", "mutation": "response_shorter_than_34_or_truncated_signature", "expect": "reject"},
+    {"id": "challenge_response_pki_trailing_bytes", "fact": "challenge_response_pki_012", "mutation": "trailing_bytes_after_declared_sig_len", "expect": "reject"},
+    {"id": "challenge_response_pki_bad_signature", "fact": "challenge_response_pki_012", "mutation": "signature_invalid_or_signed_for_wrong_challenge_or_key", "expect": "reject"}
   ],
   "limitations": [
     "This file fixes source-backed format facts and parser case contracts, not cryptographic key or signature values.",

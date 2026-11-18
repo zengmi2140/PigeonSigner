@@ -1032,10 +1032,9 @@ fn satochip_identify_command(args: &ArgMatches) -> Result<(), String> {
 
 fn generation_word_count(args: &ArgMatches) -> Result<usize, String> {
     if args.get_flag("generate")
-        && card_profile(args) == oms_ffi::CardModel::SatochipV0_16
         && args.value_source("words") == Some(clap::parser::ValueSource::CommandLine)
     {
-        return Err("0.16 generation is fixed at 24 words; omit --words".to_owned());
+        return Err("card generation is fixed at 24 words; omit --words".to_owned());
     }
     args.get_one::<String>("words")
         .ok_or("missing --words")?

@@ -608,6 +608,32 @@ impl Console for GeneratedConsole {
 }
 
 #[test]
+#[ignore = "requires the opt-in jCardSim simulator (ci/satochip-sim/build.sh)"]
+fn simulator_v012_generates_24_words_with_card_entropy() {
+    let simulator = simulator();
+    let mut console = GeneratedConsole {
+        script: ScriptedConsole::new(
+            &[b"123456", b"123456", b"123456"],
+            &["", "yes", "", "", "", "yes"],
+        ),
+        words: Zeroizing::new(Vec::new()),
+    };
+    let options = Options {
+        generate: true,
+        ..signet_options()
+    };
+    run(&mut console, &mut SimulatorCards(simulator), &options).unwrap();
+    assert_eq!(console.words.len(), 24);
+    assert!(
+        console
+            .script
+            .shown
+            .iter()
+            .any(|s| s.starts_with("Entropy source: phone + card"))
+    );
+}
+
+#[test]
 #[ignore = "requires the pinned 0.16 simulator classpath; no physical card"]
 fn simulator_v016_generates_24_words_with_card_entropy() {
     let simulator = modern_simulator();

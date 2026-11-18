@@ -363,5 +363,62 @@
         "expect_sw": "9c04"
       }
     ]
+  },
+  "challenge_response_pki": {
+    "cla": "b0",
+    "ins": "9a",
+    "p1": "00",
+    "p2": "00",
+    "synthetic_plain_apdu_from_pysatochip": "b09a0000200000000000000000000000000000000000000000000000000000000000000001",
+    "host_challenge_hex": "0000000000000000000000000000000000000000000000000000000000000001",
+    "authentikey_compressed_hex": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    "card_random_hex_test_only": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+    "signed_message_prefix_ascii": "Challenge:",
+    "valid_response_plaintext_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f0047304502210083409b820bc4671e491e8e0c533fcf7f18697c236e523fe391f3b5cddbb6d5e102202e2e7f456f66c359fb82060b187c3a82dcab902f0512a1ea0572f4ffab913353",
+    "wrong_key_response_plaintext_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f00483046022100d3e24d01c4e754b401dff13941af1c84ce75e9abced3876128aa6238fb2bf09a022100f9257601213e868b163a65285142a70d15dc335806081d251eac02390583e782",
+    "wrong_challenge_response_plaintext_hex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f004730450220018971f8cddf06d6adcbfe7dc5129fb0cd128bdca1fc6e42d16ea91067aa7bf4022100d6514ec6c2d7fe814ebc0306f4daea3fce582c8b51a2fbe7906dab46c15f8505",
+    "cases": [
+      {
+        "id": "collected",
+        "expect": "Collected"
+      },
+      {
+        "id": "sw_9c06",
+        "expect_sw": "9c06",
+        "expect": "Failed",
+        "pin": "erase"
+      },
+      {
+        "id": "sw_9c21",
+        "expect_sw": "9c21",
+        "expect": "Failed",
+        "pin": "erase"
+      },
+      {
+        "id": "sw_6d00",
+        "expect_sw": "6d00",
+        "expect": "Unavailable"
+      },
+      {
+        "id": "short_33",
+        "expect": "Failed",
+        "pin": "erase"
+      },
+      {
+        "id": "trailing_byte",
+        "expect": "Failed",
+        "pin": "erase"
+      },
+      {
+        "id": "wrong_key_signature",
+        "expect": "Failed",
+        "pin": "erase"
+      },
+      {
+        "id": "wrong_challenge_signature",
+        "expect": "Failed",
+        "pin": "erase"
+      }
+    ]
   }
 }

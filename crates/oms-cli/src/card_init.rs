@@ -91,12 +91,7 @@ pub(crate) fn run(
             return Err("unexpected setup step".to_owned());
         }
         let step = setup.verify_identity().map_err(|error| describe(&error))?;
-        if options.profile == CardModel::SatochipV0_12 {
-            if step != CardInitStep::AwaitingRiskConfirmation {
-                return Err("unexpected setup identity step".to_owned());
-            }
-            setup.finish_setup().map_err(|error| describe(&error))?;
-        } else if !matches!(
+        if !matches!(
             step,
             CardInitStep::Completed | CardInitStep::AwaitingRiskConfirmation
         ) {
@@ -117,16 +112,12 @@ pub(crate) fn run(
     }
     console
         .show("Card PIN is set and identity checked; no seed was sent. Prepare the backup next.");
-    let entropy = if options.profile == CardModel::SatochipV0_16 {
-        if options.generate {
-            choose_entropy(console, cards, &setup, options.profile)?
-        } else {
-            setup
-                .finish_setup_for_import()
-                .map_err(|error| describe(&error))?;
-            None
-        }
+    let entropy = if options.generate {
+        choose_entropy(console, cards, &setup, options.profile)?
     } else {
+        setup
+            .finish_setup_for_import()
+            .map_err(|error| describe(&error))?;
         None
     };
     let material = if options.generate {
@@ -134,9 +125,6 @@ pub(crate) fn run(
     } else {
         enter_backup(console, options)?
     };
-    if options.profile == CardModel::SatochipV0_12 {
-        setup.cancel();
-    }
     let account = material.account();
     console.show(&format!(
         "Backup account: master fingerprint {}, path {}, {}",
@@ -156,22 +144,18 @@ pub(crate) fn run(
             return Err("the card already contains a seed; nothing was written".to_owned());
         }
     }
-    let session = if options.profile == CardModel::SatochipV0_16 {
-        if !setup.has_session_pin() {
-            setup
-                .set_card_random_retry_pin(read_pin(
-                    console,
-                    "Card PIN (input hidden): ",
-                    options.profile,
-                )?)
-                .map_err(|error| describe(&error))?;
-        }
-        material.begin_with_setup(setup.clone())
-    } else {
-        let pin = read_pin(console, "Card PIN (input hidden): ", options.profile)?;
-        material.begin_for_model(pin, None, CardInitPinKind::Existing, options.profile)
+    if !setup.has_session_pin() {
+        setup
+            .set_card_random_retry_pin(read_pin(
+                console,
+                "Card PIN (input hidden): ",
+                options.profile,
+            )?)
+            .map_err(|error| describe(&error))?;
     }
-    .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
+    let session = material
+        .begin_with_setup(setup.clone())
+        .map_err(|error| format!("{}; no seed was sent", describe(&error)))?;
     match drive(console, cards, &session) {
         Ok(()) => Ok(session.account()),
         Err(error) => Err(format!("{error}. {}", outcome_text(session.cancel()))),
@@ -273,12 +257,7 @@ fn generate_backup(
     options: &Options,
     entropy: Option<Arc<CardEntropyHandle>>,
 ) -> Result<Arc<CardInitMaterial>, String> {
-    let generator = if options.profile == CardModel::SatochipV0_16 {
-        CardInitGeneration::new_mixed(entropy)
-    } else {
-        CardInitGeneration::new(options.word_count as u32)
-    }
-    .map_err(|error| describe(&error))?;
+    let generator = CardInitGeneration::new_mixed(entropy).map_err(|error| describe(&error))?;
     loop {
         let count = generator.word_count().map_err(|error| describe(&error))?;
         console.show("Write these words on paper. Do not photograph or record this terminal.");
@@ -293,12 +272,9 @@ fn generate_backup(
             .line("Press Enter to verify every word, type regenerate for new words, or cancel: ")?;
         match answer.trim() {
             "regenerate" => {
-                if options.profile == CardModel::SatochipV0_16 {
-                    generator.regenerate_mixed()
-                } else {
-                    generator.regenerate(options.word_count as u32)
-                }
-                .map_err(|error| describe(&error))?;
+                generator
+                    .regenerate_mixed()
+                    .map_err(|error| describe(&error))?;
             }
             "" => break,
             _ => {

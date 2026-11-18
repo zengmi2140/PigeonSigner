@@ -84,7 +84,6 @@ private class V016Setup(private val scenario: Int) : CardSetupPort {
     override fun progress() = CardInitStep.AWAITING_CARD
     override fun connect(channel: CardChannel): CardInitStep { channel.close(); return CardInitStep.AWAITING_IDENTITY }
     override fun verifyIdentity() = CardInitStep.COMPLETED
-    override fun finishSetup() = error("0.16 must not use the 0.12 completion method")
     override fun setupSent() = true
     override fun cardRandomAvailability() = availability
     override fun cardRandomFailure(): CardInitException? = if (availability == CardRandomAvailability.FAILED) CardInitException.CardChannelFailed() else null

@@ -74,7 +74,6 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
     }
     CardInitStage.SETUP_DONE -> "PIN 已设置"
     CardInitStage.SOURCE -> "选择备份"
-    CardInitStage.WORD_COUNT -> "选择词数"
     CardInitStage.BACKUP_ENTRY -> "导入备份"
     CardInitStage.FINGERPRINT -> "写入助记词"
     CardInitStage.RESULT -> if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "钱包已写入" else "初始化完成"
@@ -181,21 +180,10 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 animate = visible && state.foreground && !state.endConfirmation)
             view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
         }
-        CardInitStage.WORD_COUNT -> InitPage {
-            CardInstruction("生成后请完整抄写，并按顺序重新输入核对。")
-            if (view.backupShown) HintCard("改选词数会生成一组新的助记词，之前抄写的备份不再是本流程的助记词。",
-                kind = HintKind.WARNING, fontSize = 16.sp)
-            Column {
-                ListRow(IconKind.LIST, "12 个词", enabled = enabled) { flow.chooseWordCount(12) }
-                ListRow(IconKind.LIST, "24 个词", enabled = enabled) { flow.chooseWordCount(24) }
-            }
-        }
         CardInitStage.COPY_GUIDE -> {
             val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
-            val mixed = keycard || view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16
-            InitPage(center = mixed, foot = {
+            InitPage(center = true, foot = {
                 Primary("显示助记词", enabled = enabled, onClick = flow::startDisplay)
-                if (!mixed) Quiet("改选词数", enabled = enabled, onClick = flow::changeWordCount)
             }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (keycard || view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.COLLECTED) {
@@ -203,10 +191,8 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                             CardInstruction("手机随机数 ＋ 卡内随机数", center = true)
                             Tiny("混合后生成助记词", center = true)
                         }
-                    } else if (mixed) {
-                        CardInstruction("本次仅用手机随机数生成助记词", center = true)
                     } else {
-                        CardInstruction("共 ${view.wordCount} 个词")
+                        CardInstruction("本次仅用手机随机数生成助记词", center = true)
                     }
                     CardNumberedList(listOf(
                         "按编号抄在纸上，不要拍照或保存到设备。",
@@ -346,14 +332,14 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 flow::readPassphrase, enabled, flow::resumePassphraseEditing, flow::confirmPassphrase)
         }
         CardInitStage.FINGERPRINT -> InitPage(center = true, foot = {
-            if (view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) {
+            if (view.model != org.oms.signer.bindings.CardModel.KEYCARD4) {
                 Tiny("贴回刚才识别的同一张卡。写入后会读回并核对账户。", center = true)
             }
-            Primary(when {
-                view.model == org.oms.signer.bindings.CardModel.KEYCARD4 -> "指纹一致，输入 PIN"
-                view.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 -> "指纹一致，贴卡写入"
-                else -> "指纹一致，继续识别卡片"
-            }, enabled = enabled, onClick = flow::confirmFingerprint)
+            Primary(
+                if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "指纹一致，输入 PIN"
+                else "指纹一致，贴卡写入",
+                enabled = enabled, onClick = flow::confirmFingerprint
+            )
             Quiet("不一致，重新输入备份", enabled = enabled, onClick = flow::rejectFingerprint)
         }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

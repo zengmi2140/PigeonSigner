@@ -8,6 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitStep
+import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.session.CardInitPorts
 import org.oms.signer.session.CardSetupPort
@@ -17,10 +18,33 @@ import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.ui.CARD_INIT_RISK
 
-/** Only the setup tap is substituted in the test APK; production generation and seed entry use Rust. */
-private class SetupTestPort : CardSetupPort {
+private fun wrapTestMaterial(
+    material: org.oms.signer.session.CardInitMaterialPort,
+): org.oms.signer.session.CardInitMaterialPort = object : org.oms.signer.session.CardInitMaterialPort by material {
+    override fun beginWithSetup(setup: CardSetupPort): org.oms.signer.session.CardInitSessionPort {
+        if (setup !is SetupTestPort) return material.beginWithSetup(setup)
+        val pin = PendingCardPin.newForModel(
+            byteArrayOf(0x31, 0x32, 0x33, 0x34),
+            org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
+        )
+        return try {
+            material.beginForModel(
+                pin,
+                null,
+                CardInitPinKind.EXISTING,
+                org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
+            )
+        } finally {
+            pin.close()
+        }
+    }
+}
+
+/** Only the setup/entropy card taps are substituted in the test APK; production generation and seed entry use Rust. */
+private class SetupTestPort(private val test: Instrumentation) : CardSetupPort {
     private var confirmed = false
     private var sent = false
+    private var availability: CardRandomAvailability? = null
     override fun confirmRisk(accepted: Boolean) { check(accepted); confirmed = true }
     override fun progress() = CardInitStep.AWAITING_CARD
     override fun connect(channel: CardChannel): CardInitStep {
@@ -29,17 +53,49 @@ private class SetupTestPort : CardSetupPort {
         channel.close()
         return CardInitStep.AWAITING_IDENTITY
     }
-    override fun verifyIdentity() = CardInitStep.AWAITING_RISK_CONFIRMATION
-    override fun finishSetup() = CardInitStep.COMPLETED
+    override fun verifyIdentity() = CardInitStep.COMPLETED
+    override fun hasSessionPin() = true
+    override fun fetchCardRandom(channel: CardChannel): CardInitStep {
+        channel.close()
+        availability = CardRandomAvailability.COLLECTED
+        return CardInitStep.COMPLETED
+    }
+    override fun cardRandomAvailability() = checkNotNull(availability)
+    override fun cardRandomFailure(): org.oms.signer.bindings.CardInitException? = null
+    override fun generateMnemonic(): org.oms.signer.session.CardInitGenerationPort {
+        val inner: org.oms.signer.session.CardInitGenerationPort =
+            if (UiSnapshots.enabled) PublicUiGeneration(test, 24)
+            else org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
+        return object : org.oms.signer.session.CardInitGenerationPort by inner {
+            override fun finish(
+                passphrase: ByteArray,
+                confirmation: ByteArray,
+                network: org.oms.signer.bindings.AppNetwork,
+                account: UInt,
+            ) = wrapTestMaterial(inner.finish(passphrase, confirmation, network, account))
+        }
+    }
+    override fun discardGeneration() = Unit
+    override fun finishSetupForImport() = CardInitStep.COMPLETED
     override fun setupSent() = sent
     override fun cancel() = Unit
     override fun close() = Unit
 }
 
 private class TestPorts(private val test: Instrumentation) : CardInitPorts by FfiCardInitPorts() {
+    override fun backupEntry(): org.oms.signer.session.CardInitBackupPort {
+        val inner = FfiCardInitPorts().backupEntry()
+        return object : org.oms.signer.session.CardInitBackupPort by inner {
+            override fun choosePassphrase(
+                passphrase: ByteArray,
+                network: org.oms.signer.bindings.AppNetwork,
+                account: UInt,
+            ) = wrapTestMaterial(inner.choosePassphrase(passphrase, network, account))
+        }
+    }
     override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
         if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts().generate(wordCount)
-    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
+    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort(test)
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel): CardSetupPort = setup(pin, confirmation, kind)
     override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel, expectedIdentity: ByteArray?): CardSetupPort = setup(pin, confirmation, kind)
 }
@@ -300,8 +356,8 @@ fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
 
 private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
     ui.click("创建新备份")
-    ui.await { stage(host) == CardInitStage.WORD_COUNT }
-    ui.click("24 个词")
+    ui.await { stage(host) == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == true }
+    tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 1))
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
     ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
     ui.seek("第 1 条：按编号抄在纸上，不要拍照或保存到设备。")
@@ -311,26 +367,16 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     UiSnapshots.capture(test,"14-backup-24-public")
     ui.seek("抄写助记词")
-    val twentyFour = IntArray(24) { host.cardInit.displayedWord(it) }
-    check(twentyFour.all { it in 0..2047 } && host.cardInit.displayedWord(24) == -1)
-    assertNoWords(test, twentyFour.mapTo(java.util.HashSet()) { words[it] })
-    java.util.Arrays.fill(twentyFour, 0)
-    ui.click("返回")
-    ui.click("改选词数")
-    ui.await { stage(host) == CardInitStage.WORD_COUNT }
-    ui.click("12 个词")
-    ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
-    ui.click("显示助记词")
-    val shown = IntArray(12)
+    val shown = IntArray(24)
     val secret = java.util.HashSet<String>()
-    for (position in 0 until 12) {
+    for (position in 0 until 24) {
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
         shown[position] = host.cardInit.displayedWord(position)
         check(shown[position] in 0..2047)
         secret.add(words[shown[position]])
         assertNoWords(test, secret)
     }
-    UiSnapshots.capture(test,"14-backup-12-public")
+    check(host.cardInit.displayedWord(24) == -1)
     ui.click("已全部抄写，开始核对")
     var verificationKeys: android.graphics.Rect? = null
     fun enterWord(position: Int, index: Int) {
@@ -339,7 +385,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         val keys = ui.onScreen("字母 q")
         if (verificationKeys == null) {
             ui.seek("核对助记词")
-            ui.seek("第 1 / 12 词")
+            ui.seek("第 1 / 24 词")
             verificationKeys = keys
             UiSnapshots.capture(test, "card-verify-keyboard-public")
         }
@@ -353,17 +399,17 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.click("查看完整助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     ui.seek("查看助记词")
-    for (index in 0 until 12) {
+    for (index in 0 until 24) {
         check(host.cardInit.displayedWord(index) == shown[index]) { "a review must show the generated words" }
     }
     UiSnapshots.capture(test, "14b-backup-review-public")
     ui.click("返回核对（从第 1 词开始）")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
     check(host.cardInit.displayedWord(0) == -1)
-    for (position in 0 until 11) enterWord(position, shown[position])
+    for (position in 0 until 23) enterWord(position, shown[position])
     // A wrong last word reaches the mismatch page, which offers review and restart.
     PublicUiGeneration.allowWrong = true
-    try { enterWord(11, (shown[11] + 1) % 2048) } finally { PublicUiGeneration.allowWrong = false }
+    try { enterWord(23, (shown[23] + 1) % 2048) } finally { PublicUiGeneration.allowWrong = false }
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
     ui.seek("输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。")
     ui.seek("查看完整助记词")
@@ -371,7 +417,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     UiSnapshots.capture(test, "14c-backup-mismatch-public")
     ui.click("重新核对")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
-    for (position in 0 until 12) enterWord(position, shown[position])
+    for (position in 0 until 24) enterWord(position, shown[position])
     java.util.Arrays.fill(shown, 0)
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
@@ -388,7 +434,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.click("返回选择")
     ui.await { stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     ui.click("不使用密码短语")
-    ui.await { !host.state.value.busy && stage(host) == CardInitStage.IDENTIFY }
+    ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
     if (UiSnapshots.enabled) {
         val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
@@ -412,17 +458,6 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
         } finally { test.runOnMainSync { state.value = original } }
     }
 
-    ui.click("贴卡识别")
-    val identify = StatusOnlyChannel(seeded = 0, setup = 1)
-    tap(test, ui, host, identify)
-    ui.await { stage(host) == CardInitStage.PIN }
-    check(identify.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81) && identify.closes == 1)
-    ui.seek("输入 PIN")
-    ui.seek("输入这张卡片的 PIN，4–16 位数字。")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)
-    for (digit in 1..4) ui.click("数字键 $digit")
-    ui.click("确认 PIN")
-    ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
     ui.seek("贴回刚才识别的卡片。写入后会读回并核对账户。")
     ui.seek(CARD_INIT_RISK)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "查看详情") == null)
@@ -445,12 +480,11 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     check(duplicate.instructions.isEmpty() && duplicate.closes == 1) { "duplicate tap reached the card" }
     for (ins in changed.instructions) check(ins == 0xa4 || ins == 0x3c) { "a PIN or write command was sent to a changed card" }
     check(changed.closes == 1)
-    ui.await { stage(host) == CardInitStage.IDENTIFY }
-    ui.seek("卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。")
+    ui.await { stage(host) == CardInitStage.STOPPED }
     val late = StatusOnlyChannel(seeded = 0, setup = 0)
     test.runOnMainSync { host.cardInit.onChannel(late, tokenBefore) }
     check(late.instructions.isEmpty() && late.closes == 1) { "stale tap reached the card" }
-    finish(test, ui, host, "PASS: generated route pages; no mnemonic in display/reentry semantics; status-only identify; double click and duplicate tap single attempt; state change returns to identify")
+    finish(test, ui, host, "PASS: generated route pages; no mnemonic in display/reentry semantics; double click and duplicate tap single attempt; state change stops safely")
 }
 
 private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
@@ -487,28 +521,11 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.seek("核对钱包指纹")
     ui.seek("64d6b690")
     UiSnapshots.capture(test, "13a-verify-fingerprint")
-    ui.click("指纹一致，继续识别卡片")
-    ui.await { stage(host) == CardInitStage.IDENTIFY }
-    ui.click("贴卡识别")
-    ui.await { host.state.value.cardInit?.waitingForTap == true }
+    ui.click("指纹一致，贴卡写入")
+    ui.await { stage(host) == CardInitStage.WRITE && host.state.value.cardInit?.waitingForTap == true }
     ui.click("取消")
     ui.await { host.state.value.cardInit?.waitingForTap == false }
-    ui.click("贴卡识别")
-    val seeded = StatusOnlyChannel(seeded = 1, setup = 1)
-    tap(test, ui, host, seeded)
-    ui.await { stage(host) == CardInitStage.SEEDED }
-    check(seeded.instructions.size == 2 && seeded.closes == 1)
-    ui.seek("这张卡已有钱包")
-    ui.click("换一张卡识别")
-    ui.await { stage(host) == CardInitStage.IDENTIFY }
-    ui.click("贴卡识别")
-    val existing = StatusOnlyChannel(seeded = 0, setup = 1)
-    tap(test, ui, host, existing)
-    ui.await { stage(host) == CardInitStage.PIN }
-    ui.seek("输入 PIN")
-    ui.seek("输入这张卡片的 PIN，4–16 位数字。")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)
-    finish(test, ui, host, "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel; seeded card refused; existing-PIN route")
+    finish(test, ui, host, "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel")
 }
 
 /** Secret display page under real platform interruption; the host checks process death and a cold restart. */
@@ -517,8 +534,8 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
     val host = activity.session
     val ui = UiActions(test)
     ui.click("创建新备份")
-    ui.await { stage(host) == CardInitStage.WORD_COUNT }
-    ui.click("12 个词")
+    ui.await { stage(host) == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == true }
+    tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 1))
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }

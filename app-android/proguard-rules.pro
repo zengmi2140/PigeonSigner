@@ -164,6 +164,9 @@
 # shrinker must not merge these interfaces into their single production implementation.
 -keep interface org.oms.signer.session.CardEntropyPort { *; }
 -keep interface org.oms.signer.session.CardInitGenerationPort { *; }
+-keep interface org.oms.signer.session.CardInitBackupPort { *; }
+-keep interface org.oms.signer.session.CardInitMaterialPort { *; }
+-keep interface org.oms.signer.session.CardInitSessionPort { *; }
 -keep interface org.oms.signer.session.CardResetPort { *; }
 -keep class org.oms.signer.session.FfiCardInitPorts { *; }
 # Reset acceptance uses only public flow actions and scripted channels in the test APK.

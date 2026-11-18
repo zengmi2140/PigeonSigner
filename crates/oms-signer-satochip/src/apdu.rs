@@ -6,6 +6,7 @@ pub(crate) const INS_SELECT: u8 = 0xA4;
 pub(crate) const INS_GET_RANDOM: u8 = 0x30;
 pub(crate) const INS_GET_STATUS: u8 = 0x3C;
 pub(crate) const INS_GET_AUTHENTIKEY: u8 = 0xAD;
+pub(crate) const INS_CHALLENGE_RESPONSE_PKI: u8 = 0x9A;
 pub(crate) const INS_BIP32_GET_AUTHENTIKEY: u8 = 0x73;
 pub(crate) const INS_BIP32_GET_EXTENDED_KEY: u8 = 0x6D;
 pub(crate) const INS_INIT_SECURE_CHANNEL: u8 = 0x81;

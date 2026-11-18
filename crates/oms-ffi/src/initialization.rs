@@ -883,10 +883,6 @@ impl CardSetupSession {
         Ok(self.card.verify_identity()?.into())
     }
 
-    pub fn finish_setup(&self) -> Result<CardInitStep, CardInitError> {
-        Ok(self.card.finish_setup()?.into())
-    }
-
     pub fn card_random_availability(&self) -> Result<CardRandomAvailability, CardInitError> {
         Ok(self.card.card_random_availability()?.into())
     }

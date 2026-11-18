@@ -239,8 +239,7 @@ private class FakeSetup : Handle(), CardSetupPort {
         step = CardInitStep.AWAITING_IDENTITY
         return step
     }
-    override fun verifyIdentity(): CardInitStep { step = if (v16) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION; return step }
-    override fun finishSetup(): CardInitStep { step = CardInitStep.COMPLETED; return step }
+    override fun verifyIdentity(): CardInitStep { step = CardInitStep.COMPLETED; return step }
     override fun setupSent() = sent
     override fun cancel() { cancels++; step = CardInitStep.ENDED }
 }
@@ -268,12 +267,18 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
     var v16Generations = 0
     var v16PhoneOnly = false
     fun generateV016(phoneOnly: Boolean): CardInitGenerationPort {
+        generateFailure?.let { throw it }
         v16Generations++; v16PhoneOnly = phoneOnly
         return FakeGeneration(24, network).also { generations += it }
     }
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort {
         setupFailure?.let { setupFailure = null; throw it }
-        return FakeSetup().also { it.availability = nextAvailability; it.randomFailure = nextRandomFailure; it.generator = { generateV016(it.availability != CardRandomAvailability.COLLECTED) }; setups += it }
+        return FakeSetup().also {
+            it.availability = nextAvailability ?: CardRandomAvailability.COLLECTED
+            it.randomFailure = nextRandomFailure
+            it.generator = { generateV016(it.availability != CardRandomAvailability.COLLECTED) }
+            setups += it
+        }
     }
     override fun generate(wordCount: Int): CardInitGenerationPort {
         generateFailure?.let { throw it }
@@ -331,10 +336,11 @@ private class Rig(val words: List<String>, prepare: Boolean = true, network: App
         host.drain()
     }
 
-    fun generateAndVerify(count: Int = 12) {
+    fun generateAndVerify(count: Int = 24) {
         flow.chooseGenerate()
-        flow.chooseWordCount(count); host.drain()
-        check(view.stage == CardInitStage.COPY_GUIDE)
+        check(view.stage == CardInitStage.CARD_ENTROPY && view.waitingForTap)
+        flow.onChannel(FakeChannel(), view.tapToken); host.drain()
+        check(view.stage == CardInitStage.COPY_GUIDE && view.wordCount == count)
         flow.startDisplay(); host.drain()
         for (position in 0 until count) {
             check(view.stage == CardInitStage.SHOW_WORD)
@@ -394,11 +400,9 @@ private fun generatedWriteCompletes(words: List<String>) {
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
     val generation = rig.generation()
-    check(rig.view.stage == CardInitStage.IDENTIFY && generation.erased && generation.closes == 1)
+    check(rig.view.stage == CardInitStage.CONFIRM && generation.erased && generation.closes == 1)
     check(generation.passphrases.all { it.isEmpty() })
     val material = checkNotNull(generation.material)
-    rig.toConfirm()
-    check(rig.ports.inspections == 2 && material.kinds == listOf(CardInitPinKind.EXISTING) && material.confirmations == listOf(false))
     rig.flow.acceptRisk()
     rig.flow.acceptRisk()
     check(rig.view.stage == CardInitStage.WRITE && rig.view.waitingForTap)
@@ -426,11 +430,11 @@ private fun generatedWriteCompletes(words: List<String>) {
 private fun reentryMismatchBlocks(words: List<String>) {
     val rig = Rig(words)
     rig.flow.chooseGenerate()
-    rig.flow.chooseWordCount(12); rig.host.drain()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.nextWord(); rig.host.drain()
     val expected = rig.generation().words
-    for (position in 0 until 12) rig.enterWord(if (position == 3) (expected[3] + 1) % 2048 else expected[position])
+    for (position in 0 until 24) rig.enterWord(if (position == 3) (expected[3] + 1) % 2048 else expected[position])
     check(rig.view.stage == CardInitStage.REENTER && rig.view.position == 0)
     check(rig.view.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
     check(!cardInitNoticeMessage(checkNotNull(rig.view.notice)).contains("第 4"))
@@ -453,18 +457,17 @@ private fun regenerationInvalidatesReentry(words: List<String>) {
     check(rig.flow.back())
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.previousWord(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.COPY_GUIDE && !old.erased)
-    check(rig.flow.displayedWord(0) == -1)
-    rig.flow.changeWordCount(); rig.flow.chooseWordCount(24); rig.host.drain()
-    check(rig.ports.generations.size == 1 && rig.view.wordCount == 24)
-    check(rig.generation().regenerations == 1)
+    check(rig.view.stage == CardInitStage.SOURCE && old.erased && rig.flow.displayedWord(0) == -1)
+    rig.flow.chooseGenerate()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
+    check(rig.ports.generations.size == 2 && rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24)
 }
 
 private fun randomFailureStops(words: List<String>) {
     val rig = Rig(words)
     rig.ports.generateFailure = CardInitException.RandomUnavailable()
     rig.flow.chooseGenerate()
-    rig.flow.chooseWordCount(12); rig.host.drain()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.RANDOM_UNAVAILABLE)
     check(rig.ports.generations.isEmpty() && rig.flow.displayedWord(0) == -1)
 }
@@ -484,17 +487,14 @@ private fun passphraseIsDoubleEnteredAndZeroed(words: List<String>) {
     rig.flow.submitPassphrase(); rig.flow.confirmPassphrase()
     rig.flow.typeScalar(0xe9)
     rig.flow.submitPassphrase(); rig.flow.confirmPassphrase(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.IDENTIFY && rig.view.passphraseUsed)
+    check(rig.view.stage == CardInitStage.CONFIRM && rig.view.passphraseUsed)
     check(rig.generation().passphrases.size == 4 && rig.generation().passphrases.all { array -> array.isNotEmpty() && array.all { it == 0.toByte() } })
 }
 
 private fun cardStatesRouteBeforePin(words: List<String>) {
-    val rig = Rig(words)
-    rig.generateAndVerify()
-    rig.flow.skipPassphrase(); rig.host.drain()
-    val material = checkNotNull(rig.generation().material)
+    val rig = Rig(words, prepare = false)
     val seeded = rig.identify(CardInitCardState.SEEDED)
-    check(seeded.closes == 1 && rig.view.stage == CardInitStage.SEEDED && material.kinds.isEmpty())
+    check(seeded.closes == 1 && rig.view.stage == CardInitStage.SEEDED)
     rig.flow.submitPin("1234".toByteArray())
     check(rig.view.stage == CardInitStage.SEEDED && rig.host.queue.isEmpty())
     rig.flow.identifyAgain()
@@ -511,7 +511,7 @@ private fun cardStatesRouteBeforePin(words: List<String>) {
         check(channel.closes == 1 && rig.view.stage == CardInitStage.IDENTIFY && rig.view.notice?.problem == problem)
     }
     rig.toConfirm(CardInitCardState.NEEDS_SEED)
-    check(material.kinds == listOf(CardInitPinKind.EXISTING) && material.confirmations == listOf(false))
+    check(rig.ports.setups.size == 1 && rig.view.pinKind == CardInitPinKind.EXISTING)
 }
 
 private fun newPinMismatchAndInvalidPin(words: List<String>) {
@@ -566,11 +566,11 @@ private fun writeFailures(words: List<String>) {
         rig.generateAndVerify()
         rig.flow.skipPassphrase(); rig.host.drain()
         val material = checkNotNull(rig.generation().material)
-        material.nextSession = { FakeSession().also(case.setup) }
-        rig.toConfirm()
+        val session = material.sessions.single()
+        case.setup(session)
+        check(rig.view.stage == CardInitStage.CONFIRM)
         rig.flow.acceptRisk()
         repeat(case.taps) { rig.tapWrite() }
-        val session = material.sessions.single()
         check(session.connects == case.taps) { case.name }
         check(rig.view.stage == CardInitStage.STOPPED) { "${case.name}: ${rig.view.stage}" }
         check(rig.view.notice?.problem == case.problem && rig.view.outcome == case.outcome) { "${case.name}: ${rig.view}" }
@@ -580,25 +580,30 @@ private fun writeFailures(words: List<String>) {
 }
 
 private fun firstConnectReturnsMaterial(words: List<String>) {
+    // When a non-communication random failure erased the session PIN and the user fell back to
+    // phone-only generation, write preparation prompts for the PIN before calling beginWithSetup.
     val rig = Rig(words)
-    rig.generateAndVerify()
-    rig.flow.skipPassphrase(); rig.host.drain()
-    val material = checkNotNull(rig.generation().material)
-    material.nextSession = { FakeSession().also { it.connectPlan.add { throw CardInitException.CardStateChanged() } } }
-    rig.toConfirm()
-    rig.flow.acceptRisk(); rig.tapWrite()
-    check(rig.view.stage == CardInitStage.IDENTIFY && rig.view.notice?.problem == CardInitProblem.CARD_STATE_CHANGED)
-    check(!material.erased && material.sessions.single().erased) { "the backup must survive a state change before first connect" }
-    material.nextSession = { FakeSession().also { it.connectPlan.add { throw CardInitException.WrongPin(3.toUByte()) } } }
-    rig.toConfirm(CardInitCardState.NEEDS_SEED)
-    rig.flow.acceptRisk(); rig.tapWrite()
+    val setup = rig.ports.setups.single()
+    rig.ports.nextAvailability = CardRandomAvailability.FAILED
+    setup.availability = CardRandomAvailability.FAILED
+    setup.randomFailure = CardInitException.CardSecurityFailure()
+    rig.flow.chooseGenerate()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
+    check(rig.view.stage == CardInitStage.CARD_ENTROPY_NOTICE && rig.view.cardRandomRetryPinRequired)
+    rig.flow.confirmPhoneOnly(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24)
+    rig.flow.startDisplay(); rig.host.drain()
+    rig.flow.nextWord(); rig.host.drain()
+    for (index in rig.generation().words) rig.enterWord(index)
+    val material = checkNotNull(rig.generation()).let {
+        rig.flow.skipPassphrase(); rig.host.drain()
+        checkNotNull(it.material)
+    }
     check(rig.view.stage == CardInitStage.PIN && rig.view.pinKind == CardInitPinKind.EXISTING)
-    check(rig.view.notice == CardInitNotice(CardInitProblem.WRONG_PIN, 3))
-    check(material.sessions.last().connects == 1) { "a rejected PIN must not be retried automatically" }
-    material.nextSession = { FakeSession() }
     rig.pin("2468")
+    check(setup.retryPins == 1 && rig.view.stage == CardInitStage.CONFIRM)
     rig.flow.acceptRisk(); rig.tapWrite()
-    check(rig.view.stage == CardInitStage.RESULT && material.sessions.size == 3 && material.erased)
+    check(rig.view.stage == CardInitStage.RESULT && material.sessions.size == 1 && material.erased)
 }
 
 private fun interruptedWriteResumes(words: List<String>) {
@@ -606,14 +611,10 @@ private fun interruptedWriteResumes(words: List<String>) {
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
     val material = checkNotNull(rig.generation().material)
-    material.nextSession = {
-        FakeSession().also { session ->
-            session.writePlan.add { session.step = CardInitStep.AWAITING_CARD; throw CardInitException.CardChannelFailed() }
-        }
-    }
-    rig.toConfirm()
-    rig.flow.acceptRisk(); rig.tapWrite()
     val session = material.sessions.single()
+    session.writePlan.add { session.step = CardInitStep.AWAITING_CARD; throw CardInitException.CardChannelFailed() }
+    check(rig.view.stage == CardInitStage.CONFIRM)
+    rig.flow.acceptRisk(); rig.tapWrite()
     check(rig.view.stage == CardInitStage.WRITE && !rig.view.waitingForTap && rig.view.notice?.problem == CardInitProblem.CHANNEL_LOST)
     check(!session.erased && material.erased) { "after the first connect Rust no longer returns the material" }
     check(!rig.flow.back() && rig.view.stage == CardInitStage.WRITE) { "past the risk prompt back asks to end the session" }
@@ -626,7 +627,7 @@ private fun declinedRiskStops(words: List<String>) {
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
     val material = checkNotNull(rig.generation().material)
-    rig.toConfirm()
+    check(rig.view.stage == CardInitStage.CONFIRM)
     rig.flow.declineRisk(); rig.host.drain()
     val session = material.sessions.single()
     check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.RISK_DECLINED)
@@ -638,13 +639,13 @@ private fun lateResultsAreDiscarded(words: List<String>) {
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
     val material = checkNotNull(rig.generation().material)
-    rig.toConfirm()
+    check(rig.view.stage == CardInitStage.CONFIRM)
     rig.flow.acceptRisk()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken)
     check(rig.host.queue.size == 1)
     val handles = rig.flow.close()
     val session = material.sessions.single()
-    check(handles.size == 2 && session in handles && material in handles)
+    check(handles.size == 3 && session in handles && material in handles && rig.ports.setups.single() in handles)
     rig.flow.start(words)
     rig.host.drain()
     check(session.writes == 1 && rig.view.stage == CardInitStage.IDENTIFY && rig.view.outcome == null)
@@ -658,7 +659,7 @@ private fun lateResultsAreDiscarded(words: List<String>) {
 private fun foregroundLossIgnoresInput(words: List<String>) {
     val rig = Rig(words)
     rig.flow.chooseGenerate()
-    rig.flow.chooseWordCount(12); rig.host.drain()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     check(rig.flow.displayedWord(0) >= 0)
     rig.host.isAvailable = false
@@ -706,8 +707,8 @@ private fun backupEntryPaths(words: List<String>) {
     rig.flow.acceptScannedBackup(stale)
     check(stale.erased && stale.closes == 1) { "a scan that arrives after the page moved on is erased" }
     rig.flow.skipPassphrase(); rig.host.drain()
-    rig.flow.confirmFingerprint()
-    check(rig.view.stage == CardInitStage.IDENTIFY && scanned.erased)
+    rig.flow.confirmFingerprint(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.WRITE && rig.view.waitingForTap && scanned.erased)
 }
 
 private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
@@ -748,7 +749,21 @@ private fun rustPorts(words: List<String>) {
         }
         override fun inspectWithIdentity(channel: CardChannel, model: CardModel?) =
             CardInitIdentityInspection(inspect(channel, model))
-        override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup()
+        override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup().apply {
+            availability = CardRandomAvailability.COLLECTED
+            generator = {
+                val real = FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
+                object : CardInitGenerationPort by real {
+                    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
+                        val material = real.finish(passphrase, confirmation, network, account)
+                        return object : CardInitMaterialPort by material {
+                            override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort =
+                                if (setup is FakeSetup) FakeSession() else material.beginWithSetup(setup)
+                        }
+                    }
+                }
+            }
+        }
         override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel) = setup(pin, confirmation, kind)
         override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel, expectedIdentity: ByteArray?) = setup(pin, confirmation, kind)
     }
@@ -778,12 +793,10 @@ private fun rustPorts(words: List<String>) {
     flow.start(words)
     prepareCard(flow, host)
     flow.chooseGenerate()
-    flow.chooseWordCount(12); host.drain()
+    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     flow.startDisplay(); host.drain()
-    val shown = IntArray(12)
-    for (position in 0 until 12) {
-        shown[position] = flow.displayedWord(position)
-        check(shown[position] in 0..2047)
+    val shown = IntArray(24) { position ->
+        flow.displayedWord(position).also { check(it in 0..2047) }
     }
     flow.nextWord(); host.drain()
     shown[0] = (shown[0] + 1) % 2048
@@ -794,7 +807,7 @@ private fun rustPorts(words: List<String>) {
     shown.fill(0)
     check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE)
     flow.skipPassphrase(); host.drain()
-    check(flow.current.stage == CardInitStage.IDENTIFY && flow.current.account?.masterFingerprint?.size == 4)
+    check(flow.current.stage == CardInitStage.CONFIRM && flow.current.account?.masterFingerprint?.size == 4)
     flow.close().forEach(CardInitFlow::dispose)
 }
 
@@ -1317,28 +1330,24 @@ private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<Str
 }
 
 private fun reviewChecks(words: List<String>) {
-    // Satochip 0.12: the word count is chosen, then the shared display and verification pages.
-    val rig = Rig(words)
-    rig.flow.chooseGenerate(); rig.flow.chooseWordCount(12); rig.host.drain()
-    reviewAndRestart(rig.flow, rig.host, words, 12, rig.generation())
-    rig.flow.close().forEach(CardInitFlow::dispose)
-
-    // Satochip 0.16: a session PIN and one tap produce the fixed 24 words, then the same pages.
-    val ports = FakePorts().also { it.nextAvailability = CardRandomAvailability.COLLECTED }
-    val host = FakeHost()
-    val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, CardModel.SATOCHIP_V0_16)
-    flow.start(words)
-    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
-    flow.acceptRisk(); host.drain()
-    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.stage == CardInitStage.SETUP_DONE)
-    flow.continueToSeed(); flow.chooseGenerate(); host.drain()
-    check(flow.current.stage == CardInitStage.CARD_ENTROPY)
-    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
-    reviewAndRestart(flow, host, words, 24, ports.generations.last())
-    flow.close().forEach(CardInitFlow::dispose)
+    // Satochip 0.12 & 0.16: a session PIN and one tap produce the fixed 24 words, then the same pages.
+    for (model in listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)) {
+        val ports = FakePorts().also { it.nextAvailability = CardRandomAvailability.COLLECTED }
+        val host = FakeHost()
+        val flow = CardInitFlow(ports, host, AppNetwork.SIGNET, model)
+        flow.start(words)
+        flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
+        flow.acceptRisk(); host.drain()
+        flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.SETUP_DONE)
+        flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.CARD_ENTROPY)
+        flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
+        reviewAndRestart(flow, host, words, 24, ports.generations.last())
+        flow.close().forEach(CardInitFlow::dispose)
+    }
 
     // Keycard: the mixed generator is the only source; the same pages follow.
     val keycardPorts = FakePorts()
@@ -1357,7 +1366,8 @@ private fun reviewChecks(words: List<String>) {
 /** Ending the session or losing the foreground leaves no reviewable words behind. */
 private fun reviewStopsWithTheSession(words: List<String>) {
     val rig = Rig(words)
-    rig.flow.chooseGenerate(); rig.flow.chooseWordCount(12); rig.host.drain()
+    rig.flow.chooseGenerate()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.nextWord(); rig.host.drain()
     enterWord(rig.flow, rig.host, words, rig.generation().words[0])
@@ -1377,15 +1387,15 @@ private fun reviewStopsWithTheSession(words: List<String>) {
 private fun regenerationWarnsAboutTheOldBackup(words: List<String>) {
     val rig = Rig(words)
     check(!rig.view.backupShown)
-    rig.flow.chooseGenerate(); rig.flow.chooseWordCount(12); rig.host.drain()
+    rig.flow.chooseGenerate()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.COPY_GUIDE && !rig.view.backupShown)
     rig.flow.startDisplay(); rig.host.drain()
     check(rig.view.backupShown) { "displaying the words must mark the backup as written" }
     rig.flow.previousWord(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.backupShown)
-    rig.flow.changeWordCount()
-    check(rig.view.stage == CardInitStage.WORD_COUNT && rig.view.backupShown) { "the word-count page must warn" }
-    rig.flow.chooseWordCount(24); rig.host.drain()
+    check(rig.view.stage == CardInitStage.SOURCE && rig.view.backupShown) { "returning to source must keep the old-backup warning" }
+    rig.flow.chooseGenerate()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24 && rig.view.backupShown)
     rig.flow.close().forEach(CardInitFlow::dispose)
 
@@ -1482,7 +1492,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     val regFile = MemoryRegistryFile()
     val registry = KeycardRegistry(regFile, TestRegistryMacProvider())
     var setupExpected: ByteArray? = null
-    var seedExpected: ByteArray? = null
+    var wroteWithSetup = false
     var reportedKey: ByteArray? = gBytes.copyOf()
     var reportedState = CardInitCardState.NEEDS_SETUP
     var failRegistration = false
@@ -1511,32 +1521,35 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
         ): CardSetupPort {
             setupExpected = expectedIdentity?.copyOf()
             return object : CardSetupPort {
-                override fun confirmRisk(accepted: Boolean) = Unit
-                override fun progress() = CardInitStep.COMPLETED
-                override fun connect(channel: CardChannel) = CardInitStep.AWAITING_IDENTITY
-                override fun verifyIdentity() = CardInitStep.AWAITING_RISK_CONFIRMATION
-                override fun finishSetup() = CardInitStep.COMPLETED
-                override fun setupSent() = false
-                override fun identityPublicKey(): ByteArray = gBytes.copyOf()
-                override fun cancel() = Unit
-                override fun close() = Unit
-            }
-        }
-        override fun generate(wordCount: Int): CardInitGenerationPort {
-            val base = basePorts.generate(wordCount)
-            return object : CardInitGenerationPort by base {
-                override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
-                    val m = base.finish(passphrase, confirmation, network, account)
-                    return object : CardInitMaterialPort by m {
-                        override fun beginForModelWithExpected(
-                            pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind,
-                            model: CardModel, expectedIdentity: ByteArray?,
-                        ): CardInitSessionPort {
-                            seedExpected = expectedIdentity?.copyOf()
-                            return m.beginForModelWithExpected(pin, confirmation, kind, model, expectedIdentity)
+                private val delegate = basePorts.setupForModel(pin, confirmation, kind, model)
+                override fun confirmRisk(accepted: Boolean) = delegate.confirmRisk(accepted)
+                override fun progress() = delegate.progress()
+                override fun connect(channel: CardChannel) = delegate.connect(channel)
+                override fun verifyIdentity() = delegate.verifyIdentity()
+                override fun hasSessionPin() = delegate.hasSessionPin()
+                override fun fetchCardRandom(channel: CardChannel) = delegate.fetchCardRandom(channel)
+                override fun cardRandomAvailability() = delegate.cardRandomAvailability()
+                override fun cardRandomFailure() = delegate.cardRandomFailure()
+                override fun generateMnemonic(): CardInitGenerationPort {
+                    val base = delegate.generateMnemonic()
+                    return object : CardInitGenerationPort by base {
+                        override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
+                            val m = base.finish(passphrase, confirmation, network, account)
+                            return object : CardInitMaterialPort by m {
+                                override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort {
+                                    wroteWithSetup = true
+                                    return m.beginWithSetup(setup)
+                                }
+                            }
                         }
                     }
                 }
+                override fun discardGeneration() = delegate.discardGeneration()
+                override fun finishSetupForImport() = delegate.finishSetupForImport()
+                override fun setupSent() = delegate.setupSent()
+                override fun identityPublicKey(): ByteArray = gBytes.copyOf()
+                override fun cancel() = delegate.cancel()
+                override fun close() = delegate.close()
             }
         }
     }
@@ -1555,7 +1568,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     check(flow.current.notice?.problem == CardInitProblem.IDENTITY_FAILED && flow.current.stage == CardInitStage.IDENTIFY)
 
-    // Matching card proceeds through SETUP and locks expectedIdentity for both SETUP and Stage 2 seed write.
+    // Matching card proceeds through SETUP and locks expectedIdentity for the unified session.
     reportedKey = gBytes.copyOf()
     flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     check(flow.current.stage == CardInitStage.PIN && flow.current.pinKind == CardInitPinKind.NEW)
@@ -1576,29 +1589,20 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
         it.key.contentEquals(gBytes) && it.source == KeycardRecordSource.NFC_SETUP
     })
 
-    // Continuing to seed preserves expectedIdentity for beginForModelWithExpected.
+    // Continuing to seed fetches card entropy, generates 24 words, and moves directly to CONFIRM via beginWithSetup.
     flow.continueToSeed()
-    flow.chooseGenerate(); host.drain()
-    flow.chooseWordCount(12); host.drain()
+    flow.chooseGenerate()
+    flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+    check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
     flow.startDisplay(); host.drain()
-    val shown = IntArray(12) { flow.displayedWord(it) }
+    val shown = IntArray(24) { flow.displayedWord(it) }
     flow.nextWord()
     for (idx in shown) {
         words[idx].take(4).forEach(flow::typeLetter)
         flow.selectWord(idx, flow.current.inputRevision); host.drain()
     }
     flow.skipPassphrase(); host.drain()
-    check(flow.current.stage == CardInitStage.IDENTIFY && flow.current.lockedIdentityHex == gHex)
-    // A substituted card presented at Stage 2 IDENTIFY is rejected before entering the existing PIN.
-    reportedState = CardInitCardState.NEEDS_SEED
-    reportedKey = g2Bytes.copyOf()
-    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.notice?.problem == CardInitProblem.IDENTITY_FAILED && flow.current.stage == CardInitStage.IDENTIFY)
-    reportedKey = gBytes.copyOf()
-    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.stage == CardInitStage.PIN && flow.current.pinKind == CardInitPinKind.EXISTING)
-    flow.submitPin("1234".toByteArray()); host.drain()
-    check(seedExpected?.contentEquals(gBytes) == true)
+    check(wroteWithSetup && flow.current.stage == CardInitStage.CONFIRM && flow.current.lockedIdentityHex == gHex)
     flow.close().forEach(CardInitFlow::dispose)
 }
 

@@ -88,7 +88,6 @@ private class FfiSetup(val inner: CardSetupSession, private val trusted: ByteArr
     override fun progress(): CardInitStep = inner.progress()
     override fun connect(channel: CardChannel): CardInitStep = inner.connect(CardChannelAdapter(channel))
     override fun verifyIdentity(): CardInitStep = inner.verifyIdentity()
-    override fun finishSetup(): CardInitStep = inner.finishSetup()
     override fun setupSent(): Boolean = inner.setupSent()
     override fun identityPublicKey(): ByteArray? = inner.identityPublicKey()
     override fun cancel() = inner.cancel()

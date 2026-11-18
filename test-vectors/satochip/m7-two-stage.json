@@ -1,10 +1,10 @@
 {
-  "scope": "A-075 project workflow contract; not an independent protocol or hardware judge",
+  "scope": "A-075 / unified 0.12 session project workflow contract; not an independent protocol or hardware judge",
   "cases": [
     {"id": "setup_without_risk", "expected_error": "NotReady", "setup_sent": false},
     {"id": "setup_without_identity", "expected_error": "NotReady"},
     {"id": "setup_cannot_import", "expected_error": "NotReady"},
-    {"id": "verified_setup", "expected_progress": "Completed", "seed_sent": false},
+    {"id": "verified_setup", "expected_progress": "Completed", "seed_sent": false, "retains_session_pin": true},
     {"id": "seeded_card", "expected_error": "AlreadySeeded", "setup_sent": false},
     {"id": "lost_setup_response", "setup_sent": true, "seed_sent": false},
     {"id": "seed_with_new_pin", "expected_error": "CardStateChanged"}

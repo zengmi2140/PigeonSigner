@@ -283,8 +283,7 @@ impl InitializationSession {
                 random_policy: 0,
                 random_failure: None,
                 phone_only_confirmed: false,
-                random_availability: (profile == CardProfile::V0_12)
-                    .then_some(CardRandomAvailability::NotApplicable),
+                random_availability: None,
             }),
             secrets: Mutex::new(Some(InitializationSecrets { seed, pin })),
             active: Mutex::new(None),
@@ -392,10 +391,7 @@ impl InitializationSession {
             return Err(InitializationError::AlreadySeeded);
         }
         let needs_setup = status == InitializationCardState::NeedsSetup;
-        if needs_setup
-            && (self.lifecycle.has(SETUP_SENT)
-                || (self.profile == CardProfile::V0_16 && state.identity.is_some()))
-        {
+        if needs_setup && (self.lifecycle.has(SETUP_SENT) || state.identity.is_some()) {
             return Err(InitializationError::PartialSetup);
         }
         if (needs_setup && self.pin_kind == InitializationPinKind::Existing)
@@ -551,7 +547,7 @@ impl InitializationSession {
             self.require_active()?;
             state.identity = Some(authentikey);
             state.progress = InitializationProgress::AwaitingRiskConfirmation;
-            if self.profile == CardProfile::V0_16 && self.expected.is_none() {
+            if self.expected.is_none() {
                 self.close_tap(&mut state);
                 state.progress = InitializationProgress::Completed;
                 return Ok(state.progress);
@@ -565,7 +561,7 @@ impl InitializationSession {
         let mut state = self.lock_state()?;
         self.require_active()?;
         if state.progress != InitializationProgress::AwaitingRiskConfirmation
-            || (self.profile == CardProfile::V0_16 && self.expected.is_none())
+            || self.expected.is_none()
         {
             return Err(InitializationError::NotReady);
         }
@@ -593,24 +589,7 @@ impl InitializationSession {
         Ok(())
     }
 
-    /// Finish the setup-only session after the card identity was verified.
-    pub fn finish_setup(&self) -> Result<InitializationProgress, InitializationError> {
-        let mut state = self.lock_state()?;
-        self.require_active()?;
-        if self.expected.is_some()
-            || self.profile != CardProfile::V0_12
-            || state.progress != InitializationProgress::AwaitingRiskConfirmation
-            || state.identity.is_none()
-        {
-            return Err(InitializationError::NotReady);
-        }
-        self.close_tap(&mut state);
-        lock(&self.secrets).take();
-        state.progress = InitializationProgress::Completed;
-        Ok(state.progress)
-    }
-
-    /// A pending 0.16 choice uses AwaitingRiskConfirmation until explicitly
+    /// A pending card-random choice uses AwaitingRiskConfirmation until explicitly
     /// confirmed for phone-only generation or completed for an import.
     pub fn card_random_availability(&self) -> Result<CardRandomAvailability, InitializationError> {
         let state = self.lock_state()?;
@@ -629,8 +608,7 @@ impl InitializationSession {
     /// Only a non-communication failure permits replacing the erased retry PIN.
     pub fn set_card_random_retry_pin(&self, pin: SecretPin) -> Result<(), InitializationError> {
         let state = self.lock_state()?;
-        if self.profile != CardProfile::V0_16
-            || self.expected.is_some()
+        if self.expected.is_some()
             || state.identity.is_none()
             || !matches!(
                 state.progress,
@@ -665,8 +643,7 @@ impl InitializationSession {
         {
             let mut state = self.lock_state()?;
             self.require_active()?;
-            if self.profile != CardProfile::V0_16
-                || self.expected.is_some()
+            if self.expected.is_some()
                 || state.progress != InitializationProgress::Completed
                 || state.identity.is_none()
             {
@@ -685,8 +662,7 @@ impl InitializationSession {
     pub fn discard_generation(&self) -> Result<(), InitializationError> {
         let mut state = self.lock_state()?;
         self.require_active()?;
-        if self.profile != CardProfile::V0_16
-            || self.expected.is_some()
+        if self.expected.is_some()
             || state.identity.is_none()
             || !matches!(
                 state.progress,
@@ -727,8 +703,7 @@ impl InitializationSession {
         validate_expected(&expected)?;
         let mut state = self.lock_state()?;
         self.require_active()?;
-        if self.profile != CardProfile::V0_16
-            || self.expected.is_some()
+        if self.expected.is_some()
             || state.progress != InitializationProgress::Completed
             || state.identity.is_none()
         {
@@ -776,8 +751,7 @@ impl InitializationSession {
 
     fn require_random_retry(&self, state: &State) -> Result<(), InitializationError> {
         self.require_active()?;
-        if self.profile != CardProfile::V0_16
-            || self.expected.is_some()
+        if self.expected.is_some()
             || state.progress != InitializationProgress::AwaitingRiskConfirmation
             || state.identity.is_none()
             || state.random_availability != Some(CardRandomAvailability::Failed)
@@ -812,7 +786,7 @@ impl InitializationSession {
             lifecycle: &self.lifecycle,
             sent: None,
         };
-        let result = self.collect_card_random(&mut state, &tap);
+        let result = self.collect_card_random(&mut state, &tap, random);
         self.finish_operation(&mut state, result)
     }
 
@@ -820,29 +794,64 @@ impl InitializationSession {
         &self,
         state: &mut State,
         tap: &Tap<'_>,
+        random: &mut dyn RandomSource,
     ) -> Result<InitializationProgress, InitializationError> {
-        let result = match state.random_policy {
-            1 => Ok((CardRandomAvailability::Disabled, None)),
-            2 => Ok((CardRandomAvailability::Blocked, None)),
-            _ => {
-                let response = state
-                    .secure
-                    .as_mut()
-                    .ok_or(InitializationError::NotReady)?
-                    .transact(
-                        tap,
-                        &CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_RANDOM, 32, 0, &[]),
-                    );
+        let result = match self.profile {
+            CardProfile::V0_12 => {
+                let mut host_challenge = Zeroizing::new([0u8; 32]);
+                let response = match random.fill_bytes(&mut host_challenge[..]) {
+                    Ok(()) => state
+                        .secure
+                        .as_mut()
+                        .ok_or(InitializationError::NotReady)?
+                        .transact_with_random(
+                            tap,
+                            random,
+                            &CommandApdu::new(
+                                apdu::CLA_SATOCHIP,
+                                apdu::INS_CHALLENGE_RESPONSE_PKI,
+                                0,
+                                0,
+                                &host_challenge[..],
+                            ),
+                        ),
+                    Err(error) => Err(error),
+                };
                 match response {
-                    Ok(bytes) => CardRandom::from_slice(bytes.as_slice())
-                        .map(|value| (CardRandomAvailability::Collected, Some(value)))
-                        .ok_or(InitializationError::InvalidResponse),
-                    Err(ProtocolError::StatusWord(0x9C4A)) => {
+                    Ok(bytes) => {
+                        let identity = state.identity.ok_or(InitializationError::NotReady)?;
+                        parse_pki_challenge_response(bytes.as_slice(), &host_challenge, &identity)
+                            .map(|value| (CardRandomAvailability::Collected, Some(value)))
+                    }
+                    Err(ProtocolError::StatusWord(0x6D00 | 0x6A81 | 0x9C4A)) => {
                         Ok((CardRandomAvailability::Unavailable, None))
                     }
                     Err(error) => Err(map_protocol(error)),
                 }
             }
+            CardProfile::V0_16 => match state.random_policy {
+                1 => Ok((CardRandomAvailability::Disabled, None)),
+                2 => Ok((CardRandomAvailability::Blocked, None)),
+                _ => {
+                    let response = state
+                        .secure
+                        .as_mut()
+                        .ok_or(InitializationError::NotReady)?
+                        .transact(
+                            tap,
+                            &CommandApdu::new(apdu::CLA_SATOCHIP, apdu::INS_GET_RANDOM, 32, 0, &[]),
+                        );
+                    match response {
+                        Ok(bytes) => CardRandom::from_slice(bytes.as_slice())
+                            .map(|value| (CardRandomAvailability::Collected, Some(value)))
+                            .ok_or(InitializationError::InvalidResponse),
+                        Err(ProtocolError::StatusWord(0x9C4A)) => {
+                            Ok((CardRandomAvailability::Unavailable, None))
+                        }
+                        Err(error) => Err(map_protocol(error)),
+                    }
+                }
+            },
         };
         self.require_active()?;
         state.random_failure = None;
@@ -895,10 +904,7 @@ impl InitializationSession {
     pub fn finish_setup_for_import(&self) -> Result<InitializationProgress, InitializationError> {
         let mut state = self.lock_state()?;
         self.require_active()?;
-        if self.profile == CardProfile::V0_16
-            && self.expected.is_none()
-            && state.progress == InitializationProgress::Completed
-        {
+        if self.expected.is_none() && state.progress == InitializationProgress::Completed {
             lock(&self.card_random).take();
             state.phone_only_confirmed = false;
             return Ok(state.progress);
@@ -909,8 +915,7 @@ impl InitializationSession {
 
     fn require_random_choice(&self, state: &State) -> Result<(), InitializationError> {
         self.require_active()?;
-        if self.profile != CardProfile::V0_16
-            || self.expected.is_some()
+        if self.expected.is_some()
             || state.progress != InitializationProgress::AwaitingRiskConfirmation
             || state.random_availability.is_none()
         {
@@ -1359,6 +1364,29 @@ fn parse_pki(bytes: &[u8]) -> Result<PublicKey, InitializationError> {
         return Err(SatochipError::InvalidAuthentikey.into());
     }
     PublicKey::from_slice(bytes).map_err(|_| SatochipError::InvalidAuthentikey.into())
+}
+
+const PKI_CHALLENGE_PREFIX: &[u8] = b"Challenge:";
+
+fn parse_pki_challenge_response(
+    bytes: &[u8],
+    host_challenge: &[u8; 32],
+    identity: &PublicKey,
+) -> Result<CardRandom, InitializationError> {
+    if bytes.len() < 34 {
+        return Err(InitializationError::InvalidResponse);
+    }
+    let sig_len = usize::from(u16::from_be_bytes([bytes[32], bytes[33]]));
+    if sig_len == 0 || bytes.len() != 34 + sig_len {
+        return Err(InitializationError::InvalidResponse);
+    }
+    let mut message = Zeroizing::new(Vec::with_capacity(PKI_CHALLENGE_PREFIX.len() + 64));
+    message.extend_from_slice(PKI_CHALLENGE_PREFIX);
+    message.extend_from_slice(&bytes[..32]);
+    message.extend_from_slice(host_challenge);
+    crate::secure_channel::verify_signature(message.as_slice(), &bytes[34..], identity)
+        .map_err(map_protocol)?;
+    CardRandom::from_slice(&bytes[..32]).ok_or(InitializationError::InvalidResponse)
 }
 
 fn is_communication_error(error: &InitializationError) -> bool {

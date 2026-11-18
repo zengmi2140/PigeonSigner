@@ -94,7 +94,7 @@ private val backPages = setOf(
     HostPage.REJECTED, HostPage.ACCOUNT,
 )
 private val initBackStages = setOf(
-    CardInitStage.SOURCE, CardInitStage.WORD_COUNT, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
+    CardInitStage.SOURCE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
     CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.IDENTITY_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
     CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED, CardInitStage.SETUP_DONE,
 )
