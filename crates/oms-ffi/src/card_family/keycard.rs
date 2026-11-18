@@ -10,17 +10,11 @@ use crate::{
 use oms_signer_api::CardChannel;
 use oms_signer_keycard::{
     AuthorizedSession, CARD_PIN_LEN, CardIssuer, CardPin, CardTrust, KeycardError, KeycardSigner,
-    SecureChannel, TEST_CA_ANCHOR, TrustAnchors, identify,
+    SecureChannel, TrustAnchors, identify,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-// sources.json: SDK default, corroborated by the v2 announcement. Display only.
-const PRODUCTION_CANDIDATE: [u8; 33] = [
-    0x02, 0x9a, 0xb9, 0x9e, 0xe1, 0xe7, 0xa7, 0x1b, 0xdf, 0x45, 0xb3, 0xf9, 0xc5, 0x8c, 0x99, 0x86,
-    0x6f, 0xf1, 0x29, 0x4d, 0x2c, 0x1e, 0x30, 0x4e, 0x22, 0x8a, 0x86, 0xe1, 0x0c, 0x33, 0x43, 0x50,
-    0x1c,
-];
 const PROBE_LIFETIME: Duration = Duration::from_secs(120);
 
 /// Encode a public identity key as a single-frame backup.
@@ -40,7 +34,6 @@ pub fn parse_keycard_identity_backup(text: String) -> Result<Vec<u8>, SessionErr
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum KeycardIdentityStatus {
     Registered,
-    OfficialCandidate,
     TestCertificate,
     UnknownIssuer,
     Mismatch,
@@ -67,10 +60,11 @@ impl KeycardIdentityStatus {
         if registered.contains(key) {
             return Self::Registered;
         }
+        // Production CA auto-trust is intentionally disabled (SEC-08):
+        // non-test unregistered cards all follow UnknownIssuer risk confirmation.
         match issuer {
-            CardIssuer::Production => Self::OfficialCandidate,
             CardIssuer::Test => Self::TestCertificate,
-            CardIssuer::Other => Self::UnknownIssuer,
+            CardIssuer::Production | CardIssuer::Other => Self::UnknownIssuer,
         }
     }
 }
@@ -246,9 +240,8 @@ impl KeycardIdentityProbe {
         registered: &[[u8; 33]],
     ) -> Result<Arc<Self>, SessionError> {
         let result = (|| {
-            let classification =
-                TrustAnchors::new(vec![PRODUCTION_CANDIDATE], vec![TEST_CA_ANCHOR]);
-            let identification = identify(channel.as_ref(), &classification).map_err(map_error)?;
+            let anchors = TrustAnchors::test_cards_only();
+            let identification = identify(channel.as_ref(), &anchors).map_err(map_error)?;
             drop(SecureChannel::open(channel.clone(), &identification).map_err(map_error)?);
             let key = *identification.identity().identity_public_key();
             let has_wallet = identification.application().initialized()

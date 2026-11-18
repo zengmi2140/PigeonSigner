@@ -127,10 +127,7 @@ fn only_a_selected_matching_key_can_confirm() {
     let key = [2; 33];
     let other = [3; 33];
     for (issuer, unregistered) in [
-        (
-            CardIssuer::Production,
-            KeycardIdentityStatus::OfficialCandidate,
-        ),
+        (CardIssuer::Production, KeycardIdentityStatus::UnknownIssuer),
         (CardIssuer::Test, KeycardIdentityStatus::TestCertificate),
         (CardIssuer::Other, KeycardIdentityStatus::UnknownIssuer),
     ] {
@@ -165,7 +162,6 @@ fn unknown_risk_requires_a_separate_confirmation_for_an_existing_wallet() {
         KeycardIdentityStatus::TestCertificate,
         KeycardIdentityStatus::UnknownIssuer,
         KeycardIdentityStatus::Registered,
-        KeycardIdentityStatus::OfficialCandidate,
         KeycardIdentityStatus::Mismatch,
     ] {
         for has_wallet in [false, true] {
@@ -226,10 +222,7 @@ fn a_registry_match_confirms_like_a_selected_record() {
     let key = [2; 33];
     let other = [3; 33];
     for (issuer, unregistered) in [
-        (
-            CardIssuer::Production,
-            KeycardIdentityStatus::OfficialCandidate,
-        ),
+        (CardIssuer::Production, KeycardIdentityStatus::UnknownIssuer),
         (CardIssuer::Test, KeycardIdentityStatus::TestCertificate),
         (CardIssuer::Other, KeycardIdentityStatus::UnknownIssuer),
     ] {
@@ -335,6 +328,95 @@ fn second_tap_requires_both_the_locked_key_and_a_fresh_handshake() {
             assert_eq!(traffic.commands, commands);
             assert!(traffic.closed);
         }
+    }
+}
+
+#[test]
+fn keycard_production_ca_matrix() {
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/keycard/select-vectors.json"
+    ))
+    .unwrap();
+    let hex = |raw: &str| -> Vec<u8> {
+        (0..raw.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&raw[i..i + 2], 16).unwrap())
+            .collect()
+    };
+
+    // No OfficialCandidate variant remains in FFI: even CardIssuer::Production classifies as UnknownIssuer.
+    for case_name in [
+        "initialized_applet_4_0",
+        "initialized_applet_4_0_1",
+        "unknown_issuer_applet_4_0_1",
+        "synthetic_production_anchor_applet_4_0_1",
+    ] {
+        let case = &vectors["responses"][case_name];
+        let select = hex(case["response"].as_str().unwrap());
+        let key: [u8; 33] = hex(case["expect"]["identity_public_key"].as_str().unwrap())
+            .try_into()
+            .unwrap();
+        let issuer = match case["expect"]["issuer"].as_str().unwrap() {
+            "test" => CardIssuer::Test,
+            "production" => CardIssuer::Production,
+            _ => CardIssuer::Other,
+        };
+        let expected_unregistered = if issuer == CardIssuer::Test {
+            KeycardIdentityStatus::TestCertificate
+        } else {
+            KeycardIdentityStatus::UnknownIssuer
+        };
+
+        assert_eq!(
+            KeycardIdentityStatus::classify(issuer, &key, None, &[]),
+            expected_unregistered,
+            "{case_name} unregistered classification"
+        );
+        assert_eq!(
+            KeycardIdentityStatus::classify(issuer, &key, None, &[key]),
+            KeycardIdentityStatus::Registered,
+            "{case_name} registered classification (e.g. FIRST_USE_CONFIRMED)"
+        );
+
+        // Blank card (`has_wallet == false`) cannot accept unknown risk; initialized wallet card can.
+        let blank_probe = KeycardIdentityProbe::verified(
+            expected_unregistered,
+            key,
+            Instant::now() + Duration::from_secs(60),
+            false,
+        );
+        assert!(!blank_probe.can_confirm_unknown_risk());
+        assert_eq!(blank_probe.confirm(), Err(SessionError::InvalidState));
+        assert_eq!(
+            blank_probe.confirm_unknown_risk(),
+            Err(SessionError::InvalidState)
+        );
+        verify_refusal(&blank_probe, SessionError::InvalidState);
+
+        // Without handshake proof, probe_against_registry refuses after SELECT + OpenSecureChannel without PIN.
+        let (card, traffic) = channel(select.clone());
+        assert_eq!(
+            KeycardIdentityProbe::probe_against_registry(card, vec![key.to_vec()]).err(),
+            Some(SessionError::CardChannelFailed)
+        );
+        assert_eq!(traffic.lock().unwrap().commands, [0xa4, 0x10]);
+
+        // Confirmed unregistered wallet or registered card still refuses second-tap wrong-key or missing handshake without PIN.
+        let unreg_probe = KeycardIdentityProbe::verified(
+            expected_unregistered,
+            key,
+            Instant::now() + Duration::from_secs(60),
+            true,
+        );
+        unreg_probe.confirm_unknown_risk().unwrap();
+        let (card, traffic) = channel(select.clone());
+        let pin = PendingCardPin::new_for_model(b"246810".to_vec(), CardModel::Keycard4).unwrap();
+        assert_eq!(
+            unreg_probe.authorize(card, pin.clone()).unwrap_err(),
+            SessionError::CardChannelFailed
+        );
+        assert!(pin.take().is_err());
+        assert_eq!(traffic.lock().unwrap().commands, [0xa4, 0x10]);
     }
 }
 

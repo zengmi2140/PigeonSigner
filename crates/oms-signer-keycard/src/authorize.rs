@@ -294,8 +294,57 @@ fn pin_rejection(status: u16) -> KeycardError {
 
 #[cfg(test)]
 mod tests {
-    use super::pin_rejection;
-    use crate::KeycardError;
+    use super::{CardTrust, authorize, authorize_locked, pin_rejection};
+    use crate::{CardIssuer, KeycardError, TEST_CA_ANCHOR, TrustAnchors, identify};
+    use oms_signer_api::{CardChannel, ChannelError};
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    fn decode_key(hex_str: &str) -> [u8; 33] {
+        hex::decode(hex_str)
+            .expect("valid hex")
+            .try_into()
+            .expect("33-byte key")
+    }
+
+    struct MatrixCard {
+        select_response: Vec<u8>,
+        commands: Mutex<Vec<u8>>,
+        closed: Mutex<bool>,
+    }
+
+    impl MatrixCard {
+        fn new(select_response: Vec<u8>) -> Self {
+            Self {
+                select_response,
+                commands: Mutex::new(Vec::new()),
+                closed: Mutex::new(false),
+            }
+        }
+    }
+
+    impl CardChannel for MatrixCard {
+        fn transmit(&self, apdu: &[u8]) -> Result<Vec<u8>, ChannelError> {
+            self.commands.lock().unwrap().push(apdu[1]);
+            if apdu[1] == 0xA4 {
+                Ok(self.select_response.clone())
+            } else {
+                Err(ChannelError::Disconnected)
+            }
+        }
+
+        fn is_connected(&self) -> bool {
+            !*self.closed.lock().unwrap()
+        }
+
+        fn set_timeout(&self, _timeout: Duration) -> Result<(), ChannelError> {
+            Ok(())
+        }
+
+        fn close(&self) {
+            *self.closed.lock().unwrap() = true;
+        }
+    }
 
     #[test]
     fn pin_rejections_report_the_authenticated_tries() {
@@ -313,5 +362,101 @@ mod tests {
     fn a_blocked_or_unrelated_status_is_not_reported_as_a_wrong_pin() {
         assert_eq!(pin_rejection(0x6983), KeycardError::PinBlocked);
         assert_eq!(pin_rejection(0x6985), KeycardError::CardRejected(0x6985));
+    }
+
+    #[test]
+    fn keycard_production_ca_matrix() {
+        let sources: serde_json::Value =
+            serde_json::from_str(include_str!("../../../test-vectors/keycard/sources.json"))
+                .expect("sources parse");
+        let prod_entry = sources["identity_anchors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"] == "production")
+            .expect("production anchor entry");
+        let sdk_candidate = decode_key(prod_entry["candidate"]["public_key"].as_str().unwrap());
+        let doc_conflict = decode_key(prod_entry["documented_public_key"].as_str().unwrap());
+        assert_ne!(sdk_candidate, doc_conflict);
+
+        // 1. Default/product anchor set refuses to treat either conflicting production key as Production.
+        for anchors in [TrustAnchors::default(), TrustAnchors::test_cards_only()] {
+            assert_eq!(anchors.classify(&sdk_candidate), CardIssuer::Other);
+            assert_eq!(anchors.classify(&doc_conflict), CardIssuer::Other);
+        }
+        assert_eq!(
+            TrustAnchors::test_cards_only().classify(&TEST_CA_ANCHOR),
+            CardIssuer::Test
+        );
+
+        // Even with an explicit production CA passed by caller, the conflicting third-byte key is excluded.
+        let sdk_only = TrustAnchors::new(vec![sdk_candidate], vec![TEST_CA_ANCHOR]);
+        assert_eq!(sdk_only.classify(&sdk_candidate), CardIssuer::Production);
+        assert_eq!(sdk_only.classify(&doc_conflict), CardIssuer::Other);
+        let doc_only = TrustAnchors::new(vec![doc_conflict], vec![TEST_CA_ANCHOR]);
+        assert_eq!(doc_only.classify(&doc_conflict), CardIssuer::Production);
+        assert_eq!(doc_only.classify(&sdk_candidate), CardIssuer::Other);
+
+        // 2. Applet 4.0 and 4.0.1 SELECT matrix: test-cards-only never authorizes without explicit card trust.
+        let vectors: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../test-vectors/keycard/select-vectors.json"
+        ))
+        .expect("select vectors parse");
+        let synth_prod = decode_key(
+            vectors["issuers"]["synthetic_production_public_key"]
+                .as_str()
+                .unwrap(),
+        );
+        let prod_anchors = TrustAnchors::test_cards_only();
+        let caller_prod_anchors = TrustAnchors::new(vec![synth_prod], vec![TEST_CA_ANCHOR]);
+
+        for case_name in [
+            "initialized_applet_4_0",
+            "initialized_applet_4_0_1",
+            "unknown_issuer_applet_4_0_1",
+            "synthetic_production_anchor_applet_4_0_1",
+        ] {
+            let case = &vectors["responses"][case_name];
+            let select = hex::decode(case["response"].as_str().unwrap()).unwrap();
+            let card_id = decode_key(case["expect"]["identity_public_key"].as_str().unwrap());
+
+            // Unregistered authorize() stops on SELECT with UntrustedCard and zero handshake/PIN traffic.
+            let card = std::sync::Arc::new(MatrixCard::new(select.clone()));
+            let empty_trust = CardTrust::new(&prod_anchors, &[]);
+            assert_eq!(
+                authorize(card.clone(), &empty_trust).err(),
+                Some(KeycardError::UntrustedCard),
+                "{case_name} must refuse untrusted authorize without handshake or PIN"
+            );
+            assert_eq!(*card.commands.lock().unwrap(), vec![0xA4]);
+            assert!(*card.closed.lock().unwrap());
+
+            // Explicit registration allows the card to proceed into v2 handshake (and fails here only because scripted card disconnects on 0x10).
+            let card = std::sync::Arc::new(MatrixCard::new(select.clone()));
+            let reg_trust = CardTrust::new(&prod_anchors, std::slice::from_ref(&card_id));
+            assert_eq!(
+                authorize_locked(card.clone(), &reg_trust, Some(&card_id)).err(),
+                Some(KeycardError::Channel(ChannelError::Disconnected)),
+                "{case_name} explicit registration passes SELECT+trust gate into v2 handshake"
+            );
+            assert_eq!(*card.commands.lock().unwrap(), vec![0xA4, 0x10]);
+
+            // Wrong locked key still fails before handshake even when registered set contains card_id.
+            let wrong_key = [0x02; 33];
+            assert_ne!(wrong_key, card_id);
+            let card = std::sync::Arc::new(MatrixCard::new(select.clone()));
+            assert_eq!(
+                authorize_locked(card.clone(), &reg_trust, Some(&wrong_key)).err(),
+                Some(KeycardError::IdentityMismatch),
+            );
+            assert_eq!(*card.commands.lock().unwrap(), vec![0xA4]);
+
+            // Explicit production CA only marks synthetic_production_anchor_applet_4_0_1 as Production; others remain refused without card trust.
+            let card = std::sync::Arc::new(MatrixCard::new(select));
+            let identified = identify(card.as_ref(), &caller_prod_anchors).unwrap();
+            let caller_trust = CardTrust::new(&caller_prod_anchors, &[]);
+            let allowed = case_name == "synthetic_production_anchor_applet_4_0_1";
+            assert_eq!(caller_trust.allows(identified.identity()), allowed);
+        }
     }
 }

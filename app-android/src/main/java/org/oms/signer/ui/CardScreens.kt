@@ -49,6 +49,7 @@ import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardFirstTapDetails
 import org.oms.signer.session.cardFirstTapSummary
+import org.oms.signer.session.cardIdentityFingerprintFromHex
 import org.oms.signer.session.cardLockedTapDetails
 import org.oms.signer.session.cardLockedTapSummary
 import org.oms.signer.session.cardNfcMessage
@@ -231,9 +232,8 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             }
             if (keycard) {
                 val issuer = when (keycardStatus) {
-                    KeycardIdentityStatus.OFFICIAL_CANDIDATE -> "证书匹配官方候选，尚未启用此证书授权。"
                     KeycardIdentityStatus.TEST_CERTIFICATE -> "证书匹配测试签发者。"
-                    KeycardIdentityStatus.UNKNOWN_ISSUER -> "证书签发者未知。"
+                    KeycardIdentityStatus.UNKNOWN_ISSUER -> "签发者未经本机验证。"
                     else -> null
                 }
                 Sub(state.cardMessage ?: (if (verifyOnly) issuer else keycardStatus?.let(::keycardIdentityMessage))
@@ -257,8 +257,8 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             }
             if (!verifyOnly && state.keycardCanAcceptRisk) {
                 HintCard("如果这张卡是冒充的，对方可能读到 PIN，或提供由对方控制的钱包。", kind = HintKind.DANGER)
-                Sub(if (keycard) "仅在本次会话使用卡内已有的钱包。手机不会登记这张卡，也不会保留 PIN。"
-                    else "尚未启用官方 CA 验证；自刷卡如无备份，请手动核对卡片或仅在可信环境临时使用。手机不会自动登记这张卡，也不会在贴卡间保留 PIN。")
+                Sub(if (keycard) "仅临时读取卡内已有钱包（不会自动登记，也不会在本会话保留 PIN）；进入下一页核对指纹与 xpub 无误后，再决定是否登记到本机。"
+                    else "尚未启用官方 CA 验证；自刷卡如无备份，请先核对钱包再决定是否登记到本机。本会话未登记时不保留 PIN。")
                 Tiny("请先移开卡片，选择账户后再输入 PIN 并贴回同一张卡。")
             } else if (!verifyOnly && satochip012Unregistered) {
                 HintCard("按 Satochip 0.12 协议限制，发送 PIN 前无法得知 Authentikey。若存在中继/假卡，输入 PIN 可能直接暴露 PIN 或误信假钱包。",
@@ -355,9 +355,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     Page(foot = {
         Primary(if (!unknown) "一致，建立钱包" else "继续使用此钱包",
             enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
-        if (state.satochipCanRegisterOnFingerprint && !state.satochipRegisteredNotice) {
+        if (state.canRegisterCardOnFingerprint && !state.cardRegisteredNotice) {
             Ghost("确认指纹无误，登记为本机可信卡", enabled = !state.busy,
-                onClick = session::registerCurrentSatochipIdentity)
+                onClick = session::registerCurrentCardIdentity)
+            state.cardIdentityKey?.let(::cardIdentityFingerprintFromHex)?.let { id ->
+                Tiny("将把卡片标识 $id 记入本机（不同于上方钱包主指纹）", center = true)
+            }
         }
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
@@ -379,9 +382,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 }
             }
         }
-        if (state.satochipRegisteredNotice) {
-            HintCard("已将该 Satochip 登记为本机可信卡。下次起可先零 PIN 核验身份；跨手机备份请到「身份管理」导出。",
-                kind = HintKind.INFO)
+        if (state.cardRegisteredNotice) {
+            val nextHint = if (session.selectedCardModel == CardModel.KEYCARD4) {
+                "已将该 Keycard 登记为本机可信卡（来源：首次核对确认）。下次起可自动匹配身份；跨手机备份请到「身份管理」导出。"
+            } else {
+                "已将该 Satochip 登记为本机可信卡（来源：首次核对确认）。下次起可先零 PIN 核验身份；跨手机备份请到「身份管理」导出。"
+            }
+            HintCard(nextHint, kind = HintKind.INFO)
         }
         state.cardMessage?.let { HintCard(it, kind = HintKind.DANGER) }
         if (!unknown) Tiny("账户已读取，可以移开卡片。确认主指纹与账户资料一致后进入钱包。", center = true)

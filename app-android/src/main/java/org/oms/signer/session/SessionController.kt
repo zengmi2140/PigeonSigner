@@ -169,8 +169,8 @@ data class HostState(
     val keycardIdentityStatus: KeycardIdentityStatus? = null,
     val satochipIdentityStatus: SatochipIdentityStatus? = null,
     val satochipFirstUseFallback: Boolean = false,
-    val satochipCanRegisterOnFingerprint: Boolean = false,
-    val satochipRegisteredNotice: Boolean = false,
+    val canRegisterCardOnFingerprint: Boolean = false,
+    val cardRegisteredNotice: Boolean = false,
     val keycardVerifiedKey: String? = null,
     val keycardMatchedRecord: KeycardRecord? = null,
     val keycardPinAllowed: Boolean = false,
@@ -1790,7 +1790,7 @@ class SessionController(
         update { it.copy(page = HostPage.WALLET, wallet = snapshot,
             fingerprint = result.fingerprint, cardMode = true, cardSessionPin = cardSessionPinRetained(requireNotNull(wallet)),
             cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardWaitingForTap = false,
-            satochipCanRegisterOnFingerprint = false, satochipRegisteredNotice = false) }
+            canRegisterCardOnFingerprint = false, cardRegisteredNotice = false) }
     }
 
     fun showMultisigScanner() {
@@ -2070,7 +2070,7 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
             cardWaitingForTap = true, cardAttemptToken = token,
             keycardIdentityStatus = null, satochipIdentityStatus = null,
-            satochipFirstUseFallback = false, satochipCanRegisterOnFingerprint = false, satochipRegisteredNotice = false,
+            satochipFirstUseFallback = false, canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
             keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = recovery,
             keycardVerifiedKey = null, keycardMatchedRecord = null,
             keycardVerifyOnly = verifyOnly,
@@ -2099,7 +2099,7 @@ class SessionController(
         update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
             cardWaitingForTap = true, cardAttemptToken = token,
             keycardIdentityStatus = null, satochipIdentityStatus = null,
-            satochipFirstUseFallback = false, satochipCanRegisterOnFingerprint = false, satochipRegisteredNotice = false,
+            satochipFirstUseFallback = false, canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
             keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = recovery,
             keycardVerifiedKey = null, keycardMatchedRecord = null,
             keycardVerifyOnly = verifyOnly,
@@ -2565,25 +2565,25 @@ class SessionController(
             cardIdentityKey = result.identityKey,
             cardFingerprintPreview = result.fingerprint,
             cardWalletReference = result.reference,
-            satochipCanRegisterOnFingerprint = result.reference?.unknownIdentity == true && cardModel != CardModel.KEYCARD4,
-            satochipRegisteredNotice = false,
+            canRegisterCardOnFingerprint = result.reference?.unknownIdentity == true,
+            cardRegisteredNotice = false,
             cardTargetAccount = result.snapshot?.account,
             cardWaitingForTap = false,
             cardMessage = null,
             cardPinRevision = it.cardPinRevision + 1) }
     }
 
-    /** Option A (SEC-02): after manual fingerprint/wallet check, explicitly register an unregistered Satochip. */
-    fun registerCurrentSatochipIdentity() {
+    /** After manual fingerprint/xpub/address check, explicitly register an unregistered Keycard or Satochip. */
+    fun registerCurrentCardIdentity() {
         checkOwner()
         val current = state.value
         if (!available() || current.page != HostPage.CARD_FINGERPRINT || current.cardMode ||
-            cardModel == CardModel.KEYCARD4 || !current.satochipCanRegisterOnFingerprint) return
+            !current.canRegisterCardOnFingerprint) return
         val keyHex = current.cardIdentityKey ?: return
         val bytes = hexToBytesOrNull(keyHex) ?: return
         try {
-            requireNotNull(keycardRegistry).addSatochipConfirmed(cardModel, bytes, KeycardRecordSource.FIRST_USE_CONFIRMED)
-            update { it.copy(satochipCanRegisterOnFingerprint = false, satochipRegisteredNotice = true, cardMessage = null) }
+            requireNotNull(keycardRegistry).addFirstUseConfirmed(cardModel, bytes)
+            update { it.copy(canRegisterCardOnFingerprint = false, cardRegisteredNotice = true, cardMessage = null) }
         } catch (_: Exception) {
             update { it.copy(cardMessage = "无法保存本机卡片登记记录，请检查存储与 Keystore 状态。") }
         } finally {
@@ -2769,7 +2769,7 @@ class SessionController(
             update { it.copy(page = cancelPage, cardMessage = null, cardWaitingForTap = false,
                 cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardIdentityKey = null,
                 keycardIdentityStatus = null, satochipIdentityStatus = null, satochipFirstUseFallback = false,
-                satochipCanRegisterOnFingerprint = false, satochipRegisteredNotice = false,
+                canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
                 keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = false,
                 keycardVerifiedKey = null, keycardMatchedRecord = null,
                 keycardVerifyOnly = false,

@@ -145,14 +145,23 @@ private const val SOURCE_FIRST_USE: Byte = 3
 
 enum class KeycardRecordSource { BACKUP, NFC_SETUP, FIRST_USE_CONFIRMED }
 
+internal fun cardIdentityFingerprintHex(key: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(key)
+        .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+internal fun cardIdentityFingerprintFromHex(keyHex: String): String? {
+    if (keyHex.length != 66 || keyHex.any { !it.isDigit() && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+    val bytes = ByteArray(33) { index -> keyHex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
+    return try { cardIdentityFingerprintHex(bytes) } finally { bytes.fill(0) }
+}
+
 data class KeycardRecord(
     val key: ByteArray,
     val source: KeycardRecordSource = KeycardRecordSource.BACKUP,
     val model: CardModel = CardModel.KEYCARD4,
 ) {
     val keyHex: String get() = key.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    val fingerprint: String get() = MessageDigest.getInstance("SHA-256").digest(key)
-        .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    val fingerprint: String get() = cardIdentityFingerprintHex(key)
 }
 
 /**
@@ -221,6 +230,10 @@ class KeycardRegistry internal constructor(
     fun addSatochipConfirmed(model: CardModel, key: ByteArray, source: KeycardRecordSource) {
         require(model == CardModel.SATOCHIP_V0_12 || model == CardModel.SATOCHIP_V0_16)
         add(model, key, source)
+    }
+
+    fun addFirstUseConfirmed(model: CardModel, key: ByteArray) {
+        add(model, key, KeycardRecordSource.FIRST_USE_CONFIRMED)
     }
 
     fun addFromNfc(key: ByteArray) {

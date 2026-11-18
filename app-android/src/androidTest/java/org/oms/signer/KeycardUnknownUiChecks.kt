@@ -55,14 +55,17 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FINGERPRINT,
         homeNetwork = AppNetwork.BITCOIN,
+        cardIdentityKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         cardFingerprintPreview = "73c5da0a",
         cardWalletReference = CardWalletReference(
             "m/84h/0h/0h",
             "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPj4ZeZXYVUhLv1VMrjPC7PW6V",
             "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
         ),
+        canRegisterCardOnFingerprint = true,
     ), "keycard-unknown-wallet") {
         ui.seek("继续使用此钱包")
+        ui.seek("确认指纹无误，登记为本机可信卡")
         ui.seek("账户 xpub")
         ui.seek("收款地址 0")
         ui.seek("可以移开卡片。没有独立参照也可继续，应用不会将此钱包标为已核验。")

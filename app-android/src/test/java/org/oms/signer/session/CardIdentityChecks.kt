@@ -201,6 +201,47 @@ fun main() = runBlocking {
     controller.authorizeCardFirstUse(lateKeycardTap, cancelledKeycardTap)
     check(lateKeycardTap.calls == 0 && lateKeycardTap.closes == 1)
     check(KeycardIdentityStatus.entries.map(::keycardIdentityMessage).distinct().size == KeycardIdentityStatus.entries.size)
+    check(KeycardIdentityStatus.entries.map { it.name } == listOf("REGISTERED", "TEST_CERTIFICATE", "UNKNOWN_ISSUER", "MISMATCH")) {
+        "SEC-08: OFFICIAL_CANDIDATE must not appear in Android identity statuses"
+    }
+    val keycardSampleKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    check(cardIdentityFingerprintFromHex(keycardSampleKeyHex) == KeycardRecord(
+        ByteArray(33) { i -> keycardSampleKeyHex.substring(i * 2, i * 2 + 2).toInt(16).toByte() },
+        KeycardRecordSource.FIRST_USE_CONFIRMED,
+        CardModel.KEYCARD4,
+    ).fingerprint)
+    var keycardExits = 0
+    val keycardRegHost = SessionController(true, dispatcher = dispatcher, exitProcess = { keycardExits++ },
+        keycardRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider()))
+    keycardRegHost.enterCardActions(CardModel.KEYCARD4)
+    run {
+        val field = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(keycardRegHost) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+        flow.value = flow.value.copy(
+            page = HostPage.CARD_FINGERPRINT,
+            cardIdentityKey = keycardSampleKeyHex,
+            cardFingerprintPreview = "73c5da0a",
+            cardWalletReference = CardWalletReference(
+                "m/84h/0h/0h",
+                "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPj4ZeZXYVUhLv1VMrjPC7PW6V",
+                "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+                unknownIdentity = true,
+            ),
+            canRegisterCardOnFingerprint = true,
+        )
+    }
+    keycardRegHost.registerCurrentCardIdentity()
+    check(!keycardRegHost.state.value.canRegisterCardOnFingerprint && keycardRegHost.state.value.cardRegisteredNotice) {
+        "unregistered Keycard can explicitly register on fingerprint confirmation (FIRST_USE_CONFIRMED)"
+    }
+    val storedKeycard = SessionController::class.java.getDeclaredField("keycardRegistry")
+        .apply { isAccessible = true }.get(keycardRegHost) as KeycardRegistry
+    check(storedKeycard.read().single().let {
+        it.model == CardModel.KEYCARD4 && it.source == KeycardRecordSource.FIRST_USE_CONFIRMED && it.keyHex == keycardSampleKeyHex
+    })
+    keycardRegHost.endSession()
+    withTimeout(5000) { while (keycardExits != 1) delay(1) }
     println("PASS: Keycard first tap rejects premature PIN, protocol failures and stale discovery")
 
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
@@ -304,15 +345,15 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         var exits = 0
         suspend fun idle(c: SessionController) = withTimeout(10000) { while (c.state.value.busy) delay(1) }
 
-        // 1. Unregistered v0.16: zero-PIN probe extracts Authentikey, session PIN is NOT retained, explicit Option A registration works.
+        // 1. Unregistered v0.16: zero-PIN probe extracts Authentikey, session PIN is NOT retained, explicit first-use registration works.
         val unreg = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
         openSatochip016Wallet(unreg, simulator, registered = false)
-        check(unreg.state.value.satochipCanRegisterOnFingerprint &&
+        check(unreg.state.value.canRegisterCardOnFingerprint &&
             unreg.state.value.cardWalletReference?.let {
                 it.unknownIdentity && it.path == "m/84h/1h/0h" && it.xpub.isNotBlank() && it.firstReceiveAddress != null
             } == true)
-        unreg.registerCurrentSatochipIdentity()
-        check(!unreg.state.value.satochipCanRegisterOnFingerprint && unreg.state.value.satochipRegisteredNotice)
+        unreg.registerCurrentCardIdentity()
+        check(!unreg.state.value.canRegisterCardOnFingerprint && unreg.state.value.cardRegisteredNotice)
         check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == KeycardRecordSource.FIRST_USE_CONFIRMED)
         unreg.confirmCardWalletFingerprint()
         check(unreg.state.value.cardWalletReference == null)
@@ -325,7 +366,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         check(parseSatochipIdentityBackup(backupQr).identityPublicKey.contentEquals(idKey))
         val controller = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
         openSatochip016Wallet(controller, simulator, registered = true)
-        check(!controller.state.value.satochipCanRegisterOnFingerprint &&
+        check(!controller.state.value.canRegisterCardOnFingerprint &&
             controller.state.value.cardWalletReference?.let {
                 !it.unknownIdentity && it.path == "m/84h/1h/0h" && it.xpub.isNotBlank() && it.firstReceiveAddress == null
             } == true)

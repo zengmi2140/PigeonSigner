@@ -13937,7 +13937,6 @@ public object FfiConverterTypeImportStep: FfiConverterRustBuffer<ImportStep> {
 enum class KeycardIdentityStatus {
 
     REGISTERED,
-    OFFICIAL_CANDIDATE,
     TEST_CERTIFICATE,
     UNKNOWN_ISSUER,
     MISMATCH;

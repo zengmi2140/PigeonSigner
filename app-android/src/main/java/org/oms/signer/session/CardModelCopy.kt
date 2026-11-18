@@ -6,9 +6,8 @@ import org.oms.signer.bindings.SatochipIdentityStatus
 
 internal fun keycardIdentityMessage(status: KeycardIdentityStatus): String = when (status) {
     KeycardIdentityStatus.REGISTERED -> "这张卡的完整身份公钥与本机登记记录一致，握手验证通过。"
-    KeycardIdentityStatus.OFFICIAL_CANDIDATE -> "握手验证通过；证书匹配官方候选，当前版本尚未启用此证书授权。"
     KeycardIdentityStatus.TEST_CERTIFICATE -> "这张卡持有与测试证书匹配的密钥，手机没有可信登记。"
-    KeycardIdentityStatus.UNKNOWN_ISSUER -> "这张卡持有与证书匹配的密钥，签发者未知，手机没有可信登记。"
+    KeycardIdentityStatus.UNKNOWN_ISSUER -> "这张卡持有与证书匹配的密钥，签发者未经本机验证，手机没有可信登记。"
     KeycardIdentityStatus.MISMATCH -> "卡片身份与所选登记记录不匹配，未发送 PIN。"
 }
 
