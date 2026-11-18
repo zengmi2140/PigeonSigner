@@ -8,9 +8,18 @@ import android.view.MotionEvent
 
 /** UI synchronization shared by independent review and signing acceptance. */
 class UiActions(private val test: Instrumentation) {
+    private fun root(): AccessibilityNodeInfo? {
+        test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
+        return test.uiAutomation.rootInActiveWindow
+    }
     fun await(condition:()->Boolean) {
         val deadline=SystemClock.elapsedRealtime()+15000
-        while(!condition()){check(SystemClock.elapsedRealtime()<deadline){"review UI timeout"};SystemClock.sleep(80)}
+        while(true) {
+            test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
+            if(condition())return
+            check(SystemClock.elapsedRealtime()<deadline){"review UI timeout"}
+            SystemClock.sleep(80)
+        }
     }
     fun find(node:AccessibilityNodeInfo?,text:String):AccessibilityNodeInfo? {
         if(node==null)return null
@@ -19,17 +28,17 @@ class UiActions(private val test: Instrumentation) {
         return null
     }
     fun onScreen(text:String):android.graphics.Rect {
-        val root=checkNotNull(test.uiAutomation.rootInActiveWindow)
-        val node=checkNotNull(find(root,text)){"not visible without scrolling: $text"}
+        val rootNode=checkNotNull(root())
+        val node=checkNotNull(find(rootNode,text)){"not visible without scrolling: $text"}
         val bounds=android.graphics.Rect();node.getBoundsInScreen(bounds)
-        val window=android.graphics.Rect();root.getBoundsInScreen(window)
+        val window=android.graphics.Rect();rootNode.getBoundsInScreen(window)
         check(!bounds.isEmpty && window.contains(bounds)){"partly outside the window: $text"}
         return bounds
     }
     fun centeredTitle(text:String) {
         val bounds=onScreen(text)
         val window=android.graphics.Rect()
-        checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
+        checkNotNull(root()).getBoundsInScreen(window)
         check(kotlin.math.abs(bounds.centerX()-window.centerX())<=3){"page title is not centered: $text"}
         val back=onScreen("返回")
         check(!android.graphics.Rect.intersects(bounds,back)){"page title overlaps the back button: $text"}
@@ -59,14 +68,15 @@ class UiActions(private val test: Instrumentation) {
         // Small emulator screens need more swipes than a phone; the gate itself is unchanged.
         while(swipes++<60) {
             test.waitForIdleSync()
-            var action=find(test.uiAutomation.rootInActiveWindow,confirmText)
+            val windowRoot=root()
+            var action=find(windowRoot,confirmText)
             while(action!=null && !action.isClickable)action=action.parent
             if(action?.isEnabled==true)return
-            val before=signature(test.uiAutomation.rootInActiveWindow)
-            if (scroll(test.uiAutomation.rootInActiveWindow, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+            val before=signature(windowRoot)
+            if (scroll(windowRoot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
                 SystemClock.sleep(180)
                 // A scrollable can accept the action without moving; only real movement counts.
-                if (signature(test.uiAutomation.rootInActiveWindow)!=before) continue
+                if (signature(root())!=before) continue
             }
             val x=metrics.widthPixels/2f
             val fromY=metrics.heightPixels*if(swipes%2==0).78f else .58f
@@ -85,34 +95,33 @@ class UiActions(private val test: Instrumentation) {
             inject(downTime+80L,MotionEvent.ACTION_UP,toY)
             SystemClock.sleep(240)
         }
-        error("review body did not reach its end; confirm=${find(test.uiAutomation.rootInActiveWindow,confirmText)?.parent?.isEnabled}")
+        error("review body did not reach its end; confirm=${find(root(),confirmText)?.parent?.isEnabled}")
     }
     fun acknowledgeStartup() {
         test.waitForIdleSync()
-        if (find(test.uiAutomation.rootInActiveWindow, "用前须知") == null) return
+        if (find(root(), "用前须知") == null) return
         seek("用前须知")
         scrollToBottom("我已了解，继续使用")
         click("我已了解，继续使用")
-        await { find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
+        await { find(root(), "用前须知") == null }
     }
     fun seek(text:String):AccessibilityNodeInfo {
         test.waitForIdleSync()
-        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        find(test.uiAutomation.rootInActiveWindow,text)?.let{return it}
+        find(root(),text)?.let{return it}
         var backwards=0
-        while(backwards++<35 && scroll(test.uiAutomation.rootInActiveWindow,AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
+        while(backwards++<35 && scroll(root(),AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) {
             SystemClock.sleep(250)
-            find(test.uiAutomation.rootInActiveWindow,text)?.let{return it}
+            find(root(),text)?.let{return it}
         }
         val deadline=SystemClock.elapsedRealtime()+20000
         while(SystemClock.elapsedRealtime()<deadline) {
-            test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-            find(test.uiAutomation.rootInActiveWindow,text)?.let{return it}
+            val currentRoot=root()
+            find(currentRoot,text)?.let{return it}
             if (text != "我已了解，继续使用" && text != "用前须知") {
-                clickableMatch(test.uiAutomation.rootInActiveWindow, "我已了解，继续使用")
+                clickableMatch(currentRoot, "我已了解，继续使用")
                     ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
-            scroll(test.uiAutomation.rootInActiveWindow,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            scroll(currentRoot,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             SystemClock.sleep(250)
         }
         error("review text not visible: $text")
@@ -135,7 +144,8 @@ class UiActions(private val test: Instrumentation) {
         var lastState="missing"
         while(SystemClock.elapsedRealtime()<deadline) {
             test.waitForIdleSync()
-            val target=clickableMatch(test.uiAutomation.rootInActiveWindow,text) ?: find(test.uiAutomation.rootInActiveWindow,text)
+            val currentRoot=root()
+            val target=clickableMatch(currentRoot,text) ?: find(currentRoot,text)
             var node=target
             val chain=StringBuilder()
             while(node!=null) {

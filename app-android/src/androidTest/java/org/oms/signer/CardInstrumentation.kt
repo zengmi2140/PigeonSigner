@@ -7,6 +7,7 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardInitGeneration
 import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.bindings.SatochipIdentityProbe
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.session.CardErrorActionKind
 import org.oms.signer.session.HostError
@@ -114,19 +115,30 @@ fun checkCardDeviceFfi() {
         consumedAdapter.close()
     }
 
+    val pinFirstBlocked = LegacyStatusChannel()
+    val pinFirstBlockedAdapter = CardChannelAdapter(pinFirstBlocked)
+    val pinFirstBlockedPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    val pinFirstBlockedPin = PendingCardPin.newForModel(pinFirstBlockedPinBytes, CardModel.SATOCHIP_V0_12)
+    try {
+        CardTapAuthorization.firstUseForModel(pinFirstBlockedAdapter, pinFirstBlockedPin, CardModel.SATOCHIP_V0_16)
+        error("0.16 accepted PIN-first firstUseForModel")
+    } catch (_: SessionException.InvalidState) {
+        check(pinFirstBlocked.instructions.isEmpty() && pinFirstBlocked.closed)
+    } finally {
+        java.util.Arrays.fill(pinFirstBlockedPinBytes, 0.toByte())
+        pinFirstBlockedPin.close()
+        pinFirstBlockedAdapter.close()
+    }
+
     val legacy = LegacyStatusChannel()
     val mismatchAdapter = CardChannelAdapter(legacy)
-    val mismatchPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
-    val mismatchPin = PendingCardPin.newForModel(mismatchPinBytes, CardModel.SATOCHIP_V0_12)
     try {
-        CardTapAuthorization.firstUseForModel(mismatchAdapter, mismatchPin, CardModel.SATOCHIP_V0_16)
+        SatochipIdentityProbe.probeAgainstRegistry(mismatchAdapter, CardModel.SATOCHIP_V0_16, java.util.Collections.emptyList())
         error("0.12 card accepted as 0.16")
     } catch (_: SessionException.CardVersionMismatch) {
         check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
             legacy.instructions[1] == 0x3c && legacy.closed)
     } finally {
-        java.util.Arrays.fill(mismatchPinBytes, 0.toByte())
-        mismatchPin.close()
         mismatchAdapter.close()
     }
     val phoneOnly = CardInitGeneration.newMixed(null)

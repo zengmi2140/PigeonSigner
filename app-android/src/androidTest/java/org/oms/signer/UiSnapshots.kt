@@ -27,7 +27,9 @@ internal object UiSnapshots {
             test.waitForIdleSync()
             SystemClock.sleep(250)
             inspect()
-            capture(test, name)
+            if (test.targetContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                capture(test, name)
+            }
         } finally { test.runOnMainSync { state.value = original } }
     }
     fun capture(test: Instrumentation, name: String) {

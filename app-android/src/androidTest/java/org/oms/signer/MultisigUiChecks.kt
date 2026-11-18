@@ -51,7 +51,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("了解风险，继续扫描")
     ui.await { host.state.value.page == HostPage.PSBT_SCAN }
     test.runOnMainSync {
-        host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(Charsets.US_ASCII)))
+        host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
     UiSnapshots.capture(test, "issue70-review-unverified")
@@ -81,12 +81,12 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.seek("钱包描述符已验证")
     ui.click("显示钱包地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
-    check(host.state.value.addressRows.first().startsWith("tb1q"))
+    check(host.state.value.addressRows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })
     ui.click("返回")
     ui.click("扫描交易")
     ui.await { host.state.value.page == HostPage.PSBT_SCAN }
     test.runOnMainSync {
-        host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(Charsets.US_ASCII)))
+        host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
     ui.seek("✓ 钱包策略已验证")

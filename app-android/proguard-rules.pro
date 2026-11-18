@@ -17,8 +17,15 @@
 # UniFFI unsigned arguments also cross the independently compiled test boundary.
 -keepclassmembers,allowobfuscation class kotlin.UByte { public static byte constructor-impl(byte); }
 -keepclassmembers,allowobfuscation class kotlin.UShort { public static short constructor-impl(short); }
--keepclassmembers,allowobfuscation class kotlin.UInt { public static int constructor-impl(int); }
--keepclassmembers,allowobfuscation class kotlin.ULong { public static long constructor-impl(long); }
+-keepclassmembers,allowobfuscation class kotlin.UInt {
+    public static int constructor-impl(int);
+    public static kotlin.UInt box-impl(int);
+}
+-keepclassmembers,allowobfuscation class kotlin.ULong {
+    public static long constructor-impl(long);
+    public static kotlin.ULong box-impl(long);
+    public final long unbox-impl();
+}
 -keepclassmembers,allowobfuscation class kotlin.UInt { public final int unbox-impl(); }
 -dontwarn java.awt.**
 # Stable public observation/action ABI for the independently compiled host test APK.
@@ -145,6 +152,7 @@
 # The 0.16 reset test substitutes the port factory through this private field.
 -keepclassmembers class org.oms.signer.session.CardResetFlow {
     private final kotlin.jvm.functions.Function0 create;
+    private org.oms.signer.session.CardResetPort session;
 }
 # Opt-in UI snapshots substitute frozen state through this private holder.
 -keepclassmembers class org.oms.signer.session.SessionController {
@@ -182,18 +190,38 @@
 -keep interface org.oms.signer.card.IsoDepTransportFactory { *; }
 -keep interface org.oms.signer.card.IsoDepTransport { *; }
 -keep enum org.oms.signer.card.NfcAvailability { *; }
--keepclassmembers,allowobfuscation class org.oms.signer.session.CardInitView {
-    public org.oms.signer.session.CardInitStage getStage();
-    public int getPosition();
-    public int getEnteredWords();
-    public int getWordCount();
-    public boolean getPinConfirming();
-    public boolean getWaitingForTap();
-    public long getTapToken();
-    public boolean getSetupComplete();
-    public org.oms.signer.session.CardInitNotice getNotice();
-}
+-keep,allowobfuscation class org.oms.signer.session.CardInitView { *; }
 # The independent test APK asserts on the 0.16 notice problem and entropy availability.
 -keep class org.oms.signer.session.CardInitNotice { *; }
 -keep enum org.oms.signer.session.CardInitProblem { *; }
 -keep,allowobfuscation enum org.oms.signer.session.CardInitStage { *; }
+-keepclassmembers,allowobfuscation interface kotlinx.coroutines.flow.MutableStateFlow {
+    public void setValue(java.lang.Object);
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
+    public org.oms.signer.session.AccountSelection getAccountSelection();
+    public boolean getKeycardCanAcceptRisk();
+    public boolean getKeycardPinAllowed();
+    public java.lang.String getKeycardBackupText();
+    public java.lang.String getKeycardRegistryError();
+    public boolean getKeycardResetIntent();
+    public org.oms.signer.session.KeycardManageView getKeycardManage();
+    public org.oms.signer.session.KeycardCredentialView getKeycardCredentials();
+    public org.oms.signer.session.KeycardSetupView getKeycardSetup();
+    public org.oms.signer.session.HostState copy-**(...);
+    public static org.oms.signer.session.HostState copy-**$default(...);
+}
+-keep,allowobfuscation class org.oms.signer.session.AccountSelection { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardWalletReference { *; }
+-keep,allowobfuscation class org.oms.signer.session.KeycardCredentialView { *; }
+-keep,allowobfuscation enum org.oms.signer.session.KeycardCredentialStage { *; }
+-keep,allowobfuscation class org.oms.signer.session.KeycardManageView { *; }
+-keep,allowobfuscation enum org.oms.signer.session.KeycardManageStage { *; }
+-keep,allowobfuscation class org.oms.signer.session.KeycardSetupView { *; }
+-keep,allowobfuscation enum org.oms.signer.session.KeycardSetupStage { *; }
+-keep,allowobfuscation class org.oms.signer.bindings.KeycardCredentialStatus { *; }
+-keep,allowobfuscation class org.oms.signer.session.AndroidRegistryFile { *; }
+-keep,allowobfuscation class org.oms.signer.session.AndroidKeycardSetupJournal { *; }
+-keep,allowobfuscation class org.oms.signer.session.KeycardRegistry { *; }
+-keep,allowobfuscation class org.oms.signer.session.KeycardRecord { *; }
+-keep,allowobfuscation enum org.oms.signer.session.KeycardRecordSource { *; }

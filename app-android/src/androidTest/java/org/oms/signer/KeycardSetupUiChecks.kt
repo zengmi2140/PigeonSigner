@@ -21,7 +21,7 @@ fun checkKeycardSetupUi(test: Instrumentation): String {
     check(testDirectory.delete() && testDirectory.mkdir())
     try {
         val key = parseKeycardIdentityBackup(SETUP_BACKUP)
-        val certificate = key + ByteArray(65)
+        val certificate = java.util.Arrays.copyOf(key, key.size + 65)
         val journal = AndroidKeycardSetupJournal(testDirectory)
         val registry = KeycardRegistry(AndroidRegistryFile(testDirectory), journal)
         journal.begin(certificate)
@@ -31,8 +31,12 @@ fun checkKeycardSetupUi(test: Instrumentation): String {
         val reopenedRegistry = KeycardRegistry(AndroidRegistryFile(testDirectory), reopenedJournal)
         check(reopenedJournal.read()?.contentEquals(certificate) == true && reopenedRegistry.read().isEmpty())
         reopenedJournal.clear(certificate)
-        check(reopenedRegistry.read().single().source == KeycardRecordSource.NFC_SETUP)
-    } finally { testDirectory.deleteRecursively() }
+        val records = reopenedRegistry.read()
+        check(records.size == 1 && records[0].source == KeycardRecordSource.NFC_SETUP)
+    } finally {
+        testDirectory.listFiles()?.forEach { it.delete() }
+        testDirectory.delete()
+    }
     val home = startEntryHome(test)
     launchSessionFromHome(home, SessionAction.KEYCARD_SETUP, CardModel.KEYCARD4)
     return awaitSessionStatus(test, KEYCARD_SETUP_STATUS, 600_000)
@@ -56,7 +60,7 @@ internal fun keycardSetupSession(test: Instrumentation) {
     test.runOnMainSync { nfc.discover?.invoke(ResetTestTag(refused)) }
     ui.await { host.state.value.keycardSetup?.stage == KeycardSetupStage.STOPPED && !host.state.value.busy }
     ui.seek("卡片可能已有身份，或连接和状态不符合要求。本次没有发送写入命令，已有有效身份不可覆盖。")
-    check(refused.closed && refused.instructions == listOf(0xa4))
+    check(refused.closed && refused.instructions == java.util.Arrays.asList(0xa4))
     check(!java.io.File(test.targetContext.noBackupFilesDir, "keycard-identity-write").exists())
     UiSnapshots.capture(test, "keycard-setup-refused")
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(

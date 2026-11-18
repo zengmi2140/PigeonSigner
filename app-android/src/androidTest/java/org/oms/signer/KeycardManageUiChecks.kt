@@ -27,16 +27,17 @@ internal class ManageUiChannel(
             !hasIdentity && !identApplet -> byteArrayOf(0x69, 0x85.toByte())
             !hasIdentity && identApplet -> byteArrayOf(0x90.toByte(), 0)
             !identApplet -> selectResponse()
-            else -> unhex(CERTIFICATE) + byteArrayOf(0x90.toByte(), 0)
+            else -> concatBytes(unhex(CERTIFICATE), byteArrayOf(0x90.toByte(), 0))
         }
     }
 
     /** The applet 4.0 template, with the PIN and key-UID facts the next page must route on. */
     private fun selectResponse(): ByteArray {
-        var content = bytes(0x02, 0x02, 0x04, 0x00, 0x8c, 0x01, if (pinSet) 0x11 else 0x01)
-        content += if (hasWallet) bytes(0x8e, 0x20) + unhex(KEY_UID) else bytes(0x8e, 0x00)
-        content += bytes(0x8d, 0x01, 0x1f, 0x8a, 0x62) + unhex(CERTIFICATE)
-        return bytes(0xa4, 0x81, content.size - 1) + content + bytes(0x90, 0x00)
+        val header = bytes(0x02, 0x02, 0x04, 0x00, 0x8c, 0x01, if (pinSet) 0x11 else 0x01)
+        val uid = if (hasWallet) concatBytes(bytes(0x8e, 0x20), unhex(KEY_UID)) else bytes(0x8e, 0x00)
+        val tail = concatBytes(bytes(0x8d, 0x01, 0x1f, 0x8a, 0x62), unhex(CERTIFICATE))
+        val content = concatBytes(header, uid, tail)
+        return concatBytes(bytes(0xa4, 0x81, content.size - 1), content, bytes(0x90, 0x00))
     }
 
     override fun isConnected() = !closed
@@ -54,10 +55,7 @@ private const val CERTIFICATE =
         "13d521d534ec6f3b7179c915b8fe0960a89960f3f467c4951b8baf58d1ff3fe34e" +
         "014a9cd5a65e96ab99d56e2946a390aff71e414839f884c9a0eeb85eee5f6101"
 
-private fun unhex(text: String): ByteArray =
-    ByteArray(text.length / 2) { index ->
-        text.substring(index * 2, index * 2 + 2).toInt(16).toByte()
-    }
+private fun unhex(text: String): ByteArray = decodeTestHex(text)
 
 private lateinit var managePlatform: ResetTestPlatform
 
@@ -90,7 +88,13 @@ internal fun tapManageCard(
     val channel = ManageUiChannel(hasIdentity = true, pinSet = pinSet, hasWallet = hasWallet)
     test.runOnMainSync { checkNotNull(platform.discover).invoke(ResetTestTag(channel)) }
     ui.await { !host.state.value.busy && host.state.value.keycardManage?.waitingForTap == false }
-    ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
+    ui.await {
+        val current = host.state.value.keycardManage
+        if (current?.stage == org.oms.signer.session.KeycardManageStage.STOPPED) {
+            error("tapManageCard stopped: notice=${current.notice}")
+        }
+        current?.stage == org.oms.signer.session.KeycardManageStage.STATE
+    }
     return channel
 }
 
@@ -118,7 +122,7 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
         ui.click("贴卡识别")
         val missing = ManageUiChannel(hasIdentity = false)
         tapManage(test, ui, host, missing)
-        check(missing.instructions == listOf(0xa4, 0xa4)) { "identification must only send two SELECTs" }
+        check(missing.instructions == java.util.Arrays.asList(0xa4, 0xa4)) { "identification must only send two SELECTs" }
         check(missing.closed)
         ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
         ui.seek("未发现卡片身份；PIN 和钱包状态暂时无法判断。")
@@ -132,7 +136,7 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     ui.click("贴卡识别")
     val present = ManageUiChannel(hasIdentity = true)
     tapManage(test, ui, host, present)
-    check(present.instructions == listOf(0xa4, 0xa4))
+    check(present.instructions == java.util.Arrays.asList(0xa4, 0xa4))
     ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
     ui.seek("已识别的卡片身份")
     if (manageCase != 2) {

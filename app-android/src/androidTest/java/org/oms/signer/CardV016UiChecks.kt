@@ -18,22 +18,33 @@ import org.oms.signer.session.CardSetupPort
 import org.oms.signer.session.FfiCardInitPorts
 import org.oms.signer.session.HostPage
 
-/** Public status from A-107; any command after SELECT is an error in this inspection-only channel. */
+internal val SATOCHIP_V016_HANDSHAKE = decodeTestHex("0020a2fd5732835912e1b8ad0c2f452809ae263f1392264ff30a940df1db6ad3b470" +
+    "00473045022100db27590b65a4816d7fe0a8af000e224e2de83a9d80dac7845aa43f521347610f02206ffd9cdff6da077752baf31f39075165e3f7387058240953f90d7db1eec91e34" +
+    "00473045022074c36868b1081d9434121b0008c0b798c9d120eabb01bee38c0d3a63e3e51c53022100ad325ef8c44bcdd0ec87338c75698c1062ed961a583be2dee3a3d6f8ef028a9c" +
+    "0020adc7ccd23d614a5c7ffe049bef76a5e8308a1fe10a1b1e0781d8dedc44036d269000")
+
+/** Public status from A-107 plus zero-PIN 0.16 handshake vector; other commands are refused. */
 private class V016StatusChannel(private val legacy: Boolean = false) : CardChannel {
     var commands = 0
+    val instructions = mutableListOf<Int>()
     var closed = false
     override fun transmit(apdu: ByteArray): ByteArray {
+        val instruction = apdu[1].toInt() and 0xff
         commands++
-        check(apdu[1].toInt() and 0xff == 0xa4 && commands == 1)
-        return if (legacy) byteArrayOf(0x90.toByte(), 0) else
-            byteArrayOf(0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90.toByte(), 0)
+        instructions += instruction
+        return when (instruction) {
+            0xa4 -> if (legacy) byteArrayOf(0x90.toByte(), 0) else
+                byteArrayOf(0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90.toByte(), 0)
+            0x81 -> if (legacy) SATOCHIP_V012_HANDSHAKE.copyOf() else SATOCHIP_V016_HANDSHAKE.copyOf()
+            else -> error("unexpected v0.16 inspection instruction: 0x${instruction.toString(16)}")
+        }
     }
     override fun isConnected() = !closed
     override fun setTimeout(timeoutMs: UInt) = Unit
     override fun close() { closed = true }
 }
 
-/** A 0.12 / Applet 0.5 card that still needs setup: empty SELECT, then a 12-byte GET STATUS. */
+/** A 0.12 / Applet 0.5 card that still needs setup: empty SELECT, 12-byte GET STATUS and zero-PIN handshake. */
 private class LegacyAppletStatusChannel : CardChannel {
     val instructions = mutableListOf<Int>()
     var closed = false
@@ -43,7 +54,8 @@ private class LegacyAppletStatusChannel : CardChannel {
         return when (instruction) {
             0xa4 -> byteArrayOf(0x90.toByte(), 0)
             0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0x90.toByte(), 0)
-            else -> error("an inspection must not send PIN or secure-channel commands")
+            0x81 -> SATOCHIP_V012_HANDSHAKE.copyOf()
+            else -> error("an inspection must not send PIN or seed commands")
         }
     }
     override fun isConnected() = !closed
@@ -88,6 +100,13 @@ private class V016Ports(val setup: V016Setup) : CardInitPorts by FfiCardInitPort
         check(model == CardModel.SATOCHIP_V0_16)
         return setup
     }
+    override fun setupForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardSetupPort = setupForModel(pin, confirmation, kind, model)
 }
 
 fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
@@ -112,8 +131,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         tap(legacy)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PIN }
         check(host.state.value.cardInit?.model == CardModel.SATOCHIP_V0_12)
-        check(legacy.instructions.size == 2 && legacy.instructions[0] == 0xa4 &&
-            legacy.instructions[1] == 0x3c && legacy.closed)
+        check(legacy.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81) && legacy.closed)
         // A later tap must keep the settled version; a 0.16 applet is then a version mismatch.
         test.runOnMainSync { host.cardInit.identifyAgain() }
         ui.click("开始识别")
@@ -137,7 +155,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     }
     val status = V016StatusChannel()
     tap(status)
-    check(status.commands == 1 && status.closed)
+    check(status.instructions == java.util.Arrays.asList(0xa4, 0x81) && status.closed)
     ui.await { host.state.value.cardInit?.stage == CardInitStage.PIN }
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("下一步")

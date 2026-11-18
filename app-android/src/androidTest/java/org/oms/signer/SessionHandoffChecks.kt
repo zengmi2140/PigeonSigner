@@ -8,7 +8,7 @@ import android.os.Parcel
 /** Binder contract is checked here; real process death is checked from the host script. */
 internal fun checkSessionHandoffBinder(): String {
     val handler = Handler(Looper.getMainLooper())
-    val gateway = SessionHandoff(handler) {}
+    val gateway = SessionHandoff(handler, onClosing = {}, onDeath = {})
     val child = SessionLifetime(handler) {}
     check(registerSession(gateway, child))
     check(!registerSession(gateway, SessionLifetime(handler) {}))
@@ -35,7 +35,7 @@ internal fun checkSessionHandoffBinder(): String {
     gateway.revoke()
     check(!registerSession(gateway, SessionLifetime(handler) {}))
 
-    val abandoned = SessionHandoff(handler) {}
+    val abandoned = SessionHandoff(handler, onClosing = {}, onDeath = {})
     check(abandoned.revokeIfUnregistered())
     check(!abandoned.revokeIfUnregistered())
     check(!registerSession(abandoned, SessionLifetime(handler) {}))

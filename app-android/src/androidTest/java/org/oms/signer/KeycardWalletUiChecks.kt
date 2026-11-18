@@ -9,7 +9,7 @@ import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.CardInitView
 import org.oms.signer.session.HostPage
 
-private fun walletHex(text: String): ByteArray = text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+private fun walletHex(text: String): ByteArray = decodeTestHex(text)
 
 /**
  * The Keycard wallet pages with real Rust backup entry and a scripted identity, so no seed
@@ -63,7 +63,7 @@ internal fun keycardWalletSession(test: Instrumentation) {
     ui.click("指纹一致，输入 PIN")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.PIN }
     ui.seek("输入这张卡片的 6 位 PIN。")
-    for (digit in listOf(2, 4, 6, 8, 1, 0)) ui.click("数字键 $digit")
+    for (digit in intArrayOf(2, 4, 6, 8, 1, 0)) ui.click("数字键 $digit")
     UiSnapshots.capture(test, "keycard-wallet-pin")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.WRITE &&
@@ -77,7 +77,7 @@ internal fun keycardWalletSession(test: Instrumentation) {
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.WRITE &&
         host.state.value.cardInit?.waitingForTap == false && host.state.value.cardInit?.notice != null }
     ui.seek("卡片身份核验失败，没有写入种子，通道已关闭。")
-    check(refused.closed && refused.instructions == listOf(0xa4))
+    check(refused.closed && refused.instructions == java.util.Arrays.asList(0xa4))
     check(host.state.value.cardInit?.notice?.problem == CardInitProblem.IDENTITY_FAILED)
     UiSnapshots.capture(test, "keycard-wallet-refused")
 

@@ -41,6 +41,7 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
         if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts().generate(wordCount)
     override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = SetupTestPort()
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel): CardSetupPort = setup(pin, confirmation, kind)
+    override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel, expectedIdentity: ByteArray?): CardSetupPort = setup(pin, confirmation, kind)
 }
 
 /** Existing A-024 public vectors, so visual screenshots never contain a newly generated backup. */
@@ -91,7 +92,13 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
     override fun close() = Unit
 }
 
-/** Answers SELECT and GET_STATUS only; every other instruction is refused and recorded. */
+internal val SATOCHIP_V012_HANDSHAKE = decodeTestHex("0020c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5" +
+    "0047304502206197a41cd5540784259dd6d5b73655b7a794ea640f4113bcc7bae759ecc6b5bf" +
+    "0221008b3950e86065ef35e553540f563ef4751a239e887b51517f0c032501e9b536ba" +
+    "00473045022100815db1b771f55d200efaf9675dac3f7457c942ccedccf7c7f88023bd3fd5e1b9" +
+    "02201d3fd5adcccd40cd4a9ddc5a70d8dc862285dafbeb7128f0f95db2a5cc8db5529000")
+
+/** Answers SELECT, GET_STATUS and zero-PIN INIT_SECURE_CHANNEL only; every other instruction is refused and recorded. */
 private class StatusOnlyChannel(private val seeded: Int, private val setup: Int) : CardChannel {
     val instructions = java.util.ArrayList<Int>()
     var closes = 0
@@ -100,6 +107,7 @@ private class StatusOnlyChannel(private val seeded: Int, private val setup: Int)
         instructions.add(ins)
         if (ins == 0xa4) return byteArrayOf(0x90.toByte(), 0x00)
         if (ins == 0x3c) return byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, seeded.toByte(), setup.toByte(), 1, 0x90.toByte(), 0x00)
+        if (ins == 0x81) return SATOCHIP_V012_HANDSHAKE.copyOf()
         return byteArrayOf(0x6d, 0x00)
     }
     override fun isConnected() = closes == 0
@@ -345,7 +353,9 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.click("查看完整助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     ui.seek("查看助记词")
-    check((0 until 12).all { host.cardInit.displayedWord(it) == shown[it] }) { "a review must show the generated words" }
+    for (index in 0 until 12) {
+        check(host.cardInit.displayedWord(index) == shown[index]) { "a review must show the generated words" }
+    }
     UiSnapshots.capture(test, "14b-backup-review-public")
     ui.click("返回核对（从第 1 词开始）")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
@@ -406,7 +416,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     val identify = StatusOnlyChannel(seeded = 0, setup = 1)
     tap(test, ui, host, identify)
     ui.await { stage(host) == CardInitStage.PIN }
-    check(identify.instructions.size == 2 && identify.instructions[0] == 0xa4 && identify.instructions[1] == 0x3c && identify.closes == 1)
+    check(identify.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81) && identify.closes == 1)
     ui.seek("输入 PIN")
     ui.seek("输入这张卡片的 PIN，4–16 位数字。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "重新识别卡片") == null)

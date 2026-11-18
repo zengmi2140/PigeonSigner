@@ -16,14 +16,14 @@ private const val REGISTRY_BACKUP =
 /** Test APK only: synthetic public record and scanner result, no physical card. */
 fun checkKeycardRegistryUi(test: Instrumentation): String {
     val context = test.targetContext
-    check(runCatching { KeycardRegistry(AndroidRegistryFile(null)).read() }.isFailure)
+    check(try { KeycardRegistry(AndroidRegistryFile(null)).read(); false } catch (_: Throwable) { true })
     val key = parseKeycardIdentityBackup(REGISTRY_BACKUP)
     val registry = KeycardRegistry(AndroidRegistryFile(context.noBackupFilesDir))
     check(registry.read().none { it.key.contentEquals(key) })
     registry.addFromBackup(key)
     val pending = java.io.File(context.noBackupFilesDir, "card-identities.pending")
     check(pending.createNewFile())
-    try { check(runCatching { registry.read() }.isFailure) } finally { check(pending.delete()) }
+    try { check(try { registry.read(); false } catch (_: Throwable) { true }) } finally { check(pending.delete()) }
     try {
         val home = startEntryHome(test)
         launchSessionFromHome(home, SessionAction.KEYCARD_REGISTRY, CardModel.KEYCARD4)
@@ -84,7 +84,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     val malformed = ResetUiChannel()
     test.runOnMainSync { nfc.discover?.invoke(ResetTestTag(malformed)) }
     ui.seek("无法继续")
-    check(malformed.closed && malformed.instructions == listOf(0xa4))
+    check(malformed.closed && malformed.instructions == java.util.Arrays.asList(0xa4))
     check(registry.read().none { it.key.contentEquals(key) })
     finishKeycardSuite(test, activity, KEYCARD_REGISTRY_STATUS, "keycardregistry",
         "PASS: registry list, export, delete and untrusted recovery UI; no real NFC or optical scan")

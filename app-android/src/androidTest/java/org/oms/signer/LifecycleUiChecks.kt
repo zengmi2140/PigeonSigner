@@ -34,7 +34,7 @@ private fun countThreadsNamed(snapshot: Map<Thread, Array<StackTraceElement>>, n
 /** Platform lifecycle uses real Activity recreation and system events; no seed screenshots. */
 fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) {
     if(operation == "permissions") {
-        checkPermissionEntry(test)
+        checkPermissionSession(test)
         return
     }
     if(operation == "entry") {
@@ -288,15 +288,31 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     error("lifecycle process survived expected shutdown")
 }
 
+private class ProbeV016Channel : CardChannel {
+    override fun transmit(apdu: ByteArray): ByteArray = when (if (apdu.size > 1) apdu[1] else null) {
+        0xa4.toByte() -> byteArrayOf(0, 16, 0, 1, 5, 5, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0x90.toByte(), 0)
+        0x81.toByte() -> SATOCHIP_V016_HANDSHAKE.copyOf()
+        else -> byteArrayOf(0x6d.toByte(), 0x00)
+    }
+    override fun isConnected() = true
+    override fun setTimeout(timeoutMs: UInt) = Unit
+    override fun close() = Unit
+}
+
 /** PIN input and staged PIN use real platform interruption; process death is checked by the host. */
 private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: String) {
     val activity = awaitSessionActivity()
     val ui = UiActions(test)
     val host = activity.session
-    // The session already froze its network, so reach the first-tap page through the account page.
+    // Card account first enters the zero-PIN identity probe tap before enabling PIN entry.
+    ui.await { host.state.value.foreground && host.state.value.page == HostPage.CARD_FIRST_TAP && host.state.value.cardWaitingForTap }
+    test.runOnMainSync { host.authorizeCardFirstUse(ProbeV016Channel(), host.state.value.cardAttemptToken) }
+    ui.await { !host.state.value.busy && !host.state.value.cardWaitingForTap }
+    ui.click("接受风险并选择账户")
     ui.await { host.state.value.page == HostPage.ACCOUNT }
     ui.click("继续")
     ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP }
+    ui.seek("数字键 1")
     if(operation == "card-pending") {
         val pin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
         test.runOnMainSync { check(host.submitCardPin(pin)) }
@@ -337,7 +353,7 @@ private fun checkEmptyEntryLifecycle(test: Instrumentation) {
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }
     // The empty entry holds no wallet and never starts a secret session process.
     check(host.state.value.wallet == null && host.state.value.page != HostPage.ENDED)
-    check(!test.targetContext.sessionProcessRunning()) { "the empty entry started a session process" }
+    check(!testSessionProcessRunning(test.targetContext)) { "the empty entry started a session process" }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
     ui.await { !host.state.value.foreground }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)

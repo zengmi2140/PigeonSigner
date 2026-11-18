@@ -36,7 +36,7 @@ internal const val KEYCARD_ENTROPY_STATUS = "keycardentropy-status.txt"
 
 private var sessionActivity: SessionActivity? = null
 private val sessionStarted = java.util.concurrent.CountDownLatch(1)
-private var entryHandoff: SessionHandoff? = null
+private var entryHandoff: android.os.Binder? = null
 
 /** Registered before any activity can be created, so the session copy never misses its own activity. */
 internal fun watchSessionActivities(application: Application) {
@@ -80,12 +80,33 @@ internal fun startEntryHome(test: Instrumentation): MainActivity {
 /** Entry side: hands the session its one-use credential, as the home does for a card action. */
 internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?,
     network: AppNetwork = AppNetwork.SIGNET) {
-    val handoff = SessionHandoff(Handler(Looper.getMainLooper()), onDeath = {})
+    val handoff = object : android.os.Binder() {
+        private var registered = false
+        override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean =
+            when (code) {
+                android.os.IBinder.FIRST_CALL_TRANSACTION -> {
+                    val child = data.readStrongBinder()
+                    if (!registered && child != null) {
+                        registered = true
+                        reply?.writeNoException()
+                        true
+                    } else false
+                }
+                android.os.IBinder.FIRST_CALL_TRANSACTION + 1,
+                android.os.IBinder.FIRST_CALL_TRANSACTION + 2 -> true
+                else -> super.onTransact(code, data, reply, flags)
+            }
+    }
     entryHandoff = handoff
     val extras = Bundle().apply {
         putBinder(HANDOFF_BINDER, handoff)
         putInt(HANDOFF_ACTION, action.ordinal)
-        putInt(HANDOFF_MODEL, model?.let(::cardModelCode) ?: -1)
+        putInt(HANDOFF_MODEL, when (model) {
+            CardModel.SATOCHIP_V0_12 -> 0
+            CardModel.SATOCHIP_V0_16 -> 1
+            CardModel.KEYCARD4 -> 2
+            null -> -1
+        })
         putInt(HANDOFF_NETWORK, network.ordinal)
     }
     home.startActivity(Intent(home, SessionActivity::class.java).putExtras(extras))
@@ -93,12 +114,12 @@ internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, mo
 
 /** Entry side: waits for the session instance's summary file. */
 internal fun awaitSessionStatus(test: Instrumentation, statusFile: String, timeoutMs: Long = 240_000): String {
-    val status = test.targetContext.filesDir.resolve(statusFile)
+    val status = java.io.File(test.targetContext.filesDir, statusFile)
     val deadline = SystemClock.elapsedRealtime() + timeoutMs
     while (SystemClock.elapsedRealtime() < deadline) {
         if (status.isFile) {
-            val summary = status.readText()
-            if (summary.isNotBlank()) return summary
+            val summary = String(java.nio.file.Files.readAllBytes(status.toPath()), java.nio.charset.StandardCharsets.UTF_8)
+            if (summary.length > 0) return summary
         }
         SystemClock.sleep(200)
     }
@@ -107,7 +128,14 @@ internal fun awaitSessionStatus(test: Instrumentation, statusFile: String, timeo
 
 /** Clears the previous summary so a stale file cannot be read as this run's result. */
 internal fun clearSessionStatus(test: Instrumentation, statusFile: String) {
-    test.targetContext.filesDir.resolve(statusFile).delete()
+    java.io.File(test.targetContext.filesDir, statusFile).delete()
+}
+
+internal fun testSessionProcessRunning(context: android.content.Context): Boolean {
+    val manager = context.getSystemService(android.app.ActivityManager::class.java)
+    return manager.runningAppProcesses?.any {
+        it.uid == android.os.Process.myUid() && it.processName == "${context.packageName}:session"
+    } ?: true
 }
 
 /**
@@ -116,11 +144,11 @@ internal fun clearSessionStatus(test: Instrumentation, statusFile: String) {
  */
 internal fun holdForSessionDeath(context: android.content.Context): Nothing {
     val started = SystemClock.elapsedRealtime()
-    while (!context.sessionProcessRunning()) {
+    while (!testSessionProcessRunning(context)) {
         check(SystemClock.elapsedRealtime() - started < 10_000) { "the session process did not start" }
         SystemClock.sleep(100)
     }
-    while (context.sessionProcessRunning()) SystemClock.sleep(200)
+    while (testSessionProcessRunning(context)) SystemClock.sleep(200)
     SystemClock.sleep(500)
     android.os.Process.killProcess(android.os.Process.myPid())
     error("entry process survived session death")
@@ -128,7 +156,12 @@ internal fun holdForSessionDeath(context: android.content.Context): Nothing {
 
 /** Written before the session ends; the entry instance reads it after the process dies. */
 internal fun writeSessionStatus(test: Instrumentation, statusFile: String, summary: String) {
-    runCatching { test.targetContext.filesDir.resolve(statusFile).writeText(summary) }
+    try {
+        java.io.FileOutputStream(java.io.File(test.targetContext.filesDir, statusFile)).use { out ->
+            out.write(summary.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
+        }
+    } catch (_: Throwable) {
+    }
 }
 
 /** Session side: runs [work]; a failure is reported, then the process exits so the entry instance returns. */
@@ -149,11 +182,37 @@ internal fun runInSession(test: Instrumentation, statusFile: String, work: () ->
     }
 }
 
+internal fun concatBytes(vararg parts: ByteArray): ByteArray {
+    var total = 0
+    for (part in parts) total += part.size
+    val merged = ByteArray(total)
+    var offset = 0
+    for (part in parts) {
+        System.arraycopy(part, 0, merged, offset, part.size)
+        offset += part.size
+    }
+    return merged
+}
+
+internal fun decodeTestHex(text: String): ByteArray =
+    ByteArray(text.length / 2) { index ->
+        val offset = index * 2
+        val hi = Character.digit(text[offset], 16)
+        val lo = Character.digit(text[offset + 1], 16)
+        require(hi >= 0 && lo >= 0) { "invalid hex at $offset" }
+        ((hi shl 4) or lo).toByte()
+    }
+
+internal class KeycardPageSession(private val rawActivity: Any, val platform: ResetTestPlatform) {
+    operator fun component1() = rawActivity as MainActivity
+    operator fun component2() = platform
+}
+
 /**
  * Session side: waits for the session activity, replaces its NFC platform with the scripted stub and
  * waits for the page the entry instance's handoff opens.
  */
-internal fun openKeycardPage(test: Instrumentation, expected: org.oms.signer.session.HostPage): Pair<MainActivity, ResetTestPlatform> {
+internal fun openKeycardPage(test: Instrumentation, expected: org.oms.signer.session.HostPage): KeycardPageSession {
     val activity = awaitSessionActivity()
     val platform = isolateCardUiNfc(test, activity)
     // A cold session process may take longer than the generic UI timeout to reach its first page.
@@ -161,7 +220,7 @@ internal fun openKeycardPage(test: Instrumentation, expected: org.oms.signer.ses
     var page = activity.session.state.value.page
     while (SystemClock.elapsedRealtime() < deadline) {
         page = activity.session.state.value.page
-        if (page == expected) return activity to platform
+        if (page == expected) return KeycardPageSession(activity, platform)
         SystemClock.sleep(200)
     }
     error("session did not open $expected: page=$page")

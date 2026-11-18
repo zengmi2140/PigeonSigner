@@ -96,7 +96,8 @@ class BindingInstrumentation : HostInstrumentation() {
 
     override fun onStart() {
         if (hostSuite) { super.onStart(); return }
-        val sessionProcess = android.app.Application.getProcessName().endsWith(":session")
+        val processName = android.app.Application.getProcessName()
+        val sessionProcess = processName.length >= 8 && processName.substring(processName.length - 8) == ":session"
         val result = Bundle()
         try {
             if (reviewSuite || cameraSuite || accountSuite) {
@@ -191,9 +192,9 @@ class BindingInstrumentation : HostInstrumentation() {
                 return
             }
             if (lifecycleSuite) {
-                // Entry and permissions checks are home pages; every other lifecycle case needs a real
-                // secret session, so the entry starts it and the session instance runs the case.
-                val homeSide = lifecycleOperation in setOf("permissions", "entry")
+                // Entry checks stay in the home process; every other lifecycle case needs a real secret
+                // session, so the entry instance starts it and the session instance runs the case.
+                val homeSide = lifecycleOperation == "entry"
                 if (homeSide) {
                     if (sessionProcess) return
                     checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
@@ -204,10 +205,15 @@ class BindingInstrumentation : HostInstrumentation() {
                     checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
                     return
                 }
+                if (lifecycleOperation == "permissions") {
+                    checkPermissionEntry(this)
+                    holdForSessionDeath(this.targetContext)
+                }
                 val home = startEntryHome(this)
-                when (lifecyclePhase) {
-                    7 -> launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
-                    6 -> launchSessionFromHome(home, SessionAction.CARD_ACCOUNT, CardModel.SATOCHIP_V0_16)
+                when {
+                    lifecyclePhase == 7 -> launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
+                    lifecyclePhase == 6 || lifecycleOperation == "card-pending" ->
+                        launchSessionFromHome(home, SessionAction.CARD_ACCOUNT, CardModel.SATOCHIP_V0_16)
                     else -> launchSessionFromHome(home, SessionAction.IMPORT, null)
                 }
                 holdForSessionDeath(this.targetContext)

@@ -41,7 +41,10 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     click("导出账户")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT_QR}
     val layout=UiActions(test)
-    await {layout.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null}
+    await {
+        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
+        layout.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null
+    }
     layout.onScreen("账户二维码");layout.onScreen("低");layout.onScreen("高")
     layout.onScreen("暂停播放");layout.onScreen("快 · 200 ms")
     UiActions(test).centeredTitle("导出账户")
@@ -78,7 +81,8 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
     UiSnapshots.capture(test,"21-account-text")
-    click("UR 动态码")
+    click("UR 公钥")
+    click("UR 账户")
     click("完成")
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}
@@ -125,7 +129,10 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {state().page==HostPage.WALLET}
     click("账户设置")
     await {!state().busy && state().page==HostPage.ACCOUNT && state().wallet!=null && state().accountSelection==null}
-    await {layout.find(test.uiAutomation.rootInActiveWindow,"账户编号需与桌面钱包保持一致。")!=null}
+    await {
+        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
+        layout.find(test.uiAutomation.rootInActiveWindow,"账户编号需与桌面钱包保持一致。")!=null
+    }
     UiSnapshots.capture(test,"wallet-account-settings")
     click("账户编号加一");click("应用")
     await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}

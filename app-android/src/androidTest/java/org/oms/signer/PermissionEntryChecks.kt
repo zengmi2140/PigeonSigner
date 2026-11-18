@@ -52,8 +52,24 @@ fun checkPermissionEntry(test: Instrumentation) {
     try { while(grant.read()!=-1) Unit } finally { grant.close() }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }
-    test.runOnMainSync { host.beginImport() }
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.IMPORT }
+    if (host.state.value.page == HostPage.CAMERA_CHECK) {
+        ui.seek("相机预览已开启")
+        ui.click("画面正常，开始使用")
+        ui.await { host.state.value.page == HostPage.HOME }
+    }
+    ui.click("临时助记词")
+}
+
+fun checkPermissionSession(test: Instrumentation) {
+    val activity = awaitSessionActivity()
+    val host = activity.session
+    // Home already holds the instrumentation's single UiAutomation connection for OS dialogs, so
+    // the session instance polls controller state directly instead of touching uiAutomation.
+    val deadline = SystemClock.elapsedRealtime() + 15000
+    while (host.state.value.busy || host.state.value.page != HostPage.IMPORT) {
+        check(SystemClock.elapsedRealtime() < deadline) { "permission session import timeout: page=${host.state.value.page}" }
+        SystemClock.sleep(80)
+    }
     test.sendStatus(1, Bundle().apply {
         putInt("pid", android.os.Process.myPid());putString("ready", "lifecycle")
         putString("lifecycle_checks", "PASS: denied permission blocks seed/card; dialogs preserve empty state; settings grant permits fresh import")

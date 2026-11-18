@@ -44,7 +44,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     // 未登记身份确认之后才选账户；从账户页返回会撤销这次身份核验。
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.ACCOUNT,
-        accountSelection = AccountSelection(HostPage.CARD_FIRST_TAP, listOf(
+        accountSelection = AccountSelection(HostPage.CARD_FIRST_TAP, java.util.Arrays.asList(
             AccountType.P2PKH, AccountType.P2WPKH, AccountType.P2WSH)),
     ), "keycard-unknown-account") {
         ui.seek("选择地址类型")

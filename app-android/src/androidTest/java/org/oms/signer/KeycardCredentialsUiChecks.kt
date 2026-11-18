@@ -16,15 +16,15 @@ internal class KeycardCredentialUiChannel(private val certificate: ByteArray) : 
         val ins = apdu[1].toInt() and 0xff
         instructions += ins
         if (ins != 0xa4) error("unexpected credential UI instruction")
-        return byteArrayOf(0xa4.toByte(), 111, 2, 2, 4, 0, 0x8c.toByte(), 1, 0, 0x8e.toByte(), 0,
-            0x8d.toByte(), 1, 1, 0x8a.toByte(), 98) + certificate + byteArrayOf(0x90.toByte(), 0)
+        return concatBytes(byteArrayOf(0xa4.toByte(), 111, 2, 2, 4, 0, 0x8c.toByte(), 1, 0, 0x8e.toByte(), 0,
+            0x8d.toByte(), 1, 1, 0x8a.toByte(), 98), certificate, byteArrayOf(0x90.toByte(), 0))
     }
     override fun isConnected() = !closed
     override fun setTimeout(timeoutMs: UInt) = Unit
     override fun close() { closed = true }
 }
 
-private fun credentialHex(text: String): ByteArray = text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+private fun credentialHex(text: String): ByteArray = decodeTestHex(text)
 
 fun checkKeycardCredentialsUi(test: Instrumentation): String {
     val home = startEntryHome(test)
@@ -50,12 +50,12 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     ui.click("我已了解，输入 PIN")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN }
     ui.seek("设置 6 位 PIN")
-    for (digit in listOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
+    for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
     UiSnapshots.capture(test, "keycard-credentials-pin")
     ui.click("下一步")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN_CONFIRM }
     ui.seek("再次输入 PIN")
-    for (digit in listOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
+    for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PUK }
     ui.seek("PUK 共 12 位")
@@ -67,7 +67,7 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     test.runOnMainSync { platform.discover?.invoke(ResetTestTag(refused)) }
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.STOPPED && !host.state.value.busy }
     ui.seek("这张卡不是本次识别的卡，或身份核验失败。本次没有发送任何凭据。")
-    check(refused.closed && refused.instructions == listOf(0xa4))
+    check(refused.closed && refused.instructions == java.util.Arrays.asList(0xa4))
     UiSnapshots.capture(test, "keycard-credentials-refused")
     check(host.state.value.keycardCredentials?.waitingForTap == false)
     UiSnapshots.state(test, activity, host.state.value.copy(keycardCredentials = KeycardCredentialView(
