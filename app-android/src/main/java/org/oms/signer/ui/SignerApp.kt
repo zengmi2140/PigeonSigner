@@ -389,11 +389,11 @@ internal fun SignerApp(
                     // The page underneath keeps its camera/QR state; cover it so it cannot be used.
                     Box(Modifier.fillMaxSize().background(PaperColor))
                     Sheet(onDismiss = session::keepSession) {
-                        Title("结束本次会话？")
+                        Title("退出当前钱包并清空内存？")
                         Sub(when (state.page) {
-                            HostPage.CARD_RESET -> "将停止恢复出厂并返回首页。已发送的卡片命令无法撤销。结果未知时请保留备份，重新识别并检查卡片。"
-                            HostPage.CARD_INIT -> "将清理本次初始化信息，并返回首页。" + CARD_INIT_CANCEL_NOTE
-                            else -> "本次会话结束后将返回首页。"
+                            HostPage.CARD_RESET -> "将停止重置卡片并返回。已发送给卡片的指令无法撤销；如结果未知，请保留助记词备份并重新检查卡片。"
+                            HostPage.CARD_INIT -> "将清空本次临时输入的信息并返回。" + CARD_INIT_CANCEL_NOTE
+                            else -> "退出后将自动擦除本次载入的临时数据，并返回首页。"
                         })
                         if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
                             HintCard(cardResetOutcomeMessage(it.outcome))
@@ -432,13 +432,13 @@ internal fun SignerApp(
 private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "检查相机"
     HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
-    HostPage.CARD_ACTIONS -> null
-    HostPage.KEYCARD_REGISTRY -> "已登记的卡"
-    HostPage.KEYCARD_DETAIL -> "卡片身份"
-    HostPage.KEYCARD_BACKUP -> "备份卡片身份"
-    HostPage.KEYCARD_SCAN -> "扫描身份备份"
-    HostPage.KEYCARD_RECOVERY -> "确认身份备份"
-    HostPage.KEYCARD_SETUP -> "自刷卡身份"
+    HostPage.CARD_ACTIONS -> if (state.cardManagementMenu) "卡片管理" else null
+    HostPage.KEYCARD_REGISTRY -> "常用卡管理"
+    HostPage.KEYCARD_DETAIL -> "卡片识别码"
+    HostPage.KEYCARD_BACKUP -> "备份卡片识别码"
+    HostPage.KEYCARD_SCAN -> "扫描识别码备份"
+    HostPage.KEYCARD_RECOVERY -> "确认识别码备份"
+    HostPage.KEYCARD_SETUP -> "写入卡片识别码"
     HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
     HostPage.IMPORT -> "导入助记词"
     HostPage.SEED_SCAN -> "扫描种子二维码"
@@ -448,7 +448,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.FINGERPRINT -> "核对钱包指纹"
     HostPage.CARD_FINGERPRINT -> if (state.cardWalletReference?.unknownIdentity == true) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
-        if (state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "核对卡片身份"
+        if (state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "识别卡片"
         else if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "钱包地址"
@@ -473,9 +473,9 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     title: String?, showBack: Boolean, offline: Boolean, home: Boolean, showEnd: Boolean, busy: Boolean,
     onBack: () -> Unit, onEnd: () -> Unit, onInfo: () -> Unit,
 ) {
-    Box(Modifier.fillMaxWidth().heightIn(min = 58.dp).background(PaperColor)
-        .padding(horizontal = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().height(56.dp).background(PaperColor)
+        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
                     .clickable(enabled = !busy, role = Role.Button, onClick = onBack)
@@ -486,7 +486,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = DeepInk)
             else Spacer(Modifier.size(48.dp))
             Spacer(Modifier.weight(1f))
-            if (offline) Row(Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) {
+            if (offline) Row(Modifier.height(48.dp).semantics(mergeDescendants = true) {
                 contentDescription = "离线设置符合要求"
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(IconKind.AIRPLANE, OfflineGreen, size = 18.dp)
@@ -499,18 +499,23 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
                 Icon(IconKind.SETTINGS, size = 20.dp)
             }
             if (showEnd) TextButton(onClick = onEnd,
-                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "结束会话" },
-                contentPadding = PaddingValues(horizontal = 8.dp)) { Text("结束", fontSize = 13.sp, color = Mid) }
+                modifier = Modifier.height(48.dp).semantics { contentDescription = "结束会话" },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("结束", fontSize = 13.sp, color = Mid) }
             else if (!home) Spacer(Modifier.size(12.dp))
         }
-        if (title != null) Text(title, Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 82.dp),
-            fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = DeepInk,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (title != null) Box(
+            Modifier.align(Alignment.Center).height(48.dp).fillMaxWidth().padding(horizontal = 82.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(title, Modifier.fillMaxWidth(),
+                fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = DeepInk,
+                maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
 }
 
 @Composable internal fun NetworkSwitch(network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Soft).padding(2.dp),
+    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(Soft).padding(2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkSegment("主网", network == AppNetwork.BITCOIN, AirmailBlue, enabled) { onNetwork(AppNetwork.BITCOIN) }
         NetworkSegment("Signet", network == AppNetwork.SIGNET, SignetOchre, enabled) { onNetwork(AppNetwork.SIGNET) }
@@ -518,25 +523,25 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
 }
 
 @Composable internal fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
+    Box(Modifier.height(34.dp).clip(RoundedCornerShape(16.dp))
         .background(if (active) color else Color.Transparent)
         .clickable(enabled = enabled && !active, role = Role.Tab, onClick = onClick)
         .semantics { selected = active }
-        .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
+        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
     }
 }
 
 @Composable private fun OfflineGate(connectivity: Connectivity, openSystemSettings: () -> Unit) {
     Page(foot = {
         Primary("打开系统设置", onClick = openSystemSettings)
-        Tiny("返回后自动重新检测", center = true)
+        Tiny("关闭完成后，返回本应用将自动检测", center = true)
     }) {
-        Title("保持离线")
-        Sub("在使用 Pigeon Signer 前，请调整以下设置。")
+        Title("开启离线保护")
+        Sub("为确保私钥安全，使用前请先切断手机的所有无线连接。")
         RoundIllustration("✈")
         SubtleCard {
-            CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "未开启", IconKind.AIRPLANE)
+            CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "请开启飞行模式", IconKind.AIRPLANE)
             CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭 Wi-Fi" else "已关闭", IconKind.WIFI)
             CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭蓝牙" else "已关闭", IconKind.BLUETOOTH)
         }
@@ -545,7 +550,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
 
 @Composable private fun CheckRow(name: String, pass: Boolean, status: String, icon: IconKind) {
     Column {
-        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp).semantics(mergeDescendants = true) {},
+        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {},
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(PaperWhite)
                 .border(1.dp, Line, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
@@ -553,9 +558,13 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Text(status, fontSize = 12.sp, color = Mid)
+                Text(status, fontSize = 12.sp, color = if (pass) OfflineGreen else AirmailRed)
             }
-            Text(if (pass) "✓" else "!", fontSize = 20.sp, color = Mid)
+            StatusBadge(
+                if (pass) "✓ 已就绪" else "待调整",
+                color = if (pass) OfflineGreen else SignetOchre,
+                backgroundColor = if (pass) OfflineBg else SignetBg,
+            )
         }
     }
 }
@@ -656,11 +665,11 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         Spacer(Modifier.height(12.dp))
         HomeMessenger()
         Spacer(Modifier.height(12.dp))
-        ModeCard("卡片钱包", cardEntryMessage(nfc, null) ?: "贴卡签名，私钥不离开卡片",
+        ModeCard("卡片钱包", cardEntryMessage(nfc, null) ?: "贴卡即可签名，私钥全程保存在芯片卡内（推荐）",
             enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD) {
             session.showCardTypes()
         }
-        ModeCard("临时助记词", "仅在当次会话载入手机内存，切出应用即结束会话",
+        ModeCard("临时助记词", "临时导入助记词或扫 SeedQR，退出应用即自动清空",
             enabled = !state.busy, appIcon = IconKind.SEED) {
             if (startSession == null) session.beginImport() else startSession(SessionAction.IMPORT)
         }
@@ -671,13 +680,13 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 @Composable private fun CardTypesPage(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
         Spacer(Modifier.height(12.dp))
-        Title("选择你的卡片钱包")
-        Sub(cardEntryMessage(nfc, null) ?: "选择与 Pigeon Signer 配合使用的硬件卡类型")
+        Title("选择你要使用的\n硬件签名卡")
+        cardEntryMessage(nfc, null)?.let { Sub(it) }
         Spacer(Modifier.height(12.dp))
-        ModeCard("Satochip", "多种单签账户与卡内密钥隔离", badge = "已适配", accented = true,
+        ModeCard("Satochip", "比利时公司出品，开源芯片卡，支持单签、Taproot 与多签（已支持 v0.12 和 v0.16 版本）", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
             brandResource = org.oms.signer.R.drawable.brand_satochip, onClick = session::showSatochipActions)
-        ModeCard("Keycard 4.0", "先贴卡核验身份", badge = "身份检查", brandResource = org.oms.signer.R.drawable.brand_keycard,
+        ModeCard("Keycard", "Status 生态开源智能卡，具备双向加密通道与 PUK 解锁保护（当前已支持 4.0 版本）", brandResource = org.oms.signer.R.drawable.brand_keycard,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED) {
             session.showCardActions(org.oms.signer.bindings.CardModel.KEYCARD4)
         }
@@ -740,53 +749,65 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     val model = session.selectedCardModel
     val keycard = model == org.oms.signer.bindings.CardModel.KEYCARD4
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
+    if (state.cardManagementMenu) {
+        Page {
+            cardEntryMessage(nfc, model)?.let { Sub(it) }
+            ModeCard("常用卡管理", "查看、备份、恢复或删除本机常用卡，或核验其他卡片",
+                enabled = !state.busy, appIcon = IconKind.CARD) {
+                if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
+            }
+            ModeCard("初始化卡片", "为新卡设置 PIN 码，并创建或导入助记词",
+                enabled = enabled, icon = "✳") {
+                when {
+                    keycard && startSession != null -> startSession(SessionAction.KEYCARD_MANAGE)
+                    keycard -> session.beginKeycardManage()
+                    else -> session.beginCardAction(CardEntryAction.INIT, wordList)
+                }
+            }
+            if (supportsCardFactoryReset(model)) {
+                ModeCard("重置卡片", "清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
+                    enabled = enabled, icon = "↺") {
+                    when {
+                        keycard && startSession != null -> startSession(SessionAction.KEYCARD_RESET)
+                        keycard -> session.beginKeycardReset()
+                        else -> session.beginCardAction(CardEntryAction.RESET, wordList)
+                    }
+                }
+            }
+        }
+        return
+    }
     Page(foot = {
         if (state.cardInitFinished) {
-            HintCard("初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。")
+            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。点击「签名交易」即可使用新钱包。", kind = HintKind.INFO)
         }
     }) {
         Title("接下来做什么？")
         cardEntryMessage(nfc, model)?.let { Sub(it) }
-        ModeCard("签名交易", "贴卡核验身份，再核对并签署交易",
-            enabled = enabled, appIcon = IconKind.SIGN) {
+        ModeCard("签名交易", "核验钱包地址或签署交易",
+            enabled = enabled, accented = true, appIcon = IconKind.SIGN) {
             when {
                 keycard && startSession != null -> startSession(SessionAction.KEYCARD_SIGN)
                 keycard -> session.beginKeycardSign()
                 else -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             }
         }
-        SymbolRow("✳", "初始化卡片", if (keycard) "识别卡片状态，再设置 PIN、钱包或身份" else "设置 PIN，准备并写入种子",
-            enabled = enabled, onClick = {
-                when {
-                    keycard && startSession != null -> startSession(SessionAction.KEYCARD_MANAGE)
-                    keycard -> session.beginKeycardManage()
-                    else -> session.beginCardAction(CardEntryAction.INIT, wordList)
-                }
-            })
-        if (supportsCardFactoryReset(model)) {
-            SymbolRow("↺", "重置卡片", "恢复出厂设置", enabled = enabled, onClick = {
-                when {
-                    keycard && startSession != null -> startSession(SessionAction.KEYCARD_RESET)
-                    keycard -> session.beginKeycardReset()
-                    else -> session.beginCardAction(CardEntryAction.RESET, wordList)
-                }
-            })
-        }
-        ModeCard("身份管理", "查看、备份、恢复或删除本机卡片身份", enabled = !state.busy, appIcon = IconKind.CARD) {
-            if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
+        ModeCard("卡片管理", "常用卡管理、初始化卡片或恢复出厂设置",
+            enabled = !state.busy, appIcon = IconKind.CARD) {
+            session.showCardManagementMenu()
         }
     }
 }
 
 @Composable private fun ImportPage(state: HostState, session: SessionController, wordList: List<String>) {
     Page {
-        Sub("请在无人窥视的环境中操作。")
-        ModeCard("扫描种子二维码", "SeedQR、CompactSeedQR 或助记词文本", enabled = !state.busy,
+        Sub("请在私密、无人旁观的环境中操作。")
+        ModeCard("扫描种子二维码", "支持 SeedQR、CompactSeedQR 或助记词文本", enabled = !state.busy,
             appIcon = IconKind.SCAN, onClick = session::showSeedScanner)
-        ModeCard("输入助记词", "使用应用内键盘逐词输入", enabled = !state.busy, appIcon = IconKind.LIST) {
+        ModeCard("输入助记词", "使用应用内安全键盘逐词输入", enabled = !state.busy, appIcon = IconKind.LIST) {
             session.startWords(12, wordList)
         }
-        HintCard("助记词仅用于本次会话。离开应用时，会话结束，并自动清除本次导入的数据。", kind = HintKind.INFO)
+        HintCard("助记词仅在本次使用时载入内存。切出应用或退出钱包后，将自动清空本次导入的所有数据。", kind = HintKind.INFO)
     }
 }
 

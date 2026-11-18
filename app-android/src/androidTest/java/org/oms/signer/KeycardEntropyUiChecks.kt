@@ -29,13 +29,13 @@ internal fun keycardEntropySession(test: Instrumentation) {
         source = CardInitSource.GENERATE, setupComplete = true)
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT, cardInit = entropy),
         "keycard-entropy") {
-        ui.seek("贴卡读取卡内随机数")
+        ui.seek("贴卡获取硬件随机数")
         ui.seek("贴卡获取随机数")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = entropy.copy(notice = CardInitNotice(CardInitProblem.CHANNEL_LOST))), "keycard-entropy-failed") {
         ui.seek("重新贴卡获取")
-        ui.seek("卡片连接中断。请重新贴同一张卡继续；会先核对卡片身份。")
+        ui.seek("卡片连接中断。请重新贴同一张卡继续；会先核对卡片识别码。")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "确认仅用手机随机数") == null) {
             "the Keycard entropy page must not offer a phone-only fallback"
         }
@@ -43,8 +43,8 @@ internal fun keycardEntropySession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = CardInitView(stage = CardInitStage.COPY_GUIDE, model = CardModel.KEYCARD4,
             source = CardInitSource.GENERATE, setupComplete = true, wordCount = 24)), "keycard-copy-guide") {
-        ui.seek("手机随机数 ＋ 卡内随机数")
-        ui.seek("混合后生成助记词")
+        ui.seek("手机随机数 ＋ 卡片芯片随机数")
+        ui.seek("已采用双源安全混合生成 24 词助记词")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null) {
             "mixed generation is fixed at 24 words"
         }

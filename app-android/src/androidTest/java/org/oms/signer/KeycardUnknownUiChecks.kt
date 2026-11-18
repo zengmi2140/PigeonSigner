@@ -27,7 +27,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     val (activity, _) = openKeycardPage(test, HostPage.CARD_FIRST_TAP)
     val host = activity.session
     val ui = UiActions(test)
-    ui.seek("首次贴卡")
+    ui.seek("将卡片贴近手机背面，保持不动")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     // The live page is waiting for a tap; the disclosure state is the one shown after it.
@@ -35,10 +35,12 @@ internal fun keycardUnknownSession(test: Instrumentation) {
         page = HostPage.CARD_FIRST_TAP,
         cardWaitingForTap = false,
         keycardIdentityStatus = KeycardIdentityStatus.UNKNOWN_ISSUER,
+        keycardVerifiedKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
         keycardCanAcceptRisk = true,
     ), "keycard-unknown-risk") {
-        ui.seek("接受风险并选择账户")
-        ui.seek("如果这张卡是冒充的，对方可能读到 PIN，或提供由对方控制的钱包。")
+        ui.seek("未保存的卡片")
+        ui.seek("卡片识别码")
+        ui.seek("确认是我的卡，继续")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     }
     // 未登记身份确认之后才选账户；从账户页返回会撤销这次身份核验。
@@ -47,6 +49,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
         accountSelection = AccountSelection(HostPage.CARD_FIRST_TAP, java.util.Arrays.asList(
             AccountType.P2PKH, AccountType.P2WPKH, AccountType.P2WSH)),
     ), "keycard-unknown-account") {
+        ui.seek("贴卡步骤：第 2 步，共 3 步：识别卡片、选择账户、输入 PIN。")
         ui.seek("选择地址类型")
         ui.click("多签")
         ui.seek("原生隔离见证 P2WSH")
@@ -65,10 +68,10 @@ internal fun keycardUnknownSession(test: Instrumentation) {
         canRegisterCardOnFingerprint = true,
     ), "keycard-unknown-wallet") {
         ui.seek("继续使用此钱包")
-        ui.seek("确认指纹无误，登记为本机可信卡")
+        ui.seek("确认指纹无误，保存为本机常用卡")
         ui.seek("账户 xpub")
         ui.seek("收款地址 0")
-        ui.seek("可以移开卡片。没有独立参照也可继续，应用不会将此钱包标为已核验。")
+        ui.seek("现在可以移开卡片。若暂无独立备份也可继续，但应用不会将此卡标记为已绑定。")
     }
     publishKeycardSuite(test, KEYCARD_UNKNOWN_STATUS, "keycardunknown",
         "PASS: Keycard first tap, risk disclosure and independent wallet reference UI")

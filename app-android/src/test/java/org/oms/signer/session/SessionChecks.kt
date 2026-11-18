@@ -103,6 +103,20 @@ fun main() = runBlocking {
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
     run {
+        val nav = SessionController(true, dispatcher, {})
+        check(nav.state.value.page == HostPage.HOME)
+        nav.showCardTypes()
+        check(nav.state.value.page == HostPage.CARD_TYPES)
+        nav.showSatochipActions()
+        check(nav.state.value.page == HostPage.CARD_ACTIONS && !nav.state.value.cardManagementMenu)
+        nav.showCardManagementMenu()
+        check(nav.state.value.page == HostPage.CARD_ACTIONS && nav.state.value.cardManagementMenu)
+        nav.backFromCardActions()
+        check(nav.state.value.page == HostPage.CARD_ACTIONS && !nav.state.value.cardManagementMenu)
+        nav.backFromCardActions()
+        check(nav.state.value.page == HostPage.CARD_TYPES)
+    }
+    run {
         var completed: Boolean? = null
         var finished = 0
         var stopped = 0

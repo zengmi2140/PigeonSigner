@@ -15,10 +15,13 @@ import org.oms.signer.session.SessionController
     val view = state.keycardSetup ?: return
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     Page {
+        if (view.stage !in setOf(KeycardSetupStage.STOPPED, KeycardSetupStage.PENDING)) {
+            KeycardSetupStepHint(1)
+        }
         when (view.stage) {
             KeycardSetupStage.WARNING -> {
-                Title("设置自刷卡身份")
-                Sub("面向尚未设置身份的自刷 Keycard。身份一经写入不可更改。")
+                Title("设置卡片识别码")
+                Sub("适用于尚未写入识别信息的自刷 Keycard。写入后不可更改。")
                 HintCard("请在私密、无人旁观的离线环境贴卡一次写入。身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
                 HintCard("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片物理来源与刷写环境可信。")
                 Primary("我已了解风险，继续", enabled = enabled, onClick = session.keycardSetup::confirmWrite)

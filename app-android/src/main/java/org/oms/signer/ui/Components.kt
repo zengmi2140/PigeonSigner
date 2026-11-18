@@ -450,21 +450,74 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     }
 }
 
-@Composable internal fun CardWorkflowProgress(active: Int) {
-    val names = listOf("设置卡片", "准备备份", "写入卡片")
+@Composable internal fun StepProgressBar(steps: List<String>, active: Int, descriptionPrefix: String) {
+    val clamped = active.coerceIn(1, steps.size)
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-        contentDescription = "初始化进度：第 ${active.coerceIn(1, 3)} 步，共 3 步：设置卡片、准备备份、写入卡片。"
+        contentDescription = "$descriptionPrefix：第 $clamped 步，共 ${steps.size} 步：${steps.joinToString("、")}。"
     }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        names.forEachIndexed { index, name ->
+        steps.forEachIndexed { index, name ->
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
-                    .background(if (index < active.coerceIn(1, 3)) DeepInk else Line))
-                Text("${index + 1} $name", Modifier.fillMaxWidth(), fontSize = 14.sp, lineHeight = 18.sp,
+                    .background(if (index < clamped) DeepInk else Line))
+                Text("${index + 1} $name", Modifier.fillMaxWidth(), fontSize = 13.sp, lineHeight = 18.sp,
                     maxLines = 2, textAlign = TextAlign.Center,
-                    fontWeight = if (index == active - 1) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (index <= active - 1) Ink else Faint)
+                    fontWeight = if (index == clamped - 1) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (index <= clamped - 1) Ink else Faint)
             }
         }
+    }
+}
+
+@Composable internal fun CardWorkflowProgress(active: Int) {
+    StepProgressBar(listOf("设置卡片", "准备备份", "写入卡片"), active, "初始化进度")
+}
+
+@Composable internal fun CardTapStepProgress(active: Int) {
+    StepProgressBar(listOf("识别卡片", "选择账户", "输入 PIN"), active, "贴卡步骤")
+}
+
+@Composable internal fun KeycardSetupStepHint(active: Int) {
+    StepProgressBar(listOf("写入身份", "设置 PIN／PUK", "创建钱包"), active, "新卡设置路线")
+}
+
+@Composable internal fun FingerprintBadgeCard(
+    fingerprint: String,
+    sourceLabel: String? = null,
+    caption: String = "钱包主指纹（8 位核验码）",
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(DeepInk)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(caption, color = Color(0xffb7c2d2), fontSize = 12.sp)
+            if (sourceLabel != null) {
+                Text(sourceLabel, color = Color(0xffb7c2d2), fontSize = 12.sp)
+            }
+        }
+        Text(
+            fingerprint.uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp)
+                .semantics { contentDescription = fingerprint },
+            fontFamily = FontFamily.Monospace,
+            fontSize = 32.sp,
+            lineHeight = 40.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 2.sp,
+            textAlign = TextAlign.Center,
+            color = PaperWhite,
+        )
     }
 }
 
@@ -501,6 +554,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             })
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "$title，$detail" }
+            .heightIn(min = 104.dp)
             .padding(horizontal = 18.dp, vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)

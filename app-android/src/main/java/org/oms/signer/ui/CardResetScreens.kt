@@ -84,8 +84,8 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                     if (keycard) {
                         HintCard("重置会清除卡内钱包密钥与 PIN／PUK，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
                         CardInstruction("没有可靠备份时，原钱包可能无法恢复。")
-                        CardInstruction("身份证书按固定 Applet 源码预计保留，实际结果只以随后的只读核对为准。")
-                        CardInstruction("该协议的重置命令不要求 PIN；这一步只防本 App 内误操作。")
+                        CardInstruction("卡片识别码按设计会被保留，具体结果以随后的只读核对为准。")
+                        CardInstruction("该型号卡片的重置命令不要求输入 PIN；此确认用于防止误操作。")
                     } else {
                         HintCard("重置会清除卡内钱包、PIN 和标签，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
                         CardInstruction("恢复原钱包需要助记词和原密码短语（如使用）。")

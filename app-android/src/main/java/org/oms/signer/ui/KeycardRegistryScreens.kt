@@ -15,8 +15,8 @@ import org.oms.signer.session.SessionController
 
 @Composable internal fun KeycardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
-        Title("已登记的卡片")
-        Sub("身份记录只保存在这台手机，受硬件 Keystore 校验保护。备份可用于在另一台离线手机上恢复。")
+        Title("已保存的常用卡")
+        Sub("这里保存着本机记住的卡片识别码（受系统硬件密钥保护）。你可以导出备份，方便在另一台离线手机上恢复识别。")
         if (state.keycardRegistryError != null) {
             HintCard(state.keycardRegistryError)
             if (state.keycardResetConfirmation) {
@@ -48,8 +48,8 @@ import org.oms.signer.session.SessionController
 
 @Composable private fun IdentityDetails(record: KeycardRecord) {
     Tiny("卡片型号：${record.model.displayLabel()}")
-    Tiny("卡片标识 ${record.fingerprint}，仅用于辨认")
-    Tiny("完整身份公钥", mono = false)
+    Tiny("卡片识别码 ${record.fingerprint}，仅用于辨认实体卡")
+    Tiny("完整卡片识别公钥", mono = false)
     Tiny(record.keyHex.chunked(22).joinToString("\n"), mono = true)
 }
 
@@ -57,8 +57,8 @@ import org.oms.signer.session.SessionController
     val record = state.keycardSelected ?: return
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     Page {
-        Title("卡片身份")
-        Sub("登记来源：${record.sourceLabel()}。身份公钥与钱包指纹是不同的信息。")
+        Title("卡片识别码")
+        Sub("保存来源：${record.sourceLabel()}。卡片识别码与钱包主指纹是不同的信息。")
         IdentityDetails(record)
         when {
             record.model == CardModel.KEYCARD4 && record.source == KeycardRecordSource.NFC_SETUP ->
@@ -72,8 +72,8 @@ import org.oms.signer.session.SessionController
             Primary("确认删除本机记录", onClick = session::deleteKeycardRecord)
             Ghost("取消删除") { deleting = false }
         } else {
-            Tiny("签名请回到卡片操作页，用「签名交易」先贴卡核验身份。")
-            Tiny("设置 PIN、生成或导入钱包请走「初始化卡片」；这里只管理本机登记记录。")
+            Tiny("日常使用请回到上一级，点击「签名交易」先贴卡核验身份。")
+            Tiny("设置 PIN、创建或导入钱包请走「卡片管理 → 初始化卡片」；这里只管理本机绑定记录。")
             Ghost("导出身份备份", onClick = session::showKeycardBackup)
             Ghost("删除本机记录") { deleting = true }
         }

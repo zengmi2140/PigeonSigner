@@ -95,11 +95,11 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     }
     await {activity.session.state.value.page==HostPage.PASSPHRASE_CHOICE}
     UiSnapshots.capture(test,"08-passphrase-choice")
-    click("不使用")
+    click("不使用密码短语（推荐大多数用户）")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
     check(activity.session.state.value.fingerprint?.length==8)
     UiSnapshots.capture(test,"09-wallet-fingerprint")
-    click("一致，继续")
+    click("指纹一致，继续")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT}
     UiSnapshots.capture(test,"19-account-settings")
     click("继续")
@@ -109,7 +109,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("重新开始")
     await {activity.session.state.value.scanCameraRunning}
     click("返回")
-    await {activity.session.state.value.page==HostPage.WALLET}
+    await {activity.session.state.value.page==HostPage.WALLET && node("返回")==null}
     UiSnapshots.capture(test,"18-wallet")
     check(node("返回")==null) { "wallet home must use the end-session action, not a back arrow" }
     click("结束会话")

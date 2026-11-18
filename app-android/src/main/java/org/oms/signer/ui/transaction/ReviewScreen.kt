@@ -61,11 +61,11 @@ import org.oms.signer.ui.Sheet
 
 /** Presentation only. Amounts, categories, warnings and fee formatting come from core. */
 fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList {
-    add((if (review.feeVerified) "手续费" else "声明手续费（未核验）") to "${review.feeSat} sat")
+    add((if (review.feeVerified) "网络手续费" else "电脑申报手续费（未核验）") to "${review.feeSat} sat")
     add((if (review.feeVerified) "估算费率" else "估算费率（未核验）") to "${review.feeRate} sat/vB")
-    add("输入 / 输出" to "${review.inputCount} / ${review.outputCount}")
-    add("网络" to if (review.network == AppNetwork.SIGNET) "signet" else "比特币主网")
-    if (review.lockTime != 0u) add("nLockTime" to review.lockTime.toString())
+    add("输入 / 输出笔数" to "${review.inputCount} / ${review.outputCount}")
+    add("网络" to if (review.network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网")
+    if (review.lockTime != 0u) add("时间锁 (nLockTime)" to review.lockTime.toString())
 }
 
 @Composable fun ReviewScreen(state: HostState, session: SessionController) {
@@ -90,7 +90,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
     key(review.transactionId) {
     Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = if (state.unverifiedMultisigScan) {{
-        HintCard("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
+        HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
     }} else null, foot = {
         Primary(
             "确认并签名",
@@ -104,35 +104,35 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         }
         Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
     }) {
-        Sub("请核对每一笔付款和全部警告。")
+        Sub("请像核对银行转账单一样，确认每一笔转出地址、金额与手续费。")
         if (state.unverifiedMultisigScan) {
             for (index in 0u until review.inputCount) {
-                Tiny("输入 $index · 钱包归属未验证")
+                Tiny("输入 ${index + 1u} · 钱包归属未验证")
             }
         } else if (review.multisigThreshold != null) {
-            SubtleCard { Text("✓ 钱包策略已验证", color = Ink, fontSize = 13.sp) }
+            SubtleCard { Text("✓ 多签钱包策略已验证", color = Ink, fontSize = 13.sp) }
         }
         review.multisigThreshold?.let { threshold ->
-            Tiny("本机将签署 ${review.signedInputs.size} 个输入。每个多签输入需要 $threshold 个有效签名。")
+            Tiny("本机将签署 ${review.signedInputs.size} 个输入，每笔需要 $threshold 个有效签名。")
         }
         for (warning in review.warnings) {
             HintCard(if (state.unverifiedMultisigScan && warning.code == "foreign_inputs")
-                "部分输入不含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
+                "部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
             else warning.message)
         }
         for ((number, payment) in review.payments.withIndex()) {
             OutputCard(isChange = false) {
-                OutputHeading("付款 ${number + 1}", "交易输出 ${payment.output} · ${payment.kind}")
-                if (payment.suspectedChange) Tiny("疑似找零 · 未验证；仍按付款展示")
+                OutputHeading("转出给收款方 ${number + 1}", "输出 ${payment.output} · ${payment.kind}")
+                if (payment.suspectedChange) Tiny("疑似找零（未验证，仍按对外转出展示）")
                 Amount(payment.amountBtc, large = true)
-                payment.ownReceiveIndex?.let { Tiny("本钱包收款地址 · 索引 $it；此输出按付款展示") }
+                payment.ownReceiveIndex?.let { Tiny("注意：这是本钱包收款地址 #${it}（非找零，仍按付款展示）") }
                 when (val destination = payment.destination) {
                     is PaymentDestination.Address -> {
                         GroupedAddress(destination.address, size = 14.sp)
                         CheckLink("逐字符核对付款输出 ${payment.output}") { session.showTransactionAddress(destination.address) }
                     }
                     is PaymentDestination.Data -> {
-                        Tiny("OP_RETURN 数据（十六进制，保留全部字节）")
+                        Tiny("链上备注数据 (OP_RETURN 十六进制)")
                         Text(
                             destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
                             fontFamily = FontFamily.Monospace,
@@ -145,8 +145,8 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         }
         for ((number, change) in review.change.withIndex()) {
             OutputCard(isChange = true) {
-                OutputHeading("找零 ${number + 1} · 已核验", "交易输出 ${change.output} · 索引 ${change.index}")
-                Tiny("已由本钱包描述符验证")
+                OutputHeading("退回本钱包的找零 ${number + 1} ✓", "输出 ${change.output} · 索引 ${change.index}")
+                Tiny("已验证属于你的当前钱包，可放心保留")
                 Amount(change.amountBtc, large = false)
                 GroupedAddress(change.address, size = 14.sp)
                 CheckLink("逐字符核对找零输出 ${change.output}") { session.showTransactionAddress(change.address) }
@@ -160,7 +160,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 }
             }
         }
-        Tiny("请核对每个付款输出的完整地址、金额及全部警告后再确认。")
+        Tiny("请核对全部收款地址、金额与风险提示后再签名。")
     }
     }
 }
@@ -201,7 +201,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         modifier = Modifier.semantics { contentDescription = description },
         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp)
     ) {
-        Text("核对完整地址", fontSize = 13.sp, color = Ink, textDecoration = TextDecoration.Underline)
+        Text("核对完整地址（支持逐字比对）", fontSize = 13.sp, color = Ink, textDecoration = TextDecoration.Underline)
     }
 }
 

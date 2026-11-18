@@ -71,10 +71,10 @@ internal fun cardSessionPinRetained(wallet: WalletSession): Boolean = try {
 }
 
 internal fun cardSigningPrompt(resume: Boolean, sessionPin: Boolean): String = when {
-    resume && sessionPin -> "交易已中断。请重新贴卡，本会话已验证过 PIN，无需重新输入 PIN；新授权通过后只会继续签未完成的输入。"
-    resume -> "交易已中断。请输入 PIN 并重新贴卡；确认新授权后只会继续签未完成的输入。"
-    sessionPin -> "交易审核已确认。请贴卡签名，本会话已验证过 PIN，无需重新输入 PIN。"
-    else -> "交易审核已确认。请输入 PIN 并贴卡以签名。"
+    resume && sessionPin -> "签名中断。请重新贴回同一张卡，本次无需重新输入 PIN，验证通过后会继续签完剩余部分。"
+    resume -> "签名中断。请输入 PIN 码并重新贴卡，验证通过后会继续签完剩余部分。"
+    sessionPin -> "交易审核已确认。请贴回同一张卡，本次无需重新输入 PIN。"
+    else -> "交易审核已确认。请输入 PIN 码并贴卡完成签名。"
 }
 
 internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) {
@@ -99,51 +99,51 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
 /** Card copy that names a card family comes from [cardAppletUnavailableMessage]; [model] is the
  *  card type the session is running, so a seed-mode page simply never reaches that branch. */
 internal fun hostErrorMessage(error: HostError, model: CardModel): String = when (error) {
-    HostError.KEYCARD_RESET_PENDING -> "存在待核查的卡片重置记录，或记录无法读取。请先进入卡片管理并只读核查。"
-    HostError.INVALID_WORD -> "词序号无效或词数已满，请重新选择。"
-    HostError.INVALID_CHECKSUM -> "词数或校验和不正确，请核对备份后重新输入。"
-    HostError.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"
-    HostError.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
+    HostError.KEYCARD_RESET_PENDING -> "存在上次重置未核实的记录，或记录无法读取。请先进入「卡片管理 → 常用卡管理」或初始化中贴卡核查。"
+    HostError.INVALID_WORD -> "选择的单词无效或词数已满，请重新选择。"
+    HostError.INVALID_CHECKSUM -> "助记词数量或校验有误，已清空输入。请对照备份重新输入。"
+    HostError.INVALID_PASSPHRASE -> "密码短语格式无效，请使用内置键盘重新输入。"
+    HostError.INVALID_CODEPOINT -> "不是有效的字符编号，请重新输入。"
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
     HostError.INVALID_CARD_IDENTITY -> if (model == CardModel.KEYCARD4)
-        "Keycard 与已核验的卡片身份不匹配。通道已关闭，本次未发送 PIN。"
-        else "卡片身份校验失败：与本会话锁定的卡片不一致，或卡片返回的身份与本次握手不符，可能存在中间人。通道已关闭，不会接受新的卡片身份。若发生在会话首次贴卡，本次 PIN 可能已暴露。如需换卡，请结束会话后重新开始。"
+        "卡片身份与已确认的记录不符，连接已关闭，未发送 PIN 码。"
+        else "卡片身份校验未通过：不是刚才锁定的那张卡，或存在冒充卡片风险。连接已关闭，不会接受新的卡片身份；如发生在首次贴卡，建议修改环境或换卡重试。"
     HostError.INVALID_PIN -> if (model == CardModel.KEYCARD4)
-        "PIN 格式无效。输入缓冲已清除；请输入 6 位数字。"
-        else "PIN 格式无效。输入缓冲已清除；请使用 4 到 16 位 ASCII 数字。"
-    HostError.FINGERPRINT_MISMATCH -> "指纹与种子派生结果不匹配，钱包尚未建立。请核对备份后重新开始。"
+        "PIN 码格式有误，输入已清除；请输入 6 位数字。"
+        else "PIN 码格式有误，输入已清除；请输入 4 到 16 位数字。"
+    HostError.FINGERPRINT_MISMATCH -> "钱包主指纹与预期不符，未建立钱包。请核对助记词备份后重试。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> if (model == CardModel.KEYCARD4)
-        "这张 Keycard 未报告已有钱包，本次未发送 PIN。请使用已经设置且含有钱包的 Keycard。"
-        else "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。"
-    HostError.CARD_UNSUPPORTED_VERSION -> "卡片协议或配置不受支持。本次通道已关闭，不能继续；请使用受支持的卡片配置。"
-    HostError.CARD_VERSION_MISMATCH -> "卡片版本与所选版本不符，通道已关闭，没有发送 PIN。"
-    HostError.CARD_NFC_DISABLED -> "卡片的 NFC 功能不可用，请使用读卡器和外部工具处理。"
-    HostError.CARD_TWO_FACTOR -> "当前卡片启用了 2FA，本应用不支持此配置。通道已关闭；请停止本次操作。"
-    HostError.CARD_PIN_REJECTED -> "卡片拒绝了本次 PIN，通道已关闭且不会自动重试；本会话保留的 PIN 已清除。核对后如继续，必须明确重新输入 PIN 并开始新授权。"
-    HostError.CARD_PIN_BLOCKED -> "卡片报告 PIN 已锁定。请立刻停止输入和尝试；本应用不提供解锁或 PIN 猜测，也不显示重试次数。"
-    HostError.CARD_REAUTHORIZATION_REQUIRED -> "当前操作需要新的卡片授权。旧通道已关闭；请明确重新贴卡并输入 PIN。"
-    HostError.CARD_CHANNEL_FAILED -> "卡片掉线或通信超时，本次通道已关闭。确认卡片与 NFC 状态后再重新贴卡；如本会话没有保留 PIN，需要重新输入。"
-    HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验失败，通道已关闭。为避免暴露协议细节，不显示底层错误或 APDU；请结束会话并核查卡片。"
-    HostError.CARD_WALLET_MISMATCH -> "卡片派生的钱包账户与已确认的钱包指纹不匹配，钱包没有建立或切换。请核对独立钱包记录。"
-    HostError.CARD_AUTHORIZATION -> "卡片授权未通过，通道已关闭，不会自动重试。请确认使用的是本会话的同一张卡。"
-    HostError.SESSION_ENDED -> "当前会话已经结束，请返回首页重新开始。"
-    HostError.INTERNAL -> "当前操作未成功。请返回重试；若仍失败，请结束当前会话后重新开始。"
+        "这张 Keycard 还没有创建钱包，本次未发送 PIN 码。请先前往「卡片管理 → 初始化卡片」设置钱包。"
+        else "卡片尚未完成初始化。请先前往「卡片管理 → 初始化卡片」设置 PIN 码并写入助记词，再回来使用。"
+    HostError.CARD_UNSUPPORTED_VERSION -> "暂不支持这张卡片的芯片版本或配置，连接已安全关闭。"
+    HostError.CARD_VERSION_MISMATCH -> "卡片实际型号与所选版本不一致，连接已关闭，未发送 PIN 码。"
+    HostError.CARD_NFC_DISABLED -> "这张卡片的 NFC 功能未开启或不可用，请用电脑读卡器处理。"
+    HostError.CARD_TWO_FACTOR -> "卡片开启了双重验证 (2FA)，当前应用暂不支持，连接已关闭。"
+    HostError.CARD_PIN_REJECTED -> "PIN 码错误，卡片已拒绝本次请求（不会自动重试，临时保存的 PIN 已清除）。请核对后重新输入 PIN 码。"
+    HostError.CARD_PIN_BLOCKED -> "卡片报告 PIN 码已锁定，请立即停止尝试。本应用不提供猜解或解锁功能。"
+    HostError.CARD_REAUTHORIZATION_REQUIRED -> "当前操作需要重新验证卡片。请再次贴卡并输入 PIN 码。"
+    HostError.CARD_CHANNEL_FAILED -> "卡片移开太快或通信超时，连接已关闭。请确认卡片放稳后重新贴卡；如无自动记住 PIN 码，需重新输入。"
+    HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验异常，连接已安全关闭。为保护通信安全，不展示底层细节；请退出会话并核查卡片。"
+    HostError.CARD_WALLET_MISMATCH -> "卡片内的钱包账户与本次已确认的钱包不一致，操作已拦截。请核对钱包记录。"
+    HostError.CARD_AUTHORIZATION -> "卡片授权未通过，连接已关闭。请确认使用的是本次会话的同一张卡。"
+    HostError.SESSION_ENDED -> "当前钱包会话已结束，请返回首页重新开始。"
+    HostError.INTERNAL -> "操作未成功。请返回重试，若持续出现请退出当前会话后重试。"
 }
 
 internal fun cardEntryMessage(availability: NfcAvailability, model: CardModel?): String? = when (availability) {
     NfcAvailability.NO_HARDWARE -> cardModeUnavailableMessage(model)
-    NfcAvailability.DISABLED -> "NFC 已关闭；开启 NFC 后才能开始卡片模式，种子模式仍可使用。"
+    NfcAvailability.DISABLED -> "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时助记词模式不受影响）。"
     NfcAvailability.ENABLED -> null
 }
 
 internal fun cardNfcMessage(status: NfcReaderStatus): String = when (status) {
-    NfcReaderStatus.IDLE -> "准备开启 NFC。保持本页，并将卡片贴近手机背部。"
-    NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件。请取消本次授权并使用支持 NFC 的设备。"
-    NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭。开启 NFC 后重新输入 PIN 再贴卡。"
-    NfcReaderStatus.SCANNING -> "请将卡片贴近手机背部 NFC 区域。"
-    NfcReaderStatus.CONNECTING -> "已发现卡片，正在建立本次 NFC 通道。"
-    NfcReaderStatus.CONNECTED -> "卡片已连接，正在执行本次授权。"
-    NfcReaderStatus.UNSUPPORTED_TAG -> "当前标签不是受支持的 ISO-DEP 卡。通道已关闭；请更换兼容卡后再重新输入 PIN。"
-    NfcReaderStatus.CONNECTION_FAILED -> "卡片连接失败。本次 PIN 已清除；确认卡片与 NFC 后，如继续必须重新输入。"
+    NfcReaderStatus.IDLE -> "准备读取 NFC。请保持在此页面，将卡片贴在手机背面。"
+    NfcReaderStatus.UNAVAILABLE -> "此手机没有 NFC 硬件，请更换支持 NFC 的手机。"
+    NfcReaderStatus.NFC_DISABLED -> "NFC 已关闭。请在系统设置开启 NFC 后重新贴卡。"
+    NfcReaderStatus.SCANNING -> "请将卡片贴在手机背面的 NFC 感应区。"
+    NfcReaderStatus.CONNECTING -> "已感应到卡片，正在建立加密连接…"
+    NfcReaderStatus.CONNECTED -> "卡片已连接，正在安全通信，请保持不要移动…"
+    NfcReaderStatus.UNSUPPORTED_TAG -> "无法识别这张卡片（非兼容的芯片卡）。连接已关闭，请更换支持的硬件卡后再试。"
+    NfcReaderStatus.CONNECTION_FAILED -> "卡片连接中断，本次 PIN 码输入已清除。请稳稳贴住卡片后重试。"
 }

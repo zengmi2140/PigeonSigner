@@ -43,9 +43,15 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     val layout=UiActions(test)
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
+        layout.find(test.uiAutomation.rootInActiveWindow,"电脑扫不出？调节二维码密度与速度 ⌄")!=null
+    }
+    layout.onScreen("账户二维码")
+    click("电脑扫不出？调节二维码密度与速度 ⌄")
+    await {
+        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
         layout.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null
     }
-    layout.onScreen("账户二维码");layout.onScreen("低");layout.onScreen("高")
+    layout.onScreen("低");layout.onScreen("高")
     layout.onScreen("暂停播放");layout.onScreen("快 · 200 ms")
     UiActions(test).centeredTitle("导出账户")
     UiSnapshots.capture(test,"21-account-export")
@@ -74,15 +80,15 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     check(frameNumber(resumed)>frameNumber(paused)) {"resumed account QR did not advance"}
     click("继续播放")
     click("低");click("高");click("中");click("快 · 200 ms");click("慢 · 500 ms")
-    click("文本")
+    click("单张文本码")
     val bitmap=QrImage.encode(checkNotNull(activity.session.state.value.accountExport).text)
     try {
         val decoded=zxingcpp.BarcodeReader().read(bitmap)
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
     UiSnapshots.capture(test,"21-account-text")
-    click("UR 公钥")
-    click("UR 账户")
+    click("纯公钥码")
+    click("通用动态码")
     click("完成")
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}
@@ -131,9 +137,10 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {!state().busy && state().page==HostPage.ACCOUNT && state().wallet!=null && state().accountSelection==null}
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,"账户编号需与桌面钱包保持一致。")!=null
+        layout.find(test.uiAutomation.rootInActiveWindow,"大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")!=null
     }
     UiSnapshots.capture(test,"wallet-account-settings")
+    click("修改 ⌄")
     click("账户编号加一");click("应用")
     await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}
     check(state().accountExport==null && state().addressLookup==null)

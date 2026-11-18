@@ -66,6 +66,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     if (UiSnapshots.enabled) {
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
+        ui.await { host.state.value.page == HostPage.HOME && ui.find(test.uiAutomation.rootInActiveWindow, "选择你的\n签名方式") != null }
     }
     ui.seek("测试网模式 · Signet")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "主网") == null)
@@ -78,18 +79,18 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    val cardWallet = listOf(
-        "卡片钱包，此手机没有 NFC 硬件；卡片模式不可用，种子模式仍可使用。",
-        "卡片钱包，NFC 已关闭；开启 NFC 后才能开始卡片模式，种子模式仍可使用。",
-        "卡片钱包，贴卡签名，私钥不离开卡片",
+    val cardWallet = java.util.Arrays.asList(
+        "卡片钱包，此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。",
+        "卡片钱包，手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时助记词模式不受影响）。",
+        "卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）",
     ).firstOrNull { ui.find(test.uiAutomation.rootInActiveWindow, it) != null }
         ?: error("no card wallet entry; visible: ${visibleText(test.uiAutomation.rootInActiveWindow)}")
     ui.seek(cardWallet)
-    if (cardWallet != "卡片钱包，贴卡签名，私钥不离开卡片") requireDisabled(cardWallet)
+    if (cardWallet != "卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）") requireDisabled(cardWallet)
     test.runOnMainSync { host.showCardTypes() }
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
-    ui.seek("选择你的卡片钱包")
+    ui.seek("选择你要使用的\n硬件签名卡")
     UiSnapshots.capture(test,"03-card-types")
     test.runOnMainSync { host.showCardActions(CardModel.KEYCARD4) }
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
@@ -121,21 +122,37 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
     }
-    settle("签名交易，贴卡核验身份，再核对并签署交易")
-    requireOrder("签名交易，贴卡核验身份，再核对并签署交易", "初始化卡片", "重置卡片",
-        "身份管理，查看、备份、恢复或删除本机卡片身份")
-    ui.seek("身份管理，查看、备份、恢复或删除本机卡片身份")
+    settle("签名交易，核验钱包地址或签署交易")
+    requireOrder("签名交易，核验钱包地址或签署交易",
+        "卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
+    ui.click("卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
+    ui.await { host.state.value.cardManagementMenu }
+    settle("常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片")
+    requireOrder(
+        "常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片",
+        "初始化卡片，为新卡设置 PIN 码，并创建或导入助记词",
+        "重置卡片，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
+    )
     UiSnapshots.capture(test, "04-keycard-card-actions")
     test.runOnMainSync { host.backFromCardActions() }
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS && !host.state.value.cardManagementMenu }
+    test.runOnMainSync { host.backFromCardActions() }
     ui.await { host.state.value.page == HostPage.CARD_TYPES }
-    settle("Keycard 4.0，先贴卡核验身份")
+    settle("Keycard，Status 生态开源智能卡，具备双向加密通道与 PUK 解锁保护（当前已支持 4.0 版本）")
     // Satochip shares the unified probe-first signing and identity-management entries with Keycard.
     test.runOnMainSync { host.showSatochipActions() }
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
-    settle("签名交易，贴卡核验身份，再核对并签署交易")
-    requireOrder("签名交易，贴卡核验身份，再核对并签署交易", "初始化卡片", "重置卡片",
-        "身份管理，查看、备份、恢复或删除本机卡片身份")
-    ui.seek("身份管理，查看、备份、恢复或删除本机卡片身份")
+    ui.await { host.state.value.page == HostPage.CARD_ACTIONS && !host.state.value.cardManagementMenu }
+    settle("签名交易，核验钱包地址或签署交易")
+    requireOrder("签名交易，核验钱包地址或签署交易",
+        "卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
+    ui.click("卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
+    ui.await { host.state.value.cardManagementMenu }
+    settle("常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片")
+    requireOrder(
+        "常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片",
+        "初始化卡片，为新卡设置 PIN 码，并创建或导入助记词",
+        "重置卡片，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
+    )
     UiSnapshots.capture(test, "04-satochip-card-actions")
     return "PASS: entry menus, order and NFC-unavailable state for both card types"
 }
@@ -147,7 +164,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val host=activity.session
     ui.await{activity.hasWindowFocus()}
-    ui.click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
+    ui.click("临时助记词，临时导入助记词或扫 SeedQR，退出应用即自动清空")
     ui.click("输入助记词")
     ui.await{host.state.value.page==HostPage.WORDS}
     UiSnapshots.capture(test,"07-word-entry-initial")
@@ -169,7 +186,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
     test.sendStatus(1,Bundle().apply{putString("word_layout","PASS: 12/24 grid scroll, stable visible keyboard and candidates, no instructional text; no mnemonic entered")})
     test.runOnMainSync{host.requestEnd()}
-    ui.seek("结束本次会话？")
+    ui.seek("要结束本次使用吗？")
     UiSnapshots.capture(test,"31-end-session")
     ui.click("结束并返回")
     android.os.SystemClock.sleep(15000)

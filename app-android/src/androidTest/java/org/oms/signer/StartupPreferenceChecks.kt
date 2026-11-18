@@ -22,7 +22,7 @@ fun checkStartupPreference(test: Instrumentation, scenario: String): String {
     val ui = UiActions(test)
     ui.await { activity.hasWindowFocus() }
     if (revision > 0) {
-        ui.seek("卡片钱包，贴卡签名，私钥不离开卡片")
+        ui.seek("卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
         ui.click("应用设置")
         ui.click("安全说明")

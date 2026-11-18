@@ -26,7 +26,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.seek("1 · 使用专用离线设备")
     ui.click("返回")
     ui.click("使用指南")
-    ui.seek("准备专用离线手机")
+    ui.seek("1 · 准备专用离线手机")
     ui.click("返回")
     ui.click("关于 Pigeon Signer")
     ui.click("开源许可")
@@ -54,7 +54,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         ui.seek("键 ~")
         ui.seek("核对密码短语")
         UiSnapshots.capture(test, "refinement-passphrase-symbols")
-        ui.click("Unicode 码点")
+        ui.click("高级字符")
         ui.seek("码点 F")
         ui.seek("删除一位码点")
         ui.seek("确认码点")
@@ -62,13 +62,13 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.FINGERPRINT, fingerprint = "73c5da0a"), "refinement-fingerprint") {
         ui.seek("核对钱包指纹")
-        ui.seek("一致，继续")
+        ui.seek("指纹一致，继续")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "YOUR WALLET") == null)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "卡片身份") == null)
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE_CHOICE), "refinement-passphrase-choice") {
-        ui.seek("不使用")
-        ui.seek("输入密码短语")
+        ui.seek("不使用密码短语（推荐大多数用户）")
+        ui.seek("输入密码短语（高级用户）")
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE, passphraseLength = 3, passphraseReviewing = true), "refinement-passphrase-review") {
         ui.seek("确认并继续")

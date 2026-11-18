@@ -360,9 +360,9 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 1))
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
     ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
-    ui.seek("第 1 条：按编号抄在纸上，不要拍照或保存到设备。")
-    ui.seek("第 2 条：抄完后按顺序重新输入全部词。")
-    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示助记词。")
+    ui.seek("第 1 条：按编号抄在纸上，不要拍照或保存到手机。")
+    ui.seek("第 2 条：抄完后需按顺序重新输入全部词进行核对。")
+    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示。")
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     UiSnapshots.capture(test,"14-backup-24-public")
@@ -422,9 +422,8 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     check(host.cardInit.displayedWord(0) == -1)
-    ui.seek("第 1 条：密码短语会与助记词共同生成钱包种子；恢复时必须使用同一个短语。")
-    ui.seek("第 2 条：写入后，日常贴卡只需 PIN。")
-    ui.click("输入密码短语")
+    ui.seek("注意：密码短语不是日常解锁 PIN 码！它会与助记词共同生成一个独立钱包，写入后日常贴卡只需要输入 PIN 码。若遗忘密码短语，仅凭助记词也无法恢复资产。")
+    ui.click("输入密码短语（高级用户）")
     ui.await { stage(host) == CardInitStage.PASSPHRASE }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "0 个字符") != null }
     val passphrasePrompt = ui.onScreen("输入密码短语")
@@ -433,7 +432,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     UiSnapshots.capture(test, "14a-passphrase-entry")
     ui.click("返回选择")
     ui.await { stage(host) == CardInitStage.PASSPHRASE_CHOICE }
-    ui.click("不使用密码短语")
+    ui.click("不使用密码短语（推荐大多数用户）")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
     if (UiSnapshots.enabled) {
         val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
@@ -515,7 +514,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
     ui.click("确认并校验")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
-    ui.click("不使用密码短语")
+    ui.click("不使用密码短语（推荐大多数用户）")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek("写入助记词")
     ui.seek("核对钱包指纹")
@@ -575,9 +574,9 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     isolateCardUiNfc(test, home)
     val ui = UiActions(test)
     val host = home.session
-    ui.click("卡片钱包，贴卡签名，私钥不离开卡片")
-    ui.click("Satochip，多种单签账户与卡内密钥隔离")
-    val message = "初始化会话已结束。本次使用的助记词和 PIN 已清理，签名时需重新输入卡片 PIN。"
+    ui.click("卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）")
+    ui.click("Satochip，比利时公司出品，开源芯片卡，支持单签、Taproot 与多签（已支持 v0.12 和 v0.16 版本）")
+    val message = "初始化已完成，本次使用的助记词和 PIN 已安全清理。点击「签名交易」即可使用新钱包。"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
     // The notice dismisses itself after three seconds, so look for it before anything else.
@@ -590,7 +589,7 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = false) }
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
-    ui.click("签名交易，贴卡核验身份，再核对并签署交易")
-    ui.seek("首次贴卡")
+    ui.click("签名交易，核验钱包地址或签署交易")
+    ui.seek("将卡片贴近手机背面，保持不动")
     return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh probe-first signing entry"
 }

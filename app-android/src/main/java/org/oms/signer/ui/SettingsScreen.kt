@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -11,20 +12,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AppNetwork
 
 internal enum class SettingsPage(val title: String) {
@@ -47,65 +54,119 @@ internal enum class SettingsPage(val title: String) {
     onStrictFeeVerification: (Boolean) -> Unit,
     open: (SettingsPage) -> Unit,
 ) {
-    Page(spacing = 10.dp) {
+    Page(spacing = 12.dp) {
         when (page) {
             SettingsPage.ROOT -> {
                 Label("通用")
                 SubtleCard {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Label("比特币网络")
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("比特币网络", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                            Tiny("本次使用生效，重新启动后恢复 Signet。")
+                        }
                         NetworkSwitch(network, enabled, onNetwork)
                     }
-                    Tiny("本次使用生效，重新启动后恢复 Signet。")
                     Divider()
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Label("严格手续费核验")
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("严格手续费核验", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                            Tiny("拒绝缺少前序交易的多输入二维码")
+                        }
                         StrictFeeSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
                     }
                     Tiny("开启后多输入隔离见证交易必须携带完整前序交易，可能会拒绝 Sparrow、BlueWallet、Nunchuk 导出的精简二维码；关闭时保留兼容并对未核验交易显式提示。单签优先推荐使用 Taproot（P2TR）。")
                     Divider()
                     KeyValue("语言", "简体中文", mono = false)
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 Label("帮助与安全")
                 SubtleCard {
-                    ListRow(IconKind.LIST, "使用指南", onClick = { open(SettingsPage.USAGE) })
+                    ListRow(IconKind.LIST, "使用指南", "四步完成离线准备、扫码核对与交易签名") { open(SettingsPage.USAGE) }
                     Divider()
-                    ListRow(IconKind.WARNING, "安全说明", onClick = { open(SettingsPage.SAFETY) })
+                    ListRow(IconKind.WARNING, "安全说明", "设备要求、备份保管、卡片边界与风险责任") { open(SettingsPage.SAFETY) }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 Label("关于")
                 SubtleCard {
-                    ListRow(IconKind.MAIL, "关于 Pigeon Signer", onClick = { open(SettingsPage.ABOUT) })
+                    ListRow(IconKind.MAIL, "关于 Pigeon Signer", "版本 $version · 开源许可与品牌声明") { open(SettingsPage.ABOUT) }
                 }
             }
             SettingsPage.USAGE -> {
-                Title("使用指南")
-                Sub("从准备离线设备到完成签名，了解使用 Pigeon Signer 的基本步骤。")
-                Label("准备专用离线手机")
-                Sub("使用来源可信、相机正常的专用手机。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；卡片钱包还需要 NFC。")
-                Label("选择签名方式")
-                Sub("卡片钱包通过贴卡派生与签名，日常使用时私钥不离开卡片。临时助记词在本次会话中使用手机内存中的种子。")
-                Label("用二维码交换信息")
-                Sub("先将账户导入联网钱包，再扫描待签名交易。核对全部付款、地址与手续费后签名，将结果二维码传回联网钱包。")
-                Label("会话与备份")
-                Sub("秘密输入后离开应用、失去窗口焦点或锁屏会结束会话并清理。重新使用时需要再次导入助记词或贴卡。")
-                Sub("助记词、密码短语与完整多签配置应另行可靠备份，和手机分开保管。手机不保存这些内容，不能替你找回密码短语。")
+                Sub("只需四步，把一台闲置手机变成安全的比特币离线签名器。")
+                UsageStepCard(
+                    step = "1",
+                    title = "1 · 准备专用离线手机",
+                    body = "使用来源可信、相机正常的专用手机。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；使用硬件卡片还需要开启 NFC。",
+                )
+                UsageStepCard(
+                    step = "2",
+                    title = "2 · 选择钱包方式",
+                    body = "硬件卡片通过贴卡签名，日常私钥不离开卡片；临时助记词只在本次使用期间载入内存，退出即自动清空。",
+                )
+                UsageStepCard(
+                    step = "3",
+                    title = "3 · 二维码传递数据",
+                    body = "先将账户二维码导入电脑或手机观察钱包，再扫描待签名交易。在本机核对收款地址、金额与手续费后签名，并将签名二维码传回广播。",
+                )
+                UsageStepCard(
+                    step = "4",
+                    title = "4 · 离开自动清理与备份",
+                    body = "载入秘密或钱包后，切出应用、锁屏或退出钱包都会立即清空内存。请务必将助记词、密码短语与多签配置写在纸上妥善保管。",
+                )
             }
             SettingsPage.SAFETY -> {
                 SettingsSafetyContents()
             }
             SettingsPage.ABOUT -> {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    PigeonArt(Modifier.size(78.dp))
+                SubtleCard {
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PigeonArt(Modifier.size(84.dp))
+                        Text("Pigeon Signer", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                        Sub("与联网观察钱包配合使用，在联网设备与离线签名设备之间，用二维码安全传递账户与交易。")
+                    }
+                    Divider()
+                    KeyValue("版本", version, mono = false)
+                    KeyValue("许可", "MIT / Apache-2.0", mono = false)
                 }
-                Title("Pigeon Signer")
-                Sub("与联网钱包配合使用，在联网设备与离线签名设备之间，用二维码传递账户与交易。")
-                SubtleCard { KeyValue("版本", version, mono = false); KeyValue("许可", "MIT / Apache-2.0", mono = false) }
-                SubtleCard { ListRow(IconKind.LIST, "开源许可", onClick = { open(SettingsPage.LICENSES) }) }
+                SubtleCard {
+                    ListRow(IconKind.LIST, "开源许可", "查看随应用提供的第三方组件与品牌声明", onClick = { open(SettingsPage.LICENSES) })
+                }
                 Tiny("Satochip 与 Keycard 标志归各自品牌方所有，使用其官方图形仅为识别产品，不表示合作或背书。")
             }
             SettingsPage.LICENSES -> LicenseContents()
+        }
+    }
+}
+
+@Composable private fun UsageStepCard(step: String, title: String, body: String) {
+    SubtleCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier.size(32.dp).clip(CircleShape).background(Soft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(step, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DeepInk)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                Sub(body)
+            }
         }
     }
 }
@@ -147,14 +208,45 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         LicenseRead(sections, incomplete)
     }
     if (read.incomplete) HintCard("部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。")
-    Title("开源许可")
     Sub("点选组件查看随应用提供的完整许可与声明。")
     var expanded by remember { mutableStateOf<Int?>(null) }
     read.sections.forEachIndexed { index, section ->
+        val items = remember(section.owners) { section.owners.split(" / ") }
+        val primaryTitle = remember(items) {
+            if (items.size <= 2) section.owners else "${items[0]} 等 ${items.size} 个组件"
+        }
+        val subtitle = if (expanded == index) "收起声明" else "查看声明"
         SubtleCard {
-            ListRow(IconKind.LIST, section.owners, if (expanded == index) "收起声明" else "查看声明",
-                onClick = { expanded = if (expanded == index) null else index })
-            if (expanded == index) Sub(section.text)
+            ListRow(
+                IconKind.LIST,
+                primaryTitle,
+                subtitle,
+                onClick = { expanded = if (expanded == index) null else index },
+            )
+            if (items.size > 2 && expanded != index) {
+                Tiny(section.owners)
+            }
+            if (expanded == index) {
+                Divider()
+                if (items.size > 2) {
+                    Tiny("适用组件：${section.owners}")
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Soft)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        section.text.trim(),
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Ink,
+                    )
+                }
+            }
         }
     }
 }
@@ -165,15 +257,26 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         "卡片来源、PIN 与不可逆操作", "多签验证限制", "内存清理与会话结束", "使用风险与责任")
     val anchors = remember { List(headings.size) { BringIntoViewRequester() } }
     val scope = rememberCoroutineScope()
-    Title("安全说明")
     SubtleCard {
-        Label("阅读目录")
+        Label("快速跳转目录")
         headings.forEachIndexed { index, heading ->
+            if (index > 0) Divider()
             ListRow(IconKind.LIST, heading, onClick = { scope.launch { anchors[index].bringIntoView() } })
         }
     }
     SafetyDetails { index, text ->
-        Box(Modifier.bringIntoViewRequester(anchors[index])) { Title(text) }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                .bringIntoViewRequester(anchors[index])
+                .clip(RoundedCornerShape(10.dp))
+                .background(Soft)
+                .border(1.dp, Line, RoundedCornerShape(10.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+        }
     }
 }
 
@@ -194,7 +297,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Sub("请依据独立确认的收款信息核对交易，不要只与生成交易的联网钱包相互比对。联网设备或钱包软件被攻破时，其显示的收款信息与生成的交易可能同时被替换。")
     Sub("收款时，也请使用本机地址核验功能确认收款地址。不要仅凭联网钱包显示的地址收款。")
     Label("重复签名与手续费风险")
-    Sub("某些多输入隔离见证 v0 交易缺少完整的前序交易信息，输入金额与手续费无法密码学核验。此时审核页会明确降级显示为“声明手续费（未核验）”，且同一会话内禁止对同一未核验交易重复签名。")
+    Sub("某些多输入隔离见证 v0 交易缺少完整的前序交易信息，输入金额与手续费无法密码学核验。此时审核页会明确降级显示为“电脑申报手续费（未核验）”，且同一会话内禁止对同一未核验交易重复签名。")
     Sub("如联网或观察钱包在跨次重启后仍要求为同一组输入重复签名，请先查明原因，不要反复授权。可在首页「设置」开启「严格手续费核验」强制要求前序交易，或在单签时优先选用可锁定全部输入金额的 Taproot（P2TR）。")
     Label("签名、广播与确认")
     Sub("本应用不广播交易。签名成功只表示生成了签名，不表示付款符合你的意图，也不表示交易已经广播或获得确认。")
@@ -236,7 +339,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
 }
 
 @Composable private fun StrictFeeSwitch(strict: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Soft).padding(2.dp),
+    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(Soft).padding(2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         NetworkSegment("关闭", !strict, Mid, enabled) { onToggle(false) }
         NetworkSegment("开启", strict, AirmailBlue, enabled) { onToggle(true) }

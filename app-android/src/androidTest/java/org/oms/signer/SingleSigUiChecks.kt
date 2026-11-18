@@ -45,8 +45,8 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     test.runOnMainSync{host.showSeedScanner()}
     val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(entry)}
-    ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+    ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     if(purpose!=84)ui.click(typeLabel)
     UiSnapshots.capture(test,"issue69-$name-settings")
     ui.seek("继续");ui.onScreen("继续")
@@ -55,7 +55,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")
     ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
-    ui.seek("暂停播放");ui.onScreen("账户二维码");ui.onScreen("暂停播放")
+    ui.seek("电脑扫不出？调节二维码密度与速度 ⌄");ui.onScreen("账户二维码")
     val account=checkNotNull(host.state.value.accountExport)
     check(account.text==golden(0).text && account.accountType==kind && account.purpose==purpose.toUInt() && account.depth==3.toUByte())
     val cbor=accountCbor(account)
@@ -65,7 +65,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putString("account_cbor",android.util.Base64.encodeToString(cbor,android.util.Base64.NO_WRAP))
     })
     UiSnapshots.capture(test,"issue69-$name-account-ur")
-    ui.click("文本");UiSnapshots.capture(test,"issue69-$name-account-text")
+    ui.click("单张文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
     val bitmap=QrImage.encode(account.text)
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
     ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}
@@ -91,7 +91,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR}
     val progress=checkNotNull(host.state.value.signProgress)
     check(progress.completed==3u && progress.total==3u)
-    ui.seek("暂停播放");ui.onScreen("签名交易二维码");UiSnapshots.capture(test,"issue69-$name-signed")
+    ui.seek("电脑扫不出？调节二维码密度与速度 ⌄");ui.onScreen("签名交易二维码");UiSnapshots.capture(test,"issue69-$name-signed")
     val signed=checkNotNull(host.state.value.signedPsbt)
     test.sendStatus(1,Bundle().apply{putString("signed_single_sig",android.util.Base64.encodeToString(signed,android.util.Base64.NO_WRAP));putString("single_sig_case",name)})
     val encoder=UrEncoder("crypto-psbt",cborBytes(signed),30)
@@ -107,7 +107,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     } finally {decoder.close();encoder.close()}
 
     ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}
-    ui.click("账户设置");ui.click("账户编号加一");ui.click("应用")
+    ui.click("账户设置");ui.click("修改 ⌄");ui.click("账户编号加一");ui.click("应用")
     ui.await{!host.state.value.busy && host.state.value.wallet?.account?.toInt()==1 && host.state.value.page==HostPage.WALLET}
     check(host.state.value.wallet?.accountType==kind && host.state.value.review==null && host.state.value.signedPsbt==null)
     ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}

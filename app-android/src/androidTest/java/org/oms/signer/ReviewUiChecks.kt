@@ -22,8 +22,8 @@ fun checkReviewUi(test: Instrumentation) {
     test.runOnMainSync{host.showSeedScanner()}
     val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(candidate)}
-    ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+    ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val wanted=java.util.HashSet<String>()
     wanted.add("NORMAL-4_multi_input");wanted.add("TX-17");wanted.add("XTRAS.MIXED_INPUT_TYPES")
@@ -44,14 +44,14 @@ fun checkReviewUi(test: Instrumentation) {
                 UiSnapshots.capture(test,"23-review-"+UiSnapshots.safeName(name))
                 val enabledAtStart = confirmationEnabled()
                 val endVisible = ui.find(test.uiAutomation.rootInActiveWindow,
-                    "请核对每个付款输出的完整地址、金额及全部警告后再确认。") != null
+                    "请核对全部收款地址、金额与风险提示后再签名。") != null
                 if (!endVisible) check(!enabledAtStart) { "long review enabled confirmation before its end: $name" }
                 ui.seek("审核交易");ui.seek("${review.inputCount} / ${review.outputCount}")
                 ui.seek("${review.feeSat} sat");ui.seek("${review.feeRate} sat/vB")
-                if(review.lockTime!=0u){ui.seek("nLockTime");ui.seek(review.lockTime.toString())}
+                if(review.lockTime!=0u){ui.seek("时间锁 (nLockTime)");ui.seek(review.lockTime.toString())}
                 for(warning in review.warnings)ui.seek(warning.message)
                 for((number,payment) in review.payments.withIndex()) {
-                    ui.seek("付款 ${number+1}");ui.seek("交易输出 ${payment.output} · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
+                    ui.seek("转出给收款方 ${number+1}");ui.seek("输出 ${payment.output} · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
                     when(val destination=payment.destination) {
                         is PaymentDestination.Address -> {
                             ui.seek(destination.address)
@@ -74,10 +74,10 @@ fun checkReviewUi(test: Instrumentation) {
                             ui.onScreen(destination.address)
                             check(confirmationEnabled() == beforeDetail) { "address panel changed the confirmation gate" }
                         }
-                        is PaymentDestination.Data -> ui.seek("OP_RETURN 数据（十六进制，保留全部字节）")
+                        is PaymentDestination.Data -> ui.seek("链上备注数据 (OP_RETURN 十六进制)")
                     }
                 }
-                for(change in review.change){ui.seek(change.address);ui.seek("${change.amountBtc} BTC");ui.seek("已由本钱包描述符验证")}
+                for(change in review.change){ui.seek(change.address);ui.seek("${change.amountBtc} BTC");ui.seek("已验证属于你的当前钱包，可放心保留")}
                 UiSnapshots.capture(test,"24-review-bottom-"+UiSnapshots.safeName(name))
                 check(ui.seek("确认并签名").let{it.isEnabled || it.parent?.isEnabled==true})
                 ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}

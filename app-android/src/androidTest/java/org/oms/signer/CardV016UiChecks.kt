@@ -185,7 +185,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.click("创建新备份")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
     ui.seek("获取随机数")
-    ui.seek("贴回同一张卡，读取卡内随机数")
+    ui.seek("贴回同一张卡，获取硬件随机数")
     tap(V016StatusChannel())
     if (scenario == 3) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
@@ -202,12 +202,12 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     check(host.state.value.cardInit?.wordCount == 24)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "共 24 个词") == null)
     if (scenario == 3) {
-        ui.seek("本次仅用手机随机数生成助记词")
+        ui.seek("本次仅用手机系统随机数生成助记词")
     } else {
-        ui.seek("手机随机数 ＋ 卡内随机数")
-        ui.seek("混合后生成助记词")
+        ui.seek("手机随机数 ＋ 卡片芯片随机数")
+        ui.seek("已采用双源安全混合生成 24 词助记词")
     }
-    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示助记词。")
+    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "换一组助记词") == null)
     if (scenario == 2) {

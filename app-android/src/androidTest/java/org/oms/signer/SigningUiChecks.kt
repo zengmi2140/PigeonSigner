@@ -37,8 +37,8 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("$name-words.bin"))
     try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
     entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
-    ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+    ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val source=test.context.assets.open("$name.psbt")
     val payload=ByteArray(source.available())
@@ -53,11 +53,14 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         check(review.transactionId.toLong()>previousId);previousId=review.transactionId.toLong()
         ui.scrollToBottom()
         ui.click("确认并签名");ui.await{host.state.value.page==HostPage.SIGNED_QR && !host.state.value.busy}
+        ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"电脑扫不出？调节二维码密度与速度 ⌄")!=null}
+        ui.onScreen("签名交易二维码")
+        ui.click("电脑扫不出？调节二维码密度与速度 ⌄")
         ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null}
-        ui.onScreen("签名交易二维码");ui.onScreen("暂停播放");ui.onScreen("快 · 200 ms")
+        ui.onScreen("暂停播放");ui.onScreen("快 · 200 ms")
         val progress=checkNotNull(host.state.value.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(multi)2 else 1)
-        ui.seek("已验证 ${progress.completed} / ${progress.total} 条签名")
+        ui.seek("签名已完成（${progress.completed} / ${progress.total}）")
         UiSnapshots.capture(test,"27-signed-transaction")
         if (UiSnapshots.enabled && round == 0) {
             val value = host.state.value.copy(signProgress = progress.copy(completed = 1u, total = 2u))

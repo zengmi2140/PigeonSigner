@@ -10,44 +10,44 @@ import org.oms.signer.card.NfcAvailability
  */
 
 private val FIRST_TAP_DETAILS_012 = listOf(
-    "本会话首次贴卡时，Applet 必须先校验 PIN 才能读取卡片身份（Authentikey），所以 PIN 会在尚未确认对端身份的通道中发送。",
-    "附近如有中继设备冒充卡片，可能读到这次 PIN，并在贴卡期间让真卡签署交易。请只在可信环境中贴卡。",
-    "PIN 通过后，Rust 用卡片身份补验本次握手并锁定这张卡，同一贴卡继续读取钱包主密钥指纹。之后本会话只接受同一张卡，换卡需要结束会话。",
+    "本会话首次贴卡时，该型号卡片需要先验证 PIN 码才能读取卡片识别码，因此首次 PIN 码会在尚未确认对端身份的通道中发送。",
+    "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN 码。",
+    "PIN 码验证通过后，手机会锁定这张卡并读取钱包主指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
     "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。每个会话第一次贴卡时卡片身份未经认证，之后本会话只接受同一张卡。",
+    "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片识别信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。",
 )
 
 private val FIRST_TAP_DETAILS_016 = listOf(
-    "首贴通过零 PIN 安全信道握手提取自报卡片身份并核对本机登记，不发送 PIN；下一贴在重新核对同一张卡后才发送 PIN。",
+    "第 1 步已在不发送 PIN 码的情况下核对了卡片识别码；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN 码。",
     "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "卡片响应没有 MAC；不能据此声称双向认证或响应完整性保护。当前未启用官方 CA 验证，请结合本机登记或独立备份核对自刷卡身份。",
+    "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），当前也不验证出厂 CA 证书；请结合本机保存记录或钱包主指纹核对卡片，每次签名均由手机独立验签把关。",
 )
 
-private const val FIRST_TAP_SUMMARY_012 = "首次输入 PIN 前，卡片身份尚未验证，存在 PIN 被截获的风险。请在可信环境中操作。"
-private const val FIRST_TAP_SUMMARY_016 = "零 PIN 握手身份已核对；下一次贴卡将在发送 PIN 前重新验证这张卡。"
+private const val FIRST_TAP_SUMMARY_012 = "首次输入 PIN 前卡片识别码尚未验证，请在安全私密环境中操作。"
+private const val FIRST_TAP_SUMMARY_016 = "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
 
 private val LOCKED_TAP_DETAILS = listOf(
-    "将用本会话首次贴卡时锁定的卡片身份验证新握手。身份不一致时，Rust 会在发送 PIN 前拒绝并关闭通道。",
-    "本会话已锁定卡片身份，仅用于内部核验，不替代 BIP32 主密钥指纹。",
+    "每次贴卡发送 PIN 码前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN 码。",
+    "认出同一张实体卡，不代表已核对里面的钱包账户；进入钱包或签名前仍会核对钱包主指纹与账户信息。",
 )
 
-private const val SWITCH_ACCOUNT_DETAIL = "旧交易已清除；授权成功且账户读取通过后才会切换钱包。"
+private const val SWITCH_ACCOUNT_DETAIL = "切换账户会清空上一笔未完成的交易缓存；重新贴卡确认新账户无误后才会切换。"
 
 private const val SIGNING_DETAIL =
-    "core 会再次核对当前钱包账户与已确认的签名计划。每次签名尝试后通道都会关闭；中断后必须再次贴卡并明确选择续签。"
+    "签名前手机会再次确认卡片里的钱包账户与刚才审核的交易一致。若贴卡中途移开，重新贴回同一张卡即可继续签完剩余部分。"
 
-private const val LOCKED_TAP_SUMMARY = "新的贴卡会先核对本会话锁定的卡片身份"
+private const val LOCKED_TAP_SUMMARY = "贴卡时会自动核对是否为本次使用的同一张卡"
 
-private const val SESSION_LABEL_012 = "本次会话 · Satochip 协议 0.12 / Applet 0.5"
+private const val SESSION_LABEL_012 = "Satochip 0.12"
 
-private const val SESSION_LABEL_016 = "本次会话 · Satochip 协议 0.16 / Applet 0.1"
+private const val SESSION_LABEL_016 = "Satochip 0.16"
 
 private const val APPLET_UNAVAILABLE =
-    "没有检测到兼容的 Satochip Applet。本次通道已关闭，尚未发送 PIN；请确认卡片型号与 Applet。"
+    "没有检测到兼容的 Satochip 芯片应用。连接已关闭，尚未发送 PIN 码；请确认卡片型号。"
 
-private const val NO_NFC_WITH_MODEL = "此手机没有 NFC 硬件；Satochip 卡片模式不可用，种子模式仍可使用。"
+private const val NO_NFC_WITH_MODEL = "此手机没有 NFC 硬件；Satochip 卡片钱包不可用，仍可使用助记词临时签名。"
 
-private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件；卡片模式不可用，种子模式仍可使用。"
+private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。"
 
 fun main() {
     val models = listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)
@@ -97,7 +97,7 @@ fun main() {
     // Pages that run before a card type is chosen must not name a card family.
     check(cardEntryMessage(NfcAvailability.NO_HARDWARE, null) == NO_NFC_WITHOUT_MODEL)
     check(!cardEntryMessage(NfcAvailability.NO_HARDWARE, null)!!.contains("Satochip"))
-    check(cardEntryMessage(NfcAvailability.DISABLED, null) == "NFC 已关闭；开启 NFC 后才能开始卡片模式，种子模式仍可使用。")
+    check(cardEntryMessage(NfcAvailability.DISABLED, null) == "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时助记词模式不受影响）。")
     check(cardEntryMessage(NfcAvailability.ENABLED, CardModel.SATOCHIP_V0_16) == null)
 
     println("PASS: card-family copy matches baseline for Satochip v0.12 fallback vs v0.16 zero-PIN probe")

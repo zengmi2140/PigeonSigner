@@ -20,7 +20,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     ui.await { activity.hasWindowFocus() }
-    val types = listOf(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2WSH)
+    val types = java.util.Arrays.asList(AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2WSH)
     val wallet = WalletSnapshot(AccountType.P2WPKH, types, byteArrayOf(1, 2, 3, 4),
         AppNetwork.SIGNET, 0u, "m/84h/1h/0h", "")
     val state = HostState(page = HostPage.ACCOUNT, accountSelection = AccountSelection(HostPage.CARD_ACTIONS, types))
@@ -36,14 +36,15 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
         }
     }
     test.waitForIdleSync()
-    ui.seek("选择地址类型")
-    ui.onScreen("选择地址类型")
+    ui.seek("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
+    ui.onScreen("地址类型")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "派生路径") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "网络") == null)
     UiSnapshots.capture(test, "card-first-account-selection-initial")
     ui.click("继续")
     check(applied == (0u to AccountType.P2WPKH))
     ui.click("传统 P2PKH")
+    ui.click("修改 ⌄")
     ui.click("账户编号加一")
     ui.click("继续")
     check(applied == (1u to AccountType.P2PKH))
@@ -58,7 +59,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     ui.click("单签")
     ui.click("继续")
     check(applied == (0u to AccountType.P2WPKH))
-    for (cardMode in listOf(false, true)) {
+    for (cardMode in java.util.Arrays.asList(false, true)) {
         applied = null
         val editing = state.copy(wallet = wallet, accountSelection = null, cardMode = cardMode, editingAccount = true)
         test.runOnMainSync {
@@ -70,10 +71,12 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
                 }
             }
         }
-        ui.seek("账户设置")
+        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null }
+        ui.seek("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)
         ui.click("传统 P2PKH")
+        ui.click("修改 ⌄")
         ui.click("账户编号加一")
         ui.click(if (cardMode) "应用并贴卡" else "应用")
         check(applied == (1u to AccountType.P2PKH))

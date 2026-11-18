@@ -44,7 +44,7 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     tapManageCard(test, ui, host, platform, pinSet = false, hasWallet = false)
     ui.click("设置 PIN／PUK")
     ui.await { host.state.value.page == HostPage.KEYCARD_CREDENTIALS && host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WARNING }
-    ui.seek("凭据只在本次已核验身份的 v2 通道发送；身份不符的卡收不到任何凭据。")
+    ui.seek("凭据只在本次已核验身份的加密连接中发送；身份不符的卡片收不到任何凭据。")
     ui.seek("卡片已有 PIN 时不会发送凭据，也不会覆盖。")
     UiSnapshots.capture(test, "keycard-credentials-warning")
     ui.click("我已了解，输入 PIN")

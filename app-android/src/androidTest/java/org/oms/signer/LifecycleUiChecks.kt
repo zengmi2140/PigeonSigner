@@ -122,8 +122,8 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("review-words.bin"))
         try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
         entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
-        ui.click("不使用");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-        ui.click("一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
+        ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+        ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
         ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         val source=test.context.assets.open("review.psbt");val bytes=ByteArray(source.available())
         try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
@@ -188,6 +188,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         check(operation=="retain")
         fun verifyPublicQr() {
             check(host.state.value.page==HostPage.SIGNED_QR)
+            ui.click("电脑扫不出？调节二维码密度与速度 ⌄")
             ui.click("暂停播放");ui.seek("继续播放")
             ui.seek("签名交易二维码").performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             test.waitForIdleSync();SystemClock.sleep(300)
@@ -308,7 +309,7 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: Strin
     ui.await { host.state.value.foreground && host.state.value.page == HostPage.CARD_FIRST_TAP && host.state.value.cardWaitingForTap }
     test.runOnMainSync { host.authorizeCardFirstUse(ProbeV016Channel(), host.state.value.cardAttemptToken) }
     ui.await { !host.state.value.busy && !host.state.value.cardWaitingForTap }
-    ui.click("接受风险并选择账户")
+    ui.click("确认是我的卡，继续")
     ui.await { host.state.value.page == HostPage.ACCOUNT }
     ui.click("继续")
     ui.await { host.state.value.page == HostPage.CARD_FIRST_TAP }

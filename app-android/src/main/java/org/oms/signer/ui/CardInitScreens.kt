@@ -14,7 +14,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +53,7 @@ import org.oms.signer.session.cardInitOutcomeMessage
 import org.oms.signer.session.cardNfcMessage
 
 /** Self-flashed card and first-PIN disclosure required by docs/02 section 5.1. */
-internal const val CARD_INIT_RISK = "本应用当前不验证卡片硬件 CA 证书（适用于自刷卡，请确认刷机环境与卡片物理来源可信）；未锁定身份时首次发送 PIN，附近冒充设备可能截获 PIN。请在可信环境操作。"
+internal const val CARD_INIT_RISK = "本应用当前不验证卡片硬件出厂证书（自刷卡适用，请确认刷机环境与卡片来源可信）；未保存卡片识别码时首次发送 PIN 码，附近冒充设备可能截获 PIN。请在私密安全环境中操作。"
 
 internal fun fingerprintHex(account: CardInitAccount?): String =
     account?.masterFingerprint?.joinToString("") { "%02x".format(it) } ?: ""
@@ -121,40 +125,43 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         CardInitStage.SETUP_DONE -> InitPage(center = true, foot = {
             Primary("准备备份", enabled = enabled, onClick = flow::continueToSeed)
             if (view.setupIdentityKeyHex != null && !view.setupIdentityRegistered) {
-                Ghost("确认并将此卡登记到本机（防写种子调包）", enabled = enabled,
+                Ghost("记住这张卡（防止写入种子时被调包）", enabled = enabled,
                     onClick = flow::registerCompletedSetupIdentity)
             }
         }) {
             BigMark(Mark.OK)
-            CardInstruction("现在可以创建或导入备份。", center = true)
+            CardInstruction("PIN 码已设置，现在可以创建或导入助记词。", center = true)
             view.setupIdentityKeyHex?.let { hex ->
-                Tiny("新设置卡片身份公钥（与钱包指纹不同）", center = true)
-                Tiny(hex.chunked(22).joinToString("\n"), mono = true)
                 if (view.setupIdentityRegistered) {
-                    HintCard("已将该卡登记为本机可信卡；后续步骤与写种子都会强制核对同一张卡。", kind = HintKind.INFO, fontSize = 15.sp)
+                    HintCard("已将这张卡保存为本机常用卡；接下来的取随机数与写入助记词都会自动核对是否为同一张卡。", kind = HintKind.INFO, fontSize = 15.sp)
                 } else {
-                    Tiny("建议先登记为本机可信卡：尤其是 Satochip 0.12，后续写种子或退出重进后才能零 PIN 核对卡片身份。", center = true)
+                    Tiny("建议先点击下方按钮保存这张卡：后续写入助记词与日常签名时，手机都能自动认出它。", center = true)
                 }
+                Disclosure("查看新设置的卡片识别码详情", listOf("卡片识别公钥（不同于钱包指纹）：", hex.chunked(22).joinToString("\n")), dropdown = true)
             }
             view.setupIdentityRegisterError?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 15.sp) }
         }
         CardInitStage.CARD_ENTROPY -> {
             val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
-            val tapTitle = if (keycard) "贴卡读取卡内随机数" else "贴回同一张卡，读取卡内随机数"
+            val tapTitle = if (keycard) "贴卡获取硬件随机数" else "贴回同一张卡，获取硬件随机数"
             InitPage(center = true, foot = {
                 if (!view.waitingForTap && !view.writing) Primary(if (view.notice == null) "贴卡获取随机数" else "重新贴卡获取",
                     enabled = enabled, onClick = flow::waitForTap)
             }) {
-                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 15.sp) }
                 if (view.waitingForTap || view.writing) {
                     TapWaiting(if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status),
                         title = if (view.writing) "保持贴合" else tapTitle,
-                        instruction = if (view.writing) "正在读取卡片随机数。" else "将卡片贴近手机背部 NFC 区域。",
+                        instruction = if (view.writing) "正在采集卡片芯片随机数。" else "将卡片贴近手机背面，采集芯片随机数并与手机随机数混合。",
                         placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
                         animate = visible && state.foreground && !state.endConfirmation)
                 } else {
                     TapWaiting("", title = "", placement = CardTapPlacement.READY,
                         instruction = tapTitle)
+                }
+                SubtleCard {
+                    CardInstruction("手机随机数 ＋ 卡片芯片随机数", center = true)
+                    Tiny("双源混合生成 24 词助记词：只要手机或卡片任意一方随机数正常，生成的助记词即具备充足的随机安全性。", center = true)
                 }
             }
         }
@@ -165,20 +172,20 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }
         }) {
             val reason = when (view.cardRandom) {
-                org.oms.signer.bindings.CardRandomAvailability.DISABLED -> "卡片随机数功能已关闭。"
+                org.oms.signer.bindings.CardRandomAvailability.DISABLED -> "卡片随机数功能未开启。"
                 org.oms.signer.bindings.CardRandomAvailability.BLOCKED -> "卡片随机数功能已锁定。"
                 org.oms.signer.bindings.CardRandomAvailability.UNAVAILABLE -> "卡片随机数功能不可用。"
-                else -> "未读到卡片随机数。"
+                else -> "未能读取到卡片芯片随机数。"
             }
             val fallback = if (view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.FAILED)
-                "可以重试，或仅用手机随机数生成 24 个词。" else "继续将仅用手机随机数生成 24 个词。"
-            HintCard(reason + fallback, kind = HintKind.WARNING, fontSize = 16.sp)
+                "你可以重新贴卡尝试，或选择仅用手机系统安全随机数生成 24 词助记词。" else "继续将仅使用手机系统安全随机数生成 24 词助记词。"
+            HintCard(reason + fallback, kind = HintKind.WARNING, fontSize = 15.sp)
             if (view.waitingForTap || view.writing) TapWaiting(cardNfcMessage(nfcState.status),
                 title = if (view.writing) "保持贴合" else "重新贴卡获取",
-                instruction = "贴回刚才识别的同一张卡。",
+                instruction = "请贴回刚才识别的同一张卡。",
                 placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
                 animate = visible && state.foreground && !state.endConfirmation)
-            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
+            view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 15.sp) }
         }
         CardInitStage.COPY_GUIDE -> {
             val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4
@@ -187,17 +194,22 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (keycard || view.cardRandom == org.oms.signer.bindings.CardRandomAvailability.COLLECTED) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CardInstruction("手机随机数 ＋ 卡内随机数", center = true)
-                            Tiny("混合后生成助记词", center = true)
+                        SubtleCard {
+                            CardInstruction("手机随机数 ＋ 卡片芯片随机数", center = true)
+                            Tiny("已采用双源安全混合生成 24 词助记词", center = true)
+                            Divider()
+                            Tiny("为什么更安全：助记词由手机与卡片芯片各自提供的随机数混合产生。即便任意一方出现随机性缺陷，只要另一方正常，最终生成的助记词依然具备充足、可靠的随机安全性。", center = false)
                         }
                     } else {
-                        CardInstruction("本次仅用手机随机数生成助记词", center = true)
+                        SubtleCard {
+                            CardInstruction("本次仅用手机系统随机数生成助记词", center = true)
+                            Tiny("已由手机系统安全随机源生成 24 词助记词。", center = true)
+                        }
                     }
                     CardNumberedList(listOf(
-                        "按编号抄在纸上，不要拍照或保存到设备。",
-                        "抄完后按顺序重新输入全部词。",
-                        "本机不保存；离开应用或锁屏后无法再次显示助记词。",
+                        "按编号抄在纸上，不要拍照或保存到手机。",
+                        "抄完后需按顺序重新输入全部词进行核对。",
+                        "本机不保存；离开应用或锁屏后无法再次显示。",
                     ))
                 }
             }
@@ -307,14 +319,11 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             }
         }
         CardInitStage.PASSPHRASE_CHOICE -> InitPage(foot = {
-            Primary("不使用密码短语", enabled = enabled, onClick = flow::skipPassphrase)
-            Ghost("输入密码短语", enabled = enabled, onClick = flow::enterPassphrase)
+            Primary("不使用密码短语（推荐大多数用户）", enabled = enabled, onClick = flow::skipPassphrase)
+            Ghost("输入密码短语（高级用户）", enabled = enabled, onClick = flow::enterPassphrase)
         }) {
-            CardNumberedList(listOf(
-                "密码短语会与助记词共同生成钱包种子；恢复时必须使用同一个短语。",
-                "写入后，日常贴卡只需 PIN。",
-            ))
-            if (view.source == CardInitSource.GENERATE) CardInstruction("新密码短语需输入两次并另行备份。")
+            HintCard("注意：密码短语不是日常解锁 PIN 码！它会与助记词共同生成一个独立钱包，写入后日常贴卡只需要输入 PIN 码。若遗忘密码短语，仅凭助记词也无法恢复资产。", kind = HintKind.WARNING)
+            if (view.source == CardInitSource.GENERATE) CardInstruction("设置新密码短语需输入两次并另行纸笔备份。")
         }
         CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> {
             val repeat = view.stage == CardInitStage.PASSPHRASE_REPEAT
@@ -333,7 +342,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
         }
         CardInitStage.FINGERPRINT -> InitPage(center = true, foot = {
             if (view.model != org.oms.signer.bindings.CardModel.KEYCARD4) {
-                Tiny("贴回刚才识别的同一张卡。写入后会读回并核对账户。", center = true)
+                Tiny("请贴回刚才识别的同一张卡，写入后会自动核对账户。", center = true)
             }
             Primary(
                 if (view.model == org.oms.signer.bindings.CardModel.KEYCARD4) "指纹一致，输入 PIN"
@@ -342,31 +351,38 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             )
             Quiet("不一致，重新输入备份", enabled = enabled, onClick = flow::rejectFingerprint)
         }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 CardActionTitle("核对钱包指纹", center = true)
-                Fingerprint(fingerprintHex(view.account))
-                Tiny(if (view.passphraseUsed) "已使用密码短语。" else "未使用密码短语。", center = true)
-                CardInstruction("确认与备份记录或桌面钱包一致。", Modifier.padding(top = 8.dp), center = true)
+                FingerprintBadgeCard(fingerprintHex(view.account), sourceLabel = if (view.passphraseUsed) "已使用密码短语" else "未使用密码短语")
+                CardInstruction("请对照备份记录或桌面钱包中的 8 位指纹确认一致。", Modifier.padding(top = 4.dp), center = true)
             }
         }
         CardInitStage.IDENTIFY -> if (!view.setupComplete && !view.waitingForTap) {
+            var showLockOption by remember(view.lockedIdentityHex) { mutableStateOf(view.lockedIdentityHex != null) }
             InitPage(foot = {
                 Primary("开始识别", enabled = enabled && nfcReady, onClick = flow::waitForTap)
                 if (view.lockedIdentityHex != null) {
                     Ghost("清除目标卡锁定", enabled = enabled, onClick = flow::clearExpectedIdentity)
+                } else if (!showLockOption) {
+                    Quiet("已在其他手机保存过卡片识别码？扫码锁定 ⌄", enabled = enabled) { showLockOption = true }
                 } else {
                     Ghost("扫码锁定目标卡（可选）", enabled = enabled, onClick = flow::openIdentityScanner)
                 }
             }) {
-                CardInstruction("准备一张来自可信物理来源、且你自己确认过固件环境的兼容卡片。")
-                HintCard("本应用当前不验证卡片硬件 CA 证书（适用于自刷卡）；如需防写种子调包，可先扫码 PIGEON-SC1 备份或使用已登记卡片。", fontSize = 16.sp)
+                CardInstruction("请准备一张来源可靠的空白硬件卡片。")
+                HintCard("请确认卡片来自可信渠道，并在无人旁观的私密环境中完成初始化。",
+                    details = listOf(
+                        "本应用支持官方卡与自行烧录的开源卡片（不验证硬件出厂证书）。",
+                        "设置 PIN 码成功后，应用会提示你将这张卡保存为本机常用卡，防止后续步骤被调包。",
+                    ),
+                    kind = HintKind.INFO, fontSize = 15.sp)
                 view.lockedIdentityHex?.let { hex ->
                     SubtleCard {
                         KeyValue("已锁定目标卡", hex.take(16) + "…")
                     }
                 }
-                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 16.sp) }
-                if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, fontSize = 16.sp) }
+                view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER, fontSize = 15.sp) }
+                if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, fontSize = 15.sp) }
             }
         } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别", "请将卡片贴近手机背部 NFC 区域。",
             animate = visible && state.foreground && !state.endConfirmation)
@@ -457,8 +473,8 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             Primary("返回卡片钱包", enabled = enabled, onClick = session::finishCardInit)
         }) {
             BigMark(Mark.OK)
-            CardActionTitle("卡片账户与备份核对一致。", center = true)
-            Tiny("可先导出账户，在 Sparrow 核对收款地址。", Modifier.padding(top = 8.dp), center = true)
+            CardActionTitle("钱包创建成功，与备份核对一致。", center = true)
+            Tiny("接下来可点击「签名交易」查看收款地址，或将账户导出到电脑观察钱包。", Modifier.padding(top = 8.dp), center = true)
         }
         CardInitStage.STOPPED -> InitPage {
             BigMark(Mark.ALERT)

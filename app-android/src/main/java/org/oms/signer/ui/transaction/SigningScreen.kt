@@ -38,19 +38,19 @@ import org.oms.signer.ui.Mark
         }
     }) {
         if (interrupted) BigMark(Mark.PAUSE)
-        Sub(if (interrupted) "卡片连接中断。已验证的签名进度已保留在当前会话。" else if (state.cardMode) "请保持卡片贴合手机。" else "每条签名验证通过后才计入进度。")
+        Sub(if (interrupted) "卡片移开太快或连接中断，已完成的签名进度已安全保留。" else if (state.cardMode) "请保持卡片稳稳贴在手机背面，不要移动。" else "正在逐条验证并安全生成签名。")
         Spacer(Modifier.height(8.dp))
         if (!interrupted) RoundIllustration("▣")
         if (interrupted) SubtleCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
-                Text("签名进度", fontSize = 13.sp, color = Mid)
+                Text("已签名进度", fontSize = 13.sp, color = Mid)
                 Text(if (progress == null) "等待核对" else "${progress.completed} / ${progress.total}", fontSize = 14.sp, color = Ink)
             }
         } else {
-            Text(if (progress != null) "已验证 ${progress.completed} / ${progress.total} 条签名" else "正在核对当前账户并等待已验证的签名…",
+            Text(if (progress != null) "已完成 ${progress.completed} / ${progress.total} 条签名" else "正在核对钱包账户并安全生成签名…",
                 Modifier.fillMaxWidth(), fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Tiny("请稍候，完成后会显示二维码。", center = true)
+            Tiny("请稍候，完成后将出示已签交易二维码。", center = true)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (progress != null && progress.total in 1u..8u) PhaseSteps(progress.completed.toInt(), progress.total.toInt())
                 else Box(Modifier.width(96.dp)) {
@@ -64,7 +64,7 @@ import org.oms.signer.ui.Mark
                 HintCard(it)
             }
             Spacer(Modifier.height(4.dp))
-            Tiny("只能在当前会话中继续。重新授权时会核对当前账户，只签未完成的输入。")
+            Tiny("点击下方按钮重新贴卡，只会继续签署未完成的条目。", center = true)
         }
     }
 }

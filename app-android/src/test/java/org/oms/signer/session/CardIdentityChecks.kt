@@ -309,7 +309,7 @@ private suspend fun openSatochip016Wallet(
     check(controller.state.value.satochipIdentityStatus == expectedStatus)
     if (registered) {
         check(controller.state.value.keycardMatchedRecord != null && !controller.state.value.keycardCanAcceptRisk)
-        controller.confirmCardIdentity()
+        check(controller.state.value.page == HostPage.ACCOUNT)
     } else {
         check(controller.state.value.keycardCanAcceptRisk && !controller.state.value.keycardVerifiedKey.isNullOrBlank())
         controller.acceptUnknownCardRisk()

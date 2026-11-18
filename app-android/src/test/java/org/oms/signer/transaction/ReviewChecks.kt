@@ -39,12 +39,12 @@ fun main()=runBlocking {
                 if(name=="NORMAL-4_multi_input") check(!view.feeVerified && warnings.contains("unverified_input_amounts"))
                 else if(name=="two-inputs" || name=="payment-and-change") check(view.feeVerified)
                 val facts=org.oms.signer.ui.transaction.reviewFacts(view)
-                val feeLabel=if(view.feeVerified) "手续费" else "声明手续费（未核验）"
+                val feeLabel=if(view.feeVerified) "网络手续费" else "电脑申报手续费（未核验）"
                 val rateLabel=if(view.feeVerified) "估算费率" else "估算费率（未核验）"
                 check(facts.contains(feeLabel to "${view.feeSat} sat")){name}
                 check(facts.contains(rateLabel to "${view.feeRate} sat/vB")){name}
-                check(facts.contains("输入 / 输出" to "${view.inputCount} / ${view.outputCount}")){name}
-                if(view.lockTime!=0u)check(facts.contains("nLockTime" to view.lockTime.toString())){name}
+                check(facts.contains("输入 / 输出笔数" to "${view.inputCount} / ${view.outputCount}")){name}
+                if(view.lockTime!=0u)check(facts.contains("时间锁 (nLockTime)" to view.lockTime.toString())){name}
                 for(payment in view.payments)check(Regex("[0-9]+\\.[0-9]{8}").matches(payment.amountBtc))
             } else {
                 try{tx.review();error("rejected external case accepted: $name")}
@@ -125,7 +125,7 @@ fun main()=runBlocking {
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
     val unverifiedReview=checkNotNull(compatHost.state.value.review)
     check(!unverifiedReview.feeVerified)
-    check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first=="声明手续费（未核验）" })
+    check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first=="电脑申报手续费（未核验）" })
     compatHost.confirmAndSign(unverifiedReview.sessionId,unverifiedReview.transactionId);idle(compatHost)
     withTimeout(5000){while(compatHost.state.value.page!=HostPage.SIGNED_QR)delay(1)}
     compatHost.discardTransaction();idle(compatHost)

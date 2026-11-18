@@ -106,22 +106,32 @@ internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.l
             }
             KeycardManageStage.STATE -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!state.keycardResetIntent && card != null && !card.hasWallet) {
+                        val step = when {
+                            !card.hasIdentity -> 1
+                            !card.pinSet -> 2
+                            else -> 3
+                        }
+                        KeycardSetupStepHint(step)
+                    }
                     if (card == null) {
                         BigMark(Mark.ALERT)
                         CardInstruction("没有读到卡片状态。", center = true)
                     } else if (!card.hasIdentity) {
                         BigMark(Mark.ALERT)
-                        CardInstruction("未发现卡片身份；PIN 和钱包状态暂时无法判断。", center = true)
-                        HintCard("只有主 Applet 返回预期的身份缺失状态、IdentApplet 正常且没有返回证书时，才允许写入一次身份。", fontSize = 16.sp)
+                        CardInstruction("这张卡片还没有写入卡片识别码，暂时无法判断 PIN 和钱包状态。", center = true)
+                        HintCard("请先点击下方「初始化身份」，为卡片生成专属卡片识别码，随后再设置 PIN 码和钱包。",
+                            details = listOf("仅当这是一张全新的空白卡片、尚未写入过卡片识别信息时，才可以写入一次。"),
+                            fontSize = 15.sp)
                     } else {
                         BigMark(Mark.OK)
-                        CardInstruction("已识别的卡片身份", center = true)
-                        Tiny("身份公钥 ${identityHint(card.identityPublicKey)}，仅用于辨认", center = true)
-                        Tiny("PIN：${if (card.pinSet) "已设置" else "未设置"}　钱包：${if (card.hasWallet) "已有" else "没有"}", center = true)
-                        Tiny("恢复出厂：${if (card.factoryReset) "卡片声明支持" else "卡片未声明支持"}", center = true)
+                        CardInstruction("已识别的卡片", center = true)
+                        Tiny("卡片识别码 ${identityHint(card.identityPublicKey)}，仅用于辨认实体卡", center = true)
+                        Tiny("PIN 码：${if (card.pinSet) "已设置" else "未设置"}　钱包：${if (card.hasWallet) "已有" else "未创建"}", center = true)
+                        Tiny("恢复出厂：${if (card.factoryReset) "支持" else "卡片声明不支持"}", center = true)
                         if (view.pendingReset) {
                             HintCard("上次恢复出厂的结果未知。请先贴同一张卡只读核查，再决定是否使用这张卡。",
-                                kind = HintKind.DANGER, fontSize = 16.sp)
+                                kind = HintKind.DANGER, fontSize = 15.sp)
                         }
                     }
                 }

@@ -188,7 +188,7 @@ internal class WordEntryControls(
             state.wordCount > 0 && state.editingWord == null,
             session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
             session::selectWord, session::popWord),
-        words, if (state.wordsRejected) "校验和不正确，已清除全部已输入的词。请核对备份后重新输入。" else null,
+        words, if (state.wordsRejected) "单词拼写或顺序有误（未通过校验）。为防泄露，已清空刚才的输入，请对照备份从第 1 个词重新输入。" else null,
         foot = {
             if (controls.complete && controls.pendingTarget == null) {
                 Primary("确认并校验", enabled = !state.busy, onClick = session::confirmWords)
@@ -257,12 +257,12 @@ internal class WordEntryControls(
 /** K4: passphrase is an explicit step; skipping submits an empty passphrase. */
 @Composable internal fun PassphraseChoice(state: HostState, session: SessionController) {
     Page {
-        Sub("密码短语会创建不同的钱包。恢复钱包时，需要使用相同的密码短语。")
-        Tiny("请妥善保管密码短语，遗忘后无法找回对应的钱包。", center = true)
-        ModeCard("不使用", "继续使用助记词钱包", enabled = !state.busy, icon = "○") {
+        Sub("密码短语相当于在助记词之外加一把隐藏锁，会生成完全不同的钱包。")
+        HintCard("注意：它不是日常解锁 PIN 码！绝大多数用户不需要设置密码短语；一旦遗忘，即使拥有完整助记词也无法找回资产。", kind = HintKind.WARNING)
+        ModeCard("不使用密码短语（推荐大多数用户）", "仅凭 12 或 24 个助记词即可管理钱包", enabled = !state.busy, accented = true, icon = "○") {
             session.choosePassphrase(ByteArray(0))
         }
-        ModeCard("输入密码短语", "使用已有的密码短语", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
+        ModeCard("输入密码短语（高级用户）", "使用已有或自定义的额外密码短语", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
     }
 }
 
@@ -325,10 +325,10 @@ internal class PassphraseKeys(
         if (maxWidth < 450.dp * LocalDensity.current.fontScale) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Segmented(listOf("小写", "大写"), if (tab < 2) tab else -1) { tab = it }
-                Segmented(listOf("数字与符号", "Unicode 码点"), if (tab >= 2) tab - 2 else -1) { tab = it + 2 }
+                Segmented(listOf("数字与符号", "高级字符"), if (tab >= 2) tab - 2 else -1) { tab = it + 2 }
             }
         } else {
-            Segmented(listOf("小写", "大写", "数字与符号", "Unicode 码点"), tab) { tab = it }
+            Segmented(listOf("小写", "大写", "数字与符号", "高级字符"), tab) { tab = it }
         }
     }
     when (tab) {
@@ -380,16 +380,14 @@ internal class PassphraseKeys(
 /** K6: the fingerprint is the only seed-derived value shown; the user must compare it against their records. */
 @Composable internal fun FingerprintConfirm(state: HostState, session: SessionController) {
     Page(foot = {
-        Primary("一致，继续", enabled = !state.busy, onClick = session::confirmFingerprint)
+        Primary("指纹一致，继续", enabled = !state.busy, onClick = session::confirmFingerprint)
         Quiet("不一致，返回检查", enabled = !state.busy, onClick = session::beginImport)
     }) {
-        Sub("请与备份记录或桌面钱包中的指纹核对。")
-        Spacer(Modifier.height(24.dp))
-        Fingerprint(state.fingerprint ?: "")
-        Tiny("主密钥指纹", center = true)
+        Sub("就像核对银行卡尾号一样，请确认下方 8 位钱包指纹与电脑观察钱包或备份记录完全一致。")
+        Spacer(Modifier.height(16.dp))
+        FingerprintBadgeCard(state.fingerprint ?: "", sourceLabel = if (state.passphraseUsed) "已使用密码短语" else null)
         Spacer(Modifier.height(8.dp))
-        Tiny("确认一致后，继续设置账户。", center = true)
-        if (state.passphraseUsed) Tiny("已使用密码短语", center = true)
+        Tiny("确认一致后，下一步将选择地址格式并进入钱包。", center = true)
     }
 }
 

@@ -23,9 +23,9 @@ fun checkMultisigUi(test: Instrumentation) {
     entry.pushWord(3u)
     entry.finishWords()
     test.runOnMainSync { host.acceptScannedSeed(entry) }
-    ui.click("不使用")
+    ui.click("不使用密码短语（推荐大多数用户）")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.FINGERPRINT }
-    ui.click("一致，继续")
+    ui.click("指纹一致，继续")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ACCOUNT }
     UiSnapshots.capture(test, "issue70-single-options")
     ui.click("多签")
@@ -33,7 +33,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("继续")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-before")
-    ui.seek("尚未导入描述符，无法完整验证钱包")
+    ui.seek("尚未导入多签配置，暂无法完整验证找零与归属")
     ui.seek("导入描述符")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
@@ -42,7 +42,7 @@ fun checkMultisigUi(test: Instrumentation) {
     check(host.state.value.accountExport?.text == cosigner)
     ui.click("完成")
     ui.click("扫描交易")
-    ui.seek("无法完整验证交易")
+    ui.seek("尚未导入多签配置")
     UiSnapshots.capture(test, "issue70-risk-confirmation")
     ui.click("导入描述符")
     check(host.state.value.page == HostPage.POLICY_SCAN)
@@ -55,13 +55,13 @@ fun checkMultisigUi(test: Instrumentation) {
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
     UiSnapshots.capture(test, "issue70-review-unverified")
-    ui.seek("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
-    ui.seek("输入 0 · 钱包归属未验证")
-    ui.seek("部分输入不含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。")
-    ui.seek("疑似找零 · 未验证；仍按付款展示")
+    ui.seek("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
+    ui.seek("输入 1 · 钱包归属未验证")
+    ui.seek("部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。")
+    ui.seek("疑似找零（未验证，仍按对外转出展示）")
     check(host.state.value.review?.change?.isEmpty() == true)
     ui.scrollToBottom()
-    ui.onScreen("有限验证：未导入钱包描述符，无法确认完整钱包策略及找零归属。所有输出均按对外付款展示。")
+    ui.onScreen("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
     check(host.state.value.signProgress?.completed == 2u)
@@ -78,7 +78,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("确认多签钱包")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-verified")
-    ui.seek("钱包描述符已验证")
+    ui.seek("多签钱包配置已验证")
     ui.click("显示钱包地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
     check(host.state.value.addressRows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })
@@ -89,7 +89,7 @@ fun checkMultisigUi(test: Instrumentation) {
         host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    ui.seek("✓ 钱包策略已验证")
+    ui.seek("✓ 多签钱包策略已验证")
     ui.scrollToBottom()
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }

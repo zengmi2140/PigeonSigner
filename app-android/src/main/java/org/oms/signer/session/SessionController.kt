@@ -208,6 +208,7 @@ data class HostState(
     val cardIdentify: CardIdentifyView? = null,
     /** The entry process hands a chosen action to the session process instead of starting it locally. */
     val pendingSessionLaunch: CardEntryAction? = null,
+    val cardManagementMenu: Boolean = false,
     val cardInitFinished: Boolean = false,
     val startupRiskAcknowledged: Boolean = false,
     val startupRiskSavePending: Boolean = false,
@@ -360,7 +361,7 @@ class SessionController(
         if (closing || nativeSessionStarted || !state.value.connectivity.offline || !state.value.startupRiskAcknowledged) return
         cardModel = model
         cardVersionResolved = identified || model == CardModel.KEYCARD4
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, pendingSessionLaunch = null) }
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
     /**
@@ -376,6 +377,7 @@ class SessionController(
             cardVersionResolved = true
         }
         update { it.copy(page = if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME,
+            cardManagementMenu = false,
             cardInitFinished = initializationFinished, error = null, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
@@ -435,7 +437,7 @@ class SessionController(
         if (!available() || state.value.page != HostPage.CARD_TYPES) return
         cardModel = CardModel.SATOCHIP_V0_12
         cardVersionResolved = false
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, pendingSessionLaunch = null, error = null) }
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null, error = null) }
     }
 
     fun showCardActions(model: CardModel) {
@@ -443,15 +445,31 @@ class SessionController(
         if (!available() || state.value.page != HostPage.CARD_TYPES || model != CardModel.KEYCARD4) return
         cardModel = model
         cardVersionResolved = true
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, pendingSessionLaunch = null, error = null) }
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null, error = null) }
+    }
+
+    fun showCardManagementMenu() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_ACTIONS) return
+        update { it.copy(cardManagementMenu = true, cardInitFinished = false) }
+    }
+
+    fun backFromCardManagementMenu() {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.CARD_ACTIONS || !state.value.cardManagementMenu) return
+        update { it.copy(cardManagementMenu = false) }
     }
 
     /** The version page is only a fallback after identification failed, so back leaves the card flow. */
     fun backFromCardActions() {
         checkOwner()
         if (!available() || state.value.page != HostPage.CARD_ACTIONS) return
+        if (state.value.cardManagementMenu) {
+            update { it.copy(cardManagementMenu = false) }
+            return
+        }
         cardAttemptGate.invalidate()
-        update { it.copy(page = HostPage.CARD_TYPES, cardIdentify = null, pendingSessionLaunch = null) }
+        update { it.copy(page = HostPage.CARD_TYPES, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
     /** The manual version page only appears after a failed identification; back returns to it. */
@@ -1386,7 +1404,7 @@ class SessionController(
                 page = HostPage.REJECTED,
                 review = null,
                 reviewConfirmed = false,
-                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过 core 核验"),
+                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
             ) }
             else -> endSession()
         }
@@ -2238,10 +2256,14 @@ class SessionController(
                     }
                 } else null
                 keycardProbe = probe
-                update { it.copy(keycardIdentityStatus = if (verifyOnly) probe.issuerStatus() else probe.status(),
+                val status = if (verifyOnly) probe.issuerStatus() else probe.status()
+                update { it.copy(keycardIdentityStatus = status,
                     keycardVerifiedKey = authentikeyHex(key), keycardMatchedRecord = matched,
                     keycardCanAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
                     cardWaitingForTap = false) }
+                if (!verifyOnly && status == KeycardIdentityStatus.REGISTERED) {
+                    confirmProbe(acceptUnknownRisk = false)
+                }
             }
             return
         }
@@ -2365,8 +2387,9 @@ class SessionController(
                     }
                 } else null
                 satochipProbe = probe
+                val status = probe.status()
                 update { it.copy(
-                    satochipIdentityStatus = probe.status(),
+                    satochipIdentityStatus = status,
                     keycardIdentityStatus = null,
                     keycardVerifiedKey = key?.let(::authentikeyHex),
                     keycardMatchedRecord = matched,
@@ -2374,6 +2397,9 @@ class SessionController(
                     cardWaitingForTap = false,
                     cardMessage = null,
                 ) }
+                if (!verifyOnly && status == SatochipIdentityStatus.REGISTERED) {
+                    confirmProbe(acceptUnknownRisk = false)
+                }
             }
             return
         }

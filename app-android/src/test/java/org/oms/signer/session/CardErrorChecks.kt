@@ -27,7 +27,7 @@ fun main() {
         val message = hostErrorMessage(expected, CardModel.SATOCHIP_V0_12)
         check(message.isNotBlank()) { expected.name }
         if (expected == HostError.CARD_UNINITIALIZED) {
-            check(message == "卡片尚未初始化，或准备流程未完成。请先通过“初始化卡片”完成设置与种子注入，再重新建立钱包；本次无法继续签名。")
+            check(message == "卡片尚未完成初始化。请先前往「卡片管理 → 初始化卡片」设置 PIN 码并写入助记词，再回来使用。")
         }
         check(!Regex("(?i)\\b0x[0-9a-f]{2,}\\b").containsMatchIn(message)) { expected.name }
         check(!Regex("\\b[0-9]+\\s*(次|tries)\\b").containsMatchIn(message)) { expected.name }
@@ -49,14 +49,14 @@ fun main() {
     check(cardEntryMessage(NfcAvailability.DISABLED, null)?.contains("NFC 已关闭") == true)
     check(cardEntryMessage(NfcAvailability.ENABLED, null) == null)
     check(cardNfcMessage(NfcReaderStatus.UNAVAILABLE) != cardNfcMessage(NfcReaderStatus.NFC_DISABLED))
-    check(cardNfcMessage(NfcReaderStatus.UNSUPPORTED_TAG).contains("通道已关闭"))
+    check(cardNfcMessage(NfcReaderStatus.UNSUPPORTED_TAG).contains("连接已关闭"))
 
     val disclosure = cardTrustDisclosure(CardModel.SATOCHIP_V0_12)
     check(disclosure[0].contains("卡内保管私钥"))
     check(disclosure[0].contains("审核交易"))
     check(disclosure[1].contains("响应没有 MAC"))
     check(disclosure[1].contains("不能据此声称双向认证"))
-    check(disclosure[1].contains("第一次贴卡时卡片身份未经认证"))
+    check(disclosure[1].contains("第一次贴卡时卡片识别信息未经认证"))
     check(disclosure.none { it.contains("已认证") || it.contains("独立保管") })
     check(cardErrorAction(HostError.INVALID_CARD_IDENTITY)?.kind == CardErrorActionKind.END_SESSION)
     check(hostErrorMessage(HostError.INVALID_CARD_IDENTITY, CardModel.SATOCHIP_V0_12).contains("不会接受新的卡片身份"))

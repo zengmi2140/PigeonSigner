@@ -43,14 +43,14 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     val ui = UiActions(test)
     UiSnapshots.capture(test, "keycard-registry-list")
     ui.click("核验其他卡")
-    ui.seek("首次贴卡")
+    ui.seek("贴卡核验")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "接受风险并选择账户") == null)
     ui.click("返回")
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
     val label = "卡片 ${KeycardRecord(key).fingerprint}，来自独立备份 · 查看完整公钥"
     ui.click(label)
-    ui.seek("完整身份公钥")
+    ui.seek("完整卡片识别公钥")
     ui.click("导出身份备份")
     ui.await { host.state.value.page == HostPage.KEYCARD_BACKUP && host.state.value.keycardBackupText == REGISTRY_BACKUP }
     ui.seek("卡片身份备份二维码")
@@ -78,7 +78,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     UiSnapshots.capture(test, "keycard-registry-confirm")
     check(registry.read().none { it.key.contentEquals(key) })
     ui.click("确认来源可信并贴卡")
-    ui.seek("首次贴卡")
+    ui.seek("贴卡核验")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     ui.await { nfc.discover != null }
     val malformed = ResetUiChannel()

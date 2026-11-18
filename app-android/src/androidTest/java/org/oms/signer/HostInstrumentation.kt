@@ -178,7 +178,7 @@ open class HostInstrumentation : Instrumentation() {
                 await { val s = current.session.state.value; !s.busy && s.wordCount == 12 }
                 typedClick(current, "确认并校验")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "输入密码短语")
+                typedClick(current, "输入密码短语（高级用户）")
                 await { current.session.state.value.page == HostPage.PASSPHRASE }
                 typedClick(current, "键 a")
                 await { current.session.state.value.passphraseLength == 1 }
@@ -191,7 +191,7 @@ open class HostInstrumentation : Instrumentation() {
                 typedClick(current, "键 5")
                 typedClick(current, "键 !")
                 await { current.session.state.value.passphraseLength == 3 }
-                typedClick(current, "Unicode 码点")
+                typedClick(current, "高级字符")
                 typedClick(current, "码点 D")
                 typedClick(current, "码点 8")
                 typedClick(current, "码点 0")
@@ -204,14 +204,14 @@ open class HostInstrumentation : Instrumentation() {
                 await { current.session.state.value.passphraseLength == 0 }
                 typedClick(current, "返回选择")
                 await { current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "不使用")
+                typedClick(current, "不使用密码短语（推荐大多数用户）")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.FINGERPRINT }
-                runOnMainSync { check(current.session.state.value.fingerprint == "73c5da0a") }
+                runOnMainSync { check(current.session.state.value.fingerprint == "73c5da0a" && !current.session.state.value.passphraseUsed) }
                 await { hasText("73c5da0a") }
-                await { hasText("未使用 passphrase") }
+                await { hasText("核对钱包指纹") }
                 }
                 val expectedAddress = typedMatrix(current)
-                typedClick(current, "一致，继续")
+                typedClick(current, "指纹一致，继续")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.ACCOUNT }
                 check(current.session.state.value.wallet == null)
                 typedClick(current, "继续")
