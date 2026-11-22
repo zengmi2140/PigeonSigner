@@ -660,7 +660,7 @@ class CardInitFlow internal constructor(
         }
     }
 
-    /** Validation runs only on the user's request; Rust clears the words itself when the checksum fails. */
+    /** Validation runs only on the user's request; a bad checksum keeps entered backup words for positional editing. */
     fun confirmBackupWords() {
         if (!ready(CardInitStage.BACKUP_WORDS) || view.enteredWords != view.wordCount ||
             view.editingPosition != null || view.pendingWordCount != null) return
@@ -674,12 +674,13 @@ class CardInitFlow internal constructor(
             }
         }) { result ->
             result.onSuccess { valid ->
-                backupWords?.wipe()
                 if (valid) {
+                    backupWords?.wipe()
                     closePrefix()
                     publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, notice = null))
                 } else {
-                    publish(view.copy(enteredWords = 0, prefixLength = 0, inputRevision = view.inputRevision + 1,
+                    prefix?.clear()
+                    publish(view.copy(prefixLength = 0, inputRevision = view.inputRevision + 1,
                         notice = CardInitNotice(CardInitProblem.INVALID_CHECKSUM)))
                 }
             }.onFailure(::stop)
@@ -1678,7 +1679,7 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
 internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (notice.problem) {
     CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请结束会话后重试。"
     CardInitProblem.BACKUP_MISMATCH -> "输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。"
-    CardInitProblem.INVALID_CHECKSUM -> "词数或校验和不正确，已清除已输入的词。请核对备份后重新输入。"
+    CardInitProblem.INVALID_CHECKSUM -> "助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。"
     CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
     CardInitProblem.INVALID_CODEPOINT -> "不是有效的 Unicode 码点，请重新输入。"
     CardInitProblem.INVALID_PASSPHRASE -> "密码短语编码无效，请使用内置键盘重新输入。"

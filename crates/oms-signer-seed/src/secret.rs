@@ -555,7 +555,7 @@ mod tests {
     }
 
     #[test]
-    fn import_checksum_failure_wipes_words_but_keeps_target() {
+    fn import_checksum_failure_keeps_words_for_edit_and_wipes_on_clear_or_close() {
         let mut entry = SeedImport::new();
         entry.begin_words(12).expect("12 words");
         // First BIP39 vector (indices 0 x11, 3) with the checksum bit of the last word flipped.
@@ -566,9 +566,39 @@ mod tests {
             entry.finish_words(),
             Err(crate::ImportError::Seed(SeedError::InvalidChecksum))
         ));
-        assert_eq!(entry.word_count(), 0);
+        assert_eq!(entry.word_count(), 12);
         assert_eq!(entry.word_target(), 12);
-        assert!(entry.words.storage_is_zero());
+        assert_eq!(entry.word_at(11).expect("last slot kept"), 3 ^ 1);
         assert_eq!(entry.stage(), crate::ImportStage::EnteringWords);
+
+        // Fixing only the mistyped slot lets validation pass without re-entering all words.
+        entry.replace_word(11, 3).expect("replace mistyped slot");
+        entry.finish_words().expect("corrected checksum passes");
+        assert_eq!(entry.stage(), crate::ImportStage::AwaitingPassphrase);
+
+        // Explicit clear, target switch, and close still zeroize storage completely.
+        let mut cleared = SeedImport::new();
+        cleared.begin_words(12).expect("12 words");
+        for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3 ^ 1] {
+            cleared.push_word(index).expect("in range");
+        }
+        assert!(matches!(
+            cleared.finish_words(),
+            Err(crate::ImportError::Seed(SeedError::InvalidChecksum))
+        ));
+        cleared.clear_words().expect("clear");
+        assert_eq!(cleared.word_count(), 0);
+        assert!(cleared.words.storage_is_zero());
+
+        for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3 ^ 1] {
+            cleared.push_word(index).expect("in range");
+        }
+        cleared.begin_words(24).expect("switch target wipes");
+        assert_eq!(cleared.word_count(), 0);
+        assert!(cleared.words.storage_is_zero());
+
+        cleared.push_word(7).expect("word");
+        cleared.close();
+        assert!(cleared.words.storage_is_zero());
     }
 }

@@ -188,7 +188,7 @@ internal class WordEntryControls(
             state.wordCount > 0 && state.editingWord == null,
             session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
             session::selectWord, session::popWord),
-        words, if (state.wordsRejected) "单词拼写或顺序有误（未通过校验）。为防泄露，已清空刚才的输入，请对照备份从第 1 个词重新输入。" else null,
+        words, if (state.wordsRejected) "助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。" else null,
         foot = {
             if (controls.complete && controls.pendingTarget == null) {
                 Primary("确认并校验", enabled = !state.busy, onClick = session::confirmWords)

@@ -81,7 +81,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     }
     val cardWallet = java.util.Arrays.asList(
         "卡片钱包，此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。",
-        "卡片钱包，手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时助记词模式不受影响）。",
+        "卡片钱包，手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时使用模式不受影响）。",
         "卡片钱包，贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）",
     ).firstOrNull { ui.find(test.uiAutomation.rootInActiveWindow, it) != null }
         ?: error("no card wallet entry; visible: ${visibleText(test.uiAutomation.rootInActiveWindow)}")
@@ -137,7 +137,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val host=activity.session
     ui.await{activity.hasWindowFocus()}
-    ui.click("临时助记词，临时导入助记词或扫 SeedQR，退出应用即自动清空")
+    ui.click("临时使用，临时导入助记词或扫 SeedQR，退出即自动清空")
     ui.click("输入助记词")
     ui.await{host.state.value.page==HostPage.WORDS}
     UiSnapshots.capture(test,"07-word-entry-initial")
@@ -159,9 +159,9 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
     test.sendStatus(1,Bundle().apply{putString("word_layout","PASS: 12/24 grid scroll, stable visible keyboard and candidates, no instructional text; no mnemonic entered")})
     test.runOnMainSync{host.requestEnd()}
-    ui.seek("要结束本次使用吗？")
+    ui.seek("清空并退出？")
     UiSnapshots.capture(test,"31-end-session")
-    ui.click("结束并返回")
+    ui.click("清空并退出")
     android.os.SystemClock.sleep(15000)
     error("word layout process survived shutdown")
 }

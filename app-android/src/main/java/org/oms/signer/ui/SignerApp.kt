@@ -297,6 +297,7 @@ internal fun SignerApp(
                     Text("测试网模式 · Signet", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
                 }
             }
+            val exitCopy = org.oms.signer.session.sessionExitCopy(state)
             TopBar(
                 title = if (paused || gated || state.error != null) null else settingsPage?.title ?: barTitle(state, session.selectedCardModel),
                 showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
@@ -304,6 +305,7 @@ internal fun SignerApp(
                 connectivity = state.connectivity,
                 home = settingsPage == null && state.page == HostPage.HOME && !paused && !gated && state.error == null,
                 showEnd = inSession && !paused,
+                endLabel = exitCopy.topBarLabel,
                 busy = state.busy,
                 onBack = { if (settingsPage != null) returnFromSettings() else back() },
                 onEnd = session::requestEnd,
@@ -389,16 +391,12 @@ internal fun SignerApp(
                     // The page underneath keeps its camera/QR state; cover it so it cannot be used.
                     Box(Modifier.fillMaxSize().background(PaperColor))
                     Sheet(onDismiss = session::keepSession) {
-                        Title("退出当前钱包并清空内存？")
-                        Sub(when (state.page) {
-                            HostPage.CARD_RESET -> "将停止重置卡片并返回。已发送给卡片的指令无法撤销；如结果未知，请保留助记词备份并重新检查卡片。"
-                            HostPage.CARD_INIT -> "将清空本次临时输入的信息并返回。" + CARD_INIT_CANCEL_NOTE
-                            else -> "退出后将自动擦除本次载入的临时数据，并返回首页。"
-                        })
+                        Title(exitCopy.sheetTitle)
+                        Sub(exitCopy.sheetBody)
                         if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
                             HintCard(cardResetOutcomeMessage(it.outcome))
                         }
-                        Primary("结束并返回") {
+                        Primary(exitCopy.confirmLabel) {
                             if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
                         }
                         Quiet("继续使用", onClick = session::keepSession)
@@ -470,7 +468,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
 }
 
 @Composable private fun TopBar(
-    title: String?, showBack: Boolean, connectivity: Connectivity, home: Boolean, showEnd: Boolean, busy: Boolean,
+    title: String?, showBack: Boolean, connectivity: Connectivity, home: Boolean, showEnd: Boolean, endLabel: String, busy: Boolean,
     onBack: () -> Unit, onEnd: () -> Unit, onInfo: () -> Unit,
 ) {
     val offline = connectivity.offline
@@ -502,16 +500,17 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
             }
             if (showEnd) TextButton(onClick = onEnd,
                 modifier = Modifier.height(48.dp).semantics { contentDescription = "结束会话" },
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("结束", fontSize = 13.sp, color = Mid) }
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) { Text(endLabel, fontSize = 13.sp, color = Mid, maxLines = 1) }
             else if (!home) Spacer(Modifier.size(12.dp))
         }
         if (title != null) Box(
-            Modifier.align(Alignment.Center).height(48.dp).fillMaxWidth().padding(horizontal = 82.dp),
+            Modifier.align(Alignment.Center).height(48.dp).fillMaxWidth().padding(horizontal = 96.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(title, Modifier.fillMaxWidth(),
                 fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, color = DeepInk,
-                maxLines = 1, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
@@ -694,7 +693,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             enabled = !state.busy, appIcon = IconKind.SIGN) {
             session.showCardTools()
         }
-        ModeCard("临时助记词", "临时导入助记词或扫 SeedQR，退出应用即自动清空",
+        ModeCard("临时使用", "临时导入助记词或扫 SeedQR，退出即自动清空",
             enabled = !state.busy, appIcon = IconKind.SEED) {
             if (startSession == null) session.beginImport() else startSession(SessionAction.IMPORT)
         }

@@ -1,16 +1,25 @@
 package org.oms.signer.ui.transaction
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,25 +30,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.PaymentDestination
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.ui.AirmailRed
+import org.oms.signer.ui.DeepInk
+import org.oms.signer.ui.Disabled
+import org.oms.signer.ui.DisabledText
 import org.oms.signer.ui.HintCard
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.Ghost
@@ -47,17 +67,64 @@ import org.oms.signer.ui.GroupedAddress
 import org.oms.signer.ui.Ink
 import org.oms.signer.ui.Line
 import org.oms.signer.ui.LocalPageScroll
+import org.oms.signer.ui.LocalReducedMotion
 import org.oms.signer.ui.Mark
 import org.oms.signer.ui.Mid
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PaperWhite
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Quiet
+import org.oms.signer.ui.Soft
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
 import org.oms.signer.ui.Sheet
+
+internal const val SLIDE_CONFIRM_THRESHOLD = 0.85f
+
+internal fun reviewReachedBottom(bodyLaidOut: Boolean, scrollValue: Int, maxValue: Int): Boolean =
+    bodyLaidOut && (maxValue == 0 || (maxValue != Int.MAX_VALUE && scrollValue >= maxValue - 10))
+
+internal fun reviewCanConfirm(busy: Boolean, hasScrolledToBottom: Boolean): Boolean =
+    !busy && hasScrolledToBottom
+
+internal fun reviewHasRiskWarning(review: ReviewSnapshot, unverifiedMultisig: Boolean): Boolean =
+    !review.feeVerified || unverifiedMultisig || review.warnings.isNotEmpty()
+
+/** Pure state tracker for slide-to-confirm gesture threshold and snap-back behavior. */
+internal class SlideConfirmTracker(val threshold: Float = SLIDE_CONFIRM_THRESHOLD) {
+    var progress: Float = 0f
+        private set
+    var confirmed: Boolean = false
+        private set
+
+    fun onDrag(enabled: Boolean, deltaFraction: Float): Float {
+        if (!enabled || confirmed) return progress
+        progress = (progress + deltaFraction).coerceIn(0f, 1f)
+        return progress
+    }
+
+    fun onRelease(enabled: Boolean): Boolean {
+        if (!enabled || confirmed) {
+            if (!confirmed) progress = 0f
+            return false
+        }
+        return if (progress >= threshold) {
+            confirmed = true
+            progress = 1f
+            true
+        } else {
+            progress = 0f
+            false
+        }
+    }
+
+    fun reset() {
+        progress = 0f
+        confirmed = false
+    }
+}
 
 /** Presentation only. Amounts, categories, warnings and fee formatting come from core. */
 fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList {
@@ -77,8 +144,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
     LaunchedEffect(review.transactionId, pageScroll) {
         snapshotFlow {
-            bodyLaidOut && (pageScroll.maxValue == 0 || (pageScroll.maxValue != Int.MAX_VALUE &&
-                pageScroll.value >= pageScroll.maxValue - 10))
+            reviewReachedBottom(bodyLaidOut, pageScroll.value, pageScroll.maxValue)
         }.collect { reachedBottom ->
             if (reachedBottom) {
                 hasScrolledToBottom = true
@@ -86,19 +152,20 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         }
     }
 
-    val canConfirm = !state.busy && hasScrolledToBottom
+    val canConfirm = reviewCanConfirm(state.busy, hasScrolledToBottom)
+    val risky = reviewHasRiskWarning(review, state.unverifiedMultisigScan)
 
     key(review.transactionId) {
     Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = if (state.unverifiedMultisigScan) {{
         HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
     }} else null, foot = {
-        Primary(
-            "确认并签名",
+        SlideToConfirm(
+            label = "向右滑动确认并签名 ➔",
             enabled = canConfirm,
-            description = if (canConfirm) "确认并签名" else "请向下滚动查看完整内容后再确认并签名"
-        ) {
-            session.confirmAndSign(review.sessionId, review.transactionId)
-        }
+            risky = risky,
+            description = if (canConfirm) "确认并签名" else "请向下滚动查看完整内容后再确认并签名",
+            onConfirm = { session.confirmAndSign(review.sessionId, review.transactionId) },
+        )
         if (!hasScrolledToBottom && pageScroll.maxValue > 0) {
             Tiny("↓ 向下滚动查看完整内容后确认", center = true)
         }
@@ -162,6 +229,132 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         }
         Tiny("请核对全部收款地址、金额与风险提示后再签名。")
     }
+    }
+}
+
+@Composable private fun SlideToConfirm(
+    label: String,
+    enabled: Boolean,
+    risky: Boolean,
+    description: String,
+    onConfirm: () -> Unit,
+) {
+    val tracker = remember { SlideConfirmTracker() }
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val reducedMotion = LocalReducedMotion.current
+    val shape = RoundedCornerShape(14.dp)
+    val thumbSize = 48.dp
+    val trackPadding = 4.dp
+
+    LaunchedEffect(enabled) {
+        if (!enabled && !tracker.confirmed) {
+            tracker.reset()
+            progress.snapTo(0f)
+        }
+    }
+
+    val trackBg = when {
+        !enabled -> Disabled
+        risky -> Color(0xfffbe9e7)
+        else -> Soft
+    }
+    val trackBorder = when {
+        !enabled -> Line
+        risky -> AirmailRed
+        else -> Line
+    }
+    val fillBg = when {
+        !enabled -> Color.Transparent
+        risky -> AirmailRed.copy(alpha = 0.22f)
+        else -> DeepInk.copy(alpha = 0.14f)
+    }
+    val thumbBg = when {
+        !enabled -> DisabledText.copy(alpha = 0.55f)
+        risky -> AirmailRed
+        else -> DeepInk
+    }
+    val labelColor = when {
+        !enabled -> DisabledText
+        risky -> AirmailRed
+        else -> Ink
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(shape)
+            .background(trackBg)
+            .border(if (enabled && risky) 1.5.dp else 1.dp, trackBorder, shape)
+            .semantics(mergeDescendants = true) {
+                contentDescription = description
+                if (!enabled) disabled()
+                onClick(label = description) {
+                    if (!enabled || tracker.confirmed) false else {
+                        tracker.onDrag(true, 1f)
+                        if (tracker.onRelease(true)) {
+                            scope.launch { progress.snapTo(1f) }
+                            onConfirm()
+                            true
+                        } else false
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val density = LocalDensity.current
+        val maxSlidePx = with(density) { (maxWidth - thumbSize - trackPadding * 2).toPx().coerceAtLeast(1f) }
+        val dragState = rememberDraggableState { delta ->
+            if (!enabled || tracker.confirmed) return@rememberDraggableState
+            val next = tracker.onDrag(true, delta / maxSlidePx)
+            scope.launch { progress.snapTo(next) }
+        }
+        val fillWidth = with(density) { ((progress.value * maxSlidePx) + thumbSize.toPx() + trackPadding.toPx() * 2).toDp() }
+        if (progress.value > 0f) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .clip(shape)
+                    .background(fillBg)
+                    .fillMaxWidth(fraction = (fillWidth / maxWidth).coerceIn(0f, 1f)),
+            )
+        }
+        Text(
+            label,
+            modifier = Modifier.align(Alignment.Center).padding(start = 36.dp, end = 12.dp),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = labelColor,
+            maxLines = 1,
+        )
+        Box(
+            modifier = Modifier
+                .padding(trackPadding)
+                .offset { IntOffset((progress.value * maxSlidePx).roundToInt(), 0) }
+                .size(thumbSize)
+                .clip(RoundedCornerShape(10.dp))
+                .background(thumbBg)
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    enabled = enabled && !tracker.confirmed,
+                    onDragStopped = {
+                        if (tracker.onRelease(enabled)) {
+                            scope.launch { progress.snapTo(1f) }
+                            onConfirm()
+                        } else {
+                            scope.launch {
+                                if (reducedMotion) progress.snapTo(0f)
+                                else progress.animateTo(0f, animationSpec = tween(durationMillis = 200))
+                            }
+                        }
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("➔", color = PaperWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

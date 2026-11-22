@@ -20,24 +20,39 @@ fun checkTypedSession() = runBlocking {
     var session = SessionController(true, dispatcher, { exited = true })
     suspend fun idle() = withTimeout(5000) { while (session.state.value.busy) delay(1) }
 
-    // A: a full 24-word entry waits for confirmation; a bad checksum then clears it in place.
+    // A: a full 24-word entry waits for confirmation; a bad checksum keeps words for positional editing
+    // and wipes the display buffer once cleared or accepted.
     session.beginImport(); idle()
     session.startWords(24, words); idle()
-    for (index in 0 until 24) { session.selectWord(0); idle() }
+    for (index in 0 until 24) { session.selectWord(if (index == 0) 1 else 0); idle() }
     check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 24) { "entry was validated before confirmation" }
     session.selectWord(5); idle()
     check(session.state.value.wordCount == 24 && session.displayedWord(23) == 0) { "a full entry accepted another word" }
     val rejectedDisplay = privateBuffer(session, "shownWords")
     session.confirmWords(); idle()
-    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 0 && session.state.value.wordsRejected)
-    check(rejectedDisplay.all { it == 0.toByte() } && session.displayedWord(0) == -1)
+    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 24 && session.state.value.wordsRejected)
+    check(rejectedDisplay.any { it != 0.toByte() } && session.displayedWord(0) == 1 && session.displayedWord(23) == 0)
+    session.resetWords(); idle()
+    check(session.state.value.wordCount == 0 && rejectedDisplay.all { it == 0.toByte() } && session.displayedWord(0) == -1)
 
-    // B: twelve identical words fail the checksum the same way.
+    // B: twelve words with a bad checksum stay editable in place and pass after fixing the 12th word.
     session.beginImport(); idle()
     session.startWords(12, words); idle()
-    for (index in 0 until 12) { session.selectWord(0); idle() }
+    for (index in 0 until 11) { session.selectWord(0); idle() }
+    session.selectWord(1); idle()
+    val twelveDisplay = privateBuffer(session, "shownWords")
     session.confirmWords(); idle()
-    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 0 && session.state.value.wordsRejected)
+    check(session.state.value.page == HostPage.WORDS && session.state.value.wordCount == 12 && session.state.value.wordsRejected)
+    check(twelveDisplay.any { it != 0.toByte() } && session.displayedWord(11) == 1)
+    session.editWord(11)
+    check(!session.state.value.wordsRejected && session.state.value.editingWord == 11)
+    session.selectWord(3); idle()
+    check(session.displayedWord(11) == 3 && session.state.value.wordCount == 12)
+    session.confirmWords(); idle()
+    check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && twelveDisplay.all { it == 0.toByte() })
+    check(session.displayedWord(0) == -1)
+    session.choosePassphrase(byteArrayOf()); idle()
+    check(session.state.value.page == HostPage.FINGERPRINT && session.state.value.fingerprint == "73c5da0a")
 
     // E: positional corrections show what Rust holds; switching the count asks first and clears everything.
     session.beginImport(); idle()

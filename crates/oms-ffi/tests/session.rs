@@ -248,12 +248,24 @@ fn seed_entry_supports_word_count_switch_and_positional_edits() {
 }
 
 #[test]
-fn seed_entry_checksum_failure_clears_words() {
+fn seed_entry_checksum_failure_keeps_words_for_correction() {
     let entry = SeedEntry::new();
     for _ in 0..12 {
         entry.push_word(0).unwrap();
     }
     assert_eq!(entry.finish_words(), Err(SessionError::InvalidChecksum));
-    assert_eq!(entry.word_count(), Ok(0));
-    assert_eq!(entry.word_at(0), Err(SessionError::InvalidPosition));
+    assert_eq!(entry.word_count(), Ok(12));
+    assert_eq!(entry.word_at(11), Ok(0));
+    entry.replace_word(11, 3).unwrap();
+    entry.finish_words().unwrap();
+    assert!(matches!(entry.step(), Ok(oms_ffi::ImportStep::Passphrase)));
+
+    let cleared = SeedEntry::new();
+    for _ in 0..12 {
+        cleared.push_word(0).unwrap();
+    }
+    assert_eq!(cleared.finish_words(), Err(SessionError::InvalidChecksum));
+    cleared.clear_words().unwrap();
+    assert_eq!(cleared.word_count(), Ok(0));
+    assert_eq!(cleared.word_at(0), Err(SessionError::InvalidPosition));
 }

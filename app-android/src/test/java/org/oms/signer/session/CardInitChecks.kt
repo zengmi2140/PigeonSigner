@@ -117,7 +117,7 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
     override fun finishWords() {
         finishes++
         if (words.size != target) throw CardInitException.InvalidWordCount()
-        if (checksumFails) { words.clear(); throw CardInitException.InvalidChecksum() }
+        if (checksumFails) throw CardInitException.InvalidChecksum()
     }
     override fun wordCount() = words.size
     override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
@@ -684,12 +684,14 @@ private fun backupEntryPaths(words: List<String>) {
     check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 12)
     val rejected = checkNotNull(backupDisplayBuffer(rig.flow))
     rig.flow.confirmBackupWords(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 0 && rig.view.notice?.problem == CardInitProblem.INVALID_CHECKSUM)
-    check(entry.words.isEmpty() && rejected.all { it == 0.toByte() } && rig.flow.backupWord(0) == -1)
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 12 && rig.view.notice?.problem == CardInitProblem.INVALID_CHECKSUM)
+    check(entry.words.size == 12 && rejected.any { it != 0.toByte() } && rig.flow.backupWord(0) == 0 && rig.flow.backupWord(11) == 33)
+    // Fixing the mistyped slot in place clears the error and succeeds without re-entering all 12 words.
     entry.checksumFails = false
-    rig.enterWord(5); rig.flow.undoWord(); rig.host.drain()
-    check(rig.view.enteredWords == 0 && rejected.all { it == 0.toByte() })
-    for (position in 0 until 12) rig.enterWord(position * 3)
+    rig.flow.editBackupWord(11)
+    check(rig.view.editingPosition == 11 && rig.view.notice == null)
+    rig.enterWord(33)
+    check(rig.view.enteredWords == 12 && rig.view.editingPosition == null)
     val accepted = checkNotNull(backupDisplayBuffer(rig.flow))
     rig.flow.confirmBackupWords(); rig.host.drain()
     check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && accepted.all { it == 0.toByte() } && backupDisplayBuffer(rig.flow) == null)

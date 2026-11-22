@@ -72,6 +72,26 @@ fun main()=runBlocking {
     val review=checkNotNull(host.state.value.review)
     check(review.feeSat==5000uL && review.payments.single().amountBtc=="0.01000000")
     check(review.change.single().amountBtc=="0.98995000")
+    // Slide-to-confirm scroll gate, drag threshold (>= 0.85), snap-back, and risk-warning checks.
+    check(!org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = false, scrollValue = 0, maxValue = 0))
+    check(org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 0, maxValue = 0))
+    check(!org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 100, maxValue = 500))
+    check(org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 492, maxValue = 500))
+    check(!org.oms.signer.ui.transaction.reviewCanConfirm(busy = false, hasScrolledToBottom = false))
+    check(!org.oms.signer.ui.transaction.reviewCanConfirm(busy = true, hasScrolledToBottom = true))
+    check(org.oms.signer.ui.transaction.reviewCanConfirm(busy = false, hasScrolledToBottom = true))
+    val slider = org.oms.signer.ui.transaction.SlideConfirmTracker()
+    slider.onDrag(enabled = false, deltaFraction = 1.0f)
+    check(slider.progress == 0f && !slider.onRelease(enabled = false) && !slider.confirmed) { "disabled slider must not move or trigger" }
+    slider.onDrag(enabled = true, deltaFraction = 0.50f)
+    check(slider.progress == 0.50f && !slider.onRelease(enabled = true) && slider.progress == 0f && !slider.confirmed) { "partial slide must snap back" }
+    slider.onDrag(enabled = true, deltaFraction = 0.84f)
+    check(!slider.onRelease(enabled = true) && slider.progress == 0f && !slider.confirmed) { "slide below 85% threshold must snap back" }
+    slider.onDrag(enabled = true, deltaFraction = 0.85f)
+    check(slider.onRelease(enabled = true) && slider.confirmed && slider.progress == 1f) { "slide at 85% threshold must confirm" }
+    check(!slider.onRelease(enabled = true)) { "confirmed slider must not trigger twice" }
+    check(!org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = false))
+    check(org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = true))
     host.confirmReview(review.sessionId,review.transactionId+1u)
     check(!host.state.value.reviewConfirmed)
     host.confirmReview(review.sessionId,review.transactionId);idle()
@@ -125,6 +145,7 @@ fun main()=runBlocking {
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
     val unverifiedReview=checkNotNull(compatHost.state.value.review)
     check(!unverifiedReview.feeVerified)
+    check(org.oms.signer.ui.transaction.reviewHasRiskWarning(unverifiedReview, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first=="电脑申报手续费（未核验）" })
     compatHost.confirmAndSign(unverifiedReview.sessionId,unverifiedReview.transactionId);idle(compatHost)
     withTimeout(5000){while(compatHost.state.value.page!=HostPage.SIGNED_QR)delay(1)}

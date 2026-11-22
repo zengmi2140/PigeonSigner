@@ -387,7 +387,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 HintCard("请确认卡片来自可信渠道，并在无人旁观的私密环境中完成初始化。",
                     details = listOf(
                         "本应用支持官方卡与自行烧录的开源卡片（不验证硬件出厂证书）。",
-                        "设置 PIN 码成功后，应用会提示你将这张卡保存为本机常用卡，防止后续步骤被调包。",
+                        "设置 PIN 码成功后，应用会提示你将这张卡保存为已登记卡片，防止后续步骤被调包。",
                     ),
                     kind = HintKind.INFO, fontSize = 15.sp)
                 view.lockedIdentityHex?.let { hex ->

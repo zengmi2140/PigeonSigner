@@ -109,7 +109,7 @@ internal enum class SettingsPage(val title: String) {
                 UsageStepCard(
                     step = "2",
                     title = "2 · 选择钱包方式",
-                    body = "硬件卡片通过贴卡签名，日常私钥不离开卡片；临时助记词只在本次使用期间载入内存，退出即自动清空。",
+                    body = "硬件卡片通过贴卡签名，日常私钥不离开卡片；临时使用模式只在本次会话载入助记词，退出即自动清空。",
                 )
                 UsageStepCard(
                     step = "3",

@@ -57,7 +57,7 @@ fun checkPermissionEntry(test: Instrumentation) {
         ui.click("画面正常，开始使用")
         ui.await { host.state.value.page == HostPage.HOME }
     }
-    ui.click("临时助记词")
+    ui.click("临时使用")
 }
 
 fun checkPermissionSession(test: Instrumentation) {

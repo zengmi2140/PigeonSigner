@@ -307,13 +307,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 Sub("这是不是你本人准备并信任的 $modelLabel 卡片？")
                 val riskText = when {
                     keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE ->
-                        "此卡使用测试证书且尚未在本机登记。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包主指纹无误后可登记为本机常用卡。"
+                        "此卡使用测试证书且尚未在本机登记。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包指纹无误后可保存为已登记卡片。"
                     keycard ->
-                        "此卡签发者未经本机验证（本应用不内置出厂 CA 自动放行）且尚未登记。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包主指纹无误后可登记为本机常用卡。"
+                        "此卡签发者未经本机验证（本应用不内置出厂 CA 自动放行）且尚未登记。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包指纹无误后可保存为已登记卡片。"
                     satochip012Unregistered ->
-                        "Satochip 0.12 受协议限制须先验证 PIN 才能读取芯片身份（首次 PIN 会在尚未认证对端身份的通道中发送）。请确认这是你本人准备的卡片且周围无中继或可疑读卡设备；核对钱包主指纹无误后可登记为本机常用卡。"
+                        "Satochip 0.12 受协议限制须先验证 PIN 才能读取芯片身份（首次 PIN 会在尚未认证对端身份的通道中发送）。请确认这是你本人准备的卡片且周围无中继或可疑读卡设备；核对钱包指纹无误后可保存为已登记卡片。"
                     else ->
-                        "这台手机尚未登记这张 $modelLabel 卡片（无出厂硬件证书链）。请确认这是你本人持有或亲手准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包主指纹无误后可登记为本机常用卡。"
+                        "这台手机尚未登记这张 $modelLabel 卡片（无出厂硬件证书链）。请确认这是你本人持有或亲手准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包指纹无误后可保存为已登记卡片。"
                 }
                 HintCard(riskText, kind = if (satochip012Unregistered) HintKind.DANGER else HintKind.WARNING)
                 val techDetails = buildList {

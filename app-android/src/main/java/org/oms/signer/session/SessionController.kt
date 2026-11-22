@@ -1691,7 +1691,7 @@ class SessionController(
                 wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
         }
     }
-    /** Validation runs only on the user's request; Rust clears the words itself when the checksum fails. */
+    /** Validation runs only on the user's request; a bad checksum keeps entered words for positional editing. */
     fun confirmWords() {
         checkOwner()
         val current = state.value
@@ -1705,12 +1705,13 @@ class SessionController(
                 false
             }
         }) { valid ->
-            shownWords?.wipe()
             if (valid) {
+                shownWords?.wipe()
                 prefix?.close(); prefix = null
                 update { it.copy(page = HostPage.PASSPHRASE_CHOICE, wordsRejected = false) }
             } else {
-                update { it.copy(wordCount = 0, wordsRejected = true, prefixLength = 0, inputRevision = it.inputRevision + 1) }
+                prefix?.clear()
+                update { it.copy(wordsRejected = true, prefixLength = 0, inputRevision = it.inputRevision + 1) }
             }
         }
     }

@@ -893,14 +893,26 @@ fn backup_entry_supports_word_count_switch_and_positional_edits() {
 }
 
 #[test]
-fn backup_entry_checksum_failure_clears_words() {
+fn backup_entry_checksum_failure_keeps_words_for_correction() {
     let entry = CardInitBackupEntry::new();
     for _ in 0..12 {
         entry.push_word(0).expect("word");
     }
     assert_eq!(entry.finish_words(), Err(CardInitError::InvalidChecksum));
-    assert_eq!(entry.word_count(), Ok(0));
-    assert_eq!(entry.word_at(0), Err(CardInitError::InvalidPosition));
+    assert_eq!(entry.word_count(), Ok(12));
+    assert_eq!(entry.word_at(11), Ok(0));
+    entry.replace_word(11, 3).expect("replace last word");
+    entry.finish_words().expect("corrected checksum passes");
+    assert!(matches!(entry.step(), Ok(ImportStep::Passphrase)));
+
+    let cleared = CardInitBackupEntry::new();
+    for _ in 0..12 {
+        cleared.push_word(0).expect("word");
+    }
+    assert_eq!(cleared.finish_words(), Err(CardInitError::InvalidChecksum));
+    cleared.clear_words().expect("clear");
+    assert_eq!(cleared.word_count(), Ok(0));
+    assert_eq!(cleared.word_at(0), Err(CardInitError::InvalidPosition));
 }
 
 #[derive(Default)]

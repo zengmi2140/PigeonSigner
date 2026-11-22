@@ -58,10 +58,7 @@ fn malformed_words_and_passphrase_can_be_corrected_before_confirmation() {
         entry.push_word(0).unwrap();
     }
     assert!(entry.finish_words().is_err());
-    assert_eq!(entry.word_count(), 0);
-    for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] {
-        entry.push_word(index).unwrap();
-    }
+    assert_eq!(entry.word_count(), 12);
     entry.pop_word().unwrap();
     entry.push_word(3).unwrap();
     entry.finish_words().unwrap();
@@ -272,11 +269,12 @@ fn invalid_positions_counts_and_steps_are_rejected_without_changing_entry() {
 }
 
 #[test]
-fn completed_entry_waits_and_wrong_checksum_clears_it() {
+fn completed_entry_waits_and_wrong_checksum_keeps_words_for_correction() {
     let (mut indices, _, _) = official_indices()
         .into_iter()
         .find(|(indices, _, _)| indices.len() == 24)
         .unwrap();
+    let expected_last = *indices.last().unwrap();
     let mut entry = SeedImport::new();
     entry.begin_words(24).unwrap();
     // The lowest bit of the last word belongs to the checksum, so flipping it must fail.
@@ -289,6 +287,10 @@ fn completed_entry_waits_and_wrong_checksum_clears_it() {
         entry.finish_words(),
         Err(ImportError::Seed(SeedError::InvalidChecksum))
     ));
-    assert_eq!((entry.word_count(), entry.word_target()), (0, 24));
+    assert_eq!((entry.word_count(), entry.word_target()), (24, 24));
     assert_eq!(entry.stage(), ImportStage::EnteringWords);
+    assert_eq!(entry.word_at(23).unwrap(), expected_last ^ 1);
+    entry.replace_word(23, expected_last).unwrap();
+    entry.finish_words().unwrap();
+    assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
 }

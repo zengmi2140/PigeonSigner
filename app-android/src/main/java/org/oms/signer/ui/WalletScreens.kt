@@ -94,9 +94,9 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("钱包主指纹", Modifier.weight(1f), color = Color(0xffb7c2d2), fontSize = 12.sp)
+                Text("钱包指纹", Modifier.weight(1f), color = Color(0xffb7c2d2), fontSize = 12.sp)
                 Text(
-                    if (state.cardMode) cardSessionLabel(session.selectedCardModel) else "临时助记词",
+                    if (state.cardMode) cardSessionLabel(session.selectedCardModel) else "临时使用",
                     Modifier.weight(1f),
                     color = Color(0xffb7c2d2),
                     fontSize = 12.sp,
@@ -186,7 +186,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("✓ 已认出常用卡（识别码 ${matchedCard.fingerprint}）· 可先移开卡片",
+                Text("✓ 已认出已登记卡片（${matchedCard.displayName}）· 可先移开卡片",
                     fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = OfflineGreen)
             }
         }

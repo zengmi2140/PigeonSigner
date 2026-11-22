@@ -483,7 +483,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 @Composable internal fun FingerprintBadgeCard(
     fingerprint: String,
     sourceLabel: String? = null,
-    caption: String = "钱包主指纹（8 位核验码）",
+    caption: String = "钱包指纹（8 位核验码）",
 ) {
     Column(
         Modifier

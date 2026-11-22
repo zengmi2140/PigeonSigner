@@ -101,7 +101,7 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
 internal fun hostErrorMessage(error: HostError, model: CardModel): String = when (error) {
     HostError.KEYCARD_RESET_PENDING -> "存在上次重置未核实的记录，或记录无法读取。请先进入「卡片工具 → 初始化新卡」或「重置卡片」贴卡只读核查。"
     HostError.INVALID_WORD -> "选择的单词无效或词数已满，请重新选择。"
-    HostError.INVALID_CHECKSUM -> "助记词数量或校验有误，已清空输入。请对照备份重新输入。"
+    HostError.INVALID_CHECKSUM -> "助记词校验和无效。请对照你的纸质备份检查后重试。"
     HostError.INVALID_PASSPHRASE -> "密码短语格式无效，请使用内置键盘重新输入。"
     HostError.INVALID_CODEPOINT -> "不是有效的字符编号，请重新输入。"
     HostError.INVALID_ACCOUNT -> "账户编号无效，请输入 0 到 2147483647 之间的整数。"
@@ -111,7 +111,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.INVALID_PIN -> if (model == CardModel.KEYCARD4)
         "PIN 码格式有误，输入已清除；请输入 6 位数字。"
         else "PIN 码格式有误，输入已清除；请输入 4 到 16 位数字。"
-    HostError.FINGERPRINT_MISMATCH -> "钱包主指纹与预期不符，未建立钱包。请核对助记词备份后重试。"
+    HostError.FINGERPRINT_MISMATCH -> "钱包指纹与预期不符，未建立钱包。请核对助记词备份后重试。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> if (model == CardModel.KEYCARD4)
         "这张 Keycard 还没有创建钱包，本次未发送 PIN 码。请先前往「卡片工具 → 初始化新卡」设置钱包。"
@@ -133,7 +133,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
 
 internal fun cardEntryMessage(availability: NfcAvailability, model: CardModel?): String? = when (availability) {
     NfcAvailability.NO_HARDWARE -> cardModeUnavailableMessage(model)
-    NfcAvailability.DISABLED -> "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时助记词模式不受影响）。"
+    NfcAvailability.DISABLED -> "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时使用模式不受影响）。"
     NfcAvailability.ENABLED -> null
 }
 

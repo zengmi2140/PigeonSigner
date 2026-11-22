@@ -97,13 +97,9 @@ impl SeedImport {
         if self.words.len() != self.words.target() {
             return Err(SeedError::InvalidWordCount.into());
         }
-        if let Err(error) = on_secret_thread(|| self.words.to_mnemonic().map(drop))? {
-            // Clearing here makes "a failed check leaves no words" independent of the shell.
-            if error == SeedError::InvalidChecksum {
-                self.words.clear();
-            }
-            return Err(error.into());
-        }
+        // Keep entered words on checksum failure so the user can correct a mistyped slot in place;
+        // words are still wiped on clear_words, target switch (begin_words), completion, close, or drop.
+        on_secret_thread(|| self.words.to_mnemonic().map(drop))??;
         self.stage = ImportStage::AwaitingPassphrase;
         Ok(())
     }
