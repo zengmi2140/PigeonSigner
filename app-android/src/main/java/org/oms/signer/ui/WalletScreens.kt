@@ -82,6 +82,29 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
 @Composable internal fun WalletScreen(state: HostState, session: SessionController) {
     val wallet = state.wallet ?: return
     val policyRequired = wallet.accountType.isMultisig && wallet.descriptor.isEmpty()
+    if (state.enrollingWallet) {
+        Page(foot = {
+            if (state.enrollmentAccount != null) {
+                Primary("保存为常用钱包", enabled = !state.busy, onClick = session::saveWalletEnrollment)
+            }
+            Ghost("仅本次临时使用（不保存）", enabled = !state.busy, onClick = session::keepWalletTemporary)
+        }) {
+            Title(if (policyRequired) "建立多签钱包" else "核对钱包账户")
+            SubtleCard {
+                KeyValue("网络", walletNetworkLabel(wallet.network), mono = false)
+                KeyValue("地址类型", accountTypeName(wallet.accountType), mono = false)
+                KeyValue("钱包指纹", state.fingerprint.orEmpty().uppercase(java.util.Locale.ROOT))
+                KeyValue("派生路径", wallet.path)
+                state.enrollmentAccount?.let { KeyValue("账户 xpub", it.accountXpub) }
+                state.receiveAddress?.let { KeyValue("收款地址 0", it) }
+            }
+            if (policyRequired) {
+                ListRow(IconKind.QR, "显示本方公钥二维码", onClick = session::showAccountQr)
+                ListRow(IconKind.SCAN, "扫码导入多签配置", onClick = session::showMultisigScanner)
+            }
+        }
+        return
+    }
     var showRisk by remember(wallet) { mutableStateOf(false) }
     Page(foot = {
         Primary("扫描交易", enabled = !state.busy) {
@@ -161,8 +184,9 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
     val firstSelection = state.accountSelection != null
     val types = state.accountSelection?.types ?: wallet?.accountTypes ?: return
     val network = wallet?.network ?: state.homeNetwork
-    val initialAccount = wallet?.account ?: 0u
-    val initialType = wallet?.accountType ?: AccountType.P2WPKH
+    val fixed = state.accountSelection?.fixedAccount
+    val initialAccount = fixed ?: wallet?.account ?: 0u
+    val initialType = if (fixed != null) AccountType.P2WSH else wallet?.accountType ?: AccountType.P2WPKH
     var account by remember(initialAccount) { mutableStateOf(initialAccount) }
     var kind by remember(initialType) { mutableStateOf(initialType) }
     var multisig by remember(initialType) { mutableStateOf(initialType.isMultisig) }
@@ -190,7 +214,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
                     fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = OfflineGreen)
             }
         }
-        if (firstSelection) {
+        if (firstSelection && fixed == null) {
             Segmented(listOf("单签", "多签"), if (multisig) 1 else 0, enabled = !state.busy) { tab ->
                 val selected = tab == 1
                 if (selected != multisig) {
@@ -200,7 +224,8 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
             Spacer(Modifier.height(4.dp))
         }
-        Sub("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
+        if (fixed != null) Sub("按已扫描的多签配置读取账户 #$fixed。")
+        else Sub("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
         if (!firstSelection && wallet != null) {
             Spacer(Modifier.height(8.dp))
             SubtleCard {
@@ -234,7 +259,8 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             }
         }
         Spacer(Modifier.height(10.dp))
-        if (legacy) Tiny("传统多签固定使用 m/45h。") else {
+        if (fixed != null) KeyValue("账户编号", "#$fixed", mono = false)
+        else if (legacy) Tiny("传统多签固定使用 m/45h。") else {
             SubtleCard {
                 Row(
                     Modifier.fillMaxWidth()

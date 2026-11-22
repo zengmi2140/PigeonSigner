@@ -206,18 +206,24 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 "已设置 PIN 码，尚未写入钱包助记词。"
             else -> "尚未设置 PIN 码与钱包助记词。"
         }
+        val canInitialize = !state.temporaryCard && state.accountSelection?.fixedAccount == null &&
+            !session.hasImportedEnrollmentPolicy()
         Page(foot = {
-            Primary(
-                if (blankGuide.keycardPendingReset) "前往贴卡只读核查" else "开始初始化",
-                enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
-            ) {
-                session.startInitFromBlankCard(words)
+            if (canInitialize) {
+                Primary(
+                    if (blankGuide.keycardPendingReset) "前往贴卡只读核查" else "开始初始化",
+                    enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
+                ) { session.startInitFromBlankCard(words) }
             }
-            Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+            Ghost(if (canInitialize) "取消" else "返回", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
             BigMark(Mark.OK)
             Title("发现未初始化新卡")
-            Sub("检测到这是一张尚未初始化的 $familyName 新卡，是否立即开始初始化？")
+            Sub(when {
+                !canInitialize -> "这张 $familyName 卡还没有钱包。请返回，从添加钱包或卡片工具初始化。"
+                state.enrollingWallet -> "检测到这是一张尚未初始化的 $familyName 新卡，是否立即初始化并创建钱包？"
+                else -> "检测到这是一张尚未初始化的 $familyName 新卡，是否立即开始初始化？"
+            })
             SubtleCard {
                 KeyValue("卡片型号", cardSessionLabel(blankGuide.model), mono = false)
                 KeyValue("当前状态", stageSummary, mono = false)
@@ -474,8 +480,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     var cardLabel by remember(state.cardIdentityKey, defaultLabel) { mutableStateOf(defaultLabel) }
     Page(foot = {
-        Primary(if (!unknown) "一致，进入钱包" else "继续使用此钱包",
+        val singleEnrollment = state.enrollingWallet && reference?.firstReceiveAddress != null
+        Primary(if (singleEnrollment) "保存为常用钱包" else if (!unknown) "一致，进入钱包" else "继续使用此钱包",
             enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
+        if (state.enrollingWallet) {
+            Ghost("仅本次临时使用（不保存）", enabled = !state.busy, onClick = session::confirmTemporaryCardWallet)
+        }
         if (state.canRegisterCardOnFingerprint && !state.cardRegisteredNotice) {
             Ghost("确认指纹无误，登记为本机卡片",
                 enabled = !state.busy && normalizeCardLabel(cardLabel) != null) {
@@ -498,7 +508,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             reference?.let {
                 KeyValue("派生路径", it.path)
                 KeyValue("账户 xpub", it.xpub)
-                if (unknown) {
+                if (unknown || state.enrollingWallet) {
                     it.firstReceiveAddress?.let { address -> KeyValue("收款地址 0", address) }
                 }
             }

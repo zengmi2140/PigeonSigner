@@ -8,6 +8,12 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
+import org.oms.signer.bindings.SeedEntry
+import org.oms.signer.bindings.inspectMultisig
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.ContinuationInterceptor
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -100,6 +106,68 @@ private suspend inline fun <reified T : Throwable> expectFailure(noinline operat
     check(error is T) { "Expected ${T::class.simpleName}, got ${error?.javaClass}" }
 }
 
+private suspend fun seedEnrollmentChecks(
+    dispatcher: CoroutineDispatcher,
+    imported: String,
+    registry: WalletProfileStartup,
+) {
+    var exited = false
+    var clean = false
+    val controller = SessionController(true, dispatcher, { exited = true },
+        onSessionClosed = { cleaned, _, _ -> clean = cleaned })
+    suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+    controller.selectHomeNetwork(AppNetwork.SIGNET)
+    controller.configureEnrollment(enroll = true, temporary = false, policy = imported)
+    controller.beginSeedEnrollment()
+    idle()
+    controller.showSeedScanner()
+    val candidate = SeedEntry()
+    repeat(11) { candidate.pushWord(0u) }
+    candidate.pushWord(3u)
+    candidate.finishWords()
+    controller.acceptScannedSeed(candidate)
+    controller.choosePassphrase(byteArrayOf())
+    idle()
+    check(controller.state.value.page == HostPage.POLICY_REVIEW) { controller.state.value }
+    controller.confirmMultisig()
+    idle()
+    check(controller.state.value.enrollmentAccount?.multisigDescriptor == imported)
+    check(controller.takeEnrollmentResult() == null && !exited)
+    controller.saveWalletEnrollment()
+    withTimeout(5000) { while (!exited) delay(1) }
+    val result = checkNotNull(controller.takeEnrollmentResult())
+    check(clean && result.binding == WalletSignerBinding.SeedOnDemand && result.validate(AppNetwork.SIGNET))
+    check(controller.state.value.page == HostPage.ENDED && controller.state.value.wallet == null)
+    check(controller.takeEnrollmentResult() == null)
+    registry.add(profile("助记词多签", result.account, result.binding))
+    check(registry.state.value.profiles.single().signerBinding == WalletSignerBinding.SeedOnDemand)
+
+    exited = false
+    val temporary = SessionController(true, dispatcher, { exited = true })
+    suspend fun idleTemporary() = withTimeout(5000) { while (temporary.state.value.busy) delay(1) }
+    temporary.selectHomeNetwork(AppNetwork.BITCOIN)
+    temporary.configureEnrollment(enroll = true, temporary = false, policy = null)
+    temporary.beginSeedEnrollment()
+    check(temporary.state.value.page == HostPage.ACCOUNT)
+    temporary.applyAccountSelection(0u, AccountType.P2WPKH)
+    idleTemporary()
+    temporary.showSeedScanner()
+    val temporarySeed = SeedEntry()
+    repeat(11) { temporarySeed.pushWord(0u) }
+    temporarySeed.pushWord(3u)
+    temporarySeed.finishWords()
+    temporary.acceptScannedSeed(temporarySeed)
+    temporary.choosePassphrase(byteArrayOf())
+    idleTemporary()
+    check(temporary.state.value.enrollmentAccount?.network == AppNetwork.BITCOIN)
+    temporary.keepWalletTemporary()
+    temporary.saveWalletEnrollment()
+    check(!exited && temporary.state.value.enrollmentAccount == null && temporary.state.value.page == HostPage.WALLET)
+    temporary.endSession()
+    withTimeout(5000) { while (!exited) delay(1) }
+    check(temporary.takeEnrollmentResult() == null && registry.state.value.profiles.size == 1)
+}
+
 fun main() = runBlocking {
     val file = ProfileFile()
     val crypto = ProfileCrypto()
@@ -113,6 +181,42 @@ fun main() = runBlocking {
         AppNetwork.SIGNET, AccountType.P2WSH, "m/48h/1h/0h/2h", "73C5DA0A",
         original.substringAfter("73c5da0a/48h/1h/0h/2h]").substringBefore("/"), original,
     ))
+
+    val inspected = inspectMultisig(AppNetwork.SIGNET, original, byteArrayOf())
+    val mainnet = PublicWalletAccount(
+        AppNetwork.BITCOIN, AccountType.P2WPKH, "m/84h/0h/0h", "73C5DA0A",
+        org.oms.signer.bindings.SeedEntry().use { seed ->
+            repeat(11) { seed.pushWord(0u) }
+            seed.pushWord(3u)
+            seed.finishWords()
+            val fingerprint = seed.choosePassphraseClearing(byteArrayOf())
+            seed.confirmWithType(fingerprint, AppNetwork.BITCOIN, 0u, AccountType.P2WPKH).use {
+                it.confirmedProfileAccount().accountXpub
+            }
+        },
+        null,
+    )
+    check(inspected.matchProfiles(AppNetwork.SIGNET, listOf(first, multisig)) == listOf(multisig))
+    check(inspected.matchProfiles(AppNetwork.BITCOIN, listOf(multisig)).isEmpty())
+    check(inspected.matchProfiles(AppNetwork.SIGNET, listOf(multisig.copy(
+        account = multisig.account.copy(accountXpub = first.account.accountXpub),
+    ))).isEmpty())
+    check(inspected.bind(multisig).validate(AppNetwork.SIGNET))
+    check(!WalletEnrollmentResult(signet, card, initializedCard = true).validate(AppNetwork.BITCOIN))
+    val enrollmentStorage = ProfileFile()
+    val enrollmentAuth = ProfileAuth()
+    val enrollmentRegistry = WalletProfileStartup(WalletProfileRegistry(enrollmentStorage,
+        ProfileCrypto(), enrollmentAuth, { it == card }))
+    enrollmentRegistry.checkPresence()
+    seedEnrollmentChecks(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
+        inspected.descriptor, enrollmentRegistry)
+    check(enrollmentAuth.requested == 1)
+    enrollmentRegistry.add(profile("主网", mainnet))
+    enrollmentRegistry.add(first)
+    enrollmentRegistry.add(multisig)
+    check(enrollmentRegistry.state.value.profiles.filter { it.signerBinding == card }.map { it.account.network }.toSet() ==
+        setOf(AppNetwork.BITCOIN, AppNetwork.SIGNET))
+    check(enrollmentRegistry.state.value.profiles.count { it.signerBinding == card } == 3)
 
     val fresh = WalletProfileStartup(registry)
     fresh.checkPresence()

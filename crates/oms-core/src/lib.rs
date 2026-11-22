@@ -22,6 +22,7 @@ pub use qr::{
     DecodedPayload, MultiPartFormat, PartProgress, PolicyScanEvent, PolicyScanner, PsbtScanner,
     QrCodec, QrCodecError, QrFrameSink, QrLimits, QrScanner, ScanError, ScanEvent,
 };
+pub use wallet::multisig::{ImportedMultisig, PolicyCosigner, inspect_multisig};
 pub use wallet::{
     ADDRESS_LOOKUP_LIMIT, AccountExport, AccountType, AddressCheck, AddressLookup, Chain,
     CurrentWallet, Network, WalletError, account_path, bip84_account_path, read_master_fingerprint,

@@ -63,6 +63,8 @@ import org.oms.signer.session.CardErrorActionKind
 import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
+import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.KeycardRecord
 import org.oms.signer.session.cardResetOutcomeMessage
 import org.oms.signer.session.CARD_INIT_CANCEL_NOTE
 import org.oms.signer.session.CardInitStage
@@ -120,6 +122,14 @@ internal fun SignerApp(
     startSession: ((SessionAction) -> Unit)? = null,
     walletProfileState: WalletProfileStartupState? = null,
     onWalletProfileAction: (WalletProfileAction) -> Unit = {},
+    startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)? = null,
+    pendingEnrollment: WalletEnrollmentResult? = null,
+    cardRecords: List<KeycardRecord>? = null,
+    enrollmentSaving: Boolean = false,
+    enrollmentSaveError: String? = null,
+    onSaveEnrollment: (String, String?) -> Unit = { _, _ -> },
+    onCancelEnrollment: () -> Unit = {},
+    onConfirmImportedEnrollment: (WalletEnrollmentResult) -> Unit = {},
     sessionWaiting: Boolean = false,
     sessionClosing: Boolean = false,
     sessionNotice: String? = null,
@@ -284,6 +294,9 @@ internal fun SignerApp(
         }
     }
     val gated = !state.connectivity.offline && state.page in entryPages
+    val workbenchHome = startWorkbenchSession != null && state.page == HostPage.HOME &&
+        state.startupRiskAcknowledged && !gated && settingsPage == null &&
+        walletProfileState?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled, WalletProfileStage.Temporary)
     val profileGate = walletProfileState?.takeIf {
         state.page == HostPage.HOME && it.stage != WalletProfileStage.Disabled && it.stage != WalletProfileStage.Open
     }
@@ -300,7 +313,8 @@ internal fun SignerApp(
         Column(Modifier.fillMaxSize().background(PaperColor).statusBarsPadding().paperSurface().safeDrawingPadding()
             .then(if (showStartupRisk || sessionWaiting) Modifier.clearAndSetSemantics { } else Modifier)) {
             val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
-            if (network == AppNetwork.SIGNET && !paused && state.page !in setOf(HostPage.CARD_INIT, HostPage.CARD_RESET, HostPage.ENDED)) {
+            if (network == AppNetwork.SIGNET && !paused && (inSession || startWorkbenchSession == null) &&
+                state.page !in setOf(HostPage.HOME, HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.CARD_INIT, HostPage.CARD_RESET, HostPage.ENDED)) {
                 Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                     Text("测试网模式 · Signet", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
                 }
@@ -323,7 +337,7 @@ internal fun SignerApp(
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
             Box(Modifier.weight(1f)) {
                 when {
-                    paused -> Page {
+                    paused && !workbenchHome -> Page {
                         Title("请在前台单窗口使用")
                         Sub("秘密输入或钱包会话离开前台即结束。")
                     }
@@ -337,15 +351,25 @@ internal fun SignerApp(
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                     state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
+                    workbenchHome && pendingEnrollment != null -> SaveWalletProfile(
+                        pendingEnrollment, cardRecords, enrollmentSaving, enrollmentSaveError,
+                        onSaveEnrollment, onCancelEnrollment,
+                    )
+                    workbenchHome -> WalletWorkbench(
+                        walletProfileState?.profiles.orEmpty(), cardRecords,
+                        walletProfileState?.stage == WalletProfileStage.Temporary,
+                        nfcReader, nfcState.availability == NfcAvailability.ENABLED,
+                        visible && state.foreground && !sessionWaiting, cameraPermission, session,
+                        requireNotNull(startWorkbenchSession), { onWalletProfileAction(WalletProfileAction.ReturnToUnlock) },
+                        requestCamera, openSettings, onConfirmImportedEnrollment,
+                    )
                     profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                         WalletProfileGate(profileGate, onWalletProfileAction)
                     settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(
                         requireNotNull(settingsPage),
                         appVersion,
-                        state.homeNetwork,
                         state.strictFeeVerification,
                         !state.busy,
-                        session::selectHomeNetwork,
                         onStrictFeeVerification,
                         walletProfileState,
                         onWalletProfileAction,
@@ -355,17 +379,17 @@ internal fun SignerApp(
                         HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings) {
                             completeGuide()
                         }
-                        HostPage.HOME -> HomePage(state, session, nfcState.availability, startSession)
+                        HostPage.HOME -> Page { }
                         HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
                         HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
-                        HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession)
+                        HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession)
                         HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session, nfcState.availability)
                         HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session)
                         HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
                         HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
                         HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
-                        HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability)
-                        HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability)
+                        HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)
+                        HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> if (!state.keycardPinAllowed) {
@@ -399,6 +423,9 @@ internal fun SignerApp(
                         HostPage.ADDRESS_RESULT -> AddressResultScreen(state, session)
                         HostPage.ENDED -> EndedPage(state)
                     }
+                }
+                if (paused && workbenchHome) {
+                    Box(Modifier.fillMaxSize().background(PaperColor))
                 }
                 if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {
                     // The page underneath keeps its camera/QR state; cover it so it cannot be used.
@@ -472,12 +499,7 @@ private fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Walle
                     TextButton(onClick = { confirmRebuild = true }) { Text("清空并重建档案库") }
                 }
             }
-            WalletProfileStage.Temporary -> {
-                Title("临时使用")
-                Primary("导入助记词或 SeedQR") { onAction(WalletProfileAction.Skip) }
-                Ghost("返回工作台解锁") { onAction(WalletProfileAction.ReturnToUnlock) }
-            }
-            WalletProfileStage.Disabled, WalletProfileStage.Open -> Unit
+            WalletProfileStage.Temporary, WalletProfileStage.Disabled, WalletProfileStage.Open -> Unit
         }
         if (state.authenticationUnavailable) {
             Sub("系统认证暂不可用，请检查安全锁屏设置后重试。")
@@ -570,14 +592,6 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
-    }
-}
-
-@Composable internal fun NetworkSwitch(network: AppNetwork, enabled: Boolean, onNetwork: (AppNetwork) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(Soft).padding(2.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        NetworkSegment("主网", network == AppNetwork.BITCOIN, AirmailBlue, enabled) { onNetwork(AppNetwork.BITCOIN) }
-        NetworkSegment("Signet", network == AppNetwork.SIGNET, SignetOchre, enabled) { onNetwork(AppNetwork.SIGNET) }
     }
 }
 
@@ -729,35 +743,6 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun HomePage(
-    state: HostState,
-    session: SessionController,
-    nfc: NfcAvailability,
-    startSession: ((SessionAction) -> Unit)?,
-) {
-    Page(modifier = Modifier.paperSurface(), foot = {
-        if (state.cardInitFinished) {
-            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。点击「卡片钱包」即可贴卡签名。", kind = HintKind.INFO)
-        }
-    }) {
-        Spacer(Modifier.height(12.dp))
-        HomeMessenger()
-        Spacer(Modifier.height(12.dp))
-        ModeCard("卡片钱包", cardEntryMessage(nfc, null) ?: "贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED, accented = true, appIcon = IconKind.CARD) {
-            if (startSession == null) session.beginCardSign() else startSession(SessionAction.CARD_SIGN)
-        }
-        ModeCard("卡片工具", "已登记卡片、初始化新卡或重置卡片",
-            enabled = !state.busy, appIcon = IconKind.SIGN) {
-            session.showCardTools()
-        }
-        ModeCard("临时使用", "临时导入助记词或扫 SeedQR，退出即自动清空",
-            enabled = !state.busy, appIcon = IconKind.SEED) {
-            if (startSession == null) session.beginImport() else startSession(SessionAction.IMPORT)
-        }
-    }
-}
-
 @Composable private fun CardVersionPage(
     state: HostState,
     session: SessionController,
@@ -828,11 +813,24 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     }
 }
 
-@Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>, startSession: ((SessionAction) -> Unit)?) {
+@Composable private fun CardActionsPage(
+    state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>,
+    startSession: ((SessionAction) -> Unit)?,
+    startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)?,
+) {
+    var chooseNetwork by remember { mutableStateOf(false) }
+    BackHandler(chooseNetwork) { chooseNetwork = false }
+    if (chooseNetwork && startWorkbenchSession != null) {
+        NetworkChoice("选择初始化钱包网络", { network ->
+            chooseNetwork = false
+            startWorkbenchSession(SessionAction.CARD_INIT, network, null)
+        }, { chooseNetwork = false })
+        return
+    }
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     Page(foot = {
         if (state.cardInitFinished) {
-            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「卡片钱包」即可贴卡签名。", kind = HintKind.INFO)
+            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「添加钱包」即可贴卡建档。", kind = HintKind.INFO)
         }
     }) {
         cardEntryMessage(nfc, null)?.let { Sub(it) }
@@ -842,7 +840,9 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         }
         ModeCard("初始化新卡", "贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
             enabled = enabled, icon = "✳") {
-            if (startSession == null) session.beginAutoCardInit(wordList) else startSession(SessionAction.CARD_INIT)
+            if (startWorkbenchSession != null) chooseNetwork = true
+            else if (startSession == null) session.beginAutoCardInit(wordList)
+            else startSession(SessionAction.CARD_INIT)
         }
         ModeCard("重置卡片", "贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
             enabled = enabled, icon = "↺") {

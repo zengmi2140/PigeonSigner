@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
@@ -50,10 +49,8 @@ internal enum class SettingsPage(val title: String) {
 @Composable internal fun SettingsScreen(
     page: SettingsPage,
     version: String,
-    network: AppNetwork,
     strictFeeVerification: Boolean,
     enabled: Boolean,
-    onNetwork: (AppNetwork) -> Unit,
     onStrictFeeVerification: (Boolean) -> Unit,
     walletProfileState: WalletProfileStartupState?,
     onWalletProfileAction: (WalletProfileAction) -> Unit,
@@ -64,18 +61,6 @@ internal enum class SettingsPage(val title: String) {
             SettingsPage.ROOT -> {
                 Label("通用")
                 SubtleCard {
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("比特币网络", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                            Tiny("本次使用生效，重新启动后恢复 Signet。")
-                        }
-                        NetworkSwitch(network, enabled, onNetwork)
-                    }
-                    Divider()
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,

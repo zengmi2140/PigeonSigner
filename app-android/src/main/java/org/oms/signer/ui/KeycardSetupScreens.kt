@@ -13,7 +13,7 @@ import org.oms.signer.session.KeycardSetupStage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.normalizeCardLabel
 
-@Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability, words: List<String> = emptyList()) {
     val view = state.keycardSetup ?: return
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     Page {
@@ -68,7 +68,10 @@ import org.oms.signer.session.normalizeCardLabel
                     if (failed) HintCard("无法生成二维码。可返回首页后，从已登记卡片的详情中导出备份。")
                     else QrPlayer("", null, text, 0, false, onFrame = {}, onFailure = { failed = true }, description = "卡片身份备份二维码")
                 }
-                Primary("结束会话", onClick = session::leaveKeycardSetup)
+                if (state.enrollingWallet && !view.oldSettings) {
+                    Primary("继续设置 PIN 并创建钱包", enabled = enabled) { session.continueKeycardEnrollment(words) }
+                    Ghost("结束会话", onClick = session::leaveKeycardSetup)
+                } else Primary("结束会话", onClick = session::leaveKeycardSetup)
             }
             KeycardSetupStage.STOPPED -> Title("本次操作已停止")
         }

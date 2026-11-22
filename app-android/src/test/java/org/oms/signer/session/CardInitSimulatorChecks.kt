@@ -7,8 +7,8 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelException
 
 /** Opt-in desktop test bridge to the pinned jCardSim applet; no product dependency. */
-internal class CardInitSimulator(classpath: String) : AutoCloseable {
-    private val process = ProcessBuilder("java", "-cp", classpath, "SatochipSimBridge", "org.satochip.applet.Satochip", "5361746F4368697000")
+internal class CardInitSimulator(classpath: String, appletClass: String = "org.satochip.applet.Satochip") : AutoCloseable {
+    private val process = ProcessBuilder("java", "-cp", classpath, "SatochipSimBridge", appletClass, "5361746F4368697000")
         .redirectError(java.io.File("/dev/null")).start()
     private val input = OutputStreamWriter(process.outputStream, Charsets.US_ASCII).buffered()
     private val output = BufferedReader(InputStreamReader(process.inputStream, Charsets.US_ASCII))

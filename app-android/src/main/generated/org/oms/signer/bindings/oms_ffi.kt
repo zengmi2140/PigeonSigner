@@ -782,6 +782,8 @@ external fun uniffi_oms_ffi_checksum_func_verify_keycard_setup(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_inspect_multisig(
+): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_card_model_info(
@@ -1775,6 +1777,8 @@ external fun uniffi_oms_ffi_fn_func_verify_keycard_setup(`channel`: Long,`certif
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(`channel`: Long,`trusted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_func_inspect_multisig(`network`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`urOutput`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_card_model_info(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1944,6 +1948,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy() != 33157) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_inspect_multisig() != 9835) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
@@ -12268,6 +12275,59 @@ public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
 
 
 
+data class ImportedMultisigView (
+    var `descriptor`: kotlin.String
+    ,
+    var `threshold`: kotlin.UInt
+    ,
+    var `accountNumber`: kotlin.UInt
+    ,
+    var `cosigners`: List<PolicyCosignerView>
+    ,
+    var `firstAddress`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeImportedMultisigView: FfiConverterRustBuffer<ImportedMultisigView> {
+    override fun read(buf: ByteBuffer): ImportedMultisigView {
+        return ImportedMultisigView(
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterSequenceTypePolicyCosignerView.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ImportedMultisigView) = (
+            FfiConverterString.allocationSize(value.`descriptor`) +
+            FfiConverterUInt.allocationSize(value.`threshold`) +
+            FfiConverterUInt.allocationSize(value.`accountNumber`) +
+            FfiConverterSequenceTypePolicyCosignerView.allocationSize(value.`cosigners`) +
+            FfiConverterString.allocationSize(value.`firstAddress`)
+    )
+
+    override fun write(value: ImportedMultisigView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`descriptor`, buf)
+            FfiConverterUInt.write(value.`threshold`, buf)
+            FfiConverterUInt.write(value.`accountNumber`, buf)
+            FfiConverterSequenceTypePolicyCosignerView.write(value.`cosigners`, buf)
+            FfiConverterString.write(value.`firstAddress`, buf)
+    }
+}
+
+
+
 /**
  * What one read-only SELECT reports about a Keycard.
  */
@@ -12605,6 +12665,49 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterString.write(value.`amountBtc`, buf)
             FfiConverterOptionalUInt.write(value.`ownReceiveIndex`, buf)
             FfiConverterBoolean.write(value.`suspectedChange`, buf)
+    }
+}
+
+
+
+data class PolicyCosignerView (
+    var `path`: kotlin.String
+    ,
+    var `fingerprint`: kotlin.String
+    ,
+    var `xpub`: kotlin.String
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePolicyCosignerView: FfiConverterRustBuffer<PolicyCosignerView> {
+    override fun read(buf: ByteBuffer): PolicyCosignerView {
+        return PolicyCosignerView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PolicyCosignerView) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterString.allocationSize(value.`fingerprint`) +
+            FfiConverterString.allocationSize(value.`xpub`)
+    )
+
+    override fun write(value: PolicyCosignerView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterString.write(value.`fingerprint`, buf)
+            FfiConverterString.write(value.`xpub`, buf)
     }
 }
 
@@ -16728,6 +16831,34 @@ public object FfiConverterSequenceTypePaymentView: FfiConverterRustBuffer<List<P
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePolicyCosignerView: FfiConverterRustBuffer<List<PolicyCosignerView>> {
+    override fun read(buf: ByteBuffer): List<PolicyCosignerView> {
+        val len = buf.getInt()
+        return List<PolicyCosignerView>(len) {
+            FfiConverterTypePolicyCosignerView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PolicyCosignerView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePolicyCosignerView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PolicyCosignerView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePolicyCosignerView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSatochipRegistration: FfiConverterRustBuffer<List<SatochipRegistration>> {
     override fun read(buf: ByteBuffer): List<SatochipRegistration> {
         val len = buf.getInt()
@@ -17017,6 +17148,17 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`trusted`),_status)
+}
+    )
+    }
+
+
+    @Throws(SessionException::class) fun `inspectMultisig`(`network`: AppNetwork, `text`: kotlin.String, `urOutput`: kotlin.ByteArray): ImportedMultisigView {
+            return FfiConverterTypeImportedMultisigView.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_inspect_multisig(
+
+        FfiConverterTypeAppNetwork.lower(`network`),FfiConverterString.lower(`text`),FfiConverterByteArray.lower(`urOutput`),_status)
 }
     )
     }

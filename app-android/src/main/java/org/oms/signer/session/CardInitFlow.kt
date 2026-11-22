@@ -274,6 +274,11 @@ class CardInitFlow internal constructor(
 
     val current: CardInitView get() = view
 
+    internal fun verifiedSatochipIdentity(): String? =
+        expectedIdentity?.takeIf { view.stage == CardInitStage.RESULT && view.outcome == CardInitOutcome.READBACK_MATCHED }
+            ?.let(::initKeyHex)
+
+
     internal fun start(words: List<String>) {
         host.checkOwner()
         require(words.size == 2048)

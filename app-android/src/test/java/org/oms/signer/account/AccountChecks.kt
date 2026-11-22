@@ -29,8 +29,9 @@ fun main()=runBlocking {
         "session/SessionController.kt" to listOf("private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET"),
         "ui/WalletScreens.kt" to listOf("if (network == AppNetwork.SIGNET)"),
         "ui/transaction/ReviewScreen.kt" to listOf("if (review.network == AppNetwork.SIGNET)"),
+        "ui/WalletWorkbench.kt" to listOf("onChoose(AppNetwork.SIGNET)"),
         "ui/SignerApp.kt" to listOf("state.wallet?.network == AppNetwork.SIGNET", "it.network == AppNetwork.SIGNET",
-            "network == AppNetwork.SIGNET", "onNetwork(AppNetwork.SIGNET)"),
+            "network == AppNetwork.SIGNET"),
     )
     val sources=java.io.File("src/main/java/org/oms/signer")
     check(sources.isDirectory)
@@ -269,6 +270,11 @@ fun main()=runBlocking {
                 listOf(ScriptExpression.WITNESS_SCRIPT_HASH, ScriptExpression.SORTED_MULTISIG),
                 MultiKey(threshold, null, hdKeys),
             ).toUR().cborBytes
+            val inspected = inspectMultisig(AppNetwork.SIGNET, nativePolicy, byteArrayOf())
+            check(inspectMultisig(AppNetwork.SIGNET, "", outputCbor) == inspected)
+            val bsmsNative = "BSMS 1.0\n${nativePolicy.substringBefore('#').replace("/<0;1>/*", "/**")}\nNo path restrictions\n${inspected.firstAddress}"
+            check(inspectMultisig(AppNetwork.SIGNET, bsmsNative, byteArrayOf()) == inspected)
+            check(runCatching { inspectMultisig(AppNetwork.BITCOIN, "", outputCbor) }.isFailure)
             val encoder = UrEncoder("crypto-output", outputCbor, 30)
             var scanned: PublicScanResult = PublicScanResult.NoCode
             var tick = 0L

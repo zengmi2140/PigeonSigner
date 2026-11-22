@@ -484,11 +484,13 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             "写入结果未知。请贴同一张卡，用新通道只读核对；不会再次发送助记词。",
             animate = visible && state.foreground && !state.endConfirmation)
         CardInitStage.RESULT -> InitPage(center = true, foot = {
-            Primary("返回卡片钱包", enabled = enabled, onClick = session::finishCardInit)
+            Primary(if (state.enrollingWallet) "继续保存钱包档案" else "返回卡片钱包",
+                enabled = enabled, onClick = session::finishCardInit)
         }) {
             BigMark(Mark.OK)
             CardActionTitle("钱包创建成功，与备份核对一致。", center = true)
-            Tiny("接下来可点击「签名交易」查看收款地址，或将账户导出到电脑观察钱包。", Modifier.padding(top = 8.dp), center = true)
+            Tiny(if (state.enrollingWallet) "会话清理后，将在首页保存默认单签账户。"
+                else "返回首页可将这张卡添加为常用钱包，或临时贴卡使用。", Modifier.padding(top = 8.dp), center = true)
         }
         CardInitStage.STOPPED -> InitPage {
             BigMark(Mark.ALERT)

@@ -28,88 +28,10 @@ impl CurrentWallet {
     }
 
     fn parse_multisig(&self, text: &str) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
-        let invalid = WalletError::InvalidPolicy;
-        if text.len() > MAX_POLICY_BYTES || !text.is_ascii() || !self.account_type.is_multisig() {
-            return Err(invalid);
-        }
-        let normalized = text.replace("\r\n", "\n");
-        let trimmed = normalized.trim();
-        if trimmed.starts_with("BSMS ") {
-            return self.parse_bsms(trimmed);
-        }
-        let mut lines = trimmed.lines();
-        let first = checked_body(lines.next().ok_or(WalletError::InvalidPolicy)?)?;
-        let combined;
-        let body = if let Some(second) = lines.next() {
-            let second = checked_body(second)?;
-            if lines.next().is_some()
-                || first.contains("/<")
-                || first.replace("/0/*", "/1/*") != second
-            {
-                return Err(invalid);
-            }
-            combined = first.replace("/0/*", "/<0;1>/*");
-            &combined
-        } else {
-            first
-        };
-        let descriptor =
-            Descriptor::<DescriptorPublicKey>::from_str(body).map_err(|_| invalid.clone())?;
-        self.validate_multisig_descriptor(descriptor)
-    }
-
-    fn parse_bsms(&self, text: &str) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
-        let lines: Vec<&str> = text.lines().collect();
-        if lines.len() != 4 || lines[0] != "BSMS 1.0" {
+        if !self.account_type.is_multisig() {
             return Err(WalletError::InvalidPolicy);
         }
-        let raw_body = if lines[1].contains('#') {
-            checked_body(lines[1])?
-        } else {
-            lines[1]
-        };
-        let expanded;
-        let body = if raw_body.contains("/**") {
-            if raw_body.contains("/<") {
-                return Err(WalletError::InvalidPolicy);
-            }
-            expanded = raw_body.replace("/**", "/<0;1>/*");
-            &expanded
-        } else {
-            raw_body
-        };
-        let restriction = lines[2].trim();
-        let allowed_restriction = restriction == "No path restrictions"
-            || restriction
-                .split(',')
-                .map(str::trim)
-                .eq(["/0/*", "/1/*"].iter().copied());
-        if !allowed_restriction {
-            return Err(WalletError::InvalidPolicy);
-        }
-        let first_address = lines[3].trim();
-        Address::from_str(first_address)
-            .map_err(|_| WalletError::InvalidPolicy)?
-            .require_network(self.network.to_bitcoin())
-            .map_err(|_| WalletError::InvalidPolicy)?;
-        let descriptor = Descriptor::<DescriptorPublicKey>::from_str(body)
-            .map_err(|_| WalletError::InvalidPolicy)?;
-        let validated = self.validate_multisig_descriptor(descriptor)?;
-        let derived = validated
-            .clone()
-            .into_single_descriptors()
-            .map_err(|_| WalletError::InvalidPolicy)?
-            .into_iter()
-            .next()
-            .ok_or(WalletError::InvalidPolicy)?
-            .at_derivation_index(0)
-            .map_err(|_| WalletError::InvalidPolicy)?
-            .address(self.network.to_bitcoin())
-            .map_err(|_| WalletError::InvalidPolicy)?;
-        if derived.to_string() != first_address {
-            return Err(WalletError::InvalidPolicy);
-        }
-        Ok(validated)
+        self.validate_multisig_descriptor(parse_policy(text, self.network)?)
     }
 
     fn validate_multisig_descriptor(
@@ -169,6 +91,156 @@ impl CurrentWallet {
         }
         Ok(descriptor)
     }
+}
+
+/// Public, untrusted cosigner data. A caller must match a confirmed backend account.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyCosigner {
+    pub path: String,
+    pub fingerprint: String,
+    pub xpub: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedMultisig {
+    pub descriptor: String,
+    pub threshold: u32,
+    pub account_number: u32,
+    pub cosigners: Vec<PolicyCosigner>,
+    pub first_address: String,
+}
+
+pub fn inspect_multisig(
+    network: Network,
+    text: &str,
+    ur_output: &[u8],
+) -> Result<ImportedMultisig, WalletError> {
+    let descriptor = match (text.is_empty(), ur_output.is_empty()) {
+        (false, true) => parse_policy(text, network)?,
+        (true, false) => crypto_output::to_descriptor(ur_output, network)?,
+        _ => return Err(WalletError::InvalidPolicy),
+    };
+    let Some((AccountType::P2wsh, threshold, keys)) = policy_parts(&descriptor) else {
+        return Err(WalletError::InvalidPolicy);
+    };
+    let cosigners = keys
+        .iter()
+        .map(|key| {
+            let DescriptorPublicKey::MultiXPub(key) = key else {
+                return Err(WalletError::InvalidPolicy);
+            };
+            let (fingerprint, path) = key.origin.as_ref().ok_or(WalletError::InvalidPolicy)?;
+            Ok(PolicyCosigner {
+                path: format!("m/{path}").replace('\'', "h"),
+                fingerprint: fingerprint.to_string().to_ascii_uppercase(),
+                xpub: key.xkey.to_string(),
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let first = cosigners.first().ok_or(WalletError::InvalidPolicy)?;
+    let descriptor = descriptor.to_string();
+    // Validate all paths, branches and keys using an asserted origin only for structural inspection.
+    let wallet = CurrentWallet::from_public_account(
+        network,
+        AccountType::P2wsh,
+        &first.path,
+        &first.fingerprint,
+        &first.xpub,
+        Some(&descriptor),
+    )?;
+    Ok(ImportedMultisig {
+        descriptor,
+        threshold: u32::try_from(threshold).map_err(|_| WalletError::InvalidPolicy)?,
+        account_number: wallet.account_number(),
+        cosigners,
+        first_address: wallet.address(Chain::Receive, 0)?.to_string(),
+    })
+}
+
+fn parse_policy(
+    text: &str,
+    network: Network,
+) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+    let invalid = WalletError::InvalidPolicy;
+    if text.len() > MAX_POLICY_BYTES || !text.is_ascii() {
+        return Err(invalid);
+    }
+    let normalized = text.replace("\r\n", "\n");
+    let trimmed = normalized.trim();
+    if trimmed.starts_with("BSMS ") {
+        return parse_bsms(trimmed, network);
+    }
+    let mut lines = trimmed.lines();
+    let first = checked_body(lines.next().ok_or(WalletError::InvalidPolicy)?)?;
+    let combined;
+    let body = if let Some(second) = lines.next() {
+        let second = checked_body(second)?;
+        if lines.next().is_some() || first.contains("/<") || first.replace("/0/*", "/1/*") != second
+        {
+            return Err(invalid);
+        }
+        combined = first.replace("/0/*", "/<0;1>/*");
+        &combined
+    } else {
+        first
+    };
+    Descriptor::<DescriptorPublicKey>::from_str(body).map_err(|_| invalid)
+}
+
+fn parse_bsms(
+    text: &str,
+    network: Network,
+) -> Result<Descriptor<DescriptorPublicKey>, WalletError> {
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.len() != 4 || lines[0] != "BSMS 1.0" {
+        return Err(WalletError::InvalidPolicy);
+    }
+    let raw_body = if lines[1].contains('#') {
+        checked_body(lines[1])?
+    } else {
+        lines[1]
+    };
+    let expanded;
+    let body = if raw_body.contains("/**") {
+        if raw_body.contains("/<") {
+            return Err(WalletError::InvalidPolicy);
+        }
+        expanded = raw_body.replace("/**", "/<0;1>/*");
+        &expanded
+    } else {
+        raw_body
+    };
+    let restriction = lines[2].trim();
+    let allowed_restriction = restriction == "No path restrictions"
+        || restriction
+            .split(',')
+            .map(str::trim)
+            .eq(["/0/*", "/1/*"].iter().copied());
+    if !allowed_restriction {
+        return Err(WalletError::InvalidPolicy);
+    }
+    let first_address = lines[3].trim();
+    Address::from_str(first_address)
+        .map_err(|_| WalletError::InvalidPolicy)?
+        .require_network(network.to_bitcoin())
+        .map_err(|_| WalletError::InvalidPolicy)?;
+    let descriptor = Descriptor::<DescriptorPublicKey>::from_str(body)
+        .map_err(|_| WalletError::InvalidPolicy)?;
+    let derived = descriptor
+        .clone()
+        .into_single_descriptors()
+        .map_err(|_| WalletError::InvalidPolicy)?
+        .into_iter()
+        .next()
+        .ok_or(WalletError::InvalidPolicy)?
+        .at_derivation_index(0)
+        .map_err(|_| WalletError::InvalidPolicy)?
+        .address(network.to_bitcoin())
+        .map_err(|_| WalletError::InvalidPolicy)?;
+    if derived.to_string() != first_address {
+        return Err(WalletError::InvalidPolicy);
+    }
+    Ok(descriptor)
 }
 
 pub(crate) fn validate_ur_crypto_output_shape(bytes: &[u8]) -> Result<(), WalletError> {

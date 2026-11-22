@@ -276,10 +276,80 @@ fun main() = runBlocking {
         "session end must reject a late first-tap callback before APDU transmission"
     }
     System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let {
+        initializeAndEnroll(it, CardModel.SATOCHIP_V0_16, dispatcher)
         identityAccountRace(it, dispatcher)
         signingSessionPin(it, dispatcher)
     }
+    System.getenv("OMS_SATOCHIP_SIM_V012_CLASSPATH")?.let {
+        initializeAndEnroll(it, CardModel.SATOCHIP_V0_12, dispatcher)
+    }
     println("PASS: session first-tap entry, malformed-status rejection before PIN, cancel/background/end PIN wiping, and late callback rejection")
+}
+
+private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dispatcher: CoroutineDispatcher) {
+    val applet = if (model == CardModel.SATOCHIP_V0_12) "org.satochip.applet.CardEdge" else "org.satochip.applet.Satochip"
+    CardInitSimulator(classpath, applet).use { simulator ->
+        val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
+        val registry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+        var exited = false
+        val controller = SessionController(true, dispatcher, { exited = true }, keycardRegistry = registry,
+            keycardPendingReset = MemoryPendingReset())
+        suspend fun idle() = withTimeout(10000) { while (controller.state.value.busy) delay(1) }
+
+        controller.selectHomeNetwork(AppNetwork.BITCOIN)
+        controller.configureEnrollment(enroll = true, temporary = false, policy = null)
+        controller.beginCardSign()
+        controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardAttemptToken)
+        idle()
+        check(controller.state.value.cardBlankGuide?.model == model)
+        controller.startInitFromBlankCard(words)
+        val flow = controller.cardInit
+        flow.waitForTap()
+        flow.onChannel(simulator.tap(), flow.current.tapToken)
+        idle()
+        flow.submitPin("123456".toByteArray())
+        flow.submitPin("123456".toByteArray())
+        idle()
+        flow.acceptRisk()
+        idle()
+        flow.onChannel(simulator.tap(), flow.current.tapToken)
+        idle()
+        check(flow.current.stage == CardInitStage.SETUP_DONE) { flow.current.stage }
+        flow.continueToSeed()
+        flow.chooseBackup()
+        idle()
+        flow.showScanner()
+        val entry = org.oms.signer.bindings.CardInitBackupEntry()
+        repeat(11) { entry.pushWord(0u) }
+        entry.pushWord(3u)
+        entry.finishWords()
+        controller.acceptScannedInitBackup(entry)
+        flow.skipPassphrase()
+        idle()
+        check(flow.current.stage == CardInitStage.FINGERPRINT)
+        flow.confirmFingerprint()
+        idle()
+        if (flow.current.stage == CardInitStage.PIN) {
+            flow.submitPin("123456".toByteArray())
+            idle()
+            flow.acceptRisk()
+            idle()
+        }
+        check(flow.current.stage == CardInitStage.WRITE) { flow.current.stage }
+        flow.onChannel(simulator.tap(), flow.current.tapToken)
+        idle()
+        check(flow.current.outcome == org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) { flow.current.stage }
+        val readback = checkNotNull(flow.current.account)
+        check(registry.readAll().isEmpty() && controller.takeEnrollmentResult() == null)
+        controller.finishCardInit()
+        withTimeout(10000) { while (!exited) delay(1) }
+        val result = checkNotNull(controller.takeEnrollmentResult())
+        check(result.initializedCard && result.validate(AppNetwork.BITCOIN))
+        check(result.account.accountXpub == readback.accountXpub && result.account.accountType == AccountType.P2WPKH)
+        check((result.binding as WalletSignerBinding.BoundCard).cardModel == model)
+        check(registry.readAll().isEmpty())
+        println("PASS: $model blank-card initialization, account readback, cleanup then default profile handoff")
+    }
 }
 
 /** Writes the public review fixture seed so the fixture PSBT belongs to the card wallet. */
@@ -376,6 +446,19 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         check(unreg.state.value.cardWalletReference == null)
         check(!unreg.state.value.cardSessionPin) { "unknown session must not retain PIN" }
         unreg.endSession()
+
+        val enrollment = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+        enrollment.selectHomeNetwork(AppNetwork.BITCOIN)
+        enrollment.configureEnrollment(enroll = true, temporary = false, policy = null)
+        openSatochip016Wallet(enrollment, simulator, registered = true)
+        val reference = checkNotNull(enrollment.state.value.cardWalletReference)
+        check(reference.firstReceiveAddress?.startsWith("bc1") == true)
+        val beforeEnrollment = exits
+        enrollment.confirmCardWalletFingerprint()
+        withTimeout(10000) { while (exits == beforeEnrollment) delay(1) }
+        val result = checkNotNull(enrollment.takeEnrollmentResult())
+        check(result.validate(AppNetwork.BITCOIN) && result.account.accountXpub == reference.xpub)
+        check((result.binding as WalletSignerBinding.BoundCard).cardModel == CardModel.SATOCHIP_V0_16)
 
         // 2. Registered v0.16 (SEC-05 Option A): neutral path + xpub shown without firstReceiveAddress, session PIN retained.
         val idKey = readSimulator016Identity(simulator)
@@ -647,6 +730,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     val reg = KeycardRegistry(regFile, TestRegistryMacProvider())
     val blankSatoHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
+    blankSatoHost.configureEnrollment(enroll = true, temporary = false, policy = null)
     blankSatoHost.beginCardSign()
     check(blankSatoHost.state.value.page == HostPage.CARD_FIRST_TAP &&
         blankSatoHost.state.value.cardAutoDetect && blankSatoHost.state.value.cardWaitingForTap)
@@ -670,11 +754,23 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
         "blank Satochip detected at signing entry must jump directly into CARD_INIT"
     }
 
+    val temporaryCard = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+        keycardPendingReset = MemoryPendingReset())
+    temporaryCard.configureEnrollment(enroll = false, temporary = true, policy = null)
+    temporaryCard.beginCardSign()
+    temporaryCard.authorizeCardFirstUse(blankSatochip012Channel(), temporaryCard.state.value.cardAttemptToken)
+    idle(temporaryCard)
+    check(temporaryCard.state.value.cardBlankGuide != null)
+    temporaryCard.startInitFromBlankCard(words)
+    check(temporaryCard.state.value.page == HostPage.CARD_FIRST_TAP && reg.readAll().isEmpty())
+    temporaryCard.endSession()
+
     // Cross-family signing probe on a blank Keycard (no identity) -> routes directly into KEYCARD_SETUP.
     val kcSetupJournal = MemorySetupJournal()
     val kcReg = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), kcSetupJournal)
     val blankKcHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
         keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
+    blankKcHost.configureEnrollment(enroll = true, temporary = false, policy = null)
     blankKcHost.beginCardSign()
     fun blankKeycardChannel(): CardChannel {
         var selectCount = 0

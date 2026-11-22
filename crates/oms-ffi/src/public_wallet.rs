@@ -20,6 +20,46 @@ pub struct PublicWalletAccount {
     pub multisig_descriptor: Option<String>,
 }
 
+#[derive(uniffi::Record)]
+pub struct PolicyCosignerView {
+    pub path: String,
+    pub fingerprint: String,
+    pub xpub: String,
+}
+
+#[derive(uniffi::Record)]
+pub struct ImportedMultisigView {
+    pub descriptor: String,
+    pub threshold: u32,
+    pub account_number: u32,
+    pub cosigners: Vec<PolicyCosignerView>,
+    pub first_address: String,
+}
+
+#[uniffi::export]
+pub fn inspect_multisig(
+    network: AppNetwork,
+    text: String,
+    ur_output: Vec<u8>,
+) -> Result<ImportedMultisigView, SessionError> {
+    let policy = oms_core::inspect_multisig(network.into(), &text, &ur_output)?;
+    Ok(ImportedMultisigView {
+        descriptor: policy.descriptor,
+        threshold: policy.threshold,
+        account_number: policy.account_number,
+        cosigners: policy
+            .cosigners
+            .into_iter()
+            .map(|key| PolicyCosignerView {
+                path: key.path,
+                fingerprint: key.fingerprint,
+                xpub: key.xpub,
+            })
+            .collect(),
+        first_address: policy.first_address,
+    })
+}
+
 #[derive(uniffi::Object)]
 pub struct PublicWallet(CurrentWallet);
 

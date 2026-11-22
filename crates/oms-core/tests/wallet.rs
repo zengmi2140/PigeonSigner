@@ -438,6 +438,36 @@ fn restores_p2wsh_only_with_the_full_matching_local_account() {
         .find(|value| value["type"] == "p2wsh")
         .unwrap();
     let descriptor = case["policy"].as_str().unwrap();
+    let inspected = oms_core::inspect_multisig(Network::Regtest, descriptor, &[]).unwrap();
+    assert_eq!(
+        oms_core::inspect_multisig(Network::Regtest, &inspected.descriptor, &[]).unwrap(),
+        inspected
+    );
+    assert_eq!(inspected.cosigners.len(), 3);
+    assert_eq!(inspected.account_number, 0);
+    assert_eq!(inspected.first_address, case["receive"].as_str().unwrap());
+    assert!(
+        inspected
+            .cosigners
+            .iter()
+            .all(|key| key.path == "m/48h/1h/0h/2h")
+    );
+    let body = descriptor
+        .split('#')
+        .next()
+        .unwrap()
+        .replace("/<0;1>/*", "/**");
+    let bsms = format!(
+        "BSMS 1.0\n{body}\nNo path restrictions\n{}",
+        inspected.first_address
+    );
+    assert_eq!(
+        oms_core::inspect_multisig(Network::Regtest, &bsms, &[]).unwrap(),
+        inspected
+    );
+    assert!(oms_core::inspect_multisig(Network::Bitcoin, descriptor, &[]).is_err());
+    assert!(oms_core::inspect_multisig(Network::Signet, &bsms, &[]).is_err());
+
     let signer = TestSeedSigner::new();
     let live = CurrentWallet::establish_typed(
         &signer,

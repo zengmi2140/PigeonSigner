@@ -574,9 +574,8 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     isolateCardUiNfc(test, home)
     val ui = UiActions(test)
     val host = home.session
-    ui.click("卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）")
-    ui.click("Satochip，比利时公司出品，开源芯片卡，支持单签、Taproot 与多签（已支持 v0.12 和 v0.16 版本）")
-    val message = "初始化已完成，本次使用的助记词和 PIN 已安全清理。点击「签名交易」即可使用新钱包。"
+    ui.seek("我的钱包")
+    val message = "初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页即可贴卡建档。"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
     // The notice dismisses itself after three seconds, so look for it before anything else.
@@ -589,7 +588,9 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = false) }
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
-    ui.click("签名交易，核验钱包地址或签署交易")
-    ui.seek("将卡片贴近手机背面，保持不动")
-    return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh probe-first signing entry"
+    test.runOnMainSync { host.backFromCardActions() }
+    ui.click("＋ 添加钱包")
+    ui.click("从硬件签名卡添加，可直接贴卡；支持已有钱包和空白卡")
+    ui.seek("选择钱包网络")
+    return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh card enrollment entry"
 }

@@ -12,11 +12,17 @@ import android.os.Process
 import android.os.PowerManager
 import android.os.RemoteException
 import android.provider.Settings
+import org.oms.signer.bindings.AccountType
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.PublicWalletAccount
+import org.oms.signer.session.MAX_ENROLLMENT_POLICY
+import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.CardEntryAction
 
 /** Values passed between the public entry and a fresh session contain no wallet data. */
-internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET }
+internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_SEED, ADD_CARD, TEMP_CARD }
 
 /** Cross-family entry actions; [HANDOFF_MODEL] may be -1 when auto-detection settles the model. */
 internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
@@ -26,7 +32,7 @@ internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
 }
 
 internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean,
-    val initializationFinished: Boolean)
+    val initializationFinished: Boolean, val enrollment: WalletEnrollmentResult? = null)
 
 internal const val HANDOFF_BINDER = "handoff"
 internal const val HANDOFF_ACTION = "action"
@@ -37,6 +43,8 @@ private const val REGISTER = IBinder.FIRST_CALL_TRANSACTION
 private const val COMPLETE = IBinder.FIRST_CALL_TRANSACTION + 1
 private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2
 private const val CLOSING = IBinder.FIRST_CALL_TRANSACTION + 3
+private const val ENROLLMENT_POLICY = IBinder.FIRST_CALL_TRANSACTION + 4
+private const val MAX_RESULT_PARCEL = 8192
 
 internal fun Context.sessionProcessRunning(): Boolean {
     val manager = getSystemService(ActivityManager::class.java)
@@ -61,6 +69,8 @@ internal fun Context.safeInitializationReturn(): Boolean {
 /** The object is an unforgeable, one-use capability for one Activity instance. */
 internal class SessionHandoff(
     private val handler: Handler,
+    private val enrollmentAction: SessionAction? = null,
+    private val policy: String? = null,
     private val onClosing: () -> Unit = {},
     private val onDeath: (SessionResult?) -> Unit,
 ) : Binder() {
@@ -70,6 +80,7 @@ internal class SessionHandoff(
     private var dead = false
     private var remote: IBinder? = null
     private var result: SessionResult? = null
+    private var policyDelivered = false
 
     private val death = IBinder.DeathRecipient {
         synchronized(lock) {
@@ -103,10 +114,25 @@ internal class SessionHandoff(
                 true
             }
             COMPLETE -> {
+                if (data.dataAvail() !in 20..MAX_RESULT_PARCEL) return false
                 val clean = data.readInt() == 1
                 val model = data.readInt()
                 val interrupted = data.readInt() == 1
                 val initializationFinished = data.readInt() == 1
+                val hasEnrollment = data.readInt()
+                if (hasEnrollment !in 0..1) return false
+                val enrollment = if (hasEnrollment == 1) {
+                    val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
+                    val validBinding = when (enrollmentAction) {
+                        SessionAction.ADD_SEED -> decoded.binding == WalletSignerBinding.SeedOnDemand
+                        SessionAction.ADD_CARD -> decoded.binding is WalletSignerBinding.BoundCard
+                        else -> false
+                    }
+                    if (!clean || interrupted || !validBinding || decoded.initializedCard != initializationFinished ||
+                        (policy != null && decoded.account.multisigDescriptor != policy)) return false
+                    decoded
+                } else null
+                if (data.dataAvail() != 0) return false
                 val card = when (model) {
                     0 -> CardModel.SATOCHIP_V0_12
                     1 -> CardModel.SATOCHIP_V0_16
@@ -116,9 +142,16 @@ internal class SessionHandoff(
                 synchronized(lock) {
                     if (!registered || revoked || result != null || model !in -1..2) return false
                     result = SessionResult(clean, if (clean && !interrupted) card else null, interrupted,
-                        clean && !interrupted && initializationFinished)
+                        clean && !interrupted && initializationFinished, enrollment)
                 }
                 reply?.writeNoException()
+                true
+            }
+            ENROLLMENT_POLICY -> synchronized(lock) {
+                if (!registered || revoked || dead || policyDelivered || reply == null) return false
+                policyDelivered = true
+                reply.writeNoException()
+                reply.writeString(policy)
                 true
             }
             CLOSING -> {
@@ -172,17 +205,60 @@ internal fun registerSession(parent: IBinder, child: IBinder): Boolean {
 }
 
 internal fun reportSessionResult(parent: IBinder, cleaned: Boolean, model: CardModel?, interrupted: Boolean,
-    initializationFinished: Boolean) {
+    initializationFinished: Boolean, enrollment: WalletEnrollmentResult? = null) {
     val data = Parcel.obtain()
     try {
         data.writeInt(if (cleaned) 1 else 0)
         data.writeInt(model?.let(::cardModelCode) ?: -1)
         data.writeInt(if (interrupted) 1 else 0)
         data.writeInt(if (initializationFinished) 1 else 0)
+        data.writeInt(if (enrollment != null) 1 else 0)
+        if (enrollment != null) data.writeEnrollment(enrollment)
         parent.transact(COMPLETE, data, null, IBinder.FLAG_ONEWAY)
     } catch (_: Exception) {
         // The entry process has already gone away.
     } finally { data.recycle() }
+}
+
+internal fun readEnrollmentPolicy(parent: IBinder): String? {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        check(parent.transact(ENROLLMENT_POLICY, data, reply, 0))
+        reply.readException()
+        reply.readString()?.also { check(it.length in 1..MAX_ENROLLMENT_POLICY) }
+    } finally {
+        data.recycle()
+        reply.recycle()
+    }
+}
+
+private fun Parcel.writeEnrollment(result: WalletEnrollmentResult) {
+    val account = result.account
+    writeInt(account.network.ordinal)
+    writeInt(account.accountType.ordinal)
+    writeString(account.derivationPath)
+    writeString(account.masterFingerprint)
+    writeString(account.accountXpub)
+    writeString(account.multisigDescriptor)
+    val binding = result.binding as? WalletSignerBinding.BoundCard
+    writeInt(binding?.cardModel?.let(::cardModelCode) ?: -1)
+    writeString(binding?.cardIdentityPublicKeyHex)
+    writeInt(if (result.initializedCard) 1 else 0)
+}
+
+private fun Parcel.readEnrollment(): WalletEnrollmentResult {
+    val network = AppNetwork.entries[readInt()]
+    val type = AccountType.entries[readInt()]
+    val account = PublicWalletAccount(network, type, checkNotNull(readString()), checkNotNull(readString()),
+        checkNotNull(readString()), readString())
+    val model = readInt()
+    val key = readString()
+    val binding = if (model == -1 && key == null) WalletSignerBinding.SeedOnDemand
+    else WalletSignerBinding.BoundCard(checkNotNull(key), checkNotNull(cardModelFromCode(model)))
+    val initialized = readInt()
+    check(initialized in 0..1)
+    return WalletEnrollmentResult(account, binding, initialized == 1)
 }
 
 internal fun reportSessionClosing(parent: IBinder) = transactOneWay(parent, CLOSING)

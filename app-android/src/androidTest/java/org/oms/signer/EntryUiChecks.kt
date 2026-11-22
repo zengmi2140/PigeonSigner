@@ -68,27 +68,43 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     if (UiSnapshots.enabled) {
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
-        ui.await { host.state.value.page == HostPage.HOME && ui.find(test.uiAutomation.rootInActiveWindow, "选择你的\n签名方式") != null }
+        ui.await { host.state.value.page == HostPage.HOME && ui.find(test.uiAutomation.rootInActiveWindow, "我的钱包") != null }
     }
-    ui.seek("测试网模式 · Signet")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "主网") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"每一次签名，都从这里开始。") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"A LITTLE OFFLINE MESSENGER")==null)
-    UiSnapshots.capture(test,"02-home-signet")
+    ui.seek("我的钱包")
+    ui.seek("扫一扫")
+    ui.seek("＋ 添加钱包")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null)
+    UiSnapshots.capture(test, "02-home-workbench")
     fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
         if (node == null) return ""
         val children = (0 until node.childCount).joinToString(" ") { visibleText(node.getChild(it)) }
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    val cardWallet = java.util.Arrays.asList(
-        "卡片钱包，此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。",
-        "卡片钱包，手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时使用模式不受影响）。",
-        "卡片钱包，贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）",
-    ).firstOrNull { ui.find(test.uiAutomation.rootInActiveWindow, it) != null }
-        ?: error("no card wallet entry; visible: ${visibleText(test.uiAutomation.rootInActiveWindow)}")
-    ui.seek(cardWallet)
-    if (cardWallet != "卡片钱包，贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）") requireDisabled(cardWallet)
+    ui.click("扫一扫")
+    ui.seek("用临时钱包扫描交易")
+    ui.click("返回")
+    ui.click("＋ 添加钱包")
+    val addCard = "从硬件签名卡添加，可直接贴卡；支持已有钱包和空白卡"
+    ui.seek(addCard)
+    if (!test.targetContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC)) {
+        requireDisabled(addCard)
+    }
+    ui.seek("从助记词或 SeedQR 添加，核对公开账户后清理助记词")
+    ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
+    ui.seek("Signet 测试网")
+    ui.seek("主网")
+    ui.click("返回")
+    ui.click("返回")
+    ui.click("临时使用，助记词或贴卡")
+    ui.seek("贴卡临时使用，使用卡片已有的钱包")
+    ui.click("导入助记词或 SeedQR，使用内置词表或相机")
+    ui.seek("选择钱包网络")
+    ui.seek("Signet 测试网")
+    ui.seek("主网")
+    ui.click("返回")
+    ui.click("返回")
+    ui.seek("我的钱包")
     test.runOnMainSync { host.showCardTools() }
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
@@ -129,7 +145,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     UiSnapshots.capture(test, "04-card-tools")
     test.runOnMainSync { host.backFromCardActions() }
     ui.await { host.state.value.page == HostPage.HOME }
-    return "PASS: top-level card wallet, card tools menu order and NFC-unavailable state"
+    return "PASS: workbench, scan and three enrollment entries, network and temporary choices, card tools menu order and NFC-unavailable state"
 }
 
 /** Blank 12/24 grids and a public test prefix, with no screenshots or mnemonic export. */
@@ -139,7 +155,9 @@ fun checkWordLayoutUi(test: Instrumentation): String {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val host=activity.session
     ui.await{activity.hasWindowFocus()}
-    ui.click("临时使用，临时导入助记词或扫 SeedQR，退出即自动清空")
+    ui.click("临时使用，助记词或贴卡")
+    ui.click("导入助记词或 SeedQR，使用内置词表或相机")
+    ui.click("Signet 测试网")
     ui.click("输入助记词")
     ui.await{host.state.value.page==HostPage.WORDS}
     UiSnapshots.capture(test,"07-word-entry-initial")

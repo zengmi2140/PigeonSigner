@@ -38,7 +38,14 @@ import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
+import java.util.UUID
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.CardEntryAction
@@ -57,6 +64,14 @@ import org.oms.signer.session.AndroidWalletProfileFile
 import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileRegistry
 import org.oms.signer.session.WalletProfileStartup
+import org.oms.signer.session.WalletProfile
+import org.oms.signer.session.WalletProfileAuthException
+import org.oms.signer.session.WalletProfileStage
+import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.WalletSignerBinding
+import org.oms.signer.session.KeycardRecord
+import org.oms.signer.session.normalizeCardLabel
+import org.oms.signer.session.validWalletName
 import org.oms.signer.card.AndroidIsoDepTransportFactory
 import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
@@ -95,6 +110,12 @@ open class MainActivity : ComponentActivity() {
     private var pendingDeviceAuthCallback: ((DeviceAuthResult) -> Unit)? = null
     private var walletProfiles: WalletProfileStartup? = null
     private var walletProfileJob: Job? = null
+    private var enrollmentPolicy: String? = null
+    private var pendingEnrollment by mutableStateOf<WalletEnrollmentResult?>(null)
+    private var enrollmentSaveError by mutableStateOf<String?>(null)
+    private var enrollmentSaving by mutableStateOf(false)
+    private var enrollmentId: UUID? = null
+    private lateinit var cardRegistry: KeycardRegistry
     private class WalletCredentialRequest(val complete: (DeviceAuthResult) -> Unit) {
         var signal: CancellationSignal? = null
         var authenticated = false
@@ -172,13 +193,16 @@ open class MainActivity : ComponentActivity() {
         val model = cardModelFromCode(modelCode)
         val autoCrossFamily = action in setOf(
             SessionAction.CARD_SIGN,
+            SessionAction.ADD_CARD,
+            SessionAction.TEMP_CARD,
             SessionAction.CARD_INIT,
             SessionAction.CARD_RESET,
             SessionAction.KEYCARD_REGISTRY,
             SessionAction.KEYCARD_OTHER,
         )
-        if (action == SessionAction.IMPORT && modelCode != -1) return false
-        if (action != SessionAction.IMPORT && !autoCrossFamily && model == null) return false
+        val seedAction = action == SessionAction.IMPORT || action == SessionAction.ADD_SEED
+        if (seedAction && modelCode != -1) return false
+        if (!seedAction && !autoCrossFamily && model == null) return false
         if (modelCode != -1 && model == null) return false
         if (action in setOf(SessionAction.KEYCARD_MANAGE,
                 SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_SIGN,
@@ -192,6 +216,13 @@ open class MainActivity : ComponentActivity() {
         if (!registerSession(parent, child)) {
             runCatching { parent.unlinkToDeath(death, 0) }
             return false
+        }
+        if (action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD) {
+            try { enrollmentPolicy = readEnrollmentPolicy(parent) }
+            catch (_: Exception) {
+                runCatching { parent.unlinkToDeath(death, 0) }
+                return false
+            }
         }
         parentHandoff = parent
         parentDeath = death
@@ -251,7 +282,7 @@ open class MainActivity : ComponentActivity() {
         val startup = walletProfiles ?: return
         if (!canAccessWalletProfiles() || !resumed || !hasWindowFocus() || walletProfileJob?.isActive == true) return
         when (action) {
-            WalletProfileAction.Skip -> if (startup.skip()) launchSession(SessionAction.IMPORT)
+            WalletProfileAction.Skip -> { startup.skip() }
             WalletProfileAction.ReturnToUnlock -> startup.returnToUnlock()
             else -> walletProfileJob = lifecycleScope.launch {
                 when (action) {
@@ -268,8 +299,85 @@ open class MainActivity : ComponentActivity() {
         walletCredential = null
         walletProfileJob?.cancel()
         request?.signal?.cancel()
-        if (relock) walletProfiles?.relock()
+        if (relock) {
+            walletProfiles?.relock()
+            if (!sessionActivity) clearEnrollment()
+        }
     }
+
+    private fun clearEnrollment() {
+        if (enrollmentSaving && walletProfileJob?.isActive == true) return
+        pendingEnrollment = null
+        enrollmentSaveError = null
+        enrollmentId = null
+    }
+
+    private fun acceptEnrollment(result: WalletEnrollmentResult) {
+        pendingEnrollment = result
+        enrollmentId = UUID.randomUUID()
+        enrollmentSaveError = null
+    }
+
+    private fun saveEnrollment(name: String, cardLabel: String?) {
+        val startup = walletProfiles ?: return
+        if (!canAccessWalletProfiles() || !resumed || !hasWindowFocus() || walletProfileJob?.isActive == true ||
+            startup.state.value.stage !in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open)) return
+        val result = pendingEnrollment ?: return
+        val id = enrollmentId ?: return
+        val normalizedName = name.trim()
+        if (!validWalletName(normalizedName)) return
+        enrollmentSaving = true
+        enrollmentSaveError = null
+        walletProfileJob = lifecycleScope.launch {
+            var registeredNow = false
+            try {
+                val binding = result.binding as? WalletSignerBinding.BoundCard
+                if (binding != null) {
+                    val registered = withContext(Dispatchers.IO) { readBoundCard(binding) != null }
+                    if (!registered) {
+                        val label = normalizeCardLabel(cardLabel.orEmpty()) ?: return@launch
+                        val auth = suspendCancellableCoroutine { continuation ->
+                            authenticateWalletProfile("登记已核对卡片", "验证设备锁屏凭据后保存卡片。") {
+                                if (continuation.isActive) continuation.resume(it)
+                            }
+                        }
+                        if (auth != DeviceAuthResult.AUTHENTICATED) throw WalletProfileAuthException(auth)
+                        registeredNow = withContext(Dispatchers.IO) {
+                            ensureActive()
+                            if (readBoundCard(binding) == null) {
+                                val key = binding.cardIdentityPublicKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                                cardRegistry.addFirstUseConfirmed(binding.cardModel, key, label)
+                                true
+                            } else false
+                        }
+                    }
+                }
+                startup.add(WalletProfile(id, normalizedName, result.account, result.binding, System.currentTimeMillis()))
+                pendingEnrollment = null
+                enrollmentId = null
+                sessionNotice = "钱包档案已保存。"
+            } catch (cancelled: CancellationException) {
+                pendingEnrollment = null
+                enrollmentId = null
+                throw cancelled
+            } catch (failure: WalletProfileAuthException) {
+                enrollmentSaveError = when {
+                    registeredNow -> "卡片已登记，钱包档案尚未保存。"
+                    failure.result == DeviceAuthResult.UNAVAILABLE -> "系统认证暂不可用，钱包档案尚未保存。"
+                    else -> "认证已取消，钱包档案尚未保存。"
+                }
+            } catch (_: Exception) {
+                enrollmentSaveError = "无法保存钱包档案，请检查设备存储和系统锁屏设置。"
+            } finally {
+                enrollmentSaving = false
+            }
+        }
+    }
+
+    private fun readBoundCard(binding: WalletSignerBinding.BoundCard): KeycardRecord? =
+        cardRegistry.readFor(binding.cardModel).singleOrNull {
+            it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+        }
 
     private fun walletCredentialResult(request: WalletCredentialRequest, result: DeviceAuthResult) {
         if (request !== walletCredential) return
@@ -352,8 +460,17 @@ open class MainActivity : ComponentActivity() {
         actionStarted = true
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
         session.selectStrictFeeVerification(sessionStrictUtxo)
+        try {
+            session.configureEnrollment(action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD,
+                action == SessionAction.TEMP_CARD, enrollmentPolicy)
+        } catch (_: Exception) {
+            session.endSession(internalError = true)
+            return
+        } finally {
+            enrollmentPolicy = null
+        }
         val explicitModel = sessionModel
-        if (action != SessionAction.IMPORT) {
+        if (action !in setOf(SessionAction.IMPORT, SessionAction.ADD_SEED, SessionAction.ADD_CARD, SessionAction.TEMP_CARD)) {
             session.restoreCardActions(
                 model = explicitModel,
                 identified = explicitModel != null && action !in setOf(
@@ -363,7 +480,8 @@ open class MainActivity : ComponentActivity() {
         }
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
-            SessionAction.CARD_SIGN -> session.beginCardSign(explicitModel)
+            SessionAction.ADD_SEED -> session.beginSeedEnrollment()
+            SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
                 else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()
@@ -384,7 +502,14 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launchSession(action: SessionAction) {
+    private fun launchSession(action: SessionAction) =
+        launchWorkbenchSession(action, session.state.value.homeNetwork, null)
+
+    private fun launchWorkbenchSession(action: SessionAction, network: AppNetwork, policy: String?) {
+        val stage = walletProfiles?.state?.value?.stage
+        val enroll = action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD
+        if (enroll && (stage !in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) || pendingEnrollment != null)) return
+        if (policy != null && (!enroll || policy.length !in 1..org.oms.signer.session.MAX_ENROLLMENT_POLICY)) return
         val cardToolsFlow = action in setOf(
             SessionAction.CARD_INIT,
             SessionAction.CARD_RESET,
@@ -409,13 +534,19 @@ open class MainActivity : ComponentActivity() {
             SessionAction.KEYCARD_RESET -> session.selectedCardModel
             else -> null
         }
-        val gateway = SessionHandoff(handler, onClosing = { sessionClosing = true }) { result ->
+        val gateway = SessionHandoff(handler, enrollmentAction = action, policy = policy, onClosing = { sessionClosing = true }) { result ->
             handoff = null
             waitingForSession = false
             sessionClosing = false
-            session.returnFromSession(result?.cardModel, result?.initializationFinished == true,
+            val enrollment = result?.enrollment?.takeIf {
+                enroll && safeInitializationReturn() &&
+                    walletProfiles?.state?.value?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) &&
+                    it.validate(network)
+            }
+            session.returnFromSession(result?.cardModel.takeIf { !enroll }, result?.initializationFinished == true && !enroll,
                 cardFlow = cardToolsFlow)
-            sessionNotice = if (result?.cleaned == true) {
+            if (enrollment != null) acceptEnrollment(enrollment)
+            sessionNotice = if (enrollment != null) null else if (result?.cleaned == true) {
                 val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
                 reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
             }
@@ -429,7 +560,7 @@ open class MainActivity : ComponentActivity() {
             putBinder(HANDOFF_BINDER, gateway)
             putInt(HANDOFF_ACTION, action.ordinal)
             putInt(HANDOFF_MODEL, explicitModel?.let(::cardModelCode) ?: -1)
-            putInt(HANDOFF_NETWORK, session.state.value.homeNetwork.ordinal)
+            putInt(HANDOFF_NETWORK, network.ordinal)
             putBoolean(HANDOFF_STRICT_UTXO, session.state.value.strictFeeVerification)
         }
         try {
@@ -484,7 +615,7 @@ open class MainActivity : ComponentActivity() {
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
         val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
-        val cardRegistry = KeycardRegistry(
+        cardRegistry = KeycardRegistry(
             AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal,
         )
         if (!sessionActivity) {
@@ -514,7 +645,8 @@ open class MainActivity : ComponentActivity() {
                     },
                     onSessionClosed = { cleaned, model, initializationFinished ->
                         if (sessionActivity) parentHandoff?.let {
-                            reportSessionResult(it, cleaned, model, sessionInterrupted, initializationFinished)
+                            reportSessionResult(it, cleaned, model, sessionInterrupted, initializationFinished,
+                                session.takeEnrollmentResult().takeUnless { sessionInterrupted })
                         }
                     },
                     onSessionClosing = {
@@ -620,11 +752,33 @@ open class MainActivity : ComponentActivity() {
                     else if (sessionEntered && state.page == HostPage.HOME) session.endSession()
                 }
             }
+            val enrollment = pendingEnrollment
+            var cardRecords by androidx.compose.runtime.remember { mutableStateOf<List<KeycardRecord>?>(null) }
+            LaunchedEffect(profileState, enrollment, enrollmentSaveError, state.page, waitingForSession, contentVisible) {
+                if (!sessionActivity && contentVisible && !waitingForSession && state.page == HostPage.HOME &&
+                    profileState?.stage in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open)) {
+                    cardRecords = withContext(Dispatchers.IO) { runCatching { cardRegistry.readAll() }.getOrNull() }
+                } else {
+                    cardRecords = null
+                }
+            }
             if (!sessionActivity || sessionContentReady(actionStarted, state.page, contentVisible, state.foreground)) {
             SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
                 startSession = if (sessionActivity) null else ::launchSession,
                 walletProfileState = profileState,
                 onWalletProfileAction = ::walletProfileAction,
+                startWorkbenchSession = if (sessionActivity) null else ::launchWorkbenchSession,
+                pendingEnrollment = enrollment,
+                cardRecords = cardRecords,
+                enrollmentSaving = enrollmentSaving,
+                enrollmentSaveError = enrollmentSaveError,
+                onSaveEnrollment = ::saveEnrollment,
+                onCancelEnrollment = ::clearEnrollment,
+                onConfirmImportedEnrollment = { candidate ->
+                    if (canAccessWalletProfiles() && resumed && hasWindowFocus() && pendingEnrollment == null &&
+                        walletProfiles?.state?.value?.stage in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open) &&
+                        candidate.validate(candidate.account.network)) acceptEnrollment(candidate)
+                },
                 sessionWaiting = waitingForSession,
                 sessionClosing = sessionClosing,
                 sessionNotice = sessionNotice,

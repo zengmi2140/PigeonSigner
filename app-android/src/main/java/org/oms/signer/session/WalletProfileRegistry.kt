@@ -172,10 +172,7 @@ private fun validateProfiles(profiles: List<WalletProfile>) {
     check(profiles.size <= MAX_PROFILES)
     check(profiles.map { it.profileId }.toSet().size == profiles.size)
     for (profile in profiles) {
-        val name = profile.name
-        check(name.length <= 64 && name.codePointCount(0, name.length) in 1..32 && name.isNotBlank())
-        check(name.codePoints().allMatch { !Character.isISOControl(it) && it !in 0xD800..0xDFFF })
-        check(profile.createdAt >= 0)
+        check(validWalletName(profile.name))
         val binding = profile.signerBinding
         if (binding is WalletSignerBinding.BoundCard) {
             check(binding.cardIdentityPublicKeyHex.matches(Regex("0[23][0-9a-fA-F]{64}")))

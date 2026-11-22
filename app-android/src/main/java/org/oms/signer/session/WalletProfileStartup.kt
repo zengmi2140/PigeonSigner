@@ -40,6 +40,25 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
     suspend fun enable() = readOrWrite(WalletProfileStage.Disabled, registry::enable)
     suspend fun rebuild() = readOrWrite(WalletProfileStage.Failed, registry::rebuild)
 
+    suspend fun add(profile: WalletProfile) {
+        val stage = state.value.stage
+        check(stage == WalletProfileStage.Disabled || stage == WalletProfileStage.Open)
+        val previous = state.value
+        // Keep the existing list visible while the independent write prompt is open.
+        try {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Open, registry.add(profile))
+        } catch (cancelled: CancellationException) {
+            // The write might have reached its atomic commit. Reload under authentication.
+            if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
+            throw cancelled
+        } catch (error: WalletProfileAuthException) {
+            throw error
+        } catch (error: Exception) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+            throw error
+        }
+    }
+
     fun skip(): Boolean {
         if (state.value.stage !in setOf(WalletProfileStage.Locked, WalletProfileStage.Failed, WalletProfileStage.Temporary)) {
             return false

@@ -22,6 +22,7 @@ internal fun checkSessionHandoffBinder(): String {
             data.writeInt(model)
             data.writeInt(0)
             data.writeInt(if (initializationFinished) 1 else 0)
+            data.writeInt(0)
             gateway.transact(IBinder.FIRST_CALL_TRANSACTION + 1, data, reply, 0)
         } finally {
             data.recycle()
@@ -34,6 +35,13 @@ internal fun checkSessionHandoffBinder(): String {
     check(!complete(-1))
     gateway.revoke()
     check(!registerSession(gateway, SessionLifetime(handler) {}))
+
+    val enrollment = SessionHandoff(handler, enrollmentAction = SessionAction.ADD_CARD, policy = "one use",
+        onDeath = {})
+    check(registerSession(enrollment, SessionLifetime(handler) {}))
+    check(readEnrollmentPolicy(enrollment) == "one use")
+    check(runCatching { readEnrollmentPolicy(enrollment) }.isFailure)
+    enrollment.revoke()
 
     val abandoned = SessionHandoff(handler, onClosing = {}, onDeath = {})
     check(abandoned.revokeIfUnregistered())
