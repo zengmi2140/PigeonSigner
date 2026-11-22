@@ -3,7 +3,6 @@ package org.oms.signer.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -32,12 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +44,6 @@ import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.camera.QrScanPreview
-import org.oms.signer.qr.QrPlayer
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileKind
@@ -174,44 +165,27 @@ internal fun WalletDetail(
                 if (wallet == null) HintCard("无法加载钱包档案，请返回后重试。", kind = HintKind.DANGER)
                 Segmented(listOf("收款与找零地址", "导出与配置"), tab) { tab = it }
                 if (tab == 0) {
-                    Segmented(listOf("收款地址", "找零地址"), if (chain == AddressChain.RECEIVE) 0 else 1) {
-                        chain = if (it == 0) AddressChain.RECEIVE else AddressChain.CHANGE
-                        addressPage = 0
-                    }
-                    rows.forEachIndexed { offset, address ->
-                        val index = addressPage * 10 + offset
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClickLabel = "显示地址 $index 二维码") {
-                            selectedAddress = index
-                            sheet = DetailSheet.ADDRESS
-                        }.semantics { contentDescription = "显示地址 $index 二维码" }.padding(vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(index.toString(), Modifier.width(28.dp), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Mid)
-                            GroupedAddress(address, Modifier.weight(1f), size = 13.sp)
-                            Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { Icon(IconKind.QR, size = 18.dp) }
-                        }
-                    }
-                    if (rows.isEmpty()) Tiny("正在派生地址…")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Chip("上一页", Modifier.weight(1f), enabled = addressPage > 0) { addressPage-- }
-                        Text("${addressPage * 10} – ${addressPage * 10 + 9}", modifier = Modifier.padding(top = 10.dp))
-                        Chip("下一页", Modifier.weight(1f), enabled = addressPage < 19) { addressPage++ }
-                    }
+                    AddressListContent(
+                        chain = chain,
+                        page = addressPage,
+                        rows = rows,
+                        pageSize = SessionController.ADDRESS_PAGE_SIZE,
+                        pageCount = SessionController.ADDRESS_PAGES,
+                        emptyPlaceholder = "正在派生地址…",
+                        onChainChange = { chain = it; addressPage = 0 },
+                        onPageChange = { addressPage = it },
+                        onShowQr = { selectedAddress = it; sheet = DetailSheet.ADDRESS },
+                    )
                     Ghost("扫码核验地址") { startScan(DetailPage.ADDRESS_SCAN) }
                 } else {
                     if (profile.kind == WalletProfileKind.MultiSig) {
                         if (policy == null) HintCard("无法读取多签配置。", kind = HintKind.DANGER) else {
                             Label("多签策略 · ${policy.threshold}-of-${policy.cosigners.size}")
                             policy.cosigners.forEach { cosigner ->
-                                SubtleCard {
-                                    val local = cosigner.xpub == profile.account.accountXpub &&
-                                        cosigner.path == profile.account.derivationPath &&
-                                        cosigner.fingerprint == profile.account.masterFingerprint
-                                    Label(if (local) "本机共同签名者" else "共同签名者")
-                                    KeyValue("钱包指纹", cosigner.fingerprint)
-                                    KeyValue("派生路径", cosigner.path)
-                                    KeyValue("账户 xpub", cosigner.xpub)
-                                }
+                                val local = cosigner.xpub == profile.account.accountXpub &&
+                                    cosigner.path == profile.account.derivationPath &&
+                                    cosigner.fingerprint == profile.account.masterFingerprint
+                                CosignerCard(cosigner, if (local) "本机共同签名者" else "共同签名者")
                             }
                             Label("完整多签描述符")
                             Text(policy.descriptor, Modifier.fillMaxWidth(), fontFamily = FontFamily.Monospace,
@@ -246,13 +220,7 @@ internal fun WalletDetail(
                                     pendingAddress = result.text
                                     page = DetailPage.ADDRESS_RESULT
                                 } else if (scanPage == DetailPage.POLICY_SCAN) {
-                                    val text = when (result) {
-                                        is PublicScanResult.PolicyText -> result.text
-                                        is PublicScanResult.Address -> result.text
-                                        else -> ""
-                                    }
-                                    val bytes = (result as? PublicScanResult.PolicyUrOutput)?.cbor ?: byteArrayOf()
-                                    val imported = runCatching { inspectMultisig(profile.account.network, text, bytes) }.getOrNull()
+                                    val imported = inspectScannedMultisig(profile.account.network, result)
                                     val valid = imported != null && runCatching {
                                         PublicWallet.restore(profile.account.copy(multisigDescriptor = imported.descriptor)).use { }
                                     }.isSuccess
@@ -281,9 +249,7 @@ internal fun WalletDetail(
                     }
                     else -> {
                         Sub("属于当前钱包")
-                        KeyValue("地址类型", "${if (result.match.chain == AddressChain.RECEIVE) "收款" else "找零"} · 索引 ${result.match.index}", mono = false)
-                        KeyValue("派生路径", result.match.path)
-                        GroupedAddress(result.match.address, Modifier.fillMaxWidth(), size = 15.sp)
+                        AddressMatchCard(result.match)
                     }
                 }
             }
@@ -303,12 +269,7 @@ internal fun WalletDetail(
                     KeyValue("门限", "${imported.threshold}-of-${imported.cosigners.size}", mono = false)
                     KeyValue("首个收款地址", imported.firstAddress)
                     imported.cosigners.forEach { cosigner ->
-                        SubtleCard {
-                            Label(if (cosigner.xpub == profile.account.accountXpub) "本机共同签名者" else "共同签名者")
-                            KeyValue("钱包指纹", cosigner.fingerprint)
-                            KeyValue("派生路径", cosigner.path)
-                            KeyValue("账户 xpub", cosigner.xpub)
-                        }
+                        CosignerCard(cosigner, if (cosigner.xpub == profile.account.accountXpub) "本机共同签名者" else "共同签名者")
                     }
                     Label("完整多签描述符")
                     Text(imported.descriptor, Modifier.fillMaxWidth(), fontFamily = FontFamily.Monospace,
@@ -335,14 +296,15 @@ internal fun WalletDetail(
             DetailSheet.ADDRESS -> {
                 val index = selectedAddress
                 val address = index?.let { rows.getOrNull(it - addressPage * 10) }
-                if (index != null && address != null) Sheet(onDismiss = { sheet = null }) {
-                    Label("${if (chain == AddressChain.RECEIVE) "收款" else "找零"}地址 · 索引 $index")
-                    if (visible) AirmailFrame(Modifier.fillMaxWidth()) {
-                        QrPlayer("address", null, address, 30, false, onFrame = {}, onFailure = {}, description = "地址二维码")
-                    }
-                    GroupedAddress(address, Modifier.fillMaxWidth(), size = 14.sp, center = true)
-                    Tiny("${profile.account.derivationPath}/${if (chain == AddressChain.RECEIVE) 0 else 1}/$index", center = true, mono = true)
-                    Ghost("关闭") { sheet = null }
+                if (index != null && address != null) {
+                    AddressQrSheet(
+                        chain = chain,
+                        index = index,
+                        address = address,
+                        derivationPath = profile.account.derivationPath,
+                        visible = visible,
+                        onDismiss = { sheet = null },
+                    )
                 }
             }
             null -> Unit

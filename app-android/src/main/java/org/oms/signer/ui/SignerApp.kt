@@ -965,9 +965,3 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         }
     }
 }
-
-@Composable internal fun Bar(text: String) {
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink).padding(horizontal = 14.dp, vertical = 12.dp)) {
-        Text(text, fontSize = 13.5.sp, color = Color.White)
-    }
-}

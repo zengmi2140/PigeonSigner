@@ -30,10 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.oms.signer.SessionAction
-import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.ImportedMultisigView
-import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.camera.QrScanPreview
@@ -444,15 +442,11 @@ internal fun WalletWorkbench(
                             BigMark(Mark.OK)
                             Title("属于「${route.profile.name}」")
                             Sub("已独立推导并确认属于本地已保存钱包。")
-                            SubtleCard {
-                                KeyValue("钱包", route.profile.name, mono = false)
-                                KeyValue("网络", walletNetworkLabel(route.profile.account.network), mono = false)
-                                KeyValue("地址类型", "${if (route.match.chain == AddressChain.RECEIVE) "收款" else "找零"}地址 · 索引 ${route.match.index}", mono = false)
-                                KeyValue("派生路径", route.match.path)
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Label("核验地址")
-                            GroupedAddress(route.match.address, size = 15.sp)
+                            AddressMatchCard(
+                                match = route.match,
+                                walletName = route.profile.name,
+                                networkLabel = walletNetworkLabel(route.profile.account.network),
+                            )
                         }
                         is HomeQrRoute.AddressNotFound -> {
                             BigMark(Mark.BAD)
@@ -496,13 +490,7 @@ internal fun WalletWorkbench(
                                     is PublicScanResult.Progress -> progress = result.percent
                                     is PublicScanResult.Error -> readerError = result.message
                                     is PublicScanResult.PolicyText, is PublicScanResult.PolicyUrOutput, is PublicScanResult.Address -> {
-                                        val text = when (result) {
-                                            is PublicScanResult.PolicyText -> result.text
-                                            is PublicScanResult.Address -> result.text
-                                            else -> ""
-                                        }
-                                        val bytes = (result as? PublicScanResult.PolicyUrOutput)?.cbor ?: byteArrayOf()
-                                        policy = runCatching { inspectMultisig(network, text, bytes) }.getOrNull()
+                                        policy = inspectScannedMultisig(network, result)
                                         if (policy == null) readerError = "配置无效，或与所选网络不一致。"
                                         else {
                                             policyHintProfiles = emptyList()
@@ -546,11 +534,7 @@ internal fun WalletWorkbench(
                             KeyValue("首个收款地址", imported.firstAddress)
                         }
                         imported.cosigners.forEach { cosigner ->
-                            SubtleCard {
-                                KeyValue("钱包指纹", cosigner.fingerprint)
-                                KeyValue("派生路径", cosigner.path)
-                                KeyValue("账户 xpub", cosigner.xpub)
-                            }
+                            CosignerCard(cosigner)
                         }
                         if (matches.isEmpty()) {
                             Primary("贴卡核对本方账户", enabled = nfcAvailable) {

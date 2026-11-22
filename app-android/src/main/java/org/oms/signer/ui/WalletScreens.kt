@@ -76,7 +76,6 @@ private fun accountTypeHint(kind: AccountType, network: AppNetwork): String = wh
 }
 
 private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
-private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE) 0 else 1
 
 @Composable internal fun WalletScreen(state: HostState, session: SessionController) {
     val wallet = state.wallet ?: return
@@ -434,82 +433,34 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
 
 @Composable internal fun AddressListScreen(state: HostState, session: SessionController, visible: Boolean) {
     val wallet = state.wallet ?: return
-    val chain = chainNumber(state.addressChain)
     val first = state.addressPage * SessionController.ADDRESS_PAGE_SIZE
     Box(Modifier.fillMaxSize()) {
         Page(spacing = 6.dp, foot = {
             Primary("扫描核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
         }) {
-            Segmented(listOf("收款地址", "找零地址"), chain, enabled = !state.busy) {
-                session.showAddressPage(if (it == 0) AddressChain.RECEIVE else AddressChain.CHANGE, 0)
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for ((offset, address) in state.addressRows.withIndex()) {
-                    val index = first + offset
-                    val formattedIndex = index.toString().padStart(2, '0')
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            formattedIndex,
-                            modifier = Modifier.width(28.dp),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 13.sp,
-                            color = Faint,
-                            textAlign = TextAlign.End,
-                        )
-                        GroupedAddress(address, Modifier.weight(1f), size = 14.sp)
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(PaperWhite)
-                                .border(1.dp, Line, RoundedCornerShape(10.dp))
-                                .clickable(enabled = !state.busy, role = Role.Button) { session.showAddressQr(index.toUInt()) }
-                                .semantics { contentDescription = "显示地址 $index 二维码" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(IconKind.QR, size = 18.dp)
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Chip("上一页", enabled = !state.busy && state.addressPage > 0) {
-                        session.showAddressPage(state.addressChain, state.addressPage - 1)
-                    }
-                }
-                Text("$first – ${first + SessionController.ADDRESS_PAGE_SIZE - 1}", fontSize = 13.sp, color = Mid)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    Chip("下一页", enabled = !state.busy && state.addressPage < SessionController.ADDRESS_PAGES - 1) {
-                        session.showAddressPage(state.addressChain, state.addressPage + 1)
-                    }
-                }
-            }
+            AddressListContent(
+                chain = state.addressChain,
+                page = state.addressPage,
+                rows = state.addressRows,
+                pageSize = SessionController.ADDRESS_PAGE_SIZE,
+                pageCount = SessionController.ADDRESS_PAGES,
+                enabled = !state.busy,
+                onChainChange = { session.showAddressPage(it, 0) },
+                onPageChange = { session.showAddressPage(state.addressChain, it) },
+                onShowQr = { session.showAddressQr(it.toUInt()) },
+            )
         }
         val shown = state.addressQr
         val address = shown?.let { state.addressRows.getOrNull(it.toInt() - first) }
         if (shown != null && address != null) {
-            Sheet(onDismiss = session::hideAddressQr) {
-                Label("${if (chain == 0) "收款" else "找零"}地址 · 索引 $shown")
-                if (visible && state.foreground) {
-                    AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                        QrPlayer(
-                            "address", null, address, 30, false, onFrame = {}, onFailure = {},
-                            description = "地址二维码", height = minOf(240.dp, qrSize())
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                GroupedAddress(address, Modifier.fillMaxWidth(), size = 14.sp, center = true)
-                Tiny("${wallet.path}/$chain/$shown", center = true, mono = true)
-                Spacer(Modifier.height(8.dp))
-                Ghost("关闭", onClick = session::hideAddressQr)
-            }
+            AddressQrSheet(
+                chain = state.addressChain,
+                index = shown.toInt(),
+                address = address,
+                derivationPath = wallet.path,
+                visible = visible && state.foreground,
+                onDismiss = session::hideAddressQr,
+            )
         }
     }
 }
@@ -542,14 +493,11 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
                 Text("属于当前钱包", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Sub("已匹配当前账户派生地址。")
                 Spacer(Modifier.height(8.dp))
-                SubtleCard {
-                    KeyValue("派生路径", match.path)
-                    KeyValue("地址类型", "${if (match.chain == AddressChain.RECEIVE) "收款" else "找零"}地址 · 索引 ${match.index}", mono = false)
-                    wallet?.network?.let { KeyValue("当前网络", networkName(it), mono = false) }
-                }
-                Spacer(Modifier.height(12.dp))
-                Label("核验地址")
-                GroupedAddress(match.address, size = 15.sp)
+                AddressMatchCard(
+                    match = match,
+                    networkLabel = wallet?.network?.let(::networkName),
+                    networkTitle = "当前网络",
+                )
             }
             else -> {
                 BigMark(Mark.BAD)
