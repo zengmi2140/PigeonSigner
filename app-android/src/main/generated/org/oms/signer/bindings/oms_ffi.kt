@@ -792,6 +792,26 @@ external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_card_model_info(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_check_unknown_outcome_status(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_credentials(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_change_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_unblock_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_step(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_submit_on_card(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_verify_new_pin_once(
+): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_authorize(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_can_confirm_unknown_risk(
@@ -1158,6 +1178,8 @@ external fun uniffi_oms_ffi_checksum_method_walletsession_verify_address(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_cardcredentialsession_new(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_against_registry(
@@ -1273,6 +1295,32 @@ external fun uniffi_oms_ffi_fn_free_cardchanneladapter(`handle`: Long,uniffi_out
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_cardchanneladapter_new(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_clone_cardcredentialsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_cardcredentialsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_constructor_cardcredentialsession_new(`registeredSatochip`: RustBuffer.ByValue,`registeredKeycard`: RustBuffer.ByValue,`useTestCa`: Byte,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_check_unknown_outcome_status(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_credentials(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_first_use_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_change_pin(`ptr`: Long,`oldPin`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_unblock_pin(`ptr`: Long,`puk`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_step(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_submit_on_card(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_verify_new_pin_once(`ptr`: Long,`channel`: Long,`candidatePin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_keycardidentityprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_free_keycardidentityprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -2021,6 +2069,36 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_card_model_info() != 49946) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_cancel() != 32290) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_check_unknown_outcome_status() != 35463) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_credentials() != 3618) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk() != 35099) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_change_pin() != 61065) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_unblock_pin() != 53840) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card() != 51799) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_step() != 50430) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_submit_on_card() != 6969) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_verify_new_pin_once() != 36408) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_authorize() != 1370) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2568,6 +2646,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardchanneladapter_new() != 48083) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardcredentialsession_new() != 26269) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe() != 17862) {
@@ -3307,6 +3388,474 @@ public object FfiConverterTypeCardChannelAdapter: FfiConverter<CardChannelAdapte
     override fun allocationSize(value: CardChannelAdapter) = 8UL
 
     override fun write(value: CardChannelAdapter, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+public interface CardCredentialSessionInterface {
+
+    /**
+     * Ends the session permanently, wiping secrets and closing any open channel.
+     */
+    fun `cancel`()
+
+    /**
+     * Read-only status and identity check after `UnknownOutcome`. Sends zero credentials.
+     */
+    fun `checkUnknownOutcomeStatus`(`channel`: CardChannelAdapter): CardCredentialOutcomeCheck
+
+    /**
+     * Tier B background/focus-loss wipe: clears staged credential buffers and cancels
+     * any active NFC tap, returning from `ReadyToSubmit` to `CardReady` while preserving
+     * non-secret session state without ending `:session`.
+     */
+    fun `clearPendingCredentials`()
+
+    /**
+     * Confirms or rejects first-use PIN exposure risk on unregistered Satochip v0.12.
+     */
+    fun `confirmFirstUseRisk`(`accepted`: kotlin.Boolean): CardCredentialStep
+
+    /**
+     * Validates and stages `old_pin` + confirmed `new_pin` in Rust `Zeroizing` memory.
+     */
+    fun `prepareChangePin`(`oldPin`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep
+
+    /**
+     * Validates and stages 12-digit Keycard `puk` + confirmed 6-digit `new_pin` in Rust.
+     */
+    fun `prepareUnblockPin`(`puk`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep
+
+    /**
+     * Zero-PIN first-tap cross-family probe identifying Satochip (`0.12` / `0.16`)
+     * or Keycard (`4.0`), reading remaining credential tries when initialized.
+     */
+    fun `probeCard`(`channel`: CardChannelAdapter): CardCredentialProbe
+
+    fun `step`(): CardCredentialStep
+
+    /**
+     * Dispatches the prepared credential change/unblock APDU once on Tap 2.
+     * Pending secrets are always wiped immediately regardless of outcome, and an
+     * uncertain outcome transitions into `UnknownOutcome` (forbidding retries).
+     */
+    fun `submitOnCard`(`channel`: CardChannelAdapter): CardCredentialResult
+
+    /**
+     * Single-use verification of the new PIN after `UnknownOutcome`. Only one attempt
+     * is permitted in `UnknownOutcome` to prevent using this entry as a PIN oracle.
+     */
+    fun `verifyNewPinOnce`(`channel`: CardChannelAdapter, `candidatePin`: kotlin.ByteArray): CardCredentialOutcomeCheck
+
+    companion object
+}
+
+open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessionInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+    /**
+     * Creates a cross-family PIN/PUK management session bound to a snapshot of the
+     * host's verified card registry. Fails closed on malformed public keys.
+     */
+    constructor(`registeredSatochip`: List<SatochipRegistration>, `registeredKeycard`: List<kotlin.ByteArray>, `useTestCa`: kotlin.Boolean) :
+        this(UniffiWithHandle,
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_cardcredentialsession_new(
+
+        FfiConverterSequenceTypeSatochipRegistration.lower(`registeredSatochip`),FfiConverterSequenceByteArray.lower(`registeredKeycard`),FfiConverterBoolean.lower(`useTestCa`),_status)
+}
+    )
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_cardcredentialsession(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_cardcredentialsession(handle, status)
+        }
+    }
+
+
+    /**
+     * Ends the session permanently, wiping secrets and closing any open channel.
+     */override fun `cancel`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_cancel(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    /**
+     * Read-only status and identity check after `UnknownOutcome`. Sends zero credentials.
+     */
+    @Throws(SessionException::class)override fun `checkUnknownOutcomeStatus`(`channel`: CardChannelAdapter): CardCredentialOutcomeCheck {
+            return FfiConverterTypeCardCredentialOutcomeCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_check_unknown_outcome_status(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Tier B background/focus-loss wipe: clears staged credential buffers and cancels
+     * any active NFC tap, returning from `ReadyToSubmit` to `CardReady` while preserving
+     * non-secret session state without ending `:session`.
+     */override fun `clearPendingCredentials`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_credentials(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    /**
+     * Confirms or rejects first-use PIN exposure risk on unregistered Satochip v0.12.
+     */
+    @Throws(SessionException::class)override fun `confirmFirstUseRisk`(`accepted`: kotlin.Boolean): CardCredentialStep {
+            return FfiConverterTypeCardCredentialStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_first_use_risk(
+        it,
+        FfiConverterBoolean.lower(`accepted`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Validates and stages `old_pin` + confirmed `new_pin` in Rust `Zeroizing` memory.
+     */
+    @Throws(SessionException::class)override fun `prepareChangePin`(`oldPin`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep {
+            return FfiConverterTypeCardCredentialStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_change_pin(
+        it,
+        FfiConverterByteArray.lower(`oldPin`),FfiConverterByteArray.lower(`newPin`),FfiConverterByteArray.lower(`confirmNewPin`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Validates and stages 12-digit Keycard `puk` + confirmed 6-digit `new_pin` in Rust.
+     */
+    @Throws(SessionException::class)override fun `prepareUnblockPin`(`puk`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep {
+            return FfiConverterTypeCardCredentialStep.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_unblock_pin(
+        it,
+        FfiConverterByteArray.lower(`puk`),FfiConverterByteArray.lower(`newPin`),FfiConverterByteArray.lower(`confirmNewPin`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Zero-PIN first-tap cross-family probe identifying Satochip (`0.12` / `0.16`)
+     * or Keycard (`4.0`), reading remaining credential tries when initialized.
+     */
+    @Throws(SessionException::class)override fun `probeCard`(`channel`: CardChannelAdapter): CardCredentialProbe {
+            return FfiConverterTypeCardCredentialProbe.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `step`(): CardCredentialStep {
+            return FfiConverterTypeCardCredentialStep.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_step(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Dispatches the prepared credential change/unblock APDU once on Tap 2.
+     * Pending secrets are always wiped immediately regardless of outcome, and an
+     * uncertain outcome transitions into `UnknownOutcome` (forbidding retries).
+     */
+    @Throws(SessionException::class)override fun `submitOnCard`(`channel`: CardChannelAdapter): CardCredentialResult {
+            return FfiConverterTypeCardCredentialResult.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_submit_on_card(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Single-use verification of the new PIN after `UnknownOutcome`. Only one attempt
+     * is permitted in `UnknownOutcome` to prevent using this entry as a PIN oracle.
+     */
+    @Throws(SessionException::class)override fun `verifyNewPinOnce`(`channel`: CardChannelAdapter, `candidatePin`: kotlin.ByteArray): CardCredentialOutcomeCheck {
+            return FfiConverterTypeCardCredentialOutcomeCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_verify_new_pin_once(
+        it,
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`candidatePin`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+
+    /**
+     * @suppress
+     */
+    companion object
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialSession: FfiConverter<CardCredentialSession, Long> {
+    override fun lower(value: CardCredentialSession): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CardCredentialSession {
+        return CardCredentialSession(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CardCredentialSession {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CardCredentialSession) = 8UL
+
+    override fun write(value: CardCredentialSession, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -12329,6 +12878,205 @@ public object FfiConverterTypeAutoImportedMultisigView: FfiConverterRustBuffer<A
 
 
 
+data class CardCredentialOutcomeCheck (
+    var `pinBlocked`: kotlin.Boolean
+    ,
+    var `pinTriesRemaining`: kotlin.UByte?
+    ,
+    var `pukTriesRemaining`: kotlin.UByte?
+    ,
+    var `pinVerified`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialOutcomeCheck: FfiConverterRustBuffer<CardCredentialOutcomeCheck> {
+    override fun read(buf: ByteBuffer): CardCredentialOutcomeCheck {
+        return CardCredentialOutcomeCheck(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardCredentialOutcomeCheck) = (
+            FfiConverterBoolean.allocationSize(value.`pinBlocked`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pinTriesRemaining`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pukTriesRemaining`) +
+            FfiConverterBoolean.allocationSize(value.`pinVerified`)
+    )
+
+    override fun write(value: CardCredentialOutcomeCheck, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`pinBlocked`, buf)
+            FfiConverterOptionalUByte.write(value.`pinTriesRemaining`, buf)
+            FfiConverterOptionalUByte.write(value.`pukTriesRemaining`, buf)
+            FfiConverterBoolean.write(value.`pinVerified`, buf)
+    }
+}
+
+
+
+data class CardCredentialProbe (
+    var `model`: CardModel
+    ,
+    var `initialized`: kotlin.Boolean
+    ,
+    var `seeded`: kotlin.Boolean
+    ,
+    var `pinBlocked`: kotlin.Boolean
+    ,
+    var `pinTriesRemaining`: kotlin.UByte?
+    ,
+    var `pukTriesRemaining`: kotlin.UByte?
+    ,
+    var `registered`: kotlin.Boolean
+    ,
+    var `identityPublicKey`: kotlin.ByteArray?
+    ,
+    var `identityFingerprint`: kotlin.String?
+    ,
+    var `issuer`: KeycardIssuer?
+    ,
+    var `supportsPukUnblock`: kotlin.Boolean
+    ,
+    var `requiresFirstUseRiskConfirmation`: kotlin.Boolean
+    ,
+    var `pinRules`: CardPinRules
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialProbe: FfiConverterRustBuffer<CardCredentialProbe> {
+    override fun read(buf: ByteBuffer): CardCredentialProbe {
+        return CardCredentialProbe(
+            FfiConverterTypeCardModel.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypeKeycardIssuer.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeCardPinRules.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardCredentialProbe) = (
+            FfiConverterTypeCardModel.allocationSize(value.`model`) +
+            FfiConverterBoolean.allocationSize(value.`initialized`) +
+            FfiConverterBoolean.allocationSize(value.`seeded`) +
+            FfiConverterBoolean.allocationSize(value.`pinBlocked`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pinTriesRemaining`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pukTriesRemaining`) +
+            FfiConverterBoolean.allocationSize(value.`registered`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`identityPublicKey`) +
+            FfiConverterOptionalString.allocationSize(value.`identityFingerprint`) +
+            FfiConverterOptionalTypeKeycardIssuer.allocationSize(value.`issuer`) +
+            FfiConverterBoolean.allocationSize(value.`supportsPukUnblock`) +
+            FfiConverterBoolean.allocationSize(value.`requiresFirstUseRiskConfirmation`) +
+            FfiConverterTypeCardPinRules.allocationSize(value.`pinRules`)
+    )
+
+    override fun write(value: CardCredentialProbe, buf: ByteBuffer) {
+            FfiConverterTypeCardModel.write(value.`model`, buf)
+            FfiConverterBoolean.write(value.`initialized`, buf)
+            FfiConverterBoolean.write(value.`seeded`, buf)
+            FfiConverterBoolean.write(value.`pinBlocked`, buf)
+            FfiConverterOptionalUByte.write(value.`pinTriesRemaining`, buf)
+            FfiConverterOptionalUByte.write(value.`pukTriesRemaining`, buf)
+            FfiConverterBoolean.write(value.`registered`, buf)
+            FfiConverterOptionalByteArray.write(value.`identityPublicKey`, buf)
+            FfiConverterOptionalString.write(value.`identityFingerprint`, buf)
+            FfiConverterOptionalTypeKeycardIssuer.write(value.`issuer`, buf)
+            FfiConverterBoolean.write(value.`supportsPukUnblock`, buf)
+            FfiConverterBoolean.write(value.`requiresFirstUseRiskConfirmation`, buf)
+            FfiConverterTypeCardPinRules.write(value.`pinRules`, buf)
+    }
+}
+
+
+
+data class CardCredentialResult (
+    var `model`: CardModel
+    ,
+    var `action`: CardCredentialAction
+    ,
+    var `identityPublicKey`: kotlin.ByteArray?
+    ,
+    var `identityFingerprint`: kotlin.String?
+    ,
+    var `pinTriesRemaining`: kotlin.UByte?
+    ,
+    var `pukTriesRemaining`: kotlin.UByte?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialResult: FfiConverterRustBuffer<CardCredentialResult> {
+    override fun read(buf: ByteBuffer): CardCredentialResult {
+        return CardCredentialResult(
+            FfiConverterTypeCardModel.read(buf),
+            FfiConverterTypeCardCredentialAction.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardCredentialResult) = (
+            FfiConverterTypeCardModel.allocationSize(value.`model`) +
+            FfiConverterTypeCardCredentialAction.allocationSize(value.`action`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`identityPublicKey`) +
+            FfiConverterOptionalString.allocationSize(value.`identityFingerprint`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pinTriesRemaining`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pukTriesRemaining`)
+    )
+
+    override fun write(value: CardCredentialResult, buf: ByteBuffer) {
+            FfiConverterTypeCardModel.write(value.`model`, buf)
+            FfiConverterTypeCardCredentialAction.write(value.`action`, buf)
+            FfiConverterOptionalByteArray.write(value.`identityPublicKey`, buf)
+            FfiConverterOptionalString.write(value.`identityFingerprint`, buf)
+            FfiConverterOptionalUByte.write(value.`pinTriesRemaining`, buf)
+            FfiConverterOptionalUByte.write(value.`pukTriesRemaining`, buf)
+    }
+}
+
+
+
 /**
  * Public account derived from the backup before any card is touched.
  */
@@ -12539,6 +13287,54 @@ public object FfiConverterTypeCardModelInfo: FfiConverterRustBuffer<CardModelInf
             FfiConverterUByte.write(value.`pinMaxLength`, buf)
             FfiConverterSequenceTypeAccountType.write(value.`accountTypes`, buf)
             FfiConverterBoolean.write(value.`pinBeforeIdentity`, buf)
+    }
+}
+
+
+
+data class CardPinRules (
+    var `minLen`: kotlin.UByte
+    ,
+    var `maxLen`: kotlin.UByte
+    ,
+    var `digitsOnly`: kotlin.Boolean
+    ,
+    var `pukLen`: kotlin.UByte?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardPinRules: FfiConverterRustBuffer<CardPinRules> {
+    override fun read(buf: ByteBuffer): CardPinRules {
+        return CardPinRules(
+            FfiConverterUByte.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalUByte.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardPinRules) = (
+            FfiConverterUByte.allocationSize(value.`minLen`) +
+            FfiConverterUByte.allocationSize(value.`maxLen`) +
+            FfiConverterBoolean.allocationSize(value.`digitsOnly`) +
+            FfiConverterOptionalUByte.allocationSize(value.`pukLen`)
+    )
+
+    override fun write(value: CardPinRules, buf: ByteBuffer) {
+            FfiConverterUByte.write(value.`minLen`, buf)
+            FfiConverterUByte.write(value.`maxLen`, buf)
+            FfiConverterBoolean.write(value.`digitsOnly`, buf)
+            FfiConverterOptionalUByte.write(value.`pukLen`, buf)
     }
 }
 
@@ -13887,6 +14683,79 @@ public object FfiConverterTypeCardChannelError : FfiConverterRustBuffer<CardChan
     }
 
 }
+
+
+
+
+enum class CardCredentialAction {
+
+    CHANGE_PIN,
+    UNBLOCK_PIN;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialAction: FfiConverterRustBuffer<CardCredentialAction> {
+    override fun read(buf: ByteBuffer) = try {
+        CardCredentialAction.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardCredentialAction) = 4UL
+
+    override fun write(value: CardCredentialAction, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class CardCredentialStep {
+
+    WAITING_FOR_CARD,
+    CARD_READY,
+    CONFIRM_FIRST_USE_RISK,
+    READY_TO_SUBMIT,
+    UNKNOWN_OUTCOME,
+    COMPLETED,
+    ENDED;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialStep: FfiConverterRustBuffer<CardCredentialStep> {
+    override fun read(buf: ByteBuffer) = try {
+        CardCredentialStep.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardCredentialStep) = 4UL
+
+    override fun write(value: CardCredentialStep, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -15405,6 +16274,41 @@ public object FfiConverterTypeKeycardIdentityStatus: FfiConverterRustBuffer<Keyc
 
 
 
+
+enum class KeycardIssuer {
+
+    PRODUCTION,
+    TEST,
+    OTHER;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeKeycardIssuer: FfiConverterRustBuffer<KeycardIssuer> {
+    override fun read(buf: ByteBuffer) = try {
+        KeycardIssuer.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: KeycardIssuer) = 4UL
+
+    override fun write(value: KeycardIssuer, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 sealed class PaymentDestination {
 
     data class Address(
@@ -16036,6 +16940,56 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class CardWrongPuk(
+
+        val `remaining`: kotlin.UByte
+        ) : SessionException() {
+        override val message
+            get() = "remaining=${ `remaining` }"
+    }
+
+    class CardPukBlocked(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardPinNotBlocked(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardSamePin(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardPinMatchesDuressDefault(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardInvalidPuk(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardFirstUseRiskNotConfirmed(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
+    class CardPinChangeOutcomeUnknown(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
     class CardChannelFailed(
         ) : SessionException() {
         override val message
@@ -16112,9 +17066,19 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             32 -> SessionException.CardTwoFactorEnabled()
             33 -> SessionException.CardPinRejected()
             34 -> SessionException.CardPinBlocked()
-            35 -> SessionException.CardChannelFailed()
-            36 -> SessionException.CardSecurityFailure()
-            37 -> SessionException.CardWalletMismatch()
+            35 -> SessionException.CardWrongPuk(
+                FfiConverterUByte.read(buf),
+                )
+            36 -> SessionException.CardPukBlocked()
+            37 -> SessionException.CardPinNotBlocked()
+            38 -> SessionException.CardSamePin()
+            39 -> SessionException.CardPinMatchesDuressDefault()
+            40 -> SessionException.CardInvalidPuk()
+            41 -> SessionException.CardFirstUseRiskNotConfirmed()
+            42 -> SessionException.CardPinChangeOutcomeUnknown()
+            43 -> SessionException.CardChannelFailed()
+            44 -> SessionException.CardSecurityFailure()
+            45 -> SessionException.CardWalletMismatch()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -16257,6 +17221,39 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 4UL
             )
             is SessionException.CardPinBlocked -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardWrongPuk -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+                + FfiConverterUByte.allocationSize(value.`remaining`)
+            )
+            is SessionException.CardPukBlocked -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardPinNotBlocked -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardSamePin -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardPinMatchesDuressDefault -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardInvalidPuk -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardFirstUseRiskNotConfirmed -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.CardPinChangeOutcomeUnknown -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -16416,16 +17413,49 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(34)
                 Unit
             }
-            is SessionException.CardChannelFailed -> {
+            is SessionException.CardWrongPuk -> {
                 buf.putInt(35)
+                FfiConverterUByte.write(value.`remaining`, buf)
                 Unit
             }
-            is SessionException.CardSecurityFailure -> {
+            is SessionException.CardPukBlocked -> {
                 buf.putInt(36)
                 Unit
             }
-            is SessionException.CardWalletMismatch -> {
+            is SessionException.CardPinNotBlocked -> {
                 buf.putInt(37)
+                Unit
+            }
+            is SessionException.CardSamePin -> {
+                buf.putInt(38)
+                Unit
+            }
+            is SessionException.CardPinMatchesDuressDefault -> {
+                buf.putInt(39)
+                Unit
+            }
+            is SessionException.CardInvalidPuk -> {
+                buf.putInt(40)
+                Unit
+            }
+            is SessionException.CardFirstUseRiskNotConfirmed -> {
+                buf.putInt(41)
+                Unit
+            }
+            is SessionException.CardPinChangeOutcomeUnknown -> {
+                buf.putInt(42)
+                Unit
+            }
+            is SessionException.CardChannelFailed -> {
+                buf.putInt(43)
+                Unit
+            }
+            is SessionException.CardSecurityFailure -> {
+                buf.putInt(44)
+                Unit
+            }
+            is SessionException.CardWalletMismatch -> {
+                buf.putInt(45)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
@@ -16785,6 +17815,38 @@ internal object uniffiCallbackInterfaceTransactionObserver {
  * @suppress
  */
 public object FfiConverterTypeTransactionObserver: FfiConverterCallbackInterface<TransactionObserver>()
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
+    override fun read(buf: ByteBuffer): kotlin.UByte? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUByte.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UByte?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUByte.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UByte?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUByte.write(value, buf)
+        }
+    }
+}
 
 
 
@@ -17166,6 +18228,38 @@ public object FfiConverterOptionalTypeCardModel: FfiConverterRustBuffer<CardMode
         } else {
             buf.put(1)
             FfiConverterTypeCardModel.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeKeycardIssuer: FfiConverterRustBuffer<KeycardIssuer?> {
+    override fun read(buf: ByteBuffer): KeycardIssuer? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeKeycardIssuer.read(buf)
+    }
+
+    override fun allocationSize(value: KeycardIssuer?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeKeycardIssuer.allocationSize(value)
+        }
+    }
+
+    override fun write(value: KeycardIssuer?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeKeycardIssuer.write(value, buf)
         }
     }
 }

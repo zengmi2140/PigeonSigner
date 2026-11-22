@@ -70,14 +70,22 @@ import org.oms.signer.session.satochipIdentityMessage
     submitEnabled: Boolean = true,
     title: String = "输入卡片 PIN",
     submitLabel: String = "确认并贴卡",
+    customRange: IntRange? = null,
+    credentialLabel: String = "PIN",
+    dotGroupSize: Int = 8,
+    minDots: Int = 4,
+    revision: Int = 0,
     head: (@Composable ColumnScope.() -> Unit)? = null,
     notice: @Composable ColumnScope.() -> Unit = {},
     waiting: @Composable ColumnScope.() -> Unit = {},
     inputPrompt: @Composable ColumnScope.() -> Unit = {},
 ) {
-    val input = remember(model) { pinInputBufferFor(model) }
-    var length by remember { mutableStateOf(0) }
-    var submitted by remember { mutableStateOf(false) }
+    val input = remember(model, customRange, revision) {
+        customRange?.let { org.oms.signer.session.credentialInputBuffer(it.first, it.last) }
+            ?: pinInputBufferFor(model)
+    }
+    var length by remember(input) { mutableStateOf(0) }
+    var submitted by remember(input) { mutableStateOf(false) }
     val latestDisposeCancel by rememberUpdatedState(onDisposeCancel)
     DisposableEffect(input) {
         val unregister = registerCleanup { input.clear() }
@@ -106,13 +114,17 @@ import org.oms.signer.session.satochipIdentityMessage
     }
     Page(head = head, foot = {
         inputPrompt()
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp).semantics(mergeDescendants = true) { contentDescription = "PIN 长度 $length 位" },
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp).semantics(mergeDescendants = true) { contentDescription = "$credentialLabel 长度 $length 位" },
             horizontalArrangement = Arrangement.Center) {
+            val rows = if (length > dotGroupSize || minDots > dotGroupSize) {
+                (maxOf(length, minDots) + dotGroupSize - 1) / dotGroupSize
+            } else 1
+            val cols = if (rows > 1) dotGroupSize else maxOf(length, minDots)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                repeat(if (length > 8) 2 else 1) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(if (length <= 4) 20.dp else 12.dp, Alignment.CenterHorizontally)) {
-                        repeat(if (length > 8) 8 else maxOf(length, 4)) { column ->
-                            val index = row * 8 + column
+                repeat(rows) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(if (cols <= 4) 20.dp else 12.dp, Alignment.CenterHorizontally)) {
+                        repeat(cols) { column ->
+                            val index = row * dotGroupSize + column
                             Box(Modifier.size(12.dp).clip(CircleShape).background(if (index < length) Ink else PaperWhite)
                                 .border(1.5.dp, Ink, CircleShape))
                         }
@@ -129,14 +141,14 @@ import org.oms.signer.session.satochipIdentityMessage
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PinKey(Modifier.weight(1f), "清空", "清空 PIN", submitEnabled && length > 0, function = true) {
+            PinKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", submitEnabled && length > 0, function = true) {
                 input.clear()
                 length = input.length
             }
             PinKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) {
                 if (input.appendDigit(0)) length = input.length
             }
-            PinKey(Modifier.weight(1f), "⌫", "删除 PIN 末位", submitEnabled && length > 0, function = true) {
+            PinKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", submitEnabled && length > 0, function = true) {
                 input.backspace()
                 length = input.length
             }

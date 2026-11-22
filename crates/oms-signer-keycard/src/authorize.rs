@@ -15,13 +15,16 @@ use zeroize::Zeroizing;
 use crate::account::{ExportedKey, SchnorrSignedDigest, SignedDigest, assemble, path_data};
 use crate::error::KeycardError;
 use crate::identity::{COMPRESSED_PUBLIC_KEY_LEN, CardIssuer, DeclaredIdentity};
-use crate::secret::CardPin;
+use crate::secret::{CARD_PIN_LEN, CARD_PUK_LEN, CardPin, CardPuk};
 use crate::secure_channel::SecureChannel;
 use crate::{
     ApplicationStatus, Identification, RandomSource, SystemRandom, TrustAnchors, identify,
 };
 
 const INS_VERIFY_PIN: u8 = 0x20;
+const INS_CHANGE_PIN: u8 = 0x21;
+const P1_CHANGE_USER_PIN: u8 = 0x00;
+const INS_UNBLOCK_PIN: u8 = 0x22;
 const INS_INIT: u8 = 0xFE;
 const INS_SIGN: u8 = 0xC0;
 /// Applet 4.0 accepts only the derive mode for signing.
@@ -148,6 +151,40 @@ impl AuthorizedSession {
         {
             Ok(_) => Ok(()),
             Err(KeycardError::CardRejected(status)) => Err(pin_rejection(status)),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Sends `CHANGE_PIN` (P1 = user PIN) once inside an already PIN-verified session.
+    pub fn change_user_pin(&mut self, new_pin: &CardPin) -> Result<(), KeycardError> {
+        match self.channel.exchange(
+            [0x80, INS_CHANGE_PIN, P1_CHANGE_USER_PIN, 0],
+            new_pin.as_bytes(),
+        ) {
+            Ok(response) if response.is_empty() => Ok(()),
+            Ok(_) => Err(KeycardError::InvalidResponse),
+            Err(KeycardError::CardRejected(0x6985)) => Err(KeycardError::PinBlocked),
+            Err(KeycardError::CardRejected(status)) => Err(KeycardError::CardRejected(status)),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Sends `UNBLOCK_PIN` once when the user PIN is blocked (`pin_tries == 0`).
+    pub fn unblock_pin(&mut self, puk: &CardPuk, new_pin: &CardPin) -> Result<(), KeycardError> {
+        if puk.matches_duress_prefix(new_pin) {
+            return Err(KeycardError::PinMatchesDuressDefault);
+        }
+        let mut payload = Zeroizing::new([0u8; CARD_PUK_LEN + CARD_PIN_LEN]);
+        payload[..CARD_PUK_LEN].copy_from_slice(puk.digits());
+        payload[CARD_PUK_LEN..].copy_from_slice(new_pin.as_bytes());
+        let result = self
+            .channel
+            .exchange([0x80, INS_UNBLOCK_PIN, 0, 0], payload.as_slice());
+        drop(payload);
+        match result {
+            Ok(response) if response.is_empty() => Ok(()),
+            Ok(_) => Err(KeycardError::InvalidResponse),
+            Err(KeycardError::CardRejected(status)) => Err(puk_rejection(status)),
             Err(error) => Err(error),
         }
     }
@@ -288,6 +325,19 @@ fn pin_rejection(status: u16) -> KeycardError {
             remaining: (status & 0x000F) as u8,
         },
         0x6983 => KeycardError::PinBlocked,
+        other => KeycardError::CardRejected(other),
+    }
+}
+
+/// Maps the authenticated status word of a PUK unblock rejection.
+fn puk_rejection(status: u16) -> KeycardError {
+    match status {
+        0x63C0 => KeycardError::PukBlocked,
+        0x63C1..=0x63CF => KeycardError::WrongPuk {
+            remaining: (status & 0x000F) as u8,
+        },
+        0x6983 => KeycardError::PukBlocked,
+        0x6985 => KeycardError::PinNotBlocked,
         other => KeycardError::CardRejected(other),
     }
 }

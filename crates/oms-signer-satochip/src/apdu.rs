@@ -12,6 +12,7 @@ pub(crate) const INS_BIP32_GET_EXTENDED_KEY: u8 = 0x6D;
 pub(crate) const INS_INIT_SECURE_CHANNEL: u8 = 0x81;
 pub(crate) const INS_PROCESS_SECURE_CHANNEL: u8 = 0x82;
 pub(crate) const INS_VERIFY_PIN: u8 = 0x42;
+pub(crate) const INS_CHANGE_PIN: u8 = 0x44;
 pub(crate) const INS_SIGN_TRANSACTION_HASH: u8 = 0x7A;
 pub(crate) const SATOCHIP_AID: &[u8] = b"SatoChip";
 const MAX_SHORT_LC: usize = u8::MAX as usize;

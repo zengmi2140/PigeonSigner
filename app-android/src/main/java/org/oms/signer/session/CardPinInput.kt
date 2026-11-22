@@ -68,6 +68,13 @@ internal fun pinInputBufferFor(model: CardModel): PinInputBuffer {
     return PinInputBuffer(rules.pinMinLength.toInt(), rules.pinMaxLength.toInt())
 }
 
+/** Sizes the keypad for explicit credential bounds (such as 12-digit Keycard PUK). */
+internal fun credentialInputBuffer(minLength: Int, maxLength: Int): PinInputBuffer =
+    PinInputBuffer(minLength, maxLength)
+
+/** Sizes the keypad for 12-digit Keycard PUK entry. */
+internal fun pukInputBuffer(): PinInputBuffer = PinInputBuffer(12, 12)
+
 /** Transfers bytes into Rust-owned Zeroizing storage and clears the Kotlin array on every exit. */
 internal fun pendingCardPinClearing(bytes: ByteArray, model: CardModel): PendingCardPin = try {
     PendingCardPin.newForModel(bytes, model)

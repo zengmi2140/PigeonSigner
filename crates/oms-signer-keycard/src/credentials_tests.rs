@@ -343,3 +343,281 @@ fn an_untrusted_verify_never_sends_a_pin() {
     assert!(card.verify_pin_commands().is_empty());
     assert_eq!(card.selects(), 1);
 }
+
+#[test]
+fn change_pin_matches_fixed_vector_checks_identity_and_never_retries() {
+    let pin_vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/keycard/pin-manage-vectors.json"
+    ))
+    .unwrap();
+    let old_pin_str = pin_vectors["old_pin"].as_str().unwrap();
+    let new_pin_str = pin_vectors["new_pin"].as_str().unwrap();
+    assert_eq!(pin_vectors["change_pin"]["cla"], "80");
+    assert_eq!(pin_vectors["change_pin"]["ins"], "21");
+
+    let vectors = Vectors::load();
+    let card_id = vectors.trusted_card();
+    let card = vectors.card().with_pin(old_pin_str);
+
+    // Mismatched expected identity fails before any credential bytes leave the phone.
+    let wrong_id = [0x03; 33];
+    let err = crate::change_pin_once_if(
+        card.clone(),
+        &vectors.trust(),
+        Some(&wrong_id),
+        &pin(old_pin_str),
+        &pin(new_pin_str),
+        || true,
+    )
+    .unwrap_err();
+    assert!(!err.uncertain_outcome);
+    assert_eq!(err.error, KeycardError::IdentityMismatch);
+    assert!(card.verify_pin_commands().is_empty());
+    assert!(card.change_pin_commands().is_empty());
+
+    // Same PIN rejected locally with zero card commands.
+    let err_same = crate::change_pin_once_if(
+        card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &pin(old_pin_str),
+        &pin(old_pin_str),
+        || true,
+    )
+    .unwrap_err();
+    assert!(!err_same.uncertain_outcome);
+    assert_eq!(err_same.error, KeycardError::SamePin);
+    assert!(card.verify_pin_commands().is_empty());
+
+    // Happy path: matches fixed inner APDU from keycard-go/status-keycard vectors.
+    card.reconnect();
+    crate::credentials::change_pin_once_with_random(
+        card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &pin(old_pin_str),
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .expect("change PIN succeeds");
+    let change_cmds = card.change_pin_commands();
+    assert_eq!(change_cmds.len(), 1);
+    assert_eq!(
+        hex::encode(&change_cmds[0]),
+        pin_vectors["change_pin"]["inner_apdu"].as_str().unwrap()
+    );
+
+    // Single verification with new PIN succeeds, old PIN fails.
+    card.reconnect();
+    crate::credentials::verify_pin_locked_once_with_random(
+        card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &pin(new_pin_str),
+        &mut vectors.random(),
+    )
+    .expect("new PIN accepted");
+    card.reconnect();
+    assert_eq!(
+        crate::credentials::verify_pin_locked_once_with_random(
+            card.clone(),
+            &vectors.trust(),
+            Some(&card_id),
+            &pin(old_pin_str),
+            &mut vectors.random(),
+        ),
+        Err(KeycardError::WrongPin { remaining: 2 })
+    );
+
+    // Unknown outcome on CHANGE_PIN (response dropped) returns uncertain_outcome = true and
+    // is never retried automatically; read-only status + single verify resolves it.
+    let uncertain_card = vectors
+        .card()
+        .with_pin(old_pin_str)
+        .losing_change_pin_response();
+    let err_uncertain = crate::credentials::change_pin_once_with_random(
+        uncertain_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &pin(old_pin_str),
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .unwrap_err();
+    assert!(err_uncertain.uncertain_outcome);
+    assert_eq!(uncertain_card.change_pin_commands().len(), 1);
+
+    uncertain_card.reconnect();
+    let status = crate::credentials::verify_credential_setup_locked_with_random(
+        uncertain_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &mut vectors.random(),
+    )
+    .unwrap();
+    assert_eq!(status.pin_tries, 3);
+    uncertain_card.reconnect();
+    crate::credentials::verify_pin_locked_once_with_random(
+        uncertain_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &pin(new_pin_str),
+        &mut vectors.random(),
+    )
+    .expect("new PIN actually landed before timeout");
+}
+
+#[test]
+fn unblock_pin_matches_fixed_vector_rejects_duress_prefix_wrong_puk_and_not_blocked() {
+    let pin_vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/keycard/pin-manage-vectors.json"
+    ))
+    .unwrap();
+    let puk_str = pin_vectors["puk"].as_str().unwrap();
+    let new_pin_str = pin_vectors["new_pin"].as_str().unwrap();
+    let conflict_pin_str = pin_vectors["conflicting_new_pin"].as_str().unwrap();
+    assert_eq!(pin_vectors["unblock_pin"]["cla"], "80");
+    assert_eq!(pin_vectors["unblock_pin"]["ins"], "22");
+
+    let vectors = Vectors::load();
+    let card_id = vectors.trusted_card();
+
+    // Not blocked PIN refuses unblock without sending PUK.
+    let active_card = vectors
+        .card()
+        .with_pin("123456")
+        .with_puk(puk_str)
+        .with_pin_tries(1);
+    let puk = CardPuk::new(puk_str.as_bytes()).unwrap();
+    let err_not_blocked = crate::credentials::unblock_pin_once_with_random(
+        active_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &puk,
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .unwrap_err();
+    assert!(!err_not_blocked.uncertain_outcome);
+    assert_eq!(err_not_blocked.error, KeycardError::PinNotBlocked);
+    assert!(active_card.unblock_pin_commands().is_empty());
+
+    // Blocked PIN card refuses new PIN equal to PUK[..6] (duress default) before sending.
+    let blocked_card = vectors
+        .card()
+        .with_pin("123456")
+        .with_puk(puk_str)
+        .with_pin_tries(0);
+    let err_duress = crate::credentials::unblock_pin_once_with_random(
+        blocked_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &puk,
+        &pin(conflict_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .unwrap_err();
+    assert!(!err_duress.uncertain_outcome);
+    assert_eq!(err_duress.error, KeycardError::PinMatchesDuressDefault);
+    assert!(blocked_card.unblock_pin_commands().is_empty());
+
+    // Wrong PUK returns remaining tries without retrying.
+    blocked_card.reconnect();
+    let wrong_puk = CardPuk::new(b"000000000000").unwrap();
+    let err_wrong_puk = crate::credentials::unblock_pin_once_with_random(
+        blocked_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &wrong_puk,
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .unwrap_err();
+    assert!(!err_wrong_puk.uncertain_outcome);
+    assert_eq!(err_wrong_puk.error, KeycardError::WrongPuk { remaining: 4 });
+    assert_eq!(blocked_card.unblock_pin_commands().len(), 1);
+
+    // Exhausted PUK returns PukBlocked before sending.
+    let puk_blocked_card = vectors
+        .card()
+        .with_pin("123456")
+        .with_puk(puk_str)
+        .with_pin_tries(0)
+        .with_puk_tries(0);
+    let err_puk_blocked = crate::credentials::unblock_pin_once_with_random(
+        puk_blocked_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &puk,
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .unwrap_err();
+    assert!(!err_puk_blocked.uncertain_outcome);
+    assert_eq!(err_puk_blocked.error, KeycardError::PukBlocked);
+    assert!(puk_blocked_card.unblock_pin_commands().is_empty());
+
+    // Happy unblock path matches fixed APDU vector and resets PIN + PUK tries.
+    blocked_card.reconnect();
+    crate::credentials::unblock_pin_once_with_random(
+        blocked_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &puk,
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .expect("PUK unblock succeeds");
+    let unblock_cmds = blocked_card.unblock_pin_commands();
+    assert_eq!(unblock_cmds.len(), 2);
+    assert_eq!(
+        hex::encode(&unblock_cmds[1]),
+        pin_vectors["unblock_pin"]["inner_apdu"].as_str().unwrap()
+    );
+    blocked_card.reconnect();
+    let status = crate::credentials::verify_credential_setup_locked_with_random(
+        blocked_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &mut vectors.random(),
+    )
+    .unwrap();
+    assert_eq!(status.pin_tries, 3);
+    assert_eq!(status.puk_tries, 5);
+    blocked_card.reconnect();
+    crate::credentials::verify_pin_locked_once_with_random(
+        blocked_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &pin(new_pin_str),
+        &mut vectors.random(),
+    )
+    .expect("new PIN works after PUK unblock");
+
+    // Lost response during UNBLOCK_PIN marks outcome uncertain.
+    let lost_card = vectors
+        .card()
+        .with_pin("123456")
+        .with_puk(puk_str)
+        .with_pin_tries(0)
+        .losing_unblock_pin_response();
+    let err_lost = crate::credentials::unblock_pin_once_with_random(
+        lost_card.clone(),
+        &vectors.trust(),
+        Some(&card_id),
+        &puk,
+        &pin(new_pin_str),
+        &mut vectors.random(),
+        || true,
+    )
+    .unwrap_err();
+    assert!(err_lost.uncertain_outcome);
+    assert_eq!(lost_card.unblock_pin_commands().len(), 1);
+}

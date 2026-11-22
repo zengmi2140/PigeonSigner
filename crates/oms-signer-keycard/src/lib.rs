@@ -35,7 +35,9 @@ pub use authorize::{
 };
 pub use backup::{encode_identity_backup, parse_identity_backup};
 pub use credentials::{
-    CredentialSetupStatus, PendingCredentials, verify_credential_setup, verify_pin_once,
+    CredentialMutationError, CredentialSetupStatus, PendingCredentials, change_pin_once_if,
+    unblock_pin_once_if, verify_credential_setup, verify_credential_setup_locked,
+    verify_pin_locked_once, verify_pin_once,
 };
 pub use error::KeycardError;
 pub use identify::{CardPresence, Identification, identify, identify_presence};

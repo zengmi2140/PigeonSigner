@@ -1,6 +1,8 @@
 use super::*;
 #[path = "p8.rs"]
 mod p8;
+#[path = "pin_manage.rs"]
+mod pin_manage;
 #[path = "single_sig.rs"]
 mod single_sig;
 use oms_ffi::inspect_initialization_card;

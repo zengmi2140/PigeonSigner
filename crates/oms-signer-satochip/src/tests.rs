@@ -22,7 +22,7 @@ const SIGNER_VECTORS: &str = include_str!("../../../test-vectors/satochip/signer
 const FIRST_USE_VECTORS: &str =
     include_str!("../../../test-vectors/satochip/first-use-vectors.json");
 
-struct FakeChannel {
+pub(crate) struct FakeChannel {
     responses: Mutex<VecDeque<Result<Vec<u8>, ChannelError>>>,
     commands: Mutex<Vec<Vec<u8>>>,
     connected: AtomicBool,
@@ -30,7 +30,7 @@ struct FakeChannel {
 }
 
 impl FakeChannel {
-    fn new(responses: Vec<Result<Vec<u8>, ChannelError>>) -> Self {
+    pub(crate) fn new(responses: Vec<Result<Vec<u8>, ChannelError>>) -> Self {
         Self {
             responses: Mutex::new(responses.into()),
             commands: Mutex::new(Vec::new()),
@@ -39,7 +39,7 @@ impl FakeChannel {
         }
     }
 
-    fn commands(&self) -> Vec<Vec<u8>> {
+    pub(crate) fn commands(&self) -> Vec<Vec<u8>> {
         self.commands.lock().expect("commands lock").clone()
     }
 
@@ -1802,12 +1802,12 @@ fn vector_string(path: &[&str]) -> String {
         .to_owned()
 }
 
-fn with_status(mut data: Vec<u8>, status_word: u16) -> Vec<u8> {
+pub(crate) fn with_status(mut data: Vec<u8>, status_word: u16) -> Vec<u8> {
     data.extend_from_slice(&status_word.to_be_bytes());
     data
 }
 
-fn hex_bytes(value: &str) -> Vec<u8> {
+pub(crate) fn hex_bytes(value: &str) -> Vec<u8> {
     assert_eq!(
         value.len() % 2,
         0,

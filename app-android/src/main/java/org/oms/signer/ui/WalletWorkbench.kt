@@ -290,7 +290,7 @@ internal fun WalletWorkbench(
                     Label("更多工具")
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.weight(1f)) {
-                            ModeCard("卡片工具", "已登记卡片、初始化、重置", enabled = true, appIcon = IconKind.CARD, onClick = session::showCardTools)
+                            ModeCard("卡片工具", "已登记卡片、初始化、PIN 管理、重置", enabled = true, appIcon = IconKind.CARD, onClick = session::showCardTools)
                         }
                         Box(Modifier.weight(1f)) {
                             ModeCard("临时使用", "助记词或贴卡", enabled = true, appIcon = IconKind.SEED) {

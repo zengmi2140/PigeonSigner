@@ -231,6 +231,8 @@ struct CardState {
     timeout_pin: bool,
     lose_init_response: bool,
     lose_load_response: bool,
+    lose_change_pin_response: bool,
+    lose_unblock_pin_response: bool,
     fail_init: bool,
     sign: SignBehaviour,
     signs_seen: usize,
@@ -282,6 +284,8 @@ impl SimulatedCard {
                 timeout_pin: false,
                 lose_init_response: false,
                 lose_load_response: false,
+                lose_change_pin_response: false,
+                lose_unblock_pin_response: false,
                 fail_init: false,
                 sign: SignBehaviour::Honest,
                 signs_seen: 0,
@@ -380,6 +384,42 @@ impl SimulatedCard {
     pub(crate) fn with_pin_tries(self: &Arc<Self>, tries: u8) -> Arc<Self> {
         self.state.lock().expect("state").pin_tries = tries;
         Arc::clone(self)
+    }
+
+    pub(crate) fn with_puk(self: &Arc<Self>, puk: &str) -> Arc<Self> {
+        let mut state = self.state.lock().expect("state");
+        state.puk = Some(puk.to_owned());
+        state.puk_tries = 5;
+        Arc::clone(self)
+    }
+
+    pub(crate) fn with_puk_tries(self: &Arc<Self>, tries: u8) -> Arc<Self> {
+        self.state.lock().expect("state").puk_tries = tries;
+        Arc::clone(self)
+    }
+
+    pub(crate) fn losing_change_pin_response(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").lose_change_pin_response = true;
+        Arc::clone(self)
+    }
+
+    pub(crate) fn losing_unblock_pin_response(self: &Arc<Self>) -> Arc<Self> {
+        self.state.lock().expect("state").lose_unblock_pin_response = true;
+        Arc::clone(self)
+    }
+
+    pub(crate) fn change_pin_commands(&self) -> Vec<Vec<u8>> {
+        self.commands()
+            .into_iter()
+            .filter(|command| command.get(1) == Some(&0x21))
+            .collect()
+    }
+
+    pub(crate) fn unblock_pin_commands(&self) -> Vec<Vec<u8>> {
+        self.commands()
+            .into_iter()
+            .filter(|command| command.get(1) == Some(&0x22))
+            .collect()
     }
 
     /// Applies the INIT but loses its response, the result-unknown case.
@@ -545,11 +585,50 @@ impl SimulatedCard {
                     .is_some_and(|puk| data == &puk.as_bytes()[..6]);
                 if data == pin.as_bytes() || duress {
                     state.pin_verified = true;
+                    if data == pin.as_bytes() {
+                        state.pin_tries = 3;
+                    }
                     (Vec::new(), 0x9000)
                 } else {
                     state.pin_tries = state.pin_tries.saturating_sub(1);
                     (Vec::new(), 0x63C0 | u16::from(state.pin_tries))
                 }
+            }
+            0x21 => {
+                if !state.pin_verified || state.pin.is_none() {
+                    return (Vec::new(), 0x6985);
+                }
+                if header[2] != 0x00 || header[3] != 0x00 {
+                    return (Vec::new(), 0x6A86);
+                }
+                if data.len() != 6 || !data.iter().all(u8::is_ascii_digit) {
+                    return (Vec::new(), 0x6A80);
+                }
+                state.pin = std::str::from_utf8(data).ok().map(str::to_owned);
+                state.pin_tries = 3;
+                state.pin_verified = true;
+                (Vec::new(), 0x9000)
+            }
+            0x22 => {
+                if state.pin.is_none() {
+                    return (Vec::new(), 0x6D00);
+                }
+                if state.pin_tries != 0 {
+                    return (Vec::new(), 0x6985);
+                }
+                if data.len() != 18 || !data.iter().all(u8::is_ascii_digit) {
+                    return (Vec::new(), 0x6A80);
+                }
+                let provided_puk = std::str::from_utf8(&data[..12]).ok();
+                if state.puk.as_deref() != provided_puk || state.puk_tries == 0 {
+                    state.puk_tries = state.puk_tries.saturating_sub(1);
+                    return (Vec::new(), 0x63C0 | u16::from(state.puk_tries));
+                }
+                state.pin = std::str::from_utf8(&data[12..18]).ok().map(str::to_owned);
+                state.pin_tries = 3;
+                state.pin_verified = true;
+                state.puk_tries = 5;
+                (Vec::new(), 0x9000)
             }
             0xFE => {
                 if state.pin.is_some() {
@@ -890,6 +969,16 @@ impl CardChannel for SimulatedCard {
                 }
                 if state.fail_init && inner[1] == 0xFE {
                     state.fail_init = false;
+                    return Err(ChannelError::Timeout);
+                }
+                if state.lose_change_pin_response && inner[1] == 0x21 {
+                    state.lose_change_pin_response = false;
+                    let _ = self.handle(&mut state, &inner);
+                    return Err(ChannelError::Timeout);
+                }
+                if state.lose_unblock_pin_response && inner[1] == 0x22 {
+                    state.lose_unblock_pin_response = false;
+                    let _ = self.handle(&mut state, &inner);
                     return Err(ChannelError::Timeout);
                 }
                 if inner[1] == 0xC0 {

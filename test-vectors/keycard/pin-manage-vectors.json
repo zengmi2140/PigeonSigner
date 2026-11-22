@@ -1,0 +1,38 @@
+{
+  "source": "status-keycard 4.0 / 4.0.1 and keycard-go v4.0.2 b08c0f5f516e03c15671038426f3c700504454ba",
+  "pin_length": 6,
+  "puk_length": 12,
+  "old_pin": "123456",
+  "new_pin": "654321",
+  "puk": "987654321098",
+  "conflicting_new_pin": "987654",
+  "change_pin": {
+    "cla": "80",
+    "ins": "21",
+    "p1": "00",
+    "p2": "00",
+    "requires_verified_pin": true,
+    "inner_apdu": "8021000006363534333231",
+    "payload": "363534333231",
+    "response": ""
+  },
+  "unblock_pin": {
+    "cla": "80",
+    "ins": "22",
+    "p1": "00",
+    "p2": "00",
+    "requires_pin_blocked": true,
+    "inner_apdu": "8022000012393837363534333231303938363534333231",
+    "payload": "393837363534333231303938363534333231",
+    "response": ""
+  },
+  "status_words": {
+    "ok": "9000",
+    "wrong_puk_2_left": "63c2",
+    "wrong_puk_0_left": "63c0",
+    "blocked": "6983",
+    "conditions_not_satisfied": "6985",
+    "wrong_data": "6a80",
+    "incorrect_p1p2": "6a86"
+  }
+}

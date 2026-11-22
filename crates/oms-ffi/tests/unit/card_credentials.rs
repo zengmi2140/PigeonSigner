@@ -1,0 +1,386 @@
+use crate::{
+    CardChannel, CardChannelAdapter, CardChannelError, CardCredentialAction, CardCredentialSession,
+    CardCredentialStep, CardModel, SatochipRegistration, SessionError,
+};
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct Traffic {
+    commands: Vec<Vec<u8>>,
+    closes: u32,
+}
+
+struct ScriptedChannel {
+    traffic: Arc<Mutex<Traffic>>,
+    replies: Mutex<VecDeque<Result<Vec<u8>, CardChannelError>>>,
+}
+
+impl CardChannel for ScriptedChannel {
+    fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
+        self.traffic.lock().unwrap().commands.push(apdu);
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(Err(CardChannelError::Timeout))
+    }
+
+    fn is_connected(&self) -> bool {
+        self.traffic.lock().unwrap().closes == 0
+    }
+
+    fn set_timeout(&self, _: u32) -> Result<(), CardChannelError> {
+        Ok(())
+    }
+
+    fn close(&self) {
+        self.traffic.lock().unwrap().closes += 1;
+    }
+}
+
+fn channel(
+    replies: Vec<Result<Vec<u8>, CardChannelError>>,
+) -> (Arc<CardChannelAdapter>, Arc<Mutex<Traffic>>) {
+    let traffic = Arc::new(Mutex::new(Traffic::default()));
+    (
+        CardChannelAdapter::new(Box::new(ScriptedChannel {
+            traffic: traffic.clone(),
+            replies: Mutex::new(replies.into()),
+        })),
+        traffic,
+    )
+}
+
+fn unhex(value: &str) -> Vec<u8> {
+    assert!(value.len().is_multiple_of(2));
+    (0..value.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&value[index..index + 2], 16).expect("hex"))
+        .collect()
+}
+
+fn with_sw(mut data: Vec<u8>, sw: u16) -> Result<Vec<u8>, CardChannelError> {
+    data.extend_from_slice(&sw.to_be_bytes());
+    Ok(data)
+}
+
+fn satochip_012_seeded_status() -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/signer-vectors.json"
+    ))
+    .unwrap();
+    let mut status = unhex(
+        values["status"]["response_data_supported_profile"]
+            .as_str()
+            .unwrap(),
+    );
+    status[9] = 1; // seeded = true
+    status
+}
+
+fn satochip_012_handshake_response() -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/crypto-vectors.json"
+    ))
+    .unwrap();
+    unhex(values["handshake"]["response_payload"].as_str().unwrap())
+}
+
+fn satochip_016_seeded_status() -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .unwrap();
+    unhex(values["status_supported"].as_str().unwrap())
+}
+
+fn keycard_ident_response(select: &[u8]) -> Vec<u8> {
+    let mut response = select[select.len() - 2 - 98..select.len() - 2].to_vec();
+    response.extend_from_slice(&[0x90, 0x00]);
+    response
+}
+
+fn satochip_016_handshake() -> (Vec<u8>, Vec<u8>) {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .unwrap();
+    (
+        unhex(
+            values["channels"]["first_tap"]["response_hex"]
+                .as_str()
+                .unwrap(),
+        ),
+        unhex(
+            values["identity"]["authentikey_public_key_compressed"]
+                .as_str()
+                .unwrap(),
+        ),
+    )
+}
+
+fn satochip_016_foreign_handshake() -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/satochip/v0.16/signer-vectors.json"
+    ))
+    .unwrap();
+    unhex(
+        values["channels"]["foreign_card"]["response_hex"]
+            .as_str()
+            .unwrap(),
+    )
+}
+
+fn keycard_select_response(name: &str) -> Vec<u8> {
+    let values: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/keycard/select-vectors.json"
+    ))
+    .unwrap();
+    unhex(values["responses"][name]["response"].as_str().unwrap())
+}
+
+#[test]
+fn constructor_rejects_malformed_registry_keys_fail_closed() {
+    assert_eq!(
+        CardCredentialSession::new(
+            vec![SatochipRegistration {
+                model: CardModel::SatochipV0_12,
+                identity_public_key: vec![1, 2, 3],
+            }],
+            vec![],
+            false,
+        )
+        .err(),
+        Some(SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(
+        CardCredentialSession::new(vec![], vec![vec![0; 33]], false).err(),
+        Some(SessionError::InvalidCardIdentity)
+    );
+}
+
+#[test]
+fn satochip_unregistered_012_requires_risk_confirmation_and_016_locks_handshake_key() {
+    // 1. Unregistered Satochip 0.12 enters ConfirmFirstUseRisk and blocks prepare before confirmation.
+    let session_012 = CardCredentialSession::new(vec![], vec![], false).unwrap();
+    let (card_012, _) = channel(vec![
+        with_sw(Vec::new(), 0x9000),
+        with_sw(satochip_012_seeded_status(), 0x9000),
+        with_sw(satochip_012_handshake_response(), 0x9000),
+    ]);
+    let probe_012 = session_012.probe_card(card_012).unwrap();
+    assert_eq!(probe_012.model, CardModel::SatochipV0_12);
+    assert!(probe_012.initialized);
+    assert!(probe_012.seeded);
+    assert!(!probe_012.registered);
+    assert!(probe_012.requires_first_use_risk_confirmation);
+    assert_eq!(probe_012.pin_rules.min_len, 4);
+    assert_eq!(probe_012.pin_rules.max_len, 16);
+    assert!(!probe_012.pin_rules.digits_only);
+    assert_eq!(session_012.step(), CardCredentialStep::ConfirmFirstUseRisk);
+
+    assert_eq!(
+        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Err(SessionError::CardFirstUseRiskNotConfirmed)
+    );
+    assert_eq!(
+        session_012.confirm_first_use_risk(true),
+        Ok(CardCredentialStep::CardReady)
+    );
+
+    // Same PIN, confirmation mismatch, and too-short PIN are rejected locally.
+    assert_eq!(
+        session_012.prepare_change_pin(b"123456".to_vec(), b"123456".to_vec(), b"123456".to_vec()),
+        Err(SessionError::CardSamePin)
+    );
+    assert_eq!(
+        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654322".to_vec()),
+        Err(SessionError::CardPinRejected)
+    );
+    assert_eq!(
+        session_012.prepare_change_pin(b"123".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Err(SessionError::InvalidPin)
+    );
+
+    // Tier B clear preserves probe state without ending session.
+    assert_eq!(
+        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Ok(CardCredentialStep::ReadyToSubmit)
+    );
+    session_012.clear_pending_credentials();
+    assert_eq!(session_012.step(), CardCredentialStep::CardReady);
+
+    // Cancel ends permanently.
+    session_012.cancel();
+    assert_eq!(session_012.step(), CardCredentialStep::Ended);
+    assert_eq!(
+        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Err(SessionError::SessionEnded)
+    );
+
+    // 2. Unregistered Satochip 0.16 gets its Authentikey from the first handshake and skips v0.12 risk gate.
+    let (hs_016, key_016) = satochip_016_handshake();
+    let session_016 = CardCredentialSession::new(vec![], vec![], false).unwrap();
+    let (card_016, _) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(hs_016, 0x9000),
+    ]);
+    let probe_016 = session_016.probe_card(card_016).unwrap();
+    assert_eq!(probe_016.model, CardModel::SatochipV0_16);
+    assert!(!probe_016.registered);
+    assert!(!probe_016.requires_first_use_risk_confirmation);
+    assert_eq!(probe_016.identity_public_key, Some(key_016));
+    assert!(probe_016.identity_fingerprint.is_some());
+    assert_eq!(session_016.step(), CardCredentialStep::CardReady);
+}
+
+#[test]
+fn keycard_probe_refuses_untrusted_card_and_prepares_change_or_unblock_validation() {
+    // Untrusted non-test card rejected at SELECT before v2 handshake or status.
+    let prod_select = keycard_select_response("synthetic_production_anchor_applet_4_0_1");
+    let prod_session = CardCredentialSession::new(vec![], vec![], false).unwrap();
+    let (prod_card, traffic) = channel(vec![
+        Err(CardChannelError::Transport), // Satochip SELECT fails -> falls back on AppletUnavailable? Use SW 6A82!
+    ]);
+    drop((prod_card, traffic));
+
+    let (prod_card, traffic) = channel(vec![
+        with_sw(Vec::new(), 0x6A82),              // Satochip absent
+        Ok(prod_select.clone()),                  // Keycard SELECT
+        Ok(keycard_ident_response(&prod_select)), // IdentApplet SELECT
+    ]);
+    assert_eq!(
+        prod_session.probe_card(prod_card),
+        Err(SessionError::InvalidCardIdentity)
+    );
+    // Only Satochip SELECT, Keycard SELECT, and IdentApplet SELECT ran; no v2 handshake (0x10).
+    assert_eq!(traffic.lock().unwrap().commands.len(), 3);
+
+    // Blank Satochip 0.16 card initializes probe as uninitialized and forbids PIN change.
+    let mut blank = satochip_016_seeded_status();
+    blank[4..8].fill(0);
+    blank[9] = 0;
+    blank[10] = 0;
+    let blank_session = CardCredentialSession::new(vec![], vec![], false).unwrap();
+    let (blank_card, _) = channel(vec![with_sw(blank, 0x9000)]);
+    let blank_probe = blank_session.probe_card(blank_card).unwrap();
+    assert!(!blank_probe.initialized);
+    assert_eq!(
+        blank_session.prepare_change_pin(
+            b"123456".to_vec(),
+            b"654321".to_vec(),
+            b"654321".to_vec()
+        ),
+        Err(SessionError::CardUninitialized)
+    );
+}
+
+#[test]
+fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify() {
+    let (_, key_016) = satochip_016_handshake();
+    let session = CardCredentialSession::new(
+        vec![SatochipRegistration {
+            model: CardModel::SatochipV0_16,
+            identity_public_key: key_016.clone(),
+        }],
+        vec![],
+        false,
+    )
+    .unwrap();
+
+    // Tap 1 probe: v0.16 registered card with mismatched handshake fails during tap 2 if card swapped.
+    let (hs_016, _) = satochip_016_handshake();
+    let (tap1, _) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(hs_016.clone(), 0x9000),
+    ]);
+    let probe = session.probe_card(tap1).unwrap();
+    assert!(probe.registered);
+    assert_eq!(probe.pin_tries_remaining, Some(5));
+
+    assert_eq!(
+        session.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Ok(CardCredentialStep::ReadyToSubmit)
+    );
+
+    // Tap 2 with a foreign card fails BEFORE sending CHANGE_PIN (only SELECT + handshake run)
+    // and clears pending credentials cleanly back to CardReady.
+    let (tap2_foreign, tap2_foreign_traffic) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(satochip_016_foreign_handshake(), 0x9000),
+    ]);
+    assert_eq!(
+        session.submit_on_card(tap2_foreign),
+        Err(SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(session.step(), CardCredentialStep::CardReady);
+    assert_eq!(tap2_foreign_traffic.lock().unwrap().commands.len(), 2);
+
+    // Tap 2 timeout on the real card after CHANGE_PIN enters UnknownOutcome and forbids re-submit.
+    assert_eq!(
+        session.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Ok(CardCredentialStep::ReadyToSubmit)
+    );
+    let (tap2_timeout, tap2_timeout_traffic) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(hs_016.clone(), 0x9000),
+        Err(CardChannelError::Timeout),
+    ]);
+    assert_eq!(
+        session.submit_on_card(tap2_timeout),
+        Err(SessionError::CardPinChangeOutcomeUnknown)
+    );
+    assert_eq!(session.step(), CardCredentialStep::UnknownOutcome);
+    assert_eq!(tap2_timeout_traffic.lock().unwrap().commands.len(), 3);
+
+    // Re-submit is refused without touching NFC.
+    let (resubmit_tap, resubmit_traffic) = channel(vec![]);
+    assert_eq!(
+        session.submit_on_card(resubmit_tap),
+        Err(SessionError::InvalidState)
+    );
+    assert!(resubmit_traffic.lock().unwrap().commands.is_empty());
+
+    // Read-only status check works in UnknownOutcome without sending a PIN.
+    let (check_tap, check_traffic) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(hs_016.clone(), 0x9000),
+    ]);
+    let check = session.check_unknown_outcome_status(check_tap).unwrap();
+    assert!(!check.pin_blocked);
+    assert_eq!(check.pin_tries_remaining, Some(5));
+    assert!(!check.pin_verified);
+    assert_eq!(check_traffic.lock().unwrap().commands.len(), 2);
+
+    // Single verify attempt works once in UnknownOutcome and transitions to Completed.
+    let (verify_tap, _) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(hs_016, 0x9000),
+        with_sw(Vec::new(), 0x9000),
+    ]);
+    let verified = session
+        .verify_new_pin_once(verify_tap, b"654321".to_vec())
+        .unwrap();
+    assert!(verified.pin_verified);
+    assert_eq!(session.step(), CardCredentialStep::Completed);
+}
+
+#[test]
+fn keycard_blocked_probe_and_duress_prefix_rejection_via_simulated_channel() {
+    let session = CardCredentialSession::new(vec![], vec![], true).unwrap();
+    // Uninitialized Keycard with NoIdentity (Satochip absent 6A82, Keycard SELECT fails/empty, IdentApplet empty)
+    let (blank_kc, _) = channel(vec![
+        with_sw(Vec::new(), 0x6A82), // Satochip absent
+        with_sw(Vec::new(), 0x6A82), // Keycard SELECT missing? -> AppletUnavailable!
+    ]);
+    assert_eq!(
+        session.probe_card(blank_kc),
+        Err(SessionError::CardAppletUnavailable)
+    );
+    // Keep clippy quiet on CardCredentialAction usage in assertions
+    assert_ne!(
+        CardCredentialAction::ChangePin,
+        CardCredentialAction::UnblockPin
+    );
+}

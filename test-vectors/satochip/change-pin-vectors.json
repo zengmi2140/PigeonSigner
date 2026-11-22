@@ -1,0 +1,57 @@
+{
+  "schema": "oms-satochip-change-pin-vectors-v1",
+  "sources": {
+    "v0_12": "SatochipApplet c3baeb6b + pysatochip v0.12.6 05829eb",
+    "v0_16": "SatochipApplet v0.16-0.1 048d789 + pysatochip v0.18.5 49d1100"
+  },
+  "command": {
+    "cla": "b0",
+    "ins": "44",
+    "p1": "00",
+    "p2": "00",
+    "layout": "[old_len(1) || old_pin || new_len(1) || new_pin]",
+    "pin_min_length": 4,
+    "pin_max_length": 16,
+    "encrypted_response": false,
+    "success_response_data": ""
+  },
+  "valid_cases": [
+    {
+      "id": "four_digit_pin",
+      "old_pin_ascii": "1234",
+      "new_pin_ascii": "5678",
+      "inner_apdu": "b04400000a04313233340435363738",
+      "payload": "04313233340435363738",
+      "expected_response_data": ""
+    },
+    {
+      "id": "six_digit_pin",
+      "old_pin_ascii": "123456",
+      "new_pin_ascii": "654321",
+      "inner_apdu": "b04400000e0631323334353606363534333231",
+      "payload": "0631323334353606363534333231",
+      "expected_response_data": ""
+    },
+    {
+      "id": "sixteen_digit_pin",
+      "old_pin_ascii": "0123456789012345",
+      "new_pin_ascii": "5432109876543210",
+      "inner_apdu": "b04400002210303132333435363738393031323334351035343332313039383736353433323130",
+      "payload": "10303132333435363738393031323334351035343332313039383736353433323130",
+      "expected_response_data": ""
+    }
+  ],
+  "invalid_pin_lengths": [
+    3,
+    17
+  ],
+  "status_words": {
+    "ok": "9000",
+    "wrong_pin_masked_prefix": "63c0",
+    "wrong_pin_legacy": "9c02",
+    "setup_not_done": "9c04",
+    "pin_blocked": "9c0c",
+    "invalid_parameter": "9c0f",
+    "incorrect_p1": "9c10"
+  }
+}

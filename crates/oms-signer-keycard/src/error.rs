@@ -56,6 +56,16 @@ pub enum KeycardError {
     WrongPin { remaining: u8 },
     #[error("the card PIN is blocked")]
     PinBlocked,
+    #[error("the card rejected the PUK and {remaining} tries remain")]
+    WrongPuk { remaining: u8 },
+    #[error("the card PUK is blocked")]
+    PukBlocked,
+    #[error("the card PIN is not blocked")]
+    PinNotBlocked,
+    #[error("the new PIN must differ from the card PUK's default duress prefix")]
+    PinMatchesDuressDefault,
+    #[error("the new PIN must differ from the current PIN")]
+    SamePin,
     #[error("applet 4.0 does not export the master chain code")]
     ChainCodeUnavailable,
     #[error("the derivation path is deeper than the applet supports")]

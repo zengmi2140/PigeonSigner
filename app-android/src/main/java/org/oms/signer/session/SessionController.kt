@@ -91,7 +91,7 @@ data class BlankCardGuide(
 )
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED, PROFILE_VERIFY }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED, PROFILE_VERIFY }
 internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
     started && visible && foreground && page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>, val fixedAccount: UInt? = null)
@@ -219,6 +219,7 @@ data class HostState(
     val keycardSetup: KeycardSetupView? = null,
     val keycardManage: KeycardManageView? = null,
     val keycardCredentials: KeycardCredentialView? = null,
+    val cardPinManage: CardPinManageView? = null,
     val unverifiedMultisigScan: Boolean = false,
     val scanRevision: Long = 0,
     val scanError: String? = null,
@@ -506,6 +507,7 @@ class SessionController(
     private var manualFallbackAction: CardEntryAction? = null
     private var activeKeycardSetup: KeycardSetupFlow? = null
     private var activeKeycardCredentials: KeycardCredentialsFlow? = null
+    private var activeCardPinManage: CardPinManageFlow? = null
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
     private var cardCandidate: CardTapResult? = null
     private var cardSetupAccount = 0u
@@ -1206,6 +1208,69 @@ class SessionController(
     val keycardSetup: KeycardSetupFlow get() = requireNotNull(activeKeycardSetup)
 
     val keycardCredentials: KeycardCredentialsFlow get() = requireNotNull(activeKeycardCredentials)
+    val cardPinManage: CardPinManageFlow get() = requireNotNull(activeCardPinManage)
+
+    fun beginCardPinManage() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
+            !current.connectivity.offline || activeCardPinManage != null) return
+        val registry = keycardRegistry ?: return
+        val flow = CardPinManageFlow(
+            readRegistry = { CardPinRegistrySnapshot(registry.read()) },
+            host = object : CardPinManageHost {
+                override fun checkOwner() = this@SessionController.checkOwner()
+                override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_PIN_MANAGE
+                override fun publish(view: CardPinManageView) {
+                    if (!closing) update { it.copy(cardPinManage = view) }
+                }
+                override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
+                    val started = generation
+                    update { it.copy(busy = true, error = null) }
+                    scope.launch {
+                        val result = try {
+                            Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
+                        } catch (failure: Exception) {
+                            Result.failure(failure)
+                        }
+                        if (!closing && generation == started) {
+                            update { it.copy(busy = false) }
+                            done(result)
+                        }
+                    }
+                }
+            },
+        )
+        activeCardPinManage = flow
+        update { it.copy(page = HostPage.CARD_PIN_MANAGE, cardPinManage = null) }
+        flow.start()
+    }
+
+    fun leaveCardPinManage() {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
+        activeCardPinManage?.close()?.let { it.cancel(); it.close() }
+        activeCardPinManage = null
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
+    }
+
+    fun startInitFromPinManage(words: List<String>) {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
+        activeCardPinManage?.close()?.let { it.cancel(); it.close() }
+        activeCardPinManage = null
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
+        beginAutoCardInit(words)
+    }
+
+    fun startResetFromPinManage() {
+        checkOwner()
+        if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
+        activeCardPinManage?.close()?.let { it.cancel(); it.close() }
+        activeCardPinManage = null
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
+        beginAutoCardReset()
+    }
 
     fun beginKeycardCredentials() {
         checkOwner()
@@ -4074,6 +4139,7 @@ class SessionController(
         if (state.value.page == HostPage.CARD_RESET) cardReset.onTapCancelled()
         if (state.value.page == HostPage.KEYCARD_SETUP) activeKeycardSetup?.onTapCancelled()
         if (state.value.page == HostPage.KEYCARD_CREDENTIALS) activeKeycardCredentials?.onTapCancelled()
+        if (state.value.page == HostPage.CARD_PIN_MANAGE) activeCardPinManage?.onTapCancelled()
         if (state.value.page == HostPage.CARD_FIRST_TAP && state.value.cardWaitingForTap && !state.value.satochipFirstUseFallback) {
             val autoDetect = state.value.cardAutoDetect
             clearKeycardProbe()
@@ -4239,7 +4305,9 @@ class SessionController(
                 HostPage.SIGNING,
             ) ||
             activeCardInit?.hasPinSecret() == true ||
-            (current.page == HostPage.KEYCARD_CREDENTIALS && activeKeycardCredentials != null)
+            (current.page == HostPage.KEYCARD_CREDENTIALS && activeKeycardCredentials != null) ||
+            activeCardPinManage?.hasPendingCredentials() == true ||
+            (current.page == HostPage.CARD_PIN_MANAGE && activeCardPinManage != null)
         ) {
             return LifecycleTier.TIER_B_CARD_PIN
         }
@@ -4364,6 +4432,9 @@ class SessionController(
         if (current.page == HostPage.KEYCARD_CREDENTIALS) {
             activeKeycardCredentials?.clearPendingPinUi()
         }
+        if (current.page == HostPage.CARD_PIN_MANAGE) {
+            activeCardPinManage?.clearPendingCredentialsOnBackground()
+        }
         update {
             it.copy(
                 cardSessionPin = false,
@@ -4477,6 +4548,8 @@ class SessionController(
         prepare { keycardManageHandle?.close() }
         val keycardCredentialHandle = prepare { activeKeycardCredentials?.close() }
         activeKeycardCredentials = null
+        val cardPinManageHandle = prepare { activeCardPinManage?.close() }
+        activeCardPinManage = null
         generation++
         fingerprint = null
         update { HostState(HostPage.ENDED, busy = true, foreground = it.foreground, timedOut = timedOut,
@@ -4492,6 +4565,7 @@ class SessionController(
             checks += runCatching { resetHandle?.cancel() }.isSuccess
             checks += runCatching { keycardSetupHandle?.cancel() }.isSuccess
             checks += runCatching { keycardCredentialHandle?.cancel() }.isSuccess
+            checks += runCatching { cardPinManageHandle?.cancel() }.isSuccess
             checks.all { it }
         }
         scope.launch {
@@ -4509,6 +4583,7 @@ class SessionController(
                         attempt { resetHandle?.close() }
                         attempt { keycardSetupHandle?.close() }
                         attempt { keycardCredentialHandle?.close() }
+                        attempt { cardPinManageHandle?.close() }
                         attempt { wallet?.endSession() }
                         attempt { transaction?.close() }
                         transaction = null

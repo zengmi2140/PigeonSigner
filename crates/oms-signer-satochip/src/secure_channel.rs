@@ -55,6 +55,7 @@ pub(crate) struct SecureChannel {
     pending_binding: Option<HandshakeProof>,
     active: bool,
     initialization: bool,
+    pin_change_first_use: bool,
     profile: CardProfile,
 }
 
@@ -66,6 +67,7 @@ enum IdentityState {
     NeedFirstInitializationIdentity,
     NeedSecondInitializationIdentity,
     NeedAuthentikey,
+    NeedExportAuthentikey,
     NeedBinding,
     Closed,
 }
@@ -136,6 +138,20 @@ impl SecureChannel {
             secure.identity_state = IdentityState::NeedSetup;
         }
         Ok(secure)
+    }
+
+    /// Separate bootstrap policy for unregistered v0.12 PIN changes after explicit
+    /// first-use risk confirmation: verifies the PIN first, then exports the
+    /// Authentikey via 0xAD (available even when unseeded) before binding the
+    /// handshake and permitting `CHANGE_PIN`.
+    pub(crate) fn open_pin_change_first_use(
+        channel: &dyn CardChannel,
+        random: &mut dyn RandomSource,
+        profile: CardProfile,
+    ) -> Result<(Self, Handshake), ProtocolError> {
+        let (mut secure, handshake) = Self::open_for_profile(channel, random, None, profile)?;
+        secure.pin_change_first_use = true;
+        Ok((secure, handshake))
     }
 
     pub(crate) fn open_with_random(
@@ -284,6 +300,7 @@ fn establish_inner(
             pending_binding,
             active: true,
             initialization: false,
+            pin_change_first_use: false,
             profile,
         },
         handshake,
@@ -404,6 +421,13 @@ impl SecureChannel {
                     && command.p2 == 0
                     && command.data.is_empty()
             }
+            IdentityState::NeedExportAuthentikey => {
+                command.cla == apdu::CLA_SATOCHIP
+                    && command.ins == apdu::INS_GET_AUTHENTIKEY
+                    && command.p1 == 0
+                    && command.p2 == 0
+                    && command.data.is_empty()
+            }
             IdentityState::NeedBinding | IdentityState::Closed => false,
         };
         if !allowed {
@@ -423,6 +447,7 @@ impl SecureChannel {
         }
 
         let plaintext = if is_verify_pin_command(command)
+            || (self.identity_state == IdentityState::Verified && is_change_pin_command(command))
             || (self.profile == CardProfile::V0_16
                 && self.identity_state == IdentityState::Verified
                 && command.cla == apdu::CLA_SATOCHIP
@@ -432,8 +457,8 @@ impl SecureChannel {
                 && command.data.is_empty())
             || (self.initialization && is_initialization_command(command, 0x2A))
         {
-            // VERIFY_PIN and initialization SETUP return only outer 0x9000,
-            // rather than an encrypted empty body.
+            // VERIFY_PIN, CHANGE_PIN, factory reset, and initialization SETUP return
+            // only outer 0x9000 rather than an encrypted empty body.
             if response.data.is_empty() {
                 SecretBuffer::new(Vec::new())
             } else {
@@ -452,6 +477,8 @@ impl SecureChannel {
             IdentityState::NeedPin => {
                 self.identity_state = if self.initialization {
                     IdentityState::NeedFirstInitializationIdentity
+                } else if self.pin_change_first_use {
+                    IdentityState::NeedExportAuthentikey
                 } else {
                     IdentityState::NeedAuthentikey
                 }
@@ -462,7 +489,9 @@ impl SecureChannel {
             IdentityState::NeedSecondInitializationIdentity => {
                 self.identity_state = IdentityState::NeedBinding
             }
-            IdentityState::NeedAuthentikey => self.identity_state = IdentityState::NeedBinding,
+            IdentityState::NeedAuthentikey | IdentityState::NeedExportAuthentikey => {
+                self.identity_state = IdentityState::NeedBinding
+            }
             IdentityState::Verified | IdentityState::NeedBinding | IdentityState::Closed => {}
         }
         Ok(plaintext)
@@ -480,6 +509,14 @@ fn is_initialization_command(command: &apdu::CommandApdu<'_>, ins: u8) -> bool {
 fn is_verify_pin_command(command: &apdu::CommandApdu<'_>) -> bool {
     command.cla == apdu::CLA_SATOCHIP
         && command.ins == apdu::INS_VERIFY_PIN
+        && command.p1 == 0
+        && command.p2 == 0
+        && !command.data.is_empty()
+}
+
+fn is_change_pin_command(command: &apdu::CommandApdu<'_>) -> bool {
+    command.cla == apdu::CLA_SATOCHIP
+        && command.ins == apdu::INS_CHANGE_PIN
         && command.p1 == 0
         && command.p2 == 0
         && !command.data.is_empty()

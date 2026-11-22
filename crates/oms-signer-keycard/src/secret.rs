@@ -84,9 +84,24 @@ impl CardPin {
         &self.0
     }
 
-    /// Compares a confirmation entry without exposing either buffer.
+    /// Compares a confirmation entry in constant time without exposing either buffer.
     pub fn matches(&self, digits: &[u8]) -> bool {
-        self.0.as_slice() == digits
+        if self.0.len() != digits.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (a, b) in self.0.iter().zip(digits.iter()) {
+            diff |= a ^ b;
+        }
+        diff == 0
+    }
+}
+
+impl Drop for CardPin {
+    fn drop(&mut self) {
+        self.0.zeroize();
+        #[cfg(test)]
+        assert!(self.0.iter().all(|byte| *byte == 0));
     }
 }
 
@@ -124,6 +139,19 @@ impl CardPuk {
     /// The duress PIN the applet derives when the payload carries no explicit one.
     pub fn duress_pin(&self) -> &[u8] {
         &self.0[..CARD_PIN_LEN]
+    }
+
+    /// Whether the first half of this PUK equals `pin` (the applet's default duress slot).
+    pub fn matches_duress_prefix(&self, pin: &CardPin) -> bool {
+        pin.matches(self.duress_pin())
+    }
+}
+
+impl Drop for CardPuk {
+    fn drop(&mut self) {
+        self.0.zeroize();
+        #[cfg(test)]
+        assert!(self.0.iter().all(|byte| *byte == 0));
     }
 }
 
@@ -291,5 +319,19 @@ mod tests {
         let wiped = std::cell::Cell::new(false);
         drop(Zeroizing::new(Probe(&wiped)));
         assert!(wiped.get());
+    }
+
+    #[test]
+    fn card_pin_and_puk_redact_wipe_on_drop_and_detect_duress_prefix() {
+        let pin = super::CardPin::new(b"654321").unwrap();
+        let puk = super::CardPuk::new(b"654321999999").unwrap();
+        assert_eq!(format!("{pin:?}"), "<redacted>");
+        assert_eq!(format!("{puk:?}"), "<redacted>");
+        assert!(puk.matches_duress_prefix(&pin));
+        let other = super::CardPin::new(b"112233").unwrap();
+        assert!(!puk.matches_duress_prefix(&other));
+        drop(pin);
+        drop(other);
+        drop(puk);
     }
 }

@@ -427,3 +427,80 @@ mod tests {
         );
     }
 }
+
+/// Pending PIN / PUK credential bytes staged between keyboard entry and the single
+/// card tap submission, wiped on submit, cancel, Tier B background wipe, or drop.
+#[derive(Default)]
+pub(crate) struct CardCredentialSecrets {
+    pub(crate) old_pin: Option<Zeroizing<Vec<u8>>>,
+    pub(crate) puk: Option<Zeroizing<Vec<u8>>>,
+    pub(crate) new_pin: Option<Zeroizing<Vec<u8>>>,
+}
+
+impl CardCredentialSecrets {
+    pub(crate) fn clear(&mut self) {
+        if let Some(mut old_pin) = self.old_pin.take() {
+            old_pin.zeroize();
+        }
+        if let Some(mut puk) = self.puk.take() {
+            puk.zeroize();
+        }
+        if let Some(mut new_pin) = self.new_pin.take() {
+            new_pin.zeroize();
+        }
+        #[cfg(test)]
+        assert!(self.old_pin.is_none() && self.puk.is_none() && self.new_pin.is_none());
+    }
+
+    pub(crate) fn set_change_pin(
+        &mut self,
+        old_pin: Zeroizing<Vec<u8>>,
+        new_pin: Zeroizing<Vec<u8>>,
+    ) {
+        self.clear();
+        self.old_pin = Some(old_pin);
+        self.new_pin = Some(new_pin);
+    }
+
+    pub(crate) fn set_unblock_pin(&mut self, puk: Zeroizing<Vec<u8>>, new_pin: Zeroizing<Vec<u8>>) {
+        self.clear();
+        self.puk = Some(puk);
+        self.new_pin = Some(new_pin);
+    }
+}
+
+impl fmt::Debug for CardCredentialSecrets {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for CardCredentialSecrets {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+#[cfg(test)]
+mod card_credential_secret_tests {
+    use super::*;
+
+    #[test]
+    fn card_credential_secrets_redact_and_clear_on_drop() {
+        let mut secrets = CardCredentialSecrets::default();
+        secrets.set_change_pin(
+            Zeroizing::new(b"123456".to_vec()),
+            Zeroizing::new(b"654321".to_vec()),
+        );
+        assert_eq!(format!("{secrets:?}"), "<redacted>");
+        secrets.clear();
+        assert!(secrets.old_pin.is_none());
+        assert!(secrets.new_pin.is_none());
+        secrets.set_unblock_pin(
+            Zeroizing::new(b"987654321098".to_vec()),
+            Zeroizing::new(b"654321".to_vec()),
+        );
+        assert_eq!(format!("{secrets:?}"), "<redacted>");
+        drop(secrets);
+    }
+}

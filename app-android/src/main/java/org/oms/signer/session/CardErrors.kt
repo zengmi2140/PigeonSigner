@@ -25,6 +25,14 @@ enum class HostError {
     CARD_TWO_FACTOR,
     CARD_PIN_REJECTED,
     CARD_PIN_BLOCKED,
+    CARD_WRONG_PUK,
+    CARD_PUK_BLOCKED,
+    CARD_PIN_NOT_BLOCKED,
+    CARD_SAME_PIN,
+    CARD_PIN_MATCHES_DURESS_DEFAULT,
+    CARD_INVALID_PUK,
+    CARD_FIRST_USE_RISK_REQUIRED,
+    CARD_PIN_CHANGE_OUTCOME_UNKNOWN,
     CARD_REAUTHORIZATION_REQUIRED,
     CARD_CHANNEL_FAILED,
     CARD_SECURITY_FAILURE,
@@ -50,8 +58,17 @@ internal fun hostErrorFor(failure: Exception, cardContext: Boolean): HostError =
     is SessionException.CardVersionMismatch -> HostError.CARD_VERSION_MISMATCH
     is SessionException.CardNfcDisabled -> HostError.CARD_NFC_DISABLED
     is SessionException.CardTwoFactorEnabled -> HostError.CARD_TWO_FACTOR
+    is SessionException.CardWrongPin -> HostError.CARD_PIN_REJECTED
     is SessionException.CardPinRejected -> HostError.CARD_PIN_REJECTED
     is SessionException.CardPinBlocked -> HostError.CARD_PIN_BLOCKED
+    is SessionException.CardWrongPuk -> HostError.CARD_WRONG_PUK
+    is SessionException.CardPukBlocked -> HostError.CARD_PUK_BLOCKED
+    is SessionException.CardPinNotBlocked -> HostError.CARD_PIN_NOT_BLOCKED
+    is SessionException.CardSamePin -> HostError.CARD_SAME_PIN
+    is SessionException.CardPinMatchesDuressDefault -> HostError.CARD_PIN_MATCHES_DURESS_DEFAULT
+    is SessionException.CardInvalidPuk -> HostError.CARD_INVALID_PUK
+    is SessionException.CardFirstUseRiskNotConfirmed -> HostError.CARD_FIRST_USE_RISK_REQUIRED
+    is SessionException.CardPinChangeOutcomeUnknown -> HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN
     is SessionException.CardAuthorizationRequired -> HostError.CARD_REAUTHORIZATION_REQUIRED
     is SessionException.CardChannelFailed -> HostError.CARD_CHANNEL_FAILED
     is SessionException.CardSecurityFailure -> HostError.CARD_SECURITY_FAILURE
@@ -125,6 +142,14 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.CARD_TWO_FACTOR -> "卡片开启了双重验证 (2FA)，当前应用暂不支持，连接已关闭。"
     HostError.CARD_PIN_REJECTED -> "PIN 码错误，卡片已拒绝本次请求（不会自动重试，临时保存的 PIN 已清除）。请核对后重新输入 PIN 码。"
     HostError.CARD_PIN_BLOCKED -> "卡片报告 PIN 码已锁定，请立即停止尝试。本应用不提供猜解或解锁功能。"
+    HostError.CARD_WRONG_PUK -> "PUK 解锁码错误，请核对纸质备份后重试。"
+    HostError.CARD_PUK_BLOCKED -> "卡片 PUK 已耗尽锁定，已无法解锁 PIN，请前往「重置卡片」恢复出厂设置。"
+    HostError.CARD_PIN_NOT_BLOCKED -> "当前卡片 PIN 尚未锁定，无需使用 PUK 解锁；可直接修改卡片 PIN。"
+    HostError.CARD_SAME_PIN -> "新 PIN 不能与当前 PIN 相同，请更换其他数字后再试。"
+    HostError.CARD_PIN_MATCHES_DURESS_DEFAULT -> "该 6 位新 PIN 与此卡片 PUK 的默认派生片段冲突，请更换其他 6 位数字。"
+    HostError.CARD_INVALID_PUK -> "PUK 格式有误，输入已清除；请输入 12 位数字 PUK。"
+    HostError.CARD_FIRST_USE_RISK_REQUIRED -> "未登记 Satochip 0.12 卡在首次验证前无法预先核对芯片身份，请先确认风险提示后再继续。"
+    HostError.CARD_PIN_CHANGE_OUTCOME_UNKNOWN -> "写入期间连接中断，卡片是否已更新 PIN 尚不明确。请勿自动重发，请先只读检查状态或用新 PIN 单次验证。"
     HostError.CARD_REAUTHORIZATION_REQUIRED -> "当前操作需要重新验证卡片。请再次贴卡并输入 PIN 码。"
     HostError.CARD_CHANNEL_FAILED -> "卡片移开太快或通信超时，连接已关闭。请确认卡片放稳后重新贴卡；如无自动记住 PIN 码，需重新输入。"
     HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验异常，连接已安全关闭。为保护通信安全，不展示底层细节；请退出会话并核查卡片。"

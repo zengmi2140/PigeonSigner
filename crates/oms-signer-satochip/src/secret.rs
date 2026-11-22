@@ -99,6 +99,25 @@ impl SecretPin {
     pub(crate) fn as_slice(&self) -> &[u8] {
         &self.0
     }
+
+    pub(crate) fn matches_bytes(&self, other: &[u8]) -> bool {
+        if self.0.len() != other.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (a, b) in self.0.iter().zip(other.iter()) {
+            diff |= a ^ b;
+        }
+        diff == 0
+    }
+}
+
+impl Drop for SecretPin {
+    fn drop(&mut self) {
+        self.0.zeroize();
+        #[cfg(test)]
+        assert!(self.0.iter().all(|byte| *byte == 0));
+    }
 }
 
 impl fmt::Debug for SecretPin {
@@ -170,6 +189,10 @@ mod tests {
         assert_eq!(format!("{buffer:?}"), "<redacted>");
         let pin = SecretPin::new(vec![9, 8, 7, 6]).expect("valid synthetic PIN length");
         assert_eq!(format!("{pin:?}"), "<redacted>");
+        assert!(pin.matches_bytes(&[9, 8, 7, 6]));
+        assert!(!pin.matches_bytes(&[9, 8, 7, 5]));
+        assert!(!pin.matches_bytes(&[9, 8, 7, 6, 0]));
+        drop(pin);
         assert!(matches!(
             SecretPin::new(vec![9, 8, 7]),
             Err(crate::error::SatochipError::InvalidPinLength)

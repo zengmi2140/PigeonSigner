@@ -190,3 +190,14 @@ cmp /tmp/oms-keycard-reset-vectors.json test-vectors/keycard/reset-vectors.json
 ```
 
 Rust 脚本卡以同一向量覆盖识别分支、无重置能力、确认拒绝、坏握手、一次发送、掉响应后的只读核对与取消不重发。向量只核对命令与状态事实，不构成实体卡擦除或 NFC 结论。
+
+## 修改 PIN 与 PUK 解锁向量
+
+`pin-manage-vectors.json` 固定 Keycard 4.0 / 4.0.1 的 `CHANGE PIN`（`80 21 00 00 06 <6字节新PIN>`）与 `UNBLOCK PIN`（`80 22 00 00 12 <12字节PUK || 6字节新PIN>`）命令形状、前置状态条件（`CHANGE PIN` 要求先 `VERIFY PIN`；`UNBLOCK PIN` 要求 PIN 剩余次数为 0）、状态字映射（`0x63CX` PUK 剩余次数、`0x6983`、`0x6985`、`0x6A80`、`0x6A86`）以及避免新 PIN 与 PUK 前 6 位（默认胁迫 PIN）冲突的规则。生成器先核对 `sources.json` 摘要与两版 `KeycardApplet.java`、`keycard-go` 源码，断言失败即停止生成。
+
+```bash
+python3 test-vectors/keycard/generate-pin-manage-vectors.py /tmp/oms-keycard-pin-manage-vectors.json
+cmp /tmp/oms-keycard-pin-manage-vectors.json test-vectors/keycard/pin-manage-vectors.json
+```
+
+向量只核对命令形状与源码事实，不替代实体 NFC 或真卡修改／解锁结论。

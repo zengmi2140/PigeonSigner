@@ -95,6 +95,13 @@
       "preconditions": ["setup_done == true", "pins[0].isValidated() == true", "needs_secure_channel == true"],
       "response": "random32(32 bytes) || sig_len(2-byte big-endian) || DER ECDSA-SHA256 signature over \"Challenge:\" || random32 || host_challenge",
       "acceptance": "require len >= 34, sig_len > 0, 34 + sig_len == len, and verify DER signature against the session-locked Authentikey before accepting random32"
+    },
+    {
+      "id": "change_pin_012_016",
+      "source_files": ["SatochipApplet:CardEdge.java", "SatochipApplet:Satochip.java", "pysatochip:CardConnector.py", "pysatochip:JCconstants.py"],
+      "request": {"cla": "0xB0", "ins": "0x44", "p1": "0x00", "p2": "0x00", "data": "[old_pin_len(1) || old_pin(4..16) || new_pin_len(1) || new_pin(4..16)] inside PROCESS_SECURE_CHANNEL"},
+      "successful_response": "outer status 0x9000 with empty response data (no encrypted envelope)",
+      "acceptance": "verify locked Authentikey handshake before sending CHANGE_PIN (or for unregistered 0.12 first use, VERIFY_PIN old_pin -> 0xAD export Authentikey -> bind handshake before CHANGE_PIN); reject non-empty 0x9000 response data; single transmit only with no automatic retry"
     }
   ],
   "parser_cases": [
@@ -136,7 +143,9 @@
     {"id": "challenge_response_pki_valid", "fact": "challenge_response_pki_012", "expect": "accept_random32"},
     {"id": "challenge_response_pki_truncated", "fact": "challenge_response_pki_012", "mutation": "response_shorter_than_34_or_truncated_signature", "expect": "reject"},
     {"id": "challenge_response_pki_trailing_bytes", "fact": "challenge_response_pki_012", "mutation": "trailing_bytes_after_declared_sig_len", "expect": "reject"},
-    {"id": "challenge_response_pki_bad_signature", "fact": "challenge_response_pki_012", "mutation": "signature_invalid_or_signed_for_wrong_challenge_or_key", "expect": "reject"}
+    {"id": "challenge_response_pki_bad_signature", "fact": "challenge_response_pki_012", "mutation": "signature_invalid_or_signed_for_wrong_challenge_or_key", "expect": "reject"},
+    {"id": "change_pin_valid_empty_response", "fact": "change_pin_012_016", "expect": "accept_empty_outer_9000_only"},
+    {"id": "change_pin_unexpected_response_data", "fact": "change_pin_012_016", "mutation": "append_any_response_data_to_successful_change_pin", "expect": "reject"}
   ],
   "limitations": [
     "This file fixes source-backed format facts and parser case contracts, not cryptographic key or signature values.",

@@ -4,6 +4,7 @@ uniffi::setup_scaffolding!();
 
 mod backend;
 mod card;
+mod card_credentials;
 mod card_family;
 mod factory_reset;
 mod generation;
@@ -20,6 +21,10 @@ mod secret;
 mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
+pub use card_credentials::{
+    CardCredentialAction, CardCredentialOutcomeCheck, CardCredentialProbe, CardCredentialResult,
+    CardCredentialSession, CardCredentialStep, CardPinRules, KeycardIssuer,
+};
 pub use card_family::keycard::{
     KeycardIdentityProbe, KeycardIdentityStatus, keycard_identity_backup,
     parse_keycard_identity_backup,
@@ -121,6 +126,10 @@ mod cross_family_probe_tests;
 #[cfg(test)]
 #[path = "../tests/unit/factory_reset.rs"]
 mod factory_reset_tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/card_credentials.rs"]
+mod card_credentials_tests;
 
 mod qr;
 pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate, qr_budget};

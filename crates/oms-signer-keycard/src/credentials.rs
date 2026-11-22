@@ -144,12 +144,30 @@ pub fn verify_credential_setup(
     verify_credential_setup_with_random(channel, trust, &mut SystemRandom)
 }
 
+/// Read-only status on an expected card identity; never sends a credential.
+pub fn verify_credential_setup_locked(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+) -> Result<CredentialSetupStatus, KeycardError> {
+    verify_credential_setup_locked_with_random(channel, trust, expected_identity, &mut SystemRandom)
+}
+
 pub(crate) fn verify_credential_setup_with_random(
     channel: Arc<dyn CardChannel>,
     trust: &CardTrust<'_>,
     random: &mut impl RandomSource,
 ) -> Result<CredentialSetupStatus, KeycardError> {
-    let mut session = authorize_with_random(channel, trust, random, None)?;
+    verify_credential_setup_locked_with_random(channel, trust, None, random)
+}
+
+pub(crate) fn verify_credential_setup_locked_with_random(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    random: &mut impl RandomSource,
+) -> Result<CredentialSetupStatus, KeycardError> {
+    let mut session = authorize_with_random(channel, trust, random, expected_identity)?;
     if !session.identification().application().initialized() {
         // The applet exposes no status before INIT; the authenticated SELECT already
         // proves the card holds the registered identity.
@@ -178,15 +196,203 @@ pub fn verify_pin_once(
     verify_pin_once_with_random(channel, trust, pin, &mut SystemRandom)
 }
 
+/// Sends the PIN once on an expected identity after verifying status is not blocked.
+pub fn verify_pin_locked_once(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    pin: &CardPin,
+) -> Result<(), KeycardError> {
+    verify_pin_locked_once_with_random(channel, trust, expected_identity, pin, &mut SystemRandom)
+}
+
 pub(crate) fn verify_pin_once_with_random(
     channel: Arc<dyn CardChannel>,
     trust: &CardTrust<'_>,
     pin: &CardPin,
     random: &mut impl RandomSource,
 ) -> Result<(), KeycardError> {
-    let mut session = authorize_with_random(channel, trust, random, None)?;
+    verify_pin_inner(channel, trust, None, pin, random, false)
+}
+
+pub(crate) fn verify_pin_locked_once_with_random(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    pin: &CardPin,
+    random: &mut impl RandomSource,
+) -> Result<(), KeycardError> {
+    verify_pin_inner(channel, trust, expected_identity, pin, random, true)
+}
+
+fn verify_pin_inner(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    pin: &CardPin,
+    random: &mut impl RandomSource,
+    check_status_first: bool,
+) -> Result<(), KeycardError> {
+    let mut session = authorize_with_random(channel, trust, random, expected_identity)?;
     if !session.identification().application().initialized() {
         return Err(KeycardError::NotInitialized);
     }
+    if check_status_first && session.read_status()?.pin_tries() == 0 {
+        return Err(KeycardError::PinBlocked);
+    }
     session.verify_pin(pin)
+}
+
+/// Result details when PIN modification or PUK unblock fails, explicitly distinguishing
+/// pre-send / definite card rejections from uncertain post-send channel failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("{error}")]
+pub struct CredentialMutationError {
+    pub error: KeycardError,
+    pub uncertain_outcome: bool,
+}
+
+impl CredentialMutationError {
+    fn definite(error: KeycardError) -> Self {
+        Self {
+            error,
+            uncertain_outcome: false,
+        }
+    }
+
+    fn from_mutation_send(error: KeycardError) -> Self {
+        let uncertain_outcome = matches!(
+            error,
+            KeycardError::Channel(_)
+                | KeycardError::InvalidResponse
+                | KeycardError::SecureChannelClosed
+                | KeycardError::SessionEnded
+        );
+        Self {
+            error,
+            uncertain_outcome,
+        }
+    }
+}
+
+/// Changes the user PIN once after verifying trust, expected identity, `GET STATUS`,
+/// and `VERIFY_PIN(old_pin)`. Never retries on failure or uncertainty.
+pub fn change_pin_once_if(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    old_pin: &CardPin,
+    new_pin: &CardPin,
+    before_send: impl FnOnce() -> bool,
+) -> Result<(), CredentialMutationError> {
+    change_pin_once_with_random(
+        channel,
+        trust,
+        expected_identity,
+        old_pin,
+        new_pin,
+        &mut SystemRandom,
+        before_send,
+    )
+}
+
+pub(crate) fn change_pin_once_with_random(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    old_pin: &CardPin,
+    new_pin: &CardPin,
+    random: &mut impl RandomSource,
+    before_send: impl FnOnce() -> bool,
+) -> Result<(), CredentialMutationError> {
+    if old_pin.matches(new_pin.as_bytes()) {
+        return Err(CredentialMutationError::definite(KeycardError::SamePin));
+    }
+    let mut session = authorize_with_random(channel, trust, random, expected_identity)
+        .map_err(CredentialMutationError::definite)?;
+    if !session.identification().application().initialized() {
+        return Err(CredentialMutationError::definite(
+            KeycardError::NotInitialized,
+        ));
+    }
+    let status = session
+        .read_status()
+        .map_err(CredentialMutationError::definite)?;
+    if status.pin_tries() == 0 {
+        return Err(CredentialMutationError::definite(KeycardError::PinBlocked));
+    }
+    if !before_send() {
+        return Err(CredentialMutationError::definite(
+            KeycardError::SessionEnded,
+        ));
+    }
+    session
+        .verify_pin(old_pin)
+        .map_err(CredentialMutationError::definite)?;
+    session
+        .change_user_pin(new_pin)
+        .map_err(CredentialMutationError::from_mutation_send)
+}
+
+/// Unblocks a blocked user PIN using PUK once (`pin_tries == 0`), enforcing
+/// identity before credential bytes and rejecting `new_pin == puk[..6]`.
+pub fn unblock_pin_once_if(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    puk: &CardPuk,
+    new_pin: &CardPin,
+    before_send: impl FnOnce() -> bool,
+) -> Result<(), CredentialMutationError> {
+    unblock_pin_once_with_random(
+        channel,
+        trust,
+        expected_identity,
+        puk,
+        new_pin,
+        &mut SystemRandom,
+        before_send,
+    )
+}
+
+pub(crate) fn unblock_pin_once_with_random(
+    channel: Arc<dyn CardChannel>,
+    trust: &CardTrust<'_>,
+    expected_identity: Option<&[u8; 33]>,
+    puk: &CardPuk,
+    new_pin: &CardPin,
+    random: &mut impl RandomSource,
+    before_send: impl FnOnce() -> bool,
+) -> Result<(), CredentialMutationError> {
+    let mut session = authorize_with_random(channel, trust, random, expected_identity)
+        .map_err(CredentialMutationError::definite)?;
+    if !session.identification().application().initialized() {
+        return Err(CredentialMutationError::definite(
+            KeycardError::NotInitialized,
+        ));
+    }
+    let status = session
+        .read_status()
+        .map_err(CredentialMutationError::definite)?;
+    if status.pin_tries() != 0 {
+        return Err(CredentialMutationError::definite(
+            KeycardError::PinNotBlocked,
+        ));
+    }
+    if status.puk_tries() == 0 {
+        return Err(CredentialMutationError::definite(KeycardError::PukBlocked));
+    }
+    if puk.matches_duress_prefix(new_pin) {
+        return Err(CredentialMutationError::definite(
+            KeycardError::PinMatchesDuressDefault,
+        ));
+    }
+    if !before_send() {
+        return Err(CredentialMutationError::definite(
+            KeycardError::SessionEnded,
+        ));
+    }
+    session
+        .unblock_pin(puk, new_pin)
+        .map_err(CredentialMutationError::from_mutation_send)
 }

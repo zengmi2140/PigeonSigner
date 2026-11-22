@@ -67,4 +67,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 ci/satochip-reference.py --profile 0.16 --chec
 
 0.12 的命令要求 `PYTHONPATH` 指向根 `sources.json` 匹配的源码；0.16 的命令从 `OMS_UPSTREAM_SRC_DIR` 和 `v0.16/sources.json` 的 `cache_subdir` 选择缓存。两档都会拒绝 commit、路径或摘要不符，禁止 0.12 与 0.16 profile 串用；`--check-runtime` 不导入参考库，也不访问卡片。
 
+`change-pin-vectors.json` 固定 Satochip 0.12 与 0.16 共用的 `CHANGE_PIN` 命令（`B0 44 00 00`，载荷 `[old_len(1) || old_pin || new_len(1) || new_pin]`，PIN 长度 4–16 字节，成功返回外层 `0x9000` 空响应体及 `0x63CX` / `0x9C02` / `0x9C0C` / `0x9C04` / `0x9C0F` / `0x9C10` 状态字映射）。`generate-change-pin-vectors.py` 先分别校验 0.12（`sources.json`）与 0.16（`v0.16/sources.json`）固定源码摘要，再从固定 `pysatochip` 的 `CardConnector.card_change_PIN` 捕获实际编码字节并交叉校验两版 `Applet` 源码，摘要不符即停止生成。
+
+```bash
+python3 test-vectors/satochip/generate-change-pin-vectors.py
+```
+
 0.16 模拟器最小运行验证见 `sh ci/satochip-sim/build-v016.sh`，完整双版本验收步骤见[测试与验收第 9 节](../../docs/development/测试与验收.md#9-satochip-双版本验收入口)。

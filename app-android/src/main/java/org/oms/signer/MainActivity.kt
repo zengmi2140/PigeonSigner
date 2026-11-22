@@ -208,6 +208,7 @@ open class MainActivity : ComponentActivity() {
             SessionAction.PROFILE_CARD,
             SessionAction.CARD_INIT,
             SessionAction.CARD_RESET,
+            SessionAction.CARD_PIN_MANAGE,
             SessionAction.KEYCARD_REGISTRY,
             SessionAction.KEYCARD_OTHER,
             SessionAction.CARD_BACKUP_RECOVERY,
@@ -588,6 +589,7 @@ open class MainActivity : ComponentActivity() {
             SessionAction.CARD_RESET -> if (explicitModel == null) session.beginAutoCardReset()
                 else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardReset()
                 else session.beginCardAction(CardEntryAction.RESET, wordList)
+            SessionAction.CARD_PIN_MANAGE -> session.beginCardPinManage()
             SessionAction.KEYCARD_REGISTRY -> session.showKeycardRegistry()
             SessionAction.KEYCARD_MANAGE -> session.beginKeycardManage()
             SessionAction.KEYCARD_OTHER -> session.beginKeycardVerify()
@@ -619,6 +621,7 @@ open class MainActivity : ComponentActivity() {
         val cardToolsFlow = action in setOf(
             SessionAction.CARD_INIT,
             SessionAction.CARD_RESET,
+            SessionAction.CARD_PIN_MANAGE,
             SessionAction.KEYCARD_REGISTRY,
             SessionAction.KEYCARD_MANAGE,
             SessionAction.KEYCARD_OTHER,
@@ -840,6 +843,7 @@ open class MainActivity : ComponentActivity() {
                     }
                     HostPage.CARD_INIT -> if (!session.cardInit.back()) session.cancelCardInit()
                     HostPage.CARD_RESET -> session.cancelCardReset()
+                    HostPage.CARD_PIN_MANAGE -> if (!session.cardPinManage.back()) session.leaveCardPinManage()
                     HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN,HostPage.KEYCARD_SCAN -> session.leaveScanner()
                     HostPage.ADDRESS_RESULT -> session.returnToAddressList()
                     HostPage.REVIEW,HostPage.REJECTED,HostPage.SIGNED_QR -> session.discardTransaction()

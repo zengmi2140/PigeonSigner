@@ -172,7 +172,7 @@ pub(crate) fn probe_identity_for_status(
     result
 }
 
-fn probe_identity_for_status_open(
+pub(crate) fn probe_identity_for_status_open(
     channel: &dyn oms_signer_api::CardChannel,
     random: &mut dyn RandomSource,
     status: &crate::profile::CardStatus,
@@ -303,6 +303,14 @@ impl ConfirmedCardIdentity {
     /// Compressed SEC1 Authentikey.
     pub fn authentikey(&self) -> [u8; 33] {
         self.authentikey.serialize()
+    }
+
+    pub(crate) fn profile(&self) -> CardProfile {
+        self.profile
+    }
+
+    pub(crate) fn public_key(&self) -> &PublicKey {
+        &self.authentikey
     }
 
     /// Wraps an Authentikey obtained from an independent trusted source.

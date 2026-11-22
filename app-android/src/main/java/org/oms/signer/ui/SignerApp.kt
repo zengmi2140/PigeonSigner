@@ -93,7 +93,7 @@ private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.H
 private val backPages = setOf(
     HostPage.CAMERA_CHECK, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
-    HostPage.KEYCARD_CREDENTIALS, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
+    HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
     HostPage.REJECTED, HostPage.ACCOUNT,
@@ -242,6 +242,18 @@ internal fun SignerApp(
             }
         }
         onDispose { if (readKeycardCredentials) nfcReader.stop() }
+    }
+    val pinManageView = state.cardPinManage
+    val readPinManageCard = visible && state.foreground && state.page == HostPage.CARD_PIN_MANAGE && pinManageView?.waitingForTap == true
+    DisposableEffect(nfcReader, readPinManageCard, pinManageView?.tapToken) {
+        if (readPinManageCard) {
+            val token = pinManageView.tapToken
+            nfcReader.start { channel: CardChannel ->
+                if (!nfcReader.transferChannel(channel)) channel.close()
+                else session.cardPinManage.onChannel(channel, token)
+            }
+        }
+        onDispose { if (readPinManageCard) nfcReader.stop() }
     }
     val manageView = state.keycardManage
     val readKeycardManage = visible && state.foreground && state.page == HostPage.KEYCARD_MANAGE && manageView?.waitingForTap == true
@@ -404,6 +416,7 @@ internal fun SignerApp(
                         HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
                         HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)
                         HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
+                        HostPage.CARD_PIN_MANAGE -> CardPinManageScreen(state, session, nfcState, wordList)
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> if (!state.keycardPinAllowed) {
@@ -536,6 +549,7 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.KEYCARD_RECOVERY -> "恢复卡片记录"
     HostPage.KEYCARD_SETUP -> "写入卡片身份"
     HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
+    HostPage.CARD_PIN_MANAGE -> "修改 PIN / PUK 解锁"
     HostPage.IMPORT -> "导入助记词"
     HostPage.SEED_SCAN -> "扫描种子二维码"
     HostPage.WORDS -> "输入助记词"
@@ -875,6 +889,10 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             if (startWorkbenchSession != null) chooseNetwork = true
             else if (startSession == null) session.beginAutoCardInit(wordList)
             else startSession(SessionAction.CARD_INIT)
+        }
+        ModeCard("修改 PIN / PUK 解锁", "贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
+            enabled = enabled, icon = "🔑") {
+            if (startSession == null) session.beginCardPinManage() else startSession(SessionAction.CARD_PIN_MANAGE)
         }
         ModeCard("重置卡片", "贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
             enabled = enabled, icon = "↺") {

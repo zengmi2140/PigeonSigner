@@ -90,5 +90,22 @@ if found '\bFault[A-Za-z]*\b|\bfail_at\b' $nontest_dirs; then
     fail "fault injection outside oms-signer-seed-testing"
 fi
 
+# 6. Android PIN/PUK management screens and flows never hold secrets in String fields or parameters.
+if [ -d app-android/src/main/java ]; then
+    pin_manage_kotlin=""
+    for candidate in \
+        app-android/src/main/java/org/oms/signer/session/CardPinManageFlow.kt \
+        app-android/src/main/java/org/oms/signer/ui/CardPinManageScreens.kt
+    do
+        [ -f "$candidate" ] && pin_manage_kotlin="$pin_manage_kotlin $candidate"
+    done
+    if [ -n "$pin_manage_kotlin" ]; then
+        # shellcheck disable=SC2086
+        if found -i '\b(?:val|var)\s+[a-z0-9_]*(?:pin|puk)[a-z0-9_]*\s*:\s*String\b|\b[a-z0-9_]*(?:oldPin|newPin|confirmPin|candidatePin|puk)[a-z0-9_]*\s*:\s*String\b' $pin_manage_kotlin; then
+            fail "secret PIN/PUK String storage or parameter in CardPinManage Kotlin files"
+        fi
+    fi
+fi
+
 [ "$failed" -eq 0 ] || exit 1
 echo "source rules passed"
