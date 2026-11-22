@@ -610,3 +610,47 @@ fn cancellation_boundaries_around_signing() {
     );
     assert_eq!(listener.inner.take().len(), 1);
 }
+
+#[test]
+fn on_demand_build_keeps_words_for_passphrase_retry_and_wipes_on_close() {
+    let mut entry = SeedImport::new();
+    entry.begin_words(12).expect("12 words");
+    for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
+        entry.push_word(index).expect("word");
+    }
+    entry.finish_words().expect("checksum");
+    assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
+
+    // Invalid UTF-8 passphrase leaves words intact.
+    assert!(matches!(
+        entry.build_signer_keeping_words(Passphrase::from_bytes(vec![0xff])),
+        Err(ImportError::Seed(SeedError::PassphraseNotUtf8))
+    ));
+    assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
+    assert_eq!(entry.word_count(), 12);
+
+    // Wrong passphrase derives a temporary signer that is immediately ended, while words stay for retry.
+    let wrong = entry
+        .build_signer_keeping_words(Passphrase::from_bytes(b"wrong".to_vec()))
+        .expect("wrong signer");
+    assert!(wrong.is_active());
+    let bip84 = path("m/84h/1h/0h");
+    let wrong_acct = wrong.get_account(&bip84).expect("wrong account");
+    wrong.end_session();
+    assert!(!wrong.is_active());
+    assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
+    assert_eq!(entry.word_count(), 12);
+
+    // Retrying with the right passphrase succeeds without re-entering words.
+    let right = entry
+        .build_signer_keeping_words(Passphrase::none())
+        .expect("right signer");
+    let right_acct = right.get_account(&bip84).expect("right account");
+    assert_ne!(wrong_acct, right_acct);
+    right.end_session();
+    assert!(!right.is_active());
+
+    entry.close();
+    assert_eq!(entry.stage(), ImportStage::Ended);
+    assert_eq!(entry.word_count(), 0);
+}

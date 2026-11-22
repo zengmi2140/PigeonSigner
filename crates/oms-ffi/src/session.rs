@@ -166,6 +166,13 @@ impl SeedEntry {
     fn lock(&self) -> Result<MutexGuard<'_, SeedImport>, SessionError> {
         self.entry.lock().map_err(|_| SessionError::Internal)
     }
+
+    pub(crate) fn build_signer_keeping_words(
+        &self,
+        passphrase: Passphrase,
+    ) -> Result<oms_signer_seed::SeedSigner, SessionError> {
+        Ok(self.lock()?.build_signer_keeping_words(passphrase)?)
+    }
 }
 
 #[uniffi::export]
@@ -261,6 +268,40 @@ impl WalletSession {
             })),
         }))
     }
+
+    /// Opens a saved `SeedOnDemand` profile with no mnemonic or seed in memory.
+    /// Signing derives and verifies the account on demand, then wipes the seed immediately.
+    #[uniffi::constructor]
+    pub fn open_seed_profile(
+        account: crate::PublicWalletAccount,
+    ) -> Result<Arc<Self>, SessionError> {
+        let wallet = crate::public_wallet::restore_current(&account)?;
+        let account_types = vec![
+            AccountType::P2pkh,
+            AccountType::P2shP2wpkh,
+            AccountType::P2wpkh,
+            AccountType::P2tr,
+            AccountType::P2wsh,
+        ];
+        if !account_types.contains(&account.account_type) {
+            return Err(SessionError::InvalidAccount);
+        }
+        Ok(Arc::new(Self {
+            id: crate::signing::next_session_id()?,
+            revision: std::sync::atomic::AtomicU64::new(0),
+            state: Mutex::new(Some(WalletState {
+                account_types,
+                backend: SessionBackend::SeedOnDemand {
+                    active_signer: Mutex::new(None),
+                },
+                wallet,
+                active: None,
+                running: false,
+                profile_locked: true,
+                tx_guard: SessionTxGuard::new(),
+            })),
+        }))
+    }
 }
 
 impl WalletSession {
@@ -344,6 +385,14 @@ impl WalletSession {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
         Ok(state.backend.card()?.has_session_pin())
+    }
+
+    /// Whether a live seed signer is currently held in memory for this session.
+    /// Always `false` for `SeedOnDemand` profiles outside an in-flight signing call.
+    pub fn has_active_seed(&self) -> Result<bool, SessionError> {
+        let guard = self.lock()?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        Ok(state.backend.has_active_seed())
     }
 
     /// Erases the session PIN, e.g. when the app leaves the foreground.
@@ -682,7 +731,8 @@ impl WalletSession {
             let guard = self.state.lock().unwrap_or_else(|error| error.into_inner());
             guard.as_ref().and_then(|state| match &state.backend {
                 crate::backend::SessionBackend::Card(backend) => Some(Arc::clone(backend)),
-                crate::backend::SessionBackend::Seed(_) => None,
+                crate::backend::SessionBackend::Seed(_)
+                | crate::backend::SessionBackend::SeedOnDemand { .. } => None,
             })
         };
         if let Some(backend) = backend {

@@ -10,12 +10,15 @@ use oms_signer_api::{
 };
 use oms_signer_seed::SeedSigner;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, Weak,
     atomic::{AtomicU64, Ordering},
 };
 
 pub(crate) enum SessionBackend {
     Seed(Arc<SeedSigner>),
+    SeedOnDemand {
+        active_signer: Mutex<Option<Weak<SeedSigner>>>,
+    },
     Card(Arc<CardBackend>),
 }
 
@@ -29,6 +32,7 @@ impl SessionBackend {
                     epoch: None,
                 })
             }
+            Self::SeedOnDemand { .. } => Err(SessionError::InvalidState),
             Self::Card(card) => card.lease(),
         }
     }
@@ -36,6 +40,16 @@ impl SessionBackend {
     pub(crate) fn end_session(&self, operation_running: bool) {
         match self {
             Self::Seed(signer) => signer.end_session(),
+            Self::SeedOnDemand { active_signer } => {
+                let active = active_signer
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .and_then(|weak| weak.upgrade());
+                if let Some(signer) = active {
+                    signer.end_session();
+                }
+            }
             Self::Card(card) => {
                 card.forget_pin();
                 card.close_authorization(!operation_running);
@@ -46,7 +60,44 @@ impl SessionBackend {
     pub(crate) fn card(&self) -> Result<Arc<CardBackend>, SessionError> {
         match self {
             Self::Card(card) => Ok(Arc::clone(card)),
-            Self::Seed(_) => Err(SessionError::InvalidState),
+            Self::Seed(_) | Self::SeedOnDemand { .. } => Err(SessionError::InvalidState),
+        }
+    }
+
+    pub(crate) fn is_seed_on_demand(&self) -> bool {
+        matches!(self, Self::SeedOnDemand { .. })
+    }
+
+    pub(crate) fn has_active_seed(&self) -> bool {
+        match self {
+            Self::Seed(signer) => signer.is_active(),
+            Self::SeedOnDemand { active_signer } => active_signer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .is_some_and(|signer| signer.is_active()),
+            Self::Card(_) => false,
+        }
+    }
+
+    pub(crate) fn install_ephemeral_seed(
+        &self,
+        signer: &Arc<SeedSigner>,
+    ) -> Result<(), SessionError> {
+        let Self::SeedOnDemand { active_signer } = self else {
+            return Err(SessionError::InvalidState);
+        };
+        *active_signer.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::downgrade(signer));
+        Ok(())
+    }
+
+    pub(crate) fn clear_ephemeral_seed(&self) {
+        if let Self::SeedOnDemand { active_signer } = self {
+            active_signer
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
         }
     }
 }

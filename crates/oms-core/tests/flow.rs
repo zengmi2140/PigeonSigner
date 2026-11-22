@@ -564,3 +564,72 @@ fn public_p2wsh_multisig_reviews_offline_and_blocks_cancel_after_partial_interru
     assert_eq!(flow.state(), &FlowState::Export);
     assert!(flow.signing_plan().is_none());
 }
+
+#[test]
+fn public_single_sig_profiles_review_offline_reject_mismatch_and_sign_all_types() {
+    use oms_core::{AccountType, CurrentWallet, Network};
+
+    let cases: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/single-sig-core.json"
+    ))
+    .expect("single-sig-core.json");
+    let seed = TestSeedSigner::new();
+    let wrong_seed = TestSeedSigner::from_word_indices(&[0; 12], b"wrong");
+    let fp = oms_core::read_master_fingerprint(&seed).expect("fp");
+
+    for (kind, label) in [
+        (AccountType::P2pkh, "p2pkh"),
+        (AccountType::P2shP2wpkh, "p2sh-p2wpkh"),
+        (AccountType::P2wpkh, "p2wpkh"),
+        (AccountType::P2tr, "p2tr"),
+    ] {
+        let live = CurrentWallet::establish_typed(&seed, fp, Network::Signet, 0, kind)
+            .expect("live wallet");
+        let exported = live.export_account().expect("export");
+        let mfp = exported
+            .fingerprint
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect::<String>();
+        let public_wallet = CurrentWallet::from_public_account(
+            Network::Signet,
+            kind,
+            &exported.origin,
+            &mfp,
+            &exported.xpub,
+            None,
+        )
+        .expect("public single-sig account");
+        let case = cases["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .find(|c| c["type"] == label)
+            .expect("fixture case");
+        let psbt: bitcoin::Psbt = case["psbt"].as_str().expect("psbt").parse().expect("psbt");
+
+        let mut flow = Flow::new(public_wallet);
+        flow.import(&psbt.serialize()).expect("offline review");
+        assert_eq!(flow.state(), &FlowState::Review);
+        flow.confirm().expect("confirm plan");
+        assert_eq!(flow.state(), &FlowState::Authorizing);
+
+        if let Ok(wrong) = &wrong_seed {
+            let err = flow.authorize(wrong).unwrap_err();
+            assert!(matches!(
+                err,
+                FlowError::Wallet(
+                    WalletError::FingerprintMismatch | WalletError::BackendAccountMismatch
+                )
+            ));
+            assert_eq!(flow.state(), &FlowState::Authorizing);
+            assert!(flow.verified_signatures().is_empty());
+        }
+
+        flow.authorize(&seed).expect("matching seed");
+        flow.sign(&seed, &CancellationToken::new())
+            .expect("sign single-sig");
+        assert_eq!(flow.state(), &FlowState::Export);
+        assert!(!flow.signed_psbt().expect("export").is_empty());
+    }
+}

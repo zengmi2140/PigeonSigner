@@ -123,6 +123,18 @@ fun main() {
     val cardResetExit = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
     check(cardResetExit.kind == SessionExitKind.CARD_RESET && cardResetExit.sheetTitle == "停止重置卡片？")
 
+    // SeedOnDemand profile: public pages show "退出钱包" without claiming seed is in memory;
+    // secret-entry/signing pages show "清空并退出".
+    for (publicPage in listOf(HostPage.WALLET, HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.SIGNED_QR)) {
+        val exit = sessionExitCopy(HostState(page = publicPage, cardMode = false, savedProfile = true, seedOnDemandSigning = false))
+        check(exit.kind == SessionExitKind.PUBLIC_PROFILE && exit.topBarLabel == "退出钱包" &&
+            !exit.sheetBody.contains("清空内存") && exit.sheetBody.contains("钱包档案不受影响"))
+    }
+    for (secretPage in listOf(HostPage.IMPORT, HostPage.SEED_SCAN, HostPage.WORDS, HostPage.PASSPHRASE_CHOICE, HostPage.PASSPHRASE, HostPage.SIGNING)) {
+        val exit = sessionExitCopy(HostState(page = secretPage, cardMode = false, savedProfile = true, seedOnDemandSigning = true))
+        check(exit.kind == SessionExitKind.SEED_IN_MEMORY && exit.topBarLabel == "清空并退出")
+    }
+
     // Standardized terminology: registered cards & wallet fingerprint.
     check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("已登记卡片"))
     check(satochipIdentityMessage(SatochipIdentityStatus.REGISTERED).contains("已登记卡片"))

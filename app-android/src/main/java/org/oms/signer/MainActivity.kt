@@ -539,7 +539,7 @@ open class MainActivity : ComponentActivity() {
         }
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
-            SessionAction.PROFILE_SEED -> session.beginImport()
+            SessionAction.PROFILE_SEED -> session.openSavedSeedProfile()
             SessionAction.PROFILE_CARD -> session.openSavedCardProfile()
             SessionAction.ADD_SEED -> session.beginSeedEnrollment()
             SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)

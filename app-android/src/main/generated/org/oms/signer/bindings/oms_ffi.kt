@@ -1102,6 +1102,8 @@ external fun uniffi_oms_ffi_checksum_method_transaction_sign(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_sign_with_card(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_sign_with_seed(
+): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_signed_psbt(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_status(
@@ -1131,6 +1133,8 @@ external fun uniffi_oms_ffi_checksum_method_walletsession_export_account(
 external fun uniffi_oms_ffi_checksum_method_walletsession_find_address(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_walletsession_has_active_seed(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin(
 ): Int
@@ -1209,6 +1213,8 @@ external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_candidat
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_open_card_profile(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_walletsession_open_seed_profile(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
 ): Int
@@ -1713,6 +1719,8 @@ external fun uniffi_oms_ffi_fn_method_transaction_sign(`ptr`: Long,`expectedId`:
 ): Unit
 external fun uniffi_oms_ffi_fn_method_transaction_sign_with_card(`ptr`: Long,`expectedId`: Long,`channel`: Long,`pin`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_transaction_sign_with_seed(`ptr`: Long,`expectedId`: Long,`entry`: Long,`passphrase`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_signed_psbt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1726,6 +1734,8 @@ external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_candidate(`aut
 external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authorization(`authorization`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_walletsession_open_card_profile(`account`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_walletsession_open_seed_profile(`account`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_confirmed_profile_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1753,6 +1763,8 @@ external fun uniffi_oms_ffi_fn_method_walletsession_find_address(`ptr`: Long,`sc
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_walletsession_forget_card_session_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_walletsession_has_active_seed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
 external fun uniffi_oms_ffi_fn_method_walletsession_has_card_session_pin(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Byte
 external fun uniffi_oms_ffi_fn_method_walletsession_install_card_authorization(`ptr`: Long,`channel`: Long,`pin`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -2458,6 +2470,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_transaction_sign_with_card() != 64892) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_sign_with_seed() != 20482) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_signed_psbt() != 1634) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2501,6 +2516,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_forget_card_session_pin() != 28659) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_walletsession_has_active_seed() != 7136) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_walletsession_has_card_session_pin() != 54317) {
@@ -2618,6 +2636,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_open_card_profile() != 62609) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_open_seed_profile() != 43752) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardchannel_transmit() != 16213) {
@@ -11026,6 +11047,14 @@ public interface TransactionInterface {
      */
     fun `signWithCard`(`expectedId`: kotlin.ULong, `channel`: CardChannelAdapter, `pin`: PendingCardPin, `observer`: TransactionObserver): SignSnapshot
 
+    /**
+     * On-demand seed signing after `confirm`: derives `SeedSigner` from `entry` + `passphrase`,
+     * verifies the full account against the locked profile (retaining `entry` words on mismatch
+     * so passphrase can be retried), wipes `entry`, signs with core verification, and destroys
+     * `SeedSigner` before returning.
+     */
+    fun `signWithSeed`(`expectedId`: kotlin.ULong, `entry`: SeedEntry, `passphrase`: kotlin.ByteArray, `observer`: TransactionObserver): SignSnapshot
+
     fun `signedPsbt`(): kotlin.ByteArray
 
     fun `status`(): SignSnapshot
@@ -11272,6 +11301,26 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
 
 
 
+    /**
+     * On-demand seed signing after `confirm`: derives `SeedSigner` from `entry` + `passphrase`,
+     * verifies the full account against the locked profile (retaining `entry` words on mismatch
+     * so passphrase can be retried), wipes `entry`, signs with core verification, and destroys
+     * `SeedSigner` before returning.
+     */
+    @Throws(SessionException::class)override fun `signWithSeed`(`expectedId`: kotlin.ULong, `entry`: SeedEntry, `passphrase`: kotlin.ByteArray, `observer`: TransactionObserver): SignSnapshot {
+            return FfiConverterTypeSignSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_sign_with_seed(
+        it,
+        FfiConverterULong.lower(`expectedId`),FfiConverterTypeSeedEntry.lower(`entry`),FfiConverterByteArray.lower(`passphrase`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(SessionException::class)override fun `signedPsbt`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
@@ -11473,6 +11522,12 @@ public interface WalletSessionInterface {
      * Erases the session PIN, e.g. when the app leaves the foreground.
      */
     fun `forgetCardSessionPin`()
+
+    /**
+     * Whether a live seed signer is currently held in memory for this session.
+     * Always `false` for `SeedOnDemand` profiles outside an in-flight signing call.
+     */
+    fun `hasActiveSeed`(): kotlin.Boolean
 
     fun `hasCardSessionPin`(): kotlin.Boolean
 
@@ -11785,6 +11840,24 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
+    /**
+     * Whether a live seed signer is currently held in memory for this session.
+     * Always `false` for `SeedOnDemand` profiles outside an in-flight signing call.
+     */
+    @Throws(SessionException::class)override fun `hasActiveSeed`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_walletsession_has_active_seed(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(SessionException::class)override fun `hasCardSessionPin`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     callWithHandle {
@@ -11937,6 +12010,22 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_open_card_profile(
 
         FfiConverterTypePublicWalletAccount.lower(`account`),FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`expectedIdentity`),_status)
+}
+    )
+    }
+
+
+
+    /**
+     * Opens a saved `SeedOnDemand` profile with no mnemonic or seed in memory.
+     * Signing derives and verifies the account on demand, then wipes the seed immediately.
+     */
+    @Throws(SessionException::class) fun `openSeedProfile`(`account`: PublicWalletAccount): WalletSession {
+            return FfiConverterTypeWalletSession.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_open_seed_profile(
+
+        FfiConverterTypePublicWalletAccount.lower(`account`),_status)
 }
     )
     }

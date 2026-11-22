@@ -123,7 +123,7 @@ impl From<AddressChain> for Chain {
     }
 }
 
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ImportStep {
     Words,
     Passphrase,

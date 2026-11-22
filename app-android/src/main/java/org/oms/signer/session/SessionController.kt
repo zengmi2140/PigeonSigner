@@ -141,6 +141,7 @@ data class HostState(
     val enrollingWallet: Boolean = false,
     val temporaryCard: Boolean = false,
     val savedProfile: Boolean = false,
+    val seedOnDemandSigning: Boolean = false,
     val enrollmentAccount: org.oms.signer.bindings.PublicWalletAccount? = null,
     val strictFeeVerification: Boolean = false,
     val busy: Boolean = false,
@@ -362,6 +363,50 @@ class SessionController(
                 cardFingerprintPreview = null,
                 cardWalletReference = null,
                 cardWaitingForTap = false,
+                scanError = null,
+                scanPercent = 0,
+                receivedPsbtBytes = 0,
+                scanRevision = it.scanRevision + 1,
+                error = null,
+            ) }
+        }
+    }
+
+    /** Opens a previously saved SeedOnDemand profile offline (zero mnemonic/seed) straight to PSBT scan. */
+    fun openSavedSeedProfile() {
+        checkOwner()
+        val profile = selectedProfile ?: return
+        if (profile.binding != WalletSignerBinding.SeedOnDemand) return
+        val current = state.value
+        if (!available() || !cameraPermissionGranted || !current.connectivity.offline ||
+            wallet != null || current.page != HostPage.HOME) return
+        if (!freezeNetwork()) return
+        nativeSessionStarted = true
+        submit(work = {
+            val opened = WalletSession.openSeedProfile(profile.account)
+            try {
+                val snapshot = opened.snapshot()
+                val address = if (snapshot.descriptor.isEmpty()) null else opened.address(AddressChain.RECEIVE, 0u)
+                Triple(opened, snapshot, address)
+            } catch (failure: Exception) {
+                opened.close()
+                throw failure
+            }
+        }) { (opened, snapshot, address) ->
+            if (!checkWalletNetwork(snapshot)) {
+                opened.close()
+                return@submit
+            }
+            wallet = opened
+            update { it.copy(
+                page = HostPage.PSBT_SCAN,
+                wallet = snapshot,
+                fingerprint = fingerprintHex(snapshot.fingerprint),
+                receiveAddress = address,
+                cardMode = false,
+                savedProfile = true,
+                seedOnDemandSigning = false,
+                cardIdentityKey = null,
                 scanError = null,
                 scanPercent = 0,
                 receivedPsbtBytes = 0,
@@ -1677,10 +1722,12 @@ class SessionController(
     fun discardTransaction() {
         checkOwner()
         if(!available() || state.value.page !in listOf(HostPage.REVIEW,HostPage.ADDRESS_DETAIL,HostPage.REJECTED,HostPage.SIGNED_QR))return
+        clearInputBuffers()
         submit(work={
+            entry?.endImport(); entry?.close(); entry = null
             val old=transaction;transaction=null
             try { old?.discardReview() } finally {old?.close()}
-        }) {update {it.copy(page=HostPage.WALLET,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0,signProgress=null,signReason=null,signedPsbt=null)}}
+        }) {update {it.copy(page=HostPage.WALLET,seedOnDemandSigning=false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0,signProgress=null,signReason=null,signedPsbt=null)}}
     }
 
     /** One user action: re-read the bound review, then start signing exactly that transaction. */
@@ -1710,12 +1757,112 @@ class SessionController(
             beginCardSigning(shown, resume)
             return
         }
+        if (state.value.savedProfile) {
+            if (!resume) beginSeedProfileSigning(shown)
+            return
+        }
         val started=generation
         val observer=transactionObserver(shown, started)
         update {it.copy(page=HostPage.SIGNING,signProgress=null,signReason=null,signedPsbt=null)}
         submit(work={
             runTransactionSigning(current, transactionId, resume, observer)
         }) { result -> applyTransactionSigningResult(result) }
+    }
+
+    private fun beginSeedProfileSigning(review: ReviewSnapshot) {
+        val currentTransaction = transaction ?: return
+        clearInputBuffers()
+        submit(work = {
+            currentTransaction.confirm(review.transactionId)
+            entry?.endImport()
+            entry?.close()
+            entry = SeedEntry()
+        }) {
+            update { it.copy(
+                page = HostPage.IMPORT,
+                seedOnDemandSigning = true,
+                wordCount = 0,
+                editingWord = null,
+                pendingWordTarget = null,
+                wordsRejected = false,
+                prefixLength = 0,
+                inputRevision = it.inputRevision + 1,
+                passphraseLength = 0,
+                passphraseReviewing = false,
+                unicodeDigits = 0,
+                passphraseUsed = false,
+                reviewConfirmed = false,
+                signProgress = null,
+                signReason = null,
+                signedPsbt = null,
+                error = null,
+            ) }
+        }
+    }
+
+    fun retrySeedProfilePassphrase() {
+        checkOwner()
+        if (!available() || !state.value.seedOnDemandSigning || state.value.error != HostError.WALLET_ACCOUNT_MISMATCH) return
+        clearInputBuffers()
+        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, error = null) }
+    }
+
+    fun reenterSeedProfileWords() {
+        checkOwner()
+        if (!available() || !state.value.seedOnDemandSigning) return
+        clearInputBuffers()
+        submit(work = {
+            entry?.endImport()
+            entry?.close()
+            entry = SeedEntry()
+        }) {
+            update { it.copy(
+                page = HostPage.IMPORT,
+                wordCount = 0,
+                editingWord = null,
+                pendingWordTarget = null,
+                wordsRejected = false,
+                prefixLength = 0,
+                inputRevision = it.inputRevision + 1,
+                passphraseLength = 0,
+                passphraseReviewing = false,
+                unicodeDigits = 0,
+                passphraseUsed = false,
+                error = null,
+            ) }
+        }
+    }
+
+    fun cancelSeedProfileSigning() {
+        checkOwner()
+        if (!available() || !state.value.seedOnDemandSigning) return
+        val review = state.value.review
+        val currentTx = transaction
+        clearInputBuffers()
+        submit(work = {
+            entry?.endImport()
+            entry?.close()
+            entry = null
+            if (review != null) {
+                runCatching { currentTx?.cancelAuthorization(review.transactionId) }
+            }
+        }) {
+            update { it.copy(
+                page = HostPage.REVIEW,
+                seedOnDemandSigning = false,
+                wordCount = 0,
+                editingWord = null,
+                pendingWordTarget = null,
+                wordsRejected = false,
+                prefixLength = 0,
+                passphraseLength = 0,
+                passphraseReviewing = false,
+                unicodeDigits = 0,
+                passphraseUsed = false,
+                reviewConfirmed = false,
+                error = null,
+            ) }
+        }
     }
 
     private fun beginCardSigning(review: ReviewSnapshot, resume: Boolean) {
@@ -2055,7 +2202,12 @@ class SessionController(
     fun showGuide() = navigate(HostPage.GUIDE, HostPage.CAMERA_CHECK)
     fun cancelEmptyImport() {
         checkOwner()
-        if (state.value.page != HostPage.IMPORT || state.value.wordCount != 0) return
+        if (state.value.page != HostPage.IMPORT) return
+        if (state.value.seedOnDemandSigning) {
+            cancelSeedProfileSigning()
+            return
+        }
+        if (state.value.wordCount != 0) return
         submit(work = {
             entry?.endImport()
             entry?.close()
@@ -2105,18 +2257,62 @@ class SessionController(
     }
 
     /** Ownership transfers on entry, including rejection/busy/closing paths. */
-    fun choosePassphrase(bytes: ByteArray) = submit(cleanup = { bytes.fill(0) }, work = {
-        requireEntry().choosePassphraseClearing(bytes)
-    }, then = {
-        val profile = selectedProfile
-        if (profile != null) establishSeedProfile(profile)
-        else seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
-    }) { publicFingerprint ->
+    fun choosePassphrase(bytes: ByteArray) {
+        if (state.value.seedOnDemandSigning) {
+            signSavedSeedTransaction(bytes)
+            return
+        }
+        submit(cleanup = { bytes.fill(0) }, work = {
+            requireEntry().choosePassphraseClearing(bytes)
+        }, then = {
+            val profile = selectedProfile
+            if (profile != null) establishSeedProfile(profile)
+            else seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
+        }) { publicFingerprint ->
+            clearInputBuffers()
+            fingerprint = publicFingerprint
+            val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+            update { it.copy(page = if (selectedProfile == null) HostPage.FINGERPRINT else HostPage.PROFILE_VERIFY,
+                fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
+        }
+    }
+
+    private fun signSavedSeedTransaction(bytes: ByteArray) {
+        try { checkOwner() } catch (failure: Exception) { bytes.fill(0); throw failure }
+        val review = state.value.review
+        val currentTransaction = transaction
+        val currentEntry = entry
+        if (!available() || !state.value.seedOnDemandSigning || review == null ||
+            currentTransaction == null || currentEntry == null) {
+            bytes.fill(0)
+            return
+        }
+        val passphraseUsed = bytes.isNotEmpty()
         clearInputBuffers()
-        fingerprint = publicFingerprint
-        val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
-        update { it.copy(page = if (selectedProfile == null) HostPage.FINGERPRINT else HostPage.PROFILE_VERIFY,
-            fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
+        val started = generation
+        val observer = transactionObserver(review, started)
+        update { it.copy(
+            page = HostPage.SIGNING,
+            passphraseUsed = passphraseUsed,
+            passphraseLength = 0,
+            passphraseReviewing = false,
+            unicodeDigits = 0,
+            signProgress = null,
+            signReason = null,
+            signedPsbt = null,
+            error = null,
+        ) }
+        submit(cleanup = { bytes.fill(0) }, work = {
+            val status = currentTransaction.signWithSeed(review.transactionId, currentEntry, bytes, observer)
+            val signed = if (status.state == SignState.EXPORT) currentTransaction.signedPsbt() else null
+            status to signed
+        }) { result ->
+            entry?.endImport()
+            entry?.close()
+            entry = null
+            update { it.copy(seedOnDemandSigning = false) }
+            applyTransactionSigningResult(result)
+        }
     }
 
     private fun establishSeedProfile(profile: WalletEnrollmentResult) {
@@ -4104,7 +4300,12 @@ class SessionController(
                 if (!closing && generation == started) { success(result); next = then }
             } catch (failure: Exception) {
                 if (!closing && generation == started) {
-                    if (failure is SessionException.WalletAccountMismatch && selectedProfile != null) {
+                    if (failure is SessionException.WalletAccountMismatch && state.value.seedOnDemandSigning) {
+                        clearInputBuffers()
+                        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0,
+                            passphraseReviewing = false, unicodeDigits = 0,
+                            error = HostError.WALLET_ACCOUNT_MISMATCH) }
+                    } else if (failure is SessionException.WalletAccountMismatch && selectedProfile != null) {
                         entry?.endImport(); entry?.close(); entry = SeedEntry()
                         clearInputBuffers()
                         update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null,

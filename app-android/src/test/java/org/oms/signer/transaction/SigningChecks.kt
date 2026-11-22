@@ -98,5 +98,134 @@ fun main()=runBlocking {
         host.confirmAndSign(review.sessionId,review.transactionId);idle();check(host.state.value.page==HostPage.WALLET)
         host.endSession();withTimeout(10000){while(exits==0)delay(1)}
     }
+    seedOnDemandProfileChecks(dispatcher)
     println("PASS: one/multiple verified signatures, explicit current confirmation, one-step confirm-and-sign binding, 3 fountain densities beyond first cycle, consecutive transactions, cancel/background drains without export")
+}
+
+private suspend fun seedOnDemandProfileChecks(dispatcher: CoroutineDispatcher) {
+    val wordList = File("src/main/assets/bip39-english.txt").readLines()
+    val walletField = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
+    val entryField = SessionController::class.java.getDeclaredField("entry").apply { isAccessible = true }
+
+    for ((kind, label, sighash) in listOf(
+        Triple(AccountType.P2PKH, "p2pkh", "ALL"),
+        Triple(AccountType.P2SH_P2WPKH, "p2sh-p2wpkh", "ALL"),
+        Triple(AccountType.P2WPKH, "p2wpkh", "ALL"),
+        Triple(AccountType.P2TR, "p2tr", "DEFAULT"),
+    )) {
+        // Export a public profile account from the test seed.
+        val setup = SessionEntrySetup.publicProfile(kind)
+        var exits = 0
+        val host = SessionController(true, dispatcher, { exits++ })
+        suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
+
+        host.selectHomeNetwork(AppNetwork.SIGNET)
+        host.configureSelectedProfile(WalletEnrollmentResult(setup, WalletSignerBinding.SeedOnDemand))
+        host.openSavedSeedProfile(); idle()
+
+        val wallet = checkNotNull(walletField.get(host) as? WalletSession)
+        check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.savedProfile &&
+            !host.state.value.cardMode && !host.state.value.seedOnDemandSigning && !wallet.hasActiveSeed()) {
+            "openSavedSeedProfile must start zero-secret on PSBT_SCAN for $kind"
+        }
+
+        // Leaving scanner reaches WALLET with zero seed in memory; scanning PSBT reaches REVIEW.
+        host.leaveScanner()
+        check(host.state.value.page == HostPage.WALLET && !wallet.hasActiveSeed())
+        val psbt = File("build/generated/binding-fixtures/single-sig-$label-3-$sighash.psbt").readBytes()
+        host.showPsbtScanner()
+        host.publicScanResult(PublicScanResult.Psbt(psbt)); idle()
+        check(host.state.value.page == HostPage.REVIEW && !wallet.hasActiveSeed())
+        val review = checkNotNull(host.state.value.review)
+
+        // Confirm -> enters IMPORT, cancel back to REVIEW without signing.
+        host.confirmAndSign(review.sessionId, review.transactionId); idle()
+        check(host.state.value.page == HostPage.IMPORT && host.state.value.seedOnDemandSigning && !wallet.hasActiveSeed())
+        host.cancelEmptyImport(); idle()
+        check(host.state.value.page == HostPage.REVIEW && !host.state.value.seedOnDemandSigning && !wallet.hasActiveSeed())
+
+        // Confirm again -> enter 12 words via keypad -> wrong passphrase -> mismatch keeps words for retry.
+        host.confirmAndSign(review.sessionId, review.transactionId); idle()
+        check(host.state.value.page == HostPage.IMPORT && host.state.value.seedOnDemandSigning)
+        host.startWords(12, wordList); idle()
+        repeat(11) { host.selectWord(0); idle() }
+        host.selectWord(3); idle()
+        host.confirmWords(); idle()
+        check(host.state.value.page == HostPage.PASSPHRASE_CHOICE)
+        host.choosePassphrase("wrong".toByteArray()); idle()
+        check(host.state.value.page == HostPage.PASSPHRASE_CHOICE &&
+            host.state.value.error == HostError.WALLET_ACCOUNT_MISMATCH &&
+            hostErrorMessage(HostError.WALLET_ACCOUNT_MISMATCH, CardModel.SATOCHIP_V0_16) ==
+            "当前助记词或密码短语生成的账户与所选钱包不一致，无法签署此交易。" &&
+            !wallet.hasActiveSeed()) {
+            "wrong passphrase must reject with neutral mismatch message and no active seed"
+        }
+        val retainedEntry = checkNotNull(entryField.get(host) as? SeedEntry)
+        check(retainedEntry.wordCount() == 12u && retainedEntry.step() == ImportStep.PASSPHRASE) {
+            "passphrase mismatch must retain entered words for retry"
+        }
+
+        // Retry passphrase only -> signs and immediately burns seed & entry before SIGNED_QR.
+        host.retrySeedProfilePassphrase()
+        check(host.state.value.page == HostPage.PASSPHRASE_CHOICE && host.state.value.error == null)
+        host.choosePassphrase(ByteArray(0)); idle()
+        check(host.state.value.page == HostPage.SIGNED_QR && !host.state.value.seedOnDemandSigning &&
+            host.state.value.signProgress?.completed == 3u && host.state.value.signedPsbt != null)
+        check(!wallet.hasActiveSeed() && entryField.get(host) == null) {
+            "Rust seed holder and SeedEntry must be destroyed before showing SIGNED_QR"
+        }
+
+        // Returning to WALLET and scanning a second PSBT still holds zero seed and demands fresh mnemonic.
+        host.finishTransaction(); idle()
+        check(host.state.value.page == HostPage.WALLET && !wallet.hasActiveSeed())
+        host.showPsbtScanner()
+        host.publicScanResult(PublicScanResult.Psbt(psbt)); idle()
+        val review2 = checkNotNull(host.state.value.review)
+        host.confirmAndSign(review2.sessionId, review2.transactionId); idle()
+        check(host.state.value.page == HostPage.IMPORT && host.state.value.seedOnDemandSigning)
+
+        // Wrong mnemonic -> mismatch -> reenterSeedProfileWords wipes words and returns to IMPORT -> SeedQR succeeds.
+        val otherEntry = SeedEntry()
+        val otherWords = DataInputStream(File("build/generated/binding-fixtures/multi-words.bin").inputStream())
+        try { repeat(12) { otherEntry.pushWord(otherWords.readUnsignedShort().toUShort()) } } finally { otherWords.close() }
+        otherEntry.finishWords()
+        host.showSeedScanner()
+        host.acceptScannedSeed(otherEntry)
+        host.choosePassphrase(ByteArray(0)); idle()
+        check(host.state.value.error == HostError.WALLET_ACCOUNT_MISMATCH && !wallet.hasActiveSeed())
+        host.reenterSeedProfileWords(); idle()
+        check(host.state.value.page == HostPage.IMPORT && host.state.value.error == null &&
+            (entryField.get(host) as? SeedEntry)?.wordCount() == 0u)
+
+        host.showSeedScanner()
+        val rightEntry = SeedEntry()
+        repeat(11) { rightEntry.pushWord(0u) }; rightEntry.pushWord(3u); rightEntry.finishWords()
+        host.acceptScannedSeed(rightEntry)
+        host.choosePassphrase(ByteArray(0)); idle()
+        check(host.state.value.page == HostPage.SIGNED_QR && !wallet.hasActiveSeed() && entryField.get(host) == null)
+
+        host.endSession()
+        withTimeout(10000) { while (exits == 0) delay(1) }
+        check(walletField.get(host) == null && entryField.get(host) == null)
+        WalletSession.openSeedProfile(setup).run {
+            try {
+                endSession()
+                check(runCatching { hasActiveSeed() }.exceptionOrNull() is SessionException.SessionEnded)
+            } finally {
+                close()
+            }
+        }
+    }
+}
+
+private object SessionEntrySetup {
+    fun publicProfile(kind: AccountType): PublicWalletAccount {
+        val entry = SeedEntry()
+        repeat(11) { entry.pushWord(0u) }
+        entry.pushWord(3u)
+        entry.finishWords()
+        val fp = entry.choosePassphrase(byteArrayOf())
+        val wallet = entry.confirmWithType(fp, AppNetwork.SIGNET, 0u, kind)
+        return try { wallet.confirmedProfileAccount() } finally { wallet.endSession(); wallet.close(); entry.close() }
+    }
 }

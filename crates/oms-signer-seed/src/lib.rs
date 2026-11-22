@@ -105,7 +105,7 @@ impl SeedSigner {
             .ok_or(SignerError::SessionEnded)
     }
 
-    fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.seed.lock().map(|seed| seed.is_some()).unwrap_or(false)
     }
 }

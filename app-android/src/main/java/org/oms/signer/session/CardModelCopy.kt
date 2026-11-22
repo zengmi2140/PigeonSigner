@@ -105,6 +105,7 @@ internal fun cardModeUnavailableMessage(model: CardModel?): String = when (model
 internal enum class SessionExitKind {
     SEED_IN_MEMORY,
     CARD_SESSION,
+    PUBLIC_PROFILE,
     CARD_RESET,
 }
 
@@ -148,6 +149,16 @@ private val nonSeedCardToolPages = setOf(
     HostPage.CARD_FINGERPRINT,
 )
 
+private val seedOnDemandSecretPages = setOf(
+    HostPage.IMPORT,
+    HostPage.SEED_SCAN,
+    HostPage.WORDS,
+    HostPage.PASSPHRASE_CHOICE,
+    HostPage.PASSPHRASE,
+    HostPage.PROFILE_VERIFY,
+    HostPage.SIGNING,
+)
+
 /** Decouples exit wording by whether a mnemonic/seed currently resides in phone memory. */
 internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     if (state.page == HostPage.CARD_RESET) {
@@ -162,7 +173,11 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     val seedInMemory = when (state.page) {
         HostPage.CARD_INIT -> state.cardInit?.stage in cardInitSeedStages
         in nonSeedCardToolPages -> false
-        else -> !state.cardMode
+        else -> if (state.savedProfile && !state.cardMode) {
+            state.seedOnDemandSigning || state.page in seedOnDemandSecretPages
+        } else {
+            !state.cardMode
+        }
     }
     return if (seedInMemory) {
         SessionExitCopy(
@@ -173,6 +188,14 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
                 "将清空内存中的助记词并退出当前流程。" + CARD_INIT_CANCEL_NOTE
             else "将清空内存中的助记词与本次临时数据，并退出当前流程。",
             confirmLabel = "清空并退出",
+        )
+    } else if (!state.cardMode && state.savedProfile) {
+        SessionExitCopy(
+            kind = SessionExitKind.PUBLIC_PROFILE,
+            topBarLabel = "退出钱包",
+            sheetTitle = "退出钱包？",
+            sheetBody = "将清除本次会话状态并返回首页，已保存的钱包档案不受影响。",
+            confirmLabel = "退出钱包",
         )
     } else {
         SessionExitCopy(

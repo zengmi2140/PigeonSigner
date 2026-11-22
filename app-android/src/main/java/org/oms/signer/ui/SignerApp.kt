@@ -692,6 +692,18 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 
 @Composable private fun ErrorPage(state: HostState, session: SessionController) {
     val error = state.error ?: return
+    if (state.seedOnDemandSigning && error == org.oms.signer.session.HostError.WALLET_ACCOUNT_MISMATCH) {
+        Page(foot = {
+            Primary("重新输入密码短语", enabled = !state.busy, onClick = session::retrySeedProfilePassphrase)
+            Ghost("重新输入助记词", enabled = !state.busy, onClick = session::reenterSeedProfileWords)
+            Quiet("返回交易审核", enabled = !state.busy, onClick = session::cancelSeedProfileSigning)
+        }) {
+            BigMark(Mark.ALERT)
+            Title("账户不一致")
+            Sub(hostErrorMessage(error, session.selectedCardModel))
+        }
+        return
+    }
     val cardAction = cardErrorAction(error)
     Page(foot = {
         if (state.savedProfile && error == org.oms.signer.session.HostError.CARD_WALLET_MISMATCH) {
@@ -872,7 +884,11 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         ModeCard("输入助记词", "使用应用内安全键盘逐词输入", enabled = !state.busy, appIcon = IconKind.LIST) {
             session.startWords(12, wordList)
         }
-        HintCard("助记词仅在本次使用时载入内存。切出应用或退出钱包后，将自动清空本次导入的所有数据。", kind = HintKind.INFO)
+        HintCard(
+            if (state.seedOnDemandSigning) "助记词仅用于核对账户并签署当前交易；签完后立即从内存擦除。"
+            else "助记词仅在本次使用时载入内存。切出应用或退出钱包后，将自动清空本次导入的所有数据。",
+            kind = HintKind.INFO,
+        )
     }
 }
 
