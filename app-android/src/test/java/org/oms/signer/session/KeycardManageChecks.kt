@@ -181,6 +181,21 @@ fun main() {
     lateHost.drain()
     check(lateHost.publishes == publishes)
 
+    // Cross-family discovery can jump straight to STATE via startWithState without a second tap.
+    val preReadHost = ManageHost()
+    val preRead = KeycardManageFlow({ ManagePort() }, { true }, preReadHost)
+    val discovered = KeycardCardState(
+        hasIdentity = true,
+        certificate = ByteArray(98) { 3 },
+        identityPublicKey = ByteArray(33) { 4 },
+        pinSet = false,
+        hasWallet = false,
+        factoryReset = true,
+    )
+    preRead.startWithState(discovered)
+    check(preRead.view.stage == KeycardManageStage.STATE && preRead.view.card == discovered && preRead.view.pendingReset)
+    preRead.close()?.close()
+
     check(identityHint(ByteArray(33) { 2 }).length == 12)
     check(identityHint(ByteArray(32)) == "—")
     check(manageErrorMessage(SessionException.CardAppletUnavailable()).contains("Keycard"))

@@ -16,11 +16,11 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.CardEntryAction
 
 /** Values passed between the public entry and a fresh session contain no wallet data. */
-internal enum class SessionAction { IMPORT, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET }
+internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET }
 
-/** Satochip entry actions still hand off a card-type-only action; the model rides in [HANDOFF_MODEL]. */
+/** Cross-family entry actions; [HANDOFF_MODEL] may be -1 when auto-detection settles the model. */
 internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
-    CardEntryAction.SIGN -> SessionAction.CARD_ACCOUNT
+    CardEntryAction.SIGN -> SessionAction.CARD_SIGN
     CardEntryAction.INIT -> SessionAction.CARD_INIT
     CardEntryAction.RESET -> SessionAction.CARD_RESET
 }

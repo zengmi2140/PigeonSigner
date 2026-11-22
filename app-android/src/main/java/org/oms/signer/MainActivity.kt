@@ -137,13 +137,20 @@ open class MainActivity : ComponentActivity() {
         val action = SessionAction.entries.getOrNull(extras.getInt(HANDOFF_ACTION, -1)) ?: return false
         val modelCode = extras.getInt(HANDOFF_MODEL, -1)
         val model = cardModelFromCode(modelCode)
-        if ((action == SessionAction.IMPORT && modelCode != -1) ||
-            (action != SessionAction.IMPORT && model == null)) return false
+        val autoCrossFamily = action in setOf(
+            SessionAction.CARD_SIGN,
+            SessionAction.CARD_INIT,
+            SessionAction.CARD_RESET,
+            SessionAction.KEYCARD_REGISTRY,
+            SessionAction.KEYCARD_OTHER,
+        )
+        if (action == SessionAction.IMPORT && modelCode != -1) return false
+        if (action != SessionAction.IMPORT && !autoCrossFamily && model == null) return false
+        if (modelCode != -1 && model == null) return false
         if (action in setOf(SessionAction.KEYCARD_MANAGE,
                 SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_SIGN,
                 SessionAction.KEYCARD_RESET) && model != CardModel.KEYCARD4) return false
-        if (action in setOf(SessionAction.CARD_ACCOUNT, SessionAction.CARD_INIT, SessionAction.CARD_RESET) &&
-            model == CardModel.KEYCARD4) return false
+        if (action == SessionAction.CARD_ACCOUNT && model == CardModel.KEYCARD4) return false
         val network = AppNetwork.entries.getOrNull(extras.getInt(HANDOFF_NETWORK, -1)) ?: return false
         val strictUtxo = extras.getBoolean(HANDOFF_STRICT_UTXO, false)
         val child = SessionLifetime(handler) { abortSession() }
@@ -216,13 +223,25 @@ open class MainActivity : ComponentActivity() {
         actionStarted = true
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
         session.selectStrictFeeVerification(sessionStrictUtxo)
-        if (action != SessionAction.IMPORT) session.restoreCardActions(requireNotNull(sessionModel),
-            identified = action !in setOf(SessionAction.CARD_RESET, SessionAction.CARD_INIT, SessionAction.CARD_ACCOUNT))
+        val explicitModel = sessionModel
+        if (action != SessionAction.IMPORT) {
+            session.restoreCardActions(
+                model = explicitModel,
+                identified = explicitModel != null && action !in setOf(
+                    SessionAction.CARD_RESET, SessionAction.CARD_INIT, SessionAction.CARD_ACCOUNT, SessionAction.CARD_SIGN,
+                ),
+            )
+        }
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
+            SessionAction.CARD_SIGN -> session.beginCardSign(explicitModel)
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
-            SessionAction.CARD_INIT -> session.beginCardAction(CardEntryAction.INIT, wordList)
-            SessionAction.CARD_RESET -> session.beginCardAction(CardEntryAction.RESET, wordList)
+            SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
+                else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()
+                else session.beginCardAction(CardEntryAction.INIT, wordList)
+            SessionAction.CARD_RESET -> if (explicitModel == null) session.beginAutoCardReset()
+                else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardReset()
+                else session.beginCardAction(CardEntryAction.RESET, wordList)
             SessionAction.KEYCARD_REGISTRY -> session.showKeycardRegistry()
             SessionAction.KEYCARD_MANAGE -> session.beginKeycardManage()
             SessionAction.KEYCARD_OTHER -> session.beginKeycardVerify()
@@ -237,21 +256,36 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun launchSession(action: SessionAction) {
-        val cardFlow = action != SessionAction.IMPORT
+        val cardToolsFlow = action in setOf(
+            SessionAction.CARD_INIT,
+            SessionAction.CARD_RESET,
+            SessionAction.KEYCARD_REGISTRY,
+            SessionAction.KEYCARD_MANAGE,
+            SessionAction.KEYCARD_OTHER,
+            SessionAction.KEYCARD_SETUP,
+            SessionAction.KEYCARD_RESET,
+        )
         if (sessionActivity || waitingForSession || !resumed || !hasWindowFocus() ||
             isInMultiWindowMode || !safeInitializationReturn()) return
         if (sessionProcessRunning()) {
             waitingForSession = true
-            awaitOrphanSession(cardFlow)
+            awaitOrphanSession(cardToolsFlow)
             return
         }
-        val model = if (cardFlow) session.selectedCardModel else null
+        val explicitModel = when (action) {
+            SessionAction.CARD_ACCOUNT,
+            SessionAction.KEYCARD_MANAGE,
+            SessionAction.KEYCARD_SETUP,
+            SessionAction.KEYCARD_SIGN,
+            SessionAction.KEYCARD_RESET -> session.selectedCardModel
+            else -> null
+        }
         val gateway = SessionHandoff(handler, onClosing = { sessionClosing = true }) { result ->
             handoff = null
             waitingForSession = false
             sessionClosing = false
             session.returnFromSession(result?.cardModel, result?.initializationFinished == true,
-                cardFlow = cardFlow)
+                cardFlow = cardToolsFlow)
             sessionNotice = if (result?.cleaned == true) {
                 val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
                 reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
@@ -265,7 +299,7 @@ open class MainActivity : ComponentActivity() {
         val extras = Bundle().apply {
             putBinder(HANDOFF_BINDER, gateway)
             putInt(HANDOFF_ACTION, action.ordinal)
-            putInt(HANDOFF_MODEL, model?.let(::cardModelCode) ?: -1)
+            putInt(HANDOFF_MODEL, explicitModel?.let(::cardModelCode) ?: -1)
             putInt(HANDOFF_NETWORK, session.state.value.homeNetwork.ordinal)
             putBoolean(HANDOFF_STRICT_UTXO, session.state.value.strictFeeVerification)
         }
@@ -274,7 +308,7 @@ open class MainActivity : ComponentActivity() {
             handler.postDelayed({
                 if (handoff === gateway && gateway.revokeIfUnregistered()) {
                     handoff = null
-                    awaitOrphanSession(cardFlow)
+                    awaitOrphanSession(cardToolsFlow)
                 }
             }, 10_000)
         } catch (_: Exception) {
@@ -393,7 +427,6 @@ open class MainActivity : ComponentActivity() {
                 when (state.page) {
                     HostPage.CAMERA_CHECK -> session.showGuide()
                     HostPage.HOME, HostPage.GUIDE -> finish()
-                    HostPage.CARD_TYPES -> session.backToHome()
                     HostPage.CARD_IDENTIFY -> session.cancelCardIdentify()
                     HostPage.CARD_VERSION -> session.leaveCardVersions()
                     HostPage.CARD_ACTIONS -> session.backFromCardActions()

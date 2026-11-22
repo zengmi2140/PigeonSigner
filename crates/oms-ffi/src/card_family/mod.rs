@@ -3,6 +3,7 @@
 //! family only through the dispatch functions below.
 
 pub(crate) mod keycard;
+pub(crate) mod probe;
 pub(crate) mod satochip;
 
 #[cfg(test)]

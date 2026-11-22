@@ -70,6 +70,24 @@ class KeycardManageFlow internal constructor(
         publish(KeycardManageView())
     }
 
+    /** Enters STATE directly using a KeycardCardState already read by cross-family discovery. */
+    fun startWithState(card: KeycardCardState) {
+        host.checkOwner()
+        if (!closed) return
+        port = create()
+        closed = false
+        epoch++
+        val pending = try {
+            card.hasIdentity && hasPendingReset(card.identityPublicKey)
+        } catch (_: Exception) {
+            publish(KeycardManageView(stage = KeycardManageStage.STOPPED, verifying = false,
+                notice = "无法读取待核查记录，已停止。请勿重置或使用卡片。"))
+            return
+        }
+        publish(KeycardManageView(stage = KeycardManageStage.STATE, card = card,
+            pendingReset = pending, verifying = false))
+    }
+
     fun waitForTap() {
         if (!ready() || view.waitingForTap || view.stage != KeycardManageStage.IDENTIFY) return
         taps++

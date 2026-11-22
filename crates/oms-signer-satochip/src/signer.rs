@@ -40,6 +40,87 @@ pub enum SatochipProbeOutcome {
     UnregisteredV0_12,
 }
 
+/// Result of a zero-PIN Satochip probe on a channel left open for cross-family
+/// dispatch when `AppletUnavailable` is returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SatochipAutoProbe {
+    /// Card needs SETUP or seed import and cannot sign yet.
+    Uninitialized {
+        profile: CardProfile,
+        state: crate::InitializationCardState,
+        identity: Option<SatochipProbeOutcome>,
+    },
+    /// Card is seeded and ready for signing; handshake identity probe completed without PIN.
+    Ready(SatochipProbeOutcome),
+}
+
+/// Read-only Satochip SELECT + (0.12) GET STATUS on a still-open channel.
+/// Never sends a PIN, opens a secure channel, writes to the card, or closes `channel`.
+pub fn read_status_open(
+    channel: &dyn oms_signer_api::CardChannel,
+) -> Result<(CardProfile, crate::InitializationCardState), SatochipError> {
+    let status = crate::profile::read_status(channel)?;
+    let state = classify_auto_probe_state(&status)?;
+    Ok((status.profile, state))
+}
+
+/// Zero-PIN Satochip identity and readiness probe on a still-open channel.
+/// Returns `Err(SatochipError::AppletUnavailable)` without closing `channel` so
+/// cross-family callers can probe another card family on the same tap.
+pub fn probe_open_channel(
+    channel: &dyn oms_signer_api::CardChannel,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<SatochipAutoProbe, SatochipError> {
+    for (_, bytes) in registered {
+        crate::backup::parse_compressed_public_key(bytes)?;
+    }
+    let status = crate::profile::read_status(channel)?;
+    let state = classify_auto_probe_state(&status)?;
+    match state {
+        crate::InitializationCardState::NeedsSetup => Ok(SatochipAutoProbe::Uninitialized {
+            profile: status.profile,
+            state,
+            identity: None,
+        }),
+        crate::InitializationCardState::NeedsSeed => {
+            let mut random = SystemRandom;
+            let outcome =
+                probe_identity_for_status_open(channel, &mut random, &status, registered)?;
+            Ok(SatochipAutoProbe::Uninitialized {
+                profile: status.profile,
+                state,
+                identity: Some(outcome),
+            })
+        }
+        crate::InitializationCardState::Seeded => {
+            let mut random = SystemRandom;
+            let outcome =
+                probe_identity_for_status_open(channel, &mut random, &status, registered)?;
+            Ok(SatochipAutoProbe::Ready(outcome))
+        }
+    }
+}
+
+fn classify_auto_probe_state(
+    status: &crate::profile::CardStatus,
+) -> Result<crate::InitializationCardState, SatochipError> {
+    if status.two_factor {
+        return Err(SatochipError::TwoFactorEnabled);
+    }
+    if !status.secure_channel {
+        return Err(SatochipError::SecureChannelNotRequired);
+    }
+    if status.nfc_policy != 0 {
+        return Err(SatochipError::NfcDisabled);
+    }
+    match (status.setup, status.seeded) {
+        (false, false) => Ok(crate::InitializationCardState::NeedsSetup),
+        (true, false) => Ok(crate::InitializationCardState::NeedsSeed),
+        (true, true) => Ok(crate::InitializationCardState::Seeded),
+        (false, true) => Err(SatochipError::InvalidResponse),
+    }
+}
+
 /// Probes a Satochip card for signing without sending any PIN: checks profile,
 /// signing readiness, and verifies the `INIT_SECURE_CHANNEL` handshake against
 /// `registered` candidate keys. Always closes `channel`.
@@ -86,11 +167,21 @@ pub(crate) fn probe_identity_for_status(
     status: &crate::profile::CardStatus,
     registered: &[(CardProfile, [u8; 33])],
 ) -> Result<SatochipProbeOutcome, SatochipError> {
+    let result = probe_identity_for_status_open(channel, random, status, registered);
+    channel.close();
+    result
+}
+
+fn probe_identity_for_status_open(
+    channel: &dyn oms_signer_api::CardChannel,
+    random: &mut dyn RandomSource,
+    status: &crate::profile::CardStatus,
+    registered: &[(CardProfile, [u8; 33])],
+) -> Result<SatochipProbeOutcome, SatochipError> {
     let candidates = parse_candidate_keys(status.profile, registered)?;
     let result = SecureChannel::probe_handshake(channel, random, status.profile, &candidates)
-        .map_err(SatochipError::from_protocol);
-    channel.close();
-    Ok(match result? {
+        .map_err(SatochipError::from_protocol)?;
+    Ok(match result {
         crate::secure_channel::HandshakeProbeResult::Matched(key) => {
             SatochipProbeOutcome::Matched {
                 profile: status.profile,

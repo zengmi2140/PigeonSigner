@@ -132,8 +132,8 @@ import org.oms.signer.session.normalizeCardLabel
             }
             Ghost("迁移与备份（导出二维码）", onClick = session::showKeycardBackup)
             Ghost("删除本机记录") { deleting = true }
-            Tiny("日常使用请回到上一级，点击「签名交易」先贴卡核验身份。")
-            Tiny("设置 PIN、创建或导入钱包请走「卡片管理 → 初始化卡片」；这里只管理本机已登记卡片。")
+            Tiny("日常使用请回到首页，点击「卡片钱包」贴卡自动识别并签名。")
+            Tiny("设置 PIN、创建或导入钱包请走「卡片工具 → 初始化新卡」；这里只管理本机已登记卡片。")
         }
     }
 }

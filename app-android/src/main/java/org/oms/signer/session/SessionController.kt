@@ -26,10 +26,14 @@ import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardModelInfo
+import org.oms.signer.bindings.CardReadiness
+import org.oms.signer.bindings.CrossFamilyCardProbe
+import org.oms.signer.bindings.KeycardCardState
 import org.oms.signer.bindings.cardModelInfo
-import org.oms.signer.bindings.identifySatochip
+import org.oms.signer.bindings.identifyCardForManagement
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.KeycardIdentityProbe
@@ -75,8 +79,16 @@ data class CardIdentifyView(
     val notice: String? = null,
 )
 
+/** Shown on the signing tap page when a blank / uninitialized card is detected. */
+data class BlankCardGuide(
+    val model: CardModel,
+    val satochipState: CardInitCardState? = null,
+    val keycardState: KeycardCardState? = null,
+    val keycardPendingReset: Boolean = false,
+)
+
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_TYPES, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
 internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
     started && visible && foreground && page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
@@ -166,6 +178,9 @@ data class HostState(
     val cardWalletReference: CardWalletReference? = null,
     val cardTargetAccount: UInt? = null,
     val cardMode: Boolean = false,
+    val cardAutoDetect: Boolean = false,
+    val cardBlankGuide: BlankCardGuide? = null,
+    val cardProbeFailed: Boolean = false,
     val cardMessage: String? = null,
     val cardWaitingForTap: Boolean = false,
     /** Public flag mirrored from Rust: a session PIN is held, so later taps need no PIN entry. */
@@ -279,6 +294,8 @@ class SessionController(
     private var keycardMatchRegistry = false
     private var keycardVerifyOnly = false
     private var keycardVerifyReturn = HostPage.CARD_ACTIONS
+    private var pendingInitWords: List<String> = emptyList()
+    private var manualFallbackAction: CardEntryAction? = null
     private var activeKeycardSetup: KeycardSetupFlow? = null
     private var activeKeycardCredentials: KeycardCredentialsFlow? = null
     private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
@@ -367,18 +384,21 @@ class SessionController(
             startupRiskSaveFailed = !saved) }
     }
 
-    fun restoreCardActions(model: CardModel, identified: Boolean = true) {
+    fun restoreCardActions(model: CardModel? = null, identified: Boolean = true) {
         checkOwner()
         if (closing || nativeSessionStarted || !state.value.connectivity.offline || !state.value.startupRiskAcknowledged) return
-        cardModel = model
-        cardVersionResolved = identified || model == CardModel.KEYCARD4
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
+        if (model != null) {
+            cardModel = model
+            cardVersionResolved = identified || model == CardModel.KEYCARD4
+        } else {
+            cardVersionResolved = false
+        }
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = true, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
     /**
-     * A card session returns to the action menu even when it ended before settling the protocol
-     * version: that page only needs the card family, and Rust re-checks the version before a PIN.
-     * Wallet import returns home.
+     * Card tools and completed card initialization return to [HostPage.CARD_ACTIONS]; signing or
+     * seed sessions without a card-tools context return to [HostPage.HOME].
      */
     fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false, cardFlow: Boolean = false) {
         checkOwner()
@@ -387,8 +407,9 @@ class SessionController(
             cardModel = model
             cardVersionResolved = true
         }
-        update { it.copy(page = if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME,
-            cardManagementMenu = false,
+        val target = if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME
+        update { it.copy(page = target,
+            cardManagementMenu = target == HostPage.CARD_ACTIONS,
             cardInitFinished = initializationFinished, error = null, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
@@ -437,72 +458,78 @@ class SessionController(
         }
     }
 
-    /** Card model chosen on the entry pages; the PIN keypad reads its bounds from Rust. */
+    /** Card model resolved by auto-detection or manual fallback; the PIN keypad reads its bounds from Rust. */
     val selectedCardModel: CardModel get() = cardModel
 
-    fun showCardTypes() = navigate(HostPage.CARD_TYPES, HostPage.HOME)
-
-    /** Satochip actions start with an unidentified placeholder; the first action entry identifies it. */
-    fun showSatochipActions() {
+    /** Opens the top-level cross-family Card Tools screen (已登记卡片 / 初始化新卡 / 重置卡片). */
+    fun showCardTools() {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_TYPES) return
-        cardModel = CardModel.SATOCHIP_V0_12
+        if (!available() || state.value.page != HostPage.HOME) return
         cardVersionResolved = false
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null, error = null) }
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = true, cardIdentify = null,
+            cardInitFinished = false, pendingSessionLaunch = null, error = null) }
     }
 
-    fun showCardActions(model: CardModel) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_TYPES || model != CardModel.KEYCARD4) return
-        cardModel = model
-        cardVersionResolved = true
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null, error = null) }
-    }
-
-    fun showCardManagementMenu() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_ACTIONS) return
-        update { it.copy(cardManagementMenu = true, cardInitFinished = false) }
-    }
-
-    fun backFromCardManagementMenu() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_ACTIONS || !state.value.cardManagementMenu) return
-        update { it.copy(cardManagementMenu = false) }
-    }
-
-    /** The version page is only a fallback after identification failed, so back leaves the card flow. */
     fun backFromCardActions() {
         checkOwner()
         if (!available() || state.value.page != HostPage.CARD_ACTIONS) return
-        if (state.value.cardManagementMenu) {
-            update { it.copy(cardManagementMenu = false) }
-            return
-        }
         cardAttemptGate.invalidate()
-        update { it.copy(page = HostPage.CARD_TYPES, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
+        manualFallbackAction = null
+        update { it.copy(page = HostPage.HOME, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
     }
 
-    /** The manual version page only appears after a failed identification; back returns to it. */
+    /** The manual model page only appears after auto-detection failed; back returns to the failed identify/probe page. */
     fun leaveCardVersions() {
         checkOwner()
         val current = state.value
         if (!available() || current.page != HostPage.CARD_VERSION) return
         cardAttemptGate.invalidate()
-        update { it.copy(page = if (current.cardIdentify != null) HostPage.CARD_IDENTIFY else HostPage.CARD_TYPES,
-            pendingSessionLaunch = null) }
+        val target = when {
+            current.cardIdentify != null -> HostPage.CARD_IDENTIFY
+            current.cardProbeFailed -> HostPage.CARD_FIRST_TAP
+            else -> HostPage.CARD_ACTIONS
+        }
+        update { it.copy(page = target, pendingSessionLaunch = null) }
     }
 
-    fun backToHome() = navigate(HostPage.HOME, HostPage.CARD_TYPES)
+    /**
+     * Starts cross-family read-only identification for card initialization (no pre-tap family selection).
+     */
+    fun beginAutoCardInit(words: List<String>) {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
+            !current.connectivity.offline) return
+        pendingInitWords = words
+        manualFallbackAction = CardEntryAction.INIT
+        val token = cardAttemptGate.begin()
+        update { it.copy(page = HostPage.CARD_IDENTIFY,
+            cardIdentify = CardIdentifyView(action = CardEntryAction.INIT, waitingForTap = true, tapToken = token),
+            cardInitFinished = false, error = null) }
+    }
 
     /**
-     * Signing probes card identity without PIN first; init and reset settle their profile on
-     * their own first read-only tap. Every session still checks the profile before any PIN.
+     * Starts cross-family read-only identification for card factory reset (no pre-tap family selection).
+     */
+    fun beginAutoCardReset() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
+            !current.connectivity.offline) return
+        manualFallbackAction = CardEntryAction.RESET
+        val token = cardAttemptGate.begin()
+        update { it.copy(page = HostPage.CARD_IDENTIFY,
+            cardIdentify = CardIdentifyView(action = CardEntryAction.RESET, waitingForTap = true, tapToken = token),
+            cardInitFinished = false, error = null) }
+    }
+
+    /**
+     * Direct Satochip action entry when the model was already chosen (e.g. manual fallback or single-family tests).
      */
     fun beginCardAction(action: CardEntryAction, words: List<String>) {
         checkOwner()
         val current = state.value
-        if (!available() || current.page != HostPage.CARD_ACTIONS || current.wallet != null ||
+        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
             !current.connectivity.offline || cardModel == CardModel.KEYCARD4) return
         dispatchCardAction(action, words)
     }
@@ -517,7 +544,7 @@ class SessionController(
         update { it.copy(cardIdentify = view.copy(waitingForTap = true, tapToken = token, notice = null)) }
     }
 
-    /** Read-only: no PIN, no secure channel, no write; the FFI closes the channel either way. */
+    /** Read-only cross-family identification: Satochip SELECT/(GET STATUS), else Keycard SELECT+IdentApplet. */
     fun identifyCard(channel: CardChannel, token: Long) {
         checkOwner()
         val current = state.value
@@ -532,7 +559,7 @@ class SessionController(
         scope.launch {
             val result = try {
                 Result.success(operations.withLock { withContext(Dispatchers.Default) {
-                    CardChannelAdapter(channel).use { identifySatochip(it) }
+                    CardChannelAdapter(channel).use { identifyCardForManagement(it) }
                 } })
             } catch (failure: Exception) {
                 Result.failure(failure)
@@ -545,34 +572,87 @@ class SessionController(
             result.onSuccess { info ->
                 cardModel = info.model
                 cardVersionResolved = true
-                update { it.copy(busy = false, cardIdentify = view.copy(notice = null, identified = info.model)) }
+                manualFallbackAction = null
+                update { it.copy(busy = false, cardIdentify = null) }
+                routeManagementIdentification(view.action, info)
             }.onFailure { failure ->
                 update { it.copy(busy = false, cardIdentify = view.copy(notice = identifyFailureMessage(failure))) }
             }
         }
     }
 
-    /** Failure is the only route to the manual version page; the identify view stays for a retry. */
+    private fun routeManagementIdentification(
+        action: CardEntryAction,
+        info: org.oms.signer.bindings.CardManagementIdentification,
+    ) {
+        when (info.model) {
+            CardModel.KEYCARD4 -> {
+                val kcState = info.keycardState
+                when (action) {
+                    CardEntryAction.SIGN -> beginKeycardSign()
+                    CardEntryAction.INIT, CardEntryAction.RESET -> {
+                        clearInputBuffers()
+                        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null,
+                            keycardResetIntent = action == CardEntryAction.RESET, error = null) }
+                        if (kcState != null) keycardManage.startWithState(kcState) else keycardManage.start()
+                    }
+                }
+            }
+            CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> {
+                when (action) {
+                    CardEntryAction.SIGN -> beginSatochipSign()
+                    CardEntryAction.INIT -> {
+                        update { it.copy(page = HostPage.CARD_ACTIONS) }
+                        beginCardInit(pendingInitWords)
+                    }
+                    CardEntryAction.RESET -> {
+                        update { it.copy(page = HostPage.CARD_ACTIONS) }
+                        beginCardReset()
+                    }
+                }
+            }
+        }
+    }
+
+    /** Failure is the only route to the manual card-model page; the identify/probe view stays for retry. */
     fun showCardVersionFallback() {
         checkOwner()
         val current = state.value
-        if (!available() || current.page != HostPage.CARD_IDENTIFY || current.cardIdentify?.identified != null) return
+        val fromIdentify = current.page == HostPage.CARD_IDENTIFY &&
+            current.cardIdentify?.identified == null && current.cardIdentify?.notice != null
+        val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardProbeFailed && !current.cardWaitingForTap
+        if (!available() || (!fromIdentify && !fromProbe)) return
+        if (fromProbe) manualFallbackAction = CardEntryAction.SIGN
         cardAttemptGate.invalidate()
         update { it.copy(page = HostPage.CARD_VERSION) }
     }
 
-    fun chooseCardVersion(model: CardModel) {
+    fun chooseCardVersion(model: CardModel, words: List<String> = emptyList()) {
         checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_VERSION || model == CardModel.KEYCARD4) return
+        if (!available() || state.value.page != HostPage.CARD_VERSION) return
         cardModel = model
         cardVersionResolved = true
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null) }
+        val effectiveWords = if (words.isNotEmpty()) words else pendingInitWords
+        val action = manualFallbackAction ?: state.value.cardIdentify?.action
+        manualFallbackAction = null
+        clearCardIdentityFlow()
+        nativeSessionStarted = false
+        sessionNetwork = null
+        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, cardAutoDetect = false,
+            cardBlankGuide = null, cardProbeFailed = false, cardMessage = null, error = null) }
+        when (action) {
+            CardEntryAction.SIGN -> beginCardSign(explicitModel = model)
+            CardEntryAction.INIT -> if (model == CardModel.KEYCARD4) beginKeycardManage() else beginCardInit(effectiveWords)
+            CardEntryAction.RESET -> if (model == CardModel.KEYCARD4) beginKeycardReset() else beginCardReset()
+            null -> Unit
+        }
     }
 
     fun cancelCardIdentify() {
         checkOwner()
         if (closing || state.value.page != HostPage.CARD_IDENTIFY) return
         cardAttemptGate.invalidate()
+        manualFallbackAction = null
         update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null) }
     }
 
@@ -609,14 +689,17 @@ class SessionController(
         }
     }
 
-    private fun identifyFailureMessage(failure: Throwable): String =
-        if (failure is Exception) hostErrorMessage(hostErrorFor(failure, cardContext = true), cardModel)
-        else hostErrorMessage(HostError.INTERNAL, cardModel)
+    private fun identifyFailureMessage(failure: Throwable): String = when (failure) {
+        is SessionException.CardAppletUnavailable ->
+            "没有检测到兼容的 Satochip 或 Keycard 芯片应用。连接已关闭，尚未发送 PIN 码。"
+        is Exception -> hostErrorMessage(hostErrorFor(failure, cardContext = true), cardModel)
+        else -> hostErrorMessage(HostError.INTERNAL, cardModel)
+    }
 
     fun showKeycardRegistry() {
         checkOwner()
         if (!available() || state.value.page !in setOf(
-                HostPage.CARD_ACTIONS, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY,
+                HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY,
                 HostPage.KEYCARD_REGISTRY)) return
         cardBackupReturnToSign = false
         keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
@@ -805,7 +888,7 @@ class SessionController(
         checkOwner()
         val current = state.value
         if (!available() || current.page != HostPage.CARD_FIRST_TAP || current.cardWaitingForTap ||
-            cardModel == CardModel.KEYCARD4 || keycardVerifyOnly || current.keycardRecovering ||
+            keycardVerifyOnly || current.keycardRecovering ||
             !cameraPermissionGranted || !current.connectivity.offline) return
         clearCardIdentityFlow()
         nativeSessionStarted = false
@@ -813,6 +896,7 @@ class SessionController(
         cardBackupReturnToSign = true
         keycardScanReturnPage = HostPage.CARD_FIRST_TAP
         update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1,
+            cardAutoDetect = false, cardBlankGuide = null, cardProbeFailed = false,
             satochipIdentityStatus = null, keycardIdentityStatus = null, keycardVerifiedKey = null,
             keycardMatchedRecord = null, keycardCanAcceptRisk = false, cardMessage = null) }
     }
@@ -830,12 +914,18 @@ class SessionController(
             }
         }
         update { it.copy(keycardRegistryError = null) }
+        val resumeSigning = cardBackupReturnToSign
         if (selected.model == CardModel.KEYCARD4) {
+            cardModel = CardModel.KEYCARD4
+            cardVersionResolved = true
             startKeycardTap(selected.key, recovery = true, recoveryLabel = normalized)
+            cardBackupReturnToSign = resumeSigning
         } else {
             cardModel = selected.model
+            cardVersionResolved = true
             startSatochipTap(expectedModel = selected.model, expectedIdentity = selected.key,
                 recovery = true, recoveryLabel = normalized)
+            cardBackupReturnToSign = resumeSigning
         }
     }
 
@@ -844,7 +934,7 @@ class SessionController(
         if (!available() || state.value.page != HostPage.KEYCARD_RECOVERY) return
         if (cardBackupReturnToSign) {
             cardBackupReturnToSign = false
-            beginSatochipSign()
+            beginCardSign()
         } else {
             showKeycardRegistry()
         }
@@ -1275,7 +1365,7 @@ class SessionController(
         if (!available()) return
         if (state.value.page == HostPage.KEYCARD_SCAN && cardBackupReturnToSign) {
             cardBackupReturnToSign = false
-            beginSatochipSign()
+            beginCardSign()
             return
         }
         val page=when(state.value.page) {
@@ -2137,55 +2227,178 @@ class SessionController(
             cardAttemptToken = token, cardPinRevision = it.cardPinRevision + 1) }
     }
 
-    /** 签名交易: one tap identifies and verifies the card without PIN, then account, then PIN tap. */
+    /**
+     * Cross-family signing entry: no pre-tap family selection. One zero-PIN tap identifies
+     * Satochip 0.12 / 0.16 or Keycard 4.0, detects blank cards for direct initialization, and
+     * verifies identity against the unified on-device registry.
+     */
+    fun beginCardSign(explicitModel: CardModel? = null) {
+        checkOwner()
+        val current = state.value
+        if (!available() || !cameraPermissionGranted || !current.connectivity.offline || wallet != null) return
+        if (current.page !in setOf(
+                HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.CARD_FIRST_TAP,
+                HostPage.CARD_VERSION, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY,
+            )) return
+        // A damaged registry must never degrade into an unregistered card.
+        if (runCatching { requireNotNull(keycardRegistry).readAll() }.isFailure) {
+            update { it.copy(page = HostPage.CARD_ACTIONS) }
+            showKeycardRegistry()
+            return
+        }
+        when (explicitModel) {
+            null -> startCrossFamilyTap(verifyOnly = false, verifyReturn = HostPage.HOME)
+            CardModel.KEYCARD4 -> {
+                cardModel = CardModel.KEYCARD4
+                cardVersionResolved = true
+                if (!keycardResetResolved()) return
+                startKeycardTap(expectedIdentity = null, recovery = false, matchRegistry = true)
+            }
+            CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> {
+                cardModel = explicitModel
+                cardVersionResolved = true
+                startSatochipTap(expectedModel = explicitModel, expectedIdentity = null, recovery = false, matchRegistry = true)
+            }
+        }
+    }
+
+    /** Retries cross-family probing on the first-tap screen after an auto-detection failure. */
+    fun retryCardProbeTap() {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_FIRST_TAP || current.cardWaitingForTap ||
+            !current.cardProbeFailed || !current.connectivity.offline) return
+        val token = cardAttemptGate.begin()
+        update { it.copy(cardWaitingForTap = true, cardProbeFailed = false, cardBlankGuide = null,
+            cardAttemptToken = token, cardMessage = null, error = null) }
+    }
+
+    /** Routes a blank / uninitialized card detected during signing directly into its initialization flow. */
+    fun startInitFromBlankCard(words: List<String>) {
+        checkOwner()
+        val current = state.value
+        val guide = current.cardBlankGuide ?: return
+        if (!available() || current.page != HostPage.CARD_FIRST_TAP || !current.connectivity.offline ||
+            wallet != null) return
+        val effectiveWords = if (words.isNotEmpty()) words else pendingInitWords
+        val frozenNetwork = sessionNetwork ?: current.homeNetwork
+        clearCardIdentityFlow()
+        cardModel = guide.model
+        cardVersionResolved = true
+        when (guide.model) {
+            CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> {
+                sessionNetwork = frozenNetwork
+                nativeSessionStarted = true
+                activeCardInit = CardInitFlow(
+                    FfiCardInitPorts(registry = keycardRegistry),
+                    cardInitHost,
+                    frozenNetwork,
+                    guide.model,
+                )
+                update { it.copy(page = HostPage.CARD_INIT, cardBlankGuide = null, cardAutoDetect = false,
+                    cardProbeFailed = false, cardWaitingForTap = false, cardMessage = null,
+                    error = null, cardInitFinished = false) }
+                cardInit.start(effectiveWords)
+            }
+            CardModel.KEYCARD4 -> {
+                val kc = guide.keycardState
+                nativeSessionStarted = false
+                sessionNetwork = null
+                when {
+                    guide.keycardPendingReset && kc != null -> {
+                        update { it.copy(page = HostPage.KEYCARD_MANAGE, cardBlankGuide = null, cardAutoDetect = false,
+                            cardProbeFailed = false, cardWaitingForTap = false, keycardManage = null,
+                            keycardResetIntent = false, cardMessage = null, error = null) }
+                        keycardManage.startWithState(kc)
+                    }
+                    kc == null || !kc.hasIdentity -> {
+                        update { it.copy(page = HostPage.CARD_ACTIONS, cardBlankGuide = null, cardAutoDetect = false,
+                            cardProbeFailed = false, cardWaitingForTap = false, cardMessage = null, error = null) }
+                        beginKeycardSetup()
+                    }
+                    !kc.pinSet -> {
+                        update { it.copy(page = HostPage.CARD_ACTIONS, cardBlankGuide = null, cardAutoDetect = false,
+                            cardProbeFailed = false, cardWaitingForTap = false, cardMessage = null, error = null) }
+                        startKeycardCredentials(kc.identityPublicKey)
+                    }
+                    else -> {
+                        update { it.copy(cardBlankGuide = null, cardAutoDetect = false,
+                            cardProbeFailed = false, cardWaitingForTap = false, cardMessage = null, error = null) }
+                        startKeycardWallet(kc.identityPublicKey, effectiveWords)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 签名交易: one tap identifies and verifies a Satochip card without PIN, then account, then PIN tap. */
     fun beginSatochipSign() {
         checkOwner()
         val current = state.value
         if (!available() || cardModel == CardModel.KEYCARD4 ||
             !cameraPermissionGranted || !current.connectivity.offline || wallet != null) return
-        if (current.page !in setOf(HostPage.CARD_ACTIONS, HostPage.CARD_FIRST_TAP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)) return
+        if (current.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.CARD_FIRST_TAP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)) return
         // A damaged registry must not degrade into an unregistered card; reuse its recovery page.
         if (runCatching { requireNotNull(keycardRegistry).readSatochip() }.isFailure) { showKeycardRegistry(); return }
         startSatochipTap(expectedModel = null, expectedIdentity = null, recovery = false, matchRegistry = true)
     }
 
-    /** 签名交易: one tap identifies the card, then the account is chosen, then the PIN tap. */
+    /** 签名交易: one tap identifies a Keycard, then the account is chosen, then the PIN tap. */
     fun beginKeycardSign() {
         checkOwner()
         val current = state.value
-        if (!available() || current.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+        if (!available() || current.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.CARD_IDENTIFY) ||
+            cardModel != CardModel.KEYCARD4 ||
             !cameraPermissionGranted || !current.connectivity.offline || wallet != null || !keycardResetResolved()) return
         // A damaged registry must not degrade into an unregistered card; reuse its recovery page.
         if (runCatching { requireNotNull(keycardRegistry).read() }.isFailure) { showKeycardRegistry(); return }
         startKeycardTap(expectedIdentity = null, recovery = false, matchRegistry = true)
     }
 
-    /** 身份管理 → 核验其他卡: the same probe, but it never confirms or opens PIN input. */
+    /** 卡片工具 → 已登记卡片 → 核验其他卡: cross-family zero-PIN probe, never confirms or opens PIN input. */
     fun beginKeycardVerify() {
         checkOwner()
         val current = state.value
         if (!available() || current.page !in setOf(HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY) ||
             !cameraPermissionGranted || !current.connectivity.offline ||
             wallet != null) return
-        keycardVerifyReturn = current.page
-        if (cardModel == CardModel.KEYCARD4) {
-            startKeycardTap(expectedIdentity = null, recovery = false, matchRegistry = true, verifyOnly = true,
-                verifyReturn = current.page)
-        } else {
-            startSatochipTap(expectedModel = null, expectedIdentity = null, recovery = false,
-                matchRegistry = true, verifyOnly = true, verifyReturn = current.page)
-        }
+        if (runCatching { requireNotNull(keycardRegistry).readAll() }.isFailure) { showKeycardRegistry(); return }
+        startCrossFamilyTap(verifyOnly = true, verifyReturn = current.page)
     }
 
     /** 重置卡片: identify the card read-only, then continue through the existing reset flow. */
     fun beginKeycardReset() {
         checkOwner()
         val current = state.value
-        if (!available() || current.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
+        if (!available() || current.page !in setOf(HostPage.CARD_ACTIONS, HostPage.CARD_IDENTIFY) ||
+            cardModel != CardModel.KEYCARD4 ||
             current.wallet != null || !current.connectivity.offline) return
         clearInputBuffers()
         update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null, keycardResetIntent = true, error = null) }
         keycardManage.start()
+    }
+
+    private fun startCrossFamilyTap(
+        verifyOnly: Boolean,
+        verifyReturn: HostPage,
+    ) {
+        if (!available() || !cameraPermissionGranted || !state.value.connectivity.offline ||
+            wallet != null || !freezeNetwork()) return
+        clearCardIdentityFlow()
+        keycardMatchRegistry = true
+        keycardVerifyOnly = verifyOnly
+        keycardVerifyReturn = verifyReturn
+        nativeSessionStarted = true
+        val token = cardAttemptGate.begin()
+        update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
+            cardAutoDetect = true, cardBlankGuide = null, cardProbeFailed = false,
+            cardWaitingForTap = true, cardAttemptToken = token,
+            keycardIdentityStatus = null, satochipIdentityStatus = null,
+            satochipFirstUseFallback = false, canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
+            keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = false,
+            keycardVerifiedKey = null, keycardMatchedRecord = null,
+            keycardVerifyOnly = verifyOnly,
+            cardMessage = null, error = null) }
     }
 
     private fun startKeycardTap(
@@ -2350,6 +2563,8 @@ class SessionController(
                     nativeSessionStarted = false
                     sessionNetwork = null
                     if (matched) {
+                        val resumeSigning = cardBackupReturnToSign
+                        cardBackupReturnToSign = false
                         authenticateRegistryWrite(
                             title = "恢复已登记卡片",
                             description = "验证设备锁屏凭据后保存恢复的卡片记录。",
@@ -2366,10 +2581,14 @@ class SessionController(
                             try {
                                 val registry = requireNotNull(keycardRegistry)
                                 registry.addFromBackup(recoveryKey, CardModel.KEYCARD4, pendingLabel)
-                                val records = registry.readAll()
-                                update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
-                                    cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
-                                    keycardRegistryError = null, keycardRegistryDamaged = false) }
+                                if (resumeSigning) {
+                                    beginCardSign()
+                                } else {
+                                    val records = registry.readAll()
+                                    update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
+                                        cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
+                                        keycardRegistryError = null, keycardRegistryDamaged = false) }
+                                }
                             } catch (_: Exception) {
                                 val records = runCatching { requireNotNull(keycardRegistry).readAll() }
                                 update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records.getOrDefault(emptyList()),
@@ -2509,7 +2728,7 @@ class SessionController(
                                 val registry = requireNotNull(keycardRegistry)
                                 registry.addSatochipConfirmed(detectedModel, recoveryKey, KeycardRecordSource.BACKUP, pendingLabel)
                                 if (resumeSigning) {
-                                    beginSatochipSign()
+                                    beginCardSign()
                                 } else {
                                     val records = registry.readAll()
                                     update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
@@ -2688,11 +2907,184 @@ class SessionController(
             cardMessage = "本次身份核验已失效，请返回后重新贴卡。") }
     }
 
-    /** First-tap dispatcher: Keycard and Satochip both probe identity before sending any PIN. */
+    /** First-tap dispatcher: supports cross-family auto-detection as well as explicit single-family taps. */
     fun authorizeCardFirstUse(channel: CardChannel, attemptToken: Long) {
         checkOwner()
+        if (state.value.cardAutoDetect && !state.value.keycardPinAllowed) {
+            return handleCrossFamilyTap(channel, attemptToken)
+        }
         if (cardModel == CardModel.KEYCARD4) return handleKeycardTap(channel, attemptToken)
         handleSatochipTap(channel, attemptToken)
+    }
+
+    private fun handleCrossFamilyTap(channel: CardChannel, token: Long) {
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_FIRST_TAP || !current.cardWaitingForTap ||
+            !cardAttemptGate.accepts(token)) {
+            channel.close()
+            return
+        }
+        keycardChannel = channel
+        val closeChannel = {
+            channel.close()
+            if (keycardChannel === channel) keycardChannel = null
+        }
+        val verifyOnly = keycardVerifyOnly
+        val started = generation
+        update { it.copy(busy = true, error = null) }
+        scope.launch {
+            val outcome = try {
+                val probe = operations.withLock {
+                    withContext(Dispatchers.Default) {
+                        val registry = requireNotNull(keycardRegistry)
+                        val satochipRegistered = registry.readSatochip()
+                        val keycardRegistered = registry.read().map { it.key }
+                        CardChannelAdapter(channel).use { adapter ->
+                            if (verifyOnly) CrossFamilyCardProbe.verifyOtherCard(adapter, satochipRegistered, keycardRegistered)
+                            else CrossFamilyCardProbe.probeForSigning(adapter, satochipRegistered, keycardRegistered)
+                        }
+                    }
+                }
+                Result.success(probe)
+            } catch (failure: Exception) {
+                Result.failure(failure)
+            } finally {
+                closeChannel()
+            }
+            if (closing || generation != started || !cardAttemptGate.accepts(token)) {
+                outcome.onSuccess { it.cancel(); it.close() }
+                if (!closing && generation == started) update { it.copy(busy = false) }
+                return@launch
+            }
+            update { it.copy(busy = false) }
+            outcome.onFailure { failure ->
+                if (failure is SessionException.CardTwoFactorEnabled ||
+                    failure is SessionException.CardNfcDisabled ||
+                    failure is SessionException.CardPinBlocked) {
+                    update { it.copy(error = errorFor(failure), cardWaitingForTap = false, cardProbeFailed = false) }
+                } else {
+                    update { it.copy(cardWaitingForTap = false, cardProbeFailed = true,
+                        cardBlankGuide = null,
+                        cardMessage = identifyFailureMessage(failure)) }
+                }
+                return@launch
+            }
+            val result = outcome.getOrThrow()
+            val detectedModel = result.model()
+            cardModel = detectedModel
+            cardVersionResolved = true
+
+            // Blank / uninitialized card on signing entry -> direct initialization guide.
+            if (!verifyOnly && result.readiness() == CardReadiness.UNINITIALIZED) {
+                val satoState = result.satochipInitState()
+                val kcState = result.keycardState()
+                result.cancel()
+                result.close()
+                val pendingReset = if (detectedModel == CardModel.KEYCARD4 && kcState?.hasIdentity == true) {
+                    runCatching {
+                        requireNotNull(keycardPendingReset).read()?.contentEquals(kcState.identityPublicKey) == true
+                    }.getOrDefault(true)
+                } else false
+                update { it.copy(
+                    cardAutoDetect = false,
+                    cardWaitingForTap = false,
+                    cardProbeFailed = false,
+                    cardBlankGuide = BlankCardGuide(
+                        model = detectedModel,
+                        satochipState = satoState,
+                        keycardState = kcState,
+                        keycardPendingReset = pendingReset,
+                    ),
+                    cardMessage = null,
+                    error = null,
+                ) }
+                return@launch
+            }
+
+            if (detectedModel == CardModel.KEYCARD4) {
+                if (!verifyOnly && !keycardResetResolved()) {
+                    result.cancel()
+                    result.close()
+                    clearCardIdentityFlow()
+                    update { it.copy(cardWaitingForTap = false, cardAutoDetect = false) }
+                    return@launch
+                }
+                val probe = result.takeKeycardProbe()
+                result.close()
+                if (probe == null) {
+                    update { it.copy(cardAutoDetect = false, cardWaitingForTap = false, cardProbeFailed = false,
+                        keycardIdentityStatus = null, satochipIdentityStatus = null,
+                        cardMessage = "这张 Keycard 尚未写入卡片身份，暂无可核验的卡片记录。") }
+                    return@launch
+                }
+                val key = probe.identityPublicKey()
+                val matched = if (probe.status() == KeycardIdentityStatus.REGISTERED) {
+                    try { requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) } }
+                    catch (_: Exception) {
+                        probe.cancel()
+                        probe.close()
+                        update { it.copy(cardWaitingForTap = false, cardAutoDetect = false,
+                            cardMessage = "无法读取匹配的登记记录，请返回后检查登记库。") }
+                        return@launch
+                    }
+                } else null
+                keycardProbe = probe
+                val status = if (verifyOnly) probe.issuerStatus() else probe.status()
+                update { it.copy(
+                    cardAutoDetect = false,
+                    cardBlankGuide = null,
+                    cardProbeFailed = false,
+                    keycardIdentityStatus = status,
+                    satochipIdentityStatus = null,
+                    keycardVerifiedKey = authentikeyHex(key),
+                    keycardMatchedRecord = matched,
+                    keycardCanAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
+                    cardWaitingForTap = false,
+                    cardMessage = null,
+                ) }
+                if (!verifyOnly && status == KeycardIdentityStatus.REGISTERED) {
+                    confirmProbe(acceptUnknownRisk = false)
+                }
+                return@launch
+            }
+
+            val probe = result.takeSatochipProbe()
+            result.close()
+            if (probe == null) {
+                update { it.copy(cardAutoDetect = false, cardWaitingForTap = false, cardProbeFailed = false,
+                    keycardIdentityStatus = null, satochipIdentityStatus = null,
+                    cardMessage = "这张 ${cardSessionLabel(detectedModel)} 尚未完成初始化设置，暂无可核验的身份记录。") }
+                return@launch
+            }
+            val key = probe.identityPublicKey()
+            val matched = if (probe.status() == SatochipIdentityStatus.REGISTERED && key != null) {
+                try { requireNotNull(keycardRegistry).readFor(detectedModel).single { it.key.contentEquals(key) } }
+                catch (_: Exception) {
+                    probe.cancel()
+                    probe.close()
+                    update { it.copy(cardWaitingForTap = false, cardAutoDetect = false,
+                        cardMessage = "无法读取匹配的登记记录，请返回后检查登记库。") }
+                    return@launch
+                }
+            } else null
+            satochipProbe = probe
+            val status = probe.status()
+            update { it.copy(
+                cardAutoDetect = false,
+                cardBlankGuide = null,
+                cardProbeFailed = false,
+                satochipIdentityStatus = status,
+                keycardIdentityStatus = null,
+                keycardVerifiedKey = key?.let(::authentikeyHex),
+                keycardMatchedRecord = matched,
+                keycardCanAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
+                cardWaitingForTap = false,
+                cardMessage = null,
+            ) }
+            if (!verifyOnly && status == SatochipIdentityStatus.REGISTERED) {
+                confirmProbe(acceptUnknownRisk = false)
+            }
+        }
     }
 
     private fun readCardTap(
@@ -2961,7 +3353,11 @@ class SessionController(
         val awaitingAccount = current.page == HostPage.ACCOUNT &&
             current.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
         if ((current.page !in cardPages && !awaitingAccount) || accountCancelPending) return
-        val cancelPage = if (keycardVerifyOnly) keycardVerifyReturn else HostPage.CARD_ACTIONS
+        val cancelPage = when {
+            keycardVerifyOnly -> keycardVerifyReturn
+            current.cardAutoDetect || keycardVerifyReturn == HostPage.HOME -> HostPage.HOME
+            else -> HostPage.CARD_ACTIONS
+        }
         clearCardIdentityFlow()
         val cardWalletActive = state.value.cardMode && wallet != null
         if (!cardWalletActive) {
@@ -2969,6 +3365,7 @@ class SessionController(
             sessionNetwork = null
             cardIdentity = null
             update { it.copy(page = cancelPage, cardMessage = null, cardWaitingForTap = false,
+                cardAutoDetect = false, cardBlankGuide = null, cardProbeFailed = false,
                 cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardIdentityKey = null,
                 keycardIdentityStatus = null, satochipIdentityStatus = null, satochipFirstUseFallback = false,
                 canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
@@ -3047,10 +3444,12 @@ class SessionController(
         if (state.value.page == HostPage.KEYCARD_SETUP) activeKeycardSetup?.onTapCancelled()
         if (state.value.page == HostPage.KEYCARD_CREDENTIALS) activeKeycardCredentials?.onTapCancelled()
         if (state.value.page == HostPage.CARD_FIRST_TAP && state.value.cardWaitingForTap && !state.value.satochipFirstUseFallback) {
+            val autoDetect = state.value.cardAutoDetect
             clearKeycardProbe()
             cancelCardTapAttempt()
             update { it.copy(keycardPinAllowed = false, keycardIdentityStatus = null, satochipIdentityStatus = null,
-                keycardCanAcceptRisk = false, cardMessage = "贴卡未完成，请返回后重试。", busy = false) }
+                keycardCanAcceptRisk = false, cardProbeFailed = autoDetect,
+                cardMessage = if (autoDetect) "贴卡未完成，请重新贴卡或手动选择卡型。" else "贴卡未完成，请返回后重试。", busy = false) }
             return
         }
         if (state.value.page in cardPages && state.value.cardWaitingForTap) {
@@ -3377,7 +3776,7 @@ class SessionController(
         private val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
         private val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
         private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
-            HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
+            HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
             HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)
         private val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,

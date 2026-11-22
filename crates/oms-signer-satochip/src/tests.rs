@@ -2300,5 +2300,44 @@ fn satochip_response_iv_bitflip() {
     }
 }
 
+#[test]
+fn probe_open_channel_leaves_channel_open_on_missing_applet_and_detects_blank_and_seeded() {
+    // Non-Satochip card: returns AppletUnavailable WITHOUT closing channel so cross-family probe continues.
+    let foreign = FakeChannel::new(vec![Ok(vec![0x6a, 0x82])]);
+    assert_eq!(
+        crate::probe_open_channel(&foreign, &[]),
+        Err(crate::SatochipError::AppletUnavailable)
+    );
+    assert!(
+        foreign.is_connected(),
+        "cross-family probe requires channel to stay open when Satochip applet is absent"
+    );
+
+    let foreign_status = FakeChannel::new(vec![Ok(vec![0x6a, 0x82])]);
+    assert_eq!(
+        crate::read_status_open(&foreign_status),
+        Err(crate::SatochipError::AppletUnavailable)
+    );
+    assert!(foreign_status.is_connected());
+
+    // Blank 0.12 card (setup=0, seeded=0) returns Uninitialized(NeedsSetup) with zero PIN.
+    let mut blank_012 = signer_vector_bytes(&["status", "response_data_supported_profile"]);
+    blank_012[9] = 0;
+    blank_012[10] = 0;
+    let blank_card = FakeChannel::new(vec![
+        Ok(vec![0x90, 0x00]),
+        Ok(with_status(blank_012, 0x9000)),
+    ]);
+    assert_eq!(
+        crate::probe_open_channel(&blank_card, &[]),
+        Ok(crate::SatochipAutoProbe::Uninitialized {
+            profile: crate::CardProfile::V0_12,
+            state: crate::InitializationCardState::NeedsSetup,
+            identity: None,
+        })
+    );
+    assert_eq!(blank_card.commands().len(), 2);
+}
+
 #[path = "tests_v016.rs"]
 mod v016;

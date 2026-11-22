@@ -82,18 +82,14 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     val cardWallet = java.util.Arrays.asList(
         "卡片钱包，此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。",
         "卡片钱包，手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时助记词模式不受影响）。",
-        "卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）",
+        "卡片钱包，贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）",
     ).firstOrNull { ui.find(test.uiAutomation.rootInActiveWindow, it) != null }
         ?: error("no card wallet entry; visible: ${visibleText(test.uiAutomation.rootInActiveWindow)}")
     ui.seek(cardWallet)
-    if (cardWallet != "卡片钱包，贴卡即可签名，私钥全程保存在芯片卡内（推荐）") requireDisabled(cardWallet)
-    test.runOnMainSync { host.showCardTypes() }
-    ui.await { host.state.value.page == HostPage.CARD_TYPES }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
-    ui.seek("选择你要使用的\n硬件签名卡")
-    UiSnapshots.capture(test,"03-card-types")
-    test.runOnMainSync { host.showCardActions(CardModel.KEYCARD4) }
+    if (cardWallet != "卡片钱包，贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）") requireDisabled(cardWallet)
+    test.runOnMainSync { host.showCardTools() }
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     fun findDeep(node: android.view.accessibility.AccessibilityNodeInfo?, text: String):
         android.view.accessibility.AccessibilityNodeInfo? {
         if (node == null) return null
@@ -122,39 +118,16 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
     }
-    settle("签名交易，核验钱包地址或签署交易")
-    requireOrder("签名交易，核验钱包地址或签署交易",
-        "卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
-    ui.click("卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
-    ui.await { host.state.value.cardManagementMenu }
-    settle("常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片")
+    settle("已登记卡片，查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡")
     requireOrder(
-        "常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片",
-        "初始化卡片，为新卡设置 PIN 码，并创建或导入助记词",
-        "重置卡片，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
+        "已登记卡片，查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡",
+        "初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
+        "重置卡片，贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
     )
-    UiSnapshots.capture(test, "04-keycard-card-actions")
+    UiSnapshots.capture(test, "04-card-tools")
     test.runOnMainSync { host.backFromCardActions() }
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS && !host.state.value.cardManagementMenu }
-    test.runOnMainSync { host.backFromCardActions() }
-    ui.await { host.state.value.page == HostPage.CARD_TYPES }
-    settle("Keycard，Status 生态开源智能卡，具备双向加密通道与 PUK 解锁保护（当前已支持 4.0 版本）")
-    // Satochip shares the unified probe-first signing and identity-management entries with Keycard.
-    test.runOnMainSync { host.showSatochipActions() }
-    ui.await { host.state.value.page == HostPage.CARD_ACTIONS && !host.state.value.cardManagementMenu }
-    settle("签名交易，核验钱包地址或签署交易")
-    requireOrder("签名交易，核验钱包地址或签署交易",
-        "卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
-    ui.click("卡片管理，常用卡管理、初始化卡片或恢复出厂设置")
-    ui.await { host.state.value.cardManagementMenu }
-    settle("常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片")
-    requireOrder(
-        "常用卡管理，查看、备份、恢复或删除本机常用卡，或核验其他卡片",
-        "初始化卡片，为新卡设置 PIN 码，并创建或导入助记词",
-        "重置卡片，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
-    )
-    UiSnapshots.capture(test, "04-satochip-card-actions")
-    return "PASS: entry menus, order and NFC-unavailable state for both card types"
+    ui.await { host.state.value.page == HostPage.HOME }
+    return "PASS: top-level card wallet, card tools menu order and NFC-unavailable state"
 }
 
 /** Blank 12/24 grids and a public test prefix, with no screenshots or mnemonic export. */

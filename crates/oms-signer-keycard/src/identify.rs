@@ -64,11 +64,11 @@ pub fn identify_presence(
     anchors: &TrustAnchors,
 ) -> Result<CardPresence, KeycardError> {
     let response = select(channel)?;
-    let ident = channel
-        .transmit(&apdu::select_ident_command())
-        .map_err(KeycardError::Channel)?;
-    let ident = apdu::response_data(&ident)?;
     if response == apdu::IDENTITY_MISSING_STATUS {
+        let ident = channel
+            .transmit(&apdu::select_ident_command())
+            .map_err(KeycardError::Channel)?;
+        let ident = apdu::response_data(&ident)?;
         return if ident.is_empty() {
             Ok(CardPresence::NoIdentity)
         } else {
@@ -76,6 +76,10 @@ pub fn identify_presence(
         };
     }
     let application = ApplicationInfo::parse(apdu::response_data(&response)?)?;
+    let ident = channel
+        .transmit(&apdu::select_ident_command())
+        .map_err(KeycardError::Channel)?;
+    let ident = apdu::response_data(&ident)?;
     if ident != application.certificate() {
         return Err(KeycardError::InvalidResponse);
     }

@@ -282,7 +282,7 @@ impl SatochipIdentityProbe {
 }
 
 impl SatochipIdentityProbe {
-    fn from_probe_outcome(outcome: SatochipProbeOutcome, authorizable: bool) -> Self {
+    pub(crate) fn from_probe_outcome(outcome: SatochipProbeOutcome, authorizable: bool) -> Self {
         match outcome {
             SatochipProbeOutcome::Matched {
                 profile,

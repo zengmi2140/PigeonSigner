@@ -162,8 +162,7 @@ fun main() = runBlocking {
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
         keycardRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), signJournal),
         keycardSetupJournal = signJournal, keycardPendingReset = pendingReset)
-    controller.showCardTypes()
-    controller.showCardActions(CardModel.KEYCARD4)
+    controller.enterCardActions(CardModel.KEYCARD4)
     pendingReset.write(ByteArray(33) { 2 })
     controller.beginKeycardSign()
     check(controller.state.value.error == HostError.KEYCARD_RESET_PENDING)
@@ -628,29 +627,139 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
     }
 }
 
-/** SEC-02 probe-first entry checks: handoff without duplicate CARD_IDENTIFY + 0.12 fallback blocking by default. */
+/** Cross-family auto-detection, blank-card init routing, fallback & 0.12 probe checks (SEC-02). */
 private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     suspend fun idle(controller: SessionController) = withTimeout(5000) {
         while (controller.state.value.busy) delay(1)
     }
+    val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
     val controller = SessionController(true, dispatcher, {}, secretsAllowed = false)
     controller.finishStartupRiskSave(true)
-    controller.showCardTypes()
-    controller.showSatochipActions()
+    controller.showCardTools()
     check(controller.state.value.page == HostPage.CARD_ACTIONS)
-    check(controller.selectedCardModel == CardModel.SATOCHIP_V0_12)
-    // SEC-02: signing hands over directly to :session so identity probe & version check run in a single first tap.
     controller.beginCardAction(CardEntryAction.SIGN, emptyList())
     check(controller.state.value.page == HostPage.CARD_ACTIONS)
     check(controller.consumePendingSessionLaunch() == CardEntryAction.SIGN)
     check(controller.consumePendingSessionLaunch() == null)
 
-    // Unregistered 0.12 card: zero-PIN probe detects 0.12 and blocks PIN input by default until backup import or explicit risk fallback.
+    // Cross-family signing probe on a blank Satochip 0.12 -> routes to blank-card guide and directly into CARD_INIT.
     val regFile = MemoryRegistryFile()
     val reg = KeycardRegistry(regFile, TestRegistryMacProvider())
-    val sessionHost = SessionController(true, dispatcher, {}, keycardRegistry = reg)
-    sessionHost.enterCardActions(CardModel.SATOCHIP_V0_12)
-    sessionHost.beginSatochipSign()
+    val blankSatoHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+        keycardPendingReset = MemoryPendingReset())
+    blankSatoHost.beginCardSign()
+    check(blankSatoHost.state.value.page == HostPage.CARD_FIRST_TAP &&
+        blankSatoHost.state.value.cardAutoDetect && blankSatoHost.state.value.cardWaitingForTap)
+    fun blankSatochip012Channel() = object : CardChannel {
+        override fun transmit(apdu: ByteArray): ByteArray = when (apdu[1].toInt() and 0xff) {
+            0xa4 -> byteArrayOf(0x90.toByte(), 0x00)
+            0x3c -> byteArrayOf(0, 12, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0x90.toByte(), 0x00)
+            else -> byteArrayOf(0x6d, 0x00)
+        }
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    blankSatoHost.authorizeCardFirstUse(blankSatochip012Channel(), blankSatoHost.state.value.cardAttemptToken)
+    idle(blankSatoHost)
+    check(blankSatoHost.state.value.cardBlankGuide?.model == CardModel.SATOCHIP_V0_12)
+    check(blankSatoHost.state.value.cardBlankGuide?.satochipState == org.oms.signer.bindings.CardInitCardState.NEEDS_SETUP)
+    blankSatoHost.startInitFromBlankCard(words)
+    check(blankSatoHost.state.value.page == HostPage.CARD_INIT &&
+        blankSatoHost.selectedCardModel == CardModel.SATOCHIP_V0_12) {
+        "blank Satochip detected at signing entry must jump directly into CARD_INIT"
+    }
+
+    // Cross-family signing probe on a blank Keycard (no identity) -> routes directly into KEYCARD_SETUP.
+    val kcSetupJournal = MemorySetupJournal()
+    val kcReg = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), kcSetupJournal)
+    val blankKcHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
+        keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
+    blankKcHost.beginCardSign()
+    fun blankKeycardChannel(): CardChannel {
+        var selectCount = 0
+        return object : CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray {
+                selectCount++
+                return when (selectCount) {
+                    1 -> byteArrayOf(0x6a, 0x82.toByte()) // Satochip SELECT -> absent
+                    2 -> byteArrayOf(0x69, 0x85.toByte()) // Keycard main SELECT -> no identity
+                    3 -> byteArrayOf(0x69, 0x85.toByte()) // identify_presence main SELECT
+                    4 -> byteArrayOf(0x90.toByte(), 0x00) // identify_presence IdentApplet -> empty
+                    else -> byteArrayOf(0x6d, 0x00)
+                }
+            }
+            override fun isConnected() = true
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() = Unit
+        }
+    }
+    blankKcHost.authorizeCardFirstUse(blankKeycardChannel(), blankKcHost.state.value.cardAttemptToken)
+    idle(blankKcHost)
+    check(blankKcHost.state.value.cardBlankGuide?.model == CardModel.KEYCARD4)
+    check(blankKcHost.state.value.cardBlankGuide?.keycardState?.hasIdentity == false)
+    blankKcHost.startInitFromBlankCard(words)
+    check(blankKcHost.state.value.page == HostPage.KEYCARD_SETUP) {
+        "blank Keycard with no identity must jump directly into KEYCARD_SETUP"
+    }
+
+    // Cross-family signing probe failure -> reveals manual fallback model selection (Satochip 0.12/0.16 + Keycard 4.0).
+    val failHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+        keycardPendingReset = MemoryPendingReset())
+    failHost.beginCardSign()
+    failHost.authorizeCardFirstUse(SatochipSelectChannel(byteArrayOf(0x6a, 0x82.toByte())), failHost.state.value.cardAttemptToken)
+    idle(failHost)
+    check(failHost.state.value.page == HostPage.CARD_FIRST_TAP && failHost.state.value.cardProbeFailed)
+    failHost.showCardVersionFallback()
+    check(failHost.state.value.page == HostPage.CARD_VERSION)
+    failHost.chooseCardVersion(CardModel.KEYCARD4, words)
+    check(failHost.state.value.page == HostPage.CARD_FIRST_TAP &&
+        failHost.selectedCardModel == CardModel.KEYCARD4 && failHost.state.value.cardWaitingForTap)
+    failHost.cancelCardIdentityFlow()
+
+    // Cross-family management auto-init: no pre-tap family selection, routes Keycard directly to KEYCARD_MANAGE(STATE).
+    val autoInitHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
+        keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
+    autoInitHost.showCardTools()
+    autoInitHost.beginAutoCardInit(words)
+    check(autoInitHost.state.value.page == HostPage.CARD_IDENTIFY && autoInitHost.state.value.cardIdentify?.waitingForTap == true)
+    var mgmtCalls = 0
+    val mgmtBlankKc = object : CardChannel {
+        override fun transmit(apdu: ByteArray): ByteArray {
+            mgmtCalls++
+            return when (mgmtCalls) {
+                1 -> byteArrayOf(0x6a, 0x82.toByte()) // Satochip absent
+                2 -> byteArrayOf(0x69, 0x85.toByte()) // Keycard no identity
+                3 -> byteArrayOf(0x90.toByte(), 0x00) // IdentApplet empty
+                else -> byteArrayOf(0x6d, 0x00)
+            }
+        }
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    autoInitHost.identifyCard(mgmtBlankKc, autoInitHost.state.value.cardIdentify!!.tapToken)
+    idle(autoInitHost)
+    check(autoInitHost.state.value.page == HostPage.KEYCARD_MANAGE &&
+        autoInitHost.state.value.keycardManage?.stage == KeycardManageStage.STATE &&
+        autoInitHost.state.value.keycardManage?.card?.hasIdentity == false) {
+        "auto-init must route Keycard directly to KEYCARD_MANAGE STATE without a second tap"
+    }
+
+    // Cross-family management auto-reset: routes Satochip 0.12 directly to CARD_RESET.
+    val autoResetHost = SessionController(true, dispatcher, {}, keycardRegistry = reg)
+    autoResetHost.showCardTools()
+    autoResetHost.beginAutoCardReset()
+    check(autoResetHost.state.value.page == HostPage.CARD_IDENTIFY && autoResetHost.state.value.cardIdentify?.waitingForTap == true)
+    autoResetHost.identifyCard(blankSatochip012Channel(), autoResetHost.state.value.cardIdentify!!.tapToken)
+    idle(autoResetHost)
+    check(autoResetHost.state.value.page == HostPage.CARD_RESET &&
+        autoResetHost.selectedCardModel == CardModel.SATOCHIP_V0_12)
+
+    // Unregistered 0.12 card: cross-family zero-PIN probe detects 0.12 and blocks PIN input by default until backup import or explicit risk fallback.
+    val sessionHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+        keycardPendingReset = MemoryPendingReset())
+    sessionHost.beginCardSign()
     check(sessionHost.state.value.page == HostPage.CARD_FIRST_TAP && sessionHost.state.value.cardWaitingForTap)
     val v012Handshake = ("0020c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5" +
         "0047304502206197a41cd5540784259dd6d5b73655b7a794ea640f4113bcc7bae759ecc6b5bf" +
@@ -675,7 +784,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     check(sessionHost.state.value.satochipIdentityStatus == SatochipIdentityStatus.UNREGISTERED_V0_12)
     check(!sessionHost.state.value.keycardCanAcceptRisk)
     check(!sessionHost.submitCardPin("1234".toByteArray())) { "unregistered 0.12 must refuse PIN before explicit risk fallback or backup import" }
-    // Option (a): jump to scan PIGEON-SC1 backup; leaving returns to Satochip probe.
+    // Option (a): jump to scan PIGEON-SC1/KC1 backup; leaving returns to cross-family signing probe.
     sessionHost.scanBackupFromProbe()
     check(sessionHost.state.value.page == HostPage.KEYCARD_SCAN)
     sessionHost.leaveScanner()
@@ -692,19 +801,17 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
 
     val initializing = SessionController(true, dispatcher, {}, secretsAllowed = false)
     initializing.finishStartupRiskSave(true)
-    initializing.showCardTypes()
-    initializing.showSatochipActions()
+    initializing.showCardTools()
     initializing.beginCardAction(CardEntryAction.INIT, emptyList())
     check(initializing.state.value.page == HostPage.CARD_ACTIONS) { "init identifies inside its own flow" }
     check(initializing.consumePendingSessionLaunch() == CardEntryAction.INIT)
 
     val cancelledPage = SessionController(true, dispatcher, {}, secretsAllowed = false)
     cancelledPage.finishStartupRiskSave(true)
-    cancelledPage.showCardTypes()
-    cancelledPage.showSatochipActions()
+    cancelledPage.showCardTools()
     cancelledPage.beginCardAction(CardEntryAction.RESET, emptyList())
     check(cancelledPage.state.value.page == HostPage.CARD_ACTIONS) { "reset identifies inside its own flow" }
-    println("PASS: zero-PIN probe entry, 0.12 default PIN block, backup scan bridge and explicit fallback checks")
+    println("PASS: cross-family zero-PIN probe, blank-card init routing, manual fallback, 0.12 PIN block & backup scan checks")
 }
 
 private class SatochipSelectChannel(private val response: ByteArray) : CardChannel {

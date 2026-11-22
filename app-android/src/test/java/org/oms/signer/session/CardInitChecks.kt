@@ -1185,7 +1185,6 @@ private fun startupUseChecks() = runBlocking {
     check(controller.beginStartupRiskSave())
     controller.finishStartupRiskSave(true)
     controller.backFromCardActions()
-    controller.backToHome()
     check(controller.state.value.page == HostPage.HOME && controller.state.value.startupRiskAcknowledged)
     controller.restoreCardActions(CardModel.SATOCHIP_V0_16)
     check(controller.state.value.page == HostPage.CARD_ACTIONS && controller.state.value.startupRiskAcknowledged)

@@ -756,6 +756,8 @@ external fun uniffi_oms_ffi_checksum_func_keycard_identity_backup(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_identify_card_for_management(
+): Int
 external fun uniffi_oms_ffi_checksum_func_identify_satochip(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_parse_satochip_identity_backup(
@@ -803,6 +805,20 @@ external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_is_confirmed(
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_issuer_status(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_status(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_cancel(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_keycard_state(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_model(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_readiness(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_satochip_init_state(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_take_keycard_probe(
+): Int
+external fun uniffi_oms_ffi_checksum_method_crossfamilycardprobe_take_satochip_probe(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_satochipidentityprobe_authorize(
 ): Int
@@ -1114,6 +1130,10 @@ external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_against_registry(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_probe_for_signing(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_verify_other_card(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_verify_backup_match(
@@ -1240,6 +1260,28 @@ external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_is_confirmed(`ptr`: L
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_issuer_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_keycardidentityprobe_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_clone_crossfamilycardprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_free_crossfamilycardprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_probe_for_signing(`channel`: Long,`satochipRegistered`: RustBuffer.ByValue,`keycardRegistered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_verify_other_card(`channel`: Long,`satochipRegistered`: RustBuffer.ByValue,`keycardRegistered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_keycard_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_model(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_readiness(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_satochip_init_state(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_take_keycard_probe(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_crossfamilycardprobe_take_satochip_probe(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_satochipidentityprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -1683,6 +1725,8 @@ external fun uniffi_oms_ffi_fn_func_keycard_identity_backup(`key`: RustBuffer.By
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_identify_card_for_management(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_identify_satochip(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_parse_satochip_identity_backup(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1839,6 +1883,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup() != 60231) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_func_identify_card_for_management() != 63317) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_func_identify_satochip() != 51733) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1909,6 +1956,27 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_status() != 39775) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_cancel() != 27407) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_keycard_state() != 63329) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_model() != 50445) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_readiness() != 12429) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_satochip_init_state() != 41834) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_take_keycard_probe() != 59926) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_crossfamilycardprobe_take_satochip_probe() != 36865) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_satochipidentityprobe_authorize() != 52042) {
@@ -2374,6 +2442,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_against_registry() != 47420) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_probe_for_signing() != 22671) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_verify_other_card() != 5407) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry() != 38793) {
@@ -6579,6 +6653,395 @@ public object FfiConverterTypeCardTapAuthorization: FfiConverter<CardTapAuthoriz
     override fun allocationSize(value: CardTapAuthorization) = 8UL
 
     override fun write(value: CardTapAuthorization, buf: ByteBuffer) {
+        buf.putLong(lower(value))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a handle
+// to the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque handle to the underlying Rust struct.
+//     Method calls need to read this handle from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its handle should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the handle, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the handle, but is interrupted
+//      before it can pass the handle over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read handle value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
+/**
+ * Unified single-tap cross-family probe result for signing and "verify other card".
+ * Holds the family-specific zero-PIN identity probe handle when applicable.
+ */
+public interface CrossFamilyCardProbeInterface {
+
+    fun `cancel`()
+
+    fun `keycardState`(): KeycardCardState?
+
+    fun `model`(): CardModel
+
+    fun `readiness`(): CardReadiness
+
+    fun `satochipInitState`(): CardInitCardState?
+
+    /**
+     * Takes ownership of the Keycard probe handle (once).
+     */
+    fun `takeKeycardProbe`(): KeycardIdentityProbe?
+
+    /**
+     * Takes ownership of the Satochip probe handle (once).
+     */
+    fun `takeSatochipProbe`(): SatochipIdentityProbe?
+
+    companion object
+}
+
+/**
+ * Unified single-tap cross-family probe result for signing and "verify other card".
+ * Holds the family-specific zero-PIN identity probe handle when applicable.
+ */
+open class CrossFamilyCardProbe: Disposable, AutoCloseable, CrossFamilyCardProbeInterface
+{
+
+    @Suppress("UNUSED_PARAMETER")
+    /**
+     * @suppress
+     */
+    constructor(withHandle: UniffiWithHandle, handle: Long) {
+        this.handle = handle
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(handle))
+    }
+
+    /**
+     * @suppress
+     *
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noHandle: NoHandle) {
+        this.handle = 0
+        this.cleanable = null
+    }
+
+    protected val handle: Long
+    protected val cleanable: UniffiCleaner.Cleanable?
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithHandle(block: (handle: Long) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the handle being freed concurrently.
+        try {
+            return block(this.uniffiCloneHandle())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable?.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val handle: Long) : Runnable {
+        override fun run() {
+            if (handle == 0.toLong()) {
+                // Fake object created with `NoHandle`, don't try to free.
+                return;
+            }
+            uniffiRustCall { status ->
+                UniffiLib.uniffi_oms_ffi_fn_free_crossfamilycardprobe(handle, status)
+            }
+        }
+    }
+
+    /**
+     * @suppress
+     */
+    fun uniffiCloneHandle(): Long {
+        if (handle == 0.toLong()) {
+            throw InternalException("uniffiCloneHandle() called on NoHandle object");
+        }
+        return uniffiRustCall() { status ->
+            UniffiLib.uniffi_oms_ffi_fn_clone_crossfamilycardprobe(handle, status)
+        }
+    }
+
+    override fun `cancel`()
+        =
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_cancel(
+        it,
+        _status)
+}
+    }
+
+
+
+    override fun `keycardState`(): KeycardCardState? {
+            return FfiConverterOptionalTypeKeycardCardState.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_keycard_state(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `model`(): CardModel {
+            return FfiConverterTypeCardModel.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_model(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `readiness`(): CardReadiness {
+            return FfiConverterTypeCardReadiness.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_readiness(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+    override fun `satochipInitState`(): CardInitCardState? {
+            return FfiConverterOptionalTypeCardInitCardState.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_satochip_init_state(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Takes ownership of the Keycard probe handle (once).
+     */override fun `takeKeycardProbe`(): KeycardIdentityProbe? {
+            return FfiConverterOptionalTypeKeycardIdentityProbe.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_take_keycard_probe(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Takes ownership of the Satochip probe handle (once).
+     */override fun `takeSatochipProbe`(): SatochipIdentityProbe? {
+            return FfiConverterOptionalTypeSatochipIdentityProbe.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_crossfamilycardprobe_take_satochip_probe(
+        it,
+        _status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+
+
+    companion object {
+
+    /**
+     * Single-tap cross-family signing probe: identifies Satochip 0.12 / 0.16 or
+     * Keycard 4.0, detects blank / uninitialized cards, and performs zero-PIN
+     * handshake identity verification against the unified on-device registry.
+     */
+    @Throws(SessionException::class) fun `probeForSigning`(`channel`: CardChannelAdapter, `satochipRegistered`: List<SatochipRegistration>, `keycardRegistered`: List<kotlin.ByteArray>): CrossFamilyCardProbe {
+            return FfiConverterTypeCrossFamilyCardProbe.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_probe_for_signing(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterSequenceTypeSatochipRegistration.lower(`satochipRegistered`),FfiConverterSequenceByteArray.lower(`keycardRegistered`),_status)
+}
+    )
+    }
+
+
+
+    /**
+     * Read-only cross-family identity probe for "核验其他卡". Never opens PIN input.
+     */
+    @Throws(SessionException::class) fun `verifyOtherCard`(`channel`: CardChannelAdapter, `satochipRegistered`: List<SatochipRegistration>, `keycardRegistered`: List<kotlin.ByteArray>): CrossFamilyCardProbe {
+            return FfiConverterTypeCrossFamilyCardProbe.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_verify_other_card(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterSequenceTypeSatochipRegistration.lower(`satochipRegistered`),FfiConverterSequenceByteArray.lower(`keycardRegistered`),_status)
+}
+    )
+    }
+
+
+
+    }
+
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCrossFamilyCardProbe: FfiConverter<CrossFamilyCardProbe, Long> {
+    override fun lower(value: CrossFamilyCardProbe): Long {
+        return value.uniffiCloneHandle()
+    }
+
+    override fun lift(value: Long): CrossFamilyCardProbe {
+        return CrossFamilyCardProbe(UniffiWithHandle, value)
+    }
+
+    override fun read(buf: ByteBuffer): CrossFamilyCardProbe {
+        return lift(buf.getLong())
+    }
+
+    override fun allocationSize(value: CrossFamilyCardProbe) = 8UL
+
+    override fun write(value: CrossFamilyCardProbe, buf: ByteBuffer) {
         buf.putLong(lower(value))
     }
 }
@@ -11223,6 +11686,58 @@ public object FfiConverterTypeCardInitInspection: FfiConverterRustBuffer<CardIni
 
 
 /**
+ * Read-only cross-family identification for card management (initialization / reset).
+ * Never sends a PIN, opens a secure channel, or writes to the card.
+ */
+data class CardManagementIdentification (
+    var `model`: CardModel
+    ,
+    var `readiness`: CardReadiness
+    ,
+    var `satochipState`: CardInitCardState?
+    ,
+    var `keycardState`: KeycardCardState?
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardManagementIdentification: FfiConverterRustBuffer<CardManagementIdentification> {
+    override fun read(buf: ByteBuffer): CardManagementIdentification {
+        return CardManagementIdentification(
+            FfiConverterTypeCardModel.read(buf),
+            FfiConverterTypeCardReadiness.read(buf),
+            FfiConverterOptionalTypeCardInitCardState.read(buf),
+            FfiConverterOptionalTypeKeycardCardState.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardManagementIdentification) = (
+            FfiConverterTypeCardModel.allocationSize(value.`model`) +
+            FfiConverterTypeCardReadiness.allocationSize(value.`readiness`) +
+            FfiConverterOptionalTypeCardInitCardState.allocationSize(value.`satochipState`) +
+            FfiConverterOptionalTypeKeycardCardState.allocationSize(value.`keycardState`)
+    )
+
+    override fun write(value: CardManagementIdentification, buf: ByteBuffer) {
+            FfiConverterTypeCardModel.write(value.`model`, buf)
+            FfiConverterTypeCardReadiness.write(value.`readiness`, buf)
+            FfiConverterOptionalTypeCardInitCardState.write(value.`satochipState`, buf)
+            FfiConverterOptionalTypeKeycardCardState.write(value.`keycardState`, buf)
+    }
+}
+
+
+
+/**
  * Rules a shell needs before the first tap of a session. The card's own
  * capabilities still decide what it accepts after that tap.
  */
@@ -13348,6 +13863,49 @@ public object FfiConverterTypeCardRandomAvailability: FfiConverterRustBuffer<Car
 
 
 
+/**
+ * High-level readiness returned by cross-family discovery.
+ */
+
+enum class CardReadiness {
+
+    /**
+     * Card has an initialized wallet and can proceed to signing / account reading.
+     */
+    READY,
+    /**
+     * Card is blank or partially initialized and should be routed to initialization.
+     */
+    UNINITIALIZED;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardReadiness: FfiConverterRustBuffer<CardReadiness> {
+    override fun read(buf: ByteBuffer) = try {
+        CardReadiness.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardReadiness) = 4UL
+
+    override fun write(value: CardReadiness, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 
 sealed class CardResetException: kotlin.Exception() {
@@ -15350,6 +15908,38 @@ public object FfiConverterOptionalTypeCardEntropyHandle: FfiConverterRustBuffer<
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeKeycardIdentityProbe: FfiConverterRustBuffer<KeycardIdentityProbe?> {
+    override fun read(buf: ByteBuffer): KeycardIdentityProbe? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeKeycardIdentityProbe.read(buf)
+    }
+
+    override fun allocationSize(value: KeycardIdentityProbe?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeKeycardIdentityProbe.allocationSize(value)
+        }
+    }
+
+    override fun write(value: KeycardIdentityProbe?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeKeycardIdentityProbe.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePendingCardPin: FfiConverterRustBuffer<PendingCardPin?> {
     override fun read(buf: ByteBuffer): PendingCardPin? {
         if (buf.get().toInt() == 0) {
@@ -15382,6 +15972,38 @@ public object FfiConverterOptionalTypePendingCardPin: FfiConverterRustBuffer<Pen
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeSatochipIdentityProbe: FfiConverterRustBuffer<SatochipIdentityProbe?> {
+    override fun read(buf: ByteBuffer): SatochipIdentityProbe? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSatochipIdentityProbe.read(buf)
+    }
+
+    override fun allocationSize(value: SatochipIdentityProbe?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSatochipIdentityProbe.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SatochipIdentityProbe?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSatochipIdentityProbe.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeAddressMatch: FfiConverterRustBuffer<AddressMatch?> {
     override fun read(buf: ByteBuffer): AddressMatch? {
         if (buf.get().toInt() == 0) {
@@ -15404,6 +16026,70 @@ public object FfiConverterOptionalTypeAddressMatch: FfiConverterRustBuffer<Addre
         } else {
             buf.put(1)
             FfiConverterTypeAddressMatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeKeycardCardState: FfiConverterRustBuffer<KeycardCardState?> {
+    override fun read(buf: ByteBuffer): KeycardCardState? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeKeycardCardState.read(buf)
+    }
+
+    override fun allocationSize(value: KeycardCardState?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeKeycardCardState.allocationSize(value)
+        }
+    }
+
+    override fun write(value: KeycardCardState?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeKeycardCardState.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCardInitCardState: FfiConverterRustBuffer<CardInitCardState?> {
+    override fun read(buf: ByteBuffer): CardInitCardState? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardInitCardState.read(buf)
+    }
+
+    override fun allocationSize(value: CardInitCardState?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardInitCardState.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardInitCardState?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardInitCardState.write(value, buf)
         }
     }
 }
@@ -15735,6 +16421,22 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(
 
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+
+
+        /**
+         * Read-only cross-family identification on one NFC tap: SELECT Satochip (plus
+         * GET STATUS on 0.12), falling back to Keycard SELECT + IdentApplet on the same
+         * connection when Satochip is absent.
+         */
+    @Throws(SessionException::class) fun `identifyCardForManagement`(`channel`: CardChannelAdapter): CardManagementIdentification {
+            return FfiConverterTypeCardManagementIdentification.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_identify_card_for_management(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
 }
     )
     }

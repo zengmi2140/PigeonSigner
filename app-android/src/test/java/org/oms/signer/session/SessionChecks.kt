@@ -105,16 +105,10 @@ fun main() = runBlocking {
     run {
         val nav = SessionController(true, dispatcher, {})
         check(nav.state.value.page == HostPage.HOME)
-        nav.showCardTypes()
-        check(nav.state.value.page == HostPage.CARD_TYPES)
-        nav.showSatochipActions()
-        check(nav.state.value.page == HostPage.CARD_ACTIONS && !nav.state.value.cardManagementMenu)
-        nav.showCardManagementMenu()
-        check(nav.state.value.page == HostPage.CARD_ACTIONS && nav.state.value.cardManagementMenu)
+        nav.showCardTools()
+        check(nav.state.value.page == HostPage.CARD_ACTIONS)
         nav.backFromCardActions()
-        check(nav.state.value.page == HostPage.CARD_ACTIONS && !nav.state.value.cardManagementMenu)
-        nav.backFromCardActions()
-        check(nav.state.value.page == HostPage.CARD_TYPES)
+        check(nav.state.value.page == HostPage.HOME)
     }
     run {
         var completed: Boolean? = null

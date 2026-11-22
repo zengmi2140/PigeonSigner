@@ -99,7 +99,7 @@ internal fun cardErrorAction(error: HostError): CardErrorAction? = when (error) 
 /** Card copy that names a card family comes from [cardAppletUnavailableMessage]; [model] is the
  *  card type the session is running, so a seed-mode page simply never reaches that branch. */
 internal fun hostErrorMessage(error: HostError, model: CardModel): String = when (error) {
-    HostError.KEYCARD_RESET_PENDING -> "存在上次重置未核实的记录，或记录无法读取。请先进入「卡片管理 → 常用卡管理」或初始化中贴卡核查。"
+    HostError.KEYCARD_RESET_PENDING -> "存在上次重置未核实的记录，或记录无法读取。请先进入「卡片工具 → 初始化新卡」或「重置卡片」贴卡只读核查。"
     HostError.INVALID_WORD -> "选择的单词无效或词数已满，请重新选择。"
     HostError.INVALID_CHECKSUM -> "助记词数量或校验有误，已清空输入。请对照备份重新输入。"
     HostError.INVALID_PASSPHRASE -> "密码短语格式无效，请使用内置键盘重新输入。"
@@ -114,8 +114,8 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.FINGERPRINT_MISMATCH -> "钱包主指纹与预期不符，未建立钱包。请核对助记词备份后重试。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> if (model == CardModel.KEYCARD4)
-        "这张 Keycard 还没有创建钱包，本次未发送 PIN 码。请先前往「卡片管理 → 初始化卡片」设置钱包。"
-        else "卡片尚未完成初始化。请先前往「卡片管理 → 初始化卡片」设置 PIN 码并写入助记词，再回来使用。"
+        "这张 Keycard 还没有创建钱包，本次未发送 PIN 码。请先前往「卡片工具 → 初始化新卡」设置钱包。"
+        else "卡片尚未完成初始化。请先前往「卡片工具 → 初始化新卡」设置 PIN 码并写入助记词，再回来使用。"
     HostError.CARD_UNSUPPORTED_VERSION -> "暂不支持这张卡片的芯片版本或配置，连接已安全关闭。"
     HostError.CARD_VERSION_MISMATCH -> "卡片实际型号与所选版本不一致，连接已关闭，未发送 PIN 码。"
     HostError.CARD_NFC_DISABLED -> "这张卡片的 NFC 功能未开启或不可用，请用电脑读卡器处理。"

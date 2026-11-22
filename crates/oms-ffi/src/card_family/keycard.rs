@@ -234,6 +234,49 @@ impl KeycardIdentityProbe {
 }
 
 impl KeycardIdentityProbe {
+    pub(crate) fn parse_registered_keys(
+        registered: &[Vec<u8>],
+    ) -> Result<Vec<[u8; 33]>, SessionError> {
+        registered
+            .iter()
+            .map(|key| {
+                let key = <[u8; 33]>::try_from(key.as_slice())
+                    .map_err(|_| SessionError::InvalidCardIdentity)?;
+                oms_signer_keycard::encode_identity_backup(&key)
+                    .map_err(|_| SessionError::InvalidCardIdentity)?;
+                Ok(key)
+            })
+            .collect()
+    }
+
+    pub(crate) fn from_verified_identification(
+        identification: &oms_signer_keycard::Identification,
+        registered: &[[u8; 33]],
+        authorizable: bool,
+    ) -> Self {
+        let key = *identification.identity().identity_public_key();
+        let has_wallet = identification.application().initialized()
+            && identification.application().key_uid().is_some();
+        let status = KeycardIdentityStatus::classify(
+            identification.identity().issuer(),
+            &key,
+            None,
+            registered,
+        );
+        let mut probe = Self::verified(
+            status,
+            key,
+            Instant::now() + PROBE_LIFETIME,
+            authorizable && has_wallet,
+        );
+        if !authorizable || !has_wallet {
+            *probe.lock() = ProbeState::Done;
+        }
+        probe.issuer_status =
+            KeycardIdentityStatus::classify(identification.identity().issuer(), &key, None, &[]);
+        probe
+    }
+
     fn probe_with(
         channel: Arc<CardChannelAdapter>,
         expected: Option<[u8; 33]>,

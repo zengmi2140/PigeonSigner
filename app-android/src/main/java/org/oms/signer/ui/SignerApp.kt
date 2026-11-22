@@ -82,11 +82,11 @@ import org.oms.signer.ui.transaction.SigningScreen
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
 
 private val entryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
-    HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
+    HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS)
 private val backPages = setOf(
-    HostPage.CAMERA_CHECK, HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
+    HostPage.CAMERA_CHECK, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
@@ -341,9 +341,8 @@ internal fun SignerApp(
                             completeGuide()
                         }
                         HostPage.HOME -> HomePage(state, session, nfcState.availability, startSession)
-                        HostPage.CARD_TYPES -> CardTypesPage(state, session, nfcState.availability)
                         HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
-                        HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability)
+                        HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
                         HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession)
                         HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session, nfcState.availability)
                         HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session)
@@ -355,7 +354,7 @@ internal fun SignerApp(
                         HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                         HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
                         HostPage.CARD_FIRST_TAP -> if (!state.keycardPinAllowed) {
-                            KeycardIdentityScreen(state, session, nfcState)
+                            KeycardIdentityScreen(state, session, nfcState, wordList)
                         } else CardTapScreen(state, session, nfcState, firstUse = true)
                         HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                         HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
@@ -432,8 +431,8 @@ internal fun SignerApp(
 
 private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "检查相机"
-    HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
-    HostPage.CARD_ACTIONS -> if (state.cardManagementMenu) "卡片管理" else null
+    HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
+    HostPage.CARD_ACTIONS -> "卡片工具"
     HostPage.KEYCARD_REGISTRY -> "已登记卡片"
     HostPage.KEYCARD_DETAIL -> "卡片详情"
     HostPage.KEYCARD_BACKUP -> "迁移与备份"
@@ -679,49 +678,51 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     nfc: NfcAvailability,
     startSession: ((SessionAction) -> Unit)?,
 ) {
-    Page(modifier = Modifier.paperSurface()) {
+    Page(modifier = Modifier.paperSurface(), foot = {
+        if (state.cardInitFinished) {
+            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。点击「卡片钱包」即可贴卡签名。", kind = HintKind.INFO)
+        }
+    }) {
         Spacer(Modifier.height(12.dp))
         HomeMessenger()
         Spacer(Modifier.height(12.dp))
-        ModeCard("卡片钱包", cardEntryMessage(nfc, null) ?: "贴卡即可签名，私钥全程保存在芯片卡内（推荐）",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED, appIcon = IconKind.CARD) {
-            session.showCardTypes()
+        ModeCard("卡片钱包", cardEntryMessage(nfc, null) ?: "贴卡自动识别并签名，私钥全程保存在芯片卡内（推荐）",
+            enabled = !state.busy && nfc == NfcAvailability.ENABLED, accented = true, appIcon = IconKind.CARD) {
+            if (startSession == null) session.beginCardSign() else startSession(SessionAction.CARD_SIGN)
+        }
+        ModeCard("卡片工具", "已登记卡片、初始化新卡或重置卡片",
+            enabled = !state.busy, appIcon = IconKind.SIGN) {
+            session.showCardTools()
         }
         ModeCard("临时助记词", "临时导入助记词或扫 SeedQR，退出应用即自动清空",
             enabled = !state.busy, appIcon = IconKind.SEED) {
             if (startSession == null) session.beginImport() else startSession(SessionAction.IMPORT)
         }
-
     }
 }
 
-@Composable private fun CardTypesPage(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable private fun CardVersionPage(
+    state: HostState,
+    session: SessionController,
+    nfc: NfcAvailability,
+    wordList: List<String>,
+) {
     Page {
         Spacer(Modifier.height(12.dp))
-        Title("选择你要使用的\n硬件签名卡")
-        cardEntryMessage(nfc, null)?.let { Sub(it) }
-        Spacer(Modifier.height(12.dp))
-        ModeCard("Satochip", "比利时公司出品，开源芯片卡，支持单签、Taproot 与多签（已支持 v0.12 和 v0.16 版本）", accented = true,
+        Title("手动选择卡片型号")
+        Sub(cardEntryMessage(nfc, null) ?: "自动识别没有成功。手动选择卡型后，贴卡时仍会按对应协议严格复检。")
+        ModeCard("Satochip 0.12", "Applet 0.5 · 三种 ECDSA 单签与 P2WSH 多签", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            brandResource = org.oms.signer.R.drawable.brand_satochip, onClick = session::showSatochipActions)
-        ModeCard("Keycard", "Status 生态开源智能卡，具备双向加密通道与 PUK 解锁保护（当前已支持 4.0 版本）", brandResource = org.oms.signer.R.drawable.brand_keycard,
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED) {
-            session.showCardActions(org.oms.signer.bindings.CardModel.KEYCARD4)
-        }
-    }
-}
-
-@Composable private fun CardVersionPage(state: HostState, session: SessionController, nfc: NfcAvailability) {
-    Page {
-        Spacer(Modifier.height(12.dp))
-        Title("手动选择 Satochip 版本")
-        Sub(cardEntryMessage(nfc, null) ?: "只读识别没有成功。以下版本号指 Satochip 协议版本，选择后仍会在授权时复检。")
-        ModeCard("Satochip 0.12", "Applet 0.5 · 三种 ECDSA 单签账户", badge = "当前支持", accented = true,
+            brandResource = org.oms.signer.R.drawable.brand_satochip,
+            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12, wordList) })
+        ModeCard("Satochip 0.16", "Applet 0.1 · ECDSA、Taproot 单签与 P2WSH 多签", accented = true,
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12) })
-        ModeCard("Satochip 0.16", "Applet 0.1 · ECDSA 与 Taproot 单签", badge = "当前支持", accented = true,
+            brandResource = org.oms.signer.R.drawable.brand_satochip,
+            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, wordList) })
+        ModeCard("Keycard 4.0", "Status 生态开源智能卡 · 双向加密通道与 PUK 保护",
             enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16) })
+            brandResource = org.oms.signer.R.drawable.brand_keycard,
+            onClick = { session.chooseCardVersion(org.oms.signer.bindings.CardModel.KEYCARD4, wordList) })
     }
 }
 
@@ -730,7 +731,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 ) {
     val view = state.cardIdentify ?: return
     val identified = view.identified
-    Page(foot = {
+    Page(centerBody = view.waitingForTap && identified == null, foot = {
         if (identified == null) {
             if (view.waitingForTap) {
                 Primary("正在等待贴卡…", enabled = false, onClick = {})
@@ -739,7 +740,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
                     enabled = !state.busy && nfc == NfcAvailability.ENABLED) { session.waitForCardIdentify() }
             }
             if (view.notice != null) {
-                Quiet("手动选择版本", enabled = !state.busy) { session.showCardVersionFallback() }
+                Quiet("手动选择卡型 / 版本", enabled = !state.busy) { session.showCardVersionFallback() }
             }
             Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
         } else {
@@ -747,16 +748,23 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             Quiet("取消", enabled = !state.busy) { session.cancelCardIdentify() }
         }
     }) {
-        Title("识别卡片版本")
-        if (identified == null) {
-            Sub(cardEntryMessage(nfc, null) ?: "将卡片贴近手机背部，只读识别 Satochip 协议版本。不会发送 PIN，也不会写卡。")
-            if (view.waitingForTap) Tiny(cardNfcMessage(status), center = true)
+        if (identified == null && view.waitingForTap) {
+            TapWaiting(
+                message = cardNfcMessage(status),
+                title = "将卡片贴近手机背面，保持不动",
+                instruction = "自动识别 Satochip 或 Keycard 型号与状态；不发送 PIN，也不写卡。",
+                animate = state.foreground && !state.endConfirmation,
+            )
+        } else if (identified == null) {
+            Title("识别卡片")
+            Sub(cardEntryMessage(nfc, null) ?: "将卡片贴近手机背面，自动识别 Satochip 或 Keycard。不会发送 PIN，也不会写卡。")
             view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
         } else {
-            Sub("已识别 ${cardProtocolLabel(identified)}")
+            Title("已识别卡片")
+            Sub("已识别 ${cardProtocolLabel(identified) ?: org.oms.signer.session.cardSessionLabel(identified)}")
             HintCard(when (view.action) {
-                CardEntryAction.SIGN -> "只读识别完成，没有发送 PIN。继续后选择账户；首次贴卡时卡片身份尚未验证，PIN 会在未认证的通道中发送。"
-                CardEntryAction.INIT -> "只读识别完成，没有发送 PIN。继续进入初始化流程，为这张卡设置身份、PIN 与种子。"
+                CardEntryAction.SIGN -> "只读识别完成，没有发送 PIN。继续进入签名流程。"
+                CardEntryAction.INIT -> "只读识别完成，没有发送 PIN。继续进入初始化流程，为这张卡设置身份、PIN 与钱包。"
                 CardEntryAction.RESET -> "只读识别完成，没有发送 PIN。继续进入恢复出厂，会先只读核对再执行重置。"
             }, kind = HintKind.INFO)
         }
@@ -764,55 +772,24 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 }
 
 @Composable private fun CardActionsPage(state: HostState, session: SessionController, nfc: NfcAvailability, wordList: List<String>, startSession: ((SessionAction) -> Unit)?) {
-    val model = session.selectedCardModel
-    val keycard = model == org.oms.signer.bindings.CardModel.KEYCARD4
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
-    if (state.cardManagementMenu) {
-        Page {
-            cardEntryMessage(nfc, model)?.let { Sub(it) }
-            ModeCard("已登记卡片", "查看、重命名、备份、恢复或删除已登记卡片，或核验其他卡片",
-                enabled = !state.busy, appIcon = IconKind.CARD) {
-                if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
-            }
-            ModeCard("初始化卡片", "为新卡设置 PIN 码，并创建或导入助记词",
-                enabled = enabled, icon = "✳") {
-                when {
-                    keycard && startSession != null -> startSession(SessionAction.KEYCARD_MANAGE)
-                    keycard -> session.beginKeycardManage()
-                    else -> session.beginCardAction(CardEntryAction.INIT, wordList)
-                }
-            }
-            if (supportsCardFactoryReset(model)) {
-                ModeCard("重置卡片", "清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
-                    enabled = enabled, icon = "↺") {
-                    when {
-                        keycard && startSession != null -> startSession(SessionAction.KEYCARD_RESET)
-                        keycard -> session.beginKeycardReset()
-                        else -> session.beginCardAction(CardEntryAction.RESET, wordList)
-                    }
-                }
-            }
-        }
-        return
-    }
     Page(foot = {
         if (state.cardInitFinished) {
-            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。点击「签名交易」即可使用新钱包。", kind = HintKind.INFO)
+            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「卡片钱包」即可贴卡签名。", kind = HintKind.INFO)
         }
     }) {
-        Title("接下来做什么？")
-        cardEntryMessage(nfc, model)?.let { Sub(it) }
-        ModeCard("签名交易", "核验钱包地址或签署交易",
-            enabled = enabled, accented = true, appIcon = IconKind.SIGN) {
-            when {
-                keycard && startSession != null -> startSession(SessionAction.KEYCARD_SIGN)
-                keycard -> session.beginKeycardSign()
-                else -> session.beginCardAction(CardEntryAction.SIGN, wordList)
-            }
-        }
-        ModeCard("卡片管理", "常用卡管理、初始化卡片或恢复出厂设置",
+        cardEntryMessage(nfc, null)?.let { Sub(it) }
+        ModeCard("已登记卡片", "查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡",
             enabled = !state.busy, appIcon = IconKind.CARD) {
-            session.showCardManagementMenu()
+            if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
+        }
+        ModeCard("初始化新卡", "贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
+            enabled = enabled, icon = "✳") {
+            if (startSession == null) session.beginAutoCardInit(wordList) else startSession(SessionAction.CARD_INIT)
+        }
+        ModeCard("重置卡片", "贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
+            enabled = enabled, icon = "↺") {
+            if (startSession == null) session.beginAutoCardReset() else startSession(SessionAction.CARD_RESET)
         }
     }
 }

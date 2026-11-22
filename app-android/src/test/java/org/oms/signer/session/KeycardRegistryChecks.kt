@@ -792,8 +792,8 @@ fun main() = runBlocking {
         var exited = false
         val lifecycle = SessionController(true, dispatcher = dispatcher, exitProcess = { exited = true },
             keycardRegistry = lifecycleRegistry, keycardSetupJournal = lifecycleJournal)
-        lifecycle.showCardTypes()
-        lifecycle.showCardActions(CardModel.KEYCARD4)
+        lifecycle.finishStartupRiskSave(true)
+        lifecycle.restoreCardActions(CardModel.KEYCARD4)
         lifecycle.beginKeycardSetup()
         lifecycle.keycardSetup.confirmWrite()
         check(lifecycle.state.value.keycardSetup?.stage == KeycardSetupStage.WAIT_WRITE && lifecycleJournal.read() != null)
@@ -804,8 +804,8 @@ fun main() = runBlocking {
         val preflightRegistry = KeycardRegistry(preflightFile, TestRegistryMacProvider(), MemorySetupJournal())
         val preflight = SessionController(true, dispatcher = dispatcher, exitProcess = {},
             keycardRegistry = preflightRegistry, keycardSetupJournal = MemorySetupJournal())
-        preflight.showCardTypes()
-        preflight.showCardActions(CardModel.KEYCARD4)
+        preflight.finishStartupRiskSave(true)
+        preflight.restoreCardActions(CardModel.KEYCARD4)
         preflight.beginKeycardSetup()
         check(preflight.state.value.page == HostPage.KEYCARD_REGISTRY && preflight.state.value.keycardRegistryDamaged) {
             "a new identity must not be written when the registry cannot be read"
@@ -823,8 +823,8 @@ fun main() = runBlocking {
             exitProcess = { credentialExited = true },
             keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
             keycardPendingReset = MemoryPendingReset())
-        credentialLifecycle.showCardTypes()
-        credentialLifecycle.showCardActions(CardModel.KEYCARD4)
+        credentialLifecycle.finishStartupRiskSave(true)
+        credentialLifecycle.restoreCardActions(CardModel.KEYCARD4)
         credentialLifecycle.showKeycardRegistry()
         credentialLifecycle.showKeycardDetail(key)
         credentialLifecycle.beginKeycardCredentials()
@@ -839,8 +839,8 @@ fun main() = runBlocking {
                 onSessionClosed = { cleaned, model, _ -> result = cleaned to model },
                 keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
                 keycardPendingReset = MemoryPendingReset())
-            host.showCardTypes()
-            host.showCardActions(CardModel.KEYCARD4)
+            host.finishStartupRiskSave(true)
+            host.restoreCardActions(CardModel.KEYCARD4)
             host.showKeycardRegistry()
             host.showKeycardDetail(key)
             host.beginKeycardCredentials()
@@ -856,8 +856,7 @@ fun main() = runBlocking {
         }
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
-        controller.showCardTypes()
-        controller.showCardActions(CardModel.KEYCARD4)
+        controller.showCardTools()
         controller.showKeycardRegistry()
         controller.showKeycardBackupScanner()
         val card = VectorCard(testKey)
@@ -1065,8 +1064,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
         keycardPendingReset = MemoryPendingReset(),
         deviceAuthenticator = auth,
     )
-    controller.showCardTypes()
-    controller.showCardActions(CardModel.KEYCARD4)
+    controller.showCardTools()
     controller.showKeycardRegistry()
     controller.showKeycardDetail(key2, CardModel.SATOCHIP_V0_16)
     controller.renameKeycardRecord("非法未认证改名")

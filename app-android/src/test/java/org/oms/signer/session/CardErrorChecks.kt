@@ -27,7 +27,7 @@ fun main() {
         val message = hostErrorMessage(expected, CardModel.SATOCHIP_V0_12)
         check(message.isNotBlank()) { expected.name }
         if (expected == HostError.CARD_UNINITIALIZED) {
-            check(message == "卡片尚未完成初始化。请先前往「卡片管理 → 初始化卡片」设置 PIN 码并写入助记词，再回来使用。")
+            check(message == "卡片尚未完成初始化。请先前往「卡片工具 → 初始化新卡」设置 PIN 码并写入助记词，再回来使用。")
         }
         check(!Regex("(?i)\\b0x[0-9a-f]{2,}\\b").containsMatchIn(message)) { expected.name }
         check(!Regex("\\b[0-9]+\\s*(次|tries)\\b").containsMatchIn(message)) { expected.name }
