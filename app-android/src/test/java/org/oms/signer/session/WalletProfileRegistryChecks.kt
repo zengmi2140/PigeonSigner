@@ -168,7 +168,47 @@ private suspend fun seedEnrollmentChecks(
     check(temporary.takeEnrollmentResult() == null && registry.state.value.profiles.size == 1)
 }
 
+private suspend fun savedSeedProfileChecks(dispatcher: CoroutineDispatcher) {
+    fun seed(): SeedEntry = SeedEntry().also { entry ->
+        repeat(11) { entry.pushWord(0u) }
+        entry.pushWord(3u)
+        entry.finishWords()
+    }
+    val source = seed()
+    val fingerprint = source.choosePassphrase(byteArrayOf())
+    val original = source.confirm(fingerprint, AppNetwork.SIGNET, 0u)
+    val selection = WalletEnrollmentResult(original.confirmedProfileAccount(), WalletSignerBinding.SeedOnDemand)
+    original.endSession(); original.close(); source.close()
+    var exited = false
+    val host = SessionController(true, dispatcher, { exited = true })
+    suspend fun idle() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
+    host.selectHomeNetwork(AppNetwork.SIGNET)
+    host.configureSelectedProfile(selection)
+    host.beginImport(); idle()
+    host.showSeedScanner(); host.acceptScannedSeed(seed())
+    host.choosePassphrase("different".encodeToByteArray()); idle()
+    check(host.state.value.error == HostError.WALLET_ACCOUNT_MISMATCH)
+    check(host.state.value.page == HostPage.IMPORT && host.state.value.wallet == null)
+    host.dismissError()
+    host.showSeedScanner(); host.acceptScannedSeed(seed())
+    host.choosePassphrase(byteArrayOf()); idle()
+    check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.savedProfile)
+    check(host.state.value.wallet?.path == selection.account.derivationPath)
+    host.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(
+        File("build/generated/binding-fixtures/single-sig-p2wpkh-3-ALL.psbt").readBytes()))
+    idle()
+    val review = checkNotNull(host.state.value.review)
+    host.confirmAndSign(review.sessionId, review.transactionId); idle()
+    check(host.state.value.page == HostPage.SIGNED_QR && host.state.value.signProgress?.completed == 3u)
+    host.finishTransaction(); idle()
+    host.showAccountSettings()
+    check(host.state.value.page == HostPage.WALLET)
+    host.endSession()
+    withTimeout(5000) { while (!exited) delay(1) }
+}
+
 fun main() = runBlocking {
+    savedSeedProfileChecks(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
     val file = ProfileFile()
     val crypto = ProfileCrypto()
     val auth = ProfileAuth()
@@ -277,6 +317,17 @@ fun main() = runBlocking {
     auth.result = DeviceAuthResult.AUTHENTICATED
     cold.unlock()
     check(cold.state.value.stage == WalletProfileStage.Open && cold.state.value.profiles == listOf(renamed, updated))
+    auth.result = DeviceAuthResult.CANCELLED
+    val writesBeforeEdit = file.writes
+    expectFailure<WalletProfileAuthException> { cold.rename(updated.profileId, "拒绝") }
+    check(file.writes == writesBeforeEdit && cold.state.value.profiles == listOf(renamed, updated))
+    auth.result = DeviceAuthResult.AUTHENTICATED
+    cold.rename(updated.profileId, "新名称")
+    check(cold.state.value.profiles.single { it.profileId == updated.profileId }.name == "新名称")
+    cold.rename(updated.profileId, updated.name)
+    cold.updateMultisigDescriptor(updated.profileId, original)
+    check(cold.state.value.profiles.single { it.profileId == updated.profileId }.account.multisigDescriptor == original)
+    cold.updateMultisigDescriptor(updated.profileId, alternate)
     cold.relock()
     check(cold.state.value.stage == WalletProfileStage.Locked && cold.state.value.profiles.isEmpty())
     check(registry.delete(renamed.profileId) == listOf(updated))

@@ -3,11 +3,11 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use oms_core::{CurrentWallet, Flow, FlowState, Rejection, ReviewPolicy};
+use oms_core::{AddressLookup, CurrentWallet, Flow, FlowState, Rejection, ReviewPolicy};
 
 use crate::{
-    AccountExportView, AccountType, AddressChain, AppNetwork, ReviewSnapshot, SessionError,
-    WalletSession,
+    AccountExportView, AccountType, AddressChain, AddressMatch, AppNetwork, ReviewSnapshot,
+    SessionError, WalletSession,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -63,19 +63,40 @@ pub fn inspect_multisig(
 #[derive(uniffi::Object)]
 pub struct PublicWallet(CurrentWallet);
 
+pub(crate) fn restore_current(
+    account: &PublicWalletAccount,
+) -> Result<CurrentWallet, SessionError> {
+    CurrentWallet::from_public_account(
+        account.network.into(),
+        account.account_type.into(),
+        &account.derivation_path,
+        &account.master_fingerprint,
+        &account.account_xpub,
+        account.multisig_descriptor.as_deref(),
+    )
+    .map_err(|_| SessionError::InvalidAccount)
+}
+
+pub(crate) fn find_address(
+    wallet: &CurrentWallet,
+    scanned: &str,
+) -> Result<Option<AddressMatch>, SessionError> {
+    Ok(match wallet.find_address(scanned)? {
+        AddressLookup::Found { chain, index } => Some(AddressMatch {
+            chain: chain.into(),
+            index,
+            path: wallet.key_path(chain, index)?.to_string(),
+            address: wallet.address(chain, index)?.to_string(),
+        }),
+        AddressLookup::NotFound => None,
+    })
+}
+
 #[uniffi::export]
 impl PublicWallet {
     #[uniffi::constructor]
     pub fn restore(account: PublicWalletAccount) -> Result<Arc<Self>, SessionError> {
-        let wallet = CurrentWallet::from_public_account(
-            account.network.into(),
-            account.account_type.into(),
-            &account.derivation_path,
-            &account.master_fingerprint,
-            &account.account_xpub,
-            account.multisig_descriptor.as_deref(),
-        )
-        .map_err(|_| SessionError::InvalidAccount)?;
+        let wallet = restore_current(&account)?;
         Ok(Arc::new(Self(wallet)))
     }
 
@@ -85,6 +106,10 @@ impl PublicWallet {
 
     pub fn export_account(&self) -> Result<AccountExportView, SessionError> {
         Ok(self.0.export_account()?.into())
+    }
+
+    pub fn find_address(&self, scanned: String) -> Result<Option<AddressMatch>, SessionError> {
+        find_address(&self.0, &scanned)
     }
 
     /// Returns display data only. Zero IDs cannot authorize a signing session.

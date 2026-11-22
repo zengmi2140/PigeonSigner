@@ -5,7 +5,7 @@ use crate::{
     AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization,
     ImportStep, PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
 };
-use oms_core::{AddressCheck, AddressLookup, CurrentWallet, SessionTxGuard};
+use oms_core::{AddressCheck, CurrentWallet, SessionTxGuard};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
 use std::sync::{Arc, Mutex, MutexGuard, atomic::Ordering};
 use zeroize::Zeroizing;
@@ -108,6 +108,54 @@ impl SeedEntry {
             })),
         }))
     }
+
+    /// Binds the signer to the already confirmed complete public policy.
+    pub fn confirm_profile(
+        &self,
+        account: crate::PublicWalletAccount,
+    ) -> Result<Arc<WalletSession>, SessionError> {
+        let mut entry = self.lock()?;
+        let wallet = match crate::public_wallet::restore_current(&account) {
+            Ok(wallet) => wallet,
+            Err(error) => {
+                entry.close();
+                return Err(error);
+            }
+        };
+        let signer = entry
+            .confirm_fingerprint(wallet.master_fingerprint())
+            .map_err(|error| match error {
+                oms_signer_seed::ImportError::FingerprintMismatch => {
+                    SessionError::WalletAccountMismatch
+                }
+                other => other.into(),
+            })?;
+        if let Err(error) = wallet.verify_backend(&signer) {
+            signer.end_session();
+            return Err(match error {
+                oms_core::WalletError::BackendAccountMismatch
+                | oms_core::WalletError::FingerprintMismatch => SessionError::WalletAccountMismatch,
+                other => other.into(),
+            });
+        }
+        let account_types = account_types(&signer);
+        if !account_types.contains(&account.account_type) {
+            signer.end_session();
+            return Err(SessionError::InvalidAccount);
+        }
+        Ok(Arc::new(WalletSession {
+            id: crate::signing::next_session_id()?,
+            revision: std::sync::atomic::AtomicU64::new(0),
+            state: Mutex::new(Some(WalletState {
+                account_types,
+                backend: SessionBackend::Seed(Arc::new(signer)),
+                wallet,
+                active: None,
+                running: false,
+                tx_guard: SessionTxGuard::new(),
+            })),
+        }))
+    }
     pub fn end_import(&self) {
         self.entry.lock().unwrap_or_else(|e| e.into_inner()).close();
     }
@@ -180,6 +228,44 @@ impl WalletSession {
         account_type: AccountType,
     ) -> Result<Arc<Self>, SessionError> {
         Self::read_card_account(authorization, network, account, account_type, None)
+    }
+
+    #[uniffi::constructor]
+    pub fn new_card_profile(
+        tap: Arc<CardTapAuthorization>,
+        account: crate::PublicWalletAccount,
+        model: crate::CardModel,
+        expected_identity: Vec<u8>,
+    ) -> Result<Arc<Self>, SessionError> {
+        let (authorization, identity, pin) = tap.take()?;
+        let result = (|| {
+            if !identity.matches_registered(model, &expected_identity) {
+                return Err(SessionError::InvalidCardIdentity);
+            }
+            let wallet = crate::public_wallet::restore_current(&account)?;
+            let types = card_account_types(model, authorization.signer.as_ref());
+            if !types.contains(&account.account_type) {
+                return Err(SessionError::InvalidAccount);
+            }
+            wallet
+                .verify_backend(authorization.signer.as_ref())
+                .map_err(map_card_wallet_error)?;
+            Ok((wallet, types))
+        })();
+        authorization.close(true);
+        let (wallet, account_types) = result?;
+        Ok(Arc::new(Self {
+            id: crate::signing::next_session_id()?,
+            revision: std::sync::atomic::AtomicU64::new(0),
+            state: Mutex::new(Some(WalletState {
+                account_types,
+                backend: SessionBackend::Card(CardBackend::locked(identity, pin)),
+                wallet,
+                active: None,
+                running: false,
+                tx_guard: SessionTxGuard::new(),
+            })),
+        }))
     }
 }
 
@@ -577,15 +663,7 @@ impl WalletSession {
     pub fn find_address(&self, scanned: String) -> Result<Option<AddressMatch>, SessionError> {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
-        Ok(match state.wallet.find_address(&scanned)? {
-            AddressLookup::Found { chain, index } => Some(AddressMatch {
-                chain: chain.into(),
-                index,
-                path: state.wallet.key_path(chain, index)?.to_string(),
-                address: state.wallet.address(chain, index)?.to_string(),
-            }),
-            AddressLookup::NotFound => None,
-        })
+        crate::public_wallet::find_address(&state.wallet, &scanned)
     }
     pub fn end_session(&self) {
         let _ = self.terminate(None);

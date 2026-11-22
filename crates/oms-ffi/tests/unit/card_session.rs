@@ -447,6 +447,108 @@ fn first_tap_reads_the_selected_multisig_account_and_closes_the_channel() {
 }
 
 #[test]
+fn saved_card_profile_requires_the_locked_identity_and_complete_account() {
+    let seed = TestSeedSigner::new();
+    let (original, _) = card_wallet_with_session_pin(&seed, None);
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+    for (signer, key, expected) in [
+        (
+            Arc::new(TestSeedSigner::new()) as Arc<dyn Signer>,
+            TEST_AUTHENTIKEY.to_vec(),
+            None,
+        ),
+        (
+            Arc::new(TestSeedSigner::with_passphrase(b"other")) as Arc<dyn Signer>,
+            TEST_AUTHENTIKEY.to_vec(),
+            Some(crate::SessionError::CardWalletMismatch),
+        ),
+        (
+            Arc::new(DecoyAccountSigner {
+                inner: TestSeedSigner::new(),
+                decoy: TestSeedSigner::with_passphrase(b"other"),
+                lie: AccountLie::ChainCode,
+            }) as Arc<dyn Signer>,
+            TEST_AUTHENTIKEY.to_vec(),
+            Some(crate::SessionError::CardWalletMismatch),
+        ),
+        (
+            Arc::new(TestSeedSigner::new()) as Arc<dyn Signer>,
+            vec![0; 33],
+            Some(crate::SessionError::InvalidCardIdentity),
+        ),
+    ] {
+        let state = Arc::new(ProbeState::default());
+        let auth = CardAuthorization::new(
+            signer,
+            CardChannelAdapter::new(Box::new(ProbeChannel(state.clone()))),
+            || {},
+        );
+        let tap = crate::CardTapAuthorization::from_authorization_for_test(auth, TEST_AUTHENTIKEY);
+        let result = WalletSession::new_card_profile(
+            tap,
+            profile.clone(),
+            crate::CardModel::SatochipV0_12,
+            key,
+        );
+        assert_eq!(result.as_ref().err(), expected.as_ref());
+        assert!(state.closed.load(Ordering::SeqCst));
+        if let Ok(wallet) = result {
+            assert_eq!(wallet.confirmed_profile_account().unwrap(), profile);
+            wallet.end_session();
+        }
+    }
+}
+
+#[test]
+fn saved_keycard_profile_rejects_unknown_identity_and_changed_chain_code() {
+    let seed = TestSeedSigner::new();
+    let (original, _) = card_wallet_with_session_pin(&seed, None);
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+    for (unknown, changed, expected) in [
+        (false, false, None),
+        (true, false, Some(crate::SessionError::InvalidCardIdentity)),
+        (false, true, Some(crate::SessionError::CardWalletMismatch)),
+    ] {
+        let signer: Arc<dyn Signer> = if changed {
+            Arc::new(DecoyAccountSigner {
+                inner: TestSeedSigner::new(),
+                decoy: TestSeedSigner::with_passphrase(b"other"),
+                lie: AccountLie::ChainCode,
+            })
+        } else {
+            Arc::new(TestSeedSigner::new())
+        };
+        let (state, adapter) = probe_adapter();
+        let pin = PendingCardPin::new_for_model(b"123456".to_vec(), crate::CardModel::Keycard4)
+            .unwrap()
+            .take()
+            .unwrap();
+        let tap = crate::CardTapAuthorization::verified(
+            CardAuthorization::new(signer, adapter, || {}),
+            crate::card_family::CardIdentity::Keycard4 {
+                key: TEST_AUTHENTIKEY,
+                unknown,
+            },
+            pin,
+        );
+        let result = WalletSession::new_card_profile(
+            tap,
+            profile.clone(),
+            crate::CardModel::Keycard4,
+            TEST_AUTHENTIKEY.to_vec(),
+        );
+        assert_eq!(result.as_ref().err(), expected.as_ref());
+        assert!(state.closed.load(Ordering::SeqCst));
+        if let Ok(wallet) = result {
+            assert_eq!(wallet.has_card_session_pin(), Ok(true));
+            wallet.end_session();
+        }
+    }
+}
+
+#[test]
 fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
     let signer = Arc::new(TestSeedSigner::new());
     let path = bip84_account_path(Network::Signet, 0).expect("account path");
@@ -2454,7 +2556,8 @@ fn expected_session_pin_retention(error: &crate::SessionError) -> bool {
         | CardPinRejected
         | CardPinBlocked
         | CardSecurityFailure
-        | CardWalletMismatch => false,
+        | CardWalletMismatch
+        | WalletAccountMismatch => false,
     }
 }
 

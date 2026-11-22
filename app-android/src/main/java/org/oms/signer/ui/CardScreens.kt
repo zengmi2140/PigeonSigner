@@ -240,7 +240,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         Page(foot = {
             Primary("重新贴卡", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::retryCardProbeTap)
-            if (!state.keycardVerifyOnly && !state.keycardRecovering) {
+            if (!state.savedProfile && !state.keycardVerifyOnly && !state.keycardRecovering) {
                 Quiet("手动选择卡型 / 版本", enabled = !state.busy, onClick = session::showCardVersionFallback)
             }
             Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
@@ -248,7 +248,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             BigMark(Mark.ALERT)
             Title("未能自动识别卡片")
             Sub(state.cardMessage ?: "未检测到受支持的 Satochip 或 Keycard 芯片应用，请确认卡片放稳后重试。")
-            if (!state.keycardVerifyOnly && !state.keycardRecovering) {
+            if (!state.savedProfile && !state.keycardVerifyOnly && !state.keycardRecovering) {
                 Tiny("如果自动识别持续失败，可点击下方「手动选择卡型 / 版本」指定协议继续。")
             }
         }
@@ -266,7 +266,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     val unregisteredWalletCard = !verifyOnly && !state.keycardRecovering &&
         (state.keycardCanAcceptRisk || satochip012Unregistered)
     val wizard = !verifyOnly && !state.keycardRecovering
-    Page(centerBody = state.cardWaitingForTap, head = if (wizard) ({ CardTapStepProgress(1) }) else null, foot = {
+    Page(centerBody = state.cardWaitingForTap, head = if (wizard && !state.savedProfile) ({ CardTapStepProgress(1) }) else null, foot = {
         if (canConfirm) {
             Primary("下一步：选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::confirmCardIdentity)
@@ -450,7 +450,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             onCancel = session::cancelCardIdentityFlow,
             onDisposeCancel = session::cancelPendingCardPin,
             submitEnabled = nfcReady,
-            head = if (firstUse) ({ CardTapStepProgress(3) }) else null,
+            head = if (firstUse && !state.savedProfile) ({ CardTapStepProgress(3) }) else null,
             notice = {
                 Context()
                 if (!firstUse && !state.cardMode && model != CardModel.KEYCARD4)

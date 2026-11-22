@@ -156,6 +156,22 @@ fn public_multisig_reviews_a_core_psbt_without_a_signer() {
     // checksums differ, so compare the payload only against the Core vector.
     let address = wallet.address(AddressChain::Receive, 0).unwrap();
     assert_eq!(address[..address.len() - 6], receive[..receive.len() - 6]);
+    for chain in [AddressChain::Receive, AddressChain::Change] {
+        for index in [0, 199] {
+            let address = wallet.address(chain, index).unwrap();
+            let found = wallet
+                .find_address(format!("bitcoin:{address}?amount=1"))
+                .unwrap()
+                .unwrap();
+            assert_eq!((found.chain, found.index), (chain, index));
+        }
+        let outside = wallet.address(chain, 200).unwrap();
+        assert_eq!(wallet.find_address(outside).unwrap(), None);
+    }
+    assert_eq!(
+        wallet.find_address("invalid".into()),
+        Err(SessionError::InvalidAddress)
+    );
     let psbt = case["psbt"].as_str().unwrap().as_bytes().to_vec();
     let review = wallet.review(psbt, true).unwrap();
     assert_eq!(review.session_id, 0);

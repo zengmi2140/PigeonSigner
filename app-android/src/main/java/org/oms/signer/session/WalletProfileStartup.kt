@@ -59,6 +59,28 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
         }
     }
 
+    suspend fun rename(id: java.util.UUID, name: String) = change { registry.rename(id, name) }
+    suspend fun delete(id: java.util.UUID) = change { registry.delete(id) }
+    suspend fun updateMultisigDescriptor(id: java.util.UUID, descriptor: String) =
+        change { registry.updateMultisigDescriptor(id, descriptor) }
+
+    private suspend fun change(operation: suspend () -> List<WalletProfile>) {
+        check(state.value.stage == WalletProfileStage.Open)
+        val previous = state.value
+        try {
+            val result = operation()
+            if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Open, result)
+        } catch (cancelled: CancellationException) {
+            if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
+            throw cancelled
+        } catch (error: WalletProfileAuthException) {
+            throw error
+        } catch (error: Exception) {
+            if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+            throw error
+        }
+    }
+
     fun skip(): Boolean {
         if (state.value.stage !in setOf(WalletProfileStage.Locked, WalletProfileStage.Failed, WalletProfileStage.Temporary)) {
             return false

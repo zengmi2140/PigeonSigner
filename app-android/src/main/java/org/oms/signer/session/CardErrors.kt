@@ -16,6 +16,7 @@ enum class HostError {
     INVALID_CARD_IDENTITY,
     INVALID_PIN,
     FINGERPRINT_MISMATCH,
+    WALLET_ACCOUNT_MISMATCH,
     CARD_APPLET_UNAVAILABLE,
     CARD_UNINITIALIZED,
     CARD_UNSUPPORTED_VERSION,
@@ -42,6 +43,7 @@ internal fun hostErrorFor(failure: Exception, cardContext: Boolean): HostError =
     is SessionException.InvalidPin -> HostError.INVALID_PIN
     is SessionException.FingerprintMismatch ->
         if (cardContext) HostError.CARD_WALLET_MISMATCH else HostError.FINGERPRINT_MISMATCH
+    is SessionException.WalletAccountMismatch -> HostError.WALLET_ACCOUNT_MISMATCH
     is SessionException.CardAppletUnavailable -> HostError.CARD_APPLET_UNAVAILABLE
     is SessionException.CardUninitialized -> HostError.CARD_UNINITIALIZED
     is SessionException.CardUnsupportedVersion -> HostError.CARD_UNSUPPORTED_VERSION
@@ -112,6 +114,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
         "PIN 码格式有误，输入已清除；请输入 6 位数字。"
         else "PIN 码格式有误，输入已清除；请输入 4 到 16 位数字。"
     HostError.FINGERPRINT_MISMATCH -> "钱包指纹与预期不符，未建立钱包。请核对助记词备份后重试。"
+    HostError.WALLET_ACCOUNT_MISMATCH -> "当前助记词或密码短语生成的账户与所选钱包不一致，无法签署此交易。"
     HostError.CARD_APPLET_UNAVAILABLE -> cardAppletUnavailableMessage(model)
     HostError.CARD_UNINITIALIZED -> if (model == CardModel.KEYCARD4)
         "这张 Keycard 还没有创建钱包，本次未发送 PIN 码。请先前往「卡片工具 → 初始化新卡」设置钱包。"
@@ -125,7 +128,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
     HostError.CARD_REAUTHORIZATION_REQUIRED -> "当前操作需要重新验证卡片。请再次贴卡并输入 PIN 码。"
     HostError.CARD_CHANNEL_FAILED -> "卡片移开太快或通信超时，连接已关闭。请确认卡片放稳后重新贴卡；如无自动记住 PIN 码，需重新输入。"
     HostError.CARD_SECURITY_FAILURE -> "卡片响应或签名校验异常，连接已安全关闭。为保护通信安全，不展示底层细节；请退出会话并核查卡片。"
-    HostError.CARD_WALLET_MISMATCH -> "卡片内的钱包账户与本次已确认的钱包不一致，操作已拦截。请核对钱包记录。"
+    HostError.CARD_WALLET_MISMATCH -> "当前卡片返回的账户与所选钱包不一致，无法签署此交易。"
     HostError.CARD_AUTHORIZATION -> "卡片授权未通过，连接已关闭。请确认使用的是本次会话的同一张卡。"
     HostError.SESSION_ENDED -> "当前钱包会话已结束，请返回首页重新开始。"
     HostError.INTERNAL -> "操作未成功。请返回重试，若持续出现请退出当前会话后重试。"

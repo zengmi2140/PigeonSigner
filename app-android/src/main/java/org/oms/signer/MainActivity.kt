@@ -111,9 +111,12 @@ open class MainActivity : ComponentActivity() {
     private var walletProfiles: WalletProfileStartup? = null
     private var walletProfileJob: Job? = null
     private var enrollmentPolicy: String? = null
+    private var selectedProfile: WalletEnrollmentResult? = null
     private var pendingEnrollment by mutableStateOf<WalletEnrollmentResult?>(null)
     private var enrollmentSaveError by mutableStateOf<String?>(null)
     private var enrollmentSaving by mutableStateOf(false)
+    private var profileEditBusy by mutableStateOf(false)
+    private var profileEditError by mutableStateOf<String?>(null)
     private var enrollmentId: UUID? = null
     private lateinit var cardRegistry: KeycardRegistry
     private class WalletCredentialRequest(val complete: (DeviceAuthResult) -> Unit) {
@@ -195,12 +198,13 @@ open class MainActivity : ComponentActivity() {
             SessionAction.CARD_SIGN,
             SessionAction.ADD_CARD,
             SessionAction.TEMP_CARD,
+            SessionAction.PROFILE_CARD,
             SessionAction.CARD_INIT,
             SessionAction.CARD_RESET,
             SessionAction.KEYCARD_REGISTRY,
             SessionAction.KEYCARD_OTHER,
         )
-        val seedAction = action == SessionAction.IMPORT || action == SessionAction.ADD_SEED
+        val seedAction = action == SessionAction.IMPORT || action == SessionAction.ADD_SEED || action == SessionAction.PROFILE_SEED
         if (seedAction && modelCode != -1) return false
         if (!seedAction && !autoCrossFamily && model == null) return false
         if (modelCode != -1 && model == null) return false
@@ -220,6 +224,17 @@ open class MainActivity : ComponentActivity() {
         if (action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD) {
             try { enrollmentPolicy = readEnrollmentPolicy(parent) }
             catch (_: Exception) {
+                runCatching { parent.unlinkToDeath(death, 0) }
+                return false
+            }
+        }
+        if (action == SessionAction.PROFILE_SEED || action == SessionAction.PROFILE_CARD) {
+            try {
+                selectedProfile = readSelectedProfile(parent).also {
+                    check(it.validate(network) && !it.initializedCard)
+                    check((it.binding is org.oms.signer.session.WalletSignerBinding.BoundCard) == (action == SessionAction.PROFILE_CARD))
+                }
+            } catch (_: Exception) {
                 runCatching { parent.unlinkToDeath(death, 0) }
                 return false
             }
@@ -310,6 +325,48 @@ open class MainActivity : ComponentActivity() {
         pendingEnrollment = null
         enrollmentSaveError = null
         enrollmentId = null
+    }
+
+    private fun editWalletProfile(id: UUID, operation: suspend (WalletProfileStartup) -> Unit) {
+        val startup = walletProfiles ?: return
+        if (!canAccessWalletProfiles() || !resumed || !hasWindowFocus() || walletProfileJob?.isActive == true ||
+            startup.state.value.stage != WalletProfileStage.Open || startup.state.value.profiles.none { it.profileId == id }) return
+        profileEditBusy = true
+        profileEditError = null
+        walletProfileJob = lifecycleScope.launch {
+            try {
+                operation(startup)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: WalletProfileAuthException) {
+                profileEditError = if (failure.result == DeviceAuthResult.CANCELLED) "认证已取消，钱包档案未修改。"
+                    else "无法完成系统认证，请检查锁屏设置后重试。"
+            } catch (_: Exception) {
+                profileEditError = "无法更新钱包档案，请检查存储后重试。"
+            } finally {
+                profileEditBusy = false
+            }
+        }
+    }
+
+    private fun launchSavedWallet(profile: WalletProfile) {
+        val startup = walletProfiles ?: return
+        if (!canAccessWalletProfiles() || profileEditBusy || walletProfileJob?.isActive == true ||
+            startup.state.value.stage != WalletProfileStage.Open ||
+            startup.state.value.profiles.singleOrNull { it.profileId == profile.profileId } != profile) return
+        val selection = WalletEnrollmentResult(profile.account, profile.signerBinding)
+        if (!selection.validate(profile.account.network)) return
+        val binding = profile.signerBinding
+        if (binding is org.oms.signer.session.WalletSignerBinding.BoundCard &&
+            runCatching { cardRegistry.readAll().none {
+                it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+            } }.getOrDefault(true)) {
+            profileEditError = "无法读取绑定的卡片记录，请先检查已登记卡片。"
+            return
+        }
+        profileEditError = null
+        launchWorkbenchSession(if (binding is org.oms.signer.session.WalletSignerBinding.BoundCard)
+            SessionAction.PROFILE_CARD else SessionAction.PROFILE_SEED, profile.account.network, null, selection)
     }
 
     private fun acceptEnrollment(result: WalletEnrollmentResult) {
@@ -463,14 +520,16 @@ open class MainActivity : ComponentActivity() {
         try {
             session.configureEnrollment(action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD,
                 action == SessionAction.TEMP_CARD, enrollmentPolicy)
+            selectedProfile?.let(session::configureSelectedProfile)
         } catch (_: Exception) {
             session.endSession(internalError = true)
             return
         } finally {
             enrollmentPolicy = null
+            selectedProfile = null
         }
         val explicitModel = sessionModel
-        if (action !in setOf(SessionAction.IMPORT, SessionAction.ADD_SEED, SessionAction.ADD_CARD, SessionAction.TEMP_CARD)) {
+        if (action !in setOf(SessionAction.IMPORT, SessionAction.ADD_SEED, SessionAction.ADD_CARD, SessionAction.TEMP_CARD, SessionAction.PROFILE_SEED, SessionAction.PROFILE_CARD)) {
             session.restoreCardActions(
                 model = explicitModel,
                 identified = explicitModel != null && action !in setOf(
@@ -480,8 +539,9 @@ open class MainActivity : ComponentActivity() {
         }
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
+            SessionAction.PROFILE_SEED -> session.beginImport()
             SessionAction.ADD_SEED -> session.beginSeedEnrollment()
-            SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)
+            SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD, SessionAction.PROFILE_CARD -> session.beginCardSign(explicitModel)
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
                 else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()
@@ -505,7 +565,7 @@ open class MainActivity : ComponentActivity() {
     private fun launchSession(action: SessionAction) =
         launchWorkbenchSession(action, session.state.value.homeNetwork, null)
 
-    private fun launchWorkbenchSession(action: SessionAction, network: AppNetwork, policy: String?) {
+    private fun launchWorkbenchSession(action: SessionAction, network: AppNetwork, policy: String?, profile: WalletEnrollmentResult? = null) {
         val stage = walletProfiles?.state?.value?.stage
         val enroll = action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD
         if (enroll && (stage !in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) || pendingEnrollment != null)) return
@@ -534,7 +594,7 @@ open class MainActivity : ComponentActivity() {
             SessionAction.KEYCARD_RESET -> session.selectedCardModel
             else -> null
         }
-        val gateway = SessionHandoff(handler, enrollmentAction = action, policy = policy, onClosing = { sessionClosing = true }) { result ->
+        val gateway = SessionHandoff(handler, enrollmentAction = action, policy = policy, profile = profile, onClosing = { sessionClosing = true }) { result ->
             handoff = null
             waitingForSession = false
             sessionClosing = false
@@ -767,7 +827,9 @@ open class MainActivity : ComponentActivity() {
                 startSession = if (sessionActivity) null else ::launchSession,
                 walletProfileState = profileState,
                 onWalletProfileAction = ::walletProfileAction,
-                startWorkbenchSession = if (sessionActivity) null else ::launchWorkbenchSession,
+                startWorkbenchSession = if (sessionActivity) null else { action, network, policy ->
+                    launchWorkbenchSession(action, network, policy)
+                },
                 pendingEnrollment = enrollment,
                 cardRecords = cardRecords,
                 enrollmentSaving = enrollmentSaving,
@@ -779,6 +841,12 @@ open class MainActivity : ComponentActivity() {
                         walletProfiles?.state?.value?.stage in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open) &&
                         candidate.validate(candidate.account.network)) acceptEnrollment(candidate)
                 },
+                profileEditBusy = profileEditBusy,
+                profileEditError = profileEditError,
+                onSignProfile = ::launchSavedWallet,
+                onRenameProfile = { id, name -> editWalletProfile(id) { it.rename(id, name) } },
+                onDeleteProfile = { id -> editWalletProfile(id) { it.delete(id) } },
+                onReplacePolicy = { id, descriptor -> editWalletProfile(id) { it.updateMultisigDescriptor(id, descriptor) } },
                 sessionWaiting = waitingForSession,
                 sessionClosing = sessionClosing,
                 sessionNotice = sessionNotice,

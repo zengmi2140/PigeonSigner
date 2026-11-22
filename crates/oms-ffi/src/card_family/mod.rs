@@ -46,6 +46,15 @@ impl CardIdentity {
             Self::Satochip { unknown, .. } | Self::Keycard4 { unknown, .. } => !unknown,
         }
     }
+
+    pub(crate) fn matches_registered(self, model: CardModel, expected: &[u8]) -> bool {
+        self.retains_pin()
+            && self.model() == model
+            && match self {
+                Self::Satochip { authentikey, .. } => authentikey.as_slice() == expected,
+                Self::Keycard4 { key, .. } => key.as_slice() == expected,
+            }
+    }
 }
 
 /// PIN format for a named card model.

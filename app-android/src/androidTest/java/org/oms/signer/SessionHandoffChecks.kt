@@ -43,6 +43,19 @@ internal fun checkSessionHandoffBinder(): String {
     check(runCatching { readEnrollmentPolicy(enrollment) }.isFailure)
     enrollment.revoke()
 
+    val profile = org.oms.signer.session.WalletEnrollmentResult(
+        org.oms.signer.bindings.PublicWalletAccount(
+            org.oms.signer.bindings.AppNetwork.SIGNET, org.oms.signer.bindings.AccountType.P2WPKH,
+            "m/84h/1h/0h", "64D6B690",
+            "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
+        org.oms.signer.session.WalletSignerBinding.SeedOnDemand,
+    )
+    val selected = SessionHandoff(handler, enrollmentAction = SessionAction.PROFILE_SEED, profile = profile, onDeath = {})
+    check(registerSession(selected, SessionLifetime(handler) {}))
+    check(readSelectedProfile(selected) == profile)
+    check(runCatching { readSelectedProfile(selected) }.isFailure)
+    selected.revoke()
+
     val abandoned = SessionHandoff(handler, onClosing = {}, onDeath = {})
     check(abandoned.revokeIfUnregistered())
     check(!abandoned.revokeIfUnregistered())

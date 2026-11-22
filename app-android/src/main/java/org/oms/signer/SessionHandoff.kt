@@ -21,8 +21,8 @@ import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.CardEntryAction
 
-/** Values passed between the public entry and a fresh session contain no wallet data. */
-internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_SEED, ADD_CARD, TEMP_CARD }
+/** The session action contains no secrets; selected public profiles travel only through the binder. */
+internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_SEED, ADD_CARD, TEMP_CARD, PROFILE_SEED, PROFILE_CARD }
 
 /** Cross-family entry actions; [HANDOFF_MODEL] may be -1 when auto-detection settles the model. */
 internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
@@ -44,6 +44,7 @@ private const val COMPLETE = IBinder.FIRST_CALL_TRANSACTION + 1
 private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2
 private const val CLOSING = IBinder.FIRST_CALL_TRANSACTION + 3
 private const val ENROLLMENT_POLICY = IBinder.FIRST_CALL_TRANSACTION + 4
+private const val SELECTED_PROFILE = IBinder.FIRST_CALL_TRANSACTION + 5
 private const val MAX_RESULT_PARCEL = 8192
 
 internal fun Context.sessionProcessRunning(): Boolean {
@@ -71,6 +72,7 @@ internal class SessionHandoff(
     private val handler: Handler,
     private val enrollmentAction: SessionAction? = null,
     private val policy: String? = null,
+    private val profile: WalletEnrollmentResult? = null,
     private val onClosing: () -> Unit = {},
     private val onDeath: (SessionResult?) -> Unit,
 ) : Binder() {
@@ -81,6 +83,7 @@ internal class SessionHandoff(
     private var remote: IBinder? = null
     private var result: SessionResult? = null
     private var policyDelivered = false
+    private var profileDelivered = false
 
     private val death = IBinder.DeathRecipient {
         synchronized(lock) {
@@ -152,6 +155,13 @@ internal class SessionHandoff(
                 policyDelivered = true
                 reply.writeNoException()
                 reply.writeString(policy)
+                true
+            }
+            SELECTED_PROFILE -> synchronized(lock) {
+                if (!registered || revoked || dead || profileDelivered || reply == null || profile == null) return false
+                profileDelivered = true
+                reply.writeNoException()
+                reply.writeEnrollment(profile)
                 true
             }
             CLOSING -> {
@@ -227,6 +237,20 @@ internal fun readEnrollmentPolicy(parent: IBinder): String? {
         check(parent.transact(ENROLLMENT_POLICY, data, reply, 0))
         reply.readException()
         reply.readString()?.also { check(it.length in 1..MAX_ENROLLMENT_POLICY) }
+    } finally {
+        data.recycle()
+        reply.recycle()
+    }
+}
+
+internal fun readSelectedProfile(parent: IBinder): WalletEnrollmentResult {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        check(parent.transact(SELECTED_PROFILE, data, reply, 0))
+        reply.readException()
+        check(reply.dataAvail() in 20..MAX_RESULT_PARCEL)
+        reply.readEnrollment().also { check(reply.dataAvail() == 0) }
     } finally {
         data.recycle()
         reply.recycle()

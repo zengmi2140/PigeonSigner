@@ -119,7 +119,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             ) {
                 Text("钱包指纹", Modifier.weight(1f), color = Color(0xffb7c2d2), fontSize = 12.sp)
                 Text(
-                    if (state.cardMode) cardSessionLabel(session.selectedCardModel) else "临时使用",
+                    if (state.cardMode) cardSessionLabel(session.selectedCardModel) else if (state.savedProfile) "已保存钱包" else "临时使用",
                     Modifier.weight(1f),
                     color = Color(0xffb7c2d2),
                     fontSize = 12.sp,
@@ -144,13 +144,13 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
         Column {
             if (wallet.accountType.isMultisig) {
                 ListRow(IconKind.QR, "导出多签公钥", "出示二维码，在观察钱包组建多签钱包", enabled = !state.busy, onClick = session::showAccountQr)
-                ListRow(IconKind.QR, "导入描述符", "扫描并确认多签钱包完整配置", enabled = !state.busy, onClick = session::showMultisigScanner)
+                if (!state.savedProfile) ListRow(IconKind.QR, "导入描述符", "扫描并确认多签钱包完整配置", enabled = !state.busy, onClick = session::showMultisigScanner)
                 if (!policyRequired) ListRow(IconKind.LIST, "显示钱包地址", "查看地址或扫码核验属于本钱包", enabled = !state.busy, onClick = session::showAddress)
             } else {
                 ListRow(IconKind.LIST, "收款地址", "收款前查看或扫码核验地址是否属于你", enabled = !state.busy, onClick = session::showAddress)
                 ListRow(IconKind.QR, "导出账户", "出示二维码，连接到 Sparrow、BlueWallet 等观察钱包", enabled = !state.busy, onClick = session::showAccountQr)
             }
-            if (!wallet.accountType.isMultisig) {
+            if (!wallet.accountType.isMultisig && !state.savedProfile) {
                 ListRow(IconKind.SETTINGS, "账户设置",
                     "账户 #${wallet.account} · ${accountTypeName(wallet.accountType)}",
                     enabled = !state.busy, onClick = session::showAccountSettings)
@@ -356,6 +356,12 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
 
 @Composable internal fun AccountExportScreen(state: HostState, session: SessionController, visible: Boolean) {
     val data = state.accountExport ?: return
+    Page(spacing = 6.dp, foot = { Ghost("完成", onClick = session::returnToWallet) }) {
+        AccountExportContent(data, visible && state.foreground)
+    }
+}
+
+@Composable internal fun AccountExportContent(data: org.oms.signer.bindings.AccountExportView, visible: Boolean) {
     var mode by remember(data) { mutableStateOf(AccountExportMode.UR_ACCOUNT) }
     var density by remember(data) { mutableStateOf(30) }
     var interval by remember(data) { mutableStateOf(200L) }
@@ -370,14 +376,14 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
         }
     }
     val urType = if (mode == AccountExportMode.UR_HDKEY) "crypto-hdkey" else "crypto-account"
-    Page(spacing = 6.dp, foot = { Ghost("完成", onClick = session::returnToWallet) }) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val height = qrSize(320.dp * LocalDensity.current.fontScale)
         Segmented(listOf("通用动态码", "纯公钥码", "单张文本码"), mode.ordinal) {
             mode = AccountExportMode.entries[it]; paused = false
         }
         PigeonMessenger("信鸽正在送信")
         if (failed) Sub("二维码生成失败，请返回钱包后重试。")
-        else if (visible && state.foreground) {
+        else if (visible) {
             AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 QrPlayer(urType, cbor, if (mode == AccountExportMode.TEXT) data.text else null,
                     density, paused, interval, onFrame = {}, onFailure = { failed = true }, height = height)

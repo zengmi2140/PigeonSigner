@@ -212,6 +212,7 @@ pub enum SessionError {
     NotSeedQr,
     DecoderFailure,
     FingerprintMismatch,
+    WalletAccountMismatch,
     InvalidAccount,
     InvalidAddress,
     InvalidCardIdentity,

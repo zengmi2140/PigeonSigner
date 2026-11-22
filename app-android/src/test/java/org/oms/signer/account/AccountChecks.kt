@@ -122,6 +122,15 @@ fun main()=runBlocking {
             check(host.state.value.wallet?.accountType==kind)
             host.showAccountQr();idle();val value=checkNotNull(host.state.value.accountExport)
             check(value.text==expectedText && hex(value.publicKey)==publicKey && hex(value.chainCode)==chainCode && hex(value.parentFingerprint)==parent && hex(value.fingerprint)==fp)
+            val field = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
+            val session = field.get(host) as WalletSession
+            PublicWallet.restore(session.confirmedProfileAccount()).use { public ->
+                val restoredExport = public.exportAccount()
+                check(restoredExport.text == expectedText && accountCbor(restoredExport).contentEquals(accountCbor(value)))
+                check(hdkeyCbor(restoredExport).contentEquals(hdkeyCbor(value)))
+                check(public.address(AddressChain.RECEIVE, 0u) == receive[0])
+                check(public.address(AddressChain.CHANGE, 0u) == change[0])
+            }
             check(value.depth==3.toUByte() && value.purpose==purpose.toUInt())
             val recovered=com.sparrowwallet.hummingbird.UR("crypto-account",accountCbor(value)).decodeFromRegistry() as CryptoAccount
             val expressions=when(kind){AccountType.P2PKH->listOf(ScriptExpression.PUBLIC_KEY_HASH);AccountType.P2SH_P2WPKH->listOf(ScriptExpression.SCRIPT_HASH,ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2WPKH->listOf(ScriptExpression.WITNESS_PUBLIC_KEY_HASH);AccountType.P2TR->listOf(ScriptExpression.TAPROOT);else->error("single-signature fixture")}
@@ -292,6 +301,19 @@ fun main()=runBlocking {
             host.publicScanResult(scanned)
             idle()
             check(host.state.value.page == HostPage.POLICY_REVIEW)
+            host.confirmMultisig(); idle()
+            val field = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
+            val session = field.get(host) as WalletSession
+            PublicWallet.restore(session.confirmedProfileAccount()).use { public ->
+                val restoredExport = public.exportAccount()
+                check(restoredExport.text == nativeCosigner)
+                check(accountCbor(restoredExport).contentEquals(accountCbor(nativeExport)))
+                check(hdkeyCbor(restoredExport).contentEquals(hdkeyCbor(nativeExport)))
+                check(public.address(AddressChain.RECEIVE, 0u) == inspected.firstAddress)
+                val change = public.address(AddressChain.CHANGE, 199u)
+                check(public.findAddress("bitcoin:$change?amount=1")?.let { it.chain == AddressChain.CHANGE && it.index == 199u } == true)
+                check(public.findAddress(public.address(AddressChain.CHANGE, 200u)) == null)
+            }
         }
         // Reload p2sh-multisig cleanly to confirm remaining original assertions
         restartWallet(AppNetwork.SIGNET)

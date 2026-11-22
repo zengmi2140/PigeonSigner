@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import org.oms.signer.session.defaultCardPrefix
 import org.oms.signer.session.matchProfiles
 import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.validWalletName
+import java.util.UUID
 
 private enum class WorkbenchPage { HOME, ADD, TEMPORARY, SCAN, POLICY_SCAN, POLICY_REVIEW, WALLET }
 
@@ -86,6 +88,12 @@ internal fun WalletWorkbench(
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
     offerEnrollment: (WalletEnrollmentResult) -> Unit,
+    profileEditBusy: Boolean,
+    profileEditError: String?,
+    onSignProfile: (WalletProfile) -> Unit,
+    onRenameProfile: (UUID, String) -> Unit,
+    onDeleteProfile: (UUID) -> Unit,
+    onReplacePolicy: (UUID, String) -> Unit,
 ) {
     val landing = if (temporaryOnly) WorkbenchPage.TEMPORARY else WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
@@ -93,7 +101,7 @@ internal fun WalletWorkbench(
     var choosePolicyNetwork by remember { mutableStateOf(false) }
     var policyNetwork by remember { mutableStateOf<AppNetwork?>(null) }
     var policy by remember { mutableStateOf<ImportedMultisigView?>(null) }
-    var selected by remember { mutableStateOf<WalletProfile?>(null) }
+    var selected by remember { mutableStateOf<UUID?>(null) }
     var readerError by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf(0) }
     var scanRevision by remember { mutableStateOf(0L) }
@@ -154,7 +162,7 @@ internal fun WalletWorkbench(
                         SubtleCard {
                             ListRow(IconKind.LIST, profile.name,
                                 "${profile.badge()} · ${accountTypeName(profile.scriptType)} · ${walletNetworkLabel(profile.account.network)} · ${profile.signerBinding.label(records)}") {
-                                selected = profile
+                                selected = profile.profileId
                                 page = WorkbenchPage.WALLET
                             }
                         }
@@ -286,17 +294,13 @@ internal fun WalletWorkbench(
                         }
                     }
                 }
-                WorkbenchPage.WALLET -> selected?.let { profile ->
-                    Page(foot = { Quiet("返回我的钱包", onClick = back) }) {
-                        Title(profile.name)
-                        SubtleCard {
-                            KeyValue("钱包指纹", profile.account.masterFingerprint)
-                            KeyValue("网络", walletNetworkLabel(profile.account.network), mono = false)
-                            KeyValue("脚本类型", accountTypeName(profile.scriptType), mono = false)
-                            KeyValue("派生路径", profile.account.derivationPath)
-                            KeyValue("签名介质", profile.signerBinding.label(records), mono = false)
-                        }
-                    }
+                WorkbenchPage.WALLET -> {
+                    val profile = profiles.singleOrNull { it.profileId == selected }
+                    if (profile == null) {
+                        LaunchedEffect(selected, profiles) { selected = null; page = landing }
+                    } else WalletDetail(profile, profile.signerBinding.label(records), visible, permission, session,
+                        profileEditBusy, profileEditError, requestCamera, openSettings, back, onSignProfile,
+                        onRenameProfile, onDeleteProfile, onReplacePolicy)
                 }
             }
         }

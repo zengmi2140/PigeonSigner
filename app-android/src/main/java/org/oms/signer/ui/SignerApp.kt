@@ -130,6 +130,12 @@ internal fun SignerApp(
     onSaveEnrollment: (String, String?) -> Unit = { _, _ -> },
     onCancelEnrollment: () -> Unit = {},
     onConfirmImportedEnrollment: (WalletEnrollmentResult) -> Unit = {},
+    profileEditBusy: Boolean = false,
+    profileEditError: String? = null,
+    onSignProfile: (org.oms.signer.session.WalletProfile) -> Unit = {},
+    onRenameProfile: (java.util.UUID, String) -> Unit = { _, _ -> },
+    onDeleteProfile: (java.util.UUID) -> Unit = {},
+    onReplacePolicy: (java.util.UUID, String) -> Unit = { _, _ -> },
     sessionWaiting: Boolean = false,
     sessionClosing: Boolean = false,
     sessionNotice: String? = null,
@@ -362,6 +368,7 @@ internal fun SignerApp(
                         visible && state.foreground && !sessionWaiting, cameraPermission, session,
                         requireNotNull(startWorkbenchSession), { onWalletProfileAction(WalletProfileAction.ReturnToUnlock) },
                         requestCamera, openSettings, onConfirmImportedEnrollment,
+                        profileEditBusy, profileEditError, onSignProfile, onRenameProfile, onDeleteProfile, onReplacePolicy,
                     )
                     profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                         WalletProfileGate(profileGate, onWalletProfileAction)
@@ -415,6 +422,10 @@ internal fun SignerApp(
                         HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
                         HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
                         HostPage.FINGERPRINT -> FingerprintConfirm(state, session)
+                        HostPage.PROFILE_VERIFY -> Page(centerBody = true) {
+                            Title("正在核对钱包账户")
+                            Sub("请稍候。")
+                        }
                         HostPage.ACCOUNT -> AccountScreen(state, session)
                         HostPage.POLICY_REVIEW -> MultisigReviewScreen(state, session)
                         HostPage.WALLET -> WalletScreen(state, session)
@@ -683,7 +694,9 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     val error = state.error ?: return
     val cardAction = cardErrorAction(error)
     Page(foot = {
-        if (cardAction == null) {
+        if (state.savedProfile && error == org.oms.signer.session.HostError.CARD_WALLET_MISMATCH) {
+            Primary("返回重试", enabled = !state.busy) { session.endSession() }
+        } else if (cardAction == null) {
             Primary("返回重试", enabled = !state.busy, onClick = session::dismissError)
             Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
         } else when (cardAction.kind) {

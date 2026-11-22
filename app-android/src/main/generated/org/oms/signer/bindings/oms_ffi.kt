@@ -902,6 +902,8 @@ external fun uniffi_oms_ffi_checksum_method_publicwallet_address(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_publicwallet_export_account(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_publicwallet_find_address(
+): Int
 external fun uniffi_oms_ffi_checksum_method_publicwallet_review(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_qrsession_next_encoded_part(
@@ -1058,6 +1060,8 @@ external fun uniffi_oms_ffi_checksum_method_seedentry_clear_words(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_confirm(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_confirm_profile(
+): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_confirm_with_type(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_end_import(
@@ -1195,6 +1199,8 @@ external fun uniffi_oms_ffi_checksum_constructor_seedentry_new(
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_candidate(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization(
+): Int
+external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_profile(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
 ): Int
@@ -1433,6 +1439,8 @@ external fun uniffi_oms_ffi_fn_method_publicwallet_address(`ptr`: Long,`chain`: 
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_publicwallet_export_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_publicwallet_find_address(`ptr`: Long,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_publicwallet_review(`ptr`: Long,`psbt`: RustBuffer.ByValue,`requireNonWitnessUtxo`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1651,6 +1659,8 @@ external fun uniffi_oms_ffi_fn_method_seedentry_clear_words(`ptr`: Long,uniffi_o
 ): Unit
 external fun uniffi_oms_ffi_fn_method_seedentry_confirm(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_method_seedentry_confirm_profile(`ptr`: Long,`account`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
 external fun uniffi_oms_ffi_fn_method_seedentry_confirm_with_type(`ptr`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,`kind`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_seedentry_end_import(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1698,6 +1708,8 @@ external fun uniffi_oms_ffi_fn_free_walletsession(`handle`: Long,uniffi_out_err:
 external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_candidate(`authorization`: Long,`network`: RustBuffer.ByValue,`account`: Int,`accountType`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authorization(`authorization`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_profile(`tap`: Long,`account`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_confirmed_profile_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -2130,6 +2142,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_publicwallet_export_account() != 26377) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_publicwallet_find_address() != 49819) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_publicwallet_review() != 8925) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2364,6 +2379,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_confirm() != 6480) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_seedentry_confirm_profile() != 54165) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_confirm_with_type() != 38229) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2569,6 +2587,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization() != 30767) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card_profile() != 7358) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardchannel_transmit() != 16213) {
@@ -9351,6 +9372,8 @@ public interface PublicWalletInterface {
 
     fun `exportAccount`(): AccountExportView
 
+    fun `findAddress`(`scanned`: kotlin.String): AddressMatch?
+
     /**
      * Returns display data only. Zero IDs cannot authorize a signing session.
      */
@@ -9477,6 +9500,20 @@ open class PublicWallet: Disposable, AutoCloseable, PublicWalletInterface
     UniffiLib.uniffi_oms_ffi_fn_method_publicwallet_export_account(
         it,
         _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `findAddress`(`scanned`: kotlin.String): AddressMatch? {
+            return FfiConverterOptionalTypeAddressMatch.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_publicwallet_find_address(
+        it,
+        FfiConverterString.lower(`scanned`),_status)
 }
     }
     )
@@ -10434,6 +10471,11 @@ public interface SeedEntryInterface {
 
     fun `confirm`(`fingerprint`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): WalletSession
 
+    /**
+     * Binds the signer to the already confirmed complete public policy.
+     */
+    fun `confirmProfile`(`account`: PublicWalletAccount): WalletSession
+
     fun `confirmWithType`(`fingerprint`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt, `kind`: AccountType): WalletSession
 
     fun `endImport`()
@@ -10611,6 +10653,23 @@ open class SeedEntry: Disposable, AutoCloseable, SeedEntryInterface
     UniffiLib.uniffi_oms_ffi_fn_method_seedentry_confirm(
         it,
         FfiConverterByteArray.lower(`fingerprint`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Binds the signer to the already confirmed complete public policy.
+     */
+    @Throws(SessionException::class)override fun `confirmProfile`(`account`: PublicWalletAccount): WalletSession {
+            return FfiConverterTypeWalletSession.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_seedentry_confirm_profile(
+        it,
+        FfiConverterTypePublicWalletAccount.lower(`account`),_status)
 }
     }
     )
@@ -11741,6 +11800,18 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
     UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authorization(
 
         FfiConverterTypeCardTapAuthorization.lower(`authorization`),FfiConverterByteArray.lower(`fingerprint`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    )
+    }
+
+
+
+    @Throws(SessionException::class) fun `newCardProfile`(`tap`: CardTapAuthorization, `account`: PublicWalletAccount, `model`: CardModel, `expectedIdentity`: kotlin.ByteArray): WalletSession {
+            return FfiConverterTypeWalletSession.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_new_card_profile(
+
+        FfiConverterTypeCardTapAuthorization.lower(`tap`),FfiConverterTypePublicWalletAccount.lower(`account`),FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`expectedIdentity`),_status)
 }
     )
     }
@@ -15431,6 +15502,12 @@ sealed class SessionException: kotlin.Exception() {
             get() = ""
     }
 
+    class WalletAccountMismatch(
+        ) : SessionException() {
+        override val message
+            get() = ""
+    }
+
     class InvalidAccount(
         ) : SessionException() {
         override val message
@@ -15607,34 +15684,35 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
             11 -> SessionException.NotSeedQr()
             12 -> SessionException.DecoderFailure()
             13 -> SessionException.FingerprintMismatch()
-            14 -> SessionException.InvalidAccount()
-            15 -> SessionException.InvalidAddress()
-            16 -> SessionException.InvalidCardIdentity()
-            17 -> SessionException.InvalidPin()
-            18 -> SessionException.PinMismatch()
-            19 -> SessionException.CardAuthorizationRequired()
-            20 -> SessionException.CardAuthorizationFailed()
-            21 -> SessionException.SessionEnded()
-            22 -> SessionException.ReviewRejected(
+            14 -> SessionException.WalletAccountMismatch()
+            15 -> SessionException.InvalidAccount()
+            16 -> SessionException.InvalidAddress()
+            17 -> SessionException.InvalidCardIdentity()
+            18 -> SessionException.InvalidPin()
+            19 -> SessionException.PinMismatch()
+            20 -> SessionException.CardAuthorizationRequired()
+            21 -> SessionException.CardAuthorizationFailed()
+            22 -> SessionException.SessionEnded()
+            23 -> SessionException.ReviewRejected(
                 FfiConverterString.read(buf),
                 FfiConverterString.read(buf),
                 )
-            23 -> SessionException.Internal()
-            24 -> SessionException.CardAppletUnavailable()
-            25 -> SessionException.CardUninitialized()
-            26 -> SessionException.CardAlreadyInitialized()
-            27 -> SessionException.CardWrongPin(
+            24 -> SessionException.Internal()
+            25 -> SessionException.CardAppletUnavailable()
+            26 -> SessionException.CardUninitialized()
+            27 -> SessionException.CardAlreadyInitialized()
+            28 -> SessionException.CardWrongPin(
                 FfiConverterUByte.read(buf),
                 )
-            28 -> SessionException.CardUnsupportedVersion()
-            29 -> SessionException.CardVersionMismatch()
-            30 -> SessionException.CardNfcDisabled()
-            31 -> SessionException.CardTwoFactorEnabled()
-            32 -> SessionException.CardPinRejected()
-            33 -> SessionException.CardPinBlocked()
-            34 -> SessionException.CardChannelFailed()
-            35 -> SessionException.CardSecurityFailure()
-            36 -> SessionException.CardWalletMismatch()
+            29 -> SessionException.CardUnsupportedVersion()
+            30 -> SessionException.CardVersionMismatch()
+            31 -> SessionException.CardNfcDisabled()
+            32 -> SessionException.CardTwoFactorEnabled()
+            33 -> SessionException.CardPinRejected()
+            34 -> SessionException.CardPinBlocked()
+            35 -> SessionException.CardChannelFailed()
+            36 -> SessionException.CardSecurityFailure()
+            37 -> SessionException.CardWalletMismatch()
             else -> throw RuntimeException("invalid error enum value, something is very wrong!!")
         }
     }
@@ -15690,6 +15768,10 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 4UL
             )
             is SessionException.FingerprintMismatch -> (
+                // Add the size for the Int that specifies the variant plus the size needed for all fields
+                4UL
+            )
+            is SessionException.WalletAccountMismatch -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
             )
@@ -15845,99 +15927,103 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
                 buf.putInt(13)
                 Unit
             }
-            is SessionException.InvalidAccount -> {
+            is SessionException.WalletAccountMismatch -> {
                 buf.putInt(14)
                 Unit
             }
-            is SessionException.InvalidAddress -> {
+            is SessionException.InvalidAccount -> {
                 buf.putInt(15)
                 Unit
             }
-            is SessionException.InvalidCardIdentity -> {
+            is SessionException.InvalidAddress -> {
                 buf.putInt(16)
                 Unit
             }
-            is SessionException.InvalidPin -> {
+            is SessionException.InvalidCardIdentity -> {
                 buf.putInt(17)
                 Unit
             }
-            is SessionException.PinMismatch -> {
+            is SessionException.InvalidPin -> {
                 buf.putInt(18)
                 Unit
             }
-            is SessionException.CardAuthorizationRequired -> {
+            is SessionException.PinMismatch -> {
                 buf.putInt(19)
                 Unit
             }
-            is SessionException.CardAuthorizationFailed -> {
+            is SessionException.CardAuthorizationRequired -> {
                 buf.putInt(20)
                 Unit
             }
-            is SessionException.SessionEnded -> {
+            is SessionException.CardAuthorizationFailed -> {
                 buf.putInt(21)
                 Unit
             }
-            is SessionException.ReviewRejected -> {
+            is SessionException.SessionEnded -> {
                 buf.putInt(22)
+                Unit
+            }
+            is SessionException.ReviewRejected -> {
+                buf.putInt(23)
                 FfiConverterString.write(value.`code`, buf)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
             is SessionException.Internal -> {
-                buf.putInt(23)
-                Unit
-            }
-            is SessionException.CardAppletUnavailable -> {
                 buf.putInt(24)
                 Unit
             }
-            is SessionException.CardUninitialized -> {
+            is SessionException.CardAppletUnavailable -> {
                 buf.putInt(25)
                 Unit
             }
-            is SessionException.CardAlreadyInitialized -> {
+            is SessionException.CardUninitialized -> {
                 buf.putInt(26)
                 Unit
             }
-            is SessionException.CardWrongPin -> {
+            is SessionException.CardAlreadyInitialized -> {
                 buf.putInt(27)
+                Unit
+            }
+            is SessionException.CardWrongPin -> {
+                buf.putInt(28)
                 FfiConverterUByte.write(value.`remaining`, buf)
                 Unit
             }
             is SessionException.CardUnsupportedVersion -> {
-                buf.putInt(28)
-                Unit
-            }
-            is SessionException.CardVersionMismatch -> {
                 buf.putInt(29)
                 Unit
             }
-            is SessionException.CardNfcDisabled -> {
+            is SessionException.CardVersionMismatch -> {
                 buf.putInt(30)
                 Unit
             }
-            is SessionException.CardTwoFactorEnabled -> {
+            is SessionException.CardNfcDisabled -> {
                 buf.putInt(31)
                 Unit
             }
-            is SessionException.CardPinRejected -> {
+            is SessionException.CardTwoFactorEnabled -> {
                 buf.putInt(32)
                 Unit
             }
-            is SessionException.CardPinBlocked -> {
+            is SessionException.CardPinRejected -> {
                 buf.putInt(33)
                 Unit
             }
-            is SessionException.CardChannelFailed -> {
+            is SessionException.CardPinBlocked -> {
                 buf.putInt(34)
                 Unit
             }
-            is SessionException.CardSecurityFailure -> {
+            is SessionException.CardChannelFailed -> {
                 buf.putInt(35)
                 Unit
             }
-            is SessionException.CardWalletMismatch -> {
+            is SessionException.CardSecurityFailure -> {
                 buf.putInt(36)
+                Unit
+            }
+            is SessionException.CardWalletMismatch -> {
+                buf.putInt(37)
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }

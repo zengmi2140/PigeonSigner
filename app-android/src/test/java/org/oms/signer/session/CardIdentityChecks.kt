@@ -348,6 +348,46 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         check(result.account.accountXpub == readback.accountXpub && result.account.accountType == AccountType.P2WPKH)
         check((result.binding as WalletSignerBinding.BoundCard).cardModel == model)
         check(registry.readAll().isEmpty())
+
+        val binding = result.binding
+        fun decode(hex: String) = ByteArray(hex.length / 2) { index -> hex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
+        registry.addFirstUseConfirmed(model, decode(binding.cardIdentityPublicKeyHex))
+        val selected = result.copy(initializedCard = false)
+        var profileExited = false
+        val profileHost = SessionController(true, dispatcher, { profileExited = true }, keycardRegistry = registry,
+            keycardPendingReset = MemoryPendingReset())
+        suspend fun profileIdle() = withTimeout(10000) { while (profileHost.state.value.busy) delay(1) }
+        profileHost.selectHomeNetwork(AppNetwork.BITCOIN)
+        profileHost.configureSelectedProfile(selected)
+        profileHost.beginCardSign()
+        profileHost.authorizeCardFirstUse(simulator.tap(), profileHost.state.value.cardAttemptToken)
+        profileIdle()
+        check(profileHost.state.value.keycardPinAllowed && profileHost.state.value.accountSelection == null) { profileHost.state.value }
+        check(profileHost.submitCardPin("123456".toByteArray()))
+        profileHost.authorizeCardFirstUse(simulator.tap(), profileHost.state.value.cardAttemptToken)
+        profileIdle()
+        check(profileHost.state.value.page == HostPage.PSBT_SCAN && profileHost.state.value.savedProfile) { profileHost.state.value }
+        check(profileHost.state.value.wallet?.path == result.account.derivationPath)
+        profileHost.endSession()
+        withTimeout(10000) { while (!profileExited) delay(1) }
+
+        val otherKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        check(!otherKey.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true))
+        registry.addFirstUseConfirmed(model, decode(otherKey))
+        var wrongExited = false
+        val wrongHost = SessionController(true, dispatcher, { wrongExited = true }, keycardRegistry = registry,
+            keycardPendingReset = MemoryPendingReset())
+        wrongHost.selectHomeNetwork(AppNetwork.BITCOIN)
+        wrongHost.configureSelectedProfile(selected.copy(binding = binding.copy(cardIdentityPublicKeyHex = otherKey)))
+        wrongHost.beginCardSign()
+        wrongHost.authorizeCardFirstUse(simulator.tap(), wrongHost.state.value.cardAttemptToken)
+        withTimeout(10000) { while (wrongHost.state.value.busy) delay(1) }
+        check(wrongHost.state.value.cardProbeFailed && !wrongHost.state.value.keycardPinAllowed)
+        wrongHost.showCardVersionFallback()
+        wrongHost.acceptUnregisteredSatochip012Fallback()
+        check(wrongHost.state.value.page == HostPage.CARD_FIRST_TAP && !wrongHost.state.value.keycardPinAllowed)
+        wrongHost.endSession()
+        withTimeout(10000) { while (!wrongExited) delay(1) }
         println("PASS: $model blank-card initialization, account readback, cleanup then default profile handoff")
     }
 }

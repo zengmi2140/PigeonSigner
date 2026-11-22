@@ -51,6 +51,14 @@ private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件；硬件卡
 
 fun main() {
     val models = listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)
+    check(hostErrorMessage(HostError.CARD_WALLET_MISMATCH, CardModel.KEYCARD4) ==
+        "当前卡片返回的账户与所选钱包不一致，无法签署此交易。")
+    check(hostErrorMessage(HostError.WALLET_ACCOUNT_MISMATCH, CardModel.KEYCARD4) ==
+        "当前助记词或密码短语生成的账户与所选钱包不一致，无法签署此交易。")
+    for (error in HostError.entries) for (model in CardModel.entries) {
+        val copy = hostErrorMessage(error, model)
+        check(listOf("胁迫", "隐藏钱包", "真钱包", "链码异常").none(copy::contains))
+    }
     for (model in models) {
         val info = cardModelInfo(model)
         check(supportsCardFactoryReset(model)) { "$model has a reset flow" }

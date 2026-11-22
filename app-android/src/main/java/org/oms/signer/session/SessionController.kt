@@ -88,7 +88,7 @@ data class BlankCardGuide(
 )
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED }
+enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED, PROFILE_VERIFY }
 internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
     started && visible && foreground && page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>, val fixedAccount: UInt? = null)
@@ -140,6 +140,7 @@ data class HostState(
     val homeNetwork: AppNetwork = DEFAULT_HOME_NETWORK,
     val enrollingWallet: Boolean = false,
     val temporaryCard: Boolean = false,
+    val savedProfile: Boolean = false,
     val enrollmentAccount: org.oms.signer.bindings.PublicWalletAccount? = null,
     val strictFeeVerification: Boolean = false,
     val busy: Boolean = false,
@@ -275,6 +276,8 @@ class SessionController(
             field = value
         }
     private var enrollmentPolicy: org.oms.signer.bindings.ImportedMultisigView? = null
+    @Volatile private var selectedProfile: WalletEnrollmentResult? = null
+    private var selectedAccountNumber: UInt = 0u
     private var seedEnrollmentSelection: Pair<UInt, AccountType>? = null
     private var confirmedEnrollment: WalletEnrollmentResult? = null
     private var completedEnrollment: WalletEnrollmentResult? = null
@@ -293,6 +296,14 @@ class SessionController(
     }
 
     internal fun hasImportedEnrollmentPolicy(): Boolean = enrollmentPolicy != null
+
+    internal fun configureSelectedProfile(profile: WalletEnrollmentResult) {
+        checkOwner()
+        check(!nativeSessionStarted && state.value.page == HostPage.HOME && profile.validate(state.value.homeNetwork))
+        selectedAccountNumber = org.oms.signer.bindings.PublicWallet.restore(profile.account).use { it.exportAccount().account }
+        selectedProfile = profile
+        update { it.copy(savedProfile = true) }
+    }
 
     internal fun beginSeedEnrollment() {
         if (enrollmentPolicy != null) {
@@ -700,6 +711,7 @@ class SessionController(
     /** Failure is the only route to the manual card-model page; the identify/probe view stays for retry. */
     fun showCardVersionFallback() {
         checkOwner()
+        if (selectedProfile != null) return
         val current = state.value
         val fromIdentify = current.page == HostPage.CARD_IDENTIFY &&
             current.cardIdentify?.identified == null && current.cardIdentify?.notice != null
@@ -2027,11 +2039,31 @@ class SessionController(
     /** Ownership transfers on entry, including rejection/busy/closing paths. */
     fun choosePassphrase(bytes: ByteArray) = submit(cleanup = { bytes.fill(0) }, work = {
         requireEntry().choosePassphraseClearing(bytes)
-    }, then = { seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) } }) { publicFingerprint ->
+    }, then = {
+        val profile = selectedProfile
+        if (profile != null) establishSeedProfile(profile)
+        else seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
+    }) { publicFingerprint ->
         clearInputBuffers()
         fingerprint = publicFingerprint
         val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
-        update { it.copy(page = HostPage.FINGERPRINT, fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
+        update { it.copy(page = if (selectedProfile == null) HostPage.FINGERPRINT else HostPage.PROFILE_VERIFY,
+            fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
+    }
+
+    private fun establishSeedProfile(profile: WalletEnrollmentResult) {
+        submit(work = {
+            val established = requireEntry().confirmProfile(profile.account)
+            wallet = established
+            entry?.close()
+            entry = null
+            val snapshot = established.snapshot()
+            Pair(snapshot, established.address(AddressChain.RECEIVE, 0u))
+        }, then = ::showPsbtScanner) { (snapshot, address) ->
+            if (checkWalletNetwork(snapshot)) update { it.copy(page = HostPage.WALLET, wallet = snapshot,
+                fingerprint = profile.account.masterFingerprint, receiveAddress = address, wordCount = 0,
+                cardMode = false, cardIdentityKey = null) }
+        }
     }
 
     fun confirmFingerprint() {
@@ -2062,6 +2094,7 @@ class SessionController(
 
     fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) {
         checkOwner()
+        if (selectedProfile != null) return
         if (!available() || requireSessionNetwork() == null) return
         if (account >= 0x80000000u || (accountType == AccountType.P2SH_MULTISIG && account != 0u)) {
             update { it.copy(error = HostError.INVALID_ACCOUNT) }
@@ -2151,6 +2184,7 @@ class SessionController(
 
     fun showMultisigScanner() {
         checkOwner()
+        if (selectedProfile != null) return
         if (available() && state.value.page == HostPage.WALLET && state.value.wallet?.accountType?.isMultisig == true) {
             update { it.copy(page = HostPage.POLICY_SCAN, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
         }
@@ -2182,6 +2216,7 @@ class SessionController(
 
     fun confirmMultisig() {
         checkOwner()
+        if (selectedProfile != null) return
         val preview = state.value.multisigPreview ?: return
         if (!available() || state.value.page != HostPage.POLICY_REVIEW) return
         submit(work = {
@@ -2260,6 +2295,7 @@ class SessionController(
 
     fun showAccountSettings() {
         checkOwner()
+        if (selectedProfile != null) return
         if (available() && state.value.page == HostPage.WALLET) update { it.copy(page = HostPage.ACCOUNT, editingAccount = true) }
     }
     fun keepAccount() {
@@ -2354,6 +2390,7 @@ class SessionController(
     /** Starts a card session; its first tap will lock the card identity for this session. */
     fun showCardFirstTap() {
         checkOwner()
+        if (selectedProfile != null) return
         val current = state.value
         val selectingCard = current.page == HostPage.ACCOUNT &&
             current.accountSelection?.returnPage == HostPage.CARD_ACTIONS
@@ -2376,6 +2413,7 @@ class SessionController(
      */
     fun beginCardSign(explicitModel: CardModel? = null) {
         checkOwner()
+        if (selectedProfile != null && explicitModel != null) return
         val current = state.value
         if (!available() || !cameraPermissionGranted || !current.connectivity.offline || wallet != null) return
         if (current.page !in setOf(
@@ -2613,6 +2651,7 @@ class SessionController(
 
     fun acceptUnregisteredSatochip012Fallback() {
         checkOwner()
+        if (selectedProfile != null) return
         val current = state.value
         if (!available() || current.page != HostPage.CARD_FIRST_TAP || current.keycardPinAllowed ||
             current.keycardRecovering || current.cardWaitingForTap || keycardVerifyOnly ||
@@ -2627,6 +2666,7 @@ class SessionController(
 
     private fun confirmProbe(acceptUnknownRisk: Boolean, afterRead: Boolean = false) {
         checkOwner()
+        if (selectedProfile != null && acceptUnknownRisk) return
         val current = state.value
         // The read has released its operation lock when this runs from its success callback.
         if (closing || !current.foreground || (current.busy && !afterRead) || current.page != HostPage.CARD_FIRST_TAP || current.keycardPinAllowed ||
@@ -2642,7 +2682,7 @@ class SessionController(
                 if (keycardMatchRegistry) {
                     // The signing entry keeps the confirmed handle open while the account is chosen.
                     update { it.copy(keycardPinAllowed = false, keycardCanAcceptRisk = false) }
-                    showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
+                    if (selectedProfile != null) selectSavedCardAccount() else showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
                 } else {
                     update { it.copy(keycardPinAllowed = true, keycardCanAcceptRisk = false) }
                 }
@@ -2659,12 +2699,19 @@ class SessionController(
             if (acceptUnknownRisk) probe.confirmUnknownRisk() else probe.confirm()
             keycardUnknownMode = acceptUnknownRisk
             update { it.copy(keycardPinAllowed = false, keycardCanAcceptRisk = false, satochipFirstUseFallback = false) }
-            showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
+            if (selectedProfile != null) selectSavedCardAccount() else showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
         } catch (_: SessionException) {
             clearKeycardProbe()
             update { it.copy(satochipIdentityStatus = null, keycardCanAcceptRisk = false,
                 cardMessage = "本次身份核验已失效，请返回后重新贴卡。") }
         }
+    }
+
+    private fun selectSavedCardAccount() {
+        val profile = selectedProfile ?: return
+        cardSetupAccount = selectedAccountNumber
+        cardSetupType = profile.account.accountType
+        update { it.copy(keycardPinAllowed = true, cardWaitingForTap = false, accountSelection = null) }
     }
 
     private fun useBackupWithoutRegistration(): Boolean {
@@ -3107,8 +3154,15 @@ class SessionController(
                 val probe = operations.withLock {
                     withContext(Dispatchers.Default) {
                         val registry = requireNotNull(keycardRegistry)
-                        val satochipRegistered = registry.readSatochip()
-                        val keycardRegistered = registry.read().map { it.key }
+                        val binding = selectedProfile?.binding as? WalletSignerBinding.BoundCard
+                        val records = registry.readAll()
+                        val selected = binding?.let { target -> records.single {
+                            it.model == target.cardModel && it.keyHex.equals(target.cardIdentityPublicKeyHex, ignoreCase = true)
+                        } }
+                        val satochipRegistered = if (selected == null) registry.readSatochip() else
+                            listOfNotNull(selected.takeIf { it.model != CardModel.KEYCARD4 }?.let { org.oms.signer.bindings.SatochipRegistration(it.model, it.key) })
+                        val keycardRegistered = if (selected == null) registry.read().map { it.key } else
+                            listOfNotNull(selected.takeIf { it.model == CardModel.KEYCARD4 }?.key)
                         CardChannelAdapter(channel).use { adapter ->
                             if (verifyOnly) CrossFamilyCardProbe.verifyOtherCard(adapter, satochipRegistered, keycardRegistered)
                             else CrossFamilyCardProbe.probeForSigning(adapter, satochipRegistered, keycardRegistered)
@@ -3141,6 +3195,13 @@ class SessionController(
             }
             val result = outcome.getOrThrow()
             val detectedModel = result.model()
+            val expected = selectedProfile?.binding as? WalletSignerBinding.BoundCard
+            if (expected != null && (detectedModel != expected.cardModel || result.readiness() == CardReadiness.UNINITIALIZED)) {
+                result.cancel(); result.close()
+                update { it.copy(cardWaitingForTap = false, cardProbeFailed = true,
+                    cardMessage = "卡片与所选钱包绑定的记录不一致，请重新贴卡。") }
+                return@launch
+            }
             cardModel = detectedModel
             cardVersionResolved = true
 
@@ -3187,6 +3248,12 @@ class SessionController(
                         cardMessage = "这张 Keycard 尚未写入卡片身份，暂无可核验的卡片记录。") }
                     return@launch
                 }
+                if (expected != null && probe.status() != KeycardIdentityStatus.REGISTERED) {
+                    probe.cancel(); probe.close()
+                    update { it.copy(cardWaitingForTap = false, cardProbeFailed = true,
+                        cardMessage = "卡片与所选钱包绑定的记录不一致，请重新贴卡。") }
+                    return@launch
+                }
                 val key = probe.identityPublicKey()
                 val matched = if (probe.status() == KeycardIdentityStatus.REGISTERED) {
                     try { requireNotNull(keycardRegistry).read().single { it.key.contentEquals(key) } }
@@ -3224,6 +3291,12 @@ class SessionController(
                 update { it.copy(cardAutoDetect = false, cardWaitingForTap = false, cardProbeFailed = false,
                     keycardIdentityStatus = null, satochipIdentityStatus = null,
                     cardMessage = "这张 ${cardSessionLabel(detectedModel)} 尚未完成初始化设置，暂无可核验的身份记录。") }
+                return@launch
+            }
+            if (expected != null && probe.status() != SatochipIdentityStatus.REGISTERED) {
+                probe.cancel(); probe.close()
+                update { it.copy(cardWaitingForTap = false, cardProbeFailed = true,
+                    cardMessage = "卡片与所选钱包绑定的记录不一致，请重新贴卡。") }
                 return@launch
             }
             val key = probe.identityPublicKey()
@@ -3265,7 +3338,11 @@ class SessionController(
             val key = identity.identityPublicKey()
             val identityKey = try { authentikeyHex(key) } finally { key.fill(0) }
             val candidate = try {
-                WalletSession.newCardCandidate(authorization, network, account, type)
+                val selected = selectedProfile
+                val binding = selected?.binding as? WalletSignerBinding.BoundCard
+                if (binding == null) WalletSession.newCardCandidate(authorization, network, account, type)
+                else WalletSession.newCardProfile(authorization, selected.account, binding.cardModel,
+                    requireNotNull(hexToBytesOrNull(binding.cardIdentityPublicKeyHex)))
             } catch (failure: SessionException) {
                 return CardTapResult(null, null, identity, identityKey, null, failure)
             }
@@ -3304,6 +3381,18 @@ class SessionController(
                     "此卡不支持所选账户类型，请重新选择账户。"
                 else "账户读取未完成；请重新输入 PIN 并贴卡。",
                 error = if (failure is SessionException.InvalidAccount) null else errorFor(failure)) }
+            return
+        }
+        if (selectedProfile != null) {
+            val snapshot = requireNotNull(result.snapshot)
+            wallet = requireNotNull(result.candidate)
+            cardCandidate = null
+            cardIdentity?.close()
+            cardIdentity = null
+            update { it.copy(page = HostPage.PSBT_SCAN, wallet = snapshot, fingerprint = result.fingerprint,
+                cardMode = true, cardSessionPin = cardSessionPinRetained(requireNotNull(wallet)),
+                cardIdentityKey = result.identityKey, cardFingerprintPreview = null, cardWalletReference = null,
+                cardWaitingForTap = false, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
             return
         }
         update { it.copy(page = HostPage.CARD_FINGERPRINT,
@@ -3847,6 +3936,7 @@ class SessionController(
             } catch (_: Exception) {
                 cleaned = false
             } finally {
+                selectedProfile = null
                 val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
                     state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
                 if (cleaned && state.value.foreground && state.value.connectivity.offline &&
@@ -3900,7 +3990,14 @@ class SessionController(
                 val result = operations.withLock { withContext(Dispatchers.Default) { work() } }
                 if (!closing && generation == started) { success(result); next = then }
             } catch (failure: Exception) {
-                if (!closing && generation == started) update { it.copy(error = errorFor(failure)) }
+                if (!closing && generation == started) {
+                    if (failure is SessionException.WalletAccountMismatch && selectedProfile != null) {
+                        entry?.endImport(); entry?.close(); entry = SeedEntry()
+                        clearInputBuffers()
+                        update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null,
+                            error = HostError.WALLET_ACCOUNT_MISMATCH) }
+                    } else update { it.copy(error = errorFor(failure)) }
+                }
             } finally {
                 cleanup()
                 if (!closing && generation == started) {
