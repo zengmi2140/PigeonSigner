@@ -37,9 +37,9 @@ internal class FfiCardInitPorts(
     }
     override fun backupEntry(): CardInitBackupPort = FfiBackupEntry(CardInitBackupEntry(), trusted)
     override fun satochipRegistry(): List<SatochipRegistration> = registry?.readSatochip() ?: emptyList()
-    override fun registerSatochipSetup(model: CardModel, key: ByteArray): Boolean {
+    override fun registerSatochipSetup(model: CardModel, key: ByteArray, label: String?): Boolean {
         val store = registry ?: return false
-        store.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP)
+        store.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP, label)
         return true
     }
     override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection =

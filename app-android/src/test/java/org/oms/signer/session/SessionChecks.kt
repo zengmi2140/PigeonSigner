@@ -194,17 +194,47 @@ fun main() = runBlocking {
     wrongThreadPinAction.start()
     wrongThreadPinAction.join()
     check(wrongThreadPin.all { it == 0.toByte() })
+    for (airplane in listOf(false, true)) {
+        for (wifi in listOf(false, true)) {
+            for (bluetooth in listOf(false, true)) {
+                for (deviceSecure in listOf(false, true)) {
+                    val c = Connectivity(airplane = airplane, wifi = wifi, bluetooth = bluetooth, deviceSecure = deviceSecure)
+                    val expected = airplane && !wifi && !bluetooth && deviceSecure
+                    check(c.offline == expected) {
+                        "four-item gate mismatch for $c: expected $expected"
+                    }
+                }
+            }
+        }
+    }
     val gated = SessionController(true, dispatcher, { exits++ })
-    gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false))
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false, deviceSecure = true))
     check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
     gated.beginImport(); gated.showCardFirstTap(); delay(10)
     check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) { "online entry must be refused" }
-    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
+    check(gated.state.value.page == HostPage.HOME && !gated.state.value.connectivity.offline && exits == 2) {
+        "missing screen lock must keep entry pages gated"
+    }
+    gated.beginImport(); gated.showCardFirstTap(); delay(10)
+    check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) {
+        "missing screen lock must block entering seed or card sessions"
+    }
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = true))
     gated.beginImport(); withTimeout(5000) { while (gated.state.value.busy) delay(1) }
     check(gated.state.value.page == HostPage.IMPORT)
-    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true))
+    check(!gated.canHostDeviceAuthentication()) { "seed import page must never exempt device-auth focus loss" }
+    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true, deviceSecure = true))
     check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
     withTimeout(5000) { while (exits != 3) delay(1) }
+    val lockRemoved = SessionController(true, dispatcher, { exits++ })
+    lockRemoved.beginImport(); withTimeout(5000) { while (lockRemoved.state.value.busy) delay(1) }
+    check(lockRemoved.state.value.page == HostPage.IMPORT)
+    lockRemoved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
+    check(lockRemoved.state.value.page == HostPage.ENDED && lockRemoved.state.value.externalConnection) {
+        "removing screen lock mid-session must end the session immediately"
+    }
+    withTimeout(5000) { while (exits != 4) delay(1) }
     for (event in listOf("focus", "permission", "settings")) {
         var finished = 0
         val partial = SessionController(true, dispatcher, { finished++ })

@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.session.HostState
 import org.oms.signer.session.KeycardSetupStage
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.normalizeCardLabel
 
 @Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     val view = state.keycardSetup ?: return
@@ -40,13 +42,23 @@ import org.oms.signer.session.SessionController
                 Sub("请贴上次写入的卡。只有证书与新握手均匹配，才可以登记。")
             }
             KeycardSetupStage.REVIEW -> {
+                val defaultLabel = remember { session.nextDefaultCardLabel(CardModel.KEYCARD4) }
+                var cardLabel by remember(defaultLabel) { mutableStateOf(defaultLabel) }
                 Title("确认登记卡片")
                 if (view.oldSettings) {
                     HintCard("卡片报告已有 PIN 或钱包。新身份已经写入；此步骤没有修改旧设置。请确认这是你的卡，并用独立备份核对钱包。")
                 } else {
-                    Sub("身份已读回并通过新握手。登记后请保存公开身份备份。")
+                    Sub("身份已读回并通过新握手。确认卡片名称并验证设备锁屏凭据后登记。")
                 }
-                Primary("确认登记身份", enabled = !state.busy, onClick = session.keycardSetup::confirmRegistration)
+                CardLabelField(
+                    value = cardLabel,
+                    onValueChange = { cardLabel = it },
+                    enabled = !state.busy,
+                    placeholder = defaultLabel,
+                )
+                Primary("验证设备锁屏并登记卡片", enabled = !state.busy && normalizeCardLabel(cardLabel) != null) {
+                    session.keycardSetup.confirmRegistration(cardLabel)
+                }
             }
             KeycardSetupStage.SUCCESS -> {
                 Title("备份卡片身份")

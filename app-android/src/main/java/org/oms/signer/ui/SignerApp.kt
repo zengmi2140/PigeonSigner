@@ -111,6 +111,7 @@ internal fun SignerApp(
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
     openSystemSettings: () -> Unit,
+    openSecuritySettings: () -> Unit = openSystemSettings,
     completeGuide: () -> Unit,
     back: () -> Unit,
     startSession: ((SessionAction) -> Unit)? = null,
@@ -300,7 +301,7 @@ internal fun SignerApp(
                 title = if (paused || gated || state.error != null) null else settingsPage?.title ?: barTitle(state, session.selectedCardModel),
                 showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
                     (settingsPage != null || state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages),
-                offline = state.connectivity.offline,
+                connectivity = state.connectivity,
                 home = settingsPage == null && state.page == HostPage.HOME && !paused && !gated && state.error == null,
                 showEnd = inSession && !paused,
                 busy = state.busy,
@@ -323,7 +324,7 @@ internal fun SignerApp(
                                 if (cameraPermission.blocked) openSettings() else requestCamera()
                             })
                     }
-                    gated -> OfflineGate(state.connectivity, openSystemSettings)
+                    gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                     state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                     settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(
                         requireNotNull(settingsPage),
@@ -433,12 +434,12 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     HostPage.CAMERA_CHECK -> "检查相机"
     HostPage.CARD_TYPES, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
     HostPage.CARD_ACTIONS -> if (state.cardManagementMenu) "卡片管理" else null
-    HostPage.KEYCARD_REGISTRY -> "常用卡管理"
-    HostPage.KEYCARD_DETAIL -> "卡片识别码"
-    HostPage.KEYCARD_BACKUP -> "备份卡片识别码"
-    HostPage.KEYCARD_SCAN -> "扫描识别码备份"
-    HostPage.KEYCARD_RECOVERY -> "确认识别码备份"
-    HostPage.KEYCARD_SETUP -> "写入卡片识别码"
+    HostPage.KEYCARD_REGISTRY -> "已登记卡片"
+    HostPage.KEYCARD_DETAIL -> "卡片详情"
+    HostPage.KEYCARD_BACKUP -> "迁移与备份"
+    HostPage.KEYCARD_SCAN -> "扫描卡片备份"
+    HostPage.KEYCARD_RECOVERY -> "恢复卡片记录"
+    HostPage.KEYCARD_SETUP -> "写入卡片身份"
     HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
     HostPage.IMPORT -> "导入助记词"
     HostPage.SEED_SCAN -> "扫描种子二维码"
@@ -470,9 +471,10 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
 }
 
 @Composable private fun TopBar(
-    title: String?, showBack: Boolean, offline: Boolean, home: Boolean, showEnd: Boolean, busy: Boolean,
+    title: String?, showBack: Boolean, connectivity: Connectivity, home: Boolean, showEnd: Boolean, busy: Boolean,
     onBack: () -> Unit, onEnd: () -> Unit, onInfo: () -> Unit,
 ) {
+    val offline = connectivity.offline
     Box(Modifier.fillMaxWidth().height(56.dp).background(PaperColor)
         .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
@@ -487,12 +489,13 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
             else Spacer(Modifier.size(48.dp))
             Spacer(Modifier.weight(1f))
             if (offline) Row(Modifier.height(48.dp).semantics(mergeDescendants = true) {
-                contentDescription = "离线设置符合要求"
+                contentDescription = "离线与安全锁屏设置符合要求"
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(IconKind.AIRPLANE, OfflineGreen, size = 18.dp)
                 if (home) Text("离线", fontSize = 12.sp, color = OfflineGreen)
             }
-            else Text("未断网", fontSize = 12.sp, color = AirmailRed)
+            else Text(if (connectivity.radiosOffline && !connectivity.deviceSecure) "未设锁屏" else "未断网",
+                fontSize = 12.sp, color = AirmailRed)
             if (home) Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
                 .clickable(enabled = !busy, role = Role.Button, onClick = onInfo)
                 .semantics { contentDescription = "应用设置" }, contentAlignment = Alignment.Center) {
@@ -532,18 +535,32 @@ private fun barTitle(state: HostState, model: org.oms.signer.bindings.CardModel)
     }
 }
 
-@Composable private fun OfflineGate(connectivity: Connectivity, openSystemSettings: () -> Unit) {
+@Composable private fun OfflineGate(
+    connectivity: Connectivity,
+    openSystemSettings: () -> Unit,
+    openSecuritySettings: () -> Unit,
+) {
     Page(foot = {
-        Primary("打开系统设置", onClick = openSystemSettings)
-        Tiny("关闭完成后，返回本应用将自动检测", center = true)
+        if (!connectivity.radiosOffline) {
+            Primary("打开系统设置", onClick = openSystemSettings)
+            if (!connectivity.deviceSecure) {
+                Ghost("打开安全／锁屏设置", onClick = openSecuritySettings)
+            }
+        } else {
+            Primary("打开安全／锁屏设置", onClick = openSecuritySettings)
+        }
+        Tiny("调整完成后，返回本应用将自动检测", center = true)
     }) {
-        Title("开启离线保护")
-        Sub("为确保私钥安全，使用前请先切断手机的所有无线连接。")
+        Title("开启离线与安全保护")
+        Sub("为确保私钥与本机卡片登记库安全，使用前请先切断无线连接并设置系统安全锁屏。")
         RoundIllustration("✈")
         SubtleCard {
             CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "请开启飞行模式", IconKind.AIRPLANE)
             CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭 Wi-Fi" else "已关闭", IconKind.WIFI)
             CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭蓝牙" else "已关闭", IconKind.BLUETOOTH)
+            CheckRow("系统安全锁屏", connectivity.deviceSecure,
+                if (connectivity.deviceSecure) "已设置（PIN / 图案 / 密码）" else "请设置系统安全锁屏（PIN / 图案 / 密码）",
+                IconKind.LOCK)
         }
     }
 }
@@ -573,6 +590,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     if (!connectivity.airplane) "飞行模式已关闭" else null,
     if (connectivity.wifi) "Wi-Fi 已开启" else null,
     if (connectivity.bluetooth) "蓝牙已开启" else null,
+    if (!connectivity.deviceSecure) "未设置系统安全锁屏" else null,
 ).joinToString("、")
 
 @Composable private fun EndedPage(state: HostState) {
@@ -582,8 +600,8 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             Sub("内部网络状态不一致。会话正在清理。")
         } else if (state.externalConnection) {
             BigMark(Mark.ALERT)
-            Title("检测到外部连接")
-            Sub("${connectionSummary(state.connectivity).ifEmpty { "外部连接已开启" }}。正在结束本次会话。")
+            Title(if (state.connectivity.radiosOffline && !state.connectivity.deviceSecure) "安全锁屏已移除" else "检测到外部连接")
+            Sub("${connectionSummary(state.connectivity).ifEmpty { "设备安全条件已失守" }}。正在结束本次会话。")
         } else {
             Title(if (state.timedOut) "会话已到期" else "正在结束会话")
             Sub("正在释放当前会话。重新使用时请再次导入种子或贴卡。")
@@ -752,7 +770,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     if (state.cardManagementMenu) {
         Page {
             cardEntryMessage(nfc, model)?.let { Sub(it) }
-            ModeCard("常用卡管理", "查看、备份、恢复或删除本机常用卡，或核验其他卡片",
+            ModeCard("已登记卡片", "查看、重命名、备份、恢复或删除已登记卡片，或核验其他卡片",
                 enabled = !state.busy, appIcon = IconKind.CARD) {
                 if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
             }

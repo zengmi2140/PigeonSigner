@@ -913,7 +913,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     }
 }
 
-enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, CARD, SEED, SIGN, RESET, CHEVRON, BACK, CHECK, WARNING, PAUSE, CIRCLE, MAIL, KEYBOARD }
+enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, LOCK, CARD, SEED, SIGN, RESET, CHEVRON, BACK, CHECK, WARNING, PAUSE, CIRCLE, MAIL, KEYBOARD }
 @Composable internal fun Icon(kind: IconKind, color: Color = Ink, size: Dp = 20.dp) {
     Canvas(Modifier.size(size)) {
         val u = this.size.width / 20f
@@ -947,6 +947,13 @@ enum class IconKind { SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, CARD,
                     lineTo(10*u,2*u); lineTo(14*u,6*u); lineTo(5*u,15*u)
                 }
                 drawPath(bluetooth, color, style = Stroke(1.7f*u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            IconKind.LOCK -> {
+                drawArc(color, 180f, 180f, false, Offset(6*u, 2.5f*u), Size(8*u, 8*u), style = stroke)
+                drawLine(color, Offset(6*u, 6.5f*u), Offset(6*u, 9*u), 1.7f*u)
+                drawLine(color, Offset(14*u, 6.5f*u), Offset(14*u, 9*u), 1.7f*u)
+                drawRoundRect(color, Offset(3.5f*u, 9*u), Size(13*u, 9*u), CornerRadius(2*u), style = stroke)
+                drawCircle(color, 1.3f*u, Offset(10*u, 13.5f*u))
             }
             IconKind.CARD, IconKind.MAIL, IconKind.KEYBOARD -> {
                 drawRoundRect(color, Offset(2*u,4*u), Size(16*u,12*u), CornerRadius(2*u), style = stroke)

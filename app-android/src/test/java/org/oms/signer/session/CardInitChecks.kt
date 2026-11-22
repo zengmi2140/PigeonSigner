@@ -1501,9 +1501,9 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     val basePorts = FakePorts()
     val ports = object : CardInitPorts by basePorts {
         override fun satochipRegistry() = registry.readSatochip()
-        override fun registerSatochipSetup(model: CardModel, key: ByteArray): Boolean {
+        override fun registerSatochipSetup(model: CardModel, key: ByteArray, label: String?): Boolean {
             if (failRegistration) return false
-            registry.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP)
+            registry.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP, label)
             return true
         }
         override fun inspect(channel: CardChannel, model: CardModel?) = basePorts.inspect(channel, model)

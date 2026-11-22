@@ -35,7 +35,7 @@ internal interface CardInitPorts {
     fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort = error("unsupported profile")
     fun backupEntry(): CardInitBackupPort
     fun satochipRegistry(): List<SatochipRegistration> = emptyList()
-    fun registerSatochipSetup(model: CardModel, key: ByteArray): Boolean = false
+    fun registerSatochipSetup(model: CardModel, key: ByteArray, label: String? = null): Boolean = false
     /** SELECT, plus GET_STATUS on 0.12; no PIN is sent and the channel is closed afterwards. */
     fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection
     fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection =
@@ -149,6 +149,8 @@ internal interface CardInitHost {
     fun publish(view: CardInitView)
     /** The first read-only tap settled the Satochip protocol version for this session. */
     fun resolveCardModel(model: CardModel) = Unit
+    fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+        onResult(DeviceAuthResult.AUTHENTICATED)
     fun leave()
     fun end()
 }
@@ -407,18 +409,40 @@ class CardInitFlow internal constructor(
         publish(view.copy(lockedIdentityHex = null, identityStatus = null, notice = null))
     }
 
-    fun registerCompletedSetupIdentity() {
+    fun registerCompletedSetupIdentity(label: String? = null) {
         if (!ready(CardInitStage.SETUP_DONE) || view.setupIdentityRegistered) return
-        val key = setupCompletedIdentity ?: return
-        val saved = try {
-            ports.registerSatochipSetup(model, key)
-        } catch (_: Exception) {
-            false
+        val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
+            publish(view.copy(setupIdentityRegisterError = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。"))
+            return
         }
-        if (saved) {
-            publish(view.copy(setupIdentityRegistered = true, setupIdentityRegisterError = null))
-        } else {
-            publish(view.copy(setupIdentityRegisterError = "无法将这张卡写入本机登记库，请检查设备存储与 Keystore 状态。"))
+        val key = setupCompletedIdentity ?: return
+        val started = epoch
+        host.authenticateDevice(
+            title = "确认登记卡片",
+            description = "验证设备锁屏凭据后保存已登记卡片。",
+        ) { authResult ->
+            host.checkOwner()
+            if (closed || epoch != started || view.stage != CardInitStage.SETUP_DONE || view.setupIdentityRegistered) {
+                return@authenticateDevice
+            }
+            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                publish(view.copy(setupIdentityRegisterError = if (authResult == DeviceAuthResult.UNAVAILABLE) {
+                    "设备未设置安全锁屏，无法保存卡片登记。"
+                } else {
+                    "未通过设备锁屏凭据认证，尚未保存卡片登记。"
+                }))
+                return@authenticateDevice
+            }
+            val saved = try {
+                ports.registerSatochipSetup(model, key, normalized)
+            } catch (_: Exception) {
+                false
+            }
+            if (saved) {
+                publish(view.copy(setupIdentityRegistered = true, setupIdentityRegisterError = null))
+            } else {
+                publish(view.copy(setupIdentityRegisterError = "无法将这张卡写入本机登记库，请检查设备存储与 Keystore 状态。"))
+            }
         }
     }
 

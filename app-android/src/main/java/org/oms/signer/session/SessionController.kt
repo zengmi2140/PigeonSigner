@@ -82,8 +82,14 @@ internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Bool
 data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>)
 data class RejectionView(val code: String, val reason: String)
 /** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
-data class Connectivity(val airplane: Boolean, val wifi: Boolean, val bluetooth: Boolean) {
-    val offline: Boolean get() = airplane && !wifi && !bluetooth
+data class Connectivity(
+    val airplane: Boolean,
+    val wifi: Boolean,
+    val bluetooth: Boolean,
+    val deviceSecure: Boolean = true,
+) {
+    val radiosOffline: Boolean get() = airplane && !wifi && !bluetooth
+    val offline: Boolean get() = radiosOffline && deviceSecure
 }
 /** Public scan text plus the core lookup outcome; `invalid` means the text is not an address. */
 data class AddressLookupView(val scanned: String, val match: AddressMatch?, val invalid: Boolean)
@@ -177,6 +183,7 @@ data class HostState(
     val keycardCanAcceptRisk: Boolean = false,
     val keycardRecords: List<KeycardRecord> = emptyList(),
     val keycardSelected: KeycardRecord? = null,
+    val keycardRecoveryLabel: String = "",
     val keycardBackupText: String? = null,
     val keycardRegistryError: String? = null,
     val keycardRegistryDamaged: Boolean = false,
@@ -227,6 +234,7 @@ class SessionController(
     private val keycardRegistry: KeycardRegistry? = null,
     private val keycardSetupJournal: KeycardSetupJournal? = null,
     private val keycardPendingReset: KeycardPendingResetStore? = null,
+    private val deviceAuthenticator: DeviceAuthenticator = AlwaysAllowDeviceAuthenticator,
     private val secretsAllowed: Boolean = true,
     initialStrictFeeVerification: Boolean = false,
 ) : ViewModel() {
@@ -259,6 +267,7 @@ class SessionController(
     private val cardAttemptGate = CardAttemptGate()
     private var keycardExpectedIdentity: ByteArray? = null
     private var keycardRecoveryKey: ByteArray? = null
+    private var keycardRecoveryPendingLabel: String? = null
     private var keycardProbe: KeycardIdentityProbe? = null
     private var satochipProbe: SatochipIdentityProbe? = null
     private var satochipExpectedModel: CardModel? = null
@@ -318,6 +327,8 @@ class SessionController(
             this@SessionController.cardModel = model
             this@SessionController.cardVersionResolved = true
         }
+        override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+            authenticateRegistryWrite(title, description, onResult)
         override fun leave() = endCardInitialization()
         override fun end() = endSession()
     }
@@ -638,14 +649,67 @@ class SessionController(
         checkOwner()
         if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY ||
             !state.value.keycardRegistryDamaged || !state.value.keycardResetConfirmation) return
-        try {
-            requireNotNull(keycardRegistry).reset()
-            showKeycardRegistry()
-        } catch (_: Exception) {
-            update { it.copy(keycardResetConfirmation = false,
-                keycardRegistryError = "无法重建登记库，请检查设备存储后重试。") }
+        authenticateRegistryWrite(
+            title = "重建卡片登记库",
+            description = "验证设备锁屏凭据后清除全部记录并重建登记库。",
+        ) { authResult ->
+            if (state.value.page != HostPage.KEYCARD_REGISTRY || !state.value.keycardRegistryDamaged) return@authenticateRegistryWrite
+            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                update { it.copy(keycardResetConfirmation = false,
+                    keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未重建登记库。")) }
+                return@authenticateRegistryWrite
+            }
+            try {
+                requireNotNull(keycardRegistry).reset()
+                showKeycardRegistry()
+            } catch (_: Exception) {
+                update { it.copy(keycardResetConfirmation = false,
+                    keycardRegistryError = "无法重建登记库，请检查设备存储后重试。") }
+            }
         }
     }
+
+    fun nextDefaultCardLabel(model: CardModel): String =
+        keycardRegistry?.nextDefaultLabel(model) ?: "${defaultCardPrefix(model)} #1"
+
+    /**
+     * Device credential verification may only pause focus checks on registry-management or
+     * registration-confirmation screens that hold no mnemonic or seed material.
+     */
+    fun canHostDeviceAuthentication(): Boolean {
+        if (closing) return false
+        val current = state.value
+        return when (current.page) {
+            HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_RECOVERY -> true
+            HostPage.CARD_FIRST_TAP -> current.keycardRecovering
+            HostPage.CARD_FINGERPRINT -> current.canRegisterCardOnFingerprint && !current.cardMode
+            HostPage.KEYCARD_SETUP -> current.keycardSetup?.stage == KeycardSetupStage.REVIEW
+            HostPage.CARD_INIT -> current.cardInit?.stage == CardInitStage.SETUP_DONE
+            else -> false
+        }
+    }
+
+    private fun authenticateRegistryWrite(
+        title: String,
+        description: String,
+        onResult: (DeviceAuthResult) -> Unit,
+    ) {
+        checkOwner()
+        if (closing || !state.value.connectivity.deviceSecure || !canHostDeviceAuthentication()) {
+            onResult(DeviceAuthResult.UNAVAILABLE)
+            return
+        }
+        val started = generation
+        deviceAuthenticator.authenticate(title, description) { result ->
+            checkOwner()
+            if (closing || generation != started) return@authenticate
+            onResult(result)
+        }
+    }
+
+    private fun deviceAuthFailureMessage(result: DeviceAuthResult, suffix: String): String =
+        if (result == DeviceAuthResult.UNAVAILABLE) "设备未设置安全锁屏，$suffix"
+        else "未通过设备锁屏凭据认证，$suffix"
 
     fun showKeycardDetail(key: ByteArray, model: CardModel? = null) {
         checkOwner()
@@ -674,15 +738,57 @@ class SessionController(
         } catch (_: Exception) { showKeycardRegistry() }
     }
 
+    fun renameKeycardRecord(newLabel: String) {
+        checkOwner()
+        val selected = state.value.keycardSelected ?: return
+        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
+        val normalized = normalizeCardLabel(newLabel) ?: run {
+            update { it.copy(keycardRegistryError = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
+            return
+        }
+        authenticateRegistryWrite(
+            title = "修改卡片名称",
+            description = "验证设备锁屏凭据后更新已登记卡片名称。",
+        ) { authResult ->
+            if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.keycardSelected?.keyHex != selected.keyHex) {
+                return@authenticateRegistryWrite
+            }
+            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                update { it.copy(keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未修改卡片名称。")) }
+                return@authenticateRegistryWrite
+            }
+            try {
+                val registry = requireNotNull(keycardRegistry)
+                val updated = registry.rename(selected.key, selected.model, normalized)
+                val records = registry.readAll()
+                update { it.copy(keycardSelected = updated, keycardRecords = records, keycardRegistryError = null) }
+            } catch (_: Exception) {
+                update { it.copy(keycardRegistryError = "无法修改卡片名称，请检查设备存储后重试。") }
+            }
+        }
+    }
+
     fun deleteKeycardRecord() {
         checkOwner()
         val selected = state.value.keycardSelected ?: return
         if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
-        try {
-            requireNotNull(keycardRegistry).delete(selected.key, selected.model)
-            showKeycardRegistry()
-        } catch (_: Exception) {
-            update { it.copy(keycardRegistryError = "无法删除登记记录，请检查设备存储后重试。") }
+        authenticateRegistryWrite(
+            title = "删除已登记卡片",
+            description = "验证设备锁屏凭据后删除本机卡片记录。",
+        ) { authResult ->
+            if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.keycardSelected?.keyHex != selected.keyHex) {
+                return@authenticateRegistryWrite
+            }
+            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                update { it.copy(keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未删除本机记录。")) }
+                return@authenticateRegistryWrite
+            }
+            try {
+                requireNotNull(keycardRegistry).delete(selected.key, selected.model)
+                showKeycardRegistry()
+            } catch (_: Exception) {
+                update { it.copy(keycardRegistryError = "无法删除登记记录，请检查设备存储后重试。") }
+            }
         }
     }
 
@@ -711,15 +817,25 @@ class SessionController(
             keycardMatchedRecord = null, keycardCanAcceptRisk = false, cardMessage = null) }
     }
 
-    fun confirmKeycardBackupSource() {
+    fun confirmKeycardBackupSource(label: String? = null) {
         checkOwner()
         val selected = state.value.keycardSelected ?: return
         if (!available() || state.value.page != HostPage.KEYCARD_RECOVERY) return
+        val normalized = if (label == null) {
+            normalizeCardLabel(state.value.keycardRecoveryLabel)
+        } else {
+            normalizeCardLabel(label) ?: run {
+                update { it.copy(keycardRegistryError = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
+                return
+            }
+        }
+        update { it.copy(keycardRegistryError = null) }
         if (selected.model == CardModel.KEYCARD4) {
-            startKeycardTap(selected.key, recovery = true)
+            startKeycardTap(selected.key, recovery = true, recoveryLabel = normalized)
         } else {
             cardModel = selected.model
-            startSatochipTap(expectedModel = selected.model, expectedIdentity = selected.key, recovery = true)
+            startSatochipTap(expectedModel = selected.model, expectedIdentity = selected.key,
+                recovery = true, recoveryLabel = normalized)
         }
     }
 
@@ -812,6 +928,8 @@ class SessionController(
             override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_SETUP
             override fun beginSecretSession() { nativeSessionStarted = true }
             override fun publish(view: KeycardSetupView) { if (!closing) update { it.copy(keycardSetup = view) } }
+            override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+                authenticateRegistryWrite(title, description, onResult)
             override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
                 val started = generation
                 update { it.copy(busy = true, error = null) }
@@ -1194,7 +1312,9 @@ class SessionController(
                 is org.oms.signer.camera.PublicScanResult.Address -> {
                     val record = parseIdentityBackupRecord(result.text)
                     if (record != null) {
+                        val defaultLabel = nextDefaultCardLabel(record.model)
                         update { it.copy(page = HostPage.KEYCARD_RECOVERY, keycardSelected = record,
+                            keycardRecoveryLabel = defaultLabel, keycardRegistryError = null,
                             scanError = null, scanRevision = it.scanRevision + 1) }
                     } else {
                         scanFailed("备份二维码无效或损坏，请检查后重新扫描。")
@@ -2074,12 +2194,14 @@ class SessionController(
         matchRegistry: Boolean = false,
         verifyOnly: Boolean = false,
         verifyReturn: HostPage = HostPage.CARD_ACTIONS,
+        recoveryLabel: String? = null,
     ) {
         if (!available() || cardModel != CardModel.KEYCARD4 ||
             !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
         clearCardIdentityFlow()
         keycardExpectedIdentity = expectedIdentity?.copyOf()
         keycardRecoveryKey = if (recovery) expectedIdentity?.copyOf() else null
+        keycardRecoveryPendingLabel = if (recovery) recoveryLabel else null
         keycardMatchRegistry = matchRegistry
         keycardVerifyOnly = verifyOnly
         keycardVerifyReturn = verifyReturn
@@ -2102,6 +2224,7 @@ class SessionController(
         matchRegistry: Boolean = false,
         verifyOnly: Boolean = false,
         verifyReturn: HostPage = HostPage.CARD_ACTIONS,
+        recoveryLabel: String? = null,
     ) {
         if (!available() || cardModel == CardModel.KEYCARD4 ||
             !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
@@ -2109,6 +2232,7 @@ class SessionController(
         satochipExpectedModel = expectedModel
         keycardExpectedIdentity = expectedIdentity?.copyOf()
         keycardRecoveryKey = if (recovery) expectedIdentity?.copyOf() else null
+        keycardRecoveryPendingLabel = if (recovery) recoveryLabel else null
         keycardMatchRegistry = matchRegistry
         keycardVerifyOnly = verifyOnly
         keycardVerifyReturn = verifyReturn
@@ -2217,26 +2341,42 @@ class SessionController(
                 val recoveryKey = keycardRecoveryKey
                 if (recoveryKey != null) {
                     val matched = probe.status() == KeycardIdentityStatus.REGISTERED
+                    val pendingLabel = keycardRecoveryPendingLabel
                     probe.cancel()
                     probe.close()
                     keycardRecoveryKey = null
+                    keycardRecoveryPendingLabel = null
                     keycardExpectedIdentity = null
                     nativeSessionStarted = false
                     sessionNetwork = null
                     if (matched) {
-                        try {
-                            val registry = requireNotNull(keycardRegistry)
-                            registry.addFromBackup(recoveryKey)
-                            val records = registry.read()
-                            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
-                                cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
-                                keycardRegistryError = null, keycardRegistryDamaged = false) }
-                        } catch (_: Exception) {
-                            val records = runCatching { requireNotNull(keycardRegistry).read() }
-                            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records.getOrDefault(emptyList()),
-                                keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
-                                keycardRegistryDamaged = records.isFailure,
-                                keycardRegistryError = "无法保存登记记录，或该卡已登记；请检查存储并重试。") }
+                        authenticateRegistryWrite(
+                            title = "恢复已登记卡片",
+                            description = "验证设备锁屏凭据后保存恢复的卡片记录。",
+                        ) { authResult ->
+                            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                                val records = runCatching { requireNotNull(keycardRegistry).readAll() }
+                                update { it.copy(page = HostPage.KEYCARD_REGISTRY,
+                                    keycardRecords = records.getOrDefault(emptyList()),
+                                    keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
+                                    keycardRegistryDamaged = records.isFailure,
+                                    keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未保存恢复的卡片记录。")) }
+                                return@authenticateRegistryWrite
+                            }
+                            try {
+                                val registry = requireNotNull(keycardRegistry)
+                                registry.addFromBackup(recoveryKey, CardModel.KEYCARD4, pendingLabel)
+                                val records = registry.readAll()
+                                update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
+                                    cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
+                                    keycardRegistryError = null, keycardRegistryDamaged = false) }
+                            } catch (_: Exception) {
+                                val records = runCatching { requireNotNull(keycardRegistry).readAll() }
+                                update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records.getOrDefault(emptyList()),
+                                    keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
+                                    keycardRegistryDamaged = records.isFailure,
+                                    keycardRegistryError = "无法保存登记记录，或该卡已登记；请检查存储并重试。") }
+                            }
                         }
                     } else {
                         update { it.copy(keycardIdentityStatus = KeycardIdentityStatus.MISMATCH,
@@ -2339,9 +2479,11 @@ class SessionController(
                 cardVersionResolved = true
                 if (recoveryKey != null) {
                     val matched = probe.status() == SatochipIdentityStatus.REGISTERED
+                    val pendingLabel = keycardRecoveryPendingLabel
                     probe.cancel()
                     probe.close()
                     keycardRecoveryKey = null
+                    keycardRecoveryPendingLabel = null
                     keycardExpectedIdentity = null
                     satochipExpectedModel = null
                     nativeSessionStarted = false
@@ -2349,24 +2491,39 @@ class SessionController(
                     if (matched) {
                         val resumeSigning = cardBackupReturnToSign
                         cardBackupReturnToSign = false
-                        try {
-                            val registry = requireNotNull(keycardRegistry)
-                            registry.addSatochipConfirmed(detectedModel, recoveryKey, KeycardRecordSource.BACKUP)
-                            if (resumeSigning) {
-                                beginSatochipSign()
-                            } else {
-                                val records = registry.readAll()
-                                update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
-                                    cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
-                                    satochipIdentityStatus = null, keycardRegistryError = null, keycardRegistryDamaged = false) }
+                        authenticateRegistryWrite(
+                            title = "恢复已登记卡片",
+                            description = "验证设备锁屏凭据后保存恢复的卡片记录。",
+                        ) { authResult ->
+                            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                                val records = runCatching { requireNotNull(keycardRegistry).readAll() }
+                                update { it.copy(page = HostPage.KEYCARD_REGISTRY,
+                                    keycardRecords = records.getOrDefault(emptyList()),
+                                    keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
+                                    satochipIdentityStatus = null,
+                                    keycardRegistryDamaged = records.isFailure,
+                                    keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未保存恢复的卡片记录。")) }
+                                return@authenticateRegistryWrite
                             }
-                        } catch (_: Exception) {
-                            val records = runCatching { requireNotNull(keycardRegistry).readAll() }
-                            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records.getOrDefault(emptyList()),
-                                keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
-                                satochipIdentityStatus = null,
-                                keycardRegistryDamaged = records.isFailure,
-                                keycardRegistryError = "无法保存登记记录，或该卡已登记；请检查存储并重试。") }
+                            try {
+                                val registry = requireNotNull(keycardRegistry)
+                                registry.addSatochipConfirmed(detectedModel, recoveryKey, KeycardRecordSource.BACKUP, pendingLabel)
+                                if (resumeSigning) {
+                                    beginSatochipSign()
+                                } else {
+                                    val records = registry.readAll()
+                                    update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecovering = false,
+                                        cardWaitingForTap = false, keycardSelected = null, keycardRecords = records,
+                                        satochipIdentityStatus = null, keycardRegistryError = null, keycardRegistryDamaged = false) }
+                                }
+                            } catch (_: Exception) {
+                                val records = runCatching { requireNotNull(keycardRegistry).readAll() }
+                                update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records.getOrDefault(emptyList()),
+                                    keycardSelected = null, keycardRecovering = false, cardWaitingForTap = false,
+                                    satochipIdentityStatus = null,
+                                    keycardRegistryDamaged = records.isFailure,
+                                    keycardRegistryError = "无法保存登记记录，或该卡已登记；请检查存储并重试。") }
+                            }
                         }
                     } else {
                         update { it.copy(satochipIdentityStatus = SatochipIdentityStatus.MISMATCH,
@@ -2600,20 +2757,39 @@ class SessionController(
     }
 
     /** After manual fingerprint/xpub/address check, explicitly register an unregistered Keycard or Satochip. */
-    fun registerCurrentCardIdentity() {
+    fun registerCurrentCardIdentity(label: String? = null) {
         checkOwner()
         val current = state.value
         if (!available() || current.page != HostPage.CARD_FINGERPRINT || current.cardMode ||
             !current.canRegisterCardOnFingerprint) return
+        val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
+            update { it.copy(cardMessage = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
+            return
+        }
         val keyHex = current.cardIdentityKey ?: return
-        val bytes = hexToBytesOrNull(keyHex) ?: return
-        try {
-            requireNotNull(keycardRegistry).addFirstUseConfirmed(cardModel, bytes)
-            update { it.copy(canRegisterCardOnFingerprint = false, cardRegisteredNotice = true, cardMessage = null) }
-        } catch (_: Exception) {
-            update { it.copy(cardMessage = "无法保存本机卡片登记记录，请检查存储与 Keystore 状态。") }
-        } finally {
-            bytes.fill(0)
+        val modelSnapshot = cardModel
+        authenticateRegistryWrite(
+            title = "登记已核对卡片",
+            description = "验证设备锁屏凭据后保存已登记卡片。",
+        ) { authResult ->
+            val latest = state.value
+            if (latest.page != HostPage.CARD_FINGERPRINT || latest.cardMode ||
+                !latest.canRegisterCardOnFingerprint || latest.cardIdentityKey != keyHex) {
+                return@authenticateRegistryWrite
+            }
+            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                update { it.copy(cardMessage = deviceAuthFailureMessage(authResult, "尚未保存卡片登记。")) }
+                return@authenticateRegistryWrite
+            }
+            val bytes = hexToBytesOrNull(keyHex) ?: return@authenticateRegistryWrite
+            try {
+                requireNotNull(keycardRegistry).addFirstUseConfirmed(modelSnapshot, bytes, normalized)
+                update { it.copy(canRegisterCardOnFingerprint = false, cardRegisteredNotice = true, cardMessage = null) }
+            } catch (_: Exception) {
+                update { it.copy(cardMessage = "无法保存本机卡片登记记录，请检查存储与 Keystore 状态。") }
+            } finally {
+                bytes.fill(0)
+            }
         }
     }
 
@@ -2916,6 +3092,7 @@ class SessionController(
         satochipExpectedModel = null
         keycardExpectedIdentity = null
         keycardRecoveryKey = null
+        keycardRecoveryPendingLabel = null
     }
 
     private fun parseIdentityBackupRecord(text: String): KeycardRecord? {

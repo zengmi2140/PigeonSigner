@@ -49,7 +49,9 @@ internal fun Context.safeInitializationReturn(): Boolean {
     fun radioOff(setting: String, feature: String): Boolean =
         !packageManager.hasSystemFeature(feature) ||
             Settings.Global.getInt(contentResolver, setting, 1) !in 1..2
-    return !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
+    val keyguard = getSystemService(KeyguardManager::class.java)
+    return !keyguard.isKeyguardLocked &&
+        keyguard.isDeviceSecure &&
         getSystemService(PowerManager::class.java).isInteractive &&
         Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1 &&
         radioOff(Settings.Global.WIFI_ON, PackageManager.FEATURE_WIFI) &&

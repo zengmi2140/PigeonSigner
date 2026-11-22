@@ -35,6 +35,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.DeviceAuthResult
+import org.oms.signer.session.DeviceAuthenticator
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.sessionContentReady
@@ -77,6 +79,8 @@ open class MainActivity : ComponentActivity() {
     private var sessionEntered = false
     private var sessionFocused = false
     private var sessionInterrupted = false
+    private var deviceAuthInFlight = false
+    private var pendingDeviceAuthCallback: ((DeviceAuthResult) -> Unit)? = null
     private var waitingForSession by mutableStateOf(false)
     private var sessionClosing by mutableStateOf(false)
     private var sessionNotice by mutableStateOf<String?>(null)
@@ -87,10 +91,24 @@ open class MainActivity : ComponentActivity() {
         permission = CameraPermission(granted, !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
         session.updateCameraPermission(granted)
     }
+    private val deviceAuthLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val callback = pendingDeviceAuthCallback
+        pendingDeviceAuthCallback = null
+        deviceAuthInFlight = false
+        if (callback == null || !::session.isInitialized) return@registerForActivityResult
+        val secure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        val authResult = when {
+            !secure -> DeviceAuthResult.UNAVAILABLE
+            result.resultCode == RESULT_OK -> DeviceAuthResult.AUTHENTICATED
+            else -> DeviceAuthResult.CANCELLED
+        }
+        callback(authResult)
+    }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             // A late screen-off event must still invalidate the old session.
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                cancelPendingDeviceAuth()
                 contentVisible = false
                 if (sessionActivity) sessionInterrupted = true
                 session.background()
@@ -146,7 +164,43 @@ open class MainActivity : ComponentActivity() {
         return true
     }
 
+    private fun cancelPendingDeviceAuth() {
+        deviceAuthInFlight = false
+        pendingDeviceAuthCallback = null
+    }
+
+    private fun requestDeviceAuthentication(
+        title: String,
+        description: String,
+        onResult: (DeviceAuthResult) -> Unit,
+    ) {
+        if (!::session.isInitialized || deviceAuthInFlight || !session.canHostDeviceAuthentication()) {
+            onResult(DeviceAuthResult.UNAVAILABLE)
+            return
+        }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard == null || !keyguard.isDeviceSecure) {
+            onResult(DeviceAuthResult.UNAVAILABLE)
+            return
+        }
+        @Suppress("DEPRECATION")
+        val confirmIntent = keyguard.createConfirmDeviceCredentialIntent(title, description)
+        if (confirmIntent == null) {
+            onResult(DeviceAuthResult.UNAVAILABLE)
+            return
+        }
+        deviceAuthInFlight = true
+        pendingDeviceAuthCallback = onResult
+        try {
+            deviceAuthLauncher.launch(confirmIntent)
+        } catch (_: Exception) {
+            cancelPendingDeviceAuth()
+            onResult(DeviceAuthResult.UNAVAILABLE)
+        }
+    }
+
     private fun abortSession() {
+        cancelPendingDeviceAuth()
         if (!::session.isInitialized) {
             Process.killProcess(Process.myPid())
             return
@@ -293,6 +347,13 @@ open class MainActivity : ComponentActivity() {
                     keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal),
                     keycardSetupJournal = setupJournal,
                     keycardPendingReset = AndroidKeycardPendingReset(runCatching { noBackupFilesDir }.getOrNull()),
+                    deviceAuthenticator = object : DeviceAuthenticator {
+                        override fun authenticate(
+                            title: String,
+                            description: String,
+                            onResult: (DeviceAuthResult) -> Unit,
+                        ) = requestDeviceAuthentication(title, description, onResult)
+                    },
                     secretsAllowed = sessionActivity,
                     initialStrictFeeVerification = if (sessionActivity) false else runCatching {
                         preferences.getBoolean(STRICT_UTXO_PREFERENCE, false)
@@ -410,6 +471,15 @@ open class MainActivity : ComponentActivity() {
                     if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
                 },
                 openSystemSettings = { if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_SETTINGS)) },
+                openSecuritySettings = {
+                    if (session.prepareExternalUi()) {
+                        try {
+                            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+                        } catch (_: Exception) {
+                            startActivity(Intent(Settings.ACTION_SETTINGS))
+                        }
+                    }
+                },
                 back = { onBackPressedDispatcher.onBackPressed() },
                 completeGuide = {
                     if (contentVisible && permission.granted && state.connectivity.offline && state.page == HostPage.CAMERA_CHECK) {
@@ -433,9 +503,10 @@ open class MainActivity : ComponentActivity() {
             refreshForeground()
         } else {
             contentVisible = false
+            nfcReader.onBackground()
+            if (deviceAuthInFlight && session.canHostDeviceAuthentication()) return
             if (sessionActivity && sessionFocused) sessionInterrupted = true
             session.pauseDisplay()
-            nfcReader.onBackground()
             if (sessionActivity && sessionFocused) session.endSession()
         }
     }
@@ -444,6 +515,7 @@ open class MainActivity : ComponentActivity() {
         session.updateCameraPermission(permission.granted)
         session.updateConnectivity(readConnectivity())
         if (session.state.value.page == HostPage.ENDED) {
+            cancelPendingDeviceAuth()
             contentVisible = false
             nfcReader.onBackground()
             return
@@ -459,47 +531,62 @@ open class MainActivity : ComponentActivity() {
             nfcReader.onForeground()
         } else {
             contentVisible = false
+            nfcReader.onBackground()
+            if (unlocked && interactive && !isInMultiWindowMode && deviceAuthInFlight && session.canHostDeviceAuthentication()) {
+                return
+            }
+            cancelPendingDeviceAuth()
             if (sessionActivity && sessionFocused) sessionInterrupted = true
             session.background()
-            nfcReader.onBackground()
             if (sessionActivity && sessionFocused) session.endSession()
         }
     }
     /**
-     * Reads the persisted radio settings without new permissions. Wi-Fi/Bluetooth store 1 or 2 when
-     * on (2 = kept on in airplane mode); a missing value counts as on unless the hardware is absent.
+     * Reads the persisted radio settings and device screen-lock status without new permissions.
+     * Wi-Fi/Bluetooth store 1 or 2 when on (2 = kept on in airplane mode); a missing value counts
+     * as on unless the hardware is absent.
      */
     private fun readConnectivity(): Connectivity {
         fun radioOn(name: String, feature: String): Boolean {
             if (!packageManager.hasSystemFeature(feature)) return false
             return Settings.Global.getInt(contentResolver, name, 1) in 1..2
         }
+        val deviceSecure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
         return Connectivity(
             airplane = Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1,
             wifi = radioOn(Settings.Global.WIFI_ON, PackageManager.FEATURE_WIFI),
             bluetooth = radioOn(Settings.Global.BLUETOOTH_ON, PackageManager.FEATURE_BLUETOOTH),
+            deviceSecure = deviceSecure,
         )
     }
     override fun onPause() {
         resumed = false
         contentVisible = false
-        if (sessionActivity && sessionFocused) sessionInterrupted = true
         if (::session.isInitialized) {
-            session.pauseDisplay()
             nfcReader.onBackground()
+            if (deviceAuthInFlight && session.canHostDeviceAuthentication()) {
+                super.onPause()
+                return
+            }
+            if (sessionActivity && sessionFocused) sessionInterrupted = true
+            session.pauseDisplay()
             if (sessionActivity && sessionFocused) session.endSession()
         }
         super.onPause()
     }
     override fun onStop() {
-        if (::session.isInitialized) session.background()
+        if (::session.isInitialized && !(deviceAuthInFlight && session.canHostDeviceAuthentication())) {
+            session.background()
+        }
         super.onStop()
     }
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode) cancelPendingDeviceAuth()
         if (::session.isInitialized) refreshForeground()
     }
     override fun onDestroy() {
+        cancelPendingDeviceAuth()
         if (!::session.isInitialized) { super.onDestroy(); return }
         session.background()
         if (sessionActivity) session.endSession() else handoff?.revoke()

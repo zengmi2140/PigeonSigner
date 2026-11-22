@@ -211,8 +211,17 @@ fun main() = runBlocking {
         CardModel.KEYCARD4,
     ).fingerprint)
     var keycardExits = 0
+    var authCalls = 0
+    var nextAuthResult = DeviceAuthResult.CANCELLED
+    val testAuth = object : DeviceAuthenticator {
+        override fun authenticate(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) {
+            authCalls++
+            onResult(nextAuthResult)
+        }
+    }
     val keycardRegHost = SessionController(true, dispatcher = dispatcher, exitProcess = { keycardExits++ },
-        keycardRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider()))
+        keycardRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider()),
+        deviceAuthenticator = testAuth)
     keycardRegHost.enterCardActions(CardModel.KEYCARD4)
     run {
         val field = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
@@ -231,14 +240,23 @@ fun main() = runBlocking {
             canRegisterCardOnFingerprint = true,
         )
     }
-    keycardRegHost.registerCurrentCardIdentity()
-    check(!keycardRegHost.state.value.canRegisterCardOnFingerprint && keycardRegHost.state.value.cardRegisteredNotice) {
-        "unregistered Keycard can explicitly register on fingerprint confirmation (FIRST_USE_CONFIRMED)"
-    }
     val storedKeycard = SessionController::class.java.getDeclaredField("keycardRegistry")
         .apply { isAccessible = true }.get(keycardRegHost) as KeycardRegistry
+    keycardRegHost.registerCurrentCardIdentity("客厅保险柜卡")
+    check(authCalls == 1 && keycardRegHost.state.value.canRegisterCardOnFingerprint && !keycardRegHost.state.value.cardRegisteredNotice) {
+        "cancelled device credential check must refuse card registration"
+    }
+    check(storedKeycard.read().isEmpty()) { "cancelled auth must not write registry" }
+    nextAuthResult = DeviceAuthResult.AUTHENTICATED
+    keycardRegHost.registerCurrentCardIdentity("客厅保险柜卡")
+    check(authCalls == 2 && !keycardRegHost.state.value.canRegisterCardOnFingerprint && keycardRegHost.state.value.cardRegisteredNotice) {
+        "unregistered Keycard can explicitly register on fingerprint confirmation (FIRST_USE_CONFIRMED)"
+    }
     check(storedKeycard.read().single().let {
-        it.model == CardModel.KEYCARD4 && it.source == KeycardRecordSource.FIRST_USE_CONFIRMED && it.keyHex == keycardSampleKeyHex
+        it.model == CardModel.KEYCARD4 &&
+            it.source == KeycardRecordSource.FIRST_USE_CONFIRMED &&
+            it.keyHex == keycardSampleKeyHex &&
+            it.label == "客厅保险柜卡"
     })
     keycardRegHost.endSession()
     withTimeout(5000) { while (keycardExits != 1) delay(1) }

@@ -122,24 +122,38 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             ModeCard("创建新备份", "生成助记词，抄写后完整核对", enabled = enabled, icon = "✳", onClick = flow::chooseGenerate)
             ModeCard("导入已有备份", "扫描二维码或输入助记词", enabled = enabled, icon = "▦", onClick = flow::chooseBackup)
         }
-        CardInitStage.SETUP_DONE -> InitPage(center = true, foot = {
-            Primary("准备备份", enabled = enabled, onClick = flow::continueToSeed)
-            if (view.setupIdentityKeyHex != null && !view.setupIdentityRegistered) {
-                Ghost("记住这张卡（防止写入种子时被调包）", enabled = enabled,
-                    onClick = flow::registerCompletedSetupIdentity)
+        CardInitStage.SETUP_DONE -> {
+            val defaultLabel = remember(view.setupIdentityKeyHex, view.model) {
+                session.nextDefaultCardLabel(view.model)
             }
-        }) {
-            BigMark(Mark.OK)
-            CardInstruction("PIN 码已设置，现在可以创建或导入助记词。", center = true)
-            view.setupIdentityKeyHex?.let { hex ->
-                if (view.setupIdentityRegistered) {
-                    HintCard("已将这张卡保存为本机常用卡；接下来的取随机数与写入助记词都会自动核对是否为同一张卡。", kind = HintKind.INFO, fontSize = 15.sp)
-                } else {
-                    Tiny("建议先点击下方按钮保存这张卡：后续写入助记词与日常签名时，手机都能自动认出它。", center = true)
+            var cardLabel by remember(view.setupIdentityKeyHex, defaultLabel) { mutableStateOf(defaultLabel) }
+            InitPage(center = true, foot = {
+                Primary("准备备份", enabled = enabled, onClick = flow::continueToSeed)
+                if (view.setupIdentityKeyHex != null && !view.setupIdentityRegistered) {
+                    Ghost("验证设备锁屏并登记这张卡",
+                        enabled = enabled && org.oms.signer.session.normalizeCardLabel(cardLabel) != null) {
+                        flow.registerCompletedSetupIdentity(cardLabel)
+                    }
                 }
-                Disclosure("查看新设置的卡片识别码详情", listOf("卡片识别公钥（不同于钱包指纹）：", hex.chunked(22).joinToString("\n")), dropdown = true)
+            }) {
+                BigMark(Mark.OK)
+                CardInstruction("PIN 码已设置，现在可以创建或导入助记词。", center = true)
+                view.setupIdentityKeyHex?.let { hex ->
+                    if (view.setupIdentityRegistered) {
+                        HintCard("已登记这张卡（$cardLabel）；接下来的取随机数与写入助记词都会自动核对是否为同一张卡。", kind = HintKind.INFO, fontSize = 15.sp)
+                    } else {
+                        Tiny("建议先登记这张卡：后续写入助记词与日常签名时，手机都能自动认出它。", center = true)
+                        CardLabelField(
+                            value = cardLabel,
+                            onValueChange = { cardLabel = it },
+                            enabled = enabled,
+                            placeholder = defaultLabel,
+                        )
+                    }
+                    Disclosure("查看卡片公钥", listOf("卡片公钥（不同于 8 位钱包指纹）：", hex.chunked(22).joinToString("\n")), dropdown = true)
+                }
+                view.setupIdentityRegisterError?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 15.sp) }
             }
-            view.setupIdentityRegisterError?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 15.sp) }
         }
         CardInitStage.CARD_ENTROPY -> {
             val keycard = view.model == org.oms.signer.bindings.CardModel.KEYCARD4

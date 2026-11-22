@@ -49,12 +49,12 @@ import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardFirstTapDetails
 import org.oms.signer.session.cardFirstTapSummary
-import org.oms.signer.session.cardIdentityFingerprintFromHex
 import org.oms.signer.session.cardLockedTapDetails
 import org.oms.signer.session.cardLockedTapSummary
 import org.oms.signer.session.cardNfcMessage
-import org.oms.signer.session.cardProtocolLabel
+import org.oms.signer.session.cardSessionLabel
 import org.oms.signer.session.keycardIdentityMessage
+import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.satochipIdentityMessage
 
 /**
@@ -234,25 +234,30 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 animate = state.foreground && !state.endConfirmation,
             )
         } else {
-            Title(if (verifyOnly) "卡片识别核验" else if (canConfirm) "已认出常用卡" else "未保存的卡片")
-            val modelLabel = org.oms.signer.session.cardSessionLabel(model)
-            val cardCode = state.keycardVerifiedKey?.let(::cardIdentityFingerprintFromHex)
+            val matchedRecord = state.keycardMatchedRecord
+            val modelLabel = cardSessionLabel(model)
+            Title(
+                when {
+                    verifyOnly -> "卡片身份核验"
+                    canConfirm -> matchedRecord?.displayName ?: "已认出登记卡片"
+                    else -> "未登记的卡片"
+                },
+            )
             if (keycard) {
                 val issuer = when (keycardStatus) {
-                    KeycardIdentityStatus.TEST_CERTIFICATE -> "卡片使用测试证书，这台手机尚未保存此卡。"
-                    KeycardIdentityStatus.UNKNOWN_ISSUER -> "卡片签发者未经本机验证，这台手机尚未保存此卡。"
+                    KeycardIdentityStatus.TEST_CERTIFICATE -> "卡片使用测试证书，这台手机尚未登记此卡。"
+                    KeycardIdentityStatus.UNKNOWN_ISSUER -> "卡片签发者未经本机验证，这台手机尚未登记此卡。"
                     else -> null
                 }
                 Sub(state.cardMessage ?: (if (verifyOnly) issuer else keycardStatus?.let(::keycardIdentityMessage))
-                    ?: "本次未能读取到可验证的卡片识别码。")
+                    ?: "本次未能读取到可验证的卡片身份。")
             } else {
-                Sub(state.cardMessage ?: satochipStatus?.let(::satochipIdentityMessage) ?: "本次未能读取到可验证的卡片识别码。")
+                Sub(state.cardMessage ?: satochipStatus?.let(::satochipIdentityMessage) ?: "本次未能读取到可验证的卡片身份。")
             }
             if (!verifyOnly && (state.keycardCanAcceptRisk || satochip012Unregistered)) {
                 SubtleCard {
                     KeyValue("卡片型号", modelLabel, mono = false)
-                    KeyValue("卡片识别码", cardCode ?: "需输入 PIN 后读取", mono = cardCode != null)
-                    KeyValue("本机记录", "尚未保存为常用卡", mono = false)
+                    KeyValue("本机记录", "尚未登记", mono = false)
                     if (keycard) {
                         val certLabel = when (keycardStatus) {
                             KeycardIdentityStatus.TEST_CERTIFICATE -> "测试证书"
@@ -262,23 +267,22 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                         KeyValue("证书状态", certLabel, mono = false)
                     }
                 }
-                Tiny(if (cardCode != null) {
-                    "卡片识别码由卡片芯片自带，仅用来辨认是不是同一张实体卡（不同于钱包指纹）。"
-                } else {
-                    "Satochip 0.12 受协议限制需验证 PIN 后才能读取芯片识别码；请在安全私密环境下操作。"
-                })
+                if (satochip012Unregistered) {
+                    Tiny("Satochip 0.12 受协议限制需验证 PIN 后才能读取芯片身份；请在安全私密环境下操作。")
+                }
             }
             if (verifyOnly || (!keycard && satochipStatus == SatochipIdentityStatus.UNREGISTERED_V0_16) || (keycard && state.keycardCanAcceptRisk)) {
                 state.keycardVerifiedKey?.let { key ->
-                    Disclosure("查看完整卡片识别公钥", listOf(key.chunked(22).joinToString("\n")), dropdown = true)
+                    Disclosure("查看卡片公钥", listOf(key.chunked(22).joinToString("\n")), dropdown = true)
                 }
             }
-            state.keycardMatchedRecord?.let { record ->
+            matchedRecord?.let { record ->
                 SubtleCard {
-                    KeyValue("卡片识别码", record.fingerprint)
+                    KeyValue("卡片名称", record.displayName, mono = false)
+                    KeyValue("卡片型号", cardSessionLabel(record.model), mono = false)
                     KeyValue("保存来源", record.sourceLabel(), mono = false)
                 }
-                Tiny("卡片识别码仅用于辨认实体卡，不同于钱包主指纹。")
+                Tiny("卡片名称仅用于区分实体卡，不同于下一步核对的 8 位钱包指纹。")
             }
             if (verifyOnly) {
                 Tiny("只读核验：不会读取或发送 PIN 码，也不会修改卡片。")
@@ -379,15 +383,19 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 @Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
     val reference = state.cardWalletReference
     val unknown = reference?.unknownIdentity == true
+    val defaultLabel = remember(state.cardIdentityKey, session.selectedCardModel) {
+        session.nextDefaultCardLabel(session.selectedCardModel)
+    }
+    var cardLabel by remember(state.cardIdentityKey, defaultLabel) { mutableStateOf(defaultLabel) }
     Page(foot = {
         Primary(if (!unknown) "一致，进入钱包" else "继续使用此钱包",
             enabled = !state.busy, onClick = session::confirmCardWalletFingerprint)
         if (state.canRegisterCardOnFingerprint && !state.cardRegisteredNotice) {
-            Ghost("确认指纹无误，保存为本机常用卡", enabled = !state.busy,
-                onClick = session::registerCurrentCardIdentity)
-            state.cardIdentityKey?.let(::cardIdentityFingerprintFromHex)?.let { id ->
-                Tiny("保存后下次贴卡可自动识别（卡片识别码 $id，不同于上方钱包主指纹）", center = true)
+            Ghost("确认指纹无误，登记为本机卡片",
+                enabled = !state.busy && normalizeCardLabel(cardLabel) != null) {
+                session.registerCurrentCardIdentity(cardLabel)
             }
+            Tiny("登记前须验证设备锁屏凭据；完整卡片公钥可在「已登记卡片 → 卡片详情」中查看。", center = true)
         }
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
@@ -397,7 +405,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             else -> Sub("请核对电脑钱包（如 Sparrow）相同网络和路径下的账户 xpub，或独立保存的首个收款地址。如不一致，请取消。")
         }
         Spacer(Modifier.height(12.dp))
-        FingerprintBadgeCard(state.cardFingerprintPreview ?: "", sourceLabel = org.oms.signer.session.cardSessionLabel(session.selectedCardModel))
+        FingerprintBadgeCard(state.cardFingerprintPreview ?: "", sourceLabel = cardSessionLabel(session.selectedCardModel))
         SubtleCard {
             KeyValue("网络", networkName(state.homeNetwork), mono = false)
             KeyValue("账户", "#${state.cardTargetAccount ?: 0u}", mono = false)
@@ -409,16 +417,24 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 }
             }
         }
+        if (state.canRegisterCardOnFingerprint && !state.cardRegisteredNotice) {
+            CardLabelField(
+                value = cardLabel,
+                onValueChange = { cardLabel = it },
+                enabled = !state.busy,
+                placeholder = defaultLabel,
+            )
+        }
         if (state.cardRegisteredNotice) {
             val nextHint = if (session.selectedCardModel == CardModel.KEYCARD4) {
-                "已保存这张 Keycard 为本机常用卡。下次起可自动识别；跨手机备份请到「卡片管理 → 常用卡管理」导出。"
+                "已登记这张 Keycard（$cardLabel）。下次起可自动识别；迁移与备份请到「卡片管理 → 已登记卡片 → 卡片详情」。"
             } else {
-                "已保存这张 Satochip 为本机常用卡。下次起可零 PIN 自动识别；跨手机备份请到「卡片管理 → 常用卡管理」导出。"
+                "已登记这张 Satochip（$cardLabel）。下次起可零 PIN 自动识别；迁移与备份请到「卡片管理 → 已登记卡片 → 卡片详情」。"
             }
             HintCard(nextHint, kind = HintKind.INFO)
         }
         state.cardMessage?.let { HintCard(it, kind = HintKind.DANGER) }
         if (!unknown) Tiny("账户已读取，现在可以移开卡片。确认一致后点击下方按钮进入钱包。", center = true)
-        else Tiny("现在可以移开卡片。若暂无独立备份也可继续，但应用不会将此卡标记为已绑定。", center = true)
+        else Tiny("现在可以移开卡片。若暂无独立备份也可继续，但应用不会将此卡标记为已登记。", center = true)
     }
 }

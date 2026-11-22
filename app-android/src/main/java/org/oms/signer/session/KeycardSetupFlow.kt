@@ -31,6 +31,8 @@ internal interface KeycardSetupHost {
     fun beginSecretSession()
     fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
     fun publish(view: KeycardSetupView)
+    fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+        onResult(DeviceAuthResult.AUTHENTICATED)
 }
 
 enum class KeycardSetupStage { WARNING, PENDING, WAIT_WRITE, WAIT_RECOVERY, REVIEW, SUCCESS, STOPPED }
@@ -153,19 +155,39 @@ class KeycardSetupFlow internal constructor(
         }
     }
 
-    fun confirmRegistration() {
+    fun confirmRegistration(label: String? = null) {
         if (!ready() || view.stage != KeycardSetupStage.REVIEW) return
+        val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
+            publish(view.copy(notice = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。"))
+            return
+        }
         val expected = certificate ?: return
-        try {
-            val key = expected.copyOfRange(0, 33)
-            val backup = keycardIdentityBackup(key)
-            registry.addFromNfc(key)
-            journal.clear(expected)
-            certificate = null
-            publish(view.copy(stage = KeycardSetupStage.SUCCESS, backupText = backup, notice = null))
-        } catch (_: Exception) {
-            publish(view.copy(stage = KeycardSetupStage.PENDING,
-                notice = "登记保存未完成，身份尚未显示为可信。请只读核对后重试保存。"))
+        val started = epoch
+        host.authenticateDevice(
+            title = "确认登记卡片",
+            description = "验证设备锁屏凭据后保存已登记卡片。",
+        ) { authResult ->
+            host.checkOwner()
+            if (closed || epoch != started || view.stage != KeycardSetupStage.REVIEW) return@authenticateDevice
+            if (authResult != DeviceAuthResult.AUTHENTICATED) {
+                publish(view.copy(notice = if (authResult == DeviceAuthResult.UNAVAILABLE) {
+                    "设备未设置安全锁屏，无法保存卡片登记。"
+                } else {
+                    "未通过设备锁屏凭据认证，尚未保存卡片登记。"
+                }))
+                return@authenticateDevice
+            }
+            try {
+                val key = expected.copyOfRange(0, 33)
+                val backup = keycardIdentityBackup(key)
+                registry.addFromNfc(key, normalized)
+                journal.clear(expected)
+                certificate = null
+                publish(view.copy(stage = KeycardSetupStage.SUCCESS, backupText = backup, notice = null))
+            } catch (_: Exception) {
+                publish(view.copy(stage = KeycardSetupStage.PENDING,
+                    notice = "登记保存未完成，身份尚未显示为可信。请只读核对后重试保存。"))
+            }
         }
     }
 

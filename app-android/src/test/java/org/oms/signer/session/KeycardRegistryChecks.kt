@@ -992,5 +992,178 @@ fun main() = runBlocking {
     checkCredentialFlow()
     checkKeycardWalletFlow()
     checkKeycardEntropyFlow()
-    println("PASS: Keycard identity setup, credential and wallet flows, read-only recovery, registry failures and unknown-card authorization")
+    checkCardLabelAndDeviceAuth(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
+    println("PASS: Keycard identity setup, credential and wallet flows, read-only recovery, registry labels/HMAC, device-credential write gates and unknown-card authorization")
+}
+
+private class RecordingDeviceAuthenticator(
+    var nextResult: DeviceAuthResult = DeviceAuthResult.AUTHENTICATED,
+) : DeviceAuthenticator {
+    val requests = mutableListOf<String>()
+    override fun authenticate(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) {
+        requests += title
+        onResult(nextResult)
+    }
+}
+
+private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher) {
+    val key1 = hex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    val key2 = hex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
+    val file = MemoryRegistryFile()
+    val mac = TestRegistryMacProvider()
+    val registry = KeycardRegistry(file, mac)
+
+    // Default numbering per family, custom labels, rename, and validation.
+    registry.addFromBackup(key1, CardModel.KEYCARD4)
+    registry.addFromBackup(key2, CardModel.SATOCHIP_V0_16)
+    val initial = registry.readAll()
+    check(initial.single { it.model == CardModel.KEYCARD4 }.label == "Keycard #1")
+    check(initial.single { it.model == CardModel.SATOCHIP_V0_16 }.label == "Satochip #1")
+    check(registry.nextDefaultLabel(CardModel.KEYCARD4) == "Keycard #2")
+    check(registry.nextDefaultLabel(CardModel.SATOCHIP_V0_12) == "Satochip #2")
+    check(normalizeCardLabel("  ") == null)
+    check(normalizeCardLabel("a\nb") == null)
+    check(normalizeCardLabel("x".repeat(CARD_LABEL_MAX_LENGTH + 1)) == null)
+    check(normalizeCardLabel("  主用金库卡 #1  ") == "主用金库卡 #1")
+
+    val renamed = registry.rename(key1, CardModel.KEYCARD4, "主用金库卡")
+    check(renamed.label == "主用金库卡")
+    check(registry.readFor(CardModel.KEYCARD4).single().label == "主用金库卡")
+    check(runCatching { registry.rename(key1, CardModel.KEYCARD4, "") }.isFailure)
+
+    // Tampering with any label byte inside the authenticated file must fail closed (never empty).
+    val validV3 = file.bytes!!.copyOf()
+    val labelByteIndex = 3 + 36 // first UTF-8 byte of the first record's label
+    val tampered = validV3.copyOf().apply { this[labelByteIndex] = (this[labelByteIndex].toInt() xor 0x01).toByte() }
+    file.bytes = tampered
+    check(runCatching { registry.readAll() }.isFailure) { "tampered label byte must fail HMAC verification" }
+    file.bytes = validV3
+
+    // Legacy V2 file compatibility: reads with generated default labels, rewrites as V3.
+    val v2Payload = ByteArray(3 + 35)
+    v2Payload[0] = 2 // VERSION_V2
+    v2Payload[1] = 0
+    v2Payload[2] = 1
+    v2Payload[3] = 3 // MODEL_SATOCHIP_V0_16
+    key2.copyInto(v2Payload, 4)
+    v2Payload[37] = 1 // SOURCE_BACKUP
+    val v2Tag = mac.sign(v2Payload, allowNewKey = false)
+    file.bytes = v2Payload + v2Tag
+    val migrated = registry.readAll().single()
+    check(migrated.model == CardModel.SATOCHIP_V0_16 && migrated.label == "Satochip #1")
+    registry.rename(key2, CardModel.SATOCHIP_V0_16, "备用 Satochip")
+    check(file.bytes!![0] == 3.toByte()) { "rewriting a migrated V2 record must upgrade to V3" }
+    check(registry.readAll().single().label == "备用 Satochip")
+
+    // DeviceAuthenticator gates: rename, delete, reset, backup recovery, and Keycard setup registration.
+    val auth = RecordingDeviceAuthenticator(DeviceAuthResult.CANCELLED)
+    val controller = SessionController(
+        guideComplete = true,
+        dispatcher = dispatcher,
+        exitProcess = {},
+        keycardRegistry = registry,
+        keycardPendingReset = MemoryPendingReset(),
+        deviceAuthenticator = auth,
+    )
+    controller.showCardTypes()
+    controller.showCardActions(CardModel.KEYCARD4)
+    controller.showKeycardRegistry()
+    controller.showKeycardDetail(key2, CardModel.SATOCHIP_V0_16)
+    controller.renameKeycardRecord("非法未认证改名")
+    check(auth.requests.size == 1 && registry.readAll().single().label == "备用 Satochip") {
+        "cancelled device auth must block rename"
+    }
+    check(controller.state.value.keycardRegistryError != null)
+
+    auth.nextResult = DeviceAuthResult.UNAVAILABLE
+    controller.deleteKeycardRecord()
+    check(auth.requests.size == 2 && registry.readAll().size == 1) {
+        "unavailable device auth must block delete"
+    }
+
+    auth.nextResult = DeviceAuthResult.AUTHENTICATED
+    controller.renameKeycardRecord("已认证新名称")
+    check(auth.requests.size == 3 && registry.readAll().single().label == "已认证新名称")
+    check(controller.state.value.keycardSelected?.label == "已认证新名称")
+
+    controller.deleteKeycardRecord()
+    check(auth.requests.size == 4 && registry.readAll().isEmpty())
+    check(controller.state.value.page == HostPage.KEYCARD_REGISTRY)
+
+    // Damaged registry reset also requires device credential authentication.
+    file.bytes = byteArrayOf(3, 0, 1, 9, 9)
+    controller.showKeycardRegistry()
+    check(controller.state.value.keycardRegistryDamaged)
+    controller.requestKeycardRegistryReset()
+    auth.nextResult = DeviceAuthResult.CANCELLED
+    controller.confirmKeycardRegistryReset()
+    check(auth.requests.size == 5 && runCatching { registry.readAll() }.isFailure) {
+        "cancelled device auth must block registry reset"
+    }
+    controller.requestKeycardRegistryReset()
+    auth.nextResult = DeviceAuthResult.AUTHENTICATED
+    controller.confirmKeycardRegistryReset()
+    check(auth.requests.size == 6 && registry.readAll().isEmpty() && !controller.state.value.keycardRegistryDamaged)
+
+    // KeycardSetupFlow registration gate: CANCELLED refuses write; AUTHENTICATED saves custom label.
+    val setupJournal = MemorySetupJournal()
+    val setupRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), setupJournal)
+    val cert = key1 + ByteArray(65)
+    var setupAuthResult = DeviceAuthResult.CANCELLED
+    val setupHost = object : KeycardSetupHost {
+        var view = KeycardSetupView()
+        override fun checkOwner() = Unit
+        override fun available() = true
+        override fun beginSecretSession() = Unit
+        override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
+        override fun publish(view: KeycardSetupView) { this.view = view }
+        override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+            onResult(setupAuthResult)
+    }
+    val setupFlow = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { SetupTestPort(cert) })
+    setupFlow.start()
+    setupFlow.confirmWrite()
+    setupFlow.onChannel(SetupTestChannel(), setupHost.view.tapToken)
+    check(setupHost.view.stage == KeycardSetupStage.REVIEW)
+    setupFlow.confirmRegistration("自刷主力卡")
+    check(setupHost.view.stage == KeycardSetupStage.REVIEW && setupRegistry.read().isEmpty()) {
+        "cancelled device auth must block setup registration"
+    }
+    setupAuthResult = DeviceAuthResult.AUTHENTICATED
+    setupFlow.confirmRegistration("自刷主力卡")
+    check(setupHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().single().label == "自刷主力卡")
+
+    // Backup recovery write gate: CANCELLED refuses write after handshake; AUTHENTICATED saves custom label.
+    val recoveryKeyFile = File.createTempFile("oms-recovery-auth-key-", ".der")
+    try {
+        recoveryKeyFile.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
+        val recoveryCard = VectorCard(recoveryKeyFile)
+        val recoveryBackup = keycardIdentityBackup(recoveryCard.identity)
+        auth.nextResult = DeviceAuthResult.CANCELLED
+        controller.showKeycardRegistry()
+        controller.showKeycardBackupScanner()
+        controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
+        check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && controller.state.value.keycardRecoveryLabel == "Keycard #1")
+        controller.confirmKeycardBackupSource("异地备份卡")
+        controller.authorizeCardFirstUse(recoveryCard, controller.state.value.cardAttemptToken)
+        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+        check(auth.requests.size == 7 && registry.readAll().isEmpty()) {
+            "cancelled device auth must refuse saving a recovered card backup"
+        }
+        check(controller.state.value.keycardRegistryError != null)
+
+        auth.nextResult = DeviceAuthResult.AUTHENTICATED
+        val recoveryCard2 = VectorCard(recoveryKeyFile)
+        controller.showKeycardRegistry()
+        controller.showKeycardBackupScanner()
+        controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
+        controller.confirmKeycardBackupSource("异地备份卡")
+        controller.authorizeCardFirstUse(recoveryCard2, controller.state.value.cardAttemptToken)
+        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
+        check(auth.requests.size == 8 && registry.readAll().single().label == "异地备份卡") {
+            "authenticated device credential must save recovered card with custom label"
+        }
+    } finally {
+        recoveryKeyFile.delete()
+    }
 }
