@@ -208,6 +208,19 @@ class KeycardSetupFlow internal constructor(
         }
     }
 
+    internal fun hasSecretMaterial(): Boolean = setup != null
+
+    internal fun cancelWaitOnBackground() {
+        host.checkOwner()
+        if (closed || setup != null) return
+        activeChannel?.close()
+        activeChannel = null
+        if (view.waitingForTap) {
+            taps++
+            publish(view.copy(waitingForTap = false, tapToken = taps))
+        }
+    }
+
     /** Caller revokes immediately and disposes after the worker drains. */
     internal fun close(): KeycardSetupPort? {
         host.checkOwner()

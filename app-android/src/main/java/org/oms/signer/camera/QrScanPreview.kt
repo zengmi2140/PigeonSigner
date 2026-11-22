@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 // A detached analyzer may still be inside JNI when the next preview starts.
 private val frameInFlight=AtomicBoolean(false)
 
-enum class CameraScanMode { SEED,PSBT,POLICY,ADDRESS,INIT_SEED }
+enum class CameraScanMode { SEED,PSBT,POLICY,ADDRESS,INIT_SEED,UNIVERSAL }
 
 /** One analyzer thread and at most one in-flight ImageProxy; never saves frames. */
 @Composable
@@ -59,6 +59,7 @@ fun QrScanPreview(
             CameraScanMode.PSBT -> PublicQrScanner(false)
             CameraScanMode.ADDRESS -> PublicQrScanner(true)
             CameraScanMode.POLICY -> PublicQrScanner.policy()
+            CameraScanMode.UNIVERSAL -> PublicQrScanner.universal()
             CameraScanMode.SEED, CameraScanMode.INIT_SEED -> null
         }
         val preview=Preview.Builder().build()

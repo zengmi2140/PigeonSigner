@@ -278,6 +278,17 @@ class KeycardCredentialsFlow internal constructor(
         }
     }
 
+    internal fun hasSecretMaterial(): Boolean = port != null || puk != null
+
+    internal fun clearPendingPinUi() {
+        host.checkOwner()
+        if (closed) return
+        activeChannel?.close()
+        activeChannel = null
+        taps++
+        publish(view.copy(waitingForTap = false, tapToken = taps, pinRevision = view.pinRevision + 1))
+    }
+
     /** Caller revokes immediately and disposes after the worker drains. */
     internal fun close(): KeycardCredentialPort? {
         host.checkOwner()

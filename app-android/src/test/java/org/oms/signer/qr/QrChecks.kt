@@ -189,5 +189,62 @@ fun main() {
         check(recoveredText==bsmsText) { "ur:bytes BSMS mismatch" }
     }
     bsmsEncoder.close()
+    QrSession.newUniversal(QrCodecBridge(setOf("crypto-psbt", "bytes", "crypto-output"))).use { universal ->
+        val sampleB64 = Base64.getEncoder().encodeToString(sample)
+        var g = universal.restart(0u)
+        val singlePsbt = universal.receive(g, sampleB64, 1u)
+        check(singlePsbt is QrUpdate.Complete && singlePsbt.bytes.contentEquals(sample)) {
+            "universal single PSBT failed: $singlePsbt"
+        }
+
+        val urPsbtEncoder = UrEncoder("crypto-psbt", cborBytes(sample), 30)
+        g = universal.restart(10u)
+        var multipartPsbt: QrUpdate? = null
+        var t = 11uL
+        repeat(urPsbtEncoder.partCount * 3 + 5) {
+            if (multipartPsbt == null) {
+                val res = universal.receive(g, urPsbtEncoder.nextPart(), ++t)
+                check(res !is QrUpdate.Rejected) { "universal UR PSBT rejected: $res" }
+                if (res is QrUpdate.Complete) multipartPsbt = res
+            }
+        }
+        urPsbtEncoder.close()
+        val donePsbt = multipartPsbt
+        check(donePsbt is QrUpdate.Complete && donePsbt.bytes.contentEquals(sample))
+
+        g = universal.restart(100u)
+        val btcAddr = universal.receive(g, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 101u)
+        check(btcAddr is QrUpdate.Address && btcAddr.network == org.oms.signer.bindings.AppNetwork.BITCOIN)
+
+        g = universal.restart(102u)
+        val signetUri = universal.receive(g, "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=1.25", 103u)
+        check(signetUri is QrUpdate.Address && signetUri.network == org.oms.signer.bindings.AppNetwork.SIGNET)
+
+        g = universal.restart(104u)
+        check(universal.receive(g, "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080", 105u) is QrUpdate.Rejected)
+
+        g = universal.restart(106u)
+        val bsmsDirect = universal.receive(g, bsmsText, 107u)
+        check(bsmsDirect is QrUpdate.PolicyText && bsmsDirect.text == bsmsText)
+
+        val generatorHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+        val key33 = ByteArray(33) { index -> generatorHex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
+        val kcBackup = org.oms.signer.bindings.keycardIdentityBackup(key33)
+        g = universal.restart(108u)
+        val kcUpdate = universal.receive(g, kcBackup, 109u)
+        check(kcUpdate is QrUpdate.CardIdentityBackup &&
+            kcUpdate.model == org.oms.signer.bindings.CardModel.KEYCARD4 &&
+            kcUpdate.identityPublicKey.contentEquals(key33))
+
+        val scBackup = org.oms.signer.bindings.satochipIdentityBackup(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, key33)
+        g = universal.restart(110u)
+        val scUpdate = universal.receive(g, scBackup, 111u)
+        check(scUpdate is QrUpdate.CardIdentityBackup &&
+            scUpdate.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 &&
+            scUpdate.identityPublicKey.contentEquals(key33))
+
+        g = universal.restart(112u)
+        check(universal.receive(g, "not-a-bitcoin-payload", 113u) is QrUpdate.Rejected)
+    }
     println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header, compression limits and ur:bytes interop")
 }

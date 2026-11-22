@@ -516,3 +516,37 @@ fn restores_p2wsh_only_with_the_full_matching_local_account() {
         .is_err()
     );
 }
+
+#[test]
+fn detects_address_and_multisig_networks_and_rejects_regtest() {
+    assert_eq!(
+        oms_core::detect_address_network("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"),
+        Ok(Network::Bitcoin)
+    );
+    assert_eq!(
+        oms_core::detect_address_network(
+            "BITCOIN:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=1.25"
+        ),
+        Ok(Network::Signet)
+    );
+    assert!(
+        oms_core::detect_address_network("bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080").is_err()
+    );
+
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/multisig-sparrow.json"
+    ))
+    .unwrap();
+    let case = vector["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|value| value["type"] == "p2wsh")
+        .unwrap();
+    let descriptor = case["policy"].as_str().unwrap();
+    let (network, inspected) = oms_core::inspect_multisig_any_network(descriptor, &[]).unwrap();
+    let expected = oms_core::inspect_multisig(Network::Signet, descriptor, &[]).unwrap();
+    assert_eq!(network, Network::Signet);
+    assert_eq!(inspected, expected);
+    assert!(inspected.first_address.starts_with("tb1q"));
+}

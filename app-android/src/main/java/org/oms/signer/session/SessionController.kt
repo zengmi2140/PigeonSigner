@@ -67,6 +67,9 @@ internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardMod
 /** Entry actions that need the Satochip protocol version before a session starts. */
 enum class CardEntryAction { SIGN, INIT, RESET }
 
+/** Three-tier foreground lifecycle classification (docs/02 section 4). */
+enum class LifecycleTier { TIER_A_SEED, TIER_B_CARD_PIN, TIER_C_PUBLIC }
+
 /**
  * Read-only identification before the Satochip version is known. A result only selects the protocol
  * rule set; authorization still re-checks the profile before sending a PIN.
@@ -306,6 +309,18 @@ class SessionController(
         update { it.copy(savedProfile = true) }
     }
 
+    internal fun configureInitialPsbt(bytes: ByteArray?) {
+        checkOwner()
+        pendingInitialPsbt = bytes?.takeIf { it.isNotEmpty() }?.copyOf()
+    }
+
+    private fun consumePendingInitialPsbt(): Boolean {
+        val initial = pendingInitialPsbt ?: return false
+        pendingInitialPsbt = null
+        importTransaction(initial)
+        return true
+    }
+
     /** Opens a previously saved bound-card profile offline (zero card tap, zero PIN) straight to PSBT scan. */
     fun openSavedCardProfile() {
         checkOwner()
@@ -350,9 +365,10 @@ class SessionController(
                 opened.close()
                 return@submit
             }
+            val hasInitialPsbt = pendingInitialPsbt != null
             wallet = opened
             update { it.copy(
-                page = HostPage.PSBT_SCAN,
+                page = if (hasInitialPsbt) HostPage.WALLET else HostPage.PSBT_SCAN,
                 wallet = snapshot,
                 fingerprint = fingerprintHex(snapshot.fingerprint),
                 receiveAddress = address,
@@ -369,6 +385,7 @@ class SessionController(
                 scanRevision = it.scanRevision + 1,
                 error = null,
             ) }
+            consumePendingInitialPsbt()
         }
     }
 
@@ -397,9 +414,10 @@ class SessionController(
                 opened.close()
                 return@submit
             }
+            val hasInitialPsbt = pendingInitialPsbt != null
             wallet = opened
             update { it.copy(
-                page = HostPage.PSBT_SCAN,
+                page = if (hasInitialPsbt) HostPage.WALLET else HostPage.PSBT_SCAN,
                 wallet = snapshot,
                 fingerprint = fingerprintHex(snapshot.fingerprint),
                 receiveAddress = address,
@@ -413,6 +431,7 @@ class SessionController(
                 scanRevision = it.scanRevision + 1,
                 error = null,
             ) }
+            consumePendingInitialPsbt()
         }
     }
 
@@ -460,6 +479,7 @@ class SessionController(
     }
 
     private var sessionNetwork: AppNetwork? = null
+    private var pendingInitialPsbt: ByteArray? = null
     private var cameraPermissionGranted = true
     private var generation = 0L
     private var closing = false
@@ -1090,6 +1110,34 @@ class SessionController(
         update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
     }
 
+    fun beginCardBackupRecovery(text: String) {
+        checkOwner()
+        if (!available() || state.value.page != HostPage.HOME || wallet != null || !state.value.connectivity.offline) return
+        val registry = keycardRegistry
+        if (registry == null || runCatching { registry.readAll() }.isFailure) {
+            showKeycardRegistry()
+            return
+        }
+        val record = parseIdentityBackupRecord(text)
+        if (record == null) {
+            update { it.copy(error = HostError.INTERNAL) }
+            return
+        }
+        keycardScanReturnPage = HostPage.HOME
+        cardBackupReturnToSign = false
+        val defaultLabel = nextDefaultCardLabel(record.model)
+        update {
+            it.copy(
+                page = HostPage.KEYCARD_RECOVERY,
+                keycardSelected = record,
+                keycardRecoveryLabel = defaultLabel,
+                keycardRegistryError = null,
+                scanError = null,
+                error = null,
+            )
+        }
+    }
+
     fun scanBackupFromProbe() {
         checkOwner()
         val current = state.value
@@ -1141,6 +1189,15 @@ class SessionController(
         if (cardBackupReturnToSign) {
             cardBackupReturnToSign = false
             beginCardSign()
+        } else if (keycardScanReturnPage == HostPage.HOME) {
+            update {
+                it.copy(
+                    page = HostPage.HOME,
+                    keycardSelected = null,
+                    keycardRecoveryLabel = "",
+                    keycardRegistryError = null,
+                )
+            }
         } else {
             showKeycardRegistry()
         }
@@ -2352,6 +2409,7 @@ class SessionController(
                 update { it.copy(page = HostPage.WALLET, accountSelection = null, wallet = snapshot,
                     receiveAddress = address, wordCount = 0, cardMode = false, cardIdentityKey = null,
                     enrollmentAccount = enrollment) }
+                if (enrollmentPolicy == null) consumePendingInitialPsbt()
             }
         }
     }
@@ -2443,6 +2501,8 @@ class SessionController(
             }
         } else if (!temporary) {
             previewImportedEnrollmentPolicy()
+        } else if (enrollmentPolicy == null) {
+            consumePendingInitialPsbt()
         }
     }
 
@@ -3750,6 +3810,9 @@ class SessionController(
                     addressLookup = null,
                     scanError = null,
                     scanRevision = it.scanRevision + 1) }
+                if (!state.value.enrollingWallet && enrollmentPolicy == null) {
+                    consumePendingInitialPsbt()
+                }
             }
             return
         }
@@ -4137,6 +4200,181 @@ class SessionController(
     /** Only entry pages may survive loss of the host's foreground conditions. */
     fun pauseDisplay() = background()
 
+    fun currentLifecycleTier(): LifecycleTier {
+        val current = state.value
+        if (closing || current.page == HostPage.ENDED) return LifecycleTier.TIER_C_PUBLIC
+        val temporarySeedWallet = wallet != null && !current.cardMode && !current.savedProfile && selectedProfile == null
+        if (entry != null ||
+            fingerprint != null ||
+            shownWords != null ||
+            typedPassphrase != null ||
+            prefix != null ||
+            current.seedOnDemandSigning ||
+            temporarySeedWallet ||
+            current.page in setOf(
+                HostPage.IMPORT,
+                HostPage.SEED_SCAN,
+                HostPage.WORDS,
+                HostPage.PASSPHRASE_CHOICE,
+                HostPage.PASSPHRASE,
+                HostPage.FINGERPRINT,
+                HostPage.PROFILE_VERIFY,
+                HostPage.CARD_RESET,
+            ) ||
+            activeCardInit?.hasSeedMaterial() == true ||
+            activeCardInit?.hasSetupSessionPin() == true ||
+            activeKeycardSetup?.hasSecretMaterial() == true ||
+            activeKeycardCredentials?.hasSecretMaterial() == true
+        ) {
+            return LifecycleTier.TIER_A_SEED
+        }
+        if (pendingCardPin != null ||
+            pendingCardSigning != null ||
+            pendingCardAccount != null ||
+            pendingCardAccountType != null ||
+            (wallet != null && current.cardMode && current.cardSessionPin) ||
+            current.page in setOf(
+                HostPage.CARD_FIRST_TAP,
+                HostPage.CARD_REAUTHORIZE,
+                HostPage.SIGNING,
+            ) ||
+            activeCardInit?.hasPinSecret() == true ||
+            (current.page == HostPage.KEYCARD_CREDENTIALS && activeKeycardCredentials != null)
+        ) {
+            return LifecycleTier.TIER_B_CARD_PIN
+        }
+        return LifecycleTier.TIER_C_PUBLIC
+    }
+
+    private fun wipeCardPinContextOnBackground() {
+        clearPendingCardPin()
+        cardAttemptGate.invalidate()
+        keycardChannel?.close()
+        keycardChannel = null
+        val current = state.value
+        val currentWallet = wallet
+        val activeSigning = pendingCardSigning
+        val pendingAccount = pendingCardAccount
+        val currentTx = transaction
+        val hasReview = current.review != null
+        val isInterrupted = current.signProgress != null && current.page != HostPage.SIGNED_QR
+        val accountSwitchReturn = cardReturnPage
+        val reauthOrSigning = activeSigning != null || pendingAccount != null ||
+            current.page in setOf(HostPage.CARD_REAUTHORIZE, HostPage.SIGNING)
+
+        if (reauthOrSigning) {
+            pendingCardSigning = null
+            pendingCardAccount = null
+            pendingCardAccountType = null
+            cardReturnPage = null
+        }
+
+        if (currentWallet != null) {
+            val started = generation
+            scope.launch {
+                val postStatus = runCatching {
+                    operations.withLock {
+                        withContext(Dispatchers.Default) {
+                            if (reauthOrSigning && currentTx != null) {
+                                val status = runCatching { currentTx.status() }.getOrNull()
+                                if (activeSigning != null && status?.state == SignState.AUTHORIZING) {
+                                    runCatching { currentTx.cancelAuthorization(activeSigning.transactionId) }
+                                }
+                            }
+                            runCatching { currentWallet.forgetCardSessionPin() }
+                            if (reauthOrSigning && currentTx != null) {
+                                val after = runCatching { currentTx.status() }.getOrNull()
+                                val exported = if (after?.state == SignState.EXPORT) runCatching { currentTx.signedPsbt() }.getOrNull() else null
+                                after to exported
+                            } else {
+                                null to null
+                            }
+                        }
+                    }
+                }.getOrNull()
+                if (!closing && generation == started && reauthOrSigning && postStatus?.first != null) {
+                    val (status, exported) = postStatus
+                    when (status?.state) {
+                        SignState.EXPORT -> if (exported != null) update {
+                            it.copy(
+                                page = HostPage.SIGNED_QR,
+                                signProgress = status.progress,
+                                signedPsbt = exported,
+                                cardSessionPin = false,
+                                cardWaitingForTap = false,
+                                cardMessage = null,
+                                busy = false,
+                            )
+                        }
+                        SignState.INTERRUPTED -> update {
+                            it.copy(
+                                page = HostPage.INTERRUPTED,
+                                signProgress = status.progress,
+                                signReason = status.reason,
+                                cardSessionPin = false,
+                                cardWaitingForTap = false,
+                                reviewConfirmed = false,
+                                cardMessage = null,
+                                busy = false,
+                            )
+                        }
+                        SignState.REJECTED -> update {
+                            it.copy(
+                                page = HostPage.REJECTED,
+                                review = null,
+                                reviewConfirmed = false,
+                                cardSessionPin = false,
+                                cardWaitingForTap = false,
+                                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                                busy = false,
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        }
+
+        if (reauthOrSigning) {
+            val targetPage = when {
+                isInterrupted -> HostPage.INTERRUPTED
+                hasReview && currentTx != null -> HostPage.REVIEW
+                accountSwitchReturn != null -> accountSwitchReturn
+                current.wallet != null -> HostPage.WALLET
+                else -> current.page
+            }
+            update {
+                it.copy(
+                    page = targetPage,
+                    cardSessionPin = false,
+                    cardWaitingForTap = false,
+                    cardTargetAccount = null,
+                    cardMessage = null,
+                    reviewConfirmed = false,
+                    cardPinRevision = it.cardPinRevision + 1,
+                    busy = false,
+                )
+            }
+            return
+        }
+
+        if (current.page == HostPage.CARD_INIT) {
+            activeCardInit?.clearPinOnBackground()
+        }
+        if (current.page == HostPage.KEYCARD_CREDENTIALS) {
+            activeKeycardCredentials?.clearPendingPinUi()
+        }
+        update {
+            it.copy(
+                cardSessionPin = false,
+                cardWaitingForTap = false,
+                cardMessage = null,
+                cardPinRevision = it.cardPinRevision + 1,
+                busy = if (current.page == HostPage.CARD_FIRST_TAP) false else it.busy,
+            )
+        }
+    }
+
     fun background() {
         checkOwner()
         initializationReturnRequested = false
@@ -4144,9 +4382,32 @@ class SessionController(
             update { it.copy(foreground = false) }
             return
         }
-        update { it.copy(foreground = false, visibilityGeneration = it.visibilityGeneration + 1,
-            scanCameraRunning = false, reviewConfirmed = false) }
-        if (nativeSessionStarted) endSession()
+        val tier = currentLifecycleTier()
+        update {
+            it.copy(
+                foreground = false,
+                visibilityGeneration = it.visibilityGeneration + 1,
+                scanCameraRunning = false,
+                reviewConfirmed = false,
+            )
+        }
+        when (tier) {
+            LifecycleTier.TIER_A_SEED -> if (nativeSessionStarted) endSession()
+            LifecycleTier.TIER_B_CARD_PIN -> wipeCardPinContextOnBackground()
+            LifecycleTier.TIER_C_PUBLIC -> {
+                cardAttemptGate.invalidate()
+                activeKeycardSetup?.cancelWaitOnBackground()
+                val current = state.value
+                if (current.cardIdentify?.waitingForTap == true || current.cardWaitingForTap) {
+                    update {
+                        it.copy(
+                            cardWaitingForTap = false,
+                            cardIdentify = it.cardIdentify?.copy(waitingForTap = false),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun foreground() {
@@ -4157,18 +4418,34 @@ class SessionController(
     fun updateCameraPermission(granted: Boolean) {
         checkOwner()
         cameraPermissionGranted = granted
-        if (!granted && nativeSessionStarted) endSession()
+        if (!granted && nativeSessionStarted) {
+            when (currentLifecycleTier()) {
+                LifecycleTier.TIER_A_SEED -> endSession()
+                LifecycleTier.TIER_B_CARD_PIN -> wipeCardPinContextOnBackground()
+                LifecycleTier.TIER_C_PUBLIC -> Unit
+            }
+        }
     }
 
     /** Settings and permission dialogs are never exempted during a secret session. */
     fun prepareExternalUi(): Boolean {
         checkOwner()
         if (closing) return false
-        if (nativeSessionStarted) {
-            endSession()
-            return false
+        return when (currentLifecycleTier()) {
+            LifecycleTier.TIER_A_SEED -> {
+                if (nativeSessionStarted) {
+                    endSession()
+                    false
+                } else {
+                    true
+                }
+            }
+            LifecycleTier.TIER_B_CARD_PIN -> {
+                wipeCardPinContextOnBackground()
+                true
+            }
+            LifecycleTier.TIER_C_PUBLIC -> true
         }
-        return true
     }
 
     fun endSession(timedOut: Boolean = false, externalConnection: Boolean = false, internalError: Boolean = false) {
@@ -4178,6 +4455,7 @@ class SessionController(
         val enrollment = confirmedEnrollment
         confirmedEnrollment = null
         enrollmentPolicy = null
+        pendingInitialPsbt = null
         seedEnrollmentSelection = null
         enrollmentCredentialTarget = null
         var preparationCleaned = runCatching(onSessionClosing).isSuccess

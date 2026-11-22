@@ -22,7 +22,7 @@ import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.CardEntryAction
 
 /** The session action contains no secrets; selected public profiles travel only through the binder. */
-internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_SEED, ADD_CARD, TEMP_CARD, PROFILE_SEED, PROFILE_CARD }
+internal enum class SessionAction { IMPORT, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_SEED, ADD_CARD, ADD_CARD_INIT, TEMP_CARD, PROFILE_SEED, PROFILE_CARD, CARD_BACKUP_RECOVERY }
 
 /** Cross-family entry actions; [HANDOFF_MODEL] may be -1 when auto-detection settles the model. */
 internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
@@ -45,7 +45,13 @@ private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2
 private const val CLOSING = IBinder.FIRST_CALL_TRANSACTION + 3
 private const val ENROLLMENT_POLICY = IBinder.FIRST_CALL_TRANSACTION + 4
 private const val SELECTED_PROFILE = IBinder.FIRST_CALL_TRANSACTION + 5
+private const val INITIAL_PSBT_META = IBinder.FIRST_CALL_TRANSACTION + 6
+private const val INITIAL_PSBT_CHUNK = IBinder.FIRST_CALL_TRANSACTION + 7
+private const val CARD_BACKUP_TEXT = IBinder.FIRST_CALL_TRANSACTION + 8
 private const val MAX_RESULT_PARCEL = 8192
+private const val INITIAL_PSBT_CHUNK_BYTES = 64 * 1024
+private const val MAX_INITIAL_PSBT_BYTES = 4 * 1024 * 1024
+private const val MAX_CARD_BACKUP_BYTES = 512
 
 internal fun Context.sessionProcessRunning(): Boolean {
     val manager = getSystemService(ActivityManager::class.java)
@@ -73,6 +79,8 @@ internal class SessionHandoff(
     private val enrollmentAction: SessionAction? = null,
     private val policy: String? = null,
     private val profile: WalletEnrollmentResult? = null,
+    private val initialPsbt: ByteArray? = null,
+    private val cardBackupText: String? = null,
     private val onClosing: () -> Unit = {},
     private val onDeath: (SessionResult?) -> Unit,
 ) : Binder() {
@@ -84,6 +92,9 @@ internal class SessionHandoff(
     private var result: SessionResult? = null
     private var policyDelivered = false
     private var profileDelivered = false
+    private var initialPsbtMetaDelivered = false
+    private var nextPsbtChunkOffset = 0
+    private var cardBackupDelivered = false
 
     private val death = IBinder.DeathRecipient {
         synchronized(lock) {
@@ -128,7 +139,7 @@ internal class SessionHandoff(
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
                         SessionAction.ADD_SEED -> decoded.binding == WalletSignerBinding.SeedOnDemand
-                        SessionAction.ADD_CARD -> decoded.binding is WalletSignerBinding.BoundCard
+                        SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> decoded.binding is WalletSignerBinding.BoundCard
                         else -> false
                     }
                     if (!clean || interrupted || !validBinding || decoded.initializedCard != initializationFinished ||
@@ -162,6 +173,35 @@ internal class SessionHandoff(
                 profileDelivered = true
                 reply.writeNoException()
                 reply.writeEnrollment(profile)
+                true
+            }
+            INITIAL_PSBT_META -> synchronized(lock) {
+                if (!registered || revoked || dead || initialPsbtMetaDelivered || reply == null) return false
+                val psbt = initialPsbt
+                if (psbt != null && psbt.size !in 1..MAX_INITIAL_PSBT_BYTES) return false
+                initialPsbtMetaDelivered = true
+                reply.writeNoException()
+                reply.writeInt(psbt?.size ?: -1)
+                true
+            }
+            INITIAL_PSBT_CHUNK -> synchronized(lock) {
+                val psbt = initialPsbt
+                if (!registered || revoked || dead || psbt == null || reply == null) return false
+                val offset = data.readInt()
+                if (offset != nextPsbtChunkOffset || offset < 0 || offset >= psbt.size) return false
+                val len = minOf(INITIAL_PSBT_CHUNK_BYTES, psbt.size - offset)
+                nextPsbtChunkOffset = offset + len
+                reply.writeNoException()
+                reply.writeByteArray(psbt, offset, len)
+                true
+            }
+            CARD_BACKUP_TEXT -> synchronized(lock) {
+                if (!registered || revoked || dead || cardBackupDelivered || reply == null) return false
+                val backup = cardBackupText
+                if (backup != null && backup.length !in 1..MAX_CARD_BACKUP_BYTES) return false
+                cardBackupDelivered = true
+                reply.writeNoException()
+                reply.writeString(backup)
                 true
             }
             CLOSING -> {
@@ -251,6 +291,57 @@ internal fun readSelectedProfile(parent: IBinder): WalletEnrollmentResult {
         reply.readException()
         check(reply.dataAvail() in 20..MAX_RESULT_PARCEL)
         reply.readEnrollment().also { check(reply.dataAvail() == 0) }
+    } finally {
+        data.recycle()
+        reply.recycle()
+    }
+}
+
+internal fun readInitialPsbt(parent: IBinder): ByteArray? {
+    val metaData = Parcel.obtain()
+    val metaReply = Parcel.obtain()
+    val totalBytes = try {
+        check(parent.transact(INITIAL_PSBT_META, metaData, metaReply, 0))
+        metaReply.readException()
+        metaReply.readInt().also { check(metaReply.dataAvail() == 0) }
+    } finally {
+        metaData.recycle()
+        metaReply.recycle()
+    }
+    if (totalBytes == -1) return null
+    check(totalBytes in 1..MAX_INITIAL_PSBT_BYTES)
+    val assembled = ByteArray(totalBytes)
+    var offset = 0
+    while (offset < totalBytes) {
+        val chunkData = Parcel.obtain()
+        val chunkReply = Parcel.obtain()
+        try {
+            chunkData.writeInt(offset)
+            check(parent.transact(INITIAL_PSBT_CHUNK, chunkData, chunkReply, 0))
+            chunkReply.readException()
+            val chunk = checkNotNull(chunkReply.createByteArray())
+            check(chunkReply.dataAvail() == 0)
+            check(chunk.isNotEmpty() && offset + chunk.size <= totalBytes)
+            chunk.copyInto(assembled, offset)
+            offset += chunk.size
+        } finally {
+            chunkData.recycle()
+            chunkReply.recycle()
+        }
+    }
+    return assembled
+}
+
+internal fun readCardBackupText(parent: IBinder): String? {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        check(parent.transact(CARD_BACKUP_TEXT, data, reply, 0))
+        reply.readException()
+        reply.readString()?.also {
+            check(it.length in 1..MAX_CARD_BACKUP_BYTES)
+            check(reply.dataAvail() == 0)
+        }
     } finally {
         data.recycle()
         reply.recycle()

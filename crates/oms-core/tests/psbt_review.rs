@@ -855,3 +855,88 @@ fn psbt_prevout_conflicts() {
         .unwrap();
     assert_eq!(flow_again.state(), &FlowState::Review);
 }
+
+#[test]
+fn match_psbt_wallet_distinguishes_owned_other_network_and_multisig() {
+    use oms_core::{AccountType, PsbtWalletMatch, match_psbt_wallet};
+    let signer = TestSeedSigner::new();
+    let mfp = read_master_fingerprint(&signer).unwrap();
+    let signet_wpkh =
+        CurrentWallet::establish_typed(&signer, mfp, Network::Signet, 0, AccountType::P2wpkh)
+            .unwrap();
+    let mainnet_wpkh =
+        CurrentWallet::establish_typed(&signer, mfp, Network::Bitcoin, 0, AccountType::P2wpkh)
+            .unwrap();
+    let signet_account1 =
+        CurrentWallet::establish_typed(&signer, mfp, Network::Signet, 1, AccountType::P2wpkh)
+            .unwrap();
+
+    let prev_tx = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(100_000),
+            script_pubkey: signet_wpkh
+                .address(common::chain_of(0), 0)
+                .unwrap()
+                .script_pubkey(),
+        }],
+    };
+    let unsigned = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![bitcoin::TxIn {
+            previous_output: bitcoin::OutPoint {
+                txid: prev_tx.compute_txid(),
+                vout: 0,
+            },
+            ..bitcoin::TxIn::default()
+        }],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(99_000),
+            script_pubkey: ScriptBuf::new_p2wpkh(
+                &<bitcoin::WPubkeyHash as bitcoin::hashes::Hash>::hash(b"dest"),
+            ),
+        }],
+    };
+    let mut psbt = Psbt::from_unsigned_tx(unsigned).unwrap();
+    psbt.inputs[0].witness_utxo = Some(prev_tx.output[0].clone());
+    psbt.inputs[0].bip32_derivation = common::claim(&signet_wpkh, common::chain_of(0), 0);
+    let raw = psbt.serialize();
+
+    assert_eq!(
+        match_psbt_wallet(&signet_wpkh, &raw).unwrap(),
+        PsbtWalletMatch::OwnedSignable
+    );
+    assert_eq!(
+        match_psbt_wallet(&mainnet_wpkh, &raw).unwrap(),
+        PsbtWalletMatch::NotMatched
+    );
+    assert_eq!(
+        match_psbt_wallet(&signet_account1, &raw).unwrap(),
+        PsbtWalletMatch::NotMatched
+    );
+
+    // A finalized input owned by signet_wpkh is OwnedNotSignable.
+    psbt.inputs[0].final_script_witness = Some(bitcoin::Witness::from_slice(&[&[1u8], &[2u8]]));
+    assert_eq!(
+        match_psbt_wallet(&signet_wpkh, &psbt.serialize()).unwrap(),
+        PsbtWalletMatch::OwnedNotSignable
+    );
+
+    // Forged claim with mismatched script must return NotMatched.
+    let mut forged = Psbt::from_unsigned_tx(psbt.unsigned_tx.clone()).unwrap();
+    forged.inputs[0].witness_utxo = Some(bitcoin::TxOut {
+        value: Amount::from_sat(100_000),
+        script_pubkey: signet_account1
+            .address(common::chain_of(0), 0)
+            .unwrap()
+            .script_pubkey(),
+    });
+    forged.inputs[0].bip32_derivation = common::claim(&signet_wpkh, common::chain_of(0), 0);
+    assert_eq!(
+        match_psbt_wallet(&signet_wpkh, &forged.serialize()).unwrap(),
+        PsbtWalletMatch::NotMatched
+    );
+}

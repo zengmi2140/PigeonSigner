@@ -1526,6 +1526,82 @@ class CardInitFlow internal constructor(
     }
 
     /** Owner-thread wipe of shell buffers; native handles are detached for the controller to revoke. */
+    internal fun hasSeedMaterial(): Boolean =
+        generation != null || backup != null || material != null || session != null || wallet != null ||
+            draft != null || repeatDraft != null || shownWords != null || backupWords != null || prefix != null ||
+            view.stage in setOf(
+                CardInitStage.COPY_GUIDE,
+                CardInitStage.SHOW_WORD,
+                CardInitStage.REENTER,
+                CardInitStage.BACKUP_ENTRY,
+                CardInitStage.BACKUP_WORDS,
+                CardInitStage.BACKUP_SCAN,
+                CardInitStage.PASSPHRASE_CHOICE,
+                CardInitStage.PASSPHRASE,
+                CardInitStage.PASSPHRASE_REPEAT,
+                CardInitStage.FINGERPRINT,
+                CardInitStage.WRITE,
+            )
+
+    internal fun hasSetupSessionPin(): Boolean =
+        setupSession?.let { runCatching { it.hasSessionPin() }.getOrDefault(true) } == true
+
+    internal fun hasPinSecret(): Boolean =
+        !hasSeedMaterial() && !hasSetupSessionPin() && (
+            firstPin != null || setupSession != null ||
+                view.stage in setOf(
+                    CardInitStage.PIN,
+                    CardInitStage.CONFIRM,
+                    CardInitStage.CARD_ENTROPY,
+                    CardInitStage.CARD_ENTROPY_NOTICE,
+                )
+        )
+
+    internal fun clearPinOnBackground() {
+        host.checkOwner()
+        if (closed) return
+        tapCounter++
+        epoch++
+        inFlight = false
+        clearFirstPin()
+        val oldSetup = if (setupSession != null && !view.setupComplete) {
+            setupSession.also { setupSession = null }
+        } else null
+        oldSetup?.let(::dispose)
+        if (!view.setupComplete && view.stage in setOf(
+                CardInitStage.PIN,
+                CardInitStage.CONFIRM,
+                CardInitStage.CARD_ENTROPY,
+                CardInitStage.CARD_ENTROPY_NOTICE,
+            )
+        ) {
+            val resetStage = if (view.cardState != null && view.stage != CardInitStage.CARD_ENTROPY) {
+                CardInitStage.PIN
+            } else {
+                CardInitStage.IDENTIFY
+            }
+            publish(
+                view.copy(
+                    stage = resetStage,
+                    pinConfirming = false,
+                    pinRevision = view.pinRevision + 1,
+                    waitingForTap = false,
+                    tapToken = tapCounter,
+                    notice = null,
+                )
+            )
+        } else if (view.waitingForTap || view.stage == CardInitStage.PIN) {
+            publish(
+                view.copy(
+                    waitingForTap = false,
+                    tapToken = tapCounter,
+                    pinConfirming = false,
+                    pinRevision = view.pinRevision + 1,
+                )
+            )
+        }
+    }
+
     internal fun close(): List<AutoCloseable> {
         closed = true
         epoch++

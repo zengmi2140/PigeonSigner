@@ -784,6 +784,10 @@ external fun uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_multisig(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_inspect_multisig_auto(
+): Int
+external fun uniffi_oms_ffi_checksum_func_validate_psbt_bytes(
+): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_card_model_info(
@@ -903,6 +907,8 @@ external fun uniffi_oms_ffi_checksum_method_publicwallet_address(
 external fun uniffi_oms_ffi_checksum_method_publicwallet_export_account(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_publicwallet_find_address(
+): Int
+external fun uniffi_oms_ffi_checksum_method_publicwallet_match_psbt(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_publicwallet_review(
 ): Int
@@ -1190,6 +1196,8 @@ external fun uniffi_oms_ffi_checksum_constructor_qrsession_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_qrsession_new_policy(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_qrsession_new_universal(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new(
@@ -1455,6 +1463,8 @@ external fun uniffi_oms_ffi_fn_method_publicwallet_export_account(`ptr`: Long,un
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_publicwallet_find_address(`ptr`: Long,`scanned`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_publicwallet_match_psbt(`ptr`: Long,`psbt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_publicwallet_review(`ptr`: Long,`psbt`: RustBuffer.ByValue,`requireNonWitnessUtxo`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_qrsession(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1464,6 +1474,8 @@ external fun uniffi_oms_ffi_fn_free_qrsession(`handle`: Long,uniffi_out_err: Uni
 external fun uniffi_oms_ffi_fn_constructor_qrsession_new(`codec`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_qrsession_new_policy(`codec`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_qrsession_new_universal(`codec`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_qrsession_next_encoded_part(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1819,6 +1831,10 @@ external fun uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(`channel`: Long,`
 ): Long
 external fun uniffi_oms_ffi_fn_func_inspect_multisig(`network`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`urOutput`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_inspect_multisig_auto(`text`: RustBuffer.ByValue,`urOutput`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_validate_psbt_bytes(`psbt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_card_model_info(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1991,6 +2007,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_multisig() != 9835) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_inspect_multisig_auto() != 57064) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_validate_psbt_bytes() != 44883) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
@@ -2171,6 +2193,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_publicwallet_find_address() != 49819) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_publicwallet_match_psbt() != 64464) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_publicwallet_review() != 8925) {
@@ -2600,6 +2625,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new_policy() != 15376) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_qrsession_new_universal() != 53338) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new() != 37024) {
@@ -9423,6 +9451,8 @@ public interface PublicWalletInterface {
 
     fun `findAddress`(`scanned`: kotlin.String): AddressMatch?
 
+    fun `matchPsbt`(`psbt`: kotlin.ByteArray): PsbtMatchKind
+
     /**
      * Returns display data only. Zero IDs cannot authorize a signing session.
      */
@@ -9563,6 +9593,20 @@ open class PublicWallet: Disposable, AutoCloseable, PublicWalletInterface
     UniffiLib.uniffi_oms_ffi_fn_method_publicwallet_find_address(
         it,
         FfiConverterString.lower(`scanned`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `matchPsbt`(`psbt`: kotlin.ByteArray): PsbtMatchKind {
+            return FfiConverterTypePsbtMatchKind.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_publicwallet_match_psbt(
+        it,
+        FfiConverterByteArray.lower(`psbt`),_status)
 }
     }
     )
@@ -9953,6 +9997,17 @@ open class QrSession: Disposable, AutoCloseable, QrSessionInterface
             return FfiConverterTypeQrSession.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_oms_ffi_fn_constructor_qrsession_new_policy(
+
+        FfiConverterTypeQrCodec.lower(`codec`),_status)
+}
+    )
+    }
+
+
+         fun `newUniversal`(`codec`: QrCodec): QrSession {
+            return FfiConverterTypeQrSession.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_qrsession_new_universal(
 
         FfiConverterTypeQrCodec.lower(`codec`),_status)
 }
@@ -12231,6 +12286,44 @@ public object FfiConverterTypeAddressResult: FfiConverterRustBuffer<AddressResul
     override fun write(value: AddressResult, buf: ByteBuffer) {
             FfiConverterBoolean.write(value.`matches`, buf)
             FfiConverterString.write(value.`expected`, buf)
+    }
+}
+
+
+
+data class AutoImportedMultisigView (
+    var `network`: AppNetwork
+    ,
+    var `policy`: ImportedMultisigView
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAutoImportedMultisigView: FfiConverterRustBuffer<AutoImportedMultisigView> {
+    override fun read(buf: ByteBuffer): AutoImportedMultisigView {
+        return AutoImportedMultisigView(
+            FfiConverterTypeAppNetwork.read(buf),
+            FfiConverterTypeImportedMultisigView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AutoImportedMultisigView) = (
+            FfiConverterTypeAppNetwork.allocationSize(value.`network`) +
+            FfiConverterTypeImportedMultisigView.allocationSize(value.`policy`)
+    )
+
+    override fun write(value: AutoImportedMultisigView, buf: ByteBuffer) {
+            FfiConverterTypeAppNetwork.write(value.`network`, buf)
+            FfiConverterTypeImportedMultisigView.write(value.`policy`, buf)
     }
 }
 
@@ -15396,6 +15489,41 @@ public object FfiConverterTypePaymentDestination : FfiConverterRustBuffer<Paymen
 
 
 
+enum class PsbtMatchKind {
+
+    NOT_MATCHED,
+    OWNED_SIGNABLE,
+    OWNED_NOT_SIGNABLE;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePsbtMatchKind: FfiConverterRustBuffer<PsbtMatchKind> {
+    override fun read(buf: ByteBuffer) = try {
+        PsbtMatchKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PsbtMatchKind) = 4UL
+
+    override fun write(value: PsbtMatchKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class QrFormat {
 
     UR,
@@ -15452,6 +15580,16 @@ sealed class QrUpdate {
         companion object
     }
 
+    data class Address(
+        val `text`: kotlin.String,
+        val `network`: org.oms.signer.bindings.AppNetwork) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
     data class PolicyText(
         val `text`: kotlin.String) : QrUpdate()
 
@@ -15463,6 +15601,17 @@ sealed class QrUpdate {
 
     data class PolicyUrOutput(
         val `bytes`: kotlin.ByteArray) : QrUpdate()
+
+    {
+
+
+        companion object
+    }
+
+    data class CardIdentityBackup(
+        val `text`: kotlin.String,
+        val `model`: org.oms.signer.bindings.CardModel,
+        val `identityPublicKey`: kotlin.ByteArray) : QrUpdate()
 
     {
 
@@ -15502,13 +15651,22 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
             3 -> QrUpdate.Complete(
                 FfiConverterByteArray.read(buf),
                 )
-            4 -> QrUpdate.PolicyText(
+            4 -> QrUpdate.Address(
+                FfiConverterString.read(buf),
+                FfiConverterTypeAppNetwork.read(buf),
+                )
+            5 -> QrUpdate.PolicyText(
                 FfiConverterString.read(buf),
                 )
-            5 -> QrUpdate.PolicyUrOutput(
+            6 -> QrUpdate.PolicyUrOutput(
                 FfiConverterByteArray.read(buf),
                 )
-            6 -> QrUpdate.Rejected(
+            7 -> QrUpdate.CardIdentityBackup(
+                FfiConverterString.read(buf),
+                FfiConverterTypeCardModel.read(buf),
+                FfiConverterByteArray.read(buf),
+                )
+            8 -> QrUpdate.Rejected(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -15536,6 +15694,14 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
                 + FfiConverterByteArray.allocationSize(value.`bytes`)
             )
         }
+        is QrUpdate.Address -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterTypeAppNetwork.allocationSize(value.`network`)
+            )
+        }
         is QrUpdate.PolicyText -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -15548,6 +15714,15 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
             (
                 4UL
                 + FfiConverterByteArray.allocationSize(value.`bytes`)
+            )
+        }
+        is QrUpdate.CardIdentityBackup -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`text`)
+                + FfiConverterTypeCardModel.allocationSize(value.`model`)
+                + FfiConverterByteArray.allocationSize(value.`identityPublicKey`)
             )
         }
         is QrUpdate.Rejected -> {
@@ -15575,18 +15750,31 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
                 FfiConverterByteArray.write(value.`bytes`, buf)
                 Unit
             }
-            is QrUpdate.PolicyText -> {
+            is QrUpdate.Address -> {
                 buf.putInt(4)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterTypeAppNetwork.write(value.`network`, buf)
+                Unit
+            }
+            is QrUpdate.PolicyText -> {
+                buf.putInt(5)
                 FfiConverterString.write(value.`text`, buf)
                 Unit
             }
             is QrUpdate.PolicyUrOutput -> {
-                buf.putInt(5)
+                buf.putInt(6)
                 FfiConverterByteArray.write(value.`bytes`, buf)
                 Unit
             }
+            is QrUpdate.CardIdentityBackup -> {
+                buf.putInt(7)
+                FfiConverterString.write(value.`text`, buf)
+                FfiConverterTypeCardModel.write(value.`model`, buf)
+                FfiConverterByteArray.write(value.`identityPublicKey`, buf)
+                Unit
+            }
             is QrUpdate.Rejected -> {
-                buf.putInt(6)
+                buf.putInt(8)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
@@ -17463,6 +17651,27 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
 }
     )
     }
+
+
+    @Throws(SessionException::class) fun `inspectMultisigAuto`(`text`: kotlin.String, `urOutput`: kotlin.ByteArray): AutoImportedMultisigView {
+            return FfiConverterTypeAutoImportedMultisigView.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_inspect_multisig_auto(
+
+        FfiConverterString.lower(`text`),FfiConverterByteArray.lower(`urOutput`),_status)
+}
+    )
+    }
+
+
+    @Throws(SessionException::class) fun `validatePsbtBytes`(`psbt`: kotlin.ByteArray)
+        =
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_validate_psbt_bytes(
+
+        FfiConverterByteArray.lower(`psbt`),_status)
+}
+
 
  fun `qrBudget`(): QrBudget {
             return FfiConverterTypeQrBudget.lift(

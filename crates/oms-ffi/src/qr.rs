@@ -90,33 +90,56 @@ impl CoreCodec for Adapter {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum QrUpdate {
     Ignored,
-    Progress { percent: u8 },
-    Complete { bytes: Vec<u8> },
-    PolicyText { text: String },
-    PolicyUrOutput { bytes: Vec<u8> },
-    Rejected { reason: String },
+    Progress {
+        percent: u8,
+    },
+    Complete {
+        bytes: Vec<u8>,
+    },
+    Address {
+        text: String,
+        network: crate::AppNetwork,
+    },
+    PolicyText {
+        text: String,
+    },
+    PolicyUrOutput {
+        bytes: Vec<u8>,
+    },
+    CardIdentityBackup {
+        text: String,
+        model: crate::CardModel,
+        identity_public_key: Vec<u8>,
+    },
+    Rejected {
+        reason: String,
+    },
 }
 enum Scanner {
     Psbt(oms_core::PsbtScanner),
     Policy(oms_core::PolicyScanner),
+    Universal(oms_core::UniversalScanner),
 }
 impl Scanner {
     fn restart(&mut self, now_ms: u64) -> u64 {
         match self {
             Self::Psbt(s) => s.restart(now_ms),
             Self::Policy(s) => s.restart(now_ms),
+            Self::Universal(s) => s.restart(now_ms),
         }
     }
     fn stop(&mut self) {
         match self {
             Self::Psbt(s) => s.stop(),
             Self::Policy(s) => s.stop(),
+            Self::Universal(s) => s.stop(),
         }
     }
     fn tick(&mut self, generation: u64, now_ms: u64) -> QrUpdate {
         let result = match self {
             Self::Psbt(s) => s.tick(generation, now_ms),
             Self::Policy(s) => s.tick(generation, now_ms),
+            Self::Universal(s) => s.tick(generation, now_ms),
         };
         match result {
             Ok(()) => QrUpdate::Ignored,
@@ -146,6 +169,57 @@ impl Scanner {
                     reason: e.to_string(),
                 },
             },
+            Self::Universal(s) => match s.receive(generation, text, now_ms) {
+                Ok(oms_core::UniversalScanEvent::Ignored) => QrUpdate::Ignored,
+                Ok(oms_core::UniversalScanEvent::Progress(percent)) => {
+                    QrUpdate::Progress { percent }
+                }
+                Ok(oms_core::UniversalScanEvent::Psbt(bytes)) => QrUpdate::Complete { bytes },
+                Ok(oms_core::UniversalScanEvent::Address { text, network }) => match network {
+                    oms_core::Network::Bitcoin => QrUpdate::Address {
+                        text,
+                        network: crate::AppNetwork::Bitcoin,
+                    },
+                    oms_core::Network::Signet => QrUpdate::Address {
+                        text,
+                        network: crate::AppNetwork::Signet,
+                    },
+                    oms_core::Network::Regtest => QrUpdate::Rejected {
+                        reason: "不支持的网络地址".into(),
+                    },
+                },
+                Ok(oms_core::UniversalScanEvent::PolicyText(text)) => QrUpdate::PolicyText { text },
+                Ok(oms_core::UniversalScanEvent::PolicyCryptoOutput(bytes)) => {
+                    QrUpdate::PolicyUrOutput { bytes }
+                }
+                Ok(oms_core::UniversalScanEvent::OtherText(text)) => {
+                    if let Ok(key) =
+                        crate::card_family::keycard::parse_keycard_identity_backup(text.clone())
+                    {
+                        QrUpdate::CardIdentityBackup {
+                            text,
+                            model: crate::CardModel::Keycard4,
+                            identity_public_key: key,
+                        }
+                    } else if let Ok(backup) =
+                        crate::card_family::satochip::parse_satochip_identity_backup(text.clone())
+                    {
+                        QrUpdate::CardIdentityBackup {
+                            text,
+                            model: backup.model,
+                            identity_public_key: backup.identity_public_key,
+                        }
+                    } else {
+                        QrUpdate::Rejected {
+                            reason: "无法识别此二维码，请扫描交易、地址、多签配置或卡片迁移码"
+                                .into(),
+                        }
+                    }
+                }
+                Err(e) => QrUpdate::Rejected {
+                    reason: e.to_string(),
+                },
+            },
         }
     }
 }
@@ -169,6 +243,16 @@ impl QrSession {
         let codec = Arc::new(Adapter(codec));
         Self {
             scanner: Mutex::new(Scanner::Policy(oms_core::PolicyScanner::new(codec.clone()))),
+            codec,
+        }
+    }
+    #[uniffi::constructor]
+    pub fn new_universal(codec: Box<dyn QrCodec>) -> Self {
+        let codec = Arc::new(Adapter(codec));
+        Self {
+            scanner: Mutex::new(Scanner::Universal(oms_core::UniversalScanner::new(
+                codec.clone(),
+            ))),
             codec,
         }
     }

@@ -273,6 +273,114 @@ pub fn format_btc(sat: u64) -> String {
     format!("{}.{:08}", sat / 100_000_000, sat % 100_000_000)
 }
 
+/// Outcome of checking whether a PSBT belongs to a public wallet descriptor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PsbtWalletMatch {
+    NotMatched,
+    OwnedSignable,
+    OwnedNotSignable,
+}
+
+/// Matches a decoded PSBT against `wallet` strictly via independent descriptor
+/// derivation; claims belonging to other accounts or networks are skipped.
+pub(crate) fn match_wallet(
+    psbt: &Psbt,
+    wallet: &CurrentWallet,
+) -> Result<PsbtWalletMatch, TransactionRejection> {
+    let tx = &psbt.unsigned_tx;
+    if tx.input.is_empty() {
+        return Err(TransactionRejection::NoInputs);
+    }
+    if tx.output.is_empty() {
+        return Err(TransactionRejection::NoOutputs);
+    }
+    let kind = wallet.account_type();
+    if kind.is_multisig() && wallet.descriptor().is_none() {
+        return Ok(PsbtWalletMatch::NotMatched);
+    }
+
+    let prevouts: Vec<TxOut> = (0..psbt.inputs.len())
+        .map(|i| spent_output(psbt, i, count(i)?))
+        .collect::<Result<_, _>>()?;
+    let mut cache = SighashCache::new(tx);
+    let mut found_owned = false;
+    let mut found_signable = false;
+
+    for (position, (input, spent)) in psbt.inputs.iter().zip(&prevouts).enumerate() {
+        let index = count(position)?;
+        let location = Location::Input(index);
+        if kind.is_multisig() {
+            let Ok(Some((chain, key_index, descriptor))) =
+                multisig::claimed_policy(wallet, &input.bip32_derivation, location)
+            else {
+                continue;
+            };
+            if descriptor.script_pubkey() != spent.script_pubkey {
+                continue;
+            }
+            found_owned = true;
+            if input.final_script_sig.is_none() && input.final_script_witness.is_none() {
+                let signable = (|| -> Result<bool, TransactionRejection> {
+                    let (script, threshold) =
+                        multisig::check_input(input, index, &descriptor, kind)?;
+                    let sighash = if kind == AccountType::P2shMultisig {
+                        cache
+                            .legacy_signature_hash(
+                                position,
+                                &script,
+                                EcdsaSighashType::All.to_u32(),
+                            )
+                            .ok()
+                            .map(|hash| hash.to_byte_array())
+                    } else {
+                        cache
+                            .p2wsh_signature_hash(
+                                position,
+                                &script,
+                                spent.value,
+                                EcdsaSighashType::All,
+                            )
+                            .ok()
+                            .map(|hash| hash.to_byte_array())
+                    }
+                    .ok_or(TransactionRejection::Malformed("无法计算签名哈希".into()))?;
+                    let local = wallet
+                        .public_key(chain, key_index)
+                        .map_err(|_| TransactionRejection::ForgedClaim(location))?;
+                    let (already_signed, signatures) =
+                        multisig::existing_signatures(input, index, &descriptor, sighash, local)?;
+                    Ok(!already_signed && signatures < threshold)
+                })()
+                .unwrap_or(true);
+                found_signable |= signable;
+            }
+        } else {
+            let Ok(Some((chain, key_index))) = input_claim(input, wallet, location) else {
+                continue;
+            };
+            if wallet_script(wallet, chain, key_index, location)
+                .ok()
+                .as_ref()
+                != Some(&spent.script_pubkey)
+            {
+                continue;
+            }
+            found_owned = true;
+            if input.final_script_sig.is_none() && input.final_script_witness.is_none() {
+                found_signable = true;
+            }
+        }
+    }
+
+    Ok(if found_signable {
+        PsbtWalletMatch::OwnedSignable
+    } else if found_owned {
+        PsbtWalletMatch::OwnedNotSignable
+    } else {
+        PsbtWalletMatch::NotMatched
+    })
+}
+
 /// Checks `psbt` against the current wallet and returns what the user reviews.
 pub(crate) fn review(
     psbt: &Psbt,

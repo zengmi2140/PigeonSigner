@@ -3,7 +3,9 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use oms_core::{AddressLookup, CurrentWallet, Flow, FlowState, Rejection, ReviewPolicy};
+use oms_core::{
+    AddressLookup, CurrentWallet, Flow, FlowState, PsbtWalletMatch, Rejection, ReviewPolicy,
+};
 
 use crate::{
     AccountExportView, AccountType, AddressChain, AddressMatch, AppNetwork, ReviewSnapshot,
@@ -18,6 +20,13 @@ pub struct PublicWalletAccount {
     pub master_fingerprint: String,
     pub account_xpub: String,
     pub multisig_descriptor: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PsbtMatchKind {
+    NotMatched,
+    OwnedSignable,
+    OwnedNotSignable,
 }
 
 #[derive(uniffi::Record)]
@@ -36,14 +45,14 @@ pub struct ImportedMultisigView {
     pub first_address: String,
 }
 
-#[uniffi::export]
-pub fn inspect_multisig(
-    network: AppNetwork,
-    text: String,
-    ur_output: Vec<u8>,
-) -> Result<ImportedMultisigView, SessionError> {
-    let policy = oms_core::inspect_multisig(network.into(), &text, &ur_output)?;
-    Ok(ImportedMultisigView {
+#[derive(uniffi::Record)]
+pub struct AutoImportedMultisigView {
+    pub network: AppNetwork,
+    pub policy: ImportedMultisigView,
+}
+
+fn to_multisig_view(policy: oms_core::ImportedMultisig) -> ImportedMultisigView {
+    ImportedMultisigView {
         descriptor: policy.descriptor,
         threshold: policy.threshold,
         account_number: policy.account_number,
@@ -57,6 +66,41 @@ pub fn inspect_multisig(
             })
             .collect(),
         first_address: policy.first_address,
+    }
+}
+
+#[uniffi::export]
+pub fn inspect_multisig(
+    network: AppNetwork,
+    text: String,
+    ur_output: Vec<u8>,
+) -> Result<ImportedMultisigView, SessionError> {
+    let policy = oms_core::inspect_multisig(network.into(), &text, &ur_output)?;
+    Ok(to_multisig_view(policy))
+}
+
+#[uniffi::export]
+pub fn inspect_multisig_auto(
+    text: String,
+    ur_output: Vec<u8>,
+) -> Result<AutoImportedMultisigView, SessionError> {
+    let (network, policy) = oms_core::inspect_multisig_any_network(&text, &ur_output)?;
+    let network = match network {
+        oms_core::Network::Bitcoin => AppNetwork::Bitcoin,
+        oms_core::Network::Signet => AppNetwork::Signet,
+        oms_core::Network::Regtest => return Err(SessionError::InvalidAccount),
+    };
+    Ok(AutoImportedMultisigView {
+        network,
+        policy: to_multisig_view(policy),
+    })
+}
+
+#[uniffi::export]
+pub fn validate_psbt_bytes(psbt: Vec<u8>) -> Result<(), SessionError> {
+    oms_core::decode_psbt_bytes(&psbt).map_err(|reason| SessionError::ReviewRejected {
+        code: reason.code().into(),
+        reason: reason.to_string(),
     })
 }
 
@@ -110,6 +154,18 @@ impl PublicWallet {
 
     pub fn find_address(&self, scanned: String) -> Result<Option<AddressMatch>, SessionError> {
         find_address(&self.0, &scanned)
+    }
+
+    pub fn match_psbt(&self, psbt: Vec<u8>) -> Result<PsbtMatchKind, SessionError> {
+        match oms_core::match_psbt_wallet(&self.0, &psbt) {
+            Ok(PsbtWalletMatch::NotMatched) => Ok(PsbtMatchKind::NotMatched),
+            Ok(PsbtWalletMatch::OwnedSignable) => Ok(PsbtMatchKind::OwnedSignable),
+            Ok(PsbtWalletMatch::OwnedNotSignable) => Ok(PsbtMatchKind::OwnedNotSignable),
+            Err(reason) => Err(SessionError::ReviewRejected {
+                code: reason.code().into(),
+                reason: reason.to_string(),
+            }),
+        }
     }
 
     /// Returns display data only. Zero IDs cannot authorize a signing session.

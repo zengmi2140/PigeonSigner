@@ -52,6 +52,7 @@ import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.DeviceAuthResult
 import org.oms.signer.session.DeviceAuthenticator
 import org.oms.signer.session.HostPage
+import org.oms.signer.session.LifecycleTier
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.sessionContentReady
 import org.oms.signer.session.AndroidKeystoreMacProvider
@@ -102,6 +103,8 @@ open class MainActivity : ComponentActivity() {
     private var sessionModel: CardModel? = null
     private var sessionNetwork: AppNetwork? = null
     private var sessionStrictUtxo: Boolean = false
+    private var initialPsbt: ByteArray? = null
+    private var cardBackupText: String? = null
     private var actionStarted = false
     private var sessionEntered = false
     private var sessionFocused = false
@@ -117,6 +120,7 @@ open class MainActivity : ComponentActivity() {
     private var enrollmentSaving by mutableStateOf(false)
     private var profileEditBusy by mutableStateOf(false)
     private var profileEditError by mutableStateOf<String?>(null)
+    private var inMultiWindow by mutableStateOf(false)
     private var enrollmentId: UUID? = null
     private lateinit var cardRegistry: KeycardRegistry
     private class WalletCredentialRequest(val complete: (DeviceAuthResult) -> Unit) {
@@ -158,15 +162,17 @@ open class MainActivity : ComponentActivity() {
     }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            // A late screen-off event must still invalidate the old session.
+            // Tier A ends the secret session on screen off; Tier B wipes card PIN; Tier C preserves context.
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 cancelPendingDeviceAuth()
-                revokeWalletAccess(relock = true)
+                if (walletCredential == null) revokeWalletAccess(relock = false)
                 contentVisible = false
-                if (sessionActivity) sessionInterrupted = true
-                session.background()
+                val terminateSession = ::session.isInitialized && sessionActivity &&
+                    session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
+                if (terminateSession) sessionInterrupted = true
+                if (::session.isInitialized) session.background()
                 nfcReader.onBackground()
-                if (sessionActivity) session.endSession()
+                if (terminateSession) session.endSession()
             }
         }
     }
@@ -197,12 +203,14 @@ open class MainActivity : ComponentActivity() {
         val autoCrossFamily = action in setOf(
             SessionAction.CARD_SIGN,
             SessionAction.ADD_CARD,
+            SessionAction.ADD_CARD_INIT,
             SessionAction.TEMP_CARD,
             SessionAction.PROFILE_CARD,
             SessionAction.CARD_INIT,
             SessionAction.CARD_RESET,
             SessionAction.KEYCARD_REGISTRY,
             SessionAction.KEYCARD_OTHER,
+            SessionAction.CARD_BACKUP_RECOVERY,
         )
         val seedAction = action == SessionAction.IMPORT || action == SessionAction.ADD_SEED || action == SessionAction.PROFILE_SEED
         if (seedAction && modelCode != -1) return false
@@ -234,6 +242,22 @@ open class MainActivity : ComponentActivity() {
                     check(it.validate(network) && !it.initializedCard)
                     check((it.binding is org.oms.signer.session.WalletSignerBinding.BoundCard) == (action == SessionAction.PROFILE_CARD))
                 }
+            } catch (_: Exception) {
+                runCatching { parent.unlinkToDeath(death, 0) }
+                return false
+            }
+        }
+        if (action in setOf(SessionAction.PROFILE_SEED, SessionAction.PROFILE_CARD, SessionAction.TEMP_CARD, SessionAction.IMPORT)) {
+            try {
+                initialPsbt = readInitialPsbt(parent)
+            } catch (_: Exception) {
+                runCatching { parent.unlinkToDeath(death, 0) }
+                return false
+            }
+        }
+        if (action == SessionAction.CARD_BACKUP_RECOVERY) {
+            try {
+                cardBackupText = checkNotNull(readCardBackupText(parent))
             } catch (_: Exception) {
                 runCatching { parent.unlinkToDeath(death, 0) }
                 return false
@@ -349,7 +373,7 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun launchSavedWallet(profile: WalletProfile) {
+    private fun launchSavedWallet(profile: WalletProfile, initialPsbt: ByteArray? = null) {
         val startup = walletProfiles ?: return
         if (!canAccessWalletProfiles() || profileEditBusy || walletProfileJob?.isActive == true ||
             startup.state.value.stage != WalletProfileStage.Open ||
@@ -365,8 +389,13 @@ open class MainActivity : ComponentActivity() {
             return
         }
         profileEditError = null
-        launchWorkbenchSession(if (binding is org.oms.signer.session.WalletSignerBinding.BoundCard)
-            SessionAction.PROFILE_CARD else SessionAction.PROFILE_SEED, profile.account.network, null, selection)
+        launchWorkbenchSession(
+            if (binding is org.oms.signer.session.WalletSignerBinding.BoundCard) SessionAction.PROFILE_CARD else SessionAction.PROFILE_SEED,
+            profile.account.network,
+            null,
+            selection,
+            initialPsbt = initialPsbt,
+        )
     }
 
     private fun acceptEnrollment(result: WalletEnrollmentResult) {
@@ -517,9 +546,14 @@ open class MainActivity : ComponentActivity() {
         actionStarted = true
         session.selectHomeNetwork(requireNotNull(sessionNetwork))
         session.selectStrictFeeVerification(sessionStrictUtxo)
+        val backupPayload = cardBackupText
         try {
-            session.configureEnrollment(action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD,
-                action == SessionAction.TEMP_CARD, enrollmentPolicy)
+            session.configureEnrollment(
+                action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT,
+                action == SessionAction.TEMP_CARD,
+                enrollmentPolicy,
+            )
+            session.configureInitialPsbt(initialPsbt)
             selectedProfile?.let(session::configureSelectedProfile)
         } catch (_: Exception) {
             session.endSession(internalError = true)
@@ -527,9 +561,11 @@ open class MainActivity : ComponentActivity() {
         } finally {
             enrollmentPolicy = null
             selectedProfile = null
+            initialPsbt = null
+            cardBackupText = null
         }
         val explicitModel = sessionModel
-        if (action !in setOf(SessionAction.IMPORT, SessionAction.ADD_SEED, SessionAction.ADD_CARD, SessionAction.TEMP_CARD, SessionAction.PROFILE_SEED, SessionAction.PROFILE_CARD)) {
+        if (action !in setOf(SessionAction.IMPORT, SessionAction.ADD_SEED, SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT, SessionAction.TEMP_CARD, SessionAction.PROFILE_SEED, SessionAction.PROFILE_CARD, SessionAction.CARD_BACKUP_RECOVERY)) {
             session.restoreCardActions(
                 model = explicitModel,
                 identified = explicitModel != null && action !in setOf(
@@ -543,6 +579,8 @@ open class MainActivity : ComponentActivity() {
             SessionAction.PROFILE_CARD -> session.openSavedCardProfile()
             SessionAction.ADD_SEED -> session.beginSeedEnrollment()
             SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)
+            SessionAction.ADD_CARD_INIT -> session.beginAutoCardInit(wordList)
+            SessionAction.CARD_BACKUP_RECOVERY -> session.beginCardBackupRecovery(requireNotNull(backupPayload))
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
                 else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()
@@ -566,9 +604,16 @@ open class MainActivity : ComponentActivity() {
     private fun launchSession(action: SessionAction) =
         launchWorkbenchSession(action, session.state.value.homeNetwork, null)
 
-    private fun launchWorkbenchSession(action: SessionAction, network: AppNetwork, policy: String?, profile: WalletEnrollmentResult? = null) {
+    private fun launchWorkbenchSession(
+        action: SessionAction,
+        network: AppNetwork,
+        policy: String?,
+        profile: WalletEnrollmentResult? = null,
+        initialPsbt: ByteArray? = null,
+        cardBackupText: String? = null,
+    ) {
         val stage = walletProfiles?.state?.value?.stage
-        val enroll = action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD
+        val enroll = action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT
         if (enroll && (stage !in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) || pendingEnrollment != null)) return
         if (policy != null && (!enroll || policy.length !in 1..org.oms.signer.session.MAX_ENROLLMENT_POLICY)) return
         val cardToolsFlow = action in setOf(
@@ -579,6 +624,7 @@ open class MainActivity : ComponentActivity() {
             SessionAction.KEYCARD_OTHER,
             SessionAction.KEYCARD_SETUP,
             SessionAction.KEYCARD_RESET,
+            SessionAction.CARD_BACKUP_RECOVERY,
         )
         if (sessionActivity || waitingForSession || !resumed || !hasWindowFocus() ||
             isInMultiWindowMode || !safeInitializationReturn()) return
@@ -595,7 +641,15 @@ open class MainActivity : ComponentActivity() {
             SessionAction.KEYCARD_RESET -> session.selectedCardModel
             else -> null
         }
-        val gateway = SessionHandoff(handler, enrollmentAction = action, policy = policy, profile = profile, onClosing = { sessionClosing = true }) { result ->
+        val gateway = SessionHandoff(
+            handler,
+            enrollmentAction = action,
+            policy = policy,
+            profile = profile,
+            initialPsbt = initialPsbt,
+            cardBackupText = cardBackupText,
+            onClosing = { sessionClosing = true },
+        ) { result ->
             handoff = null
             waitingForSession = false
             sessionClosing = false
@@ -823,8 +877,12 @@ open class MainActivity : ComponentActivity() {
                     cardRecords = null
                 }
             }
-            if (!sessionActivity || sessionContentReady(actionStarted, state.page, contentVisible, state.foreground)) {
+            val keepMountedNonTierA = actionStarted &&
+                session.currentLifecycleTier() != LifecycleTier.TIER_A_SEED &&
+                state.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)
+            if (!sessionActivity || sessionContentReady(actionStarted, state.page, contentVisible, state.foreground) || keepMountedNonTierA) {
             SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
+                inMultiWindow = inMultiWindow,
                 startSession = if (sessionActivity) null else ::launchSession,
                 walletProfileState = profileState,
                 onWalletProfileAction = ::walletProfileAction,
@@ -844,7 +902,18 @@ open class MainActivity : ComponentActivity() {
                 },
                 profileEditBusy = profileEditBusy,
                 profileEditError = profileEditError,
-                onSignProfile = ::launchSavedWallet,
+                keycardRegistry = if (::cardRegistry.isInitialized) cardRegistry else null,
+                onSignProfile = { profile -> launchSavedWallet(profile) },
+                onSignProfileWithPsbt = { profile, psbt -> launchSavedWallet(profile, psbt) },
+                onStartTemporaryPsbt = { action, network, psbt ->
+                    launchWorkbenchSession(action, network, null, null, initialPsbt = psbt)
+                },
+                onStartCardBackupRecovery = { text ->
+                    launchWorkbenchSession(SessionAction.CARD_BACKUP_RECOVERY, session.state.value.homeNetwork, null, null, cardBackupText = text)
+                },
+                onStartBlankCardInit = { network ->
+                    launchWorkbenchSession(SessionAction.ADD_CARD_INIT, network, null)
+                },
                 onRenameProfile = { id, name -> editWalletProfile(id) { it.rename(id, name) } },
                 onDeleteProfile = { id -> editWalletProfile(id) { it.delete(id) } },
                 onReplacePolicy = { id, descriptor -> editWalletProfile(id) { it.updateMultisigDescriptor(id, descriptor) } },
@@ -917,16 +986,20 @@ open class MainActivity : ComponentActivity() {
             nfcReader.onBackground()
             if (walletCredential == null) revokeWalletAccess()
             if (deviceAuthInFlight && session.canHostDeviceAuthentication()) return
-            if (sessionActivity && sessionFocused) sessionInterrupted = true
+            val terminateSession = sessionActivity && sessionFocused &&
+                session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
+            if (terminateSession) sessionInterrupted = true
             session.pauseDisplay()
-            if (sessionActivity && sessionFocused) session.endSession()
+            if (terminateSession) session.endSession()
         }
     }
     private fun refreshForeground() {
+        inMultiWindow = isInMultiWindowMode
         permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         session.updateCameraPermission(permission.granted)
         val connectivity = readConnectivity()
-        if (!connectivity.offline) revokeWalletAccess(relock = true)
+        val hardViolation = !connectivity.offline || isInMultiWindowMode
+        if (hardViolation) revokeWalletAccess(relock = true)
         session.updateConnectivity(connectivity)
         if (session.state.value.page == HostPage.ENDED) {
             cancelPendingDeviceAuth()
@@ -947,16 +1020,18 @@ open class MainActivity : ComponentActivity() {
         } else {
             contentVisible = false
             nfcReader.onBackground()
-            if (!unlocked || !interactive || isInMultiWindowMode || walletCredential == null) {
-                revokeWalletAccess(relock = !unlocked || !interactive || isInMultiWindowMode)
+            if (hardViolation || walletCredential == null) {
+                revokeWalletAccess(relock = hardViolation)
             }
-            if (unlocked && interactive && !isInMultiWindowMode && deviceAuthInFlight && session.canHostDeviceAuthentication()) {
+            if (!hardViolation && unlocked && interactive && deviceAuthInFlight && session.canHostDeviceAuthentication()) {
                 return
             }
             cancelPendingDeviceAuth()
-            if (sessionActivity && sessionFocused) sessionInterrupted = true
+            val terminateSession = sessionActivity && sessionFocused &&
+                (hardViolation || session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED)
+            if (terminateSession) sessionInterrupted = true
             session.background()
-            if (sessionActivity && sessionFocused) session.endSession()
+            if (terminateSession) session.endSession(externalConnection = !connectivity.offline)
         }
     }
     /**
@@ -987,9 +1062,11 @@ open class MainActivity : ComponentActivity() {
                 super.onPause()
                 return
             }
-            if (sessionActivity && sessionFocused) sessionInterrupted = true
+            val terminateSession = sessionActivity && sessionFocused &&
+                session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
+            if (terminateSession) sessionInterrupted = true
             session.pauseDisplay()
-            if (sessionActivity && sessionFocused) session.endSession()
+            if (terminateSession) session.endSession()
         }
         super.onPause()
     }
@@ -1001,6 +1078,7 @@ open class MainActivity : ComponentActivity() {
     }
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        inMultiWindow = isInMultiWindowMode
         if (isInMultiWindowMode) cancelPendingDeviceAuth()
         if (isInMultiWindowMode) revokeWalletAccess(relock = true)
         if (::session.isInitialized) refreshForeground()

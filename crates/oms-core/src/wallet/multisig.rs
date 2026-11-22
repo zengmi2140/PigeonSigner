@@ -110,6 +110,18 @@ pub struct ImportedMultisig {
     pub first_address: String,
 }
 
+pub fn inspect_multisig_any_network(
+    text: &str,
+    ur_output: &[u8],
+) -> Result<(Network, ImportedMultisig), WalletError> {
+    for network in [Network::Bitcoin, Network::Signet] {
+        if let Ok(policy) = inspect_multisig(network, text, ur_output) {
+            return Ok((network, policy));
+        }
+    }
+    Err(WalletError::InvalidPolicy)
+}
+
 pub fn inspect_multisig(
     network: Network,
     text: &str,

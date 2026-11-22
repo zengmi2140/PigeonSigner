@@ -2,7 +2,10 @@
 //! only; they never interpret PSBTs or accounts.
 
 mod scan;
-pub use scan::{PolicyScanEvent, PolicyScanner, PsbtScanner, ScanError, ScanEvent};
+pub use scan::{
+    PolicyScanEvent, PolicyScanner, PsbtScanner, ScanError, ScanEvent, UniversalScanEvent,
+    UniversalScanner,
+};
 
 /// Limits supplied by core before any codec allocation or decoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

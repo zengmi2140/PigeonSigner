@@ -824,6 +824,15 @@ private fun sessionControllerEntry(words: List<String>) = runBlocking {
     controller.cardInit.chooseGenerate()
     check(controller.state.value.cardInit?.stage == CardInitStage.IDENTIFY)
     controller.background()
+    check(exits == 0 && controller.state.value.page == HostPage.CARD_INIT &&
+        controller.state.value.cardInit?.stage == CardInitStage.IDENTIFY) {
+        "Tier C pre-PIN identify stage must survive background"
+    }
+    controller.foreground()
+    // Seed backup handle puts initialization into Tier A where background immediately terminates the session.
+    val attachedBackup = FfiCardInitPorts().backupEntry()
+    CardInitFlow::class.java.getDeclaredField("backup").apply { isAccessible = true }.set(controller.cardInit, attachedBackup)
+    controller.background()
     withTimeout(5000) { while (exits == 0) delay(1) }
     check(controller.cardInit.displayedWord(0) == -1 && controller.state.value.page == HostPage.ENDED)
 }

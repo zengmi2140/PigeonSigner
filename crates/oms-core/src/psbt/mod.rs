@@ -18,7 +18,8 @@ mod tests;
 
 pub(crate) use review::OwnedInput;
 pub use review::{
-    Change, Destination, OutputKind, Payment, TransactionReview, Warning, format_btc,
+    Change, Destination, OutputKind, Payment, PsbtWalletMatch, TransactionReview, Warning,
+    format_btc,
 };
 
 use crate::wallet::CurrentWallet;
@@ -28,6 +29,26 @@ use crate::wallet::CurrentWallet;
 pub struct ReviewPolicy {
     pub allow_unverified_multisig: bool,
     pub require_non_witness_utxo: bool,
+}
+
+/// Decodes and structurally validates a PSBT v0 without binding to a specific wallet.
+pub fn decode_psbt_bytes(data: &[u8]) -> Result<(), TransactionRejection> {
+    let psbt = decode(data)?;
+    if psbt.unsigned_tx.input.is_empty() {
+        return Err(TransactionRejection::NoInputs);
+    }
+    if psbt.unsigned_tx.output.is_empty() {
+        return Err(TransactionRejection::NoOutputs);
+    }
+    Ok(())
+}
+
+/// Checks whether a PSBT v0 has any input proven by `wallet`'s descriptor.
+pub fn match_psbt_wallet(
+    wallet: &CurrentWallet,
+    data: &[u8],
+) -> Result<PsbtWalletMatch, TransactionRejection> {
+    review::match_wallet(&decode(data)?, wallet)
 }
 
 /// Decodes `data` and checks it against `wallet` (docs/04 section 3.1).

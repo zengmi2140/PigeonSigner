@@ -1,8 +1,9 @@
 //! External SeedSigner byte expectations and approved scanner lifecycle rules.
 use bitcoin::base64::{Engine, engine::general_purpose::STANDARD};
 use oms_core::{
-    DecodedPayload, MultiPartFormat, PartProgress, PolicyScanEvent, PolicyScanner, PsbtScanner,
-    QrCodec, QrCodecError, QrLimits, ScanError, ScanEvent,
+    DecodedPayload, MultiPartFormat, Network, PartProgress, PolicyScanEvent, PolicyScanner,
+    PsbtScanner, QrCodec, QrCodecError, QrLimits, ScanError, ScanEvent, UniversalScanEvent,
+    UniversalScanner,
 };
 use std::sync::{Arc, Mutex};
 
@@ -535,5 +536,94 @@ fn policy_scanner_handles_text_ur_bytes_and_crypto_output() {
     assert_eq!(
         s.receive(g, "ur:crypto-output/abcd", 6),
         Err(ScanError::Malformed)
+    );
+}
+
+#[test]
+fn universal_scanner_routes_psbt_address_policy_and_other_text() {
+    let codec = Arc::new(Codec::default());
+    let mut s = UniversalScanner::new(codec.clone());
+
+    // 1. Base64 & Base43 & Specter PSBT
+    for case_id in ["test_base64_single_frame_singlsig", "base43_single_frame"] {
+        let c = cases()
+            .into_iter()
+            .find(|c| c["id"] == case_id)
+            .expect("fixture");
+        let expected = STANDARD
+            .decode(c["expected_psbt_base64"].as_str().expect("b64"))
+            .expect("decode");
+        let frame = c["frames"][0].as_str().expect("frame");
+        let g = s.restart(0);
+        assert_eq!(
+            s.receive(g, frame, 1).expect("psbt"),
+            UniversalScanEvent::Psbt(expected)
+        );
+    }
+
+    // 2. Mainnet & Signet addresses + BIP21 URI (reject regtest)
+    let g = s.restart(10);
+    assert_eq!(
+        s.receive(g, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 11)
+            .expect("mainnet"),
+        UniversalScanEvent::Address {
+            text: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4".into(),
+            network: Network::Bitcoin,
+        }
+    );
+    let g = s.restart(12);
+    assert_eq!(
+        s.receive(
+            g,
+            "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.01",
+            13
+        )
+        .expect("signet bip21"),
+        UniversalScanEvent::Address {
+            text: "bitcoin:tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx?amount=0.01".into(),
+            network: Network::Signet,
+        }
+    );
+    let g = s.restart(14);
+    assert_eq!(
+        s.receive(g, "bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080", 15)
+            .expect("regtest falls back to OtherText"),
+        UniversalScanEvent::OtherText("bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080".into())
+    );
+
+    // 3. Policy text (single-frame and ur:bytes) & ur:crypto-output
+    let bsms =
+        "BSMS 1.0\nwsh(sortedmulti(2,[fp/48h/1h/0h/2h]tpub/**))\nNo path restrictions\ntb1q...";
+    let g = s.restart(20);
+    assert_eq!(
+        s.receive(g, bsms, 21).expect("single bsms"),
+        UniversalScanEvent::PolicyText(bsms.into())
+    );
+    let g = s.restart(22);
+    let mut cbor_bytes = vec![0x58, bsms.len() as u8];
+    cbor_bytes.extend_from_slice(bsms.as_bytes());
+    *codec.next.lock().expect("lock") = Some(Ok(PartProgress::Complete(DecodedPayload {
+        kind: "bytes".into(),
+        bytes: cbor_bytes,
+    })));
+    assert_eq!(
+        s.receive(g, "ur:bytes/1-2/abcd", 23)
+            .expect("ur:bytes bsms"),
+        UniversalScanEvent::PolicyText(bsms.into())
+    );
+
+    // 4. Card backup or arbitrary ASCII routes to OtherText; mid-UR switching conflicts
+    let g = s.restart(30);
+    assert_eq!(
+        s.receive(g, "PIGEON-SC1:016:02aa:1234", 31)
+            .expect("other text"),
+        UniversalScanEvent::OtherText("PIGEON-SC1:016:02aa:1234".into())
+    );
+    let g = s.restart(40);
+    s.receive(g, "ur:crypto-psbt/1-2/abcd", 41)
+        .expect("ur start");
+    assert_eq!(
+        s.receive(g, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", 42),
+        Err(ScanError::Conflict)
     );
 }

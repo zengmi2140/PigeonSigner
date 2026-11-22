@@ -12,12 +12,14 @@ sealed class PublicScanResult {
     data class Progress(val percent:Int):PublicScanResult()
     data class Psbt(val bytes:ByteArray):PublicScanResult()
     data class Address(val text:String):PublicScanResult()
+    data class RoutedAddress(val text:String, val network:org.oms.signer.bindings.AppNetwork):PublicScanResult()
     data class PolicyText(val text:String):PublicScanResult()
     data class PolicyUrOutput(val cbor:ByteArray):PublicScanResult()
+    data class CardIdentityBackup(val text:String, val model:org.oms.signer.bindings.CardModel, val identityPublicKey:ByteArray):PublicScanResult()
     data class Error(val message:String):PublicScanResult()
 }
 
-private enum class PublicScanKind { PSBT, ADDRESS, POLICY }
+private enum class PublicScanKind { PSBT, ADDRESS, POLICY, UNIVERSAL }
 
 /** Public data only. Seed pages never instantiate this scanner or ZXing-C++. */
 class PublicQrScanner private constructor(
@@ -29,9 +31,11 @@ class PublicQrScanner private constructor(
     )
     companion object {
         fun policy(clock:()->Long=SystemClock::elapsedRealtime):PublicQrScanner = PublicQrScanner(PublicScanKind.POLICY,clock)
+        fun universal(clock:()->Long=SystemClock::elapsedRealtime):PublicQrScanner = PublicQrScanner(PublicScanKind.UNIVERSAL,clock)
     }
     private val native=when(kind) {
         PublicScanKind.POLICY -> QrSession.newPolicy(QrCodecBridge(setOf("bytes","crypto-output")))
+        PublicScanKind.UNIVERSAL -> QrSession.newUniversal(QrCodecBridge(setOf("crypto-psbt","bytes","crypto-output")))
         PublicScanKind.PSBT -> QrSession(QrCodecBridge(setOf("crypto-psbt","bytes")))
         PublicScanKind.ADDRESS -> QrSession(QrCodecBridge(emptySet()))
     }
@@ -66,8 +70,10 @@ class PublicQrScanner private constructor(
         is QrUpdate.Ignored -> PublicScanResult.NoCode
         is QrUpdate.Progress -> PublicScanResult.Progress(value.percent.toInt())
         is QrUpdate.Complete -> {terminal=true;PublicScanResult.Psbt(value.bytes)}
+        is QrUpdate.Address -> {terminal=true;PublicScanResult.RoutedAddress(value.text,value.network)}
         is QrUpdate.PolicyText -> {terminal=true;PublicScanResult.PolicyText(value.text)}
         is QrUpdate.PolicyUrOutput -> {terminal=true;PublicScanResult.PolicyUrOutput(value.bytes)}
+        is QrUpdate.CardIdentityBackup -> {terminal=true;PublicScanResult.CardIdentityBackup(value.text,value.model,value.identityPublicKey)}
         is QrUpdate.Rejected -> {terminal=true;PublicScanResult.Error(value.reason)}
     }
     override fun close() {if(!closed) {closed=true;terminal=true;try {native.stop()} finally {native.close()}}}

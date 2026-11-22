@@ -533,6 +533,26 @@ impl CurrentWallet {
     }
 }
 
+/// Detects whether `scanned` is a valid mainnet or Signet address (or BIP21 URI).
+/// Regtest addresses are rejected for app product use (docs/04 section 4).
+pub fn detect_address_network(scanned: &str) -> Result<Network, WalletError> {
+    let address = parse_scanned(scanned)?;
+    if address
+        .clone()
+        .require_network(Network::Bitcoin.to_bitcoin())
+        .is_ok()
+    {
+        Ok(Network::Bitcoin)
+    } else if address
+        .require_network(Network::Signet.to_bitcoin())
+        .is_ok()
+    {
+        Ok(Network::Signet)
+    } else {
+        Err(WalletError::InvalidAddress)
+    }
+}
+
 /// Accepts a bare address or a `bitcoin:` URI; the network is checked by the caller.
 fn parse_scanned(
     scanned: &str,

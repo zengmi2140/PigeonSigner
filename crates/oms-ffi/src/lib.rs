@@ -50,7 +50,10 @@ pub use keycard_manage::{
 };
 pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard_setup};
 pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus, fetch_keycard_card_entropy};
-pub use public_wallet::{PublicWallet, PublicWalletAccount};
+pub use public_wallet::{
+    AutoImportedMultisigView, PsbtMatchKind, PublicWallet, PublicWalletAccount,
+    inspect_multisig_auto, validate_psbt_bytes,
+};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,

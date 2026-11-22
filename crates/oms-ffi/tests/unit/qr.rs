@@ -345,3 +345,72 @@ fn policy_session_delivers_single_frame_text_and_ur_bytes() {
         }
     );
 }
+
+#[test]
+fn universal_session_recognizes_address_and_card_backups_and_rejects_noise() {
+    let calls = recorder();
+    let session = QrSession::new_universal(Box::new(fake(calls, vec![])));
+    let g = session.restart(1_000);
+    assert_eq!(
+        session.receive(
+            g,
+            "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(),
+            1_001
+        ),
+        QrUpdate::Address {
+            text: "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into(),
+            network: crate::AppNetwork::Signet,
+        }
+    );
+
+    let key = vec![
+        0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+        0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16,
+        0xf8, 0x17, 0x98,
+    ];
+    let kc_backup = crate::keycard_identity_backup(key.clone()).unwrap();
+    let g = session.restart(1_002);
+    assert_eq!(
+        session.receive(g, kc_backup.clone(), 1_003),
+        QrUpdate::CardIdentityBackup {
+            text: kc_backup,
+            model: crate::CardModel::Keycard4,
+            identity_public_key: key.clone(),
+        }
+    );
+
+    let sc_backup =
+        crate::satochip_identity_backup(crate::CardModel::SatochipV0_16, key.clone()).unwrap();
+    let g = session.restart(1_004);
+    assert_eq!(
+        session.receive(g, sc_backup.clone(), 1_005),
+        QrUpdate::CardIdentityBackup {
+            text: sc_backup,
+            model: crate::CardModel::SatochipV0_16,
+            identity_public_key: key,
+        }
+    );
+
+    let g = session.restart(1_006);
+    assert!(matches!(
+        session.receive(g, "hello random text".into(), 1_007),
+        QrUpdate::Rejected { .. }
+    ));
+
+    let multisig_json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/psbt/multisig-sparrow.json"
+    ))
+    .unwrap();
+    let policy_str = multisig_json["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|value| value["type"] == "p2wsh")
+        .unwrap()["policy"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let auto_policy = crate::inspect_multisig_auto(policy_str, Vec::new()).unwrap();
+    assert_eq!(auto_policy.network, crate::AppNetwork::Signet);
+    assert!(crate::validate_psbt_bytes(b"not a psbt".to_vec()).is_err());
+}

@@ -119,6 +119,7 @@ internal fun SignerApp(
     openSecuritySettings: () -> Unit = openSystemSettings,
     completeGuide: () -> Unit,
     back: () -> Unit,
+    inMultiWindow: Boolean = false,
     startSession: ((SessionAction) -> Unit)? = null,
     walletProfileState: WalletProfileStartupState? = null,
     onWalletProfileAction: (WalletProfileAction) -> Unit = {},
@@ -132,7 +133,12 @@ internal fun SignerApp(
     onConfirmImportedEnrollment: (WalletEnrollmentResult) -> Unit = {},
     profileEditBusy: Boolean = false,
     profileEditError: String? = null,
+    keycardRegistry: org.oms.signer.session.KeycardRegistry? = null,
     onSignProfile: (org.oms.signer.session.WalletProfile) -> Unit = {},
+    onSignProfileWithPsbt: (org.oms.signer.session.WalletProfile, ByteArray) -> Unit = { _, _ -> },
+    onStartTemporaryPsbt: (SessionAction, AppNetwork, ByteArray) -> Unit = { _, _, _ -> },
+    onStartCardBackupRecovery: (String) -> Unit = {},
+    onStartBlankCardInit: (AppNetwork) -> Unit = {},
     onRenameProfile: (java.util.UUID, String) -> Unit = { _, _ -> },
     onDeleteProfile: (java.util.UUID) -> Unit = {},
     onReplacePolicy: (java.util.UUID, String) -> Unit = { _, _ -> },
@@ -343,9 +349,9 @@ internal fun SignerApp(
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
             Box(Modifier.weight(1f)) {
                 when {
-                    paused && !workbenchHome -> Page {
+                    inMultiWindow && state.page != HostPage.ENDED -> Page {
                         Title("请在前台单窗口使用")
-                        Sub("秘密输入或钱包会话离开前台即结束。")
+                        Sub("秘密输入或钱包会话只能在单窗口全屏下使用。")
                     }
                     state.page == HostPage.HOME && !cameraPermission.granted && !gated -> Page {
                         Title("先准备相机权限")
@@ -369,6 +375,7 @@ internal fun SignerApp(
                         requireNotNull(startWorkbenchSession), { onWalletProfileAction(WalletProfileAction.ReturnToUnlock) },
                         requestCamera, openSettings, onConfirmImportedEnrollment,
                         profileEditBusy, profileEditError, onSignProfile, onRenameProfile, onDeleteProfile, onReplacePolicy,
+                        keycardRegistry, onSignProfileWithPsbt, onStartTemporaryPsbt, onStartCardBackupRecovery, onStartBlankCardInit,
                     )
                     profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                         WalletProfileGate(profileGate, onWalletProfileAction)
@@ -435,7 +442,7 @@ internal fun SignerApp(
                         HostPage.ENDED -> EndedPage(state)
                     }
                 }
-                if (paused && workbenchHome) {
+                if (paused && !inMultiWindow && state.page != HostPage.ENDED) {
                     Box(Modifier.fillMaxSize().background(PaperColor))
                 }
                 if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {

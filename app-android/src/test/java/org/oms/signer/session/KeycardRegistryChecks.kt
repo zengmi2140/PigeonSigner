@@ -830,6 +830,15 @@ fun main() = runBlocking {
         credentialLifecycle.beginKeycardCredentials()
         check(credentialLifecycle.state.value.page == HostPage.KEYCARD_CREDENTIALS)
         credentialLifecycle.keycardCredentials.confirmRisk()
+        val credPinRevisionBeforeBg = credentialLifecycle.state.value.keycardCredentials?.pinRevision ?: 0
+        credentialLifecycle.background()
+        check(!credentialExited && credentialLifecycle.state.value.page == HostPage.KEYCARD_CREDENTIALS &&
+            (credentialLifecycle.state.value.keycardCredentials?.pinRevision ?: 0) > credPinRevisionBeforeBg) {
+            "Tier B empty PIN keypad must clear revision and keep KEYCARD_CREDENTIALS across background"
+        }
+        credentialLifecycle.foreground()
+        credentialLifecycle.keycardCredentials.submitPin("123456".toByteArray())
+        check(credentialLifecycle.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN_CONFIRM)
         credentialLifecycle.background()
         withTimeout(5000) { while (!credentialExited) delay(1) }
         for (verified in listOf(true, false)) {

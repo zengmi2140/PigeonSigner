@@ -15,15 +15,20 @@ pub use flow::{
     VerifiedProgressObserver,
 };
 pub use psbt::{
-    Change, Destination, Location, OutputKind, Payment, ReviewPolicy, TransactionRejection,
-    TransactionReview, Warning, format_btc, review_psbt, review_psbt_with_policy, to_base64,
+    Change, Destination, Location, OutputKind, Payment, PsbtWalletMatch, ReviewPolicy,
+    TransactionRejection, TransactionReview, Warning, decode_psbt_bytes, format_btc,
+    match_psbt_wallet, review_psbt, review_psbt_with_policy, to_base64,
 };
 pub use qr::{
     DecodedPayload, MultiPartFormat, PartProgress, PolicyScanEvent, PolicyScanner, PsbtScanner,
     QrCodec, QrCodecError, QrFrameSink, QrLimits, QrScanner, ScanError, ScanEvent,
+    UniversalScanEvent, UniversalScanner,
 };
-pub use wallet::multisig::{ImportedMultisig, PolicyCosigner, inspect_multisig};
+pub use wallet::multisig::{
+    ImportedMultisig, PolicyCosigner, inspect_multisig, inspect_multisig_any_network,
+};
 pub use wallet::{
     ADDRESS_LOOKUP_LIMIT, AccountExport, AccountType, AddressCheck, AddressLookup, Chain,
-    CurrentWallet, Network, WalletError, account_path, bip84_account_path, read_master_fingerprint,
+    CurrentWallet, Network, WalletError, account_path, bip84_account_path, detect_address_network,
+    read_master_fingerprint,
 };
