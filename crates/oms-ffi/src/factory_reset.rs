@@ -170,11 +170,6 @@ pub struct CardResetSession {
 #[uniffi::export]
 impl CardResetSession {
     #[uniffi::constructor]
-    pub fn new() -> Arc<Self> {
-        Self::from_backend(ResetBackend::Satochip(FactoryResetSession::new()))
-    }
-
-    #[uniffi::constructor]
     pub fn new_for_model(model: CardModel) -> Result<Arc<Self>, CardResetError> {
         let backend = match model {
             CardModel::Keycard4 => ResetBackend::Keycard(ResetSession::new()),

@@ -85,7 +85,7 @@ fun checkCardDeviceFfi() {
     val adapter = CardChannelAdapter(channel)
     val pin = PendingCardPin.newForModel(validPinBytes, CardModel.SATOCHIP_V0_12)
     try {
-        CardTapAuthorization.firstUse(adapter, pin)
+        CardTapAuthorization.firstUseForModel(adapter, pin, CardModel.SATOCHIP_V0_12)
         error("applet rejection was accepted as a first-use authorization")
     } catch (_: SessionException.CardAppletUnavailable) {
         check(channel.commands.size == 1) { "first use sent more than SELECT before rejecting the applet" }
@@ -104,7 +104,7 @@ fun checkCardDeviceFfi() {
     val consumedPin = PendingCardPin.newForModel(consumedPinBytes, CardModel.SATOCHIP_V0_12)
     try {
         consumedPin.cancel()
-        CardTapAuthorization.firstUse(consumedAdapter, consumedPin)
+        CardTapAuthorization.firstUseForModel(consumedAdapter, consumedPin, CardModel.SATOCHIP_V0_12)
         error("a cancelled PIN handle authorized a card")
     } catch (_: SessionException.InvalidState) {
         check(consumedChannel.commands.isEmpty()) { "a cancelled PIN reached the card" }

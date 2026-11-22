@@ -89,7 +89,6 @@ pub(crate) struct Handshake {
 impl Handshake {
     /// False means the handshake signature has not been tied to a
     /// user-confirmed card identity.
-    #[allow(dead_code)] // Consumed by the 4.5 Signer implementation in this crate.
     pub(crate) fn authentikey_signature_verified(&self) -> bool {
         self.authentikey_signature_verified
     }
@@ -100,7 +99,7 @@ impl SecureChannel {
     /// can only verify the PIN, retrieve the Authentikey, and then must bind
     /// that key to this handshake before any other command. This first-use
     /// path cannot authenticate the card before the PIN is sent.
-    #[allow(dead_code)] // Consumed by the 4.5 Signer implementation in this crate.
+    #[cfg(test)]
     pub(crate) fn open(
         channel: &dyn CardChannel,
         expected_authentikey: Option<&PublicKey>,
@@ -154,6 +153,7 @@ impl SecureChannel {
         Ok((secure, handshake))
     }
 
+    #[cfg(test)]
     pub(crate) fn open_with_random(
         channel: &dyn CardChannel,
         random: &mut dyn RandomSource,
@@ -191,7 +191,6 @@ impl SecureChannel {
         result
     }
 
-    #[allow(dead_code)] // Consumed by the 4.5 Signer implementation in this crate.
     pub(crate) fn transact(
         &mut self,
         channel: &dyn CardChannel,

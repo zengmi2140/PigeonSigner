@@ -102,22 +102,6 @@ fn wallet_requires_confirmation_and_matches_bip84() {
     let session = entry.confirm(fingerprint, AppNetwork::Bitcoin, 0).unwrap();
     let address = session.address(AddressChain::Receive, 0).unwrap();
     assert_eq!(address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
-    assert!(
-        session
-            .verify_address(
-                AddressChain::Receive,
-                0,
-                format!("bitcoin:{address}?amount=1")
-            )
-            .unwrap()
-            .matches
-    );
-    assert!(
-        !session
-            .verify_address(AddressChain::Receive, 1, address)
-            .unwrap()
-            .matches
-    );
     assert_eq!(session.snapshot().unwrap().path, "m/84h/0h/0h");
     session.change_account(1).unwrap();
     assert!(
@@ -246,12 +230,11 @@ fn finds_scanned_address_path_in_the_current_account() {
 #[test]
 fn seed_entry_supports_word_count_switch_and_positional_edits() {
     let entry = SeedEntry::new();
-    assert_eq!(entry.word_target(), Ok(12));
     assert_eq!(entry.begin_words(18), Err(SessionError::InvalidWordCount));
     entry.begin_words(24).unwrap();
     entry.push_word(9).unwrap();
     entry.begin_words(12).unwrap();
-    assert_eq!((entry.word_count(), entry.word_target()), (Ok(0), Ok(12)));
+    assert_eq!(entry.word_count(), Ok(0));
     // External BIP84 mnemonic, entered with the first and last words wrong.
     let official = [0u16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
     for (position, &index) in official.iter().enumerate() {

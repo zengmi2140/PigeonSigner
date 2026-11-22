@@ -69,8 +69,6 @@ internal class FfiCardInitPorts(
         CardSetupSession.newForModelWithExpectedIdentity(pin, confirmation, kind, model, expectedIdentity),
         trusted,
     )
-    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort =
-        FfiSetup(CardSetupSession(pin, confirmation, kind), trusted)
 }
 
 private class FfiSetup(val inner: CardSetupSession, private val trusted: ByteArray = ByteArray(0)) : CardSetupPort {

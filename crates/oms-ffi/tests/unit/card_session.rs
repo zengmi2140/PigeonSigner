@@ -265,14 +265,17 @@ fn card_account_retry_and_change_keep_the_selected_network() {
         });
         let failed_channel = Arc::new(ProbeState::default());
         let failed = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&failed_channel));
-        assert!(failed.read_master_fingerprint(app_network, 0).is_err());
+        assert!(
+            WalletSession::new_card_candidate(failed, app_network, 0, crate::AccountType::P2wpkh)
+                .is_err()
+        );
         assert!(failed_channel.closed.load(Ordering::SeqCst));
 
         let retry =
             fake_card_tap_authorization(Arc::clone(&signer), Arc::new(ProbeState::default()));
-        let fingerprint = retry.read_master_fingerprint(app_network, 0).unwrap();
         let wallet =
-            WalletSession::new_card_from_authorization(retry, fingerprint, app_network, 0).unwrap();
+            WalletSession::new_card_candidate(retry, app_network, 0, crate::AccountType::P2wpkh)
+                .unwrap();
         let expected = vectors["cases"]
             .as_array()
             .unwrap()
@@ -306,7 +309,7 @@ fn card_account_retry_and_change_keep_the_selected_network() {
         let paths = signer.paths.lock().unwrap();
         let account0 = bip84_account_path(network, 0).unwrap();
         let account1 = bip84_account_path(network, 1).unwrap();
-        assert!(paths.iter().filter(|path| **path == account0).count() >= 3);
+        assert!(paths.iter().filter(|path| **path == account0).count() >= 2);
         assert!(paths.contains(&account1));
         drop(paths);
         wallet.end_session();
@@ -385,7 +388,12 @@ fn card_first_use_rejects_a_consumed_pin_before_any_apdu() {
     let cancelled_pin = pin_request(b"1234".to_vec());
     cancelled_pin.cancel();
     assert_eq!(
-        crate::CardTapAuthorization::first_use(cancelled_channel, cancelled_pin).err(),
+        crate::CardTapAuthorization::first_use_for_model(
+            cancelled_channel,
+            cancelled_pin,
+            crate::CardModel::SatochipV0_12,
+        )
+        .err(),
         Some(crate::SessionError::InvalidState)
     );
     assert_eq!(cancelled_state.transmits.load(Ordering::SeqCst), 0);
@@ -414,7 +422,12 @@ fn card_first_use_failure_closes_the_channel_before_any_pin() {
     let state = Arc::new(ProbeState::default());
     let channel = CardChannelAdapter::new(Box::new(ProbeChannel(Arc::clone(&state))));
     assert_eq!(
-        crate::CardTapAuthorization::first_use(channel, pin_request(b"1234".to_vec())).err(),
+        crate::CardTapAuthorization::first_use_for_model(
+            channel,
+            pin_request(b"1234".to_vec()),
+            crate::CardModel::SatochipV0_12,
+        )
+        .err(),
         Some(crate::SessionError::CardSecurityFailure),
         "an empty GET_STATUS response is rejected before the PIN is sent"
     );
@@ -613,22 +626,13 @@ fn saved_keycard_profile_rejects_unknown_identity_and_changed_chain_code() {
 #[test]
 fn card_wallet_locks_the_identity_bound_on_its_setup_tap() {
     let signer = Arc::new(TestSeedSigner::new());
-    let path = bip84_account_path(Network::Signet, 0).expect("account path");
-    let fingerprint = signer
-        .get_account(&path)
-        .expect("account data")
-        .master_fingerprint;
     let tap = fake_card_tap_authorization(Arc::clone(&signer), Arc::new(ProbeState::default()));
     let identity = tap.identity();
     assert_eq!(format!("{identity:?}"), "CardSessionIdentity(<public key>)");
     assert_eq!(identity.identity_public_key(), TEST_AUTHENTIKEY.to_vec());
-    let wallet = WalletSession::new_card_from_authorization(
-        tap,
-        fingerprint.to_vec(),
-        AppNetwork::Signet,
-        0,
-    )
-    .expect("confirmed card wallet");
+    let wallet =
+        WalletSession::new_card_candidate(tap, AppNetwork::Signet, 0, crate::AccountType::P2wpkh)
+            .expect("candidate card wallet");
     let guard = wallet.state.lock().expect("wallet state");
     let backend = guard
         .as_ref()
@@ -672,52 +676,29 @@ fn card_wallet_preview_requires_confirmation_and_matches_independent_signet_vect
         })
         .collect();
 
-    let preview_state = Arc::new(ProbeState::default());
-    let preview = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&preview_state));
+    let invalid_state = Arc::new(ProbeState::default());
+    let invalid_tap = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&invalid_state));
     assert_eq!(
-        preview
-            .read_master_fingerprint(AppNetwork::Signet, 0)
-            .expect("read fingerprint"),
-        expected_fingerprint,
-        "the card account fingerprint comes from its authenticated get_account response"
-    );
-    assert_eq!(
-        preview.read_master_fingerprint(AppNetwork::Signet, 1 << 31),
-        Err(crate::SessionError::InvalidAccount)
-    );
-
-    let rejected_state = Arc::new(ProbeState::default());
-    let rejected = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&rejected_state));
-    let mut wrong_fingerprint = expected_fingerprint.clone();
-    wrong_fingerprint[0] ^= 1;
-    assert_eq!(
-        WalletSession::new_card_from_authorization(
-            rejected,
-            wrong_fingerprint,
+        WalletSession::new_card_candidate(
+            invalid_tap,
             AppNetwork::Signet,
-            0,
+            1 << 31,
+            crate::AccountType::P2wpkh,
         )
         .err(),
-        Some(crate::SessionError::CardWalletMismatch),
-        "wallet construction must reject an unconfirmed or changed fingerprint"
+        Some(crate::SessionError::InvalidAccount)
     );
-    assert!(rejected_state.closed.load(Ordering::SeqCst));
+    assert!(invalid_state.closed.load(Ordering::SeqCst));
 
     let wallet_state = Arc::new(ProbeState::default());
     let authorization = fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&wallet_state));
-    assert_eq!(
-        authorization
-            .read_master_fingerprint(AppNetwork::Signet, 0)
-            .expect("preview fingerprint"),
-        expected_fingerprint
-    );
-    let wallet = WalletSession::new_card_from_authorization(
+    let wallet = WalletSession::new_card_candidate(
         authorization,
-        expected_fingerprint.clone(),
         AppNetwork::Signet,
         0,
+        crate::AccountType::P2wpkh,
     )
-    .expect("confirmed fingerprint establishes wallet");
+    .expect("candidate wallet");
     let snapshot = wallet.snapshot().expect("wallet snapshot");
     assert_eq!(snapshot.fingerprint, expected_fingerprint);
     assert_eq!(snapshot.path, "m/84h/1h/0h");
@@ -919,11 +900,11 @@ fn first_wallet_creation_cannot_detect_a_same_fingerprint_account_swap() {
         .get_account(&path)
         .expect("account data")
         .master_fingerprint;
-    let honest_wallet = WalletSession::new_card_from_authorization(
+    let honest_wallet = WalletSession::new_card_candidate(
         fake_card_tap_authorization(honest, Arc::new(ProbeState::default())),
-        fingerprint.to_vec(),
         AppNetwork::Signet,
         0,
+        crate::AccountType::P2wpkh,
     )
     .expect("honest wallet");
     let honest_descriptor = honest_wallet.snapshot().expect("snapshot").descriptor;
@@ -933,11 +914,11 @@ fn first_wallet_creation_cannot_detect_a_same_fingerprint_account_swap() {
             decoy: TestSeedSigner::with_passphrase(b"decoy account"),
             lie,
         });
-        let wallet = WalletSession::new_card_from_authorization(
+        let wallet = WalletSession::new_card_candidate(
             fake_card_tap_authorization(decoy, Arc::new(ProbeState::default())),
-            fingerprint.to_vec(),
             AppNetwork::Signet,
             0,
+            crate::AccountType::P2wpkh,
         )
         .expect("only the confirmed fingerprint is checked");
         let snapshot = wallet.snapshot().expect("snapshot");
@@ -961,19 +942,14 @@ fn card_wallet_construction_requires_a_fresh_tap_before_signing() {
     let channel_state = Arc::new(ProbeState::default());
     let authorization =
         fake_card_tap_authorization(Arc::clone(&signer), Arc::clone(&channel_state));
-    assert_eq!(
-        authorization
-            .read_master_fingerprint(AppNetwork::Signet, 0)
-            .expect("preview fingerprint"),
-        fingerprint
-    );
-    let wallet = WalletSession::new_card_from_authorization(
+    let wallet = WalletSession::new_card_candidate(
         authorization,
-        fingerprint.to_vec(),
         AppNetwork::Signet,
         0,
+        crate::AccountType::P2wpkh,
     )
-    .expect("confirmed card wallet");
+    .expect("candidate card wallet");
+    assert_eq!(wallet.snapshot().unwrap().fingerprint, fingerprint);
     assert!(channel_state.closed.load(Ordering::SeqCst));
 
     let transaction = wallet
@@ -2148,11 +2124,6 @@ fn session_pin_is_redacted_and_yields_one_use_copies() {
 #[test]
 fn card_wallet_setup_does_not_retain_pin_for_signing() {
     let signer = Arc::new(TestSeedSigner::new());
-    let path = bip84_account_path(Network::Signet, 0).expect("account path");
-    let fingerprint = signer
-        .get_account(&path)
-        .expect("account data")
-        .master_fingerprint;
     let channel_state = Arc::new(ProbeState::default());
     let signer_dyn: Arc<dyn Signer> = signer;
     let authorization = CardAuthorization::new(
@@ -2165,13 +2136,9 @@ fn card_wallet_setup_does_not_retain_pin_for_signing() {
         TEST_AUTHENTIKEY,
         Some(session_pin()),
     );
-    let wallet = WalletSession::new_card_from_authorization(
-        tap,
-        fingerprint.to_vec(),
-        AppNetwork::Signet,
-        0,
-    )
-    .expect("confirmed card wallet");
+    let wallet =
+        WalletSession::new_card_candidate(tap, AppNetwork::Signet, 0, crate::AccountType::P2wpkh)
+            .expect("candidate card wallet");
     assert!(
         channel_state.closed.load(Ordering::SeqCst),
         "setup tap still closes"

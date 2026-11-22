@@ -1,34 +1,11 @@
 package org.oms.signer.session
 
-private fun hexNibble(value: Char): Int = when (value) {
-    in '0'..'9' -> value - '0'
-    in 'a'..'f' -> value - 'a' + 10
-    in 'A'..'F' -> value - 'A' + 10
-    else -> -1
-}
-
 /** Formats the public, session-locked compressed Authentikey for display. */
 internal fun authentikeyHex(bytes: ByteArray): String {
     require(bytes.size == AUTHENTIKEY_LENGTH)
     return buildString(AUTHENTIKEY_HEX_LENGTH) {
         for (byte in bytes) append("%02x".format(java.util.Locale.ROOT, byte.toInt() and 255))
     }
-}
-
-/** Parses the public 4-byte BIP32 master fingerprint shown for wallet confirmation. */
-internal fun parseFingerprintHex(value: String): ByteArray? {
-    if (value.length != FINGERPRINT_HEX_LENGTH) return null
-    val bytes = ByteArray(FINGERPRINT_LENGTH)
-    for (index in bytes.indices) {
-        val high = hexNibble(value[index * 2])
-        val low = hexNibble(value[index * 2 + 1])
-        if (high < 0 || low < 0) {
-            bytes.fill(0)
-            return null
-        }
-        bytes[index] = ((high shl 4) or low).toByte()
-    }
-    return bytes
 }
 
 internal fun fingerprintHex(bytes: ByteArray): String {

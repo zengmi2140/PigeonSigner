@@ -2,10 +2,10 @@ use crate::backend::{CardAuthorization, CardBackend, SessionBackend, map_card_wa
 use crate::card_family::{CardIdentity, authorize_locked};
 use crate::secret::{SessionPin, WalletOperation, WalletState};
 use crate::{
-    AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork, CardTapAuthorization,
-    ImportStep, PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
+    AccountType, AddressChain, AddressMatch, AppNetwork, CardTapAuthorization, ImportStep,
+    PendingCardPin, SeedEntry, SessionError, WalletSession, WalletSnapshot,
 };
-use oms_core::{AddressCheck, CurrentWallet, SessionTxGuard};
+use oms_core::{CurrentWallet, SessionTxGuard};
 use oms_signer_seed::{ImportStage, Passphrase, SeedImport};
 use std::sync::{Arc, Mutex, MutexGuard, atomic::Ordering};
 use zeroize::Zeroizing;
@@ -28,9 +28,6 @@ impl SeedEntry {
     }
     pub fn word_count(&self) -> Result<u32, SessionError> {
         Ok(self.lock()?.word_count() as u32)
-    }
-    pub fn word_target(&self) -> Result<u32, SessionError> {
-        Ok(self.lock()?.word_target() as u32)
     }
     pub fn begin_words(&self, count: u32) -> Result<(), SessionError> {
         let count = usize::try_from(count).map_err(|_| SessionError::InvalidWordCount)?;
@@ -206,29 +203,6 @@ impl PendingCardPin {
 
 #[uniffi::export]
 impl WalletSession {
-    /// Creates the wallet from a fresh tap already authorized against the
-    /// session's card identity, which the wallet then keeps locked.
-    #[uniffi::constructor]
-    pub fn new_card_from_authorization(
-        authorization: Arc<CardTapAuthorization>,
-        fingerprint: Vec<u8>,
-        network: AppNetwork,
-        account: u32,
-    ) -> Result<Arc<Self>, SessionError> {
-        let Ok(fingerprint) = <[u8; 4]>::try_from(fingerprint) else {
-            let (tap, _, _) = authorization.take()?;
-            tap.close(true);
-            return Err(SessionError::FingerprintMismatch);
-        };
-        Self::read_card_account(
-            authorization,
-            network,
-            account,
-            AccountType::P2wpkh,
-            Some(fingerprint),
-        )
-    }
-
     #[uniffi::constructor]
     pub fn new_card_candidate(
         authorization: Arc<CardTapAuthorization>,
@@ -236,7 +210,7 @@ impl WalletSession {
         account: u32,
         account_type: AccountType,
     ) -> Result<Arc<Self>, SessionError> {
-        Self::read_card_account(authorization, network, account, account_type, None)
+        Self::read_card_account(authorization, network, account, account_type)
     }
 
     /// Opens a saved registered card profile with no card tap or PIN.
@@ -310,12 +284,11 @@ impl WalletSession {
         network: AppNetwork,
         account: u32,
         account_type: AccountType,
-        fingerprint: Option<[u8; 4]>,
     ) -> Result<Arc<Self>, SessionError> {
         let (authorization, identity, pin) = tap.take()?;
         drop(pin);
         let supported_types = card_account_types(identity.model(), authorization.signer.as_ref());
-        if fingerprint.is_none() && !supported_types.contains(&account_type) {
+        if !supported_types.contains(&account_type) {
             authorization.close(true);
             return Err(SessionError::InvalidAccount);
         }
@@ -324,7 +297,7 @@ impl WalletSession {
             network.into(),
             account,
             account_type.into(),
-            fingerprint,
+            None,
         );
         // The setup tap proves the current account but its PIN is not retained for a
         // later transaction; signing always collects a fresh per-transaction PIN.
@@ -692,26 +665,6 @@ impl WalletSession {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
         Ok(state.wallet.address(chain.into(), index)?.to_string())
-    }
-    pub fn verify_address(
-        &self,
-        chain: AddressChain,
-        index: u32,
-        scanned: String,
-    ) -> Result<AddressResult, SessionError> {
-        let guard = self.lock()?;
-        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
-        let check = state.wallet.verify_address(chain.into(), index, &scanned)?;
-        Ok(match check {
-            AddressCheck::Match => AddressResult {
-                matches: true,
-                expected: state.wallet.address(chain.into(), index)?.to_string(),
-            },
-            AddressCheck::Mismatch { expected } => AddressResult {
-                matches: false,
-                expected,
-            },
-        })
     }
     /// Core searches both chains of the current account (docs/04 section 3 item 6).
     pub fn find_address(&self, scanned: String) -> Result<Option<AddressMatch>, SessionError> {

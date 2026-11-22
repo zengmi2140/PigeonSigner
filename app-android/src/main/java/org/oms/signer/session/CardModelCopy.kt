@@ -18,11 +18,6 @@ internal fun satochipIdentityMessage(status: SatochipIdentityStatus): String = w
     SatochipIdentityStatus.MISMATCH -> "卡片识别码与本机保存或预期记录不符，未发送 PIN 码。"
 }
 
-internal fun satochipProbeTapDetails(): List<String> = listOf(
-    "第 1 步只识别卡片型号并核对卡片识别码，绝不发送 PIN 码。",
-    "确认卡片后，再选择账户并在第 3 步输入 PIN 码解锁钱包。",
-)
-
 internal fun cardFirstTapDetails(model: CardModel): List<String> = when (model) {
     CardModel.SATOCHIP_V0_12 -> listOf(
         "本会话首次贴卡时，该型号卡片需要先验证 PIN 码才能读取卡片识别码，因此首次 PIN 码会在尚未确认对端身份的通道中发送。",

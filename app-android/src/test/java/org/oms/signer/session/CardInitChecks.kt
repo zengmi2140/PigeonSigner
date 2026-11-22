@@ -254,10 +254,6 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
     var nextModel: CardModel = CardModel.SATOCHIP_V0_12
     /** Forces a reported model regardless of the expectation, to exercise the flow's own guard. */
     var reportModel: CardModel? = null
-    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
-        setupModels += model
-        return setup(pin, confirmation, kind).also { (it as FakeSetup).v16 = model == CardModel.SATOCHIP_V0_16 }
-    }
     var generateFailure: Exception? = null
     var nextState: () -> CardInitCardState = { CardInitCardState.NEEDS_SETUP }
     var setupFailure: Exception? = null
@@ -271,9 +267,11 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
         v16Generations++; v16PhoneOnly = phoneOnly
         return FakeGeneration(24, network).also { generations += it }
     }
-    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort {
+    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
+        setupModels += model
         setupFailure?.let { setupFailure = null; throw it }
         return FakeSetup().also {
+            it.v16 = model == CardModel.SATOCHIP_V0_16
             it.availability = nextAvailability ?: CardRandomAvailability.COLLECTED
             it.randomFailure = nextRandomFailure
             it.generator = { generateV016(it.availability != CardRandomAvailability.COLLECTED) }
@@ -751,7 +749,7 @@ private fun rustPorts(words: List<String>) {
         }
         override fun inspectWithIdentity(channel: CardChannel, model: CardModel?) =
             CardInitIdentityInspection(inspect(channel, model))
-        override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = FakeSetup().apply {
+        override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort = FakeSetup().apply {
             availability = CardRandomAvailability.COLLECTED
             generator = {
                 val real = FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
@@ -766,8 +764,8 @@ private fun rustPorts(words: List<String>) {
                 }
             }
         }
-        override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel) = setup(pin, confirmation, kind)
-        override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel, expectedIdentity: ByteArray?) = setup(pin, confirmation, kind)
+        override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel, expectedIdentity: ByteArray?) =
+            setupForModel(pin, confirmation, kind, model)
     }
     val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
     fun enter(index: Int) {
@@ -901,8 +899,8 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         val channel = FakeChannel()
         try {
             val failure = runCatching {
-                org.oms.signer.bindings.CardTapAuthorization.firstUse(
-                    org.oms.signer.bindings.CardChannelAdapter(channel), pin,
+                org.oms.signer.bindings.CardTapAuthorization.firstUseForModel(
+                    org.oms.signer.bindings.CardChannelAdapter(channel), pin, CardModel.SATOCHIP_V0_12,
                 ).close()
             }.exceptionOrNull()
             check(failure is org.oms.signer.bindings.SessionException.InvalidState && channel.closes > 0) {
@@ -1517,8 +1515,8 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
             return true
         }
         override fun inspect(channel: CardChannel, model: CardModel?) = basePorts.inspect(channel, model)
-        override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind) =
-            basePorts.setup(pin, confirmation, kind)
+        override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel) =
+            basePorts.setupForModel(pin, confirmation, kind, model)
         override fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection =
             CardInitIdentityInspection(
                 CardInitInspection(model ?: CardModel.SATOCHIP_V0_12, reportedState),

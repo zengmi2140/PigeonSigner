@@ -138,7 +138,7 @@ private fun keycardRules() = CardPinRules(6u, 6u, digitsOnly = true, pukLen = 12
 
 fun main() {
     // 1. Keypad buffers (4..16 PIN & 12-digit PUK) redact toString and clear on takeValidatedBytes & close.
-    val pukBuf = pukInputBuffer()
+    val pukBuf = credentialInputBuffer(12, 12)
     "987654321098".forEach { pukBuf.appendDigit(it - '0') }
     check(pukBuf.toString() == "<redacted>")
     check(pukBuf.length == 12)

@@ -130,14 +130,19 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes))}
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
         val review=checkNotNull(host.state.value.review)
-        test.runOnMainSync{host.confirmReview(review.sessionId,review.transactionId)};ui.await{!host.state.value.busy}
         if(phase==4) {
-            test.runOnMainSync{host.startSigning(review.sessionId,review.transactionId)}
+            test.runOnMainSync{host.confirmAndSign(review.sessionId,review.transactionId)}
             ui.await{!host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR}
         }
     }
     val original=host.state.value.review
     val originalId=if(original!=null)original.transactionId.toLong() else -1L
+    fun markReviewConfirmed() {
+        val field=host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val state=field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
+        state.value=state.value.copy(reviewConfirmed=true)
+    }
     fun ready()=test.sendStatus(1,Bundle().apply {
         putInt("pid",android.os.Process.myPid());putString("ready","lifecycle")
         putString("lifecycle_case","phase=$phase; operation=$operation")
@@ -151,6 +156,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         val review=checkNotNull(host.state.value.review)
         ready()
         test.runOnMainSync {
+            markReviewConfirmed()
             host.startSigning(review.sessionId,review.transactionId)
             check(host.state.value.page==HostPage.SIGNING)
             check(host.state.value.signedPsbt==null)
@@ -164,7 +170,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     } else if(operation=="kill") {
         if(phase==3) {
             val review=checkNotNull(host.state.value.review)
-            test.runOnMainSync{host.startSigning(review.sessionId,review.transactionId);check(host.state.value.page==HostPage.SIGNING);ready()}
+            test.runOnMainSync{markReviewConfirmed();host.startSigning(review.sessionId,review.transactionId);check(host.state.value.page==HostPage.SIGNING);ready()}
         } else ready() // The independent host kills this PID, then verifies a fresh process.
     } else if(operation == "quick-return") {
         // Losing the foreground must end the session and finish the tracked camera drain. Reopening the

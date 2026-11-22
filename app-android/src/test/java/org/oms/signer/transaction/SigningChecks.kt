@@ -34,10 +34,9 @@ fun main()=runBlocking {
         val first=checkNotNull(host.state.value.review)
         host.startSigning(first.sessionId,first.transactionId)
         check(host.state.value.page==HostPage.REVIEW) {"unsigned approval bypass"}
-        host.confirmReview(first.sessionId,first.transactionId);idle()
-        host.startSigning(first.sessionId,first.transactionId+1u)
+        host.confirmAndSign(first.sessionId,first.transactionId+1u);idle()
         check(host.state.value.page==HostPage.REVIEW)
-        host.startSigning(first.sessionId,first.transactionId);idle()
+        host.confirmAndSign(first.sessionId,first.transactionId);idle()
         check(host.state.value.page==HostPage.SIGNED_QR)
         val progress=checkNotNull(host.state.value.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(name=="review")1 else 2)
@@ -68,8 +67,7 @@ fun main()=runBlocking {
         check(next.transactionId!=first.transactionId)
         host.startSigning(first.sessionId,first.transactionId)
         check(host.state.value.page==HostPage.REVIEW)
-        host.confirmReview(next.sessionId,next.transactionId);idle()
-        host.startSigning(next.sessionId,next.transactionId)
+        host.confirmAndSign(next.sessionId,next.transactionId)
         if(name=="review")host.background() else host.endSession()
         withTimeout(10000){while(exits==0)delay(1)}
         check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.signedPsbt==null)

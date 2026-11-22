@@ -40,10 +40,7 @@ internal interface CardInitPorts {
     fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection
     fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection =
         CardInitIdentityInspection(inspect(channel, model))
-    fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort {
-        check(model == CardModel.SATOCHIP_V0_12)
-        return setup(pin, confirmation, kind)
-    }
+    fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort
     fun setupForModelWithExpected(
         pin: PendingCardPin,
         confirmation: PendingCardPin?,
@@ -51,7 +48,6 @@ internal interface CardInitPorts {
         model: CardModel,
         expectedIdentity: ByteArray?,
     ): CardSetupPort = setupForModel(pin, confirmation, kind, model)
-    fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort
 }
 
 internal interface CardSetupPort : AutoCloseable {

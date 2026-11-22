@@ -194,7 +194,27 @@ fn management_identification_detects_satochip_012_016_keycard_and_unknown_withou
     assert_eq!(traffic.lock().unwrap().commands.len(), 3);
     assert_eq!(traffic.lock().unwrap().closes, 1);
 
-    // 6. Unknown card (both applets return 6A82)
+    // 6. Satochip bad protocol version (CardUnsupportedVersion) & NFC disabled (0x9C48)
+    let mut wrong_protocol = status_012_seeded();
+    wrong_protocol[1] = 0x0b;
+    let (card, traffic) = channel(vec![
+        with_sw(Vec::new(), 0x9000),
+        with_sw(wrong_protocol, 0x9000),
+    ]);
+    assert_eq!(
+        identify_card_for_management(card).unwrap_err(),
+        SessionError::CardUnsupportedVersion
+    );
+    assert_eq!(traffic.lock().unwrap().closes, 1);
+
+    let (card, traffic) = channel(vec![with_sw(Vec::new(), 0x9C48)]);
+    assert_eq!(
+        identify_card_for_management(card).unwrap_err(),
+        SessionError::CardNfcDisabled
+    );
+    assert_eq!(traffic.lock().unwrap().closes, 1);
+
+    // 7. Unknown card (both applets return 6A82)
     let (card, traffic) = channel(vec![vec![0x6a, 0x82], vec![0x6a, 0x82]]);
     assert_eq!(
         identify_card_for_management(card).unwrap_err(),

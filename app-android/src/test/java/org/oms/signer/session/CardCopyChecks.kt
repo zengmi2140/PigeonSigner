@@ -93,7 +93,6 @@ fun main() {
     }
 
     check(SatochipIdentityStatus.entries.map(::satochipIdentityMessage).distinct().size == SatochipIdentityStatus.entries.size)
-    check(satochipProbeTapDetails().isNotEmpty() && satochipProbeTapDetails().any { it.contains("绝不发送 PIN") })
     check(cardTrustDisclosure(CardModel.SATOCHIP_V0_12)[0] == cardTrustDisclosure(CardModel.SATOCHIP_V0_16)[0])
     check(cardSessionLabel(CardModel.SATOCHIP_V0_12) != cardSessionLabel(CardModel.SATOCHIP_V0_16))
     check(cardProtocolLabel(CardModel.SATOCHIP_V0_12) == "Satochip 协议 0.12 / Applet 0.5")

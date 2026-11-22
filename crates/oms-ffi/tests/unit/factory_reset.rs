@@ -57,7 +57,7 @@ fn inspect(session: &CardResetSession) {
 #[test]
 fn reset_ffi_rejects_missing_and_changed_target_before_any_apdu() {
     for id in [vec![], vec![0; 33]] {
-        let session = CardResetSession::new();
+        let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
         let (channel, calls) = channel(vec![]);
         assert_eq!(
             session.inspect(channel, id),
@@ -66,7 +66,7 @@ fn reset_ffi_rejects_missing_and_changed_target_before_any_apdu() {
         assert!(calls.lock().unwrap().commands.is_empty());
         assert_eq!(calls.lock().unwrap().closes, 1);
     }
-    let session = CardResetSession::new();
+    let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
     inspect(&session);
     session.confirm(true).unwrap();
     let (channel, calls) = channel(vec![]);
@@ -80,7 +80,7 @@ fn reset_ffi_rejects_missing_and_changed_target_before_any_apdu() {
 
 #[test]
 fn reset_ffi_confirmation_and_final_readback_follow_the_backend() {
-    let session = CardResetSession::new();
+    let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
     inspect(&session);
     session.confirm(true).unwrap();
     for remaining in (0..5).rev() {
@@ -107,11 +107,11 @@ fn reset_ffi_confirmation_and_final_readback_follow_the_backend() {
 
 #[test]
 fn reset_ffi_decline_and_transport_failure_never_rearm_reset() {
-    let session = CardResetSession::new();
+    let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
     inspect(&session);
     assert_eq!(session.confirm(false), Err(CardResetError::Declined));
     assert_eq!(session.outcome(), CardResetOutcome::NotSent);
-    let session = CardResetSession::new();
+    let session = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
     inspect(&session);
     session.confirm(true).unwrap();
     let (channel, _) = channel(vec![vec![0x90, 0]]);
@@ -168,8 +168,8 @@ fn reset_profile_progress_and_target_guard_apply_to_v016() {
     let progress = session.progress().unwrap();
     assert_eq!(progress.model, Some(crate::CardModel::SatochipV0_16));
     assert_eq!(progress.total_steps, 1);
-    let legacy = CardResetSession::new();
-    assert_eq!(legacy.progress().unwrap().total_steps, 5);
+    let satochip_012 = CardResetSession::new_for_model(crate::CardModel::SatochipV0_12).unwrap();
+    assert_eq!(satochip_012.progress().unwrap().total_steps, 5);
     let (first_channel, calls) = channel(vec![vec![
         0, 16, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0x90, 0,
     ]]);

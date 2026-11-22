@@ -336,15 +336,6 @@ pub(crate) type CardFactory = dyn Fn(
     ExpectedCardAccount,
 ) -> Result<Box<dyn InitializationCard>, InitializationError>;
 
-/// Read-only card identification (SELECT, GET_STATUS) that picks the PIN page.
-/// No PIN is sent and the channel is closed afterwards.
-#[uniffi::export]
-pub fn inspect_initialization_card(
-    channel: Arc<CardChannelAdapter>,
-) -> Result<CardInitCardState, CardInitError> {
-    inspect_initialization_card_for_model(channel, CardModel::SatochipV0_12)
-}
-
 #[uniffi::export]
 pub fn inspect_initialization_card_for_model(
     channel: Arc<CardChannelAdapter>,
@@ -500,10 +491,6 @@ impl CardInitBackupEntry {
 
     pub fn word_count(&self) -> Result<u32, CardInitError> {
         Ok(lock(&self.entry)?.word_count() as u32)
-    }
-
-    pub fn word_target(&self) -> Result<u32, CardInitError> {
-        Ok(lock(&self.entry)?.word_target() as u32)
     }
 
     pub fn begin_words(&self, count: u32) -> Result<(), CardInitError> {
@@ -802,15 +789,6 @@ fn checked_pin_kind(
 #[uniffi::export]
 impl CardSetupSession {
     #[uniffi::constructor]
-    pub fn new(
-        pin: Arc<PendingCardPin>,
-        confirmation: Option<Arc<PendingCardPin>>,
-        pin_kind: CardInitPinKind,
-    ) -> Result<Arc<Self>, CardInitError> {
-        Self::new_for_model(pin, confirmation, pin_kind, CardModel::SatochipV0_12)
-    }
-
-    #[uniffi::constructor]
     pub fn new_for_model(
         pin: Arc<PendingCardPin>,
         confirmation: Option<Arc<PendingCardPin>>,
@@ -1006,22 +984,6 @@ impl CardSetupSession {
         Ok(step.into())
     }
 
-    /// Transfer to an opaque handle exactly once, serialized against cancellation.
-    pub fn take_card_entropy(&self) -> Result<Arc<CardEntropyHandle>, CardInitError> {
-        let mut state = lock(&self.entropy)?;
-        if state.ended {
-            return Err(CardInitError::Ended);
-        }
-        if state.handle.is_some() {
-            return Err(CardInitError::InvalidState);
-        }
-        let card = self.card.take_card_random()?;
-        let handle =
-            CardEntropyHandle::new(oms_signer_seed::ExternalEntropy::new(card.into_bytes()));
-        state.handle = Some(Arc::clone(&handle));
-        Ok(handle)
-    }
-
     pub fn setup_sent(&self) -> bool {
         self.card.setup_sent()
     }
@@ -1051,6 +1013,24 @@ impl CardSetupSession {
             generator.cancel();
         }
         self.card.cancel();
+    }
+}
+
+impl CardSetupSession {
+    /// Transfer to an opaque handle exactly once, serialized against cancellation.
+    pub fn take_card_entropy(&self) -> Result<Arc<CardEntropyHandle>, CardInitError> {
+        let mut state = lock(&self.entropy)?;
+        if state.ended {
+            return Err(CardInitError::Ended);
+        }
+        if state.handle.is_some() {
+            return Err(CardInitError::InvalidState);
+        }
+        let card = self.card.take_card_random()?;
+        let handle =
+            CardEntropyHandle::new(oms_signer_seed::ExternalEntropy::new(card.into_bytes()));
+        state.handle = Some(Arc::clone(&handle));
+        Ok(handle)
     }
 }
 

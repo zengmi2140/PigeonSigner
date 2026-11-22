@@ -182,12 +182,6 @@ internal fun cardIdentityFingerprintHex(key: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(key)
         .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-internal fun cardIdentityFingerprintFromHex(keyHex: String): String? {
-    if (keyHex.length != 66 || keyHex.any { !it.isDigit() && it !in 'a'..'f' && it !in 'A'..'F' }) return null
-    val bytes = ByteArray(33) { index -> keyHex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
-    return try { cardIdentityFingerprintHex(bytes) } finally { bytes.fill(0) }
-}
-
 data class KeycardRecord(
     val key: ByteArray,
     val source: KeycardRecordSource = KeycardRecordSource.BACKUP,

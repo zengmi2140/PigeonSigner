@@ -150,19 +150,6 @@ impl WalletSession {
             },
         )
     }
-
-    pub fn import_unverified_multisig(
-        self: Arc<Self>,
-        bytes: Vec<u8>,
-    ) -> Result<Arc<Transaction>, SessionError> {
-        self.import_transaction_with_options(
-            bytes,
-            ReviewPolicy {
-                allow_unverified_multisig: true,
-                require_non_witness_utxo: false,
-            },
-        )
-    }
 }
 
 impl WalletSession {

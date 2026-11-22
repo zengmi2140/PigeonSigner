@@ -25,15 +25,6 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
     NfcReaderStatus.IDLE, NfcReaderStatus.SCANNING -> "等待卡片。"
 }
 
-internal fun keycardManagePageTitle(view: KeycardManageView?): String? = view?.let {
-    when {
-        it.stage == KeycardManageStage.IDENTIFY -> "识别卡片"
-        it.card?.hasIdentity == false -> "未发现卡片身份"
-        it.card != null -> "卡片状态"
-        else -> "管理卡片"
-    }
-}
-
 @Composable internal fun KeycardManageScreen(
     state: HostState,
     session: SessionController,

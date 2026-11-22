@@ -322,7 +322,7 @@ private class WalletTestPorts(
     }
     override fun backupEntry(): CardInitBackupPort = backup
     override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection = error("not used")
-    override fun setup(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardSetupPort = error("not used")
+    override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort = error("not used")
 }
 
 private class EntropyTestHandle : CardEntropyPort {
@@ -827,7 +827,7 @@ fun main() = runBlocking {
         credentialLifecycle.restoreCardActions(CardModel.KEYCARD4)
         credentialLifecycle.showKeycardRegistry()
         credentialLifecycle.showKeycardDetail(key)
-        credentialLifecycle.beginKeycardCredentials()
+        credentialLifecycle.startKeycardCredentials(key)
         check(credentialLifecycle.state.value.page == HostPage.KEYCARD_CREDENTIALS)
         credentialLifecycle.keycardCredentials.confirmRisk()
         val credPinRevisionBeforeBg = credentialLifecycle.state.value.keycardCredentials?.pinRevision ?: 0
@@ -852,7 +852,7 @@ fun main() = runBlocking {
             host.restoreCardActions(CardModel.KEYCARD4)
             host.showKeycardRegistry()
             host.showKeycardDetail(key)
-            host.beginKeycardCredentials()
+            host.startKeycardCredentials(key)
             host.keycardCredentials.confirmRisk()
             val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
@@ -872,7 +872,7 @@ fun main() = runBlocking {
         val recoveryBackup = keycardIdentityBackup(card.identity)
         controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
         check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && registry.read().isEmpty())
-        controller.confirmKeycardIdentity()
+        controller.confirmCardIdentity()
         check(!controller.state.value.keycardPinAllowed && registry.read().isEmpty())
         controller.confirmKeycardBackupSource()
         check(controller.state.value.keycardRecovering && controller.state.value.cardWaitingForTap)
@@ -895,7 +895,7 @@ fun main() = runBlocking {
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         check(controller.state.value.keycardIdentityStatus ==
             org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED)
-        controller.confirmKeycardIdentity()
+        controller.confirmCardIdentity()
         check(controller.state.value.page == HostPage.ACCOUNT)
         controller.leaveAccountSelection()
         check(controller.state.value.page == HostPage.CARD_ACTIONS)
@@ -903,7 +903,7 @@ fun main() = runBlocking {
         val accountProbe = VectorCard(testKey)
         controller.authorizeCardFirstUse(accountProbe, controller.state.value.cardAttemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        controller.confirmKeycardIdentity()
+        controller.confirmCardIdentity()
         controller.applyAccountSelection(3u, org.oms.signer.bindings.AccountType.P2WSH)
         check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
         check(controller.state.value.accountSelection == null && controller.state.value.keycardPinAllowed)
@@ -965,10 +965,10 @@ fun main() = runBlocking {
             return token
         }
         probeUnknown()
-        controller.confirmKeycardIdentity()
+        controller.confirmCardIdentity()
         val withoutConsent = "246810".toByteArray()
         check(!controller.submitCardPin(withoutConsent) && withoutConsent.all { it == 0.toByte() })
-        controller.acceptUnknownKeycardRisk()
+        controller.acceptUnknownCardRisk()
         check(controller.state.value.page == HostPage.ACCOUNT)
         controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
         check(controller.state.value.keycardPinAllowed)
@@ -980,7 +980,7 @@ fun main() = runBlocking {
         check(cancelled.instructions.isEmpty() && cancelled.closed)
 
         val probeToken = probeUnknown()
-        controller.acceptUnknownKeycardRisk()
+        controller.acceptUnknownCardRisk()
         controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
         check(controller.submitCardPin("246810".toByteArray()))
         val stale = VectorCard(testKey)

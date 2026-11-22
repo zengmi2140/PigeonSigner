@@ -303,20 +303,6 @@ impl Drop for KeycardCredentialSetup {
     }
 }
 
-/// Read-only status for a registered card, without a setup object.
-#[uniffi::export]
-pub fn verify_keycard_credentials(
-    channel: Arc<CardChannelAdapter>,
-    trusted_cards: Vec<Vec<u8>>,
-) -> Result<KeycardCredentialStatus, SessionError> {
-    let trusted = parse_trusted(trusted_cards)?;
-    let anchors = TrustAnchors::default();
-    let trust = CardTrust::new(&anchors, &trusted);
-    let result = verify_credential_setup(channel.clone(), &trust);
-    channel.close();
-    result.map(Into::into).map_err(map_error)
-}
-
 fn parse_trusted(cards: Vec<Vec<u8>>) -> Result<Vec<[u8; 33]>, SessionError> {
     if cards.is_empty() {
         return Err(SessionError::InvalidCardIdentity);

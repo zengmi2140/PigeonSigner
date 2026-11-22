@@ -1272,20 +1272,8 @@ class SessionController(
         beginAutoCardReset()
     }
 
-    fun beginKeycardCredentials() {
-        checkOwner()
-        val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || cardModel != CardModel.KEYCARD4 ||
-            !state.value.connectivity.offline || activeKeycardCredentials != null || !keycardResetResolved()) return
-        val registry = keycardRegistry ?: return
-        val record = try {
-            registry.read().single { it.key.contentEquals(selected.key) }
-        } catch (_: Exception) { showKeycardRegistry(); return }
-        startKeycardCredentials(record.key)
-    }
-
     /** Card management already read the identity; no registry record is required. */
-    private fun startKeycardCredentials(trusted: ByteArray) {
+    internal fun startKeycardCredentials(trusted: ByteArray) {
         if (activeKeycardCredentials != null) return
         val flow = KeycardCredentialsFlow(trusted, object : KeycardCredentialHost {
             override fun checkOwner() = this@SessionController.checkOwner()
@@ -1632,18 +1620,6 @@ class SessionController(
         cardInit.start(words)
     }
 
-    /**
-     * Keycard wallet setup for the selected card identity: the existing generation or
-     * import flow prepares the backup, then one LOAD KEY writes it to this card.
-     */
-    fun beginKeycardWallet(words: List<String>) {
-        checkOwner()
-        val record = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL || state.value.wallet != null || !keycardResetResolved() ||
-            !state.value.connectivity.offline || state.value.busy) return
-        startKeycardWallet(record.key, words)
-    }
-
     /** Card management already read the identity; no registry record is required. */
     private fun startKeycardWallet(trusted: ByteArray, words: List<String>) {
         if (!freezeNetwork()) return
@@ -1817,17 +1793,6 @@ class SessionController(
         }) { result -> update { it.copy(page=if(result.first!=null) HostPage.REVIEW else HostPage.REJECTED,
             review=result.first,rejection=result.second,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,scanError=null,
             scanRevision=it.scanRevision+1,receivedPsbtBytes=bytes.size) } }
-    }
-    fun confirmReview(sessionId: ULong, transactionId: ULong) {
-        checkOwner()
-        val shown=state.value.review ?: return
-        if(!available() || state.value.page!=HostPage.REVIEW ||
-            shown.sessionId!=sessionId || shown.transactionId!=transactionId)return
-        val visibleGeneration=state.value.visibilityGeneration
-        submit(work={requireNotNull(transaction).review()}) { current ->
-            if(state.value.foreground && state.value.visibilityGeneration==visibleGeneration &&
-                current.sessionId==shown.sessionId && current.transactionId==shown.transactionId)update {it.copy(reviewConfirmed=true)}
-        }
     }
     fun showTransactionAddress(address: String) {
         checkOwner()
@@ -2085,7 +2050,6 @@ class SessionController(
         if(state.value.page==HostPage.SIGNED_QR)discardTransaction()
     }
 
-    fun showWordEntry() = navigate(HostPage.WORDS, HostPage.IMPORT)
     fun showPassphraseEntry() {
         checkOwner()
         if (!available() || state.value.page != HostPage.PASSPHRASE_CHOICE) return
@@ -3030,10 +2994,6 @@ class SessionController(
             cardMessage = null, error = null) }
     }
 
-    fun confirmKeycardIdentity() = confirmCardIdentity()
-
-    fun acceptUnknownKeycardRisk() = acceptUnknownCardRisk()
-
     fun confirmCardIdentity() = confirmProbe(acceptUnknownRisk = false)
 
     fun acceptUnknownCardRisk() = confirmProbe(acceptUnknownRisk = true)
@@ -3489,8 +3449,6 @@ class SessionController(
             bytes.fill(0)
         }
     }
-
-    fun checkKeycardConfirmation() = checkCardProbeConfirmation()
 
     fun checkCardProbeConfirmation() {
         checkOwner()
@@ -4227,20 +4185,6 @@ class SessionController(
     fun keepSession() {
         checkOwner()
         if (!closing) update { it.copy(endConfirmation = false) }
-    }
-
-    /** Transfers PIN bytes to a one-use Rust handle before starting the NFC wait. */
-    fun stagePendingCardPin(bytes: ByteArray): Boolean {
-        try {
-            checkOwner()
-            if (!available()) return false
-            nativeSessionStarted = true
-            clearPendingCardPin()
-            pendingCardPin = pendingCardPinClearing(bytes, cardModel)
-            return true
-        } finally {
-            bytes.fill(0)
-        }
     }
 
     /** Detaches the handle for exactly one WalletSession authorization call. */

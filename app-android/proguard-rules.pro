@@ -113,7 +113,7 @@
     public void typeLetter(char);
     public void leaveScanner();
     public void background();
-    public void confirmReview-**(...);
+    public void confirmAndSign-**(...);
     public void startSigning-**(...);
 }
 # Release lifecycle acceptance enters a fixture seed and passphrase through the host.

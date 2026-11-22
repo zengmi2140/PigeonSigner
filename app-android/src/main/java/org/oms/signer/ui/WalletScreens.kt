@@ -76,7 +76,6 @@ private fun accountTypeHint(kind: AccountType, network: AppNetwork): String = wh
 }
 
 private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
-private fun networkCode(network: AppNetwork) = if (network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网"
 private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE) 0 else 1
 
 @Composable internal fun WalletScreen(state: HostState, session: SessionController) {
@@ -131,7 +130,7 @@ private fun chainNumber(chain: AddressChain) = if (chain == AddressChain.RECEIVE
             Text((state.fingerprint ?: "").uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
                 Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics { contentDescription = state.fingerprint ?: "" },
                 color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 28.sp, letterSpacing = 2.sp)
-            Text("${networkCode(wallet.network)} · ${wallet.path}", Modifier.fillMaxWidth(), color = Color(0xffc0c9d3),
+            Text("${networkName(wallet.network)} · ${wallet.path}", Modifier.fillMaxWidth(), color = Color(0xffc0c9d3),
                 fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp, softWrap = true)
             if (wallet.accountType.isMultisig) {
                 Spacer(Modifier.height(12.dp))

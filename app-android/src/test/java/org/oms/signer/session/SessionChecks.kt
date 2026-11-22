@@ -181,7 +181,7 @@ fun main() = runBlocking {
     val wrongThreadPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     val wrongThreadPinAction = Thread {
         try {
-            interrupted.stagePendingCardPin(wrongThreadPin)
+            interrupted.submitCardPin(wrongThreadPin)
             error("wrong-thread PIN action accepted")
         } catch (_: IllegalStateException) { }
     }

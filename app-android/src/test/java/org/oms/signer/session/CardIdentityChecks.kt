@@ -33,12 +33,7 @@ fun main() = runBlocking {
     val generator = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
     val generatorBytes = ByteArray(33) { index -> generator.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
     check(authentikeyHex(generatorBytes) == generator)
-    val fingerprint = parseFingerprintHex("73c5da0a") ?: error("valid fingerprint rejected")
-    check(fingerprint.contentEquals(byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
-    check(fingerprintHex(fingerprint) == "73c5da0a")
-    fingerprint.fill(0)
-    check(parseFingerprintHex("73c5da0") == null)
-    check(parseFingerprintHex("７３c5da0a") == null) { "non-ASCII fingerprint must be rejected" }
+    check(fingerprintHex(byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)) == "73c5da0a")
 
     val attempts = CardAttemptGate()
     val first = attempts.begin()
@@ -194,7 +189,7 @@ fun main() = runBlocking {
     check(invalidSelect.calls == 1 && invalidSelect.closes > 0)
     check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE && !controller.state.value.cardWaitingForTap)
     controller.dismissError()
-    controller.confirmKeycardIdentity()
+    controller.confirmCardIdentity()
     check(controller.state.value.keycardIdentityStatus == null && !controller.state.value.keycardPinAllowed)
     controller.cancelCardIdentityFlow()
     controller.beginKeycardSign()
@@ -208,11 +203,6 @@ fun main() = runBlocking {
         "SEC-08: OFFICIAL_CANDIDATE must not appear in Android identity statuses"
     }
     val keycardSampleKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-    check(cardIdentityFingerprintFromHex(keycardSampleKeyHex) == KeycardRecord(
-        ByteArray(33) { i -> keycardSampleKeyHex.substring(i * 2, i * 2 + 2).toInt(16).toByte() },
-        KeycardRecordSource.FIRST_USE_CONFIRMED,
-        CardModel.KEYCARD4,
-    ).fingerprint)
     var keycardExits = 0
     var authCalls = 0
     var nextAuthResult = DeviceAuthResult.CANCELLED
@@ -530,16 +520,14 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         val psbt = java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()
         controller.showPsbtScanner(); controller.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); idle(controller)
         val review = checkNotNull(controller.state.value.review) { "fixture PSBT must belong to the card wallet" }
-        controller.confirmReview(review.sessionId, review.transactionId); idle(controller)
-        controller.startSigning(review.sessionId, review.transactionId); idle(controller)
+        controller.confirmAndSign(review.sessionId, review.transactionId); idle(controller)
         check(controller.state.value.page == HostPage.CARD_REAUTHORIZE && !controller.state.value.cardSessionPin &&
             !controller.state.value.cardWaitingForTap)
 
         // Cancel authorization before any signature returns cleanly to REVIEW.
         controller.cancelCardIdentityFlow(); idle(controller)
         check(controller.state.value.page == HostPage.REVIEW && !controller.state.value.reviewConfirmed)
-        controller.confirmReview(review.sessionId, review.transactionId); idle(controller)
-        controller.startSigning(review.sessionId, review.transactionId); idle(controller)
+        controller.confirmAndSign(review.sessionId, review.transactionId); idle(controller)
         check(controller.state.value.page == HostPage.CARD_REAUTHORIZE && !controller.state.value.cardSessionPin)
 
         // Failed channel before PIN verification leaves no session PIN.
@@ -1097,8 +1085,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         wrongHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt))
         idle(wrongHost)
         val wrongReview = checkNotNull(wrongHost.state.value.review)
-        wrongHost.confirmReview(wrongReview.sessionId, wrongReview.transactionId); idle(wrongHost)
-        wrongHost.startSigning(wrongReview.sessionId, wrongReview.transactionId); idle(wrongHost)
+        wrongHost.confirmAndSign(wrongReview.sessionId, wrongReview.transactionId); idle(wrongHost)
         check(wrongHost.state.value.page == HostPage.CARD_REAUTHORIZE && !wrongHost.state.value.cardSessionPin)
         var secureCommandsSent = 0
         val baseTap = simulator.tap()
@@ -1136,8 +1123,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         host.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt))
         idle(host)
         val review = checkNotNull(host.state.value.review)
-        host.confirmReview(review.sessionId, review.transactionId); idle(host)
-        host.startSigning(review.sessionId, review.transactionId); idle(host)
+        host.confirmAndSign(review.sessionId, review.transactionId); idle(host)
         check(host.state.value.page == HostPage.CARD_REAUTHORIZE && !host.state.value.cardSessionPin &&
             !host.state.value.cardWaitingForTap)
 
@@ -1145,8 +1131,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         check(host.state.value.page == HostPage.REVIEW && !host.state.value.reviewConfirmed &&
             !host.state.value.cardSessionPin)
 
-        host.confirmReview(review.sessionId, review.transactionId); idle(host)
-        host.startSigning(review.sessionId, review.transactionId); idle(host)
+        host.confirmAndSign(review.sessionId, review.transactionId); idle(host)
         val wallet = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
             .get(host) as org.oms.signer.bindings.WalletSession
         check(host.submitCardPin("123456".toByteArray()))
@@ -1177,8 +1162,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         secondHost.openSavedCardProfile(); idle(secondHost)
         secondHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); idle(secondHost)
         val review2 = checkNotNull(secondHost.state.value.review)
-        secondHost.confirmReview(review2.sessionId, review2.transactionId); idle(secondHost)
-        secondHost.startSigning(review2.sessionId, review2.transactionId); idle(secondHost)
+        secondHost.confirmAndSign(review2.sessionId, review2.transactionId); idle(secondHost)
         check(secondHost.state.value.page == HostPage.CARD_REAUTHORIZE && !secondHost.state.value.cardSessionPin &&
             !secondHost.state.value.cardWaitingForTap)
         check(secondHost.submitCardPin("123456".toByteArray()))
@@ -1208,8 +1192,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         check(!thirdExited && thirdHost.state.value.page == HostPage.REVIEW &&
             thirdHost.state.value.review?.transactionId == autoReview.transactionId)
         thirdHost.foreground()
-        thirdHost.confirmReview(autoReview.sessionId, autoReview.transactionId); thirdIdle()
-        thirdHost.startSigning(autoReview.sessionId, autoReview.transactionId); thirdIdle()
+        thirdHost.confirmAndSign(autoReview.sessionId, autoReview.transactionId); thirdIdle()
         check(thirdHost.state.value.page == HostPage.CARD_REAUTHORIZE &&
             thirdHost.currentLifecycleTier() == LifecycleTier.TIER_B_CARD_PIN)
         check(thirdHost.submitCardPin("123456".toByteArray()))
@@ -1220,8 +1203,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         check(!thirdExited && thirdHost.state.value.page == HostPage.REVIEW &&
             !thirdHost.state.value.cardSessionPin && thirdHost.state.value.review?.transactionId == autoReview.transactionId)
         thirdHost.foreground()
-        thirdHost.confirmReview(autoReview.sessionId, autoReview.transactionId); thirdIdle()
-        thirdHost.startSigning(autoReview.sessionId, autoReview.transactionId); thirdIdle()
+        thirdHost.confirmAndSign(autoReview.sessionId, autoReview.transactionId); thirdIdle()
         val thirdWallet = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
             .get(thirdHost) as org.oms.signer.bindings.WalletSession
         check(thirdHost.submitCardPin("123456".toByteArray()))

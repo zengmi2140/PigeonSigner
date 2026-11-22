@@ -38,8 +38,7 @@ fun main()=runBlocking {
                 host.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes()));idle()
                 val review=checkNotNull(host.state.value.review)
                 if(phase=="export") {
-                    host.confirmReview(review.sessionId,review.transactionId);idle()
-                    host.startSigning(review.sessionId,review.transactionId);idle()
+                    host.confirmAndSign(review.sessionId,review.transactionId);idle()
                     check(host.state.value.page==HostPage.SIGNED_QR)
                 }
             }
@@ -48,7 +47,7 @@ fun main()=runBlocking {
         host.pauseDisplay()
         check(host.state.value.page==HostPage.ENDED) { "focus loss must immediately invalidate the session" }
         host.foreground();host.background();host.pauseDisplay()
-        if(review!=null)host.confirmReview(review.sessionId,review.transactionId)
+        if(review!=null)host.confirmAndSign(review.sessionId,review.transactionId)
         host.publicScanResult(PublicScanResult.Progress(99))
         withTimeout(10000){while(exits==0)delay(1)}
         check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.wallet==null && host.state.value.review==null && host.state.value.signedPsbt==null)
@@ -93,7 +92,6 @@ fun main()=runBlocking {
     check(savedExits == 0 && profileController.state.value.page == HostPage.REVIEW &&
         profileController.state.value.review?.transactionId == savedReview.transactionId)
     profileController.foreground()
-    profileController.confirmReview(savedReview.sessionId, savedReview.transactionId); waitProfile()
     profileController.confirmAndSign(savedReview.sessionId, savedReview.transactionId); waitProfile()
     check(profileController.state.value.page == HostPage.IMPORT &&
         profileController.state.value.seedOnDemandSigning &&

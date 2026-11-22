@@ -5,7 +5,7 @@ mod p8;
 mod pin_manage;
 #[path = "single_sig.rs"]
 mod single_sig;
-use oms_ffi::inspect_initialization_card;
+use oms_ffi::inspect_initialization_card_for_model;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -264,9 +264,10 @@ fn assert_card_exports_vector(simulator: &Arc<crate::simulator::Simulator>, pin:
 }
 
 fn inspect(simulator: &Arc<crate::simulator::Simulator>) -> CardInitCardState {
-    inspect_initialization_card(CardChannelAdapter::new(Box::new(
-        simulator.tap().expect("tap"),
-    )))
+    inspect_initialization_card_for_model(
+        CardChannelAdapter::new(Box::new(simulator.tap().expect("tap"))),
+        oms_ffi::CardModel::SatochipV0_12,
+    )
     .expect("inspect")
 }
 
@@ -283,7 +284,7 @@ fn simulator_factory_reset_clears_the_wallet_and_allows_reinitialization() {
         &signet_options(),
     )
     .unwrap();
-    let reset = CardResetSession::new();
+    let reset = CardResetSession::new_for_model(oms_ffi::CardModel::SatochipV0_12).unwrap();
     let id = vec![1, 2, 3, 4];
     let tap = || CardChannelAdapter::new(Box::new(simulator.tap().unwrap()));
     assert_eq!(
@@ -531,20 +532,18 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
             PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap(),
         )
         .unwrap();
-    assert_eq!(
-        authorization
-            .read_master_fingerprint(AppNetwork::Signet, 0)
-            .unwrap(),
-        account.master_fingerprint
-    );
     let identity = authorization.identity();
-    let wallet = oms_ffi::WalletSession::new_card_from_authorization(
+    let wallet = oms_ffi::WalletSession::new_card_candidate(
         authorization,
-        account.master_fingerprint.clone(),
         AppNetwork::Signet,
         0,
+        oms_ffi::AccountType::P2wpkh,
     )
     .unwrap();
+    assert_eq!(
+        wallet.snapshot().unwrap().fingerprint,
+        account.master_fingerprint
+    );
     wallet
         .install_card_authorization_with_session_pin(tap())
         .unwrap();
@@ -555,13 +554,18 @@ fn simulator_v016_import_and_single_tap_reset_use_the_ffi() {
             PendingCardPin::new_for_model(b"123456".to_vec(), CardModel::SatochipV0_16).unwrap(),
         )
         .unwrap();
+    let reauthorized = oms_ffi::WalletSession::new_card_candidate(
+        again,
+        AppNetwork::Signet,
+        0,
+        oms_ffi::AccountType::P2wpkh,
+    )
+    .unwrap();
     assert_eq!(
-        again
-            .read_master_fingerprint(AppNetwork::Signet, 0)
-            .unwrap(),
+        reauthorized.snapshot().unwrap().fingerprint,
         account.master_fingerprint
     );
-    drop(again);
+    reauthorized.end_session();
     wallet.end_session();
     let reset =
         oms_ffi::CardResetSession::new_for_model(oms_ffi::CardModel::SatochipV0_16).unwrap();

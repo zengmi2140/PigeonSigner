@@ -33,9 +33,8 @@ pub use card_family::probe::{
     CardManagementIdentification, CardReadiness, CrossFamilyCardProbe, identify_card_for_management,
 };
 pub use card_family::satochip::{
-    SatochipCardInfo, SatochipIdentityBackup, SatochipIdentityProbe, SatochipIdentityStatus,
-    SatochipRegistration, identify_satochip, parse_satochip_identity_backup,
-    satochip_identity_backup,
+    SatochipIdentityBackup, SatochipIdentityProbe, SatochipIdentityStatus, SatochipRegistration,
+    parse_satochip_identity_backup, satochip_identity_backup,
 };
 pub use factory_reset::{
     CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
@@ -43,13 +42,10 @@ pub use factory_reset::{
 pub use identity::{CardSessionIdentity, CardTapAuthorization};
 pub use initialization::{
     CardInitAccount, CardInitCardState, CardInitError, CardInitInspection, CardInitOutcome,
-    CardInitPinKind, CardInitStep, SatochipInitInspection, inspect_initialization_card,
-    inspect_initialization_card_auto, inspect_initialization_card_for_model,
-    inspect_satochip_init_with_identity,
+    CardInitPinKind, CardInitStep, SatochipInitInspection, inspect_initialization_card_auto,
+    inspect_initialization_card_for_model, inspect_satochip_init_with_identity,
 };
-pub use keycard_credentials::{
-    KeycardCredentialSetup, KeycardCredentialStatus, verify_keycard_credentials,
-};
+pub use keycard_credentials::{KeycardCredentialSetup, KeycardCredentialStatus};
 pub use keycard_manage::{
     KeycardCardState, KeycardResetReadback, identify_keycard, verify_keycard_reset,
 };
@@ -65,8 +61,8 @@ pub use secret::{
     CardSetupSession, PassphraseInput, PendingCardPin, SeedEntry, Transaction, WalletSession,
 };
 pub use types::{
-    AccountExportView, AccountType, AddressChain, AddressMatch, AddressResult, AppNetwork,
-    CardModel, CardModelInfo, CardRandomAvailability, ImportStep, MultisigPreview, SessionError,
+    AccountExportView, AccountType, AddressChain, AddressMatch, AppNetwork, CardModel,
+    CardModelInfo, CardRandomAvailability, ImportStep, MultisigPreview, SessionError,
     WalletSnapshot, card_model_info,
 };
 
@@ -114,10 +110,6 @@ mod keycard_wallet_tests;
 #[cfg(test)]
 #[path = "../tests/unit/keycard_manage.rs"]
 mod keycard_manage_tests;
-
-#[cfg(test)]
-#[path = "../tests/unit/satochip_identify.rs"]
-mod satochip_identify_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/cross_family_probe.rs"]

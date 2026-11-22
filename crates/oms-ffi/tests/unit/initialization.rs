@@ -3,7 +3,7 @@ use crate::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitBackupEntry,
     CardInitCardState, CardInitError, CardInitGeneration, CardInitInspection, CardInitMaterial,
     CardInitOutcome, CardInitPinKind, CardInitStep, CardModel, CardSetupSession, ImportStep,
-    PendingCardPin, inspect_initialization_card, inspect_initialization_card_auto,
+    PendingCardPin, inspect_initialization_card_auto, inspect_initialization_card_for_model,
 };
 use oms_signer_api::CardChannel as SignerCardChannel;
 use oms_signer_satochip::{
@@ -35,11 +35,21 @@ fn pin(bytes: &[u8]) -> Arc<PendingCardPin> {
 #[test]
 fn setup_session_requires_matching_pin_and_explicit_risk_confirmation() {
     assert!(matches!(
-        CardSetupSession::new(pin(b"1234"), Some(pin(b"4321")), CardInitPinKind::New),
+        CardSetupSession::new_for_model(
+            pin(b"1234"),
+            Some(pin(b"4321")),
+            CardInitPinKind::New,
+            CardModel::SatochipV0_12,
+        ),
         Err(CardInitError::PinMismatch)
     ));
-    let session =
-        CardSetupSession::new(pin(b"1234"), Some(pin(b"1234")), CardInitPinKind::New).unwrap();
+    let session = CardSetupSession::new_for_model(
+        pin(b"1234"),
+        Some(pin(b"1234")),
+        CardInitPinKind::New,
+        CardModel::SatochipV0_12,
+    )
+    .unwrap();
     assert_eq!(format!("{session:?}"), "<redacted>");
     assert_eq!(
         session.confirm_risk(false),
@@ -546,7 +556,13 @@ fn setup_entry_rejects_invalid_pin_combinations_and_consumes_handles() {
         let entered = pin(b"1234");
         let confirmed = confirmation.map(pin);
         assert_eq!(
-            CardSetupSession::new(entered.clone(), confirmed.clone(), kind).unwrap_err(),
+            CardSetupSession::new_for_model(
+                entered.clone(),
+                confirmed.clone(),
+                kind,
+                CardModel::SatochipV0_12,
+            )
+            .unwrap_err(),
             expected
         );
         assert!(entered.pin.lock().unwrap().is_none());
@@ -557,17 +573,24 @@ fn setup_entry_rejects_invalid_pin_combinations_and_consumes_handles() {
     let consumed = pin(b"1234");
     consumed.cancel();
     assert_eq!(
-        CardSetupSession::new(consumed, None, CardInitPinKind::Existing).unwrap_err(),
+        CardSetupSession::new_for_model(
+            consumed,
+            None,
+            CardInitPinKind::Existing,
+            CardModel::SatochipV0_12,
+        )
+        .unwrap_err(),
         CardInitError::InvalidPin
     );
     let entered = pin(b"1234");
     let consumed_confirmation = pin(b"1234");
     consumed_confirmation.cancel();
     assert_eq!(
-        CardSetupSession::new(
+        CardSetupSession::new_for_model(
             entered.clone(),
             Some(consumed_confirmation),
-            CardInitPinKind::New
+            CardInitPinKind::New,
+            CardModel::SatochipV0_12,
         )
         .unwrap_err(),
         CardInitError::InvalidPin
@@ -606,7 +629,13 @@ fn cancelled_or_unready_setup_rejects_write_before_card_commands() {
 #[test]
 fn setup_weak_child_is_revoked_on_cancel_or_drop_without_extending_child_lifetime() {
     for drop_setup in [false, true] {
-        let setup = CardSetupSession::new(pin(b"1234"), None, CardInitPinKind::Existing).unwrap();
+        let setup = CardSetupSession::new_for_model(
+            pin(b"1234"),
+            None,
+            CardInitPinKind::Existing,
+            CardModel::SatochipV0_12,
+        )
+        .unwrap();
         let material = backup_material();
         let (child, record) = begin_fake(&material, pin(b"1234"), None, CardInitPinKind::Existing);
         let child = child.unwrap();
@@ -620,7 +649,13 @@ fn setup_weak_child_is_revoked_on_cancel_or_drop_without_extending_child_lifetim
         assert!(!seed_retained(&material));
         assert_eq!(record.lock().unwrap().cancels, 1);
     }
-    let setup = CardSetupSession::new(pin(b"1234"), None, CardInitPinKind::Existing).unwrap();
+    let setup = CardSetupSession::new_for_model(
+        pin(b"1234"),
+        None,
+        CardInitPinKind::Existing,
+        CardModel::SatochipV0_12,
+    )
+    .unwrap();
     let (child, _) = begin_fake(
         &backup_material(),
         pin(b"1234"),
@@ -710,7 +745,7 @@ fn material_survives_only_first_taps_that_allow_choosing_the_pin_again() {
 fn production_session_rejects_a_bad_card_before_any_pin_and_closes_it() {
     let (state, channel) = probe();
     assert_eq!(
-        inspect_initialization_card(channel),
+        inspect_initialization_card_for_model(channel, CardModel::SatochipV0_12),
         Err(CardInitError::CardSecurityFailure),
         "an empty GET_STATUS response is rejected"
     );
@@ -852,12 +887,11 @@ fn initialization_failures_keep_specific_categories() {
 #[test]
 fn backup_entry_supports_word_count_switch_and_positional_edits() {
     let entry = CardInitBackupEntry::new();
-    assert_eq!(entry.word_target(), Ok(12));
     assert_eq!(entry.begin_words(18), Err(CardInitError::InvalidWordCount));
     entry.begin_words(24).expect("24 words");
     entry.push_word(9).expect("word");
     entry.begin_words(12).expect("12 words");
-    assert_eq!((entry.word_count(), entry.word_target()), (Ok(0), Ok(12)));
+    assert_eq!(entry.word_count(), Ok(0));
     let official: Vec<u16> = vector()["input_word_indices"]
         .as_array()
         .expect("indices")

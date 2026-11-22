@@ -183,12 +183,6 @@ impl From<oms_core::AccountExport> for AccountExportView {
     }
 }
 
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct AddressResult {
-    pub matches: bool,
-    pub expected: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct AddressMatch {
     pub chain: AddressChain,
