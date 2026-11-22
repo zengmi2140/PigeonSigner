@@ -33,6 +33,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.session.WalletProfileAction
+import org.oms.signer.session.WalletProfileStage
+import org.oms.signer.session.WalletProfileStartupState
 
 internal enum class SettingsPage(val title: String) {
     ROOT("设置"), USAGE("使用指南"), SAFETY("安全说明"), ABOUT("关于 Pigeon Signer"), LICENSES("开源许可");
@@ -52,6 +55,8 @@ internal enum class SettingsPage(val title: String) {
     enabled: Boolean,
     onNetwork: (AppNetwork) -> Unit,
     onStrictFeeVerification: (Boolean) -> Unit,
+    walletProfileState: WalletProfileStartupState?,
+    onWalletProfileAction: (WalletProfileAction) -> Unit,
     open: (SettingsPage) -> Unit,
 ) {
     Page(spacing = 12.dp) {
@@ -83,6 +88,16 @@ internal enum class SettingsPage(val title: String) {
                         StrictFeeSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
                     }
                     Tiny("开启后多输入隔离见证交易必须携带完整前序交易，可能会拒绝 Sparrow、BlueWallet、Nunchuk 导出的精简二维码；关闭时保留兼容并对未核验交易显式提示。单签优先推荐使用 Taproot（P2TR）。")
+                    if (walletProfileState?.stage == WalletProfileStage.Disabled) {
+                        Divider()
+                        ListRow(IconKind.LIST, "启用工作台解锁", "启用后，冷启动时需认证以打开档案库", enabled) {
+                            onWalletProfileAction(WalletProfileAction.Enable)
+                        }
+                        if (walletProfileState.authenticationUnavailable) Tiny("系统认证暂不可用，请重试。")
+                    } else if (walletProfileState?.stage == WalletProfileStage.Open) {
+                        Divider()
+                        KeyValue("工作台解锁", "已启用", mono = false)
+                    }
                     Divider()
                     KeyValue("语言", "简体中文", mono = false)
                 }
@@ -303,7 +318,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     Sub("本应用不广播交易。签名成功只表示生成了签名，不表示付款符合你的意图，也不表示交易已经广播或获得确认。")
     Sub("有效签名交付给联网钱包或其他人后，可能被用于广播交易。退出应用、结束会话或删除应用，都不能使已经交付的签名失效。本应用无法撤销已确认的链上交易。")
     sectionHeading(3, "4 · 妥善保管完整恢复资料")
-    Sub("本应用不托管资金，不持久化存储助记词、种子或钱包信息，也不提供云端备份或找回服务。手机、卡片和应用都不能替代完整的恢复备份。")
+    Sub("本应用不托管资金，也不提供云端备份或找回服务。助记词和种子只在当前会话使用。公开钱包档案可加密保存在本机，不能替代完整的恢复备份。")
     Sub("请根据实际使用方式保存恢复资料：")
     Sub("• 助记词或种子备份。SeedQR 同样包含敏感种子信息，应像助记词一样保护。不要拍照上传、存入联网云盘或发送给他人。")
     Sub("• 所用密码短语。密码短语不包含在助记词中，必须另行可靠备份。遗忘后，本应用无法找回对应钱包。")

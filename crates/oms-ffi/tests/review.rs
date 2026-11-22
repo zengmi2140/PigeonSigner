@@ -118,3 +118,62 @@ fn external_review_fields_survive_the_bridge() {
         ));
     }
 }
+
+#[test]
+fn public_multisig_reviews_a_core_psbt_without_a_signer() {
+    use oms_ffi::{AccountType, AddressChain, PublicWallet, PublicWalletAccount};
+    let vector: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/multisig-core.json"
+    ))
+    .unwrap();
+    let case = vector["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["type"] == "p2wsh")
+        .unwrap();
+    let xpub = case["cosigner"]
+        .as_str()
+        .unwrap()
+        .split_once(']')
+        .unwrap()
+        .1;
+    let account = PublicWalletAccount {
+        network: AppNetwork::Signet,
+        account_type: AccountType::P2wsh,
+        derivation_path: "m/48h/1h/0h/2h".into(),
+        master_fingerprint: "73C5DA0A".into(),
+        account_xpub: xpub.into(),
+        multisig_descriptor: Some(case["policy"].as_str().unwrap().into()),
+    };
+    let wallet = PublicWallet::restore(account.clone()).unwrap();
+    assert_eq!(wallet.export_account().unwrap().xpub, xpub);
+    let receive = case["receive"][0]
+        .as_str()
+        .unwrap()
+        .replacen("bcrt1", "tb1", 1);
+    // The witness program is the same on Signet and regtest. Their Bech32
+    // checksums differ, so compare the payload only against the Core vector.
+    let address = wallet.address(AddressChain::Receive, 0).unwrap();
+    assert_eq!(address[..address.len() - 6], receive[..receive.len() - 6]);
+    let psbt = case["psbt"].as_str().unwrap().as_bytes().to_vec();
+    let review = wallet.review(psbt, true).unwrap();
+    assert_eq!(review.session_id, 0);
+    assert_eq!(review.transaction_id, 0);
+    assert_eq!(
+        review.multisig_threshold,
+        Some(case["threshold"].as_u64().unwrap() as u32)
+    );
+    assert_eq!(review.fee_sat, 100_000);
+    assert!(matches!(
+        wallet.review(vec![0, 1, 2], false),
+        Err(SessionError::ReviewRejected { .. })
+    ));
+    assert!(matches!(
+        PublicWallet::restore(PublicWalletAccount {
+            multisig_descriptor: None,
+            ..account
+        }),
+        Err(SessionError::InvalidAccount)
+    ));
+}

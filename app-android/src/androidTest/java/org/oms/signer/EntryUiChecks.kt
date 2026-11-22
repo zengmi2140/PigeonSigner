@@ -5,12 +5,14 @@ import android.content.Intent
 import android.os.Bundle
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.HostPage
+import org.oms.signer.session.STARTUP_NOTICE_PREFERENCE
+import org.oms.signer.session.STARTUP_NOTICE_REVISION
 
 /** Exercise the prototype entry flow without entering secrets or touching a real card. */
 fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     val preferences = test.targetContext.getSharedPreferences("onboarding", android.content.Context.MODE_PRIVATE)
     val editor = preferences.edit()
-    editor.remove("startup_notice_revision")
+    editor.remove(STARTUP_NOTICE_PREFERENCE)
     check(editor.commit())
     val ui = UiActions(test)
     val activity = test.startActivitySync(Intent(test.targetContext, MainActivity::class.java)
@@ -55,7 +57,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("用前须知")
     ui.click("我已了解，继续使用")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
-    check(preferences.getInt("startup_notice_revision", 0) == 1)
+    check(preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) == STARTUP_NOTICE_REVISION)
     if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
     if (ui.find(test.uiAutomation.rootInActiveWindow, "开始相机检查") != null) {
         ui.click("开始相机检查")

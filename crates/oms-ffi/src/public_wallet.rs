@@ -1,0 +1,114 @@
+//! Restores an already confirmed public account without opening a signing session.
+
+use std::fmt::Write;
+use std::sync::Arc;
+
+use oms_core::{CurrentWallet, Flow, FlowState, Rejection, ReviewPolicy};
+
+use crate::{
+    AccountExportView, AccountType, AddressChain, AppNetwork, ReviewSnapshot, SessionError,
+    WalletSession,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PublicWalletAccount {
+    pub network: AppNetwork,
+    pub account_type: AccountType,
+    pub derivation_path: String,
+    pub master_fingerprint: String,
+    pub account_xpub: String,
+    pub multisig_descriptor: Option<String>,
+}
+
+#[derive(uniffi::Object)]
+pub struct PublicWallet(CurrentWallet);
+
+#[uniffi::export]
+impl PublicWallet {
+    #[uniffi::constructor]
+    pub fn restore(account: PublicWalletAccount) -> Result<Arc<Self>, SessionError> {
+        let wallet = CurrentWallet::from_public_account(
+            account.network.into(),
+            account.account_type.into(),
+            &account.derivation_path,
+            &account.master_fingerprint,
+            &account.account_xpub,
+            account.multisig_descriptor.as_deref(),
+        )
+        .map_err(|_| SessionError::InvalidAccount)?;
+        Ok(Arc::new(Self(wallet)))
+    }
+
+    pub fn address(&self, chain: AddressChain, index: u32) -> Result<String, SessionError> {
+        Ok(self.0.address(chain.into(), index)?.to_string())
+    }
+
+    pub fn export_account(&self) -> Result<AccountExportView, SessionError> {
+        Ok(self.0.export_account()?.into())
+    }
+
+    /// Returns display data only. Zero IDs cannot authorize a signing session.
+    pub fn review(
+        &self,
+        psbt: Vec<u8>,
+        require_non_witness_utxo: bool,
+    ) -> Result<ReviewSnapshot, SessionError> {
+        let mut flow = Flow::new(self.0.clone());
+        flow.import_with_policy(
+            &psbt,
+            ReviewPolicy {
+                allow_unverified_multisig: false,
+                require_non_witness_utxo,
+            },
+            None,
+        )
+        .map_err(|_| SessionError::Internal)?;
+        match (flow.transaction(), flow.state()) {
+            (Some(transaction), _) => crate::review::snapshot(transaction.review(), 0, 0),
+            (_, FlowState::Rejected(Rejection::Transaction(reason))) => {
+                Err(SessionError::ReviewRejected {
+                    code: reason.code().into(),
+                    reason: reason.to_string(),
+                })
+            }
+            _ => Err(SessionError::InvalidState),
+        }
+    }
+}
+
+#[uniffi::export]
+impl WalletSession {
+    /// Exports only the confirmed backend account and confirmed policy. The
+    /// host must obtain explicit confirmation before creating a profile.
+    pub fn confirmed_profile_account(&self) -> Result<PublicWalletAccount, SessionError> {
+        let guard = self.state.lock().map_err(|_| SessionError::Internal)?;
+        let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
+        if state.running {
+            return Err(SessionError::Busy);
+        }
+        let wallet = &state.wallet;
+        let export = wallet.export_account()?;
+        let mut master_fingerprint = String::with_capacity(8);
+        for byte in export.fingerprint {
+            write!(master_fingerprint, "{byte:02X}").map_err(|_| SessionError::Internal)?;
+        }
+        let account = PublicWalletAccount {
+            network: match wallet.network() {
+                oms_core::Network::Bitcoin => AppNetwork::Bitcoin,
+                oms_core::Network::Signet => AppNetwork::Signet,
+                oms_core::Network::Regtest => return Err(SessionError::InvalidAccount),
+            },
+            account_type: export.account_type.into(),
+            derivation_path: export.origin,
+            master_fingerprint,
+            account_xpub: export.xpub,
+            multisig_descriptor: if wallet.account_type().is_multisig() {
+                wallet.descriptor().map(ToString::to_string)
+            } else {
+                None
+            },
+        };
+        PublicWallet::restore(account.clone())?;
+        Ok(account)
+    }
+}

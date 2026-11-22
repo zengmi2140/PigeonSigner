@@ -53,7 +53,7 @@ pub struct ReviewSnapshot {
     pub warnings: Vec<WarningView>,
 }
 
-fn snapshot(
+pub(crate) fn snapshot(
     review: &TransactionReview,
     revision: u64,
     session_id: u64,

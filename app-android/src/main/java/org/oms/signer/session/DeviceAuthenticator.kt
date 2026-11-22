@@ -8,7 +8,7 @@ enum class DeviceAuthResult {
 
 /**
  * Delegates local device-credential verification (system screen lock PIN/pattern/password/biometric)
- * to the host platform before modifying trusted card registrations.
+ * to the host platform for protected card registrations and wallet profiles.
  */
 interface DeviceAuthenticator {
     fun authenticate(

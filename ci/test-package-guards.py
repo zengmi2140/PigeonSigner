@@ -79,6 +79,7 @@ def main():
             manifest.write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="' + package_name + '">'
                                 '<uses-permission android:name="android.permission.CAMERA"/>'
                                 '<uses-permission android:name="android.permission.NFC"/>'
+                                '<uses-permission android:name="android.permission.USE_BIOMETRIC"/>'
                                 '<uses-permission android:name="' + application_id + '.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"/>'
                                 '<uses-feature android:name="android.hardware.nfc" android:required="' + nfc_required + '"/>'
                                 + permission + '<application android:allowBackup="' + backup + '" android:fullBackupContent="false"/></manifest>')

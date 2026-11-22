@@ -60,6 +60,9 @@ import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.supportsCardFactoryReset
 import org.oms.signer.session.supportsPinFirstTap
 import org.oms.signer.session.CardErrorActionKind
+import org.oms.signer.session.WalletProfileAction
+import org.oms.signer.session.WalletProfileStage
+import org.oms.signer.session.WalletProfileStartupState
 import org.oms.signer.session.cardResetOutcomeMessage
 import org.oms.signer.session.CARD_INIT_CANCEL_NOTE
 import org.oms.signer.session.CardInitStage
@@ -115,6 +118,8 @@ internal fun SignerApp(
     completeGuide: () -> Unit,
     back: () -> Unit,
     startSession: ((SessionAction) -> Unit)? = null,
+    walletProfileState: WalletProfileStartupState? = null,
+    onWalletProfileAction: (WalletProfileAction) -> Unit = {},
     sessionWaiting: Boolean = false,
     sessionClosing: Boolean = false,
     sessionNotice: String? = null,
@@ -279,6 +284,9 @@ internal fun SignerApp(
         }
     }
     val gated = !state.connectivity.offline && state.page in entryPages
+    val profileGate = walletProfileState?.takeIf {
+        state.page == HostPage.HOME && it.stage != WalletProfileStage.Disabled && it.stage != WalletProfileStage.Open
+    }
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
     MaterialTheme(colorScheme = lightColorScheme(primary = DeepInk, onPrimary = Color.White,
         secondary = Mid, background = PaperColor, surface = PaperWhite, onSurface = Ink)) {
@@ -303,7 +311,8 @@ internal fun SignerApp(
                 showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
                     (settingsPage != null || state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages),
                 connectivity = state.connectivity,
-                home = settingsPage == null && state.page == HostPage.HOME && !paused && !gated && state.error == null,
+                home = profileGate == null && settingsPage == null && state.page == HostPage.HOME &&
+                    !paused && !gated && state.error == null,
                 showEnd = inSession && !paused,
                 endLabel = exitCopy.topBarLabel,
                 busy = state.busy,
@@ -328,6 +337,8 @@ internal fun SignerApp(
                     }
                     gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                     state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
+                    profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
+                        WalletProfileGate(profileGate, onWalletProfileAction)
                     settingsPage != null && state.page == HostPage.HOME -> SettingsScreen(
                         requireNotNull(settingsPage),
                         appVersion,
@@ -336,6 +347,8 @@ internal fun SignerApp(
                         !state.busy,
                         session::selectHomeNetwork,
                         onStrictFeeVerification,
+                        walletProfileState,
+                        onWalletProfileAction,
                     ) { settingsPage = it }
                     else -> when (state.page) {
                         HostPage.GUIDE -> GuidePage(startCameraCheck = session::showCameraCheck)
@@ -423,6 +436,51 @@ internal fun SignerApp(
                 onExit = { session.endSession() }, onAcknowledge = acknowledgeStartupRisk)
         }
         }
+        }
+    }
+}
+
+@Composable
+private fun WalletProfileGate(state: WalletProfileStartupState, onAction: (WalletProfileAction) -> Unit) {
+    var confirmRebuild by remember(state.stage) { mutableStateOf(false) }
+    Page(spacing = 12.dp) {
+        when (state.stage) {
+            WalletProfileStage.Checking, WalletProfileStage.Working -> {
+                Title(if (state.stage == WalletProfileStage.Checking) "正在检查钱包档案库" else "正在验证钱包档案库")
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            WalletProfileStage.Locked -> {
+                Title("解锁钱包工作台")
+                Sub("使用系统锁屏凭据打开本机钱包档案。")
+                Primary("解锁钱包档案") { onAction(WalletProfileAction.Unlock) }
+                Ghost("跳过解锁，仅临时使用") { onAction(WalletProfileAction.Skip) }
+            }
+            WalletProfileStage.Failed -> {
+                if (confirmRebuild) {
+                    Title("清空并重建钱包档案库？")
+                    Sub("此操作会删除本机保存的全部钱包档案。操作前需要再次通过系统认证。")
+                    Primary("确认清空并重建") {
+                        confirmRebuild = false
+                        onAction(WalletProfileAction.Rebuild)
+                    }
+                    Ghost("返回") { confirmRebuild = false }
+                } else {
+                    Title("无法读取钱包档案库")
+                    Sub("档案库可能已损坏，或系统密钥不可用。")
+                    Primary("重试解锁") { onAction(WalletProfileAction.Unlock) }
+                    Ghost("跳过解锁，仅临时使用") { onAction(WalletProfileAction.Skip) }
+                    TextButton(onClick = { confirmRebuild = true }) { Text("清空并重建档案库") }
+                }
+            }
+            WalletProfileStage.Temporary -> {
+                Title("临时使用")
+                Primary("导入助记词或 SeedQR") { onAction(WalletProfileAction.Skip) }
+                Ghost("返回工作台解锁") { onAction(WalletProfileAction.ReturnToUnlock) }
+            }
+            WalletProfileStage.Disabled, WalletProfileStage.Open -> Unit
+        }
+        if (state.authenticationUnavailable) {
+            Sub("系统认证暂不可用，请检查安全锁屏设置后重试。")
         }
     }
 }

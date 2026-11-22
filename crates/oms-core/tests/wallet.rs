@@ -370,3 +370,119 @@ fn finds_scanned_addresses_within_the_lookup_range_only() {
         );
     }
 }
+
+#[test]
+fn restores_a_public_signet_account_from_the_coleman_vector() {
+    use oms_core::AccountType;
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/ian-coleman/m7-account.json"
+    ))
+    .unwrap();
+    let oracle = &vector["coleman_result"];
+    let path = vector["account_path"].as_str().unwrap();
+    let xpub = oracle["account_tpub"].as_str().unwrap();
+    let fingerprint = oracle["master_fingerprint"]
+        .as_str()
+        .unwrap()
+        .to_uppercase();
+    let loaded = CurrentWallet::from_public_account(
+        Network::Signet,
+        AccountType::P2wpkh,
+        path,
+        &fingerprint,
+        xpub,
+        None,
+    )
+    .unwrap();
+    assert_eq!(loaded.export_account().unwrap().xpub, xpub);
+    assert_eq!(
+        loaded.address(Chain::Receive, 0).unwrap().to_string(),
+        oracle["child_0_0_address"].as_str().unwrap()
+    );
+    for (network, kind, path, mfp) in [
+        (
+            Network::Bitcoin,
+            AccountType::P2wpkh,
+            "m/84h/0h/0h",
+            fingerprint.as_str(),
+        ),
+        (
+            Network::Signet,
+            AccountType::P2tr,
+            path,
+            fingerprint.as_str(),
+        ),
+        (
+            Network::Signet,
+            AccountType::P2wpkh,
+            "m/84h/1h/1h",
+            fingerprint.as_str(),
+        ),
+        (Network::Signet, AccountType::P2wpkh, path, "64d6b690"),
+    ] {
+        assert!(CurrentWallet::from_public_account(network, kind, path, mfp, xpub, None).is_err());
+    }
+}
+
+#[test]
+fn restores_p2wsh_only_with_the_full_matching_local_account() {
+    use oms_core::AccountType;
+    let vector: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/multisig-sparrow.json"
+    ))
+    .unwrap();
+    let case = vector["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|value| value["type"] == "p2wsh")
+        .unwrap();
+    let descriptor = case["policy"].as_str().unwrap();
+    let signer = TestSeedSigner::new();
+    let live = CurrentWallet::establish_typed(
+        &signer,
+        [0x73, 0xc5, 0xda, 0x0a],
+        Network::Regtest,
+        0,
+        AccountType::P2wsh,
+    )
+    .unwrap();
+    let xpub = live.export_account().unwrap().xpub;
+    let load = |mfp, key, policy| {
+        CurrentWallet::from_public_account(
+            Network::Regtest,
+            AccountType::P2wsh,
+            "m/48h/1h/0h/2h",
+            mfp,
+            key,
+            policy,
+        )
+    };
+    let restored = load("73C5DA0A", &xpub, Some(descriptor)).unwrap();
+    assert_eq!(
+        restored.address(Chain::Receive, 0).unwrap().to_string(),
+        case["receive"].as_str().unwrap()
+    );
+    assert_eq!(
+        restored.address(Chain::Change, 0).unwrap().to_string(),
+        case["change"].as_str().unwrap()
+    );
+    restored.verify_backend(&signer).unwrap();
+    assert!(load("73C5DA0A", &xpub, None).is_err());
+    assert!(load("00000000", &xpub, Some(descriptor)).is_err());
+    let mut serialized = base58::decode_check(&xpub).unwrap();
+    serialized[13] ^= 1; // Chain code; the public key and origin stay the same.
+    let changed = base58::encode_check(&serialized);
+    assert!(load("73C5DA0A", &changed, Some(descriptor)).is_err());
+    assert!(
+        CurrentWallet::from_public_account(
+            Network::Regtest,
+            AccountType::P2wsh,
+            "m/48h/1h/0h/2h",
+            "73C5DA0A",
+            &xpub,
+            Some(descriptor.split('#').next().unwrap()),
+        )
+        .is_err()
+    );
+}

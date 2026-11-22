@@ -8,11 +8,14 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Binder
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -26,6 +29,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import org.oms.signer.session.STARTUP_NOTICE_PREFERENCE
 import org.oms.signer.session.STARTUP_NOTICE_REVISION
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.DeviceAuthResult
@@ -45,6 +52,11 @@ import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.KeycardRegistry
 import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.session.AndroidKeycardPendingReset
+import org.oms.signer.session.AndroidWalletProfileCrypto
+import org.oms.signer.session.AndroidWalletProfileFile
+import org.oms.signer.session.WalletProfileAction
+import org.oms.signer.session.WalletProfileRegistry
+import org.oms.signer.session.WalletProfileStartup
 import org.oms.signer.card.AndroidIsoDepTransportFactory
 import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
@@ -81,6 +93,14 @@ open class MainActivity : ComponentActivity() {
     private var sessionInterrupted = false
     private var deviceAuthInFlight = false
     private var pendingDeviceAuthCallback: ((DeviceAuthResult) -> Unit)? = null
+    private var walletProfiles: WalletProfileStartup? = null
+    private var walletProfileJob: Job? = null
+    private class WalletCredentialRequest(val complete: (DeviceAuthResult) -> Unit) {
+        var signal: CancellationSignal? = null
+        var authenticated = false
+    }
+    private var walletCredential: WalletCredentialRequest? = null
+    private var legacyWalletCredential: WalletCredentialRequest? = null
     private var waitingForSession by mutableStateOf(false)
     private var sessionClosing by mutableStateOf(false)
     private var sessionNotice by mutableStateOf<String?>(null)
@@ -104,11 +124,20 @@ open class MainActivity : ComponentActivity() {
         }
         callback(authResult)
     }
+    private val walletCredentialLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val request = legacyWalletCredential
+        legacyWalletCredential = null
+        if (request != null) {
+            walletCredentialResult(request,
+                if (result.resultCode == RESULT_OK) DeviceAuthResult.AUTHENTICATED else DeviceAuthResult.CANCELLED)
+        }
+    }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             // A late screen-off event must still invalidate the old session.
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 cancelPendingDeviceAuth()
+                revokeWalletAccess(relock = true)
                 contentVisible = false
                 if (sessionActivity) sessionInterrupted = true
                 session.background()
@@ -126,7 +155,11 @@ open class MainActivity : ComponentActivity() {
 
     private val connectivityChanged = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            if (::session.isInitialized) session.updateConnectivity(readConnectivity())
+            if (::session.isInitialized) {
+                val connectivity = readConnectivity()
+                if (!connectivity.offline) revokeWalletAccess(relock = true)
+                session.updateConnectivity(connectivity)
+            }
         }
     }
 
@@ -190,8 +223,7 @@ open class MainActivity : ComponentActivity() {
             onResult(DeviceAuthResult.UNAVAILABLE)
             return
         }
-        @Suppress("DEPRECATION")
-        val confirmIntent = keyguard.createConfirmDeviceCredentialIntent(title, description)
+        val confirmIntent = deviceCredentialIntent(title, description)
         if (confirmIntent == null) {
             onResult(DeviceAuthResult.UNAVAILABLE)
             return
@@ -203,6 +235,103 @@ open class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             cancelPendingDeviceAuth()
             onResult(DeviceAuthResult.UNAVAILABLE)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun deviceCredentialIntent(title: String, description: String): Intent? =
+        getSystemService(KeyguardManager::class.java)?.createConfirmDeviceCredentialIntent(title, description)
+
+    private fun canAccessWalletProfiles(): Boolean =
+        !sessionActivity && !waitingForSession && ::session.isInitialized &&
+            session.state.value.page == HostPage.HOME && session.state.value.startupRiskAcknowledged &&
+            !isInMultiWindowMode && safeInitializationReturn()
+
+    private fun walletProfileAction(action: WalletProfileAction) {
+        val startup = walletProfiles ?: return
+        if (!canAccessWalletProfiles() || !resumed || !hasWindowFocus() || walletProfileJob?.isActive == true) return
+        when (action) {
+            WalletProfileAction.Skip -> if (startup.skip()) launchSession(SessionAction.IMPORT)
+            WalletProfileAction.ReturnToUnlock -> startup.returnToUnlock()
+            else -> walletProfileJob = lifecycleScope.launch {
+                when (action) {
+                    WalletProfileAction.Unlock -> startup.unlock()
+                    WalletProfileAction.Enable -> startup.enable()
+                    WalletProfileAction.Rebuild -> startup.rebuild()
+                }
+            }
+        }
+    }
+
+    private fun revokeWalletAccess(relock: Boolean = false) {
+        val request = walletCredential
+        walletCredential = null
+        walletProfileJob?.cancel()
+        request?.signal?.cancel()
+        if (relock) walletProfiles?.relock()
+    }
+
+    private fun walletCredentialResult(request: WalletCredentialRequest, result: DeviceAuthResult) {
+        if (request !== walletCredential) return
+        if (result == DeviceAuthResult.AUTHENTICATED) {
+            request.authenticated = true
+            deliverWalletCredential()
+        } else {
+            walletCredential = null
+            request.complete(result)
+        }
+    }
+
+    private fun deliverWalletCredential() {
+        val request = walletCredential ?: return
+        if (!request.authenticated || !resumed || !hasWindowFocus()) return
+        walletCredential = null
+        request.complete(if (canAccessWalletProfiles()) DeviceAuthResult.AUTHENTICATED else DeviceAuthResult.CANCELLED)
+    }
+
+    private fun authenticateWalletProfile(
+        title: String,
+        description: String,
+        onResult: (DeviceAuthResult) -> Unit,
+    ) {
+        if (!canAccessWalletProfiles() || !resumed || !hasWindowFocus() ||
+            walletCredential != null || legacyWalletCredential != null || deviceAuthInFlight
+        ) {
+            onResult(DeviceAuthResult.UNAVAILABLE)
+            return
+        }
+        val request = WalletCredentialRequest(onResult)
+        walletCredential = request
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val signal = CancellationSignal()
+                request.signal = signal
+                BiometricPrompt.Builder(this).setTitle(title).setDescription(description)
+                    .setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                    )
+                    .build().authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            walletCredentialResult(request, DeviceAuthResult.AUTHENTICATED)
+                        }
+
+                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                            val result = when (errorCode) {
+                                BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+                                BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> DeviceAuthResult.CANCELLED
+                                else -> DeviceAuthResult.UNAVAILABLE
+                            }
+                            walletCredentialResult(request, result)
+                        }
+                    })
+            } else {
+                val intent = checkNotNull(deviceCredentialIntent(title, description))
+                legacyWalletCredential = request
+                walletCredentialLauncher.launch(intent)
+            }
+        } catch (_: Exception) {
+            legacyWalletCredential = null
+            walletCredentialResult(request, DeviceAuthResult.UNAVAILABLE)
         }
     }
 
@@ -355,6 +484,24 @@ open class MainActivity : ComponentActivity() {
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
         val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
+        val cardRegistry = KeycardRegistry(
+            AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal,
+        )
+        if (!sessionActivity) {
+            walletProfiles = WalletProfileStartup(WalletProfileRegistry(
+                AndroidWalletProfileFile { noBackupFilesDir },
+                AndroidWalletProfileCrypto(),
+                object : DeviceAuthenticator {
+                    override fun authenticate(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+                        authenticateWalletProfile(title, description, onResult)
+                },
+                isRegistered = { binding ->
+                    cardRegistry.readAll().any {
+                        it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+                    }
+                },
+            ))
+        }
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
@@ -378,7 +525,7 @@ open class MainActivity : ComponentActivity() {
                         }
                     },
                     startupNoticeRevision = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0),
-                    keycardRegistry = KeycardRegistry(AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal),
+                    keycardRegistry = cardRegistry,
                     keycardSetupJournal = setupJournal,
                     keycardPendingReset = AndroidKeycardPendingReset(runCatching { noBackupFilesDir }.getOrNull()),
                     deviceAuthenticator = object : DeviceAuthenticator {
@@ -460,6 +607,12 @@ open class MainActivity : ComponentActivity() {
         })
         setContent {
             val state by session.state.collectAsStateWithLifecycle()
+            val profileState = walletProfiles?.state?.collectAsStateWithLifecycle()?.value
+            val canCheckProfiles = !sessionActivity && contentVisible && !waitingForSession &&
+                state.page == HostPage.HOME && state.startupRiskAcknowledged && state.connectivity.offline
+            LaunchedEffect(canCheckProfiles, profileState?.stage) {
+                if (canCheckProfiles) walletProfiles?.checkPresence()
+            }
             androidx.compose.runtime.LaunchedEffect(state.page, actionStarted) {
                 if (sessionActivity && actionStarted) {
                     if (state.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)) sessionEntered = true
@@ -470,6 +623,8 @@ open class MainActivity : ComponentActivity() {
             if (!sessionActivity || sessionContentReady(actionStarted, state.page, contentVisible, state.foreground)) {
             SignerApp(state, session, nfcReader, contentVisible, permission, wordList,
                 startSession = if (sessionActivity) null else ::launchSession,
+                walletProfileState = profileState,
+                onWalletProfileAction = ::walletProfileAction,
                 sessionWaiting = waitingForSession,
                 sessionClosing = sessionClosing,
                 sessionNotice = sessionNotice,
@@ -537,6 +692,7 @@ open class MainActivity : ComponentActivity() {
         } else {
             contentVisible = false
             nfcReader.onBackground()
+            if (walletCredential == null) revokeWalletAccess()
             if (deviceAuthInFlight && session.canHostDeviceAuthentication()) return
             if (sessionActivity && sessionFocused) sessionInterrupted = true
             session.pauseDisplay()
@@ -546,7 +702,9 @@ open class MainActivity : ComponentActivity() {
     private fun refreshForeground() {
         permission = permission.copy(granted = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
         session.updateCameraPermission(permission.granted)
-        session.updateConnectivity(readConnectivity())
+        val connectivity = readConnectivity()
+        if (!connectivity.offline) revokeWalletAccess(relock = true)
+        session.updateConnectivity(connectivity)
         if (session.state.value.page == HostPage.ENDED) {
             cancelPendingDeviceAuth()
             contentVisible = false
@@ -560,11 +718,15 @@ open class MainActivity : ComponentActivity() {
             if (sessionActivity && !actionStarted) startSessionAction()
             if (session.state.value.page == HostPage.ENDED) return
             contentVisible = true
+            deliverWalletCredential()
             // Focus can return without onResume (notification shade, quick settings); the reader must leave background too.
             nfcReader.onForeground()
         } else {
             contentVisible = false
             nfcReader.onBackground()
+            if (!unlocked || !interactive || isInMultiWindowMode || walletCredential == null) {
+                revokeWalletAccess(relock = !unlocked || !interactive || isInMultiWindowMode)
+            }
             if (unlocked && interactive && !isInMultiWindowMode && deviceAuthInFlight && session.canHostDeviceAuthentication()) {
                 return
             }
@@ -597,6 +759,7 @@ open class MainActivity : ComponentActivity() {
         contentVisible = false
         if (::session.isInitialized) {
             nfcReader.onBackground()
+            if (walletCredential == null) revokeWalletAccess()
             if (deviceAuthInFlight && session.canHostDeviceAuthentication()) {
                 super.onPause()
                 return
@@ -616,10 +779,12 @@ open class MainActivity : ComponentActivity() {
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
         if (isInMultiWindowMode) cancelPendingDeviceAuth()
+        if (isInMultiWindowMode) revokeWalletAccess(relock = true)
         if (::session.isInitialized) refreshForeground()
     }
     override fun onDestroy() {
         cancelPendingDeviceAuth()
+        revokeWalletAccess()
         if (!::session.isInitialized) { super.onDestroy(); return }
         session.background()
         if (sessionActivity) session.endSession() else handoff?.revoke()

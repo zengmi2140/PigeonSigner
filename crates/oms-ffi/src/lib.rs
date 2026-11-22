@@ -14,6 +14,7 @@ mod keycard_manage;
 mod keycard_setup;
 mod keycard_wallet;
 mod newpassphrase;
+mod public_wallet;
 mod review;
 mod secret;
 mod session;
@@ -49,6 +50,7 @@ pub use keycard_manage::{
 };
 pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard_setup};
 pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus, fetch_keycard_card_entropy};
+pub use public_wallet::{PublicWallet, PublicWalletAccount};
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,

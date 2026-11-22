@@ -1,0 +1,78 @@
+package org.oms.signer.session
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal enum class WalletProfileStage { Checking, Disabled, Locked, Working, Open, Failed, Temporary }
+
+internal data class WalletProfileStartupState(
+    val stage: WalletProfileStage = WalletProfileStage.Checking,
+    val profiles: List<WalletProfile> = emptyList(),
+    val authenticationUnavailable: Boolean = false,
+)
+
+internal enum class WalletProfileAction { Unlock, Enable, Rebuild, Skip, ReturnToUnlock }
+
+internal class WalletProfileStartup(private val registry: WalletProfileRegistry) {
+    private val mutable = MutableStateFlow(WalletProfileStartupState())
+    val state = mutable.asStateFlow()
+
+    suspend fun checkPresence() {
+        if (state.value.stage != WalletProfileStage.Checking) return
+        try {
+            mutable.value = WalletProfileStartupState(
+                if (registry.needsUnlock()) WalletProfileStage.Locked else WalletProfileStage.Disabled,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+        }
+    }
+
+    suspend fun unlock() {
+        val stage = state.value.stage
+        if (stage == WalletProfileStage.Locked || stage == WalletProfileStage.Failed) {
+            readOrWrite(stage, registry::unlock)
+        }
+    }
+    suspend fun enable() = readOrWrite(WalletProfileStage.Disabled, registry::enable)
+    suspend fun rebuild() = readOrWrite(WalletProfileStage.Failed, registry::rebuild)
+
+    fun skip(): Boolean {
+        if (state.value.stage !in setOf(WalletProfileStage.Locked, WalletProfileStage.Failed, WalletProfileStage.Temporary)) {
+            return false
+        }
+        mutable.value = WalletProfileStartupState(WalletProfileStage.Temporary)
+        return true
+    }
+
+    fun returnToUnlock() {
+        if (state.value.stage == WalletProfileStage.Temporary) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Locked)
+        }
+    }
+
+    fun relock() {
+        if (state.value.stage == WalletProfileStage.Open) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Locked)
+        }
+    }
+
+    private suspend fun readOrWrite(stage: WalletProfileStage, operation: suspend () -> List<WalletProfile>) {
+        if (state.value.stage != stage) return
+        mutable.value = WalletProfileStartupState(WalletProfileStage.Working)
+        try {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Open, operation())
+        } catch (cancelled: CancellationException) {
+            // Recheck after a cancelled write, which may already have reached its atomic commit.
+            mutable.value = WalletProfileStartupState(if (stage == WalletProfileStage.Disabled) WalletProfileStage.Checking else stage)
+            throw cancelled
+        } catch (error: WalletProfileAuthException) {
+            mutable.value = WalletProfileStartupState(stage, authenticationUnavailable = error.result == DeviceAuthResult.UNAVAILABLE)
+        } catch (_: Exception) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+        }
+    }
+}

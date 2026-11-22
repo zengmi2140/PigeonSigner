@@ -39,7 +39,13 @@ def check(apk):
             "Unexpected release application ID: " + (package_name.group(1) if package_name else "missing"))
     require("keycard-bip86-acceptance" not in badging, "Keycard BIP86 acceptance build cannot be a release candidate")
     permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
-    require(set(permissions) == {"android.permission.CAMERA", "android.permission.NFC", application_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"},
+    expected_permissions = {
+        "android.permission.CAMERA",
+        "android.permission.NFC",
+        "android.permission.USE_BIOMETRIC",
+        application_id + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
+    }
+    require(set(permissions) == expected_permissions,
             "Unexpected release permissions: " + repr(permissions))
     nfc_features = []
     for block in re.findall(r"(?m)^\s*E: uses-feature[^\n]*\n((?:\s+A: [^\n]*\n)*)", manifest):

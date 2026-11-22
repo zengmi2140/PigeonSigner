@@ -134,6 +134,8 @@ pub enum WalletError {
     AccountPathMismatch,
     #[error("backend returned an invalid public key")]
     InvalidPublicKey,
+    #[error("invalid public wallet account")]
+    InvalidPublicAccount,
     #[error("account number must be below 2^31")]
     AccountOutOfRange,
     #[error("address index must be below 2^31")]
@@ -201,7 +203,7 @@ pub enum AddressLookup {
     NotFound,
 }
 
-/// The one wallet of this session. Public data only; never persisted.
+/// The public wallet policy used to review a transaction and verify a backend.
 #[derive(Clone, PartialEq, Eq)]
 pub struct CurrentWallet {
     network: Network,
@@ -228,6 +230,76 @@ pub struct AccountExport {
 }
 
 impl CurrentWallet {
+    /// Restores public policy from a previously confirmed account. This does not
+    /// establish backend trust; authorization still calls `verify_backend`.
+    pub fn from_public_account(
+        network: Network,
+        account_type: AccountType,
+        path: &str,
+        master_fingerprint: &str,
+        xpub: &str,
+        multisig_descriptor: Option<&str>,
+    ) -> Result<Self, WalletError> {
+        let invalid = WalletError::InvalidPublicAccount;
+        if path.len() > 48
+            || xpub.len() != 111
+            || master_fingerprint.len() != 8
+            || !master_fingerprint
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_lowercase())
+        {
+            return Err(invalid);
+        }
+        if matches!(
+            account_type,
+            AccountType::P2shMultisig | AccountType::P2shP2wsh
+        ) {
+            return Err(WalletError::InvalidPolicy);
+        }
+        let path: DerivationPath = path.parse().map_err(|_| invalid.clone())?;
+        let children = path.children();
+        let Some(ChildNumber::Hardened(account_number)) = children.get(2).copied() else {
+            return Err(invalid);
+        };
+        let extended = Xpub::from_str(xpub).map_err(|_| invalid.clone())?;
+        if path != account_path(account_type, network, account_number)?
+            || usize::from(extended.depth) != children.len()
+            || children.last().map(|child| child.to_u32()) != Some(u32::from(extended.child_number))
+            || extended.network != network.kind()
+            || extended.to_string() != xpub
+        {
+            return Err(invalid);
+        }
+        let fingerprint = Fingerprint::from_str(master_fingerprint).map_err(|_| invalid)?;
+        let account = AccountInfo {
+            master_fingerprint: fingerprint.to_bytes(),
+            path,
+            parent_fingerprint: extended.parent_fingerprint.to_bytes(),
+            chain_code: extended.chain_code.to_bytes(),
+            public_key: extended.public_key.serialize(),
+        };
+        let descriptor = if account_type.is_multisig() {
+            None
+        } else {
+            Some(build_descriptor(&account, network, account_type)?)
+        };
+        let mut wallet = Self {
+            network,
+            account_type,
+            account_number,
+            account,
+            descriptor,
+        };
+        match (account_type.is_multisig(), multisig_descriptor) {
+            (true, Some(text)) if text.starts_with("wsh(") && !text.contains(['\r', '\n']) => {
+                wallet.confirm_multisig(text)?;
+            }
+            (false, None) => {}
+            _ => return Err(WalletError::InvalidPolicy),
+        }
+        Ok(wallet)
+    }
+
     /// Builds the wallet for `network` and `account_number` after the user confirmed
     /// `confirmed_fingerprint` (from [`read_master_fingerprint`]).
     pub fn establish(
