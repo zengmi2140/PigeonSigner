@@ -104,6 +104,7 @@ impl SeedEntry {
                 wallet,
                 active: None,
                 running: false,
+                profile_locked: false,
                 tx_guard: SessionTxGuard::new(),
             })),
         }))
@@ -152,6 +153,7 @@ impl SeedEntry {
                 wallet,
                 active: None,
                 running: false,
+                profile_locked: false,
                 tx_guard: SessionTxGuard::new(),
             })),
         }))
@@ -230,39 +232,31 @@ impl WalletSession {
         Self::read_card_account(authorization, network, account, account_type, None)
     }
 
+    /// Opens a saved registered card profile with no card tap or PIN.
+    /// The card's locked identity and complete account are re-verified on the
+    /// single signing tap after transaction review is confirmed.
     #[uniffi::constructor]
-    pub fn new_card_profile(
-        tap: Arc<CardTapAuthorization>,
+    pub fn open_card_profile(
         account: crate::PublicWalletAccount,
         model: crate::CardModel,
         expected_identity: Vec<u8>,
     ) -> Result<Arc<Self>, SessionError> {
-        let (authorization, identity, pin) = tap.take()?;
-        let result = (|| {
-            if !identity.matches_registered(model, &expected_identity) {
-                return Err(SessionError::InvalidCardIdentity);
-            }
-            let wallet = crate::public_wallet::restore_current(&account)?;
-            let types = card_account_types(model, authorization.signer.as_ref());
-            if !types.contains(&account.account_type) {
-                return Err(SessionError::InvalidAccount);
-            }
-            wallet
-                .verify_backend(authorization.signer.as_ref())
-                .map_err(map_card_wallet_error)?;
-            Ok((wallet, types))
-        })();
-        authorization.close(true);
-        let (wallet, account_types) = result?;
+        let identity = crate::card_family::registered_identity(model, &expected_identity)?;
+        let wallet = crate::public_wallet::restore_current(&account)?;
+        let account_types = crate::card_family::model_info(model).account_types;
+        if !account_types.contains(&account.account_type) {
+            return Err(SessionError::InvalidAccount);
+        }
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
             state: Mutex::new(Some(WalletState {
                 account_types,
-                backend: SessionBackend::Card(CardBackend::locked(identity, pin)),
+                backend: SessionBackend::Card(CardBackend::locked(identity, None)),
                 wallet,
                 active: None,
                 running: false,
+                profile_locked: true,
                 tx_guard: SessionTxGuard::new(),
             })),
         }))
@@ -278,6 +272,7 @@ impl WalletSession {
         fingerprint: Option<[u8; 4]>,
     ) -> Result<Arc<Self>, SessionError> {
         let (authorization, identity, pin) = tap.take()?;
+        drop(pin);
         let supported_types = card_account_types(identity.model(), authorization.signer.as_ref());
         if fingerprint.is_none() && !supported_types.contains(&account_type) {
             authorization.close(true);
@@ -290,11 +285,11 @@ impl WalletSession {
             account_type.into(),
             fingerprint,
         );
-        // The setup tap proves the current account but is not retained for a
-        // later transaction; each signing attempt requires a fresh tap.
+        // The setup tap proves the current account but its PIN is not retained for a
+        // later transaction; signing always collects a fresh per-transaction PIN.
         authorization.close(true);
         let wallet = wallet.map_err(map_card_wallet_error)?;
-        let backend = CardBackend::locked(identity, pin);
+        let backend = CardBackend::locked(identity, None);
         Ok(Arc::new(Self {
             id: crate::signing::next_session_id()?,
             revision: std::sync::atomic::AtomicU64::new(0),
@@ -304,6 +299,7 @@ impl WalletSession {
                 wallet,
                 active: None,
                 running: false,
+                profile_locked: false,
                 tx_guard: SessionTxGuard::new(),
             })),
         }))
@@ -372,7 +368,7 @@ impl WalletSession {
 /// usable. Any verdict on the PIN or the card identity — PIN rejected or
 /// blocked, identity, wallet or profile mismatch, security failure — erases
 /// the PIN so the next tap requires explicit entry.
-fn session_pin_survives(error: &SessionError) -> bool {
+pub(crate) fn session_pin_survives(error: &SessionError) -> bool {
     matches!(
         error,
         SessionError::CardChannelFailed
@@ -557,6 +553,9 @@ impl WalletSession {
         if state.running {
             return Err(SessionError::Busy);
         }
+        if state.profile_locked {
+            return Err(SessionError::InvalidState);
+        }
         if self.id != preview.session_id || self.revision.load(Ordering::SeqCst) != preview.revision
         {
             return Err(SessionError::InvalidState);
@@ -590,6 +589,9 @@ impl WalletSession {
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
             if state.running {
                 return Err(SessionError::Busy);
+            }
+            if state.profile_locked {
+                return Err(SessionError::InvalidState);
             }
             if matches!(&state.backend, SessionBackend::Card(card) if card.identity.model() == crate::CardModel::Keycard4)
                 && !state.account_types.contains(&kind)
@@ -630,6 +632,9 @@ impl WalletSession {
         self.bump_revision()?;
         if let Some(cancel) = state.active.take() {
             cancel.cancel();
+        }
+        if let Ok(card) = state.backend.card() {
+            card.forget_pin();
         }
         state.wallet = wallet;
         Ok(())

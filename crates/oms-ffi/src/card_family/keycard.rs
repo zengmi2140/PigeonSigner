@@ -379,16 +379,17 @@ pub(super) fn authorize_locked(
 
 fn recheck_identity(
     key: &[u8; 33],
-    unknown: bool,
+    _unknown: bool,
     channel: Arc<CardChannelAdapter>,
 ) -> Result<AuthorizedSession, SessionError> {
     // The production candidate is deliberately excluded from authorization.
     let anchors = TrustAnchors::test_cards_only();
     let trust = CardTrust::new(&anchors, std::slice::from_ref(key));
-    let verified =
-        oms_signer_keycard::authorize_locked(channel, &trust, Some(key)).map_err(map_error)?;
+    let verified = oms_signer_keycard::authorize_locked(channel.clone(), &trust, Some(key))
+        .map_err(map_error)?;
     let info = verified.identification().application();
-    if unknown && (!info.initialized() || info.key_uid().is_none()) {
+    if !info.initialized() || info.key_uid().is_none() {
+        channel.close();
         return Err(SessionError::CardUninitialized);
     }
     Ok(verified)

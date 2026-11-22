@@ -180,6 +180,9 @@ impl WalletSession {
         if let Some(cancel) = state.active.take() {
             cancel.cancel();
         }
+        if let Ok(card) = state.backend.card() {
+            card.forget_pin();
+        }
         let mut flow = Flow::new(state.wallet.clone());
         flow.import_with_policy(&bytes, policy, Some(&state.tx_guard))
             .map_err(|_| SessionError::Internal)?;

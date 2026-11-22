@@ -689,3 +689,123 @@ fn cancelling_after_the_first_item_delivers_nothing_more() {
         1
     );
 }
+
+#[test]
+fn one_tap_authorize_locked_unlock_recheck_and_disconnect_resume() {
+    use oms_signer_api::{CardChannel as _, InterruptReason};
+
+    let vectors = Vectors::load();
+    let card = vectors.card().with_pin("246810");
+    let mut wrong_identity = vectors.trusted_card();
+    wrong_identity[1] ^= 0x01;
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    assert_eq!(
+        crate::authorize::authorize_with_random(
+            channel,
+            &vectors.trust(),
+            &mut vectors.random(),
+            Some(&wrong_identity),
+        )
+        .err(),
+        Some(KeycardError::IdentityMismatch)
+    );
+    assert!(!card.is_connected());
+    assert!(card.verify_pin_commands().is_empty());
+
+    let card = vectors
+        .card()
+        .with_pin("246810")
+        .signing(SignBehaviour::DisconnectOnSign(2));
+    let channel: Arc<dyn oms_signer_api::CardChannel> = card.clone();
+    let session = crate::authorize::authorize_with_random(
+        channel,
+        &vectors.trust(),
+        &mut vectors.random(),
+        Some(&vectors.trusted_card()),
+    )
+    .expect("step 1 locked handshake");
+    let signer = KeycardSigner::unlock(session, &vectors.pin()).expect("step 2 PIN");
+    let account = signer
+        .get_account(&path(&[0x8000_0000]))
+        .expect("step 3 account recheck");
+    assert_eq!(
+        account.public_key,
+        expected_key(&card, "m/0h"),
+        "step 3 account key must match m/0h vector"
+    );
+    let recorder = Recorder::default();
+    let sighash1 = [0x11u8; 32];
+    let sighash2 = [0x22u8; 32];
+    let outcome = signer
+        .sign(
+            &plan(vec![
+                item(
+                    1,
+                    path(&[0x8000_0000]),
+                    sighash1,
+                    expected_key(&card, "m/0h"),
+                ),
+                item(
+                    2,
+                    path(&[0x8000_0000, 1]),
+                    sighash2,
+                    expected_key(&card, "m/0h/1"),
+                ),
+            ]),
+            &recorder,
+            &CancellationToken::new(),
+        )
+        .expect("interrupted second item");
+    assert_eq!(
+        outcome,
+        SignOutcome::Interrupted(InterruptReason::Disconnected)
+    );
+    assert_eq!(recorder.ids(), vec![1]);
+    assert!(!card.is_connected());
+    assert_eq!(card.verify_pin_commands().len(), 1);
+    assert_eq!(card.selects(), 1);
+
+    let reconnected = card.reconnect().signing(SignBehaviour::Honest);
+    let channel2: Arc<dyn oms_signer_api::CardChannel> = reconnected.clone();
+    let session2 = crate::authorize::authorize_with_random(
+        channel2,
+        &vectors.trust(),
+        &mut vectors.random(),
+        Some(&vectors.trusted_card()),
+    )
+    .expect("resume step 1 locked handshake");
+    let signer2 = KeycardSigner::unlock(session2, &vectors.pin()).expect("resume step 2 PIN");
+    assert_eq!(
+        signer2
+            .get_account(&path(&[0x8000_0000]))
+            .expect("resume step 3 account")
+            .public_key,
+        account.public_key
+    );
+    let recorder2 = Recorder::default();
+    assert_eq!(
+        signer2.sign(
+            &plan(vec![item(
+                2,
+                path(&[0x8000_0000, 1]),
+                sighash2,
+                expected_key(&reconnected, "m/0h/1"),
+            )]),
+            &recorder2,
+            &CancellationToken::new(),
+        ),
+        Ok(SignOutcome::Completed)
+    );
+    let results = recorder2.results();
+    assert_eq!(results.len(), 1);
+    let sig2 = results[0].outcome.as_ref().expect("sig2");
+    let parsed = secp256k1::ecdsa::Signature::from_der(&sig2.bytes).expect("DER");
+    Secp256k1::verification_only()
+        .verify_ecdsa(
+            &Message::from_digest(sighash2),
+            &parsed,
+            &secp256k1::PublicKey::from_slice(&expected_key(&reconnected, "m/0h/1")).unwrap(),
+        )
+        .expect("sig2 verifies independently");
+    assert_eq!(reconnected.verify_pin_commands().len(), 2);
+}

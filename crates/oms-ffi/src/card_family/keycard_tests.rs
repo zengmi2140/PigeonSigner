@@ -463,3 +463,91 @@ fn cancellation_during_second_select_closes_the_channel_before_handshake() {
     assert_eq!(traffic.commands, [0xa4]);
     assert!(traffic.closed);
 }
+
+#[test]
+fn open_card_profile_stops_before_pin_when_select_or_handshake_fails() {
+    let (_, key) = test_ca_select();
+    let account_vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/qr/native-accounts.json"
+    ))
+    .unwrap();
+    let case = &account_vectors["cases"][0];
+    let psbt_vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/psbt/shieldsigner.json"
+    ))
+    .unwrap();
+    let psbt = psbt_vectors["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == "NORMAL-4_multi_input")
+        .unwrap()["psbt_base64"]
+        .as_str()
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+
+    let wallet = crate::WalletSession::open_card_profile(
+        crate::PublicWalletAccount {
+            network: crate::AppNetwork::Bitcoin,
+            account_type: crate::AccountType::P2wpkh,
+            derivation_path: "m/84h/0h/0h".to_owned(),
+            master_fingerprint: case["fingerprint"].as_str().unwrap().to_ascii_uppercase(),
+            account_xpub: case["xpub"].as_str().unwrap().to_owned(),
+            multisig_descriptor: None,
+        },
+        CardModel::Keycard4,
+        key.to_vec(),
+    )
+    .expect("zero-tap saved profile opens");
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+
+    let tx = wallet.clone().import_transaction(psbt).expect("import");
+    let review = tx.review().expect("review");
+    let tx_id = review.transaction_id;
+    tx.confirm(tx_id).expect("confirm");
+
+    // Wrong or unresponsive applet at SELECT stops cleanly with no PIN APDU and no retained PIN.
+    let (select_fail_card, select_traffic) = channel(vec![0x6a, 0x82]);
+    let select_pin =
+        PendingCardPin::new_for_model(b"246810".to_vec(), CardModel::Keycard4).unwrap();
+    assert_eq!(
+        tx.sign_with_card(
+            tx_id,
+            select_fail_card,
+            select_pin.clone(),
+            Box::new(NoOpObserver),
+        ),
+        Err(SessionError::CardAppletUnavailable)
+    );
+    assert!(select_pin.take().is_err());
+    assert_eq!(select_traffic.lock().unwrap().commands, [0xa4]);
+    assert!(select_traffic.lock().unwrap().closed);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+    assert_eq!(tx.status().unwrap().state, crate::SignState::Authorizing);
+
+    // Failed OpenSecureChannel stops before any VERIFY_PIN is ever sent.
+    let (select_ok, _) = test_ca_select();
+    let (handshake_fail_card, handshake_traffic) = channel(select_ok);
+    let handshake_pin =
+        PendingCardPin::new_for_model(b"246810".to_vec(), CardModel::Keycard4).unwrap();
+    assert_eq!(
+        tx.sign_with_card(
+            tx_id,
+            handshake_fail_card,
+            handshake_pin.clone(),
+            Box::new(NoOpObserver),
+        ),
+        Err(SessionError::CardChannelFailed)
+    );
+    assert!(handshake_pin.take().is_err());
+    assert_eq!(handshake_traffic.lock().unwrap().commands, [0xa4, 0x10]);
+    assert!(handshake_traffic.lock().unwrap().closed);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+}
+
+struct NoOpObserver;
+
+impl crate::TransactionObserver for NoOpObserver {
+    fn on_progress(&self, _: crate::SignProgress) {}
+}

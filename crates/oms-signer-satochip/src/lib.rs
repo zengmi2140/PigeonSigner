@@ -28,8 +28,8 @@ pub use profile::{CardProfile, identify};
 pub use secret::{CardRandom, SecretPin};
 pub use signer::{
     CardIdentity, ConfirmedCardIdentity, SatochipAutoProbe, SatochipProbeOutcome, SatochipSigner,
-    probe_card_identity, probe_open_channel, probe_signing_identity, read_status_open,
-    verify_backup_identity,
+    VerifiedSatochipChannel, probe_card_identity, probe_open_channel, probe_signing_identity,
+    read_status_open, verify_backup_identity,
 };
 
 pub(crate) use error::ProtocolError;

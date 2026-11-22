@@ -339,6 +339,7 @@ fn wallet_with_card_backend_on_network(
             wallet,
             active: None,
             running: false,
+            profile_locked: false,
             tx_guard: oms_core::SessionTxGuard::new(),
         })),
         revision: std::sync::atomic::AtomicU64::new(0),
@@ -449,19 +450,32 @@ fn first_tap_reads_the_selected_multisig_account_and_closes_the_channel() {
 #[test]
 fn saved_card_profile_requires_the_locked_identity_and_complete_account() {
     let seed = TestSeedSigner::new();
-    let (original, _) = card_wallet_with_session_pin(&seed, None);
+    let original = wallet_with_card_backend_on_network(
+        &seed,
+        CardBackend::new(TEST_AUTHENTIKEY),
+        Network::Bitcoin,
+    );
     let profile = original.confirmed_profile_account().unwrap();
     original.end_session();
-    for (signer, key, expected) in [
+
+    assert_eq!(
+        WalletSession::open_card_profile(
+            profile.clone(),
+            crate::CardModel::SatochipV0_12,
+            vec![0; 33],
+        )
+        .err(),
+        Some(crate::SessionError::InvalidCardIdentity)
+    );
+
+    for (signer, expected) in [
         (
             Arc::new(TestSeedSigner::new()) as Arc<dyn Signer>,
-            TEST_AUTHENTIKEY.to_vec(),
-            None,
+            Ok(crate::SignState::Export),
         ),
         (
             Arc::new(TestSeedSigner::with_passphrase(b"other")) as Arc<dyn Signer>,
-            TEST_AUTHENTIKEY.to_vec(),
-            Some(crate::SessionError::CardWalletMismatch),
+            Err(crate::SessionError::CardWalletMismatch),
         ),
         (
             Arc::new(DecoyAccountSigner {
@@ -469,47 +483,76 @@ fn saved_card_profile_requires_the_locked_identity_and_complete_account() {
                 decoy: TestSeedSigner::with_passphrase(b"other"),
                 lie: AccountLie::ChainCode,
             }) as Arc<dyn Signer>,
-            TEST_AUTHENTIKEY.to_vec(),
-            Some(crate::SessionError::CardWalletMismatch),
-        ),
-        (
-            Arc::new(TestSeedSigner::new()) as Arc<dyn Signer>,
-            vec![0; 33],
-            Some(crate::SessionError::InvalidCardIdentity),
+            Err(crate::SessionError::CardWalletMismatch),
         ),
     ] {
-        let state = Arc::new(ProbeState::default());
-        let auth = CardAuthorization::new(
-            signer,
-            CardChannelAdapter::new(Box::new(ProbeChannel(state.clone()))),
-            || {},
-        );
-        let tap = crate::CardTapAuthorization::from_authorization_for_test(auth, TEST_AUTHENTIKEY);
-        let result = WalletSession::new_card_profile(
-            tap,
+        let wallet = WalletSession::open_card_profile(
             profile.clone(),
             crate::CardModel::SatochipV0_12,
-            key,
+            TEST_AUTHENTIKEY.to_vec(),
+        )
+        .expect("saved profile opens with zero card tap");
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
+        assert_eq!(wallet.confirmed_profile_account().unwrap(), profile);
+
+        let tx = wallet
+            .clone()
+            .import_transaction(three_input_fixture())
+            .expect("offline review");
+        let review = tx.review().expect("review snapshot");
+        tx.confirm(review.transaction_id).expect("confirm review");
+
+        let state = Arc::new(ProbeState::default());
+        let adapter = CardChannelAdapter::new(Box::new(ProbeChannel(state.clone())));
+        let actual = tx.run_with_card_using(
+            review.transaction_id,
+            false,
+            adapter,
+            Some(pin_request(b"1234".to_vec())),
+            Box::new(IgnoreEvents),
+            move |locked, channel, _| {
+                assert_eq!(locked.model(), crate::CardModel::SatochipV0_12);
+                Ok(CardAuthorization::new(signer, channel, || {}))
+            },
         );
-        assert_eq!(result.as_ref().err(), expected.as_ref());
         assert!(state.closed.load(Ordering::SeqCst));
-        if let Ok(wallet) = result {
-            assert_eq!(wallet.confirmed_profile_account().unwrap(), profile);
-            wallet.end_session();
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
+        match expected {
+            Ok(sign_state) => {
+                let snapshot = actual.expect("matching card signs");
+                assert_eq!(snapshot.state, sign_state);
+                assert!(!tx.signed_psbt().unwrap().is_empty());
+            }
+            Err(err) => {
+                assert_eq!(actual.err(), Some(err));
+                assert_eq!(tx.status().unwrap().state, crate::SignState::Rejected);
+                assert_eq!(tx.status().unwrap().progress.completed, 0);
+            }
         }
+        wallet.end_session();
     }
 }
 
 #[test]
 fn saved_keycard_profile_rejects_unknown_identity_and_changed_chain_code() {
     let seed = TestSeedSigner::new();
-    let (original, _) = card_wallet_with_session_pin(&seed, None);
+    let original = wallet_with_card_backend_on_network(
+        &seed,
+        CardBackend::new(TEST_AUTHENTIKEY),
+        Network::Bitcoin,
+    );
     let profile = original.confirmed_profile_account().unwrap();
     original.end_session();
-    for (unknown, changed, expected) in [
-        (false, false, None),
-        (true, false, Some(crate::SessionError::InvalidCardIdentity)),
-        (false, true, Some(crate::SessionError::CardWalletMismatch)),
+
+    assert_eq!(
+        WalletSession::open_card_profile(profile.clone(), crate::CardModel::Keycard4, vec![0; 33],)
+            .err(),
+        Some(crate::SessionError::InvalidCardIdentity)
+    );
+
+    for (changed, expected) in [
+        (false, Ok(crate::SignState::Export)),
+        (true, Err(crate::SessionError::CardWalletMismatch)),
     ] {
         let signer: Arc<dyn Signer> = if changed {
             Arc::new(DecoyAccountSigner {
@@ -520,31 +563,50 @@ fn saved_keycard_profile_rejects_unknown_identity_and_changed_chain_code() {
         } else {
             Arc::new(TestSeedSigner::new())
         };
-        let (state, adapter) = probe_adapter();
-        let pin = PendingCardPin::new_for_model(b"123456".to_vec(), crate::CardModel::Keycard4)
-            .unwrap()
-            .take()
-            .unwrap();
-        let tap = crate::CardTapAuthorization::verified(
-            CardAuthorization::new(signer, adapter, || {}),
-            crate::card_family::CardIdentity::Keycard4 {
-                key: TEST_AUTHENTIKEY,
-                unknown,
-            },
-            pin,
-        );
-        let result = WalletSession::new_card_profile(
-            tap,
+        let wallet = WalletSession::open_card_profile(
             profile.clone(),
             crate::CardModel::Keycard4,
             TEST_AUTHENTIKEY.to_vec(),
+        )
+        .expect("saved keycard profile opens offline");
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
+
+        let tx = wallet
+            .clone()
+            .import_transaction(three_input_fixture())
+            .expect("offline review");
+        let review = tx.review().expect("review snapshot");
+        tx.confirm(review.transaction_id).expect("confirm review");
+
+        let (state, adapter) = probe_adapter();
+        let actual = tx.run_with_card_using(
+            review.transaction_id,
+            false,
+            adapter,
+            Some(
+                PendingCardPin::new_for_model(b"123456".to_vec(), crate::CardModel::Keycard4)
+                    .unwrap(),
+            ),
+            Box::new(IgnoreEvents),
+            move |locked, channel, _| {
+                assert_eq!(locked.model(), crate::CardModel::Keycard4);
+                Ok(CardAuthorization::new(signer, channel, || {}))
+            },
         );
-        assert_eq!(result.as_ref().err(), expected.as_ref());
         assert!(state.closed.load(Ordering::SeqCst));
-        if let Ok(wallet) = result {
-            assert_eq!(wallet.has_card_session_pin(), Ok(true));
-            wallet.end_session();
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
+        match expected {
+            Ok(sign_state) => {
+                assert_eq!(actual.unwrap().state, sign_state);
+                assert!(!tx.signed_psbt().unwrap().is_empty());
+            }
+            Err(err) => {
+                assert_eq!(actual.err(), Some(err));
+                assert_eq!(tx.status().unwrap().state, crate::SignState::Rejected);
+                assert_eq!(tx.status().unwrap().progress.completed, 0);
+            }
         }
+        wallet.end_session();
     }
 }
 
@@ -1294,7 +1356,7 @@ fn install_second_account_fault(
         after_install: Mutex::new(Some(fault)),
     });
     wallet
-        .install_card_authorization_using(adapter, None, move |channel, _, _| {
+        .install_card_authorization_using(adapter, Some(session_pin()), move |channel, _, _| {
             Ok(CardAuthorization::new(signer, channel, || {}))
         })
         .unwrap();
@@ -1325,6 +1387,7 @@ fn account_recheck_timeout_allows_the_same_transaction_to_resume() {
         transaction.status().unwrap().state,
         crate::SignState::Export
     );
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
     assert!(!transaction.signed_psbt().unwrap().is_empty());
 }
 
@@ -1480,6 +1543,7 @@ fn three_input_card_flow_resumes_the_same_transaction_and_preserves_verified_pro
     );
     assert_eq!(transaction.status().unwrap().progress.completed, 3);
     assert_eq!(transaction.status().unwrap().progress.total, 3);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
     assert!(!transaction.signed_psbt().unwrap().is_empty());
     assert!(third_channel.closed.load(Ordering::SeqCst));
 
@@ -2082,7 +2146,7 @@ fn session_pin_is_redacted_and_yields_one_use_copies() {
 }
 
 #[test]
-fn card_wallet_keeps_the_setup_pin_as_session_pin() {
+fn card_wallet_setup_does_not_retain_pin_for_signing() {
     let signer = Arc::new(TestSeedSigner::new());
     let path = bip84_account_path(Network::Signet, 0).expect("account path");
     let fingerprint = signer
@@ -2112,7 +2176,7 @@ fn card_wallet_keeps_the_setup_pin_as_session_pin() {
         channel_state.closed.load(Ordering::SeqCst),
         "setup tap still closes"
     );
-    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
     wallet.forget_card_session_pin();
     assert_eq!(wallet.has_card_session_pin(), Ok(false));
 }
@@ -2323,7 +2387,7 @@ fn unknown_keycard_never_retains_a_pin_even_after_successful_reauthorization() {
             wallet.address(crate::AddressChain::Receive, 0).unwrap(),
             "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
         );
-        assert_eq!(wallet.has_card_session_pin(), Ok(!unknown));
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
         let (_, adapter) = probe_adapter();
         wallet
             .install_card_authorization_using(adapter, Some(session_pin()), |channel, _, locked| {
@@ -3326,4 +3390,275 @@ fn satochip_identity_probe_verifies_without_pin_and_enforces_registration() {
     )
     .expect("verify mismatch probe");
     assert_eq!(mismatch.status(), crate::SatochipIdentityStatus::Mismatch);
+}
+
+#[test]
+fn open_card_profile_reviews_offline_supports_cancel_authorization_and_locks_profile_mutations() {
+    let seed = TestSeedSigner::new();
+    let original = wallet_with_card_backend_on_network(
+        &seed,
+        CardBackend::new(TEST_AUTHENTIKEY),
+        Network::Bitcoin,
+    );
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+
+    for (model, expected_types) in [
+        (
+            crate::CardModel::SatochipV0_12,
+            crate::card_model_info(crate::CardModel::SatochipV0_12).account_types,
+        ),
+        (
+            crate::CardModel::SatochipV0_16,
+            crate::card_model_info(crate::CardModel::SatochipV0_16).account_types,
+        ),
+        (
+            crate::CardModel::Keycard4,
+            crate::card_model_info(crate::CardModel::Keycard4).account_types,
+        ),
+    ] {
+        let wallet =
+            WalletSession::open_card_profile(profile.clone(), model, TEST_AUTHENTIKEY.to_vec())
+                .expect("zero-tap card profile open");
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
+        assert_eq!(wallet.snapshot().unwrap().account_types, expected_types);
+        assert_eq!(
+            wallet.change_account(1),
+            Err(crate::SessionError::InvalidState)
+        );
+        assert_eq!(
+            wallet.change_account_type(0, crate::AccountType::P2pkh),
+            Err(crate::SessionError::InvalidState)
+        );
+        let tx = wallet
+            .clone()
+            .import_transaction(three_input_fixture())
+            .expect("offline PSBT review");
+        let review = tx.review().expect("review snapshot");
+        assert_eq!(tx.status().unwrap().state, crate::SignState::Review);
+        assert_eq!(
+            tx.confirm(review.transaction_id).unwrap().state,
+            crate::SignState::Authorizing
+        );
+        assert_eq!(
+            tx.cancel_authorization(review.transaction_id)
+                .unwrap()
+                .state,
+            crate::SignState::Review
+        );
+        assert_eq!(
+            tx.confirm(review.transaction_id).unwrap().state,
+            crate::SignState::Authorizing
+        );
+        tx.discard_review().unwrap();
+        wallet.end_session();
+    }
+}
+
+#[test]
+fn card_session_pin_burns_on_export_and_resumes_only_same_interrupted_transaction() {
+    let seed = TestSeedSigner::new();
+    let original = wallet_with_card_backend_on_network(
+        &seed,
+        CardBackend::new(TEST_AUTHENTIKEY),
+        Network::Bitcoin,
+    );
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+
+    let wallet = WalletSession::open_card_profile(
+        profile,
+        crate::CardModel::SatochipV0_16,
+        TEST_AUTHENTIKEY.to_vec(),
+    )
+    .expect("open card profile");
+
+    // 1. Interrupt on input 1 -> retains tx-scoped PIN for this transaction only.
+    let tx1 = wallet
+        .clone()
+        .import_transaction(three_input_fixture())
+        .expect("tx1");
+    let id1 = tx1.review().unwrap().transaction_id;
+    tx1.confirm(id1).unwrap();
+    let interrupted_signer = Arc::new(TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    }));
+    let (ch1, ad1) = probe_adapter();
+    let snap1 = tx1
+        .run_with_card_using(
+            id1,
+            false,
+            ad1,
+            Some(pin_request(b"1234".to_vec())),
+            Box::new(IgnoreEvents),
+            move |_, channel, _| Ok(CardAuthorization::new(interrupted_signer, channel, || {})),
+        )
+        .expect("interrupted tx1");
+    assert_eq!(snap1.state, crate::SignState::Interrupted);
+    assert_eq!(snap1.progress.completed, 1);
+    assert!(ch1.closed.load(Ordering::SeqCst));
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+    assert_eq!(
+        tx1.cancel_authorization(id1),
+        Err(crate::SessionError::InvalidState)
+    );
+
+    // Step 3 recheck Timeout during resume keeps tx-scoped PIN, then clean resume finishes and burns PIN.
+    let (_, timeout_ad) = probe_adapter();
+    let timeout_signer = Arc::new(SecondAccountRead {
+        seed: TestSeedSigner::new(),
+        reads: std::sync::atomic::AtomicUsize::new(1),
+        after_install: Mutex::new(Some(Box::new(|_| Err(SignerError::Timeout)))),
+    });
+    let snap2 = tx1
+        .run_with_card_using(
+            id1,
+            true,
+            timeout_ad,
+            None,
+            Box::new(IgnoreEvents),
+            move |_, channel, _| Ok(CardAuthorization::new(timeout_signer, channel, || {})),
+        )
+        .expect("timeout during recheck keeps interrupted");
+    assert_eq!(snap2.state, crate::SignState::Interrupted);
+    assert_eq!(snap2.progress.completed, 1);
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+
+    let (_, complete_ad) = probe_adapter();
+    let honest = Arc::new(TestSeedSigner::new());
+    let snap3 = tx1
+        .run_with_card_using(
+            id1,
+            true,
+            complete_ad,
+            None,
+            Box::new(IgnoreEvents),
+            move |_, channel, _| Ok(CardAuthorization::new(honest, channel, || {})),
+        )
+        .expect("final resume completes tx1");
+    assert_eq!(snap3.state, crate::SignState::Export);
+    assert_eq!(snap3.progress.completed, 3);
+    assert!(!tx1.signed_psbt().unwrap().is_empty());
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+
+    // 2. Even if interrupted on an unverified input and user imports a new tx, old tx PIN is erased.
+    let tx2 = wallet
+        .clone()
+        .import_transaction(three_input_fixture())
+        .expect("repeated check or new tx import clears prior pin");
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+    let _ = tx2;
+    wallet.end_session();
+}
+
+#[test]
+fn interrupted_tx_scoped_pin_is_burned_on_wallet_mismatch_and_rejected_by_new_tx() {
+    let seed = TestSeedSigner::new();
+    let original = wallet_with_card_backend_on_network(
+        &seed,
+        CardBackend::new(TEST_AUTHENTIKEY),
+        Network::Bitcoin,
+    );
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+
+    let wallet = WalletSession::open_card_profile(
+        profile,
+        crate::CardModel::SatochipV0_12,
+        TEST_AUTHENTIKEY.to_vec(),
+    )
+    .expect("open card profile");
+    let tx = wallet
+        .clone()
+        .import_transaction(three_input_fixture())
+        .expect("tx");
+    let id = tx.review().unwrap().transaction_id;
+    tx.confirm(id).unwrap();
+
+    // First tap interrupts on input 1 -> tx-scoped PIN kept.
+    let interrupted = Arc::new(TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    }));
+    let (_, ad1) = probe_adapter();
+    let snap = tx
+        .run_with_card_using(
+            id,
+            false,
+            ad1,
+            Some(pin_request(b"1234".to_vec())),
+            Box::new(IgnoreEvents),
+            move |_, channel, _| Ok(CardAuthorization::new(interrupted, channel, || {})),
+        )
+        .unwrap();
+    assert_eq!(snap.state, crate::SignState::Interrupted);
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
+
+    // Resume with wrong-wallet decoy card -> rejects and erases tx-scoped PIN immediately.
+    let decoy = Arc::new(DecoyAccountSigner {
+        inner: TestSeedSigner::new(),
+        decoy: TestSeedSigner::with_passphrase(b"coerced"),
+        lie: AccountLie::ChainCode,
+    });
+    let (ch2, ad2) = probe_adapter();
+    assert_eq!(
+        tx.run_with_card_using(
+            id,
+            true,
+            ad2,
+            None,
+            Box::new(IgnoreEvents),
+            move |_, channel, _| Ok(CardAuthorization::new(decoy, channel, || {})),
+        )
+        .err(),
+        Some(crate::SessionError::CardWalletMismatch)
+    );
+    assert!(ch2.closed.load(Ordering::SeqCst));
+    assert_eq!(tx.status().unwrap().state, crate::SignState::Rejected);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
+    wallet.end_session();
+}
+
+#[test]
+fn one_tap_card_signing_stops_before_pin_on_wrong_satochip_card() {
+    let seed = TestSeedSigner::new();
+    let original = wallet_with_card_backend_on_network(
+        &seed,
+        CardBackend::new(TEST_AUTHENTIKEY),
+        Network::Bitcoin,
+    );
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+
+    for (model, presented) in [
+        (crate::CardModel::SatochipV0_12, PresentedCard::V0_12),
+        (crate::CardModel::SatochipV0_16, PresentedCard::V0_16),
+    ] {
+        let wallet = WalletSession::open_card_profile(
+            profile.clone(),
+            model,
+            foreign_authentikey().to_vec(),
+        )
+        .expect("saved profile");
+        let tx = wallet
+            .clone()
+            .import_transaction(three_input_fixture())
+            .expect("tx");
+        let id = tx.review().unwrap().transaction_id;
+        tx.confirm(id).unwrap();
+
+        let (state, adapter) = recording_card(presented);
+        let pin = pin_request(b"1234".to_vec());
+        assert_eq!(
+            tx.sign_with_card(id, adapter, pin.clone(), Box::new(IgnoreEvents)),
+            Err(crate::SessionError::InvalidCardIdentity)
+        );
+        assert!(!state.sent_pin(), "{model:?} must stop before PIN APDU");
+        assert!(state.closed.load(Ordering::SeqCst));
+        assert!(pin.take().is_err());
+        assert_eq!(wallet.has_card_session_pin(), Ok(false));
+        assert_eq!(tx.status().unwrap().state, crate::SignState::Authorizing);
+        wallet.end_session();
+    }
 }

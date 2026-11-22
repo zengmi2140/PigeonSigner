@@ -399,3 +399,168 @@ fn import_rejection_and_empty_plans() {
         wallet.public_key(Chain::Change, 1).expect("key")
     );
 }
+
+struct ChainCodeFlippedSigner(TestSeedSigner);
+
+impl Signer for ChainCodeFlippedSigner {
+    fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+
+    fn get_account(&self, path: &DerivationPath) -> Result<AccountInfo, SignerError> {
+        let mut account = self.0.get_account(path)?;
+        account.chain_code[0] ^= 0x01;
+        Ok(account)
+    }
+
+    fn sign(
+        &self,
+        _: &SigningPlan,
+        _: &dyn SignProgressListener,
+        _: &CancellationToken,
+    ) -> Result<SignOutcome, SignerError> {
+        panic!("signing must not start after chain-code mismatch");
+    }
+}
+
+#[test]
+fn review_first_confirm_binds_plan_and_cancel_authorization_returns_to_review() {
+    use oms_core::{AccountType, CurrentWallet, Network};
+
+    let seed = TestSeedSigner::new();
+    let reference = current_wallet(&seed);
+    let exported = reference.export_account().expect("export");
+    let mfp = exported
+        .fingerprint
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<String>();
+    let public_wallet = CurrentWallet::from_public_account(
+        Network::Signet,
+        AccountType::P2wpkh,
+        &exported.origin,
+        &mfp,
+        &exported.xpub,
+        None,
+    )
+    .expect("single-sig public account");
+
+    let mut flow = Flow::new(public_wallet.clone());
+    flow.import(&wallet_psbt_bytes(&public_wallet, 2))
+        .expect("offline review succeeds without signer");
+    assert_eq!(flow.state(), &FlowState::Review);
+    assert!(flow.signing_plan().is_none());
+    assert_eq!(
+        flow.authorize(&seed),
+        Err(FlowError::InvalidTransition(FlowState::Review))
+    );
+
+    flow.confirm().expect("confirm binds signing plan");
+    assert_eq!(flow.state(), &FlowState::Authorizing);
+    assert_eq!(
+        flow.signing_plan().expect("locked signing plan"),
+        flow.transaction().expect("reviewed").plan()
+    );
+
+    flow.cancel_authorization()
+        .expect("cancel before signing returns to review");
+    assert_eq!(flow.state(), &FlowState::Review);
+    assert!(flow.signing_plan().is_none());
+
+    flow.confirm().expect("re-confirm binds plan");
+    let duress = ChainCodeFlippedSigner(TestSeedSigner::new());
+    assert_eq!(
+        flow.authorize(&duress),
+        Err(FlowError::Wallet(WalletError::BackendAccountMismatch))
+    );
+    assert_eq!(flow.state(), &FlowState::Authorizing);
+    assert!(flow.verified_signatures().is_empty());
+
+    flow.authorize(&seed).expect("matching backend");
+    flow.sign(&seed, &CancellationToken::new()).expect("sign");
+    assert_eq!(flow.state(), &FlowState::Export);
+    assert!(flow.signing_plan().is_none());
+    assert!(!flow.signed_psbt().expect("export").is_empty());
+}
+
+#[test]
+fn public_p2wsh_multisig_reviews_offline_and_blocks_cancel_after_partial_interrupt() {
+    use oms_core::{AccountType, CurrentWallet, Network};
+
+    let core_json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/multisig-core.json"
+    ))
+    .expect("multisig-core.json");
+    let sparrow_json: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/psbt/multisig-sparrow.json"
+    ))
+    .expect("multisig-sparrow.json");
+    let case = core_json["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| c["type"] == "p2wsh")
+        .expect("p2wsh case");
+    let export = sparrow_json["cases"]
+        .as_array()
+        .expect("sparrow cases")
+        .iter()
+        .find(|c| c["type"] == "p2wsh")
+        .expect("p2wsh sparrow case");
+
+    let seed = TestSeedSigner::new();
+    let fp = oms_core::read_master_fingerprint(&seed).expect("fp");
+    let live = CurrentWallet::establish_typed(&seed, fp, Network::Regtest, 0, AccountType::P2wsh)
+        .expect("p2wsh");
+    let exported = live.export_account().expect("export");
+    let mfp = exported
+        .fingerprint
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<String>();
+    let public_multisig = CurrentWallet::from_public_account(
+        Network::Regtest,
+        AccountType::P2wsh,
+        &exported.origin,
+        &mfp,
+        &exported.xpub,
+        Some(export["policy"].as_str().expect("policy")),
+    )
+    .expect("confirmed public multisig");
+
+    let psbt: bitcoin::Psbt = case["psbt"].as_str().expect("psbt").parse().expect("psbt");
+    let mut flow = Flow::new(public_multisig);
+    flow.import(&psbt.serialize())
+        .expect("offline p2wsh review");
+    assert_eq!(flow.state(), &FlowState::Review);
+    assert!(flow.signing_plan().is_none());
+
+    let failing = TestSeedSigner::new().with_faults(Faults {
+        interrupt_at: Some((1, InterruptReason::Disconnected)),
+        ..Faults::default()
+    });
+    flow.confirm().expect("confirm");
+    assert!(flow.signing_plan().is_some());
+    flow.authorize(&failing).expect("authorize");
+    flow.sign(&failing, &CancellationToken::new())
+        .expect("interrupt after first input");
+    assert!(matches!(
+        flow.state(),
+        FlowState::Interrupted(InterruptReason::Disconnected)
+    ));
+    assert_eq!(verified_ids(&flow), [0]);
+    assert!(matches!(
+        flow.cancel_authorization(),
+        Err(FlowError::InvalidTransition(_))
+    ));
+
+    flow.resume().expect("resume");
+    assert!(matches!(
+        flow.cancel_authorization(),
+        Err(FlowError::InvalidTransition(FlowState::Authorizing))
+    ));
+    flow.authorize(&seed).expect("re-authorize");
+    flow.sign(&seed, &CancellationToken::new()).expect("finish");
+    assert_eq!(flow.state(), &FlowState::Export);
+    assert!(flow.signing_plan().is_none());
+}

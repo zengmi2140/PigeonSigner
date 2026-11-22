@@ -540,8 +540,9 @@ open class MainActivity : ComponentActivity() {
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
             SessionAction.PROFILE_SEED -> session.beginImport()
+            SessionAction.PROFILE_CARD -> session.openSavedCardProfile()
             SessionAction.ADD_SEED -> session.beginSeedEnrollment()
-            SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD, SessionAction.PROFILE_CARD -> session.beginCardSign(explicitModel)
+            SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
                 else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()

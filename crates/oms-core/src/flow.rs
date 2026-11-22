@@ -219,6 +219,7 @@ pub struct Flow {
     wallet: CurrentWallet,
     state: FlowState,
     transaction: Option<ReviewedTransaction>,
+    confirmed_plan: Option<SigningPlan>,
     verified: BTreeMap<u32, Signature>,
     discarded: usize,
 }
@@ -229,6 +230,7 @@ impl Flow {
             wallet,
             state: FlowState::Import,
             transaction: None,
+            confirmed_plan: None,
             verified: BTreeMap::new(),
             discarded: 0,
         }
@@ -244,6 +246,18 @@ impl Flow {
 
     pub fn transaction(&self) -> Option<&ReviewedTransaction> {
         self.transaction.as_ref()
+    }
+
+    /// Signing plan locked upon review confirmation while authorization or signing is active.
+    pub fn signing_plan(&self) -> Option<&SigningPlan> {
+        if matches!(
+            self.state,
+            FlowState::Authorizing | FlowState::Signing | FlowState::Interrupted(_)
+        ) {
+            self.confirmed_plan.as_ref()
+        } else {
+            None
+        }
     }
 
     /// Signatures that passed verification, keyed by item id; DER, low-S.
@@ -307,10 +321,28 @@ impl Flow {
         Ok(())
     }
 
-    /// The user confirmed the review; control passes to the backend.
+    /// The user confirmed the review; the signing plan is bound and control passes to the backend.
     pub fn confirm(&mut self) -> Result<(), FlowError> {
         self.require(&FlowState::Review)?;
+        let plan = self
+            .transaction
+            .as_ref()
+            .ok_or_else(|| FlowError::InvalidTransition(self.state.clone()))?
+            .plan
+            .clone();
+        self.confirmed_plan = Some(plan);
         self.state = FlowState::Authorizing;
+        Ok(())
+    }
+
+    /// Returns to `Review` before any verified signature is recorded.
+    pub fn cancel_authorization(&mut self) -> Result<(), FlowError> {
+        self.require(&FlowState::Authorizing)?;
+        if !self.verified.is_empty() {
+            return Err(FlowError::InvalidTransition(self.state.clone()));
+        }
+        self.confirmed_plan = None;
+        self.state = FlowState::Review;
         Ok(())
     }
 
@@ -348,32 +380,29 @@ impl Flow {
         observer: Option<&dyn VerifiedProgressObserver>,
     ) -> Result<(), FlowError> {
         self.require(&FlowState::Signing)?;
-        let pending: Vec<SigningItem> = self
-            .transaction
+        let confirmed = self
+            .confirmed_plan
             .as_ref()
-            .map(|tx| {
-                tx.plan
-                    .items()
-                    .iter()
-                    .filter(|item| !self.verified.contains_key(&item.id))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
+            .ok_or_else(|| FlowError::InvalidTransition(self.state.clone()))?;
+        let pending: Vec<SigningItem> = confirmed
+            .items()
+            .iter()
+            .filter(|item| !self.verified.contains_key(&item.id))
+            .cloned()
+            .collect();
+        let total = confirmed.items().len();
         let Ok(plan) = SigningPlan::new(pending) else {
+            self.confirmed_plan = None;
             self.state = FlowState::Export;
             return Ok(());
         };
-        let total = self
-            .transaction
-            .as_ref()
-            .map_or(0, |tx| tx.plan.items().len());
         let collector = Collector::new(&plan, cancel, observer, self.verified.len(), total);
         let outcome = signer.sign(&plan, &collector, cancel);
         let collected = collector.finish();
         self.discarded += collected.discarded;
         if cancel.is_cancelled() {
             self.discarded += collected.verified.len();
+            self.confirmed_plan = None;
             self.state = FlowState::Closed;
             return Ok(());
         }
@@ -395,6 +424,12 @@ impl Flow {
             (None, Err(SignerError::Timeout)) => FlowState::Interrupted(InterruptReason::Timeout),
             (None, Err(error)) => FlowState::Rejected(Rejection::Backend(error)),
         };
+        if !matches!(
+            self.state,
+            FlowState::Authorizing | FlowState::Signing | FlowState::Interrupted(_)
+        ) {
+            self.confirmed_plan = None;
+        }
         Ok(())
     }
 
@@ -461,6 +496,7 @@ impl Flow {
 
     /// Cancel, export done or rejection acknowledged; valid from any state.
     pub fn close(&mut self) {
+        self.confirmed_plan = None;
         self.state = FlowState::Closed;
     }
 

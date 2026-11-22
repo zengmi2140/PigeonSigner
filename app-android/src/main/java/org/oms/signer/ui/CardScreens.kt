@@ -431,12 +431,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             Page(centerBody = true, foot = {
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
                 HintCard(summary,
-                    details = details + "本次使用期间已验证过 PIN 码：手机会先核对是否为同一张卡，确认无误后自动完成验证；若卡片拒绝则会清除并要求重输。",
+                    details = details + "当前中断交易已验证过 PIN 码，仅本次续签可免重输：手机会先核对是否为同一张卡，确认无误后自动验证；签完或失败后立即清除。",
                     fontSize = 15.sp)
             }) {
                 TapWaiting("", title = "重新贴卡", placement = CardTapPlacement.READY,
-                    instruction = "贴回已核对的同一张卡即可自动验证。")
-                Tiny("本次使用期间无需重新输入 PIN 码。", center = true)
+                    instruction = "贴回已核对的同一张卡即可继续签名。")
+                Tiny("本次继续签名无需重新输入 PIN 码（签完即清除）。", center = true)
                 Context()
             }
         }

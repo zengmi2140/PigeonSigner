@@ -19,6 +19,7 @@ pub(crate) struct WalletState {
     pub wallet: CurrentWallet,
     pub active: Option<oms_signer_api::CancellationToken>,
     pub running: bool,
+    pub(crate) profile_locked: bool,
     pub(crate) tx_guard: SessionTxGuard,
 }
 

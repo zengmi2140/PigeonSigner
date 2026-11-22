@@ -2339,5 +2339,89 @@ fn probe_open_channel_leaves_channel_open_on_missing_applet_and_detects_blank_an
     assert_eq!(blank_card.commands().len(), 2);
 }
 
+#[test]
+fn open_locked_channel_rejects_mismatch_with_zero_pin_and_unlocks_on_match() {
+    let mut wrong_authentikey: [u8; 33] =
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+            .try_into()
+            .expect("compressed Authentikey");
+    wrong_authentikey[32] ^= 0x01;
+    let wrong_identity = crate::ConfirmedCardIdentity::from_trusted_authentikey(&wrong_authentikey)
+        .expect("valid test point or next tweak");
+    let wrong_channel = Arc::new(FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+    ]));
+    let mut random = test_handshake_random();
+    let result = crate::SatochipSigner::open_locked_channel_with_random(
+        wrong_channel.clone(),
+        wrong_identity,
+        &mut random,
+    );
+    assert!(result.is_err());
+    assert!(!wrong_channel.is_connected());
+    assert_eq!(wrong_channel.close_count(), 1);
+    assert_eq!(
+        wrong_channel.commands().len(),
+        3,
+        "only SELECT, GET_STATUS, and INIT_SECURE_CHANNEL may be sent before rejecting mismatch"
+    );
+
+    // Dropping an un-unlocked VerifiedSatochipChannel closes the card channel.
+    let expected: [u8; 33] =
+        signer_vector_bytes(&["identity", "authentikey_public_key_compressed"])
+            .try_into()
+            .expect("compressed Authentikey");
+    let identity = crate::ConfirmedCardIdentity::from_trusted_authentikey(&expected)
+        .expect("valid Authentikey");
+    let drop_channel = Arc::new(FakeChannel::new(vec![
+        Ok(with_status(Vec::new(), 0x9000)),
+        Ok(with_status(
+            signer_vector_bytes(&["status", "response_data_supported_profile"]),
+            0x9000,
+        )),
+        Ok(with_status(
+            vector_bytes(&["handshake", "response_payload"]),
+            0x9000,
+        )),
+    ]));
+    let mut random = test_handshake_random();
+    let verified = crate::SatochipSigner::open_locked_channel_with_random(
+        drop_channel.clone(),
+        identity,
+        &mut random,
+    )
+    .expect("verified handshake");
+    assert!(drop_channel.is_connected());
+    drop(verified);
+    assert!(!drop_channel.is_connected());
+    assert_eq!(drop_channel.close_count(), 1);
+    assert_eq!(drop_channel.commands().len(), 3, "no PIN sent on drop");
+
+    // Matched handshake followed by explicit unlock succeeds cleanly.
+    let ok_identity = crate::ConfirmedCardIdentity::from_trusted_authentikey(&expected)
+        .expect("valid Authentikey");
+    let ok_channel = Arc::new(FakeChannel::new(authorized_responses(vec![])));
+    let mut random = test_handshake_random();
+    let verified = crate::SatochipSigner::open_locked_channel_with_random(
+        ok_channel.clone(),
+        ok_identity,
+        &mut random,
+    )
+    .expect("verified handshake");
+    let signer = crate::SatochipSigner::unlock_channel(verified, synthetic_pin())
+        .expect("unlock with verified channel");
+    assert_eq!(ok_channel.commands().len(), 4);
+    signer.end_session();
+    assert!(!ok_channel.is_connected());
+}
+
 #[path = "tests_v016.rs"]
 mod v016;

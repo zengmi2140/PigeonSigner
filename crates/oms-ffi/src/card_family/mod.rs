@@ -46,15 +46,6 @@ impl CardIdentity {
             Self::Satochip { unknown, .. } | Self::Keycard4 { unknown, .. } => !unknown,
         }
     }
-
-    pub(crate) fn matches_registered(self, model: CardModel, expected: &[u8]) -> bool {
-        self.retains_pin()
-            && self.model() == model
-            && match self {
-                Self::Satochip { authentikey, .. } => authentikey.as_slice() == expected,
-                Self::Keycard4 { key, .. } => key.as_slice() == expected,
-            }
-    }
 }
 
 /// PIN format for a named card model.
@@ -87,6 +78,35 @@ pub(crate) fn authorize_first_use(
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 | CardModel::Keycard4 => {
             channel.close();
             Err(SessionError::InvalidState)
+        }
+    }
+}
+
+/// Reconstructs a locked registered identity from persisted public card metadata without tapping.
+pub(crate) fn registered_identity(
+    model: CardModel,
+    expected: &[u8],
+) -> Result<CardIdentity, SessionError> {
+    let key = <[u8; 33]>::try_from(expected).map_err(|_| SessionError::InvalidCardIdentity)?;
+    match model {
+        CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
+            let profile =
+                satochip::backend_profile(model).map_err(|_| SessionError::InvalidCardIdentity)?;
+            oms_signer_satochip::encode_identity_backup(profile, &key)
+                .map_err(|_| SessionError::InvalidCardIdentity)?;
+            Ok(CardIdentity::Satochip {
+                model,
+                authentikey: key,
+                unknown: false,
+            })
+        }
+        CardModel::Keycard4 => {
+            oms_signer_keycard::encode_identity_backup(&key)
+                .map_err(|_| SessionError::InvalidCardIdentity)?;
+            Ok(CardIdentity::Keycard4 {
+                key,
+                unknown: false,
+            })
         }
     }
 }

@@ -402,8 +402,8 @@ pub(crate) fn authorize_first_use(
     ))
 }
 
-/// Later taps: the locked identity is rebuilt before a one-use PIN copy is
-/// made, and the handshake is checked against it before that copy is sent.
+/// Later taps: Step ① verifies the card profile and handshake against the locked
+/// Authentikey before any one-use PIN copy is made, then Step ② sends `VERIFY_PIN` once.
 pub(crate) fn authorize_locked(
     model: CardModel,
     authentikey: &[u8; 33],
@@ -419,14 +419,34 @@ pub(crate) fn authorize_locked(
             return Err(map_card_error(error));
         }
     };
+    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
+    let verified = match SatochipSigner::open_locked_channel(signer_channel, identity) {
+        Ok(verified) => verified,
+        Err(error) => {
+            channel.close();
+            return Err(map_locked_authorization_error(error));
+        }
+    };
     let secret = match secret_pin(pin) {
         Ok(secret) => secret,
         Err(error) => {
+            drop(verified);
             channel.close();
             return Err(error);
         }
     };
-    authorize_card(channel, secret, identity)
+    let signer = match SatochipSigner::unlock_channel(verified, secret) {
+        Ok(signer) => Arc::new(signer),
+        Err(error) => {
+            channel.close();
+            return Err(map_card_error(error));
+        }
+    };
+    let signer_for_close = Arc::clone(&signer);
+    let signer: Arc<dyn Signer> = signer;
+    Ok(CardAuthorization::new(signer, channel, move || {
+        signer_for_close.end_session();
+    }))
 }
 
 /// Satochip PIN length, the same for 0.12 and 0.16.
@@ -471,26 +491,6 @@ pub(crate) fn model_info(model: CardModel) -> CardModelInfo {
 pub(crate) fn secret_pin(pin: &SessionPin) -> Result<SecretPin, SessionError> {
     let mut copy = pin.one_use_copy();
     SecretPin::new(std::mem::take(&mut *copy)).map_err(|_| SessionError::InvalidPin)
-}
-
-fn authorize_card(
-    channel: Arc<CardChannelAdapter>,
-    pin: SecretPin,
-    identity: ConfirmedCardIdentity,
-) -> Result<Arc<CardAuthorization>, SessionError> {
-    let signer_channel: Arc<dyn SignerCardChannel> = channel.clone();
-    let signer = match SatochipSigner::authorize(signer_channel, pin, identity) {
-        Ok(signer) => Arc::new(signer),
-        Err(error) => {
-            channel.close();
-            return Err(map_locked_authorization_error(error));
-        }
-    };
-    let signer_for_close = Arc::clone(&signer);
-    let signer: Arc<dyn Signer> = signer;
-    Ok(CardAuthorization::new(signer, channel, move || {
-        signer_for_close.end_session();
-    }))
 }
 
 fn authorize_card_first_use(

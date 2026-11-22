@@ -1088,11 +1088,19 @@ external fun uniffi_oms_ffi_checksum_method_transaction_review(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_cancel(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_cancel_authorization(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_confirm(
+): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_discard_review(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_resume(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_resume_with_card(
+): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_sign(
+): Int
+external fun uniffi_oms_ffi_checksum_method_transaction_sign_with_card(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_signed_psbt(
 ): Int
@@ -1200,7 +1208,7 @@ external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_candidat
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_walletsession_new_card_profile(
+external fun uniffi_oms_ffi_checksum_constructor_walletsession_open_card_profile(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardchannel_transmit(
 ): Int
@@ -1691,12 +1699,20 @@ external fun uniffi_oms_ffi_fn_method_transaction_review(`ptr`: Long,uniffi_out_
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_cancel_authorization(`ptr`: Long,`expectedId`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_transaction_confirm(`ptr`: Long,`expectedId`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_discard_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_transaction_resume(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_resume_with_card(`ptr`: Long,`expectedId`: Long,`channel`: Long,`pin`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_sign(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_transaction_sign_with_card(`ptr`: Long,`expectedId`: Long,`channel`: Long,`pin`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_signed_psbt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1709,7 +1725,7 @@ external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_candidate(`aut
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_from_authorization(`authorization`: Long,`fingerprint`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_constructor_walletsession_new_card_profile(`tap`: Long,`account`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_constructor_walletsession_open_card_profile(`account`: RustBuffer.ByValue,`model`: RustBuffer.ByValue,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_walletsession_confirmed_profile_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -2421,13 +2437,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_transaction_cancel() != 56061) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_cancel_authorization() != 37393) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_confirm() != 57791) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_discard_review() != 52502) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_resume() != 54670) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_resume_with_card() != 38983) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_sign() != 48424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_sign_with_card() != 64892) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_signed_psbt() != 1634) {
@@ -2589,7 +2617,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card_from_authorization() != 30767) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_new_card_profile() != 7358) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_walletsession_open_card_profile() != 62609) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardchannel_transmit() != 16213) {
@@ -10965,6 +10993,16 @@ public interface TransactionInterface {
     fun `cancel`()
 
     /**
+     * Cancels backend authorization before any signature is verified and returns to `Review`.
+     */
+    fun `cancelAuthorization`(`expectedId`: kotlin.ULong): SignSnapshot
+
+    /**
+     * Confirms the reviewed transaction and binds its `SigningPlan` prior to backend authorization.
+     */
+    fun `confirm`(`expectedId`: kotlin.ULong): SignSnapshot
+
+    /**
      * Discard a review/export without ending the seed session.
      */
     fun `discardReview`()
@@ -10972,9 +11010,21 @@ public interface TransactionInterface {
     fun `resume`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
 
     /**
+     * Single-tap card resume after `Interrupted`: uses either the supplied PIN or the
+     * transaction-scoped resume PIN retained from an interrupted tap of this exact transaction.
+     */
+    fun `resumeWithCard`(`expectedId`: kotlin.ULong, `channel`: CardChannelAdapter, `pin`: PendingCardPin?, `observer`: TransactionObserver): SignSnapshot
+
+    /**
      * Blocking worker call; Kotlin must invoke off its UI thread.
      */
     fun `sign`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
+
+    /**
+     * Single-tap card signing after `confirm`: ① handshake -> ② single PIN -> ③ capability
+     * check + single `get_account` comparison -> ④ per-item signing + verification.
+     */
+    fun `signWithCard`(`expectedId`: kotlin.ULong, `channel`: CardChannelAdapter, `pin`: PendingCardPin, `observer`: TransactionObserver): SignSnapshot
 
     fun `signedPsbt`(): kotlin.ByteArray
 
@@ -11108,6 +11158,40 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
 
 
     /**
+     * Cancels backend authorization before any signature is verified and returns to `Review`.
+     */
+    @Throws(SessionException::class)override fun `cancelAuthorization`(`expectedId`: kotlin.ULong): SignSnapshot {
+            return FfiConverterTypeSignSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_cancel_authorization(
+        it,
+        FfiConverterULong.lower(`expectedId`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Confirms the reviewed transaction and binds its `SigningPlan` prior to backend authorization.
+     */
+    @Throws(SessionException::class)override fun `confirm`(`expectedId`: kotlin.ULong): SignSnapshot {
+            return FfiConverterTypeSignSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_confirm(
+        it,
+        FfiConverterULong.lower(`expectedId`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
      * Discard a review/export without ending the seed session.
      */
     @Throws(SessionException::class)override fun `discardReview`()
@@ -11137,6 +11221,24 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
 
 
     /**
+     * Single-tap card resume after `Interrupted`: uses either the supplied PIN or the
+     * transaction-scoped resume PIN retained from an interrupted tap of this exact transaction.
+     */
+    @Throws(SessionException::class)override fun `resumeWithCard`(`expectedId`: kotlin.ULong, `channel`: CardChannelAdapter, `pin`: PendingCardPin?, `observer`: TransactionObserver): SignSnapshot {
+            return FfiConverterTypeSignSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_resume_with_card(
+        it,
+        FfiConverterULong.lower(`expectedId`),FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterOptionalTypePendingCardPin.lower(`pin`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
      * Blocking worker call; Kotlin must invoke off its UI thread.
      */
     @Throws(SessionException::class)override fun `sign`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
@@ -11149,6 +11251,24 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
 }
     }
 
+
+
+
+    /**
+     * Single-tap card signing after `confirm`: ① handshake -> ② single PIN -> ③ capability
+     * check + single `get_account` comparison -> ④ per-item signing + verification.
+     */
+    @Throws(SessionException::class)override fun `signWithCard`(`expectedId`: kotlin.ULong, `channel`: CardChannelAdapter, `pin`: PendingCardPin, `observer`: TransactionObserver): SignSnapshot {
+            return FfiConverterTypeSignSnapshot.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_transaction_sign_with_card(
+        it,
+        FfiConverterULong.lower(`expectedId`),FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypePendingCardPin.lower(`pin`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
+}
+    }
+    )
+    }
 
 
 
@@ -11806,12 +11926,17 @@ open class WalletSession: Disposable, AutoCloseable, WalletSessionInterface
 
 
 
-    @Throws(SessionException::class) fun `newCardProfile`(`tap`: CardTapAuthorization, `account`: PublicWalletAccount, `model`: CardModel, `expectedIdentity`: kotlin.ByteArray): WalletSession {
+    /**
+     * Opens a saved registered card profile with no card tap or PIN.
+     * The card's locked identity and complete account are re-verified on the
+     * single signing tap after transaction review is confirmed.
+     */
+    @Throws(SessionException::class) fun `openCardProfile`(`account`: PublicWalletAccount, `model`: CardModel, `expectedIdentity`: kotlin.ByteArray): WalletSession {
             return FfiConverterTypeWalletSession.lift(
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_new_card_profile(
+    UniffiLib.uniffi_oms_ffi_fn_constructor_walletsession_open_card_profile(
 
-        FfiConverterTypeCardTapAuthorization.lower(`tap`),FfiConverterTypePublicWalletAccount.lower(`account`),FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`expectedIdentity`),_status)
+        FfiConverterTypePublicWalletAccount.lower(`account`),FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`expectedIdentity`),_status)
 }
     )
     }
@@ -16037,6 +16162,7 @@ public object FfiConverterTypeSessionError : FfiConverterRustBuffer<SessionExcep
 enum class SignState {
 
     REVIEW,
+    AUTHORIZING,
     SIGNING,
     INTERRUPTED,
     EXPORT,

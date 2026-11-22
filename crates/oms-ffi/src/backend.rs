@@ -146,13 +146,19 @@ impl RevokedAuthorization {
     }
 }
 
+struct ScopedSessionPin {
+    pin: Arc<SessionPin>,
+    tx_revision: Option<u64>,
+}
+
 pub(crate) struct CardBackend {
     pub(crate) identity: CardIdentity,
     generation: Arc<AtomicU64>,
     authorization: Mutex<AuthorizationState>,
     // Shared rather than copied so a tap borrows the PIN without duplicating
     // its bytes before the card family has rebuilt the locked identity.
-    session_pin: Mutex<Option<Arc<SessionPin>>>,
+    // A signing-resume PIN also binds strictly to the interrupted transaction revision.
+    session_pin: Mutex<Option<ScopedSessionPin>>,
 }
 
 impl CardBackend {
@@ -190,26 +196,69 @@ impl CardBackend {
     }
 
     pub(crate) fn locked(identity: CardIdentity, session_pin: Option<SessionPin>) -> Arc<Self> {
+        let scoped = session_pin
+            .filter(|_| identity.retains_pin())
+            .map(|pin| ScopedSessionPin {
+                pin: Arc::new(pin),
+                tx_revision: None,
+            });
         Arc::new(Self {
             identity,
             generation: Arc::new(AtomicU64::new(0)),
             authorization: Mutex::new(AuthorizationState::default()),
-            session_pin: Mutex::new(session_pin.map(Arc::new)),
+            session_pin: Mutex::new(scoped),
         })
     }
 
-    /// The session PIN for exactly one tap. Forgetting the session PIN does not
-    /// recall it from a tap already in progress.
+    /// The session PIN for non-signing card operations (e.g. account switching).
     pub(crate) fn session_pin(&self) -> Result<Arc<SessionPin>, SessionError> {
         self.session_pin
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_ref()
+            .map(|entry| Arc::clone(&entry.pin))
             .ok_or(SessionError::CardAuthorizationRequired)
     }
 
+    /// The session PIN bound exclusively to `tx_revision` after an interrupted signing tap.
+    /// A PIN retained for a different revision is cleared and rejected.
+    pub(crate) fn session_pin_for_transaction(
+        &self,
+        tx_revision: u64,
+    ) -> Result<Arc<SessionPin>, SessionError> {
+        let mut guard = self.session_pin.lock().unwrap_or_else(|e| e.into_inner());
+        match guard.as_ref() {
+            Some(entry) if entry.tx_revision == Some(tx_revision) => Ok(Arc::clone(&entry.pin)),
+            Some(_) => {
+                guard.take();
+                Err(SessionError::CardAuthorizationRequired)
+            }
+            None => Err(SessionError::CardAuthorizationRequired),
+        }
+    }
+
     pub(crate) fn remember_pin(&self, pin: SessionPin) {
-        *self.session_pin.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(pin));
+        let mut guard = self.session_pin.lock().unwrap_or_else(|e| e.into_inner());
+        if self.identity.retains_pin() {
+            *guard = Some(ScopedSessionPin {
+                pin: Arc::new(pin),
+                tx_revision: None,
+            });
+        } else {
+            guard.take();
+        }
+    }
+
+    pub(crate) fn remember_pin_for_transaction(&self, pin: Arc<SessionPin>, tx_revision: u64) {
+        let mut guard = self.session_pin.lock().unwrap_or_else(|e| e.into_inner());
+        if self.identity.retains_pin() {
+            *guard = Some(ScopedSessionPin {
+                pin,
+                tx_revision: Some(tx_revision),
+            });
+        } else {
+            guard.take();
+        }
     }
 
     pub(crate) fn forget_pin(&self) {

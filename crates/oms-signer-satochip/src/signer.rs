@@ -350,6 +350,31 @@ impl SessionState {
     }
 }
 
+/// Authenticated, identity-verified Satochip channel prior to PIN verification.
+///
+/// Dropping this handle without unlocking closes the underlying card channel and
+/// clears the secure-channel session keys.
+pub struct VerifiedSatochipChannel {
+    channel: Arc<dyn oms_signer_api::CardChannel>,
+    authentikey: PublicKey,
+    secure_channel: Option<SecureChannel>,
+    schnorr: bool,
+}
+
+impl fmt::Debug for VerifiedSatochipChannel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+impl Drop for VerifiedSatochipChannel {
+    fn drop(&mut self) {
+        if let Some(mut secure_channel) = self.secure_channel.take() {
+            secure_channel.close(self.channel.as_ref());
+        }
+    }
+}
+
 /// A single-tap Satochip session. Dropping or ending it closes the card channel
 /// and clears the secure-channel keys; reauthorization creates a new instance.
 pub struct SatochipSigner {
@@ -461,33 +486,27 @@ impl SatochipSigner {
         ))
     }
 
-    pub(crate) fn authorize_with_random(
+    /// Opens a fresh, identity-verified secure channel before touching any PIN.
+    pub fn open_locked_channel(
         channel: Arc<dyn oms_signer_api::CardChannel>,
-        pin: SecretPin,
         identity: ConfirmedCardIdentity,
-        random: &mut dyn RandomSource,
-    ) -> Result<Self, SatochipError> {
-        let status = match select_and_validate(channel.as_ref(), identity.profile) {
-            Ok(status) => status,
-            Err(error) => {
-                channel.close();
-                return Err(error);
-            }
-        };
-        let schnorr = status.profile == CardProfile::V0_16 && status.schnorr_policy == 0;
+    ) -> Result<VerifiedSatochipChannel, SatochipError> {
+        let mut random = SystemRandom;
+        Self::open_locked_channel_with_random(channel, identity, &mut random)
+    }
 
-        let (mut secure_channel, handshake) = SecureChannel::open_for_profile(
-            channel.as_ref(),
-            random,
-            Some(&identity.authentikey),
-            identity.profile,
-        )
-        .map_err(SatochipError::from_protocol)?;
-        if !handshake.authentikey_signature_verified() {
-            secure_channel.close(channel.as_ref());
-            return Err(SatochipError::InvalidAuthentikey);
-        }
-        let authentikey = identity.authentikey;
+    /// Sends one PIN inside a pre-verified secure channel and returns an active signer.
+    pub fn unlock_channel(
+        mut verified: VerifiedSatochipChannel,
+        pin: SecretPin,
+    ) -> Result<Self, SatochipError> {
+        let mut secure_channel = verified
+            .secure_channel
+            .take()
+            .ok_or(SatochipError::SessionEnded)?;
+        let channel = Arc::clone(&verified.channel);
+        let authentikey = verified.authentikey;
+        let schnorr = verified.schnorr;
 
         let pin_command = CommandApdu::new(
             apdu::CLA_SATOCHIP,
@@ -516,6 +535,50 @@ impl SatochipSigner {
                 ended: false,
             }),
         })
+    }
+
+    pub(crate) fn open_locked_channel_with_random(
+        channel: Arc<dyn oms_signer_api::CardChannel>,
+        identity: ConfirmedCardIdentity,
+        random: &mut dyn RandomSource,
+    ) -> Result<VerifiedSatochipChannel, SatochipError> {
+        let status = match select_and_validate(channel.as_ref(), identity.profile) {
+            Ok(status) => status,
+            Err(error) => {
+                channel.close();
+                return Err(error);
+            }
+        };
+        let schnorr = status.profile == CardProfile::V0_16 && status.schnorr_policy == 0;
+
+        let (mut secure_channel, handshake) = SecureChannel::open_for_profile(
+            channel.as_ref(),
+            random,
+            Some(&identity.authentikey),
+            identity.profile,
+        )
+        .map_err(SatochipError::from_protocol)?;
+        if !handshake.authentikey_signature_verified() {
+            secure_channel.close(channel.as_ref());
+            return Err(SatochipError::InvalidAuthentikey);
+        }
+
+        Ok(VerifiedSatochipChannel {
+            channel,
+            authentikey: identity.authentikey,
+            secure_channel: Some(secure_channel),
+            schnorr,
+        })
+    }
+
+    pub(crate) fn authorize_with_random(
+        channel: Arc<dyn oms_signer_api::CardChannel>,
+        pin: SecretPin,
+        identity: ConfirmedCardIdentity,
+        random: &mut dyn RandomSource,
+    ) -> Result<Self, SatochipError> {
+        let verified = Self::open_locked_channel_with_random(channel, identity, random)?;
+        Self::unlock_channel(verified, pin)
     }
 
     fn lock_session(&self) -> MutexGuard<'_, SessionState> {

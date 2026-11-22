@@ -305,6 +305,72 @@ class SessionController(
         update { it.copy(savedProfile = true) }
     }
 
+    /** Opens a previously saved bound-card profile offline (zero card tap, zero PIN) straight to PSBT scan. */
+    fun openSavedCardProfile() {
+        checkOwner()
+        val profile = selectedProfile ?: return
+        val binding = profile.binding as? WalletSignerBinding.BoundCard ?: return
+        val current = state.value
+        if (!available() || !cameraPermissionGranted || !current.connectivity.offline ||
+            wallet != null || current.page != HostPage.HOME) return
+        cardModel = binding.cardModel
+        cardVersionResolved = true
+        if (binding.cardModel == CardModel.KEYCARD4 && !keycardResetResolved()) return
+        val registry = keycardRegistry
+        if (registry == null || runCatching { registry.readAll() }.isFailure) {
+            update { it.copy(page = HostPage.CARD_ACTIONS) }
+            showKeycardRegistry()
+            return
+        }
+        if (!freezeNetwork()) return
+        nativeSessionStarted = true
+        submit(work = {
+            val matched = registry.readAll().any {
+                it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+            }
+            if (!matched) throw SessionException.InvalidCardIdentity()
+            val keyBytes = hexToBytesOrNull(binding.cardIdentityPublicKeyHex)
+                ?: throw SessionException.InvalidCardIdentity()
+            val opened = try {
+                WalletSession.openCardProfile(profile.account, binding.cardModel, keyBytes)
+            } finally {
+                keyBytes.fill(0)
+            }
+            try {
+                val snapshot = opened.snapshot()
+                val address = if (snapshot.descriptor.isEmpty()) null else opened.address(AddressChain.RECEIVE, 0u)
+                Triple(opened, snapshot, address)
+            } catch (failure: Exception) {
+                opened.close()
+                throw failure
+            }
+        }) { (opened, snapshot, address) ->
+            if (!checkWalletNetwork(snapshot)) {
+                opened.close()
+                return@submit
+            }
+            wallet = opened
+            update { it.copy(
+                page = HostPage.PSBT_SCAN,
+                wallet = snapshot,
+                fingerprint = fingerprintHex(snapshot.fingerprint),
+                receiveAddress = address,
+                cardMode = true,
+                cardSessionPin = false,
+                savedProfile = true,
+                cardIdentityKey = binding.cardIdentityPublicKeyHex.lowercase(),
+                cardFingerprintPreview = null,
+                cardWalletReference = null,
+                cardWaitingForTap = false,
+                scanError = null,
+                scanPercent = 0,
+                receivedPsbtBytes = 0,
+                scanRevision = it.scanRevision + 1,
+                error = null,
+            ) }
+        }
+    }
+
     internal fun beginSeedEnrollment() {
         if (enrollmentPolicy != null) {
             seedEnrollmentSelection = requireNotNull(enrollmentPolicy).accountNumber to AccountType.P2WSH
@@ -1654,6 +1720,7 @@ class SessionController(
 
     private fun beginCardSigning(review: ReviewSnapshot, resume: Boolean) {
         val currentWallet = wallet ?: return
+        val currentTransaction = transaction ?: return
         val returnPage = if (resume) HostPage.INTERRUPTED else HostPage.REVIEW
         val request = PendingCardSigning(
             review.sessionId,
@@ -1666,6 +1733,7 @@ class SessionController(
         val token = cardAttemptGate.begin()
         submit(work = {
             currentWallet.closeCardAuthorization()
+            if (!resume) currentTransaction.confirm(review.transactionId)
             currentWallet.hasCardSessionPin()
         }) { sessionPin ->
             if (pendingCardSigning != request) return@submit
@@ -2413,7 +2481,7 @@ class SessionController(
      */
     fun beginCardSign(explicitModel: CardModel? = null) {
         checkOwner()
-        if (selectedProfile != null && explicitModel != null) return
+        if (selectedProfile != null) return
         val current = state.value
         if (!available() || !cameraPermissionGranted || !current.connectivity.offline || wallet != null) return
         if (current.page !in setOf(
@@ -3338,11 +3406,7 @@ class SessionController(
             val key = identity.identityPublicKey()
             val identityKey = try { authentikeyHex(key) } finally { key.fill(0) }
             val candidate = try {
-                val selected = selectedProfile
-                val binding = selected?.binding as? WalletSignerBinding.BoundCard
-                if (binding == null) WalletSession.newCardCandidate(authorization, network, account, type)
-                else WalletSession.newCardProfile(authorization, selected.account, binding.cardModel,
-                    requireNotNull(hexToBytesOrNull(binding.cardIdentityPublicKeyHex)))
+                WalletSession.newCardCandidate(authorization, network, account, type)
             } catch (failure: SessionException) {
                 return CardTapResult(null, null, identity, identityKey, null, failure)
             }
@@ -3381,18 +3445,6 @@ class SessionController(
                     "此卡不支持所选账户类型，请重新选择账户。"
                 else "账户读取未完成；请重新输入 PIN 并贴卡。",
                 error = if (failure is SessionException.InvalidAccount) null else errorFor(failure)) }
-            return
-        }
-        if (selectedProfile != null) {
-            val snapshot = requireNotNull(result.snapshot)
-            wallet = requireNotNull(result.candidate)
-            cardCandidate = null
-            cardIdentity?.close()
-            cardIdentity = null
-            update { it.copy(page = HostPage.PSBT_SCAN, wallet = snapshot, fingerprint = result.fingerprint,
-                cardMode = true, cardSessionPin = cardSessionPinRetained(requireNotNull(wallet)),
-                cardIdentityKey = result.identityKey, cardFingerprintPreview = null, cardWalletReference = null,
-                cardWaitingForTap = false, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
             return
         }
         update { it.copy(page = HostPage.CARD_FINGERPRINT,
@@ -3464,7 +3516,10 @@ class SessionController(
                 return
             }
             submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
-                onFailure = { forgetSessionPinUnlessKept(currentWallet) }, work = {
+                onFailure = {
+                    val retained = cardSessionPinRetained(currentWallet)
+                    update { it.copy(cardSessionPin = retained) }
+                }, work = {
                 installCardTap(currentWallet, channel, pin)
                 currentWallet.changeAccountType(target, requireNotNull(targetType))
                 val snapshot = currentWallet.snapshot()
@@ -3506,7 +3561,8 @@ class SessionController(
         val review = state.value.review
         val currentTransaction = transaction
         if (state.value.cardMode && signing != null && currentWallet != null) {
-            if ((pin == null && !useSessionPin) || currentTransaction == null || review == null ||
+            val pinMissing = if (signing.resume) pin == null && !useSessionPin else pin == null
+            if (pinMissing || currentTransaction == null || review == null ||
                 review.sessionId != signing.sessionId || review.transactionId != signing.transactionId) {
                 pin?.cancel()
                 channel.close()
@@ -3523,21 +3579,24 @@ class SessionController(
                 discard = { currentWallet.closeCardAuthorization() },
                 onFailure = { failure ->
                     forgetSessionPinUnlessKept(currentWallet)
+                    val sessionPin = cardSessionPinRetained(currentWallet)
                     val status = runCatching { currentTransaction.status() }.getOrNull()
                     if (status == null || status.state == SignState.REJECTED || status.state == SignState.CLOSED) {
                         pendingCardSigning = null
                         cardReturnPage = null
                         update { it.copy(page = HostPage.REJECTED, review = null,
                             reviewConfirmed = false,
+                            cardSessionPin = sessionPin,
                             rejection = RejectionView("signing_rejected",
                                 if (failure is SessionException.CardWalletMismatch)
-                                    "卡片账户与已确认的钱包不一致，本次签名已拒绝。"
+                                    hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
                                 else status?.reason ?: "本次签名已结束，请重新导入交易。")) }
                     } else {
                         update { it.copy(page = HostPage.CARD_REAUTHORIZE,
                             cardWaitingForTap = false,
-                            cardMessage = if (it.cardSessionPin) {
-                                "本次授权或签名未完成。请核对卡片后重新贴卡；本会话仍保留已验证的 PIN。"
+                            cardSessionPin = sessionPin,
+                            cardMessage = if (sessionPin) {
+                                "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
                             } else {
                                 "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
                             }) }
@@ -3545,9 +3604,12 @@ class SessionController(
                 },
                 work = {
                     val result = try {
-                        installCardTap(currentWallet, channel, pin)
-                        runTransactionSigning(currentTransaction, signing.transactionId,
-                            signing.resume, observer)
+                        val status = CardChannelAdapter(channel).use { adapter ->
+                            if (signing.resume) currentTransaction.resumeWithCard(signing.transactionId, adapter, pin, observer)
+                            else currentTransaction.signWithCard(signing.transactionId, adapter, requireNotNull(pin), observer)
+                        }
+                        val signed = if (status.state == SignState.EXPORT) currentTransaction.signedPsbt() else null
+                        status to signed
                     } finally {
                         currentWallet.closeCardAuthorization()
                     }
@@ -3672,7 +3734,59 @@ class SessionController(
             }
             return
         }
-        val cardSignCancelled = pendingCardSigning != null
+        val signing = pendingCardSigning
+        if (signing != null) {
+            val currentWallet = requireNotNull(wallet)
+            val currentTx = transaction
+            val returnPage = cardReturnPage ?: if (signing.resume) HostPage.INTERRUPTED else HostPage.REVIEW
+            val started = generation
+            runCatching { currentWallet.closeCardAuthorization() }
+            pendingCardAccount = null
+            pendingCardAccountType = null
+            pendingCardSigning = null
+            cardReturnPage = null
+            update { it.copy(busy = true, cardMessage = null, cardWaitingForTap = false,
+                cardFingerprintPreview = null, cardTargetAccount = null,
+                reviewConfirmed = false,
+                cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
+                error = null) }
+            scope.launch {
+                val (status, sessionPin) = try {
+                    operations.withLock {
+                        withContext(Dispatchers.Default) {
+                            runCatching { currentWallet.closeCardAuthorization() }
+                            val before = runCatching { currentTx?.status() }.getOrNull()
+                            if (!signing.resume && before?.state == SignState.AUTHORIZING) {
+                                runCatching { currentTx?.cancelAuthorization(signing.transactionId) }
+                            }
+                            if (before?.state != SignState.INTERRUPTED) {
+                                runCatching { currentWallet.forgetCardSessionPin() }
+                            }
+                            val after = runCatching { currentTx?.status() }.getOrNull()
+                            after to cardSessionPinRetained(currentWallet)
+                        }
+                    }
+                } catch (_: Exception) {
+                    null to false
+                }
+                if (!closing && generation == started) {
+                    when (status?.state) {
+                        SignState.INTERRUPTED -> update { it.copy(page = HostPage.INTERRUPTED,
+                            signProgress = status.progress, signReason = status.reason,
+                            cardSessionPin = sessionPin, reviewConfirmed = false, busy = false) }
+                        SignState.REJECTED -> update { it.copy(page = HostPage.REJECTED,
+                            review = null, cardSessionPin = false, reviewConfirmed = false,
+                            rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                            busy = false) }
+                        SignState.REVIEW -> update { it.copy(page = HostPage.REVIEW,
+                            cardSessionPin = false, reviewConfirmed = false, busy = false) }
+                        else -> update { it.copy(page = returnPage,
+                            cardSessionPin = sessionPin, reviewConfirmed = false, busy = false) }
+                    }
+                }
+            }
+            return
+        }
         wallet?.closeCardAuthorization()
         val returnPage = cardReturnPage ?: HostPage.WALLET
         pendingCardAccount = null
@@ -3683,7 +3797,6 @@ class SessionController(
             cardFingerprintPreview = null,
             cardTargetAccount = null,
             cardIdentityKey = it.cardIdentityKey,
-            reviewConfirmed = if (cardSignCancelled) false else it.reviewConfirmed,
             cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
             error = null, busy = false) }
     }
