@@ -1244,10 +1244,11 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
                 signerBinding = profile.binding,
                 createdAt = 1L,
             )
+            val otherXpub = "tpubDEGxxCkqJ7NehtcFf28E7NmuaBB96orBxuCP97Vznxk9wSMmv8SZLKRYWV7HHjbcaxGErSxapum8qE6qS2FeDkcjPNdBxByL6xyFciLnsWj"
             val otherProfile = savedProfile.copy(
                 profileId = java.util.UUID.randomUUID(),
                 name = "Other Wallet",
-                account = profile.account.copy(masterFingerprint = "DEADBEEF"),
+                account = profile.account.copy(masterFingerprint = "DEADBEEF", accountXpub = otherXpub),
             )
             check(HomeQrRouter.routePsbt(byteArrayOf(1, 2, 3), listOf(savedProfile)) is HomeQrRoute.Rejected)
             check(HomeQrRouter.routePsbt(psbt, emptyList()) is HomeQrRoute.PsbtNoMatch)
@@ -1286,17 +1287,20 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
                     cosigner0Xpub, null,
                 ),
             )
+            val canonicalP2wsh = org.oms.signer.bindings.inspectMultisigAuto(p2wshLine, byteArrayOf()).policy.descriptor
             val alreadyMultisig = exactProfile.copy(
                 profileId = java.util.UUID.randomUUID(),
                 name = "Saved Multisig",
-                account = exactProfile.account.copy(multisigDescriptor = p2wshLine),
+                account = exactProfile.account.copy(multisigDescriptor = canonicalP2wsh),
             )
             val policyRoute = HomeQrRouter.routePolicy(p2wshLine, byteArrayOf(), listOf(mfpHintProfile, exactProfile, alreadyMultisig))
             check(policyRoute is HomeQrRoute.PolicyInspected &&
                 policyRoute.network == AppNetwork.SIGNET &&
                 policyRoute.exactMatchedProfiles == listOf(exactProfile) &&
                 policyRoute.fingerprintHintProfiles == listOf(mfpHintProfile) &&
-                policyRoute.alreadySavedProfiles == listOf(alreadyMultisig))
+                policyRoute.alreadySavedProfiles == listOf(alreadyMultisig)) {
+                "unexpected policyRoute: $policyRoute (canonical=${runCatching { org.oms.signer.bindings.inspectMultisigAuto(p2wshLine, byteArrayOf()).policy.descriptor }.getOrNull()})"
+            }
 
             val keyHex = profile.binding.cardIdentityPublicKeyHex
             val blankOutcome = StaleCardChannel().let { ch ->
