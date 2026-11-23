@@ -540,7 +540,10 @@ internal fun SessionController.establishSeedWallet(account: UInt, type: AccountT
         val snapshot = established.snapshot()
         Triple(snapshot, if (snapshot.descriptor.isEmpty()) null else established.address(AddressChain.RECEIVE, 0u),
             publishEnrollmentAccount(established))
-    }, then = ::previewImportedEnrollmentPolicy) { (snapshot, address, enrollment) ->
+    }, then = {
+        previewImportedEnrollmentPolicy()
+        if (enrollmentPolicy == null) consumePendingInitialPsbt()
+    }) { (snapshot, address, enrollment) ->
         if (checkWalletNetwork(snapshot)) {
             update {
                 it.copy(
@@ -553,7 +556,6 @@ internal fun SessionController.establishSeedWallet(account: UInt, type: AccountT
                     enrollmentAccount = enrollment,
                 )
             }
-            if (enrollmentPolicy == null) consumePendingInitialPsbt()
         }
     }
 }

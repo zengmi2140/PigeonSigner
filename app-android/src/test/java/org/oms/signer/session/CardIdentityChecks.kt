@@ -271,6 +271,7 @@ fun main() = runBlocking {
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {
         "session end must reject a late first-tap callback before APDU transmission"
     }
+    checkSavedProfilesAdvanceInitialPsbtToReview(dispatcher)
     System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let {
         initializeAndEnroll(it, CardModel.SATOCHIP_V0_16, dispatcher)
         oneTapSavedProfileChecks(it, CardModel.SATOCHIP_V0_16, dispatcher)
@@ -1344,4 +1345,53 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
 
         println("PASS: $model saved-profile zero-tap open, wrong-card zero-PIN, interrupt resume & Export PIN burn")
     }
+}
+
+private suspend fun checkSavedProfilesAdvanceInitialPsbtToReview(dispatcher: CoroutineDispatcher) {
+    val account = run {
+        val seedEntry = org.oms.signer.bindings.SeedEntry()
+        try {
+            val input = java.io.DataInputStream(java.io.File("build/generated/binding-fixtures/review-words.bin").inputStream())
+            try { repeat(12) { seedEntry.pushWord(input.readUnsignedShort().toUShort()) } } finally { input.close() }
+            seedEntry.finishWords()
+            val fp = seedEntry.choosePassphrase(ByteArray(0))
+            seedEntry.confirmWithType(fp, AppNetwork.SIGNET, 0u, AccountType.P2WPKH).let { wallet ->
+                try { wallet.confirmedProfileAccount() } finally { wallet.endSession(); wallet.close() }
+            }
+        } finally {
+            seedEntry.close()
+        }
+    }
+    val psbt = java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()
+    suspend fun idle(host: SessionController) = withTimeout(10000) { while (host.state.value.busy) delay(1) }
+
+    var seedExits = 0
+    val seedHost = SessionController(true, dispatcher, { seedExits++ })
+    seedHost.selectHomeNetwork(AppNetwork.SIGNET)
+    seedHost.configureSelectedProfile(WalletEnrollmentResult(account, WalletSignerBinding.SeedOnDemand))
+    seedHost.configureInitialPsbt(psbt)
+    seedHost.openSavedSeedProfile(); idle(seedHost)
+    check(seedHost.state.value.page == HostPage.REVIEW && seedHost.state.value.transaction.review != null) {
+        "configureInitialPsbt must advance saved SeedOnDemand profile straight into HostPage.REVIEW"
+    }
+    seedHost.endSession()
+    withTimeout(5000) { while (seedExits == 0) delay(1) }
+
+    val cardKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    val cardKey = cardKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val registry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider()).apply {
+        addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey)
+    }
+    var cardExits = 0
+    val cardHost = SessionController(true, dispatcher, { cardExits++ }, keycardRegistry = registry,
+        keycardPendingReset = MemoryPendingReset())
+    cardHost.selectHomeNetwork(AppNetwork.SIGNET)
+    cardHost.configureSelectedProfile(WalletEnrollmentResult(account, WalletSignerBinding.BoundCard(cardKeyHex, CardModel.SATOCHIP_V0_16)))
+    cardHost.configureInitialPsbt(psbt)
+    cardHost.openSavedCardProfile(); idle(cardHost)
+    check(cardHost.state.value.page == HostPage.REVIEW && cardHost.state.value.transaction.review != null) {
+        "configureInitialPsbt must advance saved BoundCard profile straight into HostPage.REVIEW"
+    }
+    cardHost.endSession()
+    withTimeout(5000) { while (cardExits == 0) delay(1) }
 }

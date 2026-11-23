@@ -169,7 +169,7 @@ class SessionController(
                 opened.close()
                 throw failure
             }
-        }) { (opened, snapshot, address) ->
+        }, then = { consumePendingInitialPsbt() }) { (opened, snapshot, address) ->
             if (!checkWalletNetwork(snapshot)) {
                 opened.close()
                 return@submit
@@ -195,7 +195,6 @@ class SessionController(
                 scanRevision = it.scanRevision + 1,
                 error = null,
             ) }
-            consumePendingInitialPsbt()
         }
     }
 
@@ -219,7 +218,7 @@ class SessionController(
                 opened.close()
                 throw failure
             }
-        }) { (opened, snapshot, address) ->
+        }, then = { consumePendingInitialPsbt() }) { (opened, snapshot, address) ->
             if (!checkWalletNetwork(snapshot)) {
                 opened.close()
                 return@submit
@@ -239,7 +238,6 @@ class SessionController(
                 scanRevision = it.scanRevision + 1,
                 error = null,
             ) }
-            consumePendingInitialPsbt()
         }
     }
 
@@ -1137,6 +1135,7 @@ class SessionController(
         cleanup: () -> Unit = {},
         discard: (T) -> Unit = {},
         onFailure: (Exception) -> Unit = {},
+        then: (() -> Unit)? = null,
         work: () -> T,
         success: (T) -> Unit,
     ) {
@@ -1145,10 +1144,13 @@ class SessionController(
         val started = generation
         update { it.copy(busy = true, error = null) }
         scope.launch {
+            var next: (() -> Unit)? = null
             try {
                 val result = operations.withLock { withContext(Dispatchers.Default) { work() } }
-                if (!closing && generation == started && cardAttemptGate.accepts(token)) success(result)
-                else discard(result)
+                if (!closing && generation == started && cardAttemptGate.accepts(token)) {
+                    success(result)
+                    next = then
+                } else discard(result)
             } catch (failure: Exception) {
                 if (!closing && generation == started && cardAttemptGate.accepts(token)) {
                     onFailure(failure)
@@ -1159,6 +1161,7 @@ class SessionController(
                 cleanup()
                 if (!closing && generation == started && cardAttemptGate.accepts(token)) {
                     update { it.copy(busy = false) }
+                    next?.invoke()
                 }
             }
         }

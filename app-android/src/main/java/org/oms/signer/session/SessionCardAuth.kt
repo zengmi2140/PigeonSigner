@@ -228,7 +228,13 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             onFailure = {
                 val retained = cardSessionPinRetained(currentWallet)
                 updateCardSession { it.copy(sessionPin = retained) }
-            }, work = {
+            },
+            then = {
+                if (!state.value.enrollingWallet && enrollmentPolicy == null) {
+                    consumePendingInitialPsbt()
+                }
+            },
+            work = {
             installCardTap(currentWallet, channel, pin)
             currentWallet.changeAccountType(target, requireNotNull(targetType))
             val snapshot = currentWallet.snapshot()
@@ -260,9 +266,6 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                     scanError = null,
                     scanRevision = it.scanRevision + 1,
                 )
-            }
-            if (!state.value.enrollingWallet && enrollmentPolicy == null) {
-                consumePendingInitialPsbt()
             }
         }
         return
