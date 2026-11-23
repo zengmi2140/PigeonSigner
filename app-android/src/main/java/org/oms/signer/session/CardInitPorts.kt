@@ -6,6 +6,7 @@ import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardEntropyHandle
 import org.oms.signer.bindings.CardInitAccount
 import org.oms.signer.bindings.CardInitBackupEntry
+import org.oms.signer.bindings.CardInitException
 import org.oms.signer.bindings.CardInitGeneration
 import org.oms.signer.bindings.CardInitInspection
 import org.oms.signer.bindings.CardInitMaterial
@@ -13,15 +14,149 @@ import org.oms.signer.bindings.CardInitOutcome
 import org.oms.signer.bindings.CardInitPinKind
 import org.oms.signer.bindings.CardInitSession
 import org.oms.signer.bindings.CardInitStep
-import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.bindings.CardRandomAvailability
+import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.KeycardWalletSetup
+import org.oms.signer.bindings.KeycardWalletStatus
+import org.oms.signer.bindings.PendingCardPin
+import org.oms.signer.bindings.SatochipIdentityStatus
 import org.oms.signer.bindings.SatochipRegistration
 import org.oms.signer.bindings.fetchKeycardCardEntropy
 import org.oms.signer.bindings.inspectInitializationCardAuto
 import org.oms.signer.bindings.inspectInitializationCardForModel
 import org.oms.signer.bindings.inspectSatochipInitWithIdentity
+
+internal data class CardInitIdentityInspection(
+    val inspection: CardInitInspection,
+    val identityStatus: SatochipIdentityStatus? = null,
+    val identityPublicKey: ByteArray? = null,
+)
+
+/** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
+internal interface CardInitPorts {
+    fun generate(wordCount: Int): CardInitGenerationPort
+    /** Reads the card's 32 bytes; Keycard only, and a failure never falls back to phone. */
+    fun fetchCardEntropy(channel: CardChannel): CardEntropyPort = error("unsupported profile")
+    /** Mixed generation from those bytes; the handle is consumed and fixed at 24 words. */
+    fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort = error("unsupported profile")
+    fun backupEntry(): CardInitBackupPort
+    fun satochipRegistry(): List<SatochipRegistration> = emptyList()
+    fun registerSatochipSetup(model: CardModel, key: ByteArray, label: String? = null): Boolean = false
+    /** SELECT, plus GET_STATUS on 0.12; no PIN is sent and the channel is closed afterwards. */
+    fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection
+    fun inspectWithIdentity(channel: CardChannel, model: CardModel?): CardInitIdentityInspection =
+        CardInitIdentityInspection(inspect(channel, model))
+    fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort
+    fun setupForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardSetupPort = setupForModel(pin, confirmation, kind, model)
+}
+
+internal interface CardSetupPort : AutoCloseable {
+    fun fetchCardRandom(channel: CardChannel): CardInitStep = error("unsupported profile")
+    fun hasSessionPin(): Boolean = error("unsupported profile")
+    fun generateMnemonic(): CardInitGenerationPort = error("unsupported profile")
+    fun discardGeneration(): Unit = error("unsupported profile")
+    fun cardRandomAvailability(): CardRandomAvailability = error("unsupported profile")
+    fun cardRandomFailure(): CardInitException? = error("unsupported profile")
+    fun confirmPhoneOnly(): CardInitStep = error("unsupported profile")
+    fun finishSetupForImport(): CardInitStep = error("unsupported profile")
+    fun retryCardRandom(channel: CardChannel): CardInitStep = error("unsupported profile")
+    fun setCardRandomRetryPin(pin: PendingCardPin): Unit = error("unsupported profile")
+    fun confirmRisk(accepted: Boolean)
+    fun progress(): CardInitStep
+    fun connect(channel: CardChannel): CardInitStep
+    fun verifyIdentity(): CardInitStep
+    fun setupSent(): Boolean
+    fun identityPublicKey(): ByteArray? = null
+    fun cancel()
+}
+
+/** One-use card bytes; discarding before consumption ends that generation round. */
+internal interface CardEntropyPort {
+    fun discard()
+}
+
+internal interface CardInitGenerationPort : AutoCloseable {
+    fun regenerate(wordCount: Int)
+    fun wordAt(position: Int): Int
+    fun setVerificationWord(position: Int, index: Int)
+    fun verifyBackup()
+    fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun cancel()
+}
+
+internal interface CardInitBackupPort : AutoCloseable {
+    fun beginWords(count: Int)
+    fun replaceWord(position: Int, index: Int)
+    fun wordAt(position: Int): Int
+    fun pushWord(index: Int)
+    fun popWord()
+    fun clearWords()
+    fun finishWords()
+    fun wordCount(): Int
+    fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun cancel()
+}
+
+/** One Keycard wallet write; the FFI holds the seed, PIN and public expectation. */
+internal interface KeycardWalletPort : AutoCloseable {
+    fun attempted(): Boolean
+    fun write(channel: CardChannel): KeycardWalletStatus
+    fun verify(channel: CardChannel): KeycardWalletStatus
+    fun retry(pin: ByteArray)
+    fun cancel()
+}
+
+internal interface CardInitMaterialPort : AutoCloseable {
+    fun keycardWallet(pin: ByteArray): KeycardWalletPort = error("unsupported profile")
+    fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort = error("unsupported profile")
+    fun account(): CardInitAccount
+    fun begin(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind): CardInitSessionPort
+    fun beginForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardInitSessionPort {
+        check(model == CardModel.SATOCHIP_V0_12)
+        return begin(pin, confirmation, kind)
+    }
+    fun beginForModelWithExpected(
+        pin: PendingCardPin,
+        confirmation: PendingCardPin?,
+        kind: CardInitPinKind,
+        model: CardModel,
+        expectedIdentity: ByteArray?,
+    ): CardInitSessionPort = beginForModel(pin, confirmation, kind, model)
+    fun cancel()
+}
+
+internal interface CardInitSessionPort : AutoCloseable {
+    fun progress(): CardInitStep
+    fun connect(channel: CardChannel): CardInitStep
+    fun verifyIdentity(): CardInitStep
+    fun confirmRisk(accepted: Boolean): CardInitStep
+    fun writeAndVerify(): CardInitStep
+    fun outcome(): CardInitOutcome
+    fun identityPublicKey(): ByteArray? = null
+    fun cancel(): CardInitOutcome
+}
+
+/** Owner-thread services the flow borrows from the session controller. */
+internal interface CardInitHost {
+    fun checkOwner()
+    fun available(): Boolean
+    /** Runs [work] off the owner thread, one operation at a time; a stale result goes to [discard]. */
+    fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit)
+    fun publish(view: CardInitView)
+    /** The first read-only tap settled the Satochip protocol version for this session. */
+    fun resolveCardModel(model: CardModel) = Unit
+    fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+        onResult(DeviceAuthResult.AUTHENTICATED)
+    fun leave()
+    fun end()
+}
 
 /** Production ports over the generated UniFFI objects; [trusted] is the identity this operation must match. */
 internal class FfiCardInitPorts(
