@@ -148,7 +148,7 @@ private const val SOURCE_FIRST_USE: Byte = 3
 
 internal const val CARD_LABEL_MAX_LENGTH = 24
 
-enum class KeycardRecordSource { BACKUP, NFC_SETUP, FIRST_USE_CONFIRMED }
+enum class CardIdentityRecordSource { BACKUP, NFC_SETUP, FIRST_USE_CONFIRMED }
 
 internal fun defaultCardPrefix(model: CardModel): String = when (model) {
     CardModel.KEYCARD4 -> "Keycard"
@@ -167,7 +167,7 @@ internal fun normalizeCardLabel(raw: String): String? {
     return trimmed
 }
 
-internal fun defaultCardLabel(model: CardModel, existing: List<KeycardRecord>): String {
+internal fun defaultCardLabel(model: CardModel, existing: List<CardIdentityRecord>): String {
     val prefix = defaultCardPrefix(model)
     val used = existing.mapTo(mutableSetOf()) { it.label }
     var number = 1
@@ -182,9 +182,9 @@ internal fun cardIdentityFingerprintHex(key: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(key)
         .take(6).joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-data class KeycardRecord(
+data class CardIdentityRecord(
     val key: ByteArray,
-    val source: KeycardRecordSource = KeycardRecordSource.BACKUP,
+    val source: CardIdentityRecordSource = CardIdentityRecordSource.BACKUP,
     val model: CardModel = CardModel.KEYCARD4,
     val label: String = "",
 ) {
@@ -198,7 +198,7 @@ data class KeycardRecord(
  * Corrupted records, MAC mismatches or unavailable Keystore keys fail closed and
  * never degrade into an empty registry.
  */
-class KeycardRegistry internal constructor(
+class CardIdentityRegistry internal constructor(
     private val file: RegistryFile,
     private val mac: RegistryMacProvider,
     private val journal: KeycardSetupJournal? = null,
@@ -206,16 +206,16 @@ class KeycardRegistry internal constructor(
     internal constructor(file: RegistryFile, journal: KeycardSetupJournal? = null) :
         this(file, AndroidKeystoreMacProvider(), journal)
 
-    fun read(): List<KeycardRecord> = readFor(CardModel.KEYCARD4)
+    fun read(): List<CardIdentityRecord> = readFor(CardModel.KEYCARD4)
 
-    fun readAll(): List<KeycardRecord> {
+    fun readAll(): List<CardIdentityRecord> {
         val pending = journal?.read()?.copyOfRange(0, 33)
         return readRecords().filterNot { record ->
             record.model == CardModel.KEYCARD4 && pending != null && record.key.contentEquals(pending)
         }
     }
 
-    fun readFor(model: CardModel): List<KeycardRecord> = readAll().filter { it.model == model }
+    fun readFor(model: CardModel): List<CardIdentityRecord> = readAll().filter { it.model == model }
 
     fun readSatochip(): List<SatochipRegistration> = readAll()
         .filter { it.model == CardModel.SATOCHIP_V0_12 || it.model == CardModel.SATOCHIP_V0_16 }
@@ -225,7 +225,7 @@ class KeycardRegistry internal constructor(
         defaultCardLabel(model, readRecords())
     }.getOrDefault("${defaultCardPrefix(model)} #1")
 
-    private fun readRecords(): List<KeycardRecord> {
+    private fun readRecords(): List<CardIdentityRecord> {
         val bytes = file.read() ?: return emptyList()
         require(bytes.size >= 3 + MAC_SIZE)
         val version = bytes[0]
@@ -236,7 +236,7 @@ class KeycardRegistry internal constructor(
         require(mac.verify(bytes.copyOf(payloadSize), bytes.copyOfRange(payloadSize, bytes.size))) {
             "Card registry MAC verification failed"
         }
-        val records = mutableListOf<KeycardRecord>()
+        val records = mutableListOf<CardIdentityRecord>()
         if (version == VERSION_V2) {
             require(payloadSize == 3 + count * RECORD_V2_SIZE)
             for (index in 0 until count) {
@@ -246,7 +246,7 @@ class KeycardRegistry internal constructor(
                 val source = decodeSource(bytes[offset + 34])
                 validatePublicKey(model, key)
                 val migratedLabel = defaultCardLabel(model, records)
-                records += KeycardRecord(key, source, model, migratedLabel)
+                records += CardIdentityRecord(key, source, model, migratedLabel)
             }
         } else {
             var offset = 3
@@ -264,7 +264,7 @@ class KeycardRegistry internal constructor(
                 val label = normalizeCardLabel(rawLabel) ?: error("Invalid card label")
                 require(label == rawLabel)
                 validatePublicKey(model, key)
-                records += KeycardRecord(key, source, model, label)
+                records += CardIdentityRecord(key, source, model, label)
                 offset = labelEnd
             }
             require(offset == payloadSize)
@@ -280,21 +280,21 @@ class KeycardRegistry internal constructor(
         else -> error("Unknown card model")
     }
 
-    private fun decodeSource(code: Byte): KeycardRecordSource = when (code) {
-        SOURCE_BACKUP -> KeycardRecordSource.BACKUP
-        SOURCE_NFC -> KeycardRecordSource.NFC_SETUP
-        SOURCE_FIRST_USE -> KeycardRecordSource.FIRST_USE_CONFIRMED
+    private fun decodeSource(code: Byte): CardIdentityRecordSource = when (code) {
+        SOURCE_BACKUP -> CardIdentityRecordSource.BACKUP
+        SOURCE_NFC -> CardIdentityRecordSource.NFC_SETUP
+        SOURCE_FIRST_USE -> CardIdentityRecordSource.FIRST_USE_CONFIRMED
         else -> error("Unknown registration source")
     }
 
     fun addFromBackup(key: ByteArray, model: CardModel = CardModel.KEYCARD4, label: String? = null) {
-        add(model, key, KeycardRecordSource.BACKUP, label)
+        add(model, key, CardIdentityRecordSource.BACKUP, label)
     }
 
     fun addSatochipConfirmed(
         model: CardModel,
         key: ByteArray,
-        source: KeycardRecordSource,
+        source: CardIdentityRecordSource,
         label: String? = null,
     ) {
         require(model == CardModel.SATOCHIP_V0_12 || model == CardModel.SATOCHIP_V0_16)
@@ -302,7 +302,7 @@ class KeycardRegistry internal constructor(
     }
 
     fun addFirstUseConfirmed(model: CardModel, key: ByteArray, label: String? = null) {
-        add(model, key, KeycardRecordSource.FIRST_USE_CONFIRMED, label)
+        add(model, key, CardIdentityRecordSource.FIRST_USE_CONFIRMED, label)
     }
 
     fun addFromNfc(key: ByteArray, label: String? = null) {
@@ -311,13 +311,13 @@ class KeycardRegistry internal constructor(
         require(pending != null && pending.copyOfRange(0, 33).contentEquals(key))
         val existing = readRecords().singleOrNull { it.model == CardModel.KEYCARD4 && it.key.contentEquals(key) }
         if (existing != null) {
-            require(existing.source == KeycardRecordSource.NFC_SETUP)
+            require(existing.source == CardIdentityRecordSource.NFC_SETUP)
             return
         }
-        add(CardModel.KEYCARD4, key, KeycardRecordSource.NFC_SETUP, label)
+        add(CardModel.KEYCARD4, key, CardIdentityRecordSource.NFC_SETUP, label)
     }
 
-    private fun add(model: CardModel, key: ByteArray, source: KeycardRecordSource, label: String?) {
+    private fun add(model: CardModel, key: ByteArray, source: CardIdentityRecordSource, label: String?) {
         validatePublicKey(model, key)
         journal?.read()
         val records = readRecords()
@@ -330,10 +330,10 @@ class KeycardRegistry internal constructor(
         } else {
             requireNotNull(normalizeCardLabel(label)) { "Invalid card label" }
         }
-        write(records + KeycardRecord(key.copyOf(), source, model, resolvedLabel))
+        write(records + CardIdentityRecord(key.copyOf(), source, model, resolvedLabel))
     }
 
-    fun rename(key: ByteArray, model: CardModel, label: String): KeycardRecord {
+    fun rename(key: ByteArray, model: CardModel, label: String): CardIdentityRecord {
         val normalized = requireNotNull(normalizeCardLabel(label)) { "Invalid card label" }
         journal?.read()
         val records = readRecords()
@@ -348,7 +348,7 @@ class KeycardRegistry internal constructor(
     fun delete(key: ByteArray, model: CardModel? = null) {
         journal?.read()
         val records = readRecords()
-        val matches: (KeycardRecord) -> Boolean = { record ->
+        val matches: (CardIdentityRecord) -> Boolean = { record ->
             record.key.contentEquals(key) && (model == null || record.model == model)
         }
         require(records.any(matches))
@@ -359,7 +359,7 @@ class KeycardRegistry internal constructor(
         file.reset(encode(emptyList(), allowNewKey = true))
     }
 
-    private fun write(records: List<KeycardRecord>) {
+    private fun write(records: List<CardIdentityRecord>) {
         file.write(encode(records, allowNewKey = false))
     }
 
@@ -370,7 +370,7 @@ class KeycardRegistry internal constructor(
         }
     }
 
-    private fun encode(records: List<KeycardRecord>, allowNewKey: Boolean): ByteArray {
+    private fun encode(records: List<CardIdentityRecord>, allowNewKey: Boolean): ByteArray {
         val encodedLabels = records.map { record ->
             val normalized = requireNotNull(normalizeCardLabel(record.label)) { "Invalid card label" }
             val utf8 = normalized.toByteArray(Charsets.UTF_8)
@@ -391,9 +391,9 @@ class KeycardRegistry internal constructor(
             }
             record.key.copyInto(bytes, offset + 1)
             bytes[offset + 34] = when (record.source) {
-                KeycardRecordSource.BACKUP -> SOURCE_BACKUP
-                KeycardRecordSource.NFC_SETUP -> SOURCE_NFC
-                KeycardRecordSource.FIRST_USE_CONFIRMED -> SOURCE_FIRST_USE
+                CardIdentityRecordSource.BACKUP -> SOURCE_BACKUP
+                CardIdentityRecordSource.NFC_SETUP -> SOURCE_NFC
+                CardIdentityRecordSource.FIRST_USE_CONFIRMED -> SOURCE_FIRST_USE
             }
             val labelBytes = encodedLabels[index]
             bytes[offset + 35] = labelBytes.size.toByte()

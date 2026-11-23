@@ -797,7 +797,7 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                         }
                         try {
                             val registry = requireNotNull(keycardRegistry)
-                            registry.addSatochipConfirmed(detectedModel, recoveryKey, KeycardRecordSource.BACKUP, pendingLabel)
+                            registry.addSatochipConfirmed(detectedModel, recoveryKey, CardIdentityRecordSource.BACKUP, pendingLabel)
                             if (resumeSigning) {
                                 beginCardSign()
                             } else {

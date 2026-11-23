@@ -75,7 +75,7 @@ internal interface CardPinManageHost {
 }
 
 internal data class CardPinRegistrySnapshot(
-    val records: List<KeycardRecord>,
+    val records: List<CardIdentityRecord>,
 ) {
     fun satochipRegistrations(): List<SatochipRegistration> = records
         .filter { it.model == CardModel.SATOCHIP_V0_12 || it.model == CardModel.SATOCHIP_V0_16 }

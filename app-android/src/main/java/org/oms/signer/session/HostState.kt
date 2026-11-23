@@ -145,7 +145,7 @@ data class CardSessionUiState(
     val canRegisterOnFingerprint: Boolean = false,
     val registeredNotice: Boolean = false,
     val verifiedKey: String? = null,
-    val matchedRecord: KeycardRecord? = null,
+    val matchedRecord: CardIdentityRecord? = null,
     val pinAllowed: Boolean = false,
     val canAcceptRisk: Boolean = false,
     val recovering: Boolean = false,
@@ -154,8 +154,8 @@ data class CardSessionUiState(
 )
 
 data class CardRegistryUiState(
-    val records: List<KeycardRecord> = emptyList(),
-    val selected: KeycardRecord? = null,
+    val records: List<CardIdentityRecord> = emptyList(),
+    val selected: CardIdentityRecord? = null,
     val recoveryLabel: String = "",
     val backupText: String? = null,
     val error: String? = null,

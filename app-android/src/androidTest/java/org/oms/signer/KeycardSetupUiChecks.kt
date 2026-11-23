@@ -6,8 +6,8 @@ import org.oms.signer.bindings.parseKeycardIdentityBackup
 import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.HostPage
-import org.oms.signer.session.KeycardRegistry
-import org.oms.signer.session.KeycardRecordSource
+import org.oms.signer.session.CardIdentityRegistry
+import org.oms.signer.session.CardIdentityRecordSource
 import org.oms.signer.session.KeycardSetupStage
 import org.oms.signer.session.KeycardSetupView
 
@@ -23,16 +23,16 @@ fun checkKeycardSetupUi(test: Instrumentation): String {
         val key = parseKeycardIdentityBackup(SETUP_BACKUP)
         val certificate = java.util.Arrays.copyOf(key, key.size + 65)
         val journal = AndroidKeycardSetupJournal(testDirectory)
-        val registry = KeycardRegistry(AndroidRegistryFile(testDirectory), journal)
+        val registry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), journal)
         journal.begin(certificate)
         registry.addFromNfc(key)
         check(registry.read().isEmpty())
         val reopenedJournal = AndroidKeycardSetupJournal(testDirectory)
-        val reopenedRegistry = KeycardRegistry(AndroidRegistryFile(testDirectory), reopenedJournal)
+        val reopenedRegistry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), reopenedJournal)
         check(reopenedJournal.read()?.contentEquals(certificate) == true && reopenedRegistry.read().isEmpty())
         reopenedJournal.clear(certificate)
         val records = reopenedRegistry.read()
-        check(records.size == 1 && records[0].source == KeycardRecordSource.NFC_SETUP)
+        check(records.size == 1 && records[0].source == CardIdentityRecordSource.NFC_SETUP)
     } finally {
         testDirectory.listFiles()?.forEach { it.delete() }
         testDirectory.delete()

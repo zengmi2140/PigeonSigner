@@ -318,11 +318,11 @@ internal fun SessionController.leaveKeycardRecoveryImpl() {
     }
 }
 
-internal fun parseIdentityBackupRecord(text: String): KeycardRecord? {
-    runCatching { return KeycardRecord(parseKeycardIdentityBackup(text), KeycardRecordSource.BACKUP, CardModel.KEYCARD4) }
+internal fun parseIdentityBackupRecord(text: String): CardIdentityRecord? {
+    runCatching { return CardIdentityRecord(parseKeycardIdentityBackup(text), CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4) }
     return runCatching {
         val parsed = parseSatochipIdentityBackup(text)
-        KeycardRecord(parsed.identityPublicKey, KeycardRecordSource.BACKUP, parsed.model)
+        CardIdentityRecord(parsed.identityPublicKey, CardIdentityRecordSource.BACKUP, parsed.model)
     }.getOrNull()
 }
 

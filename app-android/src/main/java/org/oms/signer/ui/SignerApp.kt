@@ -45,8 +45,8 @@ import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRegistry
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.CardIdentityRegistry
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfile
@@ -123,7 +123,7 @@ internal fun SignerApp(
     onWalletProfileAction: (WalletProfileAction) -> Unit = {},
     startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)? = null,
     pendingEnrollment: WalletEnrollmentResult? = null,
-    cardRecords: List<KeycardRecord>? = null,
+    cardRecords: List<CardIdentityRecord>? = null,
     enrollmentSaving: Boolean = false,
     enrollmentSaveError: String? = null,
     onSaveEnrollment: (String, String?) -> Unit = { _, _ -> },
@@ -131,7 +131,7 @@ internal fun SignerApp(
     onConfirmImportedEnrollment: (WalletEnrollmentResult) -> Unit = {},
     profileEditBusy: Boolean = false,
     profileEditError: String? = null,
-    keycardRegistry: KeycardRegistry? = null,
+    keycardRegistry: CardIdentityRegistry? = null,
     onSignProfile: (WalletProfile) -> Unit = {},
     onSignProfileWithPsbt: (WalletProfile, ByteArray) -> Unit = { _, _ -> },
     onStartTemporaryPsbt: (SessionAction, AppNetwork, ByteArray) -> Unit = { _, _, _ -> },
@@ -378,11 +378,11 @@ internal fun SignerApp(
                                 HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
                                 HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
                                 HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession)
-                                HostPage.KEYCARD_REGISTRY -> KeycardRegistryScreen(state, session, nfcState.availability)
-                                HostPage.KEYCARD_DETAIL -> KeycardDetailScreen(state, session)
+                                HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability)
+                                HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session)
                                 HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
-                                HostPage.KEYCARD_BACKUP -> KeycardBackupScreen(state)
-                                HostPage.KEYCARD_RECOVERY -> KeycardRecoveryScreen(state, session, nfcState.availability)
+                                HostPage.KEYCARD_BACKUP -> CardRegistryBackupScreen(state)
+                                HostPage.KEYCARD_RECOVERY -> CardRegistryRecoveryScreen(state, session, nfcState.availability)
                                 HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)
                                 HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
                                 HostPage.CARD_PIN_MANAGE -> CardPinManageScreen(state, session, nfcState, wordList)

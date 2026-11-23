@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.DeviceAuthResult
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRegistry
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.CardIdentityRegistry
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileAction
@@ -34,7 +34,7 @@ import org.oms.signer.session.validWalletName
 internal class WalletProfileHostCoordinator(
     val startup: WalletProfileStartup,
     private val scope: CoroutineScope,
-    private val cardRegistry: KeycardRegistry,
+    private val cardRegistry: CardIdentityRegistry,
     private val canAccessProfiles: () -> Boolean,
     private val isForegroundReady: () -> Boolean,
     private val authenticate: (title: String, description: String, onResult: (DeviceAuthResult) -> Unit) -> Unit,
@@ -200,7 +200,7 @@ internal class WalletProfileHostCoordinator(
         }
     }
 
-    private fun readBoundCard(binding: WalletSignerBinding.BoundCard): KeycardRecord? =
+    private fun readBoundCard(binding: WalletSignerBinding.BoundCard): CardIdentityRecord? =
         cardRegistry.readFor(binding.cardModel).singleOrNull {
             it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
         }

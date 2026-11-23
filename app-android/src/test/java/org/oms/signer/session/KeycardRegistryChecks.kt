@@ -625,7 +625,7 @@ internal class TestRegistryMacProvider : RegistryMacProvider {
 fun main() = runBlocking {
     val file = MemoryRegistryFile()
     val mac = TestRegistryMacProvider()
-    val registry = KeycardRegistry(file, mac)
+    val registry = CardIdentityRegistry(file, mac)
     val backup = "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f"
     val key = org.oms.signer.bindings.parseKeycardIdentityBackup(backup)
     check(registry.read().isEmpty())
@@ -644,23 +644,23 @@ fun main() = runBlocking {
         registry.addSatochipConfirmed(
             CardModel.SATOCHIP_V0_16,
             byteArrayOf(0x02) + ByteArray(31) { 0x11 } + byteArrayOf(0x01),
-            KeycardRecordSource.NFC_SETUP,
+            CardIdentityRecordSource.NFC_SETUP,
         )
     }.isFailure)
-    registry.addSatochipConfirmed(CardModel.SATOCHIP_V0_12, key, KeycardRecordSource.FIRST_USE_CONFIRMED)
-    registry.addSatochipConfirmed(CardModel.SATOCHIP_V0_16, scKey, KeycardRecordSource.NFC_SETUP)
+    registry.addSatochipConfirmed(CardModel.SATOCHIP_V0_12, key, CardIdentityRecordSource.FIRST_USE_CONFIRMED)
+    registry.addSatochipConfirmed(CardModel.SATOCHIP_V0_16, scKey, CardIdentityRecordSource.NFC_SETUP)
     check(registry.read().single().key.contentEquals(key))
-    check(registry.readFor(CardModel.SATOCHIP_V0_12).single().source == KeycardRecordSource.FIRST_USE_CONFIRMED)
-    check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == KeycardRecordSource.NFC_SETUP)
-    check(KeycardRecord(key, KeycardRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceLabel() == "本机 NFC 明文写入")
-    check(KeycardRecord(key, KeycardRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceListLabel() == "本机 NFC 明文写入")
-    check(KeycardRecord(scKey, KeycardRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16).sourceLabel() == "本机 NFC 初始化")
-    check(KeycardRecord(key, KeycardRecordSource.BACKUP, CardModel.KEYCARD4).sourceLabel() == "独立可信备份")
-    check(KeycardRecord(key, KeycardRecordSource.BACKUP, CardModel.KEYCARD4).sourceListLabel() == "来自独立备份")
+    check(registry.readFor(CardModel.SATOCHIP_V0_12).single().source == CardIdentityRecordSource.FIRST_USE_CONFIRMED)
+    check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == CardIdentityRecordSource.NFC_SETUP)
+    check(CardIdentityRecord(key, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceLabel() == "本机 NFC 明文写入")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceListLabel() == "本机 NFC 明文写入")
+    check(CardIdentityRecord(scKey, CardIdentityRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16).sourceLabel() == "本机 NFC 初始化")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4).sourceLabel() == "独立可信备份")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4).sourceListLabel() == "来自独立备份")
     check(registry.readSatochip().size == 2)
     registry.addFirstUseConfirmed(CardModel.KEYCARD4, scKey)
-    check(registry.read().any { it.key.contentEquals(scKey) && it.source == KeycardRecordSource.FIRST_USE_CONFIRMED })
-    check(KeycardRecord(scKey, KeycardRecordSource.FIRST_USE_CONFIRMED, CardModel.KEYCARD4).sourceLabel() == "首次核对确认")
+    check(registry.read().any { it.key.contentEquals(scKey) && it.source == CardIdentityRecordSource.FIRST_USE_CONFIRMED })
+    check(CardIdentityRecord(scKey, CardIdentityRecordSource.FIRST_USE_CONFIRMED, CardModel.KEYCARD4).sourceLabel() == "首次核对确认")
     registry.delete(scKey, CardModel.KEYCARD4)
     registry.delete(scKey, CardModel.SATOCHIP_V0_16)
     registry.delete(key, CardModel.SATOCHIP_V0_12)
@@ -701,17 +701,17 @@ fun main() = runBlocking {
     registry.reset()
     check(!mac.keyMissing && registry.read().isEmpty())
     val journal = MemorySetupJournal()
-    val guarded = KeycardRegistry(file, mac, journal)
+    val guarded = CardIdentityRegistry(file, mac, journal)
     val certificate = key + ByteArray(65)
     journal.begin(certificate)
     guarded.addFromNfc(key)
     check(guarded.read().isEmpty())
     journal.clear(certificate)
-    check(guarded.read().single().source == KeycardRecordSource.NFC_SETUP)
+    check(guarded.read().single().source == CardIdentityRecordSource.NFC_SETUP)
     guarded.delete(key)
     val setupHost = SetupTestHost()
     val setupJournal = MemorySetupJournal()
-    val setupRegistry = KeycardRegistry(file, mac, setupJournal)
+    val setupRegistry = CardIdentityRegistry(file, mac, setupJournal)
     val setupPort = SetupTestPort(certificate).apply { lostResponse = true }
     val setup = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { setupPort },
         verify = { _, _ -> KeycardSetupStatus(false, false) })
@@ -741,7 +741,7 @@ fun main() = runBlocking {
     recovered.onChannel(SetupTestChannel(), recoveredHost.view.tapToken)
     recovered.confirmRegistration()
     check(recoveredHost.view.stage == KeycardSetupStage.SUCCESS && setupJournal.read() == null)
-    check(setupRegistry.read().single().source == KeycardRecordSource.NFC_SETUP && setupPort.writes == 1)
+    check(setupRegistry.read().single().source == CardIdentityRecordSource.NFC_SETUP && setupPort.writes == 1)
     setupRegistry.delete(key)
 
     val refusedHost = SetupTestHost()
@@ -788,7 +788,7 @@ fun main() = runBlocking {
         testKey.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
         val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
         val lifecycleJournal = MemorySetupJournal()
-        val lifecycleRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), lifecycleJournal)
+        val lifecycleRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), lifecycleJournal)
         var exited = false
         val lifecycle = SessionController(true, dispatcher = dispatcher, exitProcess = { exited = true },
             keycardRegistry = lifecycleRegistry, keycardSetupJournal = lifecycleJournal)
@@ -801,7 +801,7 @@ fun main() = runBlocking {
         withTimeout(5000) { while (!exited) delay(1) }
         check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
         val preflightFile = MemoryRegistryFile().also { it.failRead = true }
-        val preflightRegistry = KeycardRegistry(preflightFile, TestRegistryMacProvider(), MemorySetupJournal())
+        val preflightRegistry = CardIdentityRegistry(preflightFile, TestRegistryMacProvider(), MemorySetupJournal())
         val preflight = SessionController(true, dispatcher = dispatcher, exitProcess = {},
             keycardRegistry = preflightRegistry, keycardSetupJournal = MemorySetupJournal())
         preflight.finishStartupRiskSave(true)
@@ -816,7 +816,7 @@ fun main() = runBlocking {
         preflight.beginKeycardSetup()
         check(preflight.state.value.page == HostPage.KEYCARD_SETUP && preflight.state.value.keycardSetup != null)
         val credentialJournal = MemorySetupJournal()
-        val credentialRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), credentialJournal)
+        val credentialRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), credentialJournal)
         credentialRegistry.addFromBackup(key)
         var credentialExited = false
         val credentialLifecycle = SessionController(true, dispatcher = dispatcher,
@@ -1019,7 +1019,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     val key2 = hex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
     val file = MemoryRegistryFile()
     val mac = TestRegistryMacProvider()
-    val registry = KeycardRegistry(file, mac)
+    val registry = CardIdentityRegistry(file, mac)
 
     // Default numbering per family, custom labels, rename, and validation.
     registry.addFromBackup(key1, CardModel.KEYCARD4)
@@ -1114,7 +1114,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
 
     // KeycardSetupFlow registration gate: CANCELLED refuses write; AUTHENTICATED saves custom label.
     val setupJournal = MemorySetupJournal()
-    val setupRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), setupJournal)
+    val setupRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), setupJournal)
     val cert = key1 + ByteArray(65)
     var setupAuthResult = DeviceAuthResult.CANCELLED
     val setupHost = object : KeycardSetupHost {

@@ -204,6 +204,6 @@
 -keep,allowobfuscation class org.oms.signer.bindings.KeycardCredentialStatus { *; }
 -keep,allowobfuscation class org.oms.signer.session.AndroidRegistryFile { *; }
 -keep,allowobfuscation class org.oms.signer.session.AndroidKeycardSetupJournal { *; }
--keep,allowobfuscation class org.oms.signer.session.KeycardRegistry { *; }
--keep,allowobfuscation class org.oms.signer.session.KeycardRecord { *; }
--keep,allowobfuscation enum org.oms.signer.session.KeycardRecordSource { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardIdentityRegistry { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardIdentityRecord { *; }
+-keep,allowobfuscation enum org.oms.signer.session.CardIdentityRecordSource { *; }

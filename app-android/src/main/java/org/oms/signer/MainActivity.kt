@@ -47,8 +47,8 @@ import org.oms.signer.session.Connectivity
 import org.oms.signer.session.DeviceAuthResult
 import org.oms.signer.session.DeviceAuthenticator
 import org.oms.signer.session.HostPage
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRegistry
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.CardIdentityRegistry
 import org.oms.signer.session.LifecycleTier
 import org.oms.signer.session.STARTUP_NOTICE_PREFERENCE
 import org.oms.signer.session.STARTUP_NOTICE_REVISION
@@ -84,7 +84,7 @@ open class MainActivity : ComponentActivity() {
     private var sessionInterrupted = false
     private var walletProfiles: WalletProfileHostCoordinator? = null
     private var inMultiWindow by mutableStateOf(false)
-    private lateinit var cardRegistry: KeycardRegistry
+    private lateinit var cardRegistry: CardIdentityRegistry
     private var waitingForSession by mutableStateOf(false)
     private var sessionClosing by mutableStateOf(false)
     private var sessionNotice by mutableStateOf<String?>(null)
@@ -285,7 +285,7 @@ open class MainActivity : ComponentActivity() {
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
         val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
-        cardRegistry = KeycardRegistry(
+        cardRegistry = CardIdentityRegistry(
             AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal,
         )
         if (!sessionActivity) {
@@ -405,7 +405,7 @@ open class MainActivity : ComponentActivity() {
             }
             val enrollment = profiles?.pendingEnrollment
             val enrollmentSaveError = profiles?.enrollmentSaveError
-            var cardRecords by androidx.compose.runtime.remember { mutableStateOf<List<KeycardRecord>?>(null) }
+            var cardRecords by androidx.compose.runtime.remember { mutableStateOf<List<CardIdentityRecord>?>(null) }
             LaunchedEffect(profileState, enrollment, enrollmentSaveError, state.page, waitingForSession, contentVisible) {
                 if (!sessionActivity && contentVisible && !waitingForSession && state.page == HostPage.HOME &&
                     profileState?.stage in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open)) {

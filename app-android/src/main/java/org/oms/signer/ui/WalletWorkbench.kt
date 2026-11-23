@@ -39,8 +39,8 @@ import org.oms.signer.session.HomeCardTapOutcome
 import org.oms.signer.session.HomeCardTapRouter
 import org.oms.signer.session.HomeQrRoute
 import org.oms.signer.session.HomeQrRouter
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRegistry
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.CardIdentityRegistry
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfile
@@ -66,11 +66,11 @@ private fun WalletProfile.badge(): String {
     return "$threshold-of-${descriptor.count { it == '[' }} 多签"
 }
 
-private fun WalletSignerBinding.BoundCard.record(records: List<KeycardRecord>?) = records?.singleOrNull {
+private fun WalletSignerBinding.BoundCard.record(records: List<CardIdentityRecord>?) = records?.singleOrNull {
     it.model == cardModel && it.keyHex.equals(cardIdentityPublicKeyHex, ignoreCase = true)
 }
 
-private fun WalletSignerBinding.label(records: List<KeycardRecord>?): String = when (this) {
+private fun WalletSignerBinding.label(records: List<CardIdentityRecord>?): String = when (this) {
     WalletSignerBinding.SeedOnDemand -> "助记词签名"
     is WalletSignerBinding.BoundCard -> record(records)?.displayName ?: defaultCardPrefix(cardModel)
 }
@@ -88,7 +88,7 @@ internal fun NetworkChoice(title: String, onChoose: (AppNetwork) -> Unit, onBack
 @Composable
 internal fun WalletWorkbench(
     profiles: List<WalletProfile>,
-    records: List<KeycardRecord>?,
+    records: List<CardIdentityRecord>?,
     temporaryOnly: Boolean,
     nfc: NfcReaderController,
     nfcAvailable: Boolean,
@@ -106,7 +106,7 @@ internal fun WalletWorkbench(
     onRenameProfile: (UUID, String) -> Unit,
     onDeleteProfile: (UUID) -> Unit,
     onReplacePolicy: (UUID, String) -> Unit,
-    keycardRegistry: KeycardRegistry? = null,
+    keycardRegistry: CardIdentityRegistry? = null,
     onSignProfileWithPsbt: (WalletProfile, ByteArray) -> Unit = { _, _ -> },
     onStartTemporaryPsbt: (SessionAction, AppNetwork, ByteArray) -> Unit = { _, _, _ -> },
     onStartCardBackupRecovery: (String) -> Unit = {},
@@ -657,7 +657,7 @@ internal fun WalletWorkbench(
 @Composable
 internal fun SaveWalletProfile(
     result: WalletEnrollmentResult,
-    records: List<KeycardRecord>?,
+    records: List<CardIdentityRecord>?,
     saving: Boolean,
     error: String?,
     onSave: (String, String?) -> Unit,

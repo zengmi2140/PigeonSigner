@@ -259,7 +259,7 @@ fun main() {
         val flow = CardPinManageFlow(
             readRegistry = {
                 CardPinRegistrySnapshot(
-                    listOf(KeycardRecord(ByteArray(33) { 2 }, KeycardRecordSource.NFC_SETUP, CardModel.KEYCARD4, "我的主卡")),
+                    listOf(CardIdentityRecord(ByteArray(33) { 2 }, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4, "我的主卡")),
                 )
             },
             host = testHost(),
@@ -346,7 +346,7 @@ fun main() {
     run {
         val dir = java.nio.file.Files.createTempDirectory("oms-pin-manage-check-").toFile()
         try {
-            val registry = KeycardRegistry(
+            val registry = CardIdentityRegistry(
                 file = object : RegistryFile {
                     private var data: ByteArray? = null
                     override fun read(): ByteArray? = data

@@ -161,7 +161,7 @@ internal interface CardInitHost {
 /** Production ports over the generated UniFFI objects; [trusted] is the identity this operation must match. */
 internal class FfiCardInitPorts(
     private val trusted: ByteArray = ByteArray(0),
-    private val registry: KeycardRegistry? = null,
+    private val registry: CardIdentityRegistry? = null,
 ) : CardInitPorts {
     override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()), trusted)
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort =
@@ -174,7 +174,7 @@ internal class FfiCardInitPorts(
     override fun satochipRegistry(): List<SatochipRegistration> = registry?.readSatochip() ?: emptyList()
     override fun registerSatochipSetup(model: CardModel, key: ByteArray, label: String?): Boolean {
         val store = registry ?: return false
-        store.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP, label)
+        store.addSatochipConfirmed(model, key, CardIdentityRecordSource.NFC_SETUP, label)
         return true
     }
     override fun inspect(channel: CardChannel, model: CardModel?): CardInitInspection =

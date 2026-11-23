@@ -7,8 +7,8 @@ import org.oms.signer.bindings.parseKeycardIdentityBackup
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.HostPage
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRegistry
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.CardIdentityRegistry
 
 private const val REGISTRY_BACKUP =
     "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f"
@@ -16,9 +16,9 @@ private const val REGISTRY_BACKUP =
 /** Test APK only: synthetic public record and scanner result, no physical card. */
 fun checkKeycardRegistryUi(test: Instrumentation): String {
     val context = test.targetContext
-    check(try { KeycardRegistry(AndroidRegistryFile(null)).read(); false } catch (_: Throwable) { true })
+    check(try { CardIdentityRegistry(AndroidRegistryFile(null)).read(); false } catch (_: Throwable) { true })
     val key = parseKeycardIdentityBackup(REGISTRY_BACKUP)
-    val registry = KeycardRegistry(AndroidRegistryFile(context.noBackupFilesDir))
+    val registry = CardIdentityRegistry(AndroidRegistryFile(context.noBackupFilesDir))
     check(registry.read().none { it.key.contentEquals(key) })
     registry.addFromBackup(key)
     val pending = java.io.File(context.noBackupFilesDir, "card-identities.pending")
@@ -37,7 +37,7 @@ fun checkKeycardRegistryUi(test: Instrumentation): String {
 internal fun keycardRegistrySession(test: Instrumentation) {
     val context = test.targetContext
     val key = parseKeycardIdentityBackup(REGISTRY_BACKUP)
-    val registry = KeycardRegistry(AndroidRegistryFile(context.noBackupFilesDir))
+    val registry = CardIdentityRegistry(AndroidRegistryFile(context.noBackupFilesDir))
     val (activity, nfc) = openKeycardPage(test, HostPage.KEYCARD_REGISTRY)
     val host = activity.session
     val ui = UiActions(test)
@@ -48,7 +48,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "接受风险并选择账户") == null)
     ui.click("返回")
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
-    val label = "卡片 ${KeycardRecord(key).fingerprint}，来自独立备份 · 查看完整公钥"
+    val label = "卡片 ${CardIdentityRecord(key).fingerprint}，来自独立备份 · 查看完整公钥"
     ui.click(label)
     ui.seek("完整卡片识别公钥")
     ui.click("导出身份备份")

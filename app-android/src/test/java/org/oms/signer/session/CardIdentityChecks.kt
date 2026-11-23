@@ -118,7 +118,7 @@ fun main() = runBlocking {
     // Probe-first Satochip entry fails closed on damaged registry and rejects premature PIN before probe confirmation.
     val satochipFile = MemoryRegistryFile()
     val satochipMac = TestRegistryMacProvider()
-    val satochipRegistry = KeycardRegistry(satochipFile, satochipMac)
+    val satochipRegistry = CardIdentityRegistry(satochipFile, satochipMac)
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
         keycardRegistry = satochipRegistry)
     controller.enterCardActions(CardModel.SATOCHIP_V0_12)
@@ -159,7 +159,7 @@ fun main() = runBlocking {
     val pendingReset = MemoryPendingReset()
     val signJournal = MemorySetupJournal()
     controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ },
-        keycardRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), signJournal),
+        keycardRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), signJournal),
         keycardSetupJournal = signJournal, keycardPendingReset = pendingReset)
     controller.enterCardActions(CardModel.KEYCARD4)
     pendingReset.write(ByteArray(33) { 2 })
@@ -213,7 +213,7 @@ fun main() = runBlocking {
         }
     }
     val keycardRegHost = SessionController(true, dispatcher = dispatcher, exitProcess = { keycardExits++ },
-        keycardRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider()),
+        keycardRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider()),
         deviceAuthenticator = testAuth)
     keycardRegHost.enterCardActions(CardModel.KEYCARD4)
     run {
@@ -236,7 +236,7 @@ fun main() = runBlocking {
         )
     }
     val storedKeycard = SessionController::class.java.getDeclaredField("keycardRegistry")
-        .apply { isAccessible = true }.get(keycardRegHost) as KeycardRegistry
+        .apply { isAccessible = true }.get(keycardRegHost) as CardIdentityRegistry
     keycardRegHost.registerCurrentCardIdentity("客厅保险柜卡")
     check(authCalls == 1 && keycardRegHost.state.value.cardSession.canRegisterOnFingerprint && !keycardRegHost.state.value.cardSession.registeredNotice) {
         "cancelled device credential check must refuse card registration"
@@ -249,7 +249,7 @@ fun main() = runBlocking {
     }
     check(storedKeycard.read().single().let {
         it.model == CardModel.KEYCARD4 &&
-            it.source == KeycardRecordSource.FIRST_USE_CONFIRMED &&
+            it.source == CardIdentityRecordSource.FIRST_USE_CONFIRMED &&
             it.keyHex == keycardSampleKeyHex &&
             it.label == "客厅保险柜卡"
     })
@@ -288,7 +288,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
     val applet = if (model == CardModel.SATOCHIP_V0_12) "org.satochip.applet.CardEdge" else "org.satochip.applet.Satochip"
     CardInitSimulator(classpath, applet).use { simulator ->
         val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
-        val registry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+        val registry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
         var exited = false
         val controller = SessionController(true, dispatcher, { exited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
@@ -472,7 +472,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
     CardInitSimulator(classpath).use { simulator ->
         importReviewFixture(simulator)
         val regFile = MemoryRegistryFile()
-        val registry = KeycardRegistry(regFile, TestRegistryMacProvider())
+        val registry = CardIdentityRegistry(regFile, TestRegistryMacProvider())
         var exits = 0
         suspend fun idle(c: SessionController) = withTimeout(10000) { while (c.state.value.busy) delay(1) }
 
@@ -485,7 +485,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
             } == true)
         unreg.registerCurrentCardIdentity()
         check(!unreg.state.value.cardSession.canRegisterOnFingerprint && unreg.state.value.cardSession.registeredNotice)
-        check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == KeycardRecordSource.FIRST_USE_CONFIRMED)
+        check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == CardIdentityRecordSource.FIRST_USE_CONFIRMED)
         unreg.confirmCardWalletFingerprint()
         check(unreg.state.value.cardSession.walletReference == null)
         check(!unreg.state.value.cardSession.sessionPin) { "unknown session must not retain PIN" }
@@ -577,7 +577,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         withTimeout(10000) { while (exits == 0) delay(1) }
 
         // 3. Backup scan-recovery & verify-other-card for Satochip via shared unified registry screens.
-        val verifyRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+        val verifyRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
         val verifyHost = SessionController(true, dispatcher, {}, keycardRegistry = verifyRegistry)
         verifyHost.enterCardActions(CardModel.SATOCHIP_V0_12)
         verifyHost.showKeycardRegistry()
@@ -590,7 +590,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         verifyHost.confirmKeycardBackupSource()
         verifyHost.authorizeCardFirstUse(simulator.tap(), verifyHost.state.value.cardSession.attemptToken); idle(verifyHost)
         check(verifyHost.state.value.page == HostPage.KEYCARD_REGISTRY &&
-            verifyHost.state.value.cardRegistry.records.single().source == KeycardRecordSource.BACKUP &&
+            verifyHost.state.value.cardRegistry.records.single().source == CardIdentityRecordSource.BACKUP &&
             verifyHost.state.value.cardRegistry.records.single().model == CardModel.SATOCHIP_V0_16)
         verifyHost.beginKeycardVerify()
         check(verifyHost.state.value.page == HostPage.CARD_FIRST_TAP && verifyHost.state.value.cardSession.verifyOnly)
@@ -628,8 +628,8 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         check(flow.current.stage == CardInitStage.RESULT)
         flow.close().forEach(CardInitFlow::dispose)
 
-        val raceRegistry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider()).apply {
-            addSatochipConfirmed(CardModel.SATOCHIP_V0_16, readSimulator016Identity(simulator), KeycardRecordSource.FIRST_USE_CONFIRMED)
+        val raceRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider()).apply {
+            addSatochipConfirmed(CardModel.SATOCHIP_V0_16, readSimulator016Identity(simulator), CardIdentityRecordSource.FIRST_USE_CONFIRMED)
         }
         var raceExits = 0
         var restartNotices = 0
@@ -797,7 +797,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
 
     // Cross-family signing probe on a blank Satochip 0.12 -> routes to blank-card guide and directly into CARD_INIT.
     val regFile = MemoryRegistryFile()
-    val reg = KeycardRegistry(regFile, TestRegistryMacProvider())
+    val reg = CardIdentityRegistry(regFile, TestRegistryMacProvider())
     val blankSatoHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
     blankSatoHost.configureEnrollment(enroll = true, temporary = false, policy = null)
@@ -837,7 +837,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
 
     // Cross-family signing probe on a blank Keycard (no identity) -> routes directly into KEYCARD_SETUP.
     val kcSetupJournal = MemorySetupJournal()
-    val kcReg = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), kcSetupJournal)
+    val kcReg = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), kcSetupJournal)
     val blankKcHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
         keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
     blankKcHost.configureEnrollment(enroll = true, temporary = false, policy = null)
@@ -1019,7 +1019,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
     val applet = if (model == CardModel.SATOCHIP_V0_12) "org.satochip.applet.CardEdge" else "org.satochip.applet.Satochip"
     CardInitSimulator(classpath, applet).use { simulator ->
         val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
-        val registry = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+        val registry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
         var initExited = false
         val initHost = SessionController(true, dispatcher, { initExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
@@ -1321,7 +1321,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             check(unenrolledTap is HomeCardTapOutcome.UnenrolledReadyCard)
 
             val brokenFile = MemoryRegistryFile().also { it.failRead = true }
-            val brokenRegistry = KeycardRegistry(brokenFile, TestRegistryMacProvider())
+            val brokenRegistry = CardIdentityRegistry(brokenFile, TestRegistryMacProvider())
             var probeCalled = false
             val brokenCh = StaleCardChannel()
             val damagedOutcome = HomeCardTapRouter.probe(brokenCh, listOf(savedProfile), brokenRegistry) { _, _, _ ->

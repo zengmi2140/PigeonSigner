@@ -48,7 +48,7 @@ data class KeycardSetupView(
 
 /** UI coordinates an explicit write and durable public recovery marker. */
 class KeycardSetupFlow internal constructor(
-    private val registry: KeycardRegistry,
+    private val registry: CardIdentityRegistry,
     private val journal: KeycardSetupJournal,
     private val host: KeycardSetupHost,
     private val create: () -> KeycardSetupPort = { FfiKeycardSetupPort() },

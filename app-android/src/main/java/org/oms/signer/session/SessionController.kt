@@ -47,7 +47,7 @@ class SessionController(
     private val onSessionClosing: () -> Unit = {},
     startupNoticeRevision: Int = 0,
     internal val onAccountRestartRequired: () -> Unit = {},
-    internal val keycardRegistry: KeycardRegistry? = null,
+    internal val keycardRegistry: CardIdentityRegistry? = null,
     internal val keycardSetupJournal: KeycardSetupJournal? = null,
     internal val keycardPendingReset: KeycardPendingResetStore? = null,
     internal val deviceAuthenticator: DeviceAuthenticator = AlwaysAllowDeviceAuthenticator,

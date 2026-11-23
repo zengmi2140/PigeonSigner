@@ -14,8 +14,8 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.session.CARD_LABEL_MAX_LENGTH
 import org.oms.signer.session.HostState
-import org.oms.signer.session.KeycardRecord
-import org.oms.signer.session.KeycardRecordSource
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.CardIdentityRecordSource
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardSessionLabel
 import org.oms.signer.session.normalizeCardLabel
@@ -45,7 +45,7 @@ import org.oms.signer.session.normalizeCardLabel
     )
 }
 
-@Composable internal fun KeycardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable internal fun CardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
         Title("已登记卡片")
         Sub("这里保存着本机登记的硬件卡片记录（受系统硬件密钥保护）。新增、恢复、重命名或删除前须通过设备锁屏凭据认证。")
@@ -73,7 +73,7 @@ import org.oms.signer.session.normalizeCardLabel
     }
 }
 
-@Composable private fun CardPublicKeyDetails(record: KeycardRecord) {
+@Composable private fun CardPublicKeyDetails(record: CardIdentityRecord) {
     SubtleCard {
         KeyValue("卡片型号", cardSessionLabel(record.model), mono = false)
         KeyValue("保存来源", record.sourceLabel(), mono = false)
@@ -88,7 +88,7 @@ import org.oms.signer.session.normalizeCardLabel
     )
 }
 
-@Composable internal fun KeycardDetailScreen(state: HostState, session: SessionController) {
+@Composable internal fun CardRegistryDetailScreen(state: HostState, session: SessionController) {
     val record = state.cardRegistry.selected ?: return
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     var renaming by remember(record.keyHex) { mutableStateOf(false) }
@@ -98,9 +98,9 @@ import org.oms.signer.session.normalizeCardLabel
         Sub("${cardSessionLabel(record.model)} · 保存来源：${record.sourceLabel()}。卡片身份与 8 位钱包指纹是不同的信息。")
         CardPublicKeyDetails(record)
         when {
-            record.model == CardModel.KEYCARD4 && record.source == KeycardRecordSource.NFC_SETUP ->
+            record.model == CardModel.KEYCARD4 && record.source == CardIdentityRecordSource.NFC_SETUP ->
                 Tiny("由本机经 NFC 明文写入自签身份，不含官方 CA 认证；证书签发类别在每次贴卡核验时实时判定。")
-            record.source == KeycardRecordSource.BACKUP ->
+            record.source == CardIdentityRecordSource.BACKUP ->
                 Tiny("仅保存独立备份中的公开身份公钥；卡片所持证书的签发类别在每次贴卡核验时实时判定。")
         }
         state.cardRegistry.error?.let { HintCard(it) }
@@ -138,19 +138,19 @@ import org.oms.signer.session.normalizeCardLabel
     }
 }
 
-internal fun KeycardRecord.sourceLabel(): String = when (source) {
-    KeycardRecordSource.BACKUP -> "独立可信备份"
-    KeycardRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 明文写入" else "本机 NFC 初始化"
-    KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
+internal fun CardIdentityRecord.sourceLabel(): String = when (source) {
+    CardIdentityRecordSource.BACKUP -> "独立可信备份"
+    CardIdentityRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 明文写入" else "本机 NFC 初始化"
+    CardIdentityRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
 }
 
-internal fun KeycardRecord.sourceListLabel(): String = when (source) {
-    KeycardRecordSource.BACKUP -> "来自独立备份"
-    KeycardRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 明文写入" else "本机 NFC 初始化"
-    KeycardRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
+internal fun CardIdentityRecord.sourceListLabel(): String = when (source) {
+    CardIdentityRecordSource.BACKUP -> "来自独立备份"
+    CardIdentityRecordSource.NFC_SETUP -> if (model == CardModel.KEYCARD4) "本机 NFC 明文写入" else "本机 NFC 初始化"
+    CardIdentityRecordSource.FIRST_USE_CONFIRMED -> "首次核对确认"
 }
 
-@Composable internal fun KeycardBackupScreen(state: HostState) {
+@Composable internal fun CardRegistryBackupScreen(state: HostState) {
     val text = state.cardRegistry.backupText ?: return
     var failed by remember(text) { mutableStateOf(false) }
     Page {
@@ -161,7 +161,7 @@ internal fun KeycardRecord.sourceListLabel(): String = when (source) {
     }
 }
 
-@Composable internal fun KeycardRecoveryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable internal fun CardRegistryRecoveryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     val record = state.cardRegistry.selected ?: return
     var label by remember(record.keyHex, state.cardRegistry.recoveryLabel) {
         mutableStateOf(state.cardRegistry.recoveryLabel.ifBlank { session.nextDefaultCardLabel(record.model) })

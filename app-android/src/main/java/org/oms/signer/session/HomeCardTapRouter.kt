@@ -46,7 +46,7 @@ internal object HomeCardTapRouter {
     fun probe(
         channel: CardChannel,
         profiles: List<WalletProfile>,
-        registry: KeycardRegistry?,
+        registry: CardIdentityRegistry?,
         probeCard: (CardChannel, List<SatochipRegistration>, List<ByteArray>) -> CardTapProbeSnapshot = ::defaultProbe,
     ): HomeCardTapOutcome {
         try {

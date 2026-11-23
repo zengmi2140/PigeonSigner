@@ -936,7 +936,7 @@ private fun initializationReturnNotice() = runBlocking {
     controller.returnFromSession(null, cardFlow = true)
     check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
     // Under SEC-02, returning to CARD_ACTIONS starts signing with the zero-PIN probe (passing a valid registry).
-    val reg = KeycardRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+    val reg = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
     val unresolved = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = reg)
     unresolved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     unresolved.foreground()
@@ -1498,7 +1498,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     val gBytes = hexBytes(gHex)
     val g2Bytes = hexBytes(g2Hex)
     val regFile = MemoryRegistryFile()
-    val registry = KeycardRegistry(regFile, TestRegistryMacProvider())
+    val registry = CardIdentityRegistry(regFile, TestRegistryMacProvider())
     var setupExpected: ByteArray? = null
     var wroteWithSetup = false
     var reportedKey: ByteArray? = gBytes.copyOf()
@@ -1511,7 +1511,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
         override fun satochipRegistry() = registry.readSatochip()
         override fun registerSatochipSetup(model: CardModel, key: ByteArray, label: String?): Boolean {
             if (failRegistration) return false
-            registry.addSatochipConfirmed(model, key, KeycardRecordSource.NFC_SETUP, label)
+            registry.addSatochipConfirmed(model, key, CardIdentityRecordSource.NFC_SETUP, label)
             return true
         }
         override fun inspect(channel: CardChannel, model: CardModel?) = basePorts.inspect(channel, model)
@@ -1594,7 +1594,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     flow.registerCompletedSetupIdentity()
     check(flow.current.setupIdentityRegistered && flow.current.setupIdentityRegisterError == null)
     check(registry.readFor(CardModel.SATOCHIP_V0_12).single().let {
-        it.key.contentEquals(gBytes) && it.source == KeycardRecordSource.NFC_SETUP
+        it.key.contentEquals(gBytes) && it.source == CardIdentityRecordSource.NFC_SETUP
     })
 
     // Continuing to seed fetches card entropy, generates 24 words, and moves directly to CONFIRM via beginWithSetup.
