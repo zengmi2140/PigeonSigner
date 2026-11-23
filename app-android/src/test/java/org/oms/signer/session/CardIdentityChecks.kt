@@ -726,9 +726,20 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         }
         background.authorizeCardIdentity(backgroundChannel, background.state.value.cardSession.attemptToken)
         withTimeout(10000) { while (started.count > 0) delay(1) }
+        val backgroundWallet = walletField.get(background) as org.oms.signer.bindings.WalletSession
+        // Tier B background while cancelling a blocked tap wipes the PIN context without ending the wallet session.
         background.cancelCardIdentityFlow(); background.background()
-        check(background.state.value.page == HostPage.ENDED && backgroundExits == 0)
+        check(background.state.value.page == HostPage.WALLET && backgroundExits == 0 &&
+            !background.state.value.cardSession.sessionPin && !background.state.value.cardSession.waitingForTap &&
+            !background.state.value.busy)
         unblock.countDown()
+        withTimeout(10000) { while (background.state.value.page != HostPage.ACCOUNT) delay(1) }
+        delay(50)
+        check(backgroundExits == 0 && background.state.value.page == HostPage.ACCOUNT &&
+            background.state.value.wallet?.account == 0u && !background.state.value.cardSession.sessionPin &&
+            !background.state.value.busy && backgroundWallet.snapshot().account == 0u &&
+            !backgroundWallet.hasCardSessionPin())
+        background.endSession()
         withTimeout(10000) { while (backgroundExits == 0) delay(1) }
         check(backgroundExits == 1 && background.state.value.page == HostPage.ENDED)
 
