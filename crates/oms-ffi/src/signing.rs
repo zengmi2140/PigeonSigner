@@ -115,15 +115,7 @@ impl Transaction {
             .lock()
             .map_err(|_| SessionError::Internal)?;
         let state = state_guard.as_ref().ok_or(SessionError::SessionEnded)?;
-        if expected_id != self.revision
-            || self.owner.revision.load(Ordering::SeqCst) != self.revision
-            || self.cancel.is_cancelled()
-        {
-            return Err(SessionError::InvalidState);
-        }
-        if state.running {
-            return Err(SessionError::Busy);
-        }
+        self.verify_revision_and_idle(expected_id, state)?;
         let mut status = self.status.lock().map_err(|_| SessionError::Internal)?;
         if status.state != SignState::Review {
             return Err(SessionError::InvalidState);
@@ -144,15 +136,7 @@ impl Transaction {
             .lock()
             .map_err(|_| SessionError::Internal)?;
         let state = state_guard.as_ref().ok_or(SessionError::SessionEnded)?;
-        if expected_id != self.revision
-            || self.owner.revision.load(Ordering::SeqCst) != self.revision
-            || self.cancel.is_cancelled()
-        {
-            return Err(SessionError::InvalidState);
-        }
-        if state.running {
-            return Err(SessionError::Busy);
-        }
+        self.verify_revision_and_idle(expected_id, state)?;
         let mut status = self.status.lock().map_err(|_| SessionError::Internal)?;
         if status.state != SignState::Authorizing {
             return Err(SessionError::InvalidState);
@@ -226,15 +210,7 @@ impl Transaction {
                 .lock()
                 .map_err(|_| SessionError::Internal)?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
-            if expected_id != self.revision
-                || self.owner.revision.load(Ordering::SeqCst) != self.revision
-                || self.cancel.is_cancelled()
-            {
-                return Err(SessionError::InvalidState);
-            }
-            if state.running {
-                return Err(SessionError::Busy);
-            }
+            self.verify_revision_and_idle(expected_id, state)?;
             if !state.backend.is_seed_on_demand() {
                 return Err(SessionError::InvalidState);
             }
@@ -339,37 +315,9 @@ impl Transaction {
         // Account verified: wipe the entered mnemonic words immediately before signing.
         entry.end_import();
 
-        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = SignSnapshot {
-            state: SignState::Signing,
-            progress: SignProgress {
-                session_id: self.owner.id,
-                transaction_id: self.revision,
-                completed: flow.verified_signatures().len() as u32,
-                total: flow
-                    .signing_plan()
-                    .or_else(|| flow.transaction().map(oms_core::ReviewedTransaction::plan))
-                    .map_or(0, |p| p.items().len() as u32),
-            },
-            reason: None,
-        };
+        self.mark_signing_status(&flow);
         let progress = |p: VerifiedProgress| {
-            if !signer.is_active()
-                || self.cancel.is_cancelled()
-                || self.owner.revision.load(Ordering::SeqCst) != self.revision
-            {
-                return;
-            }
-            let event = SignProgress {
-                session_id: self.owner.id,
-                transaction_id: self.revision,
-                completed: p.completed,
-                total: p.total,
-            };
-            self.status
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .progress = event.clone();
-            observer.on_progress(event);
+            self.report_progress(signer.is_active(), observer.as_ref(), p);
         };
         let sign_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             flow.sign_with_progress(signer.as_ref(), &self.cancel, &progress)
@@ -382,15 +330,8 @@ impl Transaction {
             }
         };
 
-        if !flow.verified_signatures().is_empty()
-            && let Ok(mut guard) = self.owner.state.lock()
-            && let Some(state) = guard.as_mut()
-        {
-            state.tx_guard.record_flow(&flow);
-        }
-        let closed = self.cancel.is_cancelled()
-            || self.owner.revision.load(Ordering::SeqCst) != self.revision;
-        if closed || result.is_err() {
+        self.record_verified_tx(&flow);
+        if self.is_closed() || result.is_err() {
             flow.close();
         }
         let snapshot = initial_status(&flow, self.owner.id, self.revision);
@@ -480,6 +421,93 @@ impl Transaction {
 }
 
 impl Transaction {
+    fn verify_revision_and_idle(
+        &self,
+        expected: u64,
+        state: &crate::secret::WalletState,
+    ) -> Result<(), SessionError> {
+        if expected != self.revision
+            || self.owner.revision.load(Ordering::SeqCst) != self.revision
+            || self.cancel.is_cancelled()
+        {
+            return Err(SessionError::InvalidState);
+        }
+        if state.running {
+            return Err(SessionError::Busy);
+        }
+        Ok(())
+    }
+
+    fn mark_signing_status(&self, flow: &Flow) {
+        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = SignSnapshot {
+            state: SignState::Signing,
+            progress: SignProgress {
+                session_id: self.owner.id,
+                transaction_id: self.revision,
+                completed: flow.verified_signatures().len() as u32,
+                total: flow
+                    .signing_plan()
+                    .or_else(|| flow.transaction().map(oms_core::ReviewedTransaction::plan))
+                    .map_or(0, |p| p.items().len() as u32),
+            },
+            reason: None,
+        };
+    }
+
+    fn report_progress(
+        &self,
+        active: bool,
+        observer: &dyn TransactionObserver,
+        p: VerifiedProgress,
+    ) {
+        if !active
+            || self.cancel.is_cancelled()
+            || self.owner.revision.load(Ordering::SeqCst) != self.revision
+        {
+            return;
+        }
+        let event = SignProgress {
+            session_id: self.owner.id,
+            transaction_id: self.revision,
+            completed: p.completed,
+            total: p.total,
+        };
+        self.status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .progress = event.clone();
+        observer.on_progress(event);
+    }
+
+    fn record_verified_tx(&self, flow: &Flow) {
+        if !flow.verified_signatures().is_empty()
+            && let Ok(mut guard) = self.owner.state.lock()
+            && let Some(state) = guard.as_mut()
+        {
+            state.tx_guard.record_flow(flow);
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.cancel.is_cancelled() || self.owner.revision.load(Ordering::SeqCst) != self.revision
+    }
+
+    fn is_card_tap_current(
+        &self,
+        state: &crate::secret::WalletState,
+        backend: &Arc<crate::backend::CardBackend>,
+        generation: u64,
+    ) -> bool {
+        state.running
+            && self.owner.revision.load(Ordering::SeqCst) == self.revision
+            && !self.cancel.is_cancelled()
+            && state
+                .backend
+                .card()
+                .is_ok_and(|card| Arc::ptr_eq(&card, backend))
+            && backend.is_generation_current(generation)
+    }
+
     fn run(
         &self,
         expected: u64,
@@ -493,15 +521,7 @@ impl Transaction {
                 .lock()
                 .map_err(|_| SessionError::Internal)?;
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
-            if expected != self.revision
-                || self.owner.revision.load(Ordering::SeqCst) != self.revision
-                || self.cancel.is_cancelled()
-            {
-                return Err(SessionError::InvalidState);
-            }
-            if state.running {
-                return Err(SessionError::Busy);
-            }
+            self.verify_revision_and_idle(expected, state)?;
             let status = self.status.lock().map_err(|_| SessionError::Internal)?;
             if status.state
                 != if resume {
@@ -528,23 +548,7 @@ impl Transaction {
             .map_err(|_| SessionError::Internal)?
             .state = SignState::Signing;
         let progress = |p: VerifiedProgress| {
-            if !lease.is_current()
-                || self.cancel.is_cancelled()
-                || self.owner.revision.load(Ordering::SeqCst) != self.revision
-            {
-                return;
-            }
-            let event = SignProgress {
-                session_id: self.owner.id,
-                transaction_id: self.revision,
-                completed: p.completed,
-                total: p.total,
-            };
-            self.status
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .progress = event.clone();
-            observer.on_progress(event);
+            self.report_progress(lease.is_current(), observer.as_ref(), p);
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if resume {
@@ -596,14 +600,8 @@ impl Transaction {
         if lease.is_card() {
             self.owner.close_card_authorization_after_operation();
         }
-        if !flow.verified_signatures().is_empty()
-            && let Ok(mut guard) = self.owner.state.lock()
-            && let Some(state) = guard.as_mut()
-        {
-            state.tx_guard.record_flow(&flow);
-        }
-        let closed = self.cancel.is_cancelled()
-            || self.owner.revision.load(Ordering::SeqCst) != self.revision;
+        self.record_verified_tx(&flow);
+        let closed = self.is_closed();
         if closed || result.is_err() {
             flow.close();
         }
@@ -674,15 +672,7 @@ impl Transaction {
                 .map_err(|_| SessionError::Internal)?;
             let setup = (|| {
                 let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
-                if expected != self.revision
-                    || self.owner.revision.load(Ordering::SeqCst) != self.revision
-                    || self.cancel.is_cancelled()
-                {
-                    return Err(SessionError::InvalidState);
-                }
-                if state.running {
-                    return Err(SessionError::Busy);
-                }
+                self.verify_revision_and_idle(expected, state)?;
                 let backend = state.backend.card()?;
                 let status_state = self
                     .status
@@ -729,14 +719,7 @@ impl Transaction {
                 oms_signer_api::CardChannel::close(channel.as_ref());
                 let guard = self.owner.state.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(state) = guard.as_ref()
-                    && state.running
-                    && self.owner.revision.load(Ordering::SeqCst) == self.revision
-                    && !self.cancel.is_cancelled()
-                    && state
-                        .backend
-                        .card()
-                        .is_ok_and(|card| Arc::ptr_eq(&card, &backend))
-                    && backend.is_generation_current(generation)
+                    && self.is_card_tap_current(state, &backend, generation)
                     && (!resume || pin_from_user || !crate::session::session_pin_survives(&error))
                 {
                     backend.forget_pin();
@@ -752,16 +735,9 @@ impl Transaction {
                 .state
                 .lock()
                 .map_err(|_| SessionError::Internal)?;
-            let valid = guard.as_ref().is_some_and(|state| {
-                state.running
-                    && self.owner.revision.load(Ordering::SeqCst) == self.revision
-                    && !self.cancel.is_cancelled()
-                    && state
-                        .backend
-                        .card()
-                        .is_ok_and(|card| Arc::ptr_eq(&card, &backend))
-                    && backend.is_generation_current(generation)
-            });
+            let valid = guard
+                .as_ref()
+                .is_some_and(|state| self.is_card_tap_current(state, &backend, generation));
             if !valid {
                 Err(SessionError::InvalidState)
             } else {
@@ -807,39 +783,9 @@ impl Transaction {
             }));
             match auth_result {
                 Ok(Ok(())) => {
-                    *self.status.lock().unwrap_or_else(|e| e.into_inner()) = SignSnapshot {
-                        state: SignState::Signing,
-                        progress: SignProgress {
-                            session_id: self.owner.id,
-                            transaction_id: self.revision,
-                            completed: flow.verified_signatures().len() as u32,
-                            total: flow
-                                .signing_plan()
-                                .or_else(|| {
-                                    flow.transaction().map(oms_core::ReviewedTransaction::plan)
-                                })
-                                .map_or(0, |p| p.items().len() as u32),
-                        },
-                        reason: None,
-                    };
+                    self.mark_signing_status(&flow);
                     let progress = |p: VerifiedProgress| {
-                        if !lease.is_current()
-                            || self.cancel.is_cancelled()
-                            || self.owner.revision.load(Ordering::SeqCst) != self.revision
-                        {
-                            return;
-                        }
-                        let event = SignProgress {
-                            session_id: self.owner.id,
-                            transaction_id: self.revision,
-                            completed: p.completed,
-                            total: p.total,
-                        };
-                        self.status
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .progress = event.clone();
-                        observer.on_progress(event);
+                        self.report_progress(lease.is_current(), observer.as_ref(), p);
                     };
                     let sign_result =
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -881,14 +827,8 @@ impl Transaction {
         };
 
         self.owner.close_card_authorization_after_operation();
-        if !flow.verified_signatures().is_empty()
-            && let Ok(mut guard) = self.owner.state.lock()
-            && let Some(state) = guard.as_mut()
-        {
-            state.tx_guard.record_flow(&flow);
-        }
-        let closed = self.cancel.is_cancelled()
-            || self.owner.revision.load(Ordering::SeqCst) != self.revision;
+        self.record_verified_tx(&flow);
+        let closed = self.is_closed();
         if closed || result.is_err() {
             flow.close();
         }

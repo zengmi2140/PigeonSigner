@@ -301,31 +301,31 @@ impl InitializationCard for InitializationSession {
 
 impl InitializationCard for Arc<InitializationSession> {
     fn progress(&self) -> Result<InitializationProgress, InitializationError> {
-        InitializationSession::progress(self)
+        InitializationCard::progress(self.as_ref())
     }
     fn connect(
         &self,
         channel: Arc<dyn SignerCardChannel>,
     ) -> Result<InitializationProgress, InitializationError> {
-        InitializationSession::connect(self, channel)
+        InitializationCard::connect(self.as_ref(), channel)
     }
     fn verify_identity(&self) -> Result<InitializationProgress, InitializationError> {
-        InitializationSession::verify_identity(self)
+        InitializationCard::verify_identity(self.as_ref())
     }
     fn identity_public_key(&self) -> Option<Vec<u8>> {
-        InitializationSession::identity_public_key(self).map(|key| key.to_vec())
+        InitializationCard::identity_public_key(self.as_ref())
     }
     fn confirm_risk(&self, accepted: bool) -> Result<(), InitializationError> {
-        InitializationSession::confirm_risk(self, accepted)
+        InitializationCard::confirm_risk(self.as_ref(), accepted)
     }
     fn write_and_verify(&self) -> Result<InitializationProgress, InitializationError> {
-        InitializationSession::write_and_verify(self)
+        InitializationCard::write_and_verify(self.as_ref())
     }
     fn cancel(&self) -> InitializationTermination {
-        InitializationSession::cancel(self)
+        InitializationCard::cancel(self.as_ref())
     }
     fn termination(&self) -> InitializationTermination {
-        InitializationSession::termination(self)
+        InitializationCard::termination(self.as_ref())
     }
 }
 
@@ -605,36 +605,17 @@ impl CardInitMaterial {
         expected_identity: Option<Vec<u8>>,
     ) -> Result<Arc<CardInitSession>, CardInitError> {
         let profile = backend_profile(model);
-        let expected_authentikey = match expected_identity
-            .map(|bytes| <[u8; 33]>::try_from(bytes.as_slice()))
-            .transpose()
+        let expected_authentikey =
+            parse_expected_authentikey(expected_identity, &pin, confirmation.as_ref())?;
+        if let Some(key) = expected_authentikey
+            && let Ok(p) = profile
+            && oms_signer_satochip::encode_identity_backup(p, &key).is_err()
         {
-            Ok(Some(key)) => {
-                if let Ok(p) = profile
-                    && oms_signer_satochip::encode_identity_backup(p, &key).is_err()
-                {
-                    pin.cancel();
-                    if let Some(confirmation) = confirmation {
-                        confirmation.cancel();
-                    }
-                    return Err(CardInitError::InvalidCardIdentity);
-                }
-                Some(key)
-            }
-            Ok(None) => None,
-            Err(_) => {
-                pin.cancel();
-                if let Some(confirmation) = confirmation {
-                    confirmation.cancel();
-                }
-                return Err(CardInitError::InvalidCardIdentity);
-            }
-        };
+            cancel_pins(&pin, confirmation.as_ref());
+            return Err(CardInitError::InvalidCardIdentity);
+        }
         if pin_kind != CardInitPinKind::Existing || profile.is_err() {
-            pin.cancel();
-            if let Some(confirmation) = confirmation {
-                confirmation.cancel();
-            }
+            cancel_pins(&pin, confirmation.as_ref());
             profile.map_err(|_| CardInitError::CardUnsupportedVersion)?;
             return Err(CardInitError::CardStateChanged);
         }
@@ -771,6 +752,30 @@ impl CardInitSession {
     }
 }
 
+fn cancel_pins(pin: &Arc<PendingCardPin>, confirmation: Option<&Arc<PendingCardPin>>) {
+    pin.cancel();
+    if let Some(confirmation) = confirmation {
+        confirmation.cancel();
+    }
+}
+
+fn parse_expected_authentikey(
+    expected_identity: Option<Vec<u8>>,
+    pin: &Arc<PendingCardPin>,
+    confirmation: Option<&Arc<PendingCardPin>>,
+) -> Result<Option<[u8; 33]>, CardInitError> {
+    match expected_identity
+        .map(|bytes| <[u8; 33]>::try_from(bytes.as_slice()))
+        .transpose()
+    {
+        Ok(value) => Ok(value),
+        Err(_) => {
+            cancel_pins(pin, confirmation);
+            Err(CardInitError::InvalidCardIdentity)
+        }
+    }
+}
+
 fn checked_pin_kind(
     pin: &SessionPin,
     confirmation: Option<&SessionPin>,
@@ -806,19 +811,8 @@ impl CardSetupSession {
         model: CardModel,
         expected_identity: Option<Vec<u8>>,
     ) -> Result<Arc<Self>, CardInitError> {
-        let expected_authentikey = match expected_identity
-            .map(|bytes| <[u8; 33]>::try_from(bytes.as_slice()))
-            .transpose()
-        {
-            Ok(value) => value,
-            Err(_) => {
-                pin.cancel();
-                if let Some(confirmation) = confirmation {
-                    confirmation.cancel();
-                }
-                return Err(CardInitError::InvalidCardIdentity);
-            }
-        };
+        let expected_authentikey =
+            parse_expected_authentikey(expected_identity, &pin, confirmation.as_ref())?;
         let pin = pin.take().map_err(|_| CardInitError::InvalidPin)?;
         let confirmation = confirmation
             .map(|value| value.take().map_err(|_| CardInitError::InvalidPin))
@@ -877,19 +871,7 @@ impl CardSetupSession {
 
     pub fn discard_generation(&self) -> Result<(), CardInitError> {
         let mut state = lock(&self.entropy)?;
-        if state.ended || state.write_session.is_some() {
-            return Err(CardInitError::Ended);
-        }
-        self.card.discard_generation()?;
-        state.round += 1;
-        state.generated = false;
-        if let Some(generator) = state.generation.take().and_then(|g| g.upgrade()) {
-            generator.cancel();
-        }
-        if let Some(handle) = state.handle.take() {
-            handle.end_session();
-        }
-        Ok(())
+        self.reset_generation_round_locked(&mut state)
     }
 
     pub fn has_session_pin(&self) -> bool {
@@ -904,18 +886,7 @@ impl CardSetupSession {
         let result = (|| {
             {
                 let mut state = lock(&self.entropy)?;
-                if state.ended || state.write_session.is_some() {
-                    return Err(CardInitError::Ended);
-                }
-                self.card.discard_generation()?;
-                state.round += 1;
-                state.generated = false;
-                if let Some(generator) = state.generation.take().and_then(|g| g.upgrade()) {
-                    generator.cancel();
-                }
-                if let Some(handle) = state.handle.take() {
-                    handle.end_session();
-                }
+                self.reset_generation_round_locked(&mut state)?;
             }
             Ok(self.card.fetch_card_random(channel.clone())?.into())
         })();
@@ -1017,6 +988,22 @@ impl CardSetupSession {
 }
 
 impl CardSetupSession {
+    fn reset_generation_round_locked(&self, state: &mut SetupEntropy) -> Result<(), CardInitError> {
+        if state.ended || state.write_session.is_some() {
+            return Err(CardInitError::Ended);
+        }
+        self.card.discard_generation()?;
+        state.round += 1;
+        state.generated = false;
+        if let Some(generator) = state.generation.take().and_then(|g| g.upgrade()) {
+            generator.cancel();
+        }
+        if let Some(handle) = state.handle.take() {
+            handle.end_session();
+        }
+        Ok(())
+    }
+
     /// Transfer to an opaque handle exactly once, serialized against cancellation.
     pub fn take_card_entropy(&self) -> Result<Arc<CardEntropyHandle>, CardInitError> {
         let mut state = lock(&self.entropy)?;

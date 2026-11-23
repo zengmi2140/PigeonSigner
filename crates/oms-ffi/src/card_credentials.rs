@@ -160,9 +160,11 @@ impl CardCredentialSession {
         let op_seq = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::WaitingForCard || inner.in_flight.is_some() {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             }
             inner.operation_seq += 1;
             inner.in_flight = Some(channel.clone());
@@ -170,20 +172,7 @@ impl CardCredentialSession {
         };
 
         let result = self.probe_on_channel(&channel);
-        CardChannel::close(channel.as_ref());
-
-        let mut inner = self.lock_inner();
-        let still_active = inner.operation_seq == op_seq
-            && inner
-                .in_flight
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &channel));
-        if still_active {
-            inner.in_flight = None;
-        }
-        if !still_active || inner.step == CardCredentialStep::Ended {
-            return Err(SessionError::SessionEnded);
-        }
+        let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         let (probe, locked_identity) = result?;
         let next_step = if probe.initialized
@@ -351,19 +340,25 @@ impl CardCredentialSession {
         ) = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::ReadyToSubmit || inner.in_flight.is_some() {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             }
             let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             };
             let Some(action) = inner.action.take() else {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             };
             let old_pin = inner.secrets.old_pin.take();
             let puk = inner.secrets.puk.take();
@@ -394,41 +389,19 @@ impl CardCredentialSession {
             puk.take(),
             new_pin.take(),
         );
-        CardChannel::close(channel.as_ref());
-
-        let mut inner = self.lock_inner();
-        let still_active = inner.operation_seq == op_seq
-            && inner
-                .in_flight
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &channel));
-        if still_active {
-            inner.in_flight = None;
-        }
-        if !still_active || inner.step == CardCredentialStep::Ended {
-            return Err(SessionError::SessionEnded);
-        }
+        let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         match outcome {
             Ok(bound_key) => {
                 if let Some(key) = bound_key {
-                    inner.locked_identity = Some(key);
-                    if let Some(probe) = inner.probe.as_mut() {
-                        probe.identity_public_key = Some(key.to_vec());
-                        probe.identity_fingerprint = Some(format_identity_fingerprint(&key));
-                    }
+                    bind_identity_to_inner(&mut inner, key);
                 }
                 if let Some(probe) = inner.probe.as_mut() {
-                    if model == CardModel::Keycard4 {
-                        probe.pin_tries_remaining = Some(3);
-                        probe.pin_blocked = false;
-                        probe.supports_puk_unblock = false;
-                        if action == CardCredentialAction::UnblockPin {
-                            probe.puk_tries_remaining = Some(5);
-                        }
-                    } else {
-                        probe.pin_blocked = false;
-                    }
+                    apply_completed_probe_state(
+                        probe,
+                        model,
+                        action == CardCredentialAction::UnblockPin,
+                    );
                 }
                 inner.step = CardCredentialStep::Completed;
                 let probe = inner.probe.as_ref().expect("probe present");
@@ -443,11 +416,7 @@ impl CardCredentialSession {
             }
             Err(SubmitFailure::Uncertain { newly_bound_key }) => {
                 if let Some(key) = newly_bound_key {
-                    inner.locked_identity = Some(key);
-                    if let Some(probe) = inner.probe.as_mut() {
-                        probe.identity_public_key = Some(key.to_vec());
-                        probe.identity_fingerprint = Some(format_identity_fingerprint(&key));
-                    }
+                    bind_identity_to_inner(&mut inner, key);
                 }
                 inner.unknown_action = Some(action);
                 inner.unknown_verify_used = false;
@@ -470,14 +439,18 @@ impl CardCredentialSession {
         let (op_seq, model, locked_identity) = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::UnknownOutcome || inner.in_flight.is_some() {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             }
             let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             };
             inner.operation_seq += 1;
             inner.in_flight = Some(channel.clone());
@@ -485,20 +458,7 @@ impl CardCredentialSession {
         };
 
         let result = self.read_status_on_channel(&channel, model, locked_identity);
-        CardChannel::close(channel.as_ref());
-
-        let mut inner = self.lock_inner();
-        let still_active = inner.operation_seq == op_seq
-            && inner
-                .in_flight
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &channel));
-        if still_active {
-            inner.in_flight = None;
-        }
-        if !still_active || inner.step == CardCredentialStep::Ended {
-            return Err(SessionError::SessionEnded);
-        }
+        let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         let check = result?;
         if let Some(probe) = inner.probe.as_mut() {
@@ -526,14 +486,18 @@ impl CardCredentialSession {
                 || inner.in_flight.is_some()
                 || inner.unknown_verify_used
             {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             }
             let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
-                drop(inner);
-                CardChannel::close(channel.as_ref());
-                return Err(SessionError::InvalidState);
+                return Err(reject_with_channel(
+                    inner,
+                    channel.as_ref(),
+                    SessionError::InvalidState,
+                ));
             };
             inner.unknown_verify_used = true;
             inner.operation_seq += 1;
@@ -543,35 +507,13 @@ impl CardCredentialSession {
 
         let result =
             self.verify_candidate_on_channel(&channel, model, locked_identity, candidate_pin);
-        CardChannel::close(channel.as_ref());
-
-        let mut inner = self.lock_inner();
-        let still_active = inner.operation_seq == op_seq
-            && inner
-                .in_flight
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &channel));
-        if still_active {
-            inner.in_flight = None;
-        }
-        if !still_active || inner.step == CardCredentialStep::Ended {
-            return Err(SessionError::SessionEnded);
-        }
+        let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         match result {
             Ok(()) => {
                 let was_unblock = inner.unknown_action == Some(CardCredentialAction::UnblockPin);
                 if let Some(probe) = inner.probe.as_mut() {
-                    if model == CardModel::Keycard4 {
-                        probe.pin_tries_remaining = Some(3);
-                        probe.pin_blocked = false;
-                        probe.supports_puk_unblock = false;
-                        if was_unblock {
-                            probe.puk_tries_remaining = Some(5);
-                        }
-                    } else {
-                        probe.pin_blocked = false;
-                    }
+                    apply_completed_probe_state(probe, model, was_unblock);
                 }
                 let probe = inner.probe.as_ref().expect("probe present");
                 let check = CardCredentialOutcomeCheck {
@@ -644,6 +586,27 @@ enum SubmitFailure {
 impl CardCredentialSession {
     fn lock_inner(&self) -> std::sync::MutexGuard<'_, SessionInner> {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn finish_channel_op(
+        &self,
+        op_seq: u64,
+        channel: &Arc<CardChannelAdapter>,
+    ) -> Result<std::sync::MutexGuard<'_, SessionInner>, SessionError> {
+        CardChannel::close(channel.as_ref());
+        let mut inner = self.lock_inner();
+        let still_active = inner.operation_seq == op_seq
+            && inner
+                .in_flight
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, channel));
+        if still_active {
+            inner.in_flight = None;
+        }
+        if !still_active || inner.step == CardCredentialStep::Ended {
+            return Err(SessionError::SessionEnded);
+        }
+        Ok(inner)
     }
 
     fn keycard_anchors(&self) -> TrustAnchors {
@@ -927,6 +890,41 @@ impl CardCredentialSession {
                     .map_err(map_keycard_error)
             }
         }
+    }
+}
+
+fn reject_with_channel(
+    inner: std::sync::MutexGuard<'_, SessionInner>,
+    channel: &CardChannelAdapter,
+    error: SessionError,
+) -> SessionError {
+    drop(inner);
+    CardChannel::close(channel);
+    error
+}
+
+fn bind_identity_to_inner(inner: &mut SessionInner, key: [u8; 33]) {
+    inner.locked_identity = Some(key);
+    if let Some(probe) = inner.probe.as_mut() {
+        probe.identity_public_key = Some(key.to_vec());
+        probe.identity_fingerprint = Some(format_identity_fingerprint(&key));
+    }
+}
+
+fn apply_completed_probe_state(
+    probe: &mut CardCredentialProbe,
+    model: CardModel,
+    was_unblock: bool,
+) {
+    if model == CardModel::Keycard4 {
+        probe.pin_tries_remaining = Some(3);
+        probe.pin_blocked = false;
+        probe.supports_puk_unblock = false;
+        if was_unblock {
+            probe.puk_tries_remaining = Some(5);
+        }
+    } else {
+        probe.pin_blocked = false;
     }
 }
 
