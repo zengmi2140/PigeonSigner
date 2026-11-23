@@ -49,10 +49,11 @@ internal fun SessionController.showPassphraseEntryImpl() {
     typedPassphrase?.close()
     typedPassphrase = SecretPassphrase()
     resetUnicode()
-    update {
+    updateSeedDraft(page = HostPage.PASSPHRASE) {
         it.copy(
-            page = HostPage.PASSPHRASE,
-            seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0),
+            passphraseLength = 0,
+            passphraseReviewing = false,
+            unicodeDigits = 0,
         )
     }
 }
@@ -66,18 +67,15 @@ internal fun SessionController.startWordsImpl(total: Int, words: List<String>) {
         prefix = WordPrefix(words)
         closeShownWords()
         shownWords = EnteredWords()
-        update {
+        updateSeedDraft(page = HostPage.WORDS) {
             it.copy(
-                page = HostPage.WORDS,
-                seedDraft = it.seedDraft.copy(
-                    targetWords = total,
-                    wordCount = 0,
-                    editingWord = null,
-                    pendingWordTarget = null,
-                    wordsRejected = false,
-                    prefixLength = 0,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                ),
+                targetWords = total,
+                wordCount = 0,
+                editingWord = null,
+                pendingWordTarget = null,
+                wordsRejected = false,
+                prefixLength = 0,
+                inputRevision = it.inputRevision + 1,
             )
         }
     }
@@ -97,14 +95,12 @@ internal fun SessionController.editWordImpl(position: Int) {
     if (!available() || current.page != HostPage.WORDS || draft.pendingWordTarget != null ||
         position !in 0 until draft.wordCount) return
     prefix?.clear()
-    update {
+    updateSeedDraft {
         it.copy(
-            seedDraft = it.seedDraft.copy(
-                editingWord = position,
-                prefixLength = 0,
-                inputRevision = it.seedDraft.inputRevision + 1,
-                wordsRejected = false,
-            ),
+            editingWord = position,
+            prefixLength = 0,
+            inputRevision = it.inputRevision + 1,
+            wordsRejected = false,
         )
     }
 }
@@ -113,15 +109,7 @@ internal fun SessionController.cancelWordEditImpl() {
     checkOwner()
     if (!available() || state.value.page != HostPage.WORDS || state.value.seedDraft.editingWord == null) return
     prefix?.clear()
-    update {
-        it.copy(
-            seedDraft = it.seedDraft.copy(
-                editingWord = null,
-                prefixLength = 0,
-                inputRevision = it.seedDraft.inputRevision + 1,
-            ),
-        )
-    }
+    updateSeedDraft { it.copy(editingWord = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
 }
 
 internal fun SessionController.requestWordTargetImpl(total: Int) {
@@ -130,7 +118,7 @@ internal fun SessionController.requestWordTargetImpl(total: Int) {
     val draft = current.seedDraft
     if (!available() || current.page != HostPage.WORDS || (total != 12 && total != 24) || total == draft.targetWords) return
     if (draft.wordCount == 0) applyWordTarget(total)
-    else update { it.copy(seedDraft = it.seedDraft.copy(pendingWordTarget = total)) }
+    else updateSeedDraft { it.copy(pendingWordTarget = total) }
 }
 
 internal fun SessionController.confirmWordTargetImpl() {
@@ -141,24 +129,22 @@ internal fun SessionController.confirmWordTargetImpl() {
 
 internal fun SessionController.cancelWordTargetImpl() {
     checkOwner()
-    if (state.value.page == HostPage.WORDS) update { it.copy(seedDraft = it.seedDraft.copy(pendingWordTarget = null)) }
+    if (state.value.page == HostPage.WORDS) updateSeedDraft { it.copy(pendingWordTarget = null) }
 }
 
 private fun SessionController.applyWordTarget(total: Int) {
     prefix?.clear()
     submit(work = { requireEntry().beginWords(total.toUInt()) }) {
         shownWords?.wipe()
-        update {
+        updateSeedDraft {
             it.copy(
-                seedDraft = it.seedDraft.copy(
-                    targetWords = total,
-                    wordCount = 0,
-                    editingWord = null,
-                    pendingWordTarget = null,
-                    wordsRejected = false,
-                    prefixLength = 0,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                ),
+                targetWords = total,
+                wordCount = 0,
+                editingWord = null,
+                pendingWordTarget = null,
+                wordsRejected = false,
+                prefixLength = 0,
+                inputRevision = it.inputRevision + 1,
             )
         }
     }
@@ -181,18 +167,10 @@ internal fun SessionController.confirmWordsImpl() {
         if (valid) {
             shownWords?.wipe()
             prefix?.close(); prefix = null
-            update { it.copy(page = HostPage.PASSPHRASE_CHOICE, seedDraft = it.seedDraft.copy(wordsRejected = false)) }
+            updateSeedDraft(page = HostPage.PASSPHRASE_CHOICE) { it.copy(wordsRejected = false) }
         } else {
             prefix?.clear()
-            update {
-                it.copy(
-                    seedDraft = it.seedDraft.copy(
-                        wordsRejected = true,
-                        prefixLength = 0,
-                        inputRevision = it.seedDraft.inputRevision + 1,
-                    ),
-                )
-            }
+            updateSeedDraft { it.copy(wordsRejected = true, prefixLength = 0, inputRevision = it.inputRevision + 1) }
         }
     }
 }
@@ -200,12 +178,10 @@ internal fun SessionController.confirmWordsImpl() {
 internal fun SessionController.typeLetterImpl(letter: Char) {
     checkOwner()
     if (available() && state.value.page == HostPage.WORDS && prefix?.appendLetter(letter) == true) {
-        update {
+        updateSeedDraft {
             it.copy(
-                seedDraft = it.seedDraft.copy(
-                    prefixLength = requireNotNull(prefix).length,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                ),
+                prefixLength = requireNotNull(prefix).length,
+                inputRevision = it.inputRevision + 1,
             )
         }
     }
@@ -215,14 +191,7 @@ internal fun SessionController.deletePrefixImpl() {
     checkOwner()
     if (available() && state.value.page == HostPage.WORDS) {
         prefix?.deleteLast()
-        update {
-            it.copy(
-                seedDraft = it.seedDraft.copy(
-                    prefixLength = prefix?.length ?: 0,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                ),
-            )
-        }
+        updateSeedDraft { it.copy(prefixLength = prefix?.length ?: 0, inputRevision = it.inputRevision + 1) }
     }
 }
 
@@ -239,7 +208,7 @@ internal fun SessionController.selectWordImpl(index: Int, revision: Long = state
     val editing = draft.editingWord
     if (draft.pendingWordTarget != null || (editing == null && draft.wordCount == draft.targetWords)) return
     prefix?.clear()
-    update { it.copy(seedDraft = it.seedDraft.copy(prefixLength = 0, inputRevision = it.seedDraft.inputRevision + 1)) }
+    updateSeedDraft { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
     val scratch = EnteredWords.scratch()
     // The display shows what Rust holds, read back after the change, never the tapped candidate.
     submit(cleanup = { scratch.fill(0) }, work = {
@@ -255,13 +224,11 @@ internal fun SessionController.selectWordImpl(index: Int, revision: Long = state
         position
     }) { position ->
         shownWords?.take(position, scratch)
-        update {
+        updateSeedDraft {
             it.copy(
-                seedDraft = it.seedDraft.copy(
-                    wordCount = if (editing == null) position + 1 else it.seedDraft.wordCount,
-                    editingWord = null,
-                    wordsRejected = false,
-                ),
+                wordCount = if (editing == null) position + 1 else it.wordCount,
+                editingWord = null,
+                wordsRejected = false,
             )
         }
     }
@@ -273,15 +240,13 @@ internal fun SessionController.resetWordsImpl() {
     prefix?.clear()
     submit(work = { requireEntry().clearWords() }) {
         shownWords?.wipe()
-        update {
+        updateSeedDraft {
             it.copy(
-                seedDraft = it.seedDraft.copy(
-                    wordCount = 0,
-                    editingWord = null,
-                    pendingWordTarget = null,
-                    prefixLength = 0,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                ),
+                wordCount = 0,
+                editingWord = null,
+                pendingWordTarget = null,
+                prefixLength = 0,
+                inputRevision = it.inputRevision + 1,
             )
         }
     }
@@ -293,9 +258,7 @@ internal fun SessionController.typeScalarImpl(point: Int) {
     val input = requireNotNull(typedPassphrase)
     if (state.value.seedDraft.passphraseReviewing) return
     if (input.appendScalar(point)) {
-        update {
-            it.copy(seedDraft = it.seedDraft.copy(passphraseLength = input.characterCount, passphraseRevision = input.revision))
-        }
+        updateSeedDraft { it.copy(passphraseLength = input.characterCount, passphraseRevision = input.revision) }
     } else update { it.copy(error = HostError.INVALID_CODEPOINT) }
 }
 
@@ -303,12 +266,10 @@ internal fun SessionController.deleteScalarImpl() {
     checkOwner()
     if (available() && state.value.page == HostPage.PASSPHRASE && !state.value.seedDraft.passphraseReviewing) {
         typedPassphrase?.deleteLast()
-        update {
+        updateSeedDraft {
             it.copy(
-                seedDraft = it.seedDraft.copy(
-                    passphraseLength = typedPassphrase?.characterCount ?: 0,
-                    passphraseRevision = typedPassphrase?.revision ?: 0uL,
-                ),
+                passphraseLength = typedPassphrase?.characterCount ?: 0,
+                passphraseRevision = typedPassphrase?.revision ?: 0uL,
             )
         }
     }
@@ -319,7 +280,7 @@ internal fun SessionController.typeUnicodeDigitImpl(digit: Int) {
     if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.seedDraft.passphraseReviewing || digit !in 0..15 || unicodeLength == 6) return
     unicodeScalar = (unicodeScalar shl 4) or digit
     unicodeLength++
-    update { it.copy(seedDraft = it.seedDraft.copy(unicodeDigits = unicodeLength)) }
+    updateSeedDraft { it.copy(unicodeDigits = unicodeLength) }
 }
 
 internal fun SessionController.deleteUnicodeDigitImpl() {
@@ -327,7 +288,7 @@ internal fun SessionController.deleteUnicodeDigitImpl() {
     if (available() && !state.value.seedDraft.passphraseReviewing && unicodeLength > 0) {
         unicodeScalar = unicodeScalar ushr 4
         unicodeLength--
-        update { it.copy(seedDraft = it.seedDraft.copy(unicodeDigits = unicodeLength)) }
+        updateSeedDraft { it.copy(unicodeDigits = unicodeLength) }
     }
 }
 
@@ -336,7 +297,7 @@ internal fun SessionController.commitUnicodeImpl() {
     if (!available() || state.value.page != HostPage.PASSPHRASE || unicodeLength == 0) return
     typeScalar(unicodeScalar)
     resetUnicode()
-    update { it.copy(seedDraft = it.seedDraft.copy(unicodeDigits = 0)) }
+    updateSeedDraft { it.copy(unicodeDigits = 0) }
 }
 
 internal fun SessionController.clearPassphraseImpl() {
@@ -344,7 +305,7 @@ internal fun SessionController.clearPassphraseImpl() {
     if (!available()) return
     typedPassphrase?.clear()
     resetUnicode()
-    update { it.copy(seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0)) }
+    updateSeedDraft { it.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
 }
 
 internal fun SessionController.backToPassphraseChoiceImpl() {
@@ -352,10 +313,11 @@ internal fun SessionController.backToPassphraseChoiceImpl() {
     if (!available() || state.value.page != HostPage.PASSPHRASE) return
     typedPassphrase?.close(); typedPassphrase = null
     resetUnicode()
-    update {
+    updateSeedDraft(page = HostPage.PASSPHRASE_CHOICE) {
         it.copy(
-            page = HostPage.PASSPHRASE_CHOICE,
-            seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0),
+            passphraseLength = 0,
+            passphraseReviewing = false,
+            unicodeDigits = 0,
         )
     }
 }
@@ -371,14 +333,14 @@ internal fun SessionController.submitTypedPassphraseImpl() {
     val draft = state.value.seedDraft
     if (!available() || state.value.page != HostPage.PASSPHRASE || draft.passphraseLength == 0 || unicodeLength != 0 || draft.passphraseReviewing) return
     requireNotNull(typedPassphrase).beginReview()
-    update { it.copy(seedDraft = it.seedDraft.copy(passphraseReviewing = true, passphraseRevision = typedPassphrase?.revision ?: 0uL)) }
+    updateSeedDraft { it.copy(passphraseReviewing = true, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
 }
 
 internal fun SessionController.resumePassphraseEditingImpl() {
     checkOwner()
     if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.seedDraft.passphraseReviewing) return
     typedPassphrase?.resumeEditing()
-    update { it.copy(seedDraft = it.seedDraft.copy(passphraseReviewing = false, passphraseRevision = typedPassphrase?.revision ?: 0uL)) }
+    updateSeedDraft { it.copy(passphraseReviewing = false, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
 }
 
 internal fun SessionController.confirmTypedPassphraseImpl() {
@@ -386,7 +348,7 @@ internal fun SessionController.confirmTypedPassphraseImpl() {
     if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.seedDraft.passphraseReviewing) return
     val bytes = requireNotNull(typedPassphrase).takeBytes()
     typedPassphrase?.close(); typedPassphrase = null
-    update { it.copy(seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, passphraseRevision = 0uL)) }
+    updateSeedDraft { it.copy(passphraseLength = 0, passphraseReviewing = false, passphraseRevision = 0uL) }
     choosePassphrase(bytes)
 }
 
@@ -432,17 +394,14 @@ internal fun SessionController.cancelWordsImpl() {
         entry?.close()
         entry = SeedEntry()
     }) {
-        update {
+        updateSeedDraft(page = HostPage.IMPORT) {
             it.copy(
-                page = HostPage.IMPORT,
-                seedDraft = it.seedDraft.copy(
-                    wordCount = 0,
-                    targetWords = 0,
-                    pendingWordTarget = null,
-                    editingWord = null,
-                    wordsRejected = false,
-                    prefixLength = 0,
-                ),
+                wordCount = 0,
+                targetWords = 0,
+                pendingWordTarget = null,
+                editingWord = null,
+                wordsRejected = false,
+                prefixLength = 0,
             )
         }
     }
@@ -451,20 +410,20 @@ internal fun SessionController.cancelWordsImpl() {
 internal fun SessionController.pushWordImpl(index: UShort) = submit(work = {
     requireEntry().pushWord(index)
     requireEntry().wordCount().toInt()
-}) { count -> update { it.copy(seedDraft = it.seedDraft.copy(wordCount = count)) } }
+}) { count -> updateSeedDraft { it.copy(wordCount = count) } }
 
 internal fun SessionController.popWordImpl() {
     checkOwner()
     val draft = state.value.seedDraft
     if (!available() || draft.editingWord != null || draft.pendingWordTarget != null) return
     prefix?.clear()
-    update { it.copy(seedDraft = it.seedDraft.copy(prefixLength = 0, inputRevision = it.seedDraft.inputRevision + 1)) }
+    updateSeedDraft { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
     submit(work = {
         requireEntry().popWord()
         requireEntry().wordCount().toInt()
     }) { count ->
         shownWords?.clear(count)
-        update { it.copy(seedDraft = it.seedDraft.copy(wordCount = count, wordsRejected = false)) }
+        updateSeedDraft { it.copy(wordCount = count, wordsRejected = false) }
     }
 }
 

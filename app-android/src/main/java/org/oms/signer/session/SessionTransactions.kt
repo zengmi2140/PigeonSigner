@@ -182,13 +182,13 @@ internal fun SessionController.showTransactionAddressImpl(address: String) {
     if (!available() || state.value.page != HostPage.REVIEW) return
     val permitted = review.payments.any { (it.destination as? org.oms.signer.bindings.PaymentDestination.Address)?.address == address } ||
         review.change.any { it.address == address }
-    if (permitted) update { it.copy(page = HostPage.ADDRESS_DETAIL, transaction = it.transaction.copy(detailAddress = address)) }
+    if (permitted) updateTransaction(page = HostPage.ADDRESS_DETAIL) { it.copy(detailAddress = address) }
 }
 
 internal fun SessionController.returnToReviewImpl() {
     checkOwner()
     if (available() && state.value.page == HostPage.ADDRESS_DETAIL) {
-        update { it.copy(page = HostPage.REVIEW, transaction = it.transaction.copy(detailAddress = null)) }
+        updateTransaction(page = HostPage.REVIEW) { it.copy(detailAddress = null) }
     }
 }
 
@@ -222,7 +222,7 @@ internal fun SessionController.confirmAndSignImpl(sessionId: ULong, transactionI
     }) { current ->
         if (state.value.foreground && visibilityGeneration == visibleGeneration &&
             current.sessionId == shown.sessionId && current.transactionId == shown.transactionId) {
-            update { it.copy(transaction = it.transaction.copy(reviewConfirmed = true)) }
+            updateTransaction { it.copy(reviewConfirmed = true) }
         }
     }
 }
@@ -244,12 +244,7 @@ internal fun SessionController.signTransaction(sessionId: ULong, transactionId: 
     }
     val started = generation
     val observer = transactionObserver(shown, started)
-    update {
-        it.copy(
-            page = HostPage.SIGNING,
-            transaction = it.transaction.copy(signProgress = null, signReason = null, signedPsbt = null),
-        )
-    }
+    updateTransaction(page = HostPage.SIGNING) { it.copy(signProgress = null, signReason = null, signedPsbt = null) }
     submit(work = {
         runTransactionSigning(current, transactionId, resume, observer)
     }) { result -> applyTransactionSigningResult(result) }
@@ -404,7 +399,7 @@ internal fun SessionController.transactionObserver(review: ReviewSnapshot, start
             if (!closing && generation == started && state.value.page == HostPage.SIGNING &&
                 active?.sessionId == review.sessionId && active.transactionId == review.transactionId &&
                 progress.sessionId == review.sessionId && progress.transactionId == review.transactionId) {
-                update { it.copy(transaction = it.transaction.copy(signProgress = progress)) }
+                updateTransaction { it.copy(signProgress = progress) }
             }
         }
     }
@@ -452,14 +447,11 @@ internal fun SessionController.applyTransactionSigningResult(result: Pair<SignSn
                 cardSession = it.cardSession.copy(message = null),
             )
         }
-        SignState.REJECTED -> update {
+        SignState.REJECTED -> updateTransaction(page = HostPage.REJECTED) {
             it.copy(
-                page = HostPage.REJECTED,
-                transaction = it.transaction.copy(
-                    review = null,
-                    reviewConfirmed = false,
-                    rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
-                ),
+                review = null,
+                reviewConfirmed = false,
+                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
             )
         }
         else -> endSession()
@@ -677,10 +669,13 @@ private fun SessionController.loadAddressPage(chain: AddressChain, page: Int) {
         val current = requireNotNull(wallet)
         List(SessionController.ADDRESS_PAGE_SIZE) { current.address(chain, (page * SessionController.ADDRESS_PAGE_SIZE + it).toUInt()) }
     }) { rows ->
-        update {
+        updateAddressBook(page = HostPage.ADDRESS) {
             it.copy(
-                page = HostPage.ADDRESS,
-                addressBook = it.addressBook.copy(chain = chain, page = page, rows = rows, qrIndex = null, lookup = null),
+                chain = chain,
+                page = page,
+                rows = rows,
+                qrIndex = null,
+                lookup = null,
             )
         }
     }
@@ -690,13 +685,13 @@ internal fun SessionController.showAddressQrImpl(index: UInt) {
     checkOwner()
     val first = (state.value.addressBook.page * SessionController.ADDRESS_PAGE_SIZE).toUInt()
     if (available() && state.value.page == HostPage.ADDRESS && index >= first && index < first + state.value.addressBook.rows.size.toUInt()) {
-        update { it.copy(addressBook = it.addressBook.copy(qrIndex = index)) }
+        updateAddressBook { it.copy(qrIndex = index) }
     }
 }
 
 internal fun SessionController.hideAddressQrImpl() {
     checkOwner()
-    update { it.copy(addressBook = it.addressBook.copy(qrIndex = null)) }
+    updateAddressBook { it.copy(qrIndex = null) }
 }
 
 internal fun SessionController.showAddressScannerImpl() {
@@ -716,19 +711,19 @@ internal fun SessionController.showAddressScannerImpl() {
 internal fun SessionController.returnToAddressListImpl() {
     checkOwner()
     if (available() && state.value.page == HostPage.ADDRESS_RESULT) {
-        update { it.copy(page = HostPage.ADDRESS, addressBook = it.addressBook.copy(lookup = null)) }
+        updateAddressBook(page = HostPage.ADDRESS) { it.copy(lookup = null) }
     }
 }
 
 private fun SessionController.lookupScannedAddress(text: String) {
-    update { it.copy(page = HostPage.ADDRESS_RESULT, addressBook = it.addressBook.copy(lookup = null)) }
+    updateAddressBook(page = HostPage.ADDRESS_RESULT) { it.copy(lookup = null) }
     submit(work = {
         try { AddressLookupView(text, requireNotNull(wallet).findAddress(text), false) }
         catch (failure: SessionException) {
             if (failure !is SessionException.InvalidAddress) throw failure
             AddressLookupView(text, null, true)
         }
-    }) { result -> update { it.copy(addressBook = it.addressBook.copy(lookup = result)) } }
+    }) { result -> updateAddressBook { it.copy(lookup = result) } }
 }
 
 internal fun SessionController.showAccountSettingsImpl() {

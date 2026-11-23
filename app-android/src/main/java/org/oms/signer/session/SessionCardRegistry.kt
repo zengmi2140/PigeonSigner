@@ -14,32 +14,26 @@ internal fun SessionController.showKeycardRegistryImpl() {
     cardBackupReturnToSign = false
     keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
     val records = try { requireNotNull(keycardRegistry).readAll() } catch (_: Exception) {
-        update {
+        updateCardRegistry(page = HostPage.KEYCARD_REGISTRY) {
             it.copy(
-                page = HostPage.KEYCARD_REGISTRY,
-                cardRegistry = it.cardRegistry.copy(
-                    records = emptyList(),
-                    selected = null,
-                    backupText = null,
-                    damaged = true,
-                    resetConfirmation = false,
-                    error = "无法读取卡片登记库，记录可能损坏或不可访问。请检查设备存储后重试。",
-                ),
+                records = emptyList(),
+                selected = null,
+                backupText = null,
+                damaged = true,
+                resetConfirmation = false,
+                error = "无法读取卡片登记库，记录可能损坏或不可访问。请检查设备存储后重试。",
             )
         }
         return
     }
-    update {
+    updateCardRegistry(page = HostPage.KEYCARD_REGISTRY) {
         it.copy(
-            page = HostPage.KEYCARD_REGISTRY,
-            cardRegistry = it.cardRegistry.copy(
-                records = records,
-                selected = null,
-                backupText = null,
-                error = null,
-                damaged = false,
-                resetConfirmation = false,
-            ),
+            records = records,
+            selected = null,
+            backupText = null,
+            error = null,
+            damaged = false,
+            resetConfirmation = false,
         )
     }
 }
@@ -49,12 +43,12 @@ internal fun SessionController.backFromKeycardRegistryImpl() = navigate(HostPage
 internal fun SessionController.requestKeycardRegistryResetImpl() {
     checkOwner()
     if (available() && state.value.page == HostPage.KEYCARD_REGISTRY && state.value.cardRegistry.damaged)
-        update { it.copy(cardRegistry = it.cardRegistry.copy(resetConfirmation = true)) }
+        updateCardRegistry { it.copy(resetConfirmation = true) }
 }
 
 internal fun SessionController.cancelKeycardRegistryResetImpl() {
     checkOwner()
-    update { it.copy(cardRegistry = it.cardRegistry.copy(resetConfirmation = false)) }
+    updateCardRegistry { it.copy(resetConfirmation = false) }
 }
 
 internal fun SessionController.confirmKeycardRegistryResetImpl() {
@@ -67,12 +61,10 @@ internal fun SessionController.confirmKeycardRegistryResetImpl() {
     ) { authResult ->
         if (state.value.page != HostPage.KEYCARD_REGISTRY || !state.value.cardRegistry.damaged) return@authenticateRegistryWrite
         if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            update {
+            updateCardRegistry {
                 it.copy(
-                    cardRegistry = it.cardRegistry.copy(
-                        resetConfirmation = false,
-                        error = deviceAuthFailureMessage(authResult, "尚未重建登记库。"),
-                    ),
+                    resetConfirmation = false,
+                    error = deviceAuthFailureMessage(authResult, "尚未重建登记库。"),
                 )
             }
             return@authenticateRegistryWrite
@@ -81,14 +73,7 @@ internal fun SessionController.confirmKeycardRegistryResetImpl() {
             requireNotNull(keycardRegistry).reset()
             showKeycardRegistry()
         } catch (_: Exception) {
-            update {
-                it.copy(
-                    cardRegistry = it.cardRegistry.copy(
-                        resetConfirmation = false,
-                        error = "无法重建登记库，请检查设备存储后重试。",
-                    ),
-                )
-            }
+            updateCardRegistry { it.copy(resetConfirmation = false, error = "无法重建登记库，请检查设备存储后重试。") }
         }
     }
 }
@@ -137,7 +122,7 @@ internal fun SessionController.showKeycardDetailImpl(key: ByteArray, model: Card
     try {
         val all = requireNotNull(keycardRegistry).readAll()
         val record = all.single { it.key.contentEquals(key) && (model == null || it.model == model) }
-        update { it.copy(page = HostPage.KEYCARD_DETAIL, cardRegistry = it.cardRegistry.copy(selected = record, error = null)) }
+        updateCardRegistry(page = HostPage.KEYCARD_DETAIL) { it.copy(selected = record, error = null) }
     } catch (_: Exception) { showKeycardRegistry() }
 }
 
@@ -154,7 +139,7 @@ internal fun SessionController.showKeycardBackupImpl() {
         } else {
             satochipIdentityBackup(record.model, record.key)
         }
-        update { it.copy(page = HostPage.KEYCARD_BACKUP, cardRegistry = it.cardRegistry.copy(backupText = text)) }
+        updateCardRegistry(page = HostPage.KEYCARD_BACKUP) { it.copy(backupText = text) }
     } catch (_: Exception) { showKeycardRegistry() }
 }
 
@@ -163,7 +148,7 @@ internal fun SessionController.renameKeycardRecordImpl(newLabel: String) {
     val selected = state.value.cardRegistry.selected ?: return
     if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
     val normalized = normalizeCardLabel(newLabel) ?: run {
-        update { it.copy(cardRegistry = it.cardRegistry.copy(error = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。")) }
+        updateCardRegistry { it.copy(error = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
         return
     }
     authenticateRegistryWrite(
@@ -174,16 +159,16 @@ internal fun SessionController.renameKeycardRecordImpl(newLabel: String) {
             return@authenticateRegistryWrite
         }
         if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            update { it.copy(cardRegistry = it.cardRegistry.copy(error = deviceAuthFailureMessage(authResult, "尚未修改卡片名称。"))) }
+            updateCardRegistry { it.copy(error = deviceAuthFailureMessage(authResult, "尚未修改卡片名称。")) }
             return@authenticateRegistryWrite
         }
         try {
             val registry = requireNotNull(keycardRegistry)
             val updated = registry.rename(selected.key, selected.model, normalized)
             val records = registry.readAll()
-            update { it.copy(cardRegistry = it.cardRegistry.copy(selected = updated, records = records, error = null)) }
+            updateCardRegistry { it.copy(selected = updated, records = records, error = null) }
         } catch (_: Exception) {
-            update { it.copy(cardRegistry = it.cardRegistry.copy(error = "无法修改卡片名称，请检查设备存储后重试。")) }
+            updateCardRegistry { it.copy(error = "无法修改卡片名称，请检查设备存储后重试。") }
         }
     }
 }
@@ -200,14 +185,14 @@ internal fun SessionController.deleteKeycardRecordImpl() {
             return@authenticateRegistryWrite
         }
         if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            update { it.copy(cardRegistry = it.cardRegistry.copy(error = deviceAuthFailureMessage(authResult, "尚未删除本机记录。"))) }
+            updateCardRegistry { it.copy(error = deviceAuthFailureMessage(authResult, "尚未删除本机记录。")) }
             return@authenticateRegistryWrite
         }
         try {
             requireNotNull(keycardRegistry).delete(selected.key, selected.model)
             showKeycardRegistry()
         } catch (_: Exception) {
-            update { it.copy(cardRegistry = it.cardRegistry.copy(error = "无法删除登记记录，请检查设备存储后重试。")) }
+            updateCardRegistry { it.copy(error = "无法删除登记记录，请检查设备存储后重试。") }
         }
     }
 }
@@ -278,11 +263,11 @@ internal fun SessionController.confirmKeycardBackupSourceImpl(label: String? = n
         normalizeCardLabel(state.value.cardRegistry.recoveryLabel)
     } else {
         normalizeCardLabel(label) ?: run {
-            update { it.copy(cardRegistry = it.cardRegistry.copy(error = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。")) }
+            updateCardRegistry { it.copy(error = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
             return
         }
     }
-    update { it.copy(cardRegistry = it.cardRegistry.copy(error = null)) }
+    updateCardRegistry { it.copy(error = null) }
     val resumeSigning = cardBackupReturnToSign
     if (selected.model == CardModel.KEYCARD4) {
         cardModel = CardModel.KEYCARD4
@@ -307,12 +292,7 @@ internal fun SessionController.leaveKeycardRecoveryImpl() {
         cardBackupReturnToSign = false
         beginCardSign()
     } else if (keycardScanReturnPage == HostPage.HOME) {
-        update {
-            it.copy(
-                page = HostPage.HOME,
-                cardRegistry = it.cardRegistry.copy(selected = null, recoveryLabel = "", error = null),
-            )
-        }
+        updateCardRegistry(page = HostPage.HOME) { it.copy(selected = null, recoveryLabel = "", error = null) }
     } else {
         showKeycardRegistry()
     }

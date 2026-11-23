@@ -395,7 +395,7 @@ internal fun SessionController.acceptUnregisteredSatochip012FallbackImpl() {
         !cardAttemptGate.accepts(cs.attemptToken)) return
     clearKeycardProbe()
     keycardUnknownMode = true
-    update { it.copy(cardSession = it.cardSession.copy(satochipFirstUseFallback = true, pinAllowed = false, canAcceptRisk = false)) }
+    updateCardSession { it.copy(satochipFirstUseFallback = true, pinAllowed = false, canAcceptRisk = false) }
     showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
 }
 
@@ -417,20 +417,18 @@ internal fun SessionController.confirmProbe(acceptUnknownRisk: Boolean, afterRea
             keycardUnknownMode = acceptUnknownRisk
             if (keycardMatchRegistry) {
                 // The signing entry keeps the confirmed handle open while the account is chosen.
-                update { it.copy(cardSession = it.cardSession.copy(pinAllowed = false, canAcceptRisk = false)) }
+                updateCardSession { it.copy(pinAllowed = false, canAcceptRisk = false) }
                 if (selectedProfile != null) selectSavedCardAccount() else showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
             } else {
-                update { it.copy(cardSession = it.cardSession.copy(pinAllowed = true, canAcceptRisk = false)) }
+                updateCardSession { it.copy(pinAllowed = true, canAcceptRisk = false) }
             }
         } catch (_: SessionException) {
             clearKeycardProbe()
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        keycardIdentityStatus = null,
-                        canAcceptRisk = false,
-                        message = "本次身份核验已失效，请返回后重新贴卡。",
-                    ),
+                    keycardIdentityStatus = null,
+                    canAcceptRisk = false,
+                    message = "本次身份核验已失效，请返回后重新贴卡。",
                 )
             }
         }
@@ -441,25 +439,15 @@ internal fun SessionController.confirmProbe(acceptUnknownRisk: Boolean, afterRea
     try {
         if (acceptUnknownRisk) probe.confirmUnknownRisk() else probe.confirm()
         keycardUnknownMode = acceptUnknownRisk
-        update {
-            it.copy(
-                cardSession = it.cardSession.copy(
-                    pinAllowed = false,
-                    canAcceptRisk = false,
-                    satochipFirstUseFallback = false,
-                ),
-            )
-        }
+        updateCardSession { it.copy(pinAllowed = false, canAcceptRisk = false, satochipFirstUseFallback = false) }
         if (selectedProfile != null) selectSavedCardAccount() else showAccountSelection(HostPage.CARD_FIRST_TAP, cardModelInfo(cardModel).accountTypes)
     } catch (_: SessionException) {
         clearKeycardProbe()
-        update {
+        updateCardSession {
             it.copy(
-                cardSession = it.cardSession.copy(
-                    satochipIdentityStatus = null,
-                    canAcceptRisk = false,
-                    message = "本次身份核验已失效，请返回后重新贴卡。",
-                ),
+                satochipIdentityStatus = null,
+                canAcceptRisk = false,
+                message = "本次身份核验已失效，请返回后重新贴卡。",
             )
         }
     }
@@ -528,13 +516,11 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
                 val matched = probe.status() == KeycardIdentityStatus.REGISTERED
                 if (matched && useBackupWithoutRegistration()) {
                     keycardProbe = probe
-                    update {
+                    updateCardSession {
                         it.copy(
-                            cardSession = it.cardSession.copy(
-                                keycardIdentityStatus = KeycardIdentityStatus.REGISTERED,
-                                verifiedKey = authentikeyHex(recoveryKey),
-                                canAcceptRisk = false,
-                            ),
+                            keycardIdentityStatus = KeycardIdentityStatus.REGISTERED,
+                            verifiedKey = authentikeyHex(recoveryKey),
+                            canAcceptRisk = false,
                         )
                     }
                     confirmProbe(acceptUnknownRisk = false, afterRead = true)
@@ -608,13 +594,11 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
                         }
                     }
                 } else {
-                    update {
+                    updateCardSession {
                         it.copy(
-                            cardSession = it.cardSession.copy(
-                                keycardIdentityStatus = KeycardIdentityStatus.MISMATCH,
-                                waitingForTap = false,
-                                message = "卡片与备份不匹配，未保存记录。",
-                            ),
+                            keycardIdentityStatus = KeycardIdentityStatus.MISMATCH,
+                            waitingForTap = false,
+                            message = "卡片与备份不匹配，未保存记录。",
                         )
                     }
                 }
@@ -626,28 +610,19 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
                 catch (_: Exception) {
                     probe.cancel()
                     probe.close()
-                    update {
-                        it.copy(
-                            cardSession = it.cardSession.copy(
-                                waitingForTap = false,
-                                message = "无法读取匹配的登记记录，请返回后检查登记库。",
-                            ),
-                        )
-                    }
+                    updateCardSession { it.copy(waitingForTap = false, message = "无法读取匹配的登记记录，请返回后检查登记库。") }
                     return@submitCardFlow
                 }
             } else null
             keycardProbe = probe
             val status = if (verifyOnly) probe.issuerStatus() else probe.status()
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        keycardIdentityStatus = status,
-                        verifiedKey = authentikeyHex(key),
-                        matchedRecord = matched,
-                        canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
-                        waitingForTap = false,
-                    ),
+                    keycardIdentityStatus = status,
+                    verifiedKey = authentikeyHex(key),
+                    matchedRecord = matched,
+                    canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
+                    waitingForTap = false,
                 )
             }
             if (!verifyOnly && status == KeycardIdentityStatus.REGISTERED) {
@@ -674,14 +649,12 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
         closeChannel()
         if (keycardProbe === probe) clearKeycardProbe()
     }, discard = { it.close() }, onFailure = {
-        update {
+        updateCardSession {
             it.copy(
-                cardSession = it.cardSession.copy(
-                    pinAllowed = false,
-                    keycardIdentityStatus = null,
-                    canAcceptRisk = false,
-                    message = "本次身份核验已结束，请返回后重新贴卡。",
-                ),
+                pinAllowed = false,
+                keycardIdentityStatus = null,
+                canAcceptRisk = false,
+                message = "本次身份核验已结束，请返回后重新贴卡。",
             )
         }
     }, work = {
@@ -694,7 +667,7 @@ internal fun SessionController.handleKeycardTap(channel: CardChannel, token: Lon
             throw failure
         }
     }) { result ->
-        update { it.copy(cardSession = it.cardSession.copy(pinAllowed = false, keycardIdentityStatus = null)) }
+        updateCardSession { it.copy(pinAllowed = false, keycardIdentityStatus = null) }
         applyCardTapResult(result)
     }
 }
@@ -718,14 +691,12 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
         val matchRegistry = keycardMatchRegistry
         val verifyOnly = keycardVerifyOnly
         submitCardFlow(token, cleanup = closeChannel, discard = { it.close() }, onFailure = {
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        satochipIdentityStatus = null,
-                        canAcceptRisk = false,
-                        waitingForTap = false,
-                        message = "未能完成 Satochip 身份探测，请重新贴卡或返回。",
-                    ),
+                    satochipIdentityStatus = null,
+                    canAcceptRisk = false,
+                    waitingForTap = false,
+                    message = "未能完成 Satochip 身份探测，请重新贴卡或返回。",
                 )
             }
         }, work = {
@@ -747,13 +718,11 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                 val matched = probe.status() == SatochipIdentityStatus.REGISTERED
                 if (matched && useBackupWithoutRegistration()) {
                     satochipProbe = probe
-                    update {
+                    updateCardSession {
                         it.copy(
-                            cardSession = it.cardSession.copy(
-                                satochipIdentityStatus = SatochipIdentityStatus.REGISTERED,
-                                verifiedKey = authentikeyHex(recoveryKey),
-                                canAcceptRisk = false,
-                            ),
+                            satochipIdentityStatus = SatochipIdentityStatus.REGISTERED,
+                            verifiedKey = authentikeyHex(recoveryKey),
+                            canAcceptRisk = false,
                         )
                     }
                     confirmProbe(acceptUnknownRisk = false, afterRead = true)
@@ -840,13 +809,11 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                         }
                     }
                 } else {
-                    update {
+                    updateCardSession {
                         it.copy(
-                            cardSession = it.cardSession.copy(
-                                satochipIdentityStatus = SatochipIdentityStatus.MISMATCH,
-                                waitingForTap = false,
-                                message = "卡片与备份不匹配，未保存记录。",
-                            ),
+                            satochipIdentityStatus = SatochipIdentityStatus.MISMATCH,
+                            waitingForTap = false,
+                            message = "卡片与备份不匹配，未保存记录。",
                         )
                     }
                 }
@@ -859,30 +826,21 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                 } catch (_: Exception) {
                     probe.cancel()
                     probe.close()
-                    update {
-                        it.copy(
-                            cardSession = it.cardSession.copy(
-                                waitingForTap = false,
-                                message = "无法读取匹配的登记记录，请返回后检查登记库。",
-                            ),
-                        )
-                    }
+                    updateCardSession { it.copy(waitingForTap = false, message = "无法读取匹配的登记记录，请返回后检查登记库。") }
                     return@submitCardFlow
                 }
             } else null
             satochipProbe = probe
             val status = probe.status()
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        satochipIdentityStatus = status,
-                        keycardIdentityStatus = null,
-                        verifiedKey = key?.let(::authentikeyHex),
-                        matchedRecord = matched,
-                        canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
-                        waitingForTap = false,
-                        message = null,
-                    ),
+                    satochipIdentityStatus = status,
+                    keycardIdentityStatus = null,
+                    verifiedKey = key?.let(::authentikeyHex),
+                    matchedRecord = matched,
+                    canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
+                    waitingForTap = false,
+                    message = null,
                 )
             }
             if (!verifyOnly && status == SatochipIdentityStatus.REGISTERED) {
@@ -916,13 +874,11 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                 throw failure
             }
         }) { result ->
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        pinAllowed = false,
-                        satochipIdentityStatus = null,
-                        satochipFirstUseFallback = false,
-                    ),
+                    pinAllowed = false,
+                    satochipIdentityStatus = null,
+                    satochipFirstUseFallback = false,
                 )
             }
             applyCardTapResult(result)
@@ -947,14 +903,12 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
         closeChannel()
         if (satochipProbe === probe) clearKeycardProbe()
     }, discard = { it.close() }, onFailure = {
-        update {
+        updateCardSession {
             it.copy(
-                cardSession = it.cardSession.copy(
-                    pinAllowed = false,
-                    satochipIdentityStatus = null,
-                    canAcceptRisk = false,
-                    message = "本次身份核验已结束，请返回后重新贴卡。",
-                ),
+                pinAllowed = false,
+                satochipIdentityStatus = null,
+                canAcceptRisk = false,
+                message = "本次身份核验已结束，请返回后重新贴卡。",
             )
         }
     }, work = {
@@ -967,7 +921,7 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
             throw failure
         }
     }) { result ->
-        update { it.copy(cardSession = it.cardSession.copy(pinAllowed = false, satochipIdentityStatus = null)) }
+        updateCardSession { it.copy(pinAllowed = false, satochipIdentityStatus = null) }
         applyCardTapResult(result)
     }
 }
@@ -1064,14 +1018,12 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                     )
                 }
             } else {
-                update {
+                updateCardSession {
                     it.copy(
-                        cardSession = it.cardSession.copy(
-                            waitingForTap = false,
-                            probeFailed = true,
-                            blankGuide = null,
-                            message = identifyFailureMessage(failure),
-                        ),
+                        waitingForTap = false,
+                        probeFailed = true,
+                        blankGuide = null,
+                        message = identifyFailureMessage(failure),
                     )
                 }
             }
@@ -1082,13 +1034,11 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
         val expected = selectedProfile?.binding as? WalletSignerBinding.BoundCard
         if (expected != null && (detectedModel != expected.cardModel || result.readiness() == CardReadiness.UNINITIALIZED)) {
             result.cancel(); result.close()
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        waitingForTap = false,
-                        probeFailed = true,
-                        message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
-                    ),
+                    waitingForTap = false,
+                    probeFailed = true,
+                    message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
                 )
             }
             return@launch
@@ -1132,35 +1082,31 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                 result.cancel()
                 result.close()
                 clearCardIdentityFlow()
-                update { it.copy(cardSession = it.cardSession.copy(waitingForTap = false, autoDetect = false)) }
+                updateCardSession { it.copy(waitingForTap = false, autoDetect = false) }
                 return@launch
             }
             val probe = result.takeKeycardProbe()
             result.close()
             if (probe == null) {
-                update {
+                updateCardSession {
                     it.copy(
-                        cardSession = it.cardSession.copy(
-                            autoDetect = false,
-                            waitingForTap = false,
-                            probeFailed = false,
-                            keycardIdentityStatus = null,
-                            satochipIdentityStatus = null,
-                            message = "这张 Keycard 尚未写入卡片身份，暂无可核验的卡片记录。",
-                        ),
+                        autoDetect = false,
+                        waitingForTap = false,
+                        probeFailed = false,
+                        keycardIdentityStatus = null,
+                        satochipIdentityStatus = null,
+                        message = "这张 Keycard 尚未写入卡片身份，暂无可核验的卡片记录。",
                     )
                 }
                 return@launch
             }
             if (expected != null && probe.status() != KeycardIdentityStatus.REGISTERED) {
                 probe.cancel(); probe.close()
-                update {
+                updateCardSession {
                     it.copy(
-                        cardSession = it.cardSession.copy(
-                            waitingForTap = false,
-                            probeFailed = true,
-                            message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
-                        ),
+                        waitingForTap = false,
+                        probeFailed = true,
+                        message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
                     )
                 }
                 return@launch
@@ -1171,13 +1117,11 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                 catch (_: Exception) {
                     probe.cancel()
                     probe.close()
-                    update {
+                    updateCardSession {
                         it.copy(
-                            cardSession = it.cardSession.copy(
-                                waitingForTap = false,
-                                autoDetect = false,
-                                message = "无法读取匹配的登记记录，请返回后检查登记库。",
-                            ),
+                            waitingForTap = false,
+                            autoDetect = false,
+                            message = "无法读取匹配的登记记录，请返回后检查登记库。",
                         )
                     }
                     return@launch
@@ -1185,20 +1129,18 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
             } else null
             keycardProbe = probe
             val status = if (verifyOnly) probe.issuerStatus() else probe.status()
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        autoDetect = false,
-                        blankGuide = null,
-                        probeFailed = false,
-                        keycardIdentityStatus = status,
-                        satochipIdentityStatus = null,
-                        verifiedKey = authentikeyHex(key),
-                        matchedRecord = matched,
-                        canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
-                        waitingForTap = false,
-                        message = null,
-                    ),
+                    autoDetect = false,
+                    blankGuide = null,
+                    probeFailed = false,
+                    keycardIdentityStatus = status,
+                    satochipIdentityStatus = null,
+                    verifiedKey = authentikeyHex(key),
+                    matchedRecord = matched,
+                    canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
+                    waitingForTap = false,
+                    message = null,
                 )
             }
             if (!verifyOnly && status == KeycardIdentityStatus.REGISTERED) {
@@ -1210,29 +1152,25 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
         val probe = result.takeSatochipProbe()
         result.close()
         if (probe == null) {
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        autoDetect = false,
-                        waitingForTap = false,
-                        probeFailed = false,
-                        keycardIdentityStatus = null,
-                        satochipIdentityStatus = null,
-                        message = "这张 ${cardSessionLabel(detectedModel)} 尚未完成初始化设置，暂无可核验的身份记录。",
-                    ),
+                    autoDetect = false,
+                    waitingForTap = false,
+                    probeFailed = false,
+                    keycardIdentityStatus = null,
+                    satochipIdentityStatus = null,
+                    message = "这张 ${cardSessionLabel(detectedModel)} 尚未完成初始化设置，暂无可核验的身份记录。",
                 )
             }
             return@launch
         }
         if (expected != null && probe.status() != SatochipIdentityStatus.REGISTERED) {
             probe.cancel(); probe.close()
-            update {
+            updateCardSession {
                 it.copy(
-                    cardSession = it.cardSession.copy(
-                        waitingForTap = false,
-                        probeFailed = true,
-                        message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
-                    ),
+                    waitingForTap = false,
+                    probeFailed = true,
+                    message = "卡片与所选钱包绑定的记录不一致，请重新贴卡。",
                 )
             }
             return@launch
@@ -1243,13 +1181,11 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
             catch (_: Exception) {
                 probe.cancel()
                 probe.close()
-                update {
+                updateCardSession {
                     it.copy(
-                        cardSession = it.cardSession.copy(
-                            waitingForTap = false,
-                            autoDetect = false,
-                            message = "无法读取匹配的登记记录，请返回后检查登记库。",
-                        ),
+                        waitingForTap = false,
+                        autoDetect = false,
+                        message = "无法读取匹配的登记记录，请返回后检查登记库。",
                     )
                 }
                 return@launch
@@ -1257,20 +1193,18 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
         } else null
         satochipProbe = probe
         val status = probe.status()
-        update {
+        updateCardSession {
             it.copy(
-                cardSession = it.cardSession.copy(
-                    autoDetect = false,
-                    blankGuide = null,
-                    probeFailed = false,
-                    satochipIdentityStatus = status,
-                    keycardIdentityStatus = null,
-                    verifiedKey = key?.let(::authentikeyHex),
-                    matchedRecord = matched,
-                    canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
-                    waitingForTap = false,
-                    message = null,
-                ),
+                autoDetect = false,
+                blankGuide = null,
+                probeFailed = false,
+                satochipIdentityStatus = status,
+                keycardIdentityStatus = null,
+                verifiedKey = key?.let(::authentikeyHex),
+                matchedRecord = matched,
+                canAcceptRisk = !verifyOnly && probe.canConfirmUnknownRisk(),
+                waitingForTap = false,
+                message = null,
             )
         }
         if (!verifyOnly && status == SatochipIdentityStatus.REGISTERED) {

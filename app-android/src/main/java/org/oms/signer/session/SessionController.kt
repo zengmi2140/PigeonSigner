@@ -1083,6 +1083,16 @@ class SessionController(
         // Leaving the entry page by any route erases its display copy.
         if (mutableState.value.page != HostPage.WORDS) closeShownWords()
     }
+    internal inline fun updateSeedDraft(page: HostPage? = null, crossinline change: (SeedDraftUiState) -> SeedDraftUiState) =
+        update { it.copy(page = page ?: it.page, seedDraft = change(it.seedDraft)) }
+    internal inline fun updateAddressBook(page: HostPage? = null, crossinline change: (AddressBookUiState) -> AddressBookUiState) =
+        update { it.copy(page = page ?: it.page, addressBook = change(it.addressBook)) }
+    internal inline fun updateTransaction(page: HostPage? = null, crossinline change: (TransactionUiState) -> TransactionUiState) =
+        update { it.copy(page = page ?: it.page, transaction = change(it.transaction)) }
+    internal inline fun updateCardSession(page: HostPage? = null, crossinline change: (CardSessionUiState) -> CardSessionUiState) =
+        update { it.copy(page = page ?: it.page, cardSession = change(it.cardSession)) }
+    internal inline fun updateCardRegistry(page: HostPage? = null, crossinline change: (CardRegistryUiState) -> CardRegistryUiState) =
+        update { it.copy(page = page ?: it.page, cardRegistry = change(it.cardRegistry)) }
     internal fun closeShownWords() { shownWords?.close(); shownWords = null }
     internal fun navigate(page: HostPage, from: HostPage) {
         checkOwner()
