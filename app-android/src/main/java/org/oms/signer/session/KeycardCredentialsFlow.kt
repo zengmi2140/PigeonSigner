@@ -69,7 +69,7 @@ class KeycardCredentialsFlow internal constructor(
     private val create: (ByteArray, ByteArray) -> KeycardCredentialPort = { pin, key ->
         FfiKeycardCredentialPort(pin, key)
     },
-) {
+) : SessionSubflow {
     var view = KeycardCredentialView()
         private set
     private var port: KeycardCredentialPort? = null
@@ -301,6 +301,19 @@ class KeycardCredentialsFlow internal constructor(
         puk = null
         return port.also { port = null }
     }
+
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier = when {
+        hasSecretMaterial() -> LifecycleTier.TIER_A_SEED
+        currentPage == HostPage.KEYCARD_CREDENTIALS -> LifecycleTier.TIER_B_CARD_PIN
+        else -> LifecycleTier.TIER_C_PUBLIC
+    }
+
+    override fun onTierBBackground(currentPage: HostPage) {
+        if (currentPage == HostPage.KEYCARD_CREDENTIALS) clearPendingPinUi()
+    }
+
+    override fun detachForTeardown(): SubflowTeardown? =
+        close()?.let { handle -> simpleSubflowTeardown({ handle.cancel() }, { handle.close() }) }
 
     private fun wait(stage: KeycardCredentialStage) {
         taps++

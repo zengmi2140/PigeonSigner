@@ -16,22 +16,17 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.MultisigPreview
 import org.oms.signer.qr.isMultisig
-import org.oms.signer.bindings.AccountExportView
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
-import org.oms.signer.bindings.AddressMatch
 import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.WordPrefix
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
-import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.CardModelInfo
 import org.oms.signer.bindings.CardReadiness
 import org.oms.signer.bindings.CrossFamilyCardProbe
-import org.oms.signer.bindings.KeycardCardState
 import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.bindings.identifyCardForManagement
 import org.oms.signer.bindings.CardSessionIdentity
@@ -56,58 +51,6 @@ import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
-/** Only list models with a wired reset flow. A new model must make an explicit choice. */
-internal fun supportsCardFactoryReset(model: CardModel?): Boolean = when (model) {
-    CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16, CardModel.KEYCARD4, null -> true
-}
-
-/** This is the existing PIN-first screen, not a general card authentication flow. */
-internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardModelInfo(model)): Boolean = info.pinBeforeIdentity
-
-/** Entry actions that need the Satochip protocol version before a session starts. */
-enum class CardEntryAction { SIGN, INIT, RESET }
-
-/** Three-tier foreground lifecycle classification (docs/02 section 4). */
-enum class LifecycleTier { TIER_A_SEED, TIER_B_CARD_PIN, TIER_C_PUBLIC }
-
-/**
- * Read-only identification before the Satochip version is known. A result only selects the protocol
- * rule set; authorization still re-checks the profile before sending a PIN.
- */
-data class CardIdentifyView(
-    val action: CardEntryAction,
-    val waitingForTap: Boolean = false,
-    val tapToken: Long = 0,
-    val identified: CardModel? = null,
-    val notice: String? = null,
-)
-
-/** Shown on the signing tap page when a blank / uninitialized card is detected. */
-data class BlankCardGuide(
-    val model: CardModel,
-    val satochipState: CardInitCardState? = null,
-    val keycardState: KeycardCardState? = null,
-    val keycardPendingReset: Boolean = false,
-)
-
-// These are navigation states; Rust remains the authority for seed and wallet validity.
-enum class HostPage { GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS, KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS, CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET, IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR, ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED, PROFILE_VERIFY }
-internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
-    started && visible && foreground && page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.ENDED)
-data class AccountSelection(val returnPage: HostPage, val types: List<AccountType>, val fixedAccount: UInt? = null)
-data class RejectionView(val code: String, val reason: String)
-/** System settings snapshot; it cannot prove the radios are physically off (docs/02 section 3). */
-data class Connectivity(
-    val airplane: Boolean,
-    val wifi: Boolean,
-    val bluetooth: Boolean,
-    val deviceSecure: Boolean = true,
-) {
-    val radiosOffline: Boolean get() = airplane && !wifi && !bluetooth
-    val offline: Boolean get() = radiosOffline && deviceSecure
-}
-/** Public scan text plus the core lookup outcome; `invalid` means the text is not an address. */
-data class AddressLookupView(val scanned: String, val match: AddressMatch?, val invalid: Boolean)
 private data class PendingCardSigning(
     val sessionId: ULong,
     val transactionId: ULong,
@@ -129,122 +72,9 @@ private class CardTapResult(
     }
 }
 
-data class CardWalletReference(
-    val path: String,
-    val xpub: String,
-    val firstReceiveAddress: String?,
-    val unknownIdentity: Boolean = true,
-)
-
 private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET
 
-data class HostState(
-    val page: HostPage,
-    val homeNetwork: AppNetwork = DEFAULT_HOME_NETWORK,
-    val enrollingWallet: Boolean = false,
-    val temporaryCard: Boolean = false,
-    val savedProfile: Boolean = false,
-    val seedOnDemandSigning: Boolean = false,
-    val enrollmentAccount: org.oms.signer.bindings.PublicWalletAccount? = null,
-    val strictFeeVerification: Boolean = false,
-    val busy: Boolean = false,
-    val foreground: Boolean = true,
-    val visibilityGeneration: Long = 0,
-    val wordCount: Int = 0,
-    val fingerprint: String? = null,
-    val wallet: WalletSnapshot? = null,
-    val error: HostError? = null,
-    val timedOut: Boolean = false,
-    val externalConnection: Boolean = false,
-    val connectivity: Connectivity = Connectivity(airplane = true, wifi = false, bluetooth = false),
-    val endConfirmation: Boolean = false,
-    val editingAccount: Boolean = false,
-    val accountSelection: AccountSelection? = null,
-    val targetWords: Int = 12,
-    /** Public position being corrected; the word itself stays in Rust and the display buffer. */
-    val editingWord: Int? = null,
-    /** A word-count switch waiting for the user to confirm discarding the entered words. */
-    val pendingWordTarget: Int? = null,
-    val wordsRejected: Boolean = false,
-    val prefixLength: Int = 0,
-    val inputRevision: Long = 0,
-    val passphraseLength: Int = 0,
-    val passphraseRevision: ULong = 0uL,
-    val passphraseReviewing: Boolean = false,
-    val unicodeDigits: Int = 0,
-    val passphraseUsed: Boolean = false,
-    val receiveAddress: String? = null,
-    val multisigPreview: MultisigPreview? = null,
-    val accountExport: AccountExportView? = null,
-    val addressChain: AddressChain = AddressChain.RECEIVE,
-    val addressPage: Int = 0,
-    val addressRows: List<String> = emptyList(),
-    val addressQr: UInt? = null,
-    val addressLookup: AddressLookupView? = null,
-    val cardIdentityKey: String? = null,
-    val cardFingerprintPreview: String? = null,
-    val cardWalletReference: CardWalletReference? = null,
-    val cardTargetAccount: UInt? = null,
-    val cardMode: Boolean = false,
-    val cardAutoDetect: Boolean = false,
-    val cardBlankGuide: BlankCardGuide? = null,
-    val cardProbeFailed: Boolean = false,
-    val cardMessage: String? = null,
-    val cardWaitingForTap: Boolean = false,
-    /** Public flag mirrored from Rust: a session PIN is held, so later taps need no PIN entry. */
-    val cardSessionPin: Boolean = false,
-    val cardPinRevision: Int = 0,
-    val cardAttemptToken: Long = 0,
-    val keycardIdentityStatus: KeycardIdentityStatus? = null,
-    val satochipIdentityStatus: SatochipIdentityStatus? = null,
-    val satochipFirstUseFallback: Boolean = false,
-    val canRegisterCardOnFingerprint: Boolean = false,
-    val cardRegisteredNotice: Boolean = false,
-    val keycardVerifiedKey: String? = null,
-    val keycardMatchedRecord: KeycardRecord? = null,
-    val keycardPinAllowed: Boolean = false,
-    val keycardCanAcceptRisk: Boolean = false,
-    val keycardRecords: List<KeycardRecord> = emptyList(),
-    val keycardSelected: KeycardRecord? = null,
-    val keycardRecoveryLabel: String = "",
-    val keycardBackupText: String? = null,
-    val keycardRegistryError: String? = null,
-    val keycardRegistryDamaged: Boolean = false,
-    val keycardResetConfirmation: Boolean = false,
-    val keycardRecovering: Boolean = false,
-    /** Identity-management verification: one probe, no confirmation, no PIN. */
-    val keycardVerifyOnly: Boolean = false,
-    /** The reset entry opens the read-only identification with only the reset branch. */
-    val keycardResetIntent: Boolean = false,
-    val keycardSetup: KeycardSetupView? = null,
-    val keycardManage: KeycardManageView? = null,
-    val keycardCredentials: KeycardCredentialView? = null,
-    val cardPinManage: CardPinManageView? = null,
-    val unverifiedMultisigScan: Boolean = false,
-    val scanRevision: Long = 0,
-    val scanError: String? = null,
-    val scanPercent: Int = 0,
-    val scanCameraRunning: Boolean = false,
-    val receivedPsbtBytes: Int = 0,
-    val review: ReviewSnapshot? = null,
-    val rejection: RejectionView? = null,
-    val reviewConfirmed: Boolean = false,
-    val detailAddress: String? = null,
-    val signProgress: SignProgress? = null,
-    val signReason: String? = null,
-    val signedPsbt: ByteArray? = null,
-    /** Card initialization progress; public values only (CardInitView). */
-    val cardInit: CardInitView? = null,
-    val cardReset: CardResetView? = null,
-    val cardIdentify: CardIdentifyView? = null,
-    /** The entry process hands a chosen action to the session process instead of starting it locally. */
-    val pendingSessionLaunch: CardEntryAction? = null,
-    val cardManagementMenu: Boolean = false,
-    val cardInitFinished: Boolean = false,
-    val startupRiskAcknowledged: Boolean = false,
-    val startupRiskSavePending: Boolean = false,
-    val startupRiskSaveFailed: Boolean = false,
-)
+internal fun defaultHomeNetwork(): AppNetwork = DEFAULT_HOME_NETWORK
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
 class SessionController(
@@ -266,6 +96,22 @@ class SessionController(
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val operations = Mutex()
+    private val taskRunner = SessionTaskRunner(
+        scope = scope,
+        operations = operations,
+        isClosing = { closing },
+        currentGeneration = { generation },
+        startBusy = { update { it.copy(busy = true, error = null) } },
+        clearBusy = { update { it.copy(busy = false) } },
+    )
+    private fun activeSubflows(): List<SessionSubflow> = listOfNotNull(
+        activeCardInit,
+        cardReset,
+        activeKeycardSetup,
+        keycardManage,
+        activeKeycardCredentials,
+        activeCardPinManage,
+    )
     private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE,
         strictFeeVerification = initialStrictFeeVerification,
         startupRiskAcknowledged = startupNoticeConfirmed(startupNoticeRevision)))
@@ -532,23 +378,8 @@ class SessionController(
     private val cardInitHost: CardInitHost = object : CardInitHost {
         override fun checkOwner() = this@SessionController.checkOwner()
         override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_INIT
-        override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) {
-            val started = generation
-            update { it.copy(busy = true, error = null) }
-            scope.launch {
-                val result = try {
-                    Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
-                } catch (failure: Exception) {
-                    Result.failure(failure)
-                }
-                if (!closing && generation == started) {
-                    update { it.copy(busy = false) }
-                    done(result)
-                } else {
-                    result.onSuccess { runCatching { discard(it) } }
-                }
-            }
-        }
+        override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) =
+            taskRunner.runSubflow(work = work, discard = discard, done = done)
         override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
         override fun resolveCardModel(model: CardModel) {
             this@SessionController.cardModel = model
@@ -1224,21 +1055,8 @@ class SessionController(
                 override fun publish(view: CardPinManageView) {
                     if (!closing) update { it.copy(cardPinManage = view) }
                 }
-                override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
-                    val started = generation
-                    update { it.copy(busy = true, error = null) }
-                    scope.launch {
-                        val result = try {
-                            Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
-                        } catch (failure: Exception) {
-                            Result.failure(failure)
-                        }
-                        if (!closing && generation == started) {
-                            update { it.copy(busy = false) }
-                            done(result)
-                        }
-                    }
-                }
+                override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
+                    taskRunner.runSubflow(work = work, done = done)
             },
         )
         activeCardPinManage = flow
@@ -1280,19 +1098,8 @@ class SessionController(
             override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_CREDENTIALS
             override fun beginSecretSession() { nativeSessionStarted = true }
             override fun publish(view: KeycardCredentialView) { if (!closing) update { it.copy(keycardCredentials = view) } }
-            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
-                val started = generation
-                update { it.copy(busy = true, error = null) }
-                scope.launch {
-                    val result = try {
-                        Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
-                    } catch (failure: Exception) { Result.failure(failure) }
-                    if (!closing && generation == started) {
-                        update { it.copy(busy = false) }
-                        done(result)
-                    }
-                }
-            }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
+                taskRunner.runSubflow(work = work, done = done)
         })
         activeKeycardCredentials = flow
         if (state.value.enrollingWallet) enrollmentCredentialTarget = trusted.copyOf()
@@ -1365,19 +1172,8 @@ class SessionController(
             override fun publish(view: KeycardSetupView) { if (!closing) update { it.copy(keycardSetup = view) } }
             override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
                 authenticateRegistryWrite(title, description, onResult)
-            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
-                val started = generation
-                update { it.copy(busy = true, error = null) }
-                scope.launch {
-                    val result = try {
-                        Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
-                    } catch (failure: Exception) { Result.failure(failure) }
-                    if (!closing && generation == started) {
-                        update { it.copy(busy = false) }
-                        done(result)
-                    }
-                }
-            }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
+                taskRunner.runSubflow(work = work, done = done)
         })
         activeKeycardSetup = flow
         update { it.copy(page = HostPage.KEYCARD_SETUP, keycardSetup = null) }
@@ -1408,19 +1204,8 @@ class SessionController(
                 store.clear()
                 check(store.read() == null)
             }
-            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
-                val started = generation
-                update { it.copy(busy = true, error = null) }
-                scope.launch {
-                    val result = try {
-                        Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
-                    } catch (failure: Exception) { Result.failure(failure) }
-                    if (!closing && generation == started) {
-                        update { it.copy(busy = false) }
-                        done(result)
-                    }
-                }
-            }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
+                taskRunner.runSubflow(work = work, done = done)
         },
     )
 
@@ -1532,19 +1317,8 @@ class SessionController(
             store.clear()
             check(store.read() == null)
         }
-        override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
-            val started = generation
-            update { it.copy(busy = true, error = null) }
-            scope.launch {
-                val result = try {
-                    Result.success(operations.withLock { withContext(Dispatchers.Default) { work() } })
-                } catch (failure: Exception) { Result.failure(failure) }
-                if (!closing && generation == started) {
-                    if (!resetReturnPending) update { it.copy(busy = false) }
-                    done(result)
-                }
-            }
-        }
+        override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
+            taskRunner.runSubflow(work = work, keepBusyOnComplete = { resetReturnPending }, done = done)
     }, { resolvedCardModel() })
 
     fun beginCardReset() {
@@ -4213,6 +3987,7 @@ class SessionController(
     fun currentLifecycleTier(): LifecycleTier {
         val current = state.value
         if (closing || current.page == HostPage.ENDED) return LifecycleTier.TIER_C_PUBLIC
+        val subflowTiers = activeSubflows().map { it.lifecycleTier(current.page) }
         val temporarySeedWallet = wallet != null && !current.cardMode && !current.savedProfile && selectedProfile == null
         if (entry != null ||
             fingerprint != null ||
@@ -4231,10 +4006,7 @@ class SessionController(
                 HostPage.PROFILE_VERIFY,
                 HostPage.CARD_RESET,
             ) ||
-            activeCardInit?.hasSeedMaterial() == true ||
-            activeCardInit?.hasSetupSessionPin() == true ||
-            activeKeycardSetup?.hasSecretMaterial() == true ||
-            activeKeycardCredentials?.hasSecretMaterial() == true
+            LifecycleTier.TIER_A_SEED in subflowTiers
         ) {
             return LifecycleTier.TIER_A_SEED
         }
@@ -4248,10 +4020,7 @@ class SessionController(
                 HostPage.CARD_REAUTHORIZE,
                 HostPage.SIGNING,
             ) ||
-            activeCardInit?.hasPinSecret() == true ||
-            (current.page == HostPage.KEYCARD_CREDENTIALS && activeKeycardCredentials != null) ||
-            activeCardPinManage?.hasPendingCredentials() == true ||
-            (current.page == HostPage.CARD_PIN_MANAGE && activeCardPinManage != null)
+            LifecycleTier.TIER_B_CARD_PIN in subflowTiers
         ) {
             return LifecycleTier.TIER_B_CARD_PIN
         }
@@ -4370,15 +4139,7 @@ class SessionController(
             return
         }
 
-        if (current.page == HostPage.CARD_INIT) {
-            activeCardInit?.clearPinOnBackground()
-        }
-        if (current.page == HostPage.KEYCARD_CREDENTIALS) {
-            activeKeycardCredentials?.clearPendingPinUi()
-        }
-        if (current.page == HostPage.CARD_PIN_MANAGE) {
-            activeCardPinManage?.clearPendingCredentialsOnBackground()
-        }
+        activeSubflows().forEach { it.onTierBBackground(current.page) }
         update {
             it.copy(
                 cardSessionPin = false,
@@ -4411,7 +4172,7 @@ class SessionController(
             LifecycleTier.TIER_B_CARD_PIN -> wipeCardPinContextOnBackground()
             LifecycleTier.TIER_C_PUBLIC -> {
                 cardAttemptGate.invalidate()
-                activeKeycardSetup?.cancelWaitOnBackground()
+                activeSubflows().forEach { it.onTierCBackground(state.value.page) }
                 val current = state.value
                 if (current.cardIdentify?.waitingForTap == true || current.cardWaitingForTap) {
                     update {
@@ -4484,15 +4245,9 @@ class SessionController(
         cardReturnPage = null
         if (prepare { clearInputBuffers() } != true) preparationCleaned = false
         prepare { clearCardIdentityFlow() }
-        val initHandles = prepare { activeCardInit?.close() } ?: emptyList()
-        val resetHandle = prepare { cardReset.close() }
-        val keycardSetupHandle = prepare { activeKeycardSetup?.close() }
+        val subflowTeardowns = activeSubflows().mapNotNull { flow -> prepare { flow.detachForTeardown() } }
         activeKeycardSetup = null
-        val keycardManageHandle = prepare { keycardManage.close() }
-        prepare { keycardManageHandle?.close() }
-        val keycardCredentialHandle = prepare { activeKeycardCredentials?.close() }
         activeKeycardCredentials = null
-        val cardPinManageHandle = prepare { activeCardPinManage?.close() }
         activeCardPinManage = null
         generation++
         fingerprint = null
@@ -4505,11 +4260,7 @@ class SessionController(
         val revoke = scope.async(Dispatchers.Default) {
             val checks = mutableListOf<Boolean>()
             checks += runCatching { wallet?.endSession() }.isSuccess
-            checks += runCatching { initHandles.forEach(CardInitFlow::revoke) }.isSuccess
-            checks += runCatching { resetHandle?.cancel() }.isSuccess
-            checks += runCatching { keycardSetupHandle?.cancel() }.isSuccess
-            checks += runCatching { keycardCredentialHandle?.cancel() }.isSuccess
-            checks += runCatching { cardPinManageHandle?.cancel() }.isSuccess
+            for (teardown in subflowTeardowns) checks += teardown.revoke()
             checks.all { it }
         }
         scope.launch {
@@ -4523,11 +4274,9 @@ class SessionController(
                             if (runCatching(work).isFailure) resourcesCleaned = false
                         }
                         for (drain in drains) attempt { drain.get() }
-                        if (!CardInitFlow.disposeAllChecked(initHandles)) resourcesCleaned = false
-                        attempt { resetHandle?.close() }
-                        attempt { keycardSetupHandle?.close() }
-                        attempt { keycardCredentialHandle?.close() }
-                        attempt { cardPinManageHandle?.close() }
+                        for (teardown in subflowTeardowns) {
+                            if (!teardown.close()) resourcesCleaned = false
+                        }
                         attempt { wallet?.endSession() }
                         attempt { transaction?.close() }
                         transaction = null

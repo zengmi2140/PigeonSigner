@@ -52,7 +52,7 @@ class KeycardManageFlow internal constructor(
     private val create: () -> KeycardManagePort,
     private val hasPendingReset: (ByteArray) -> Boolean,
     private val host: KeycardManageHost,
-) {
+) : SessionSubflow {
     var view = KeycardManageView()
         private set
     private var port: KeycardManagePort? = null
@@ -126,6 +126,13 @@ class KeycardManageFlow internal constructor(
         inFlight = false
         view = KeycardManageView()
         return port.also { port = null }
+    }
+
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier = LifecycleTier.TIER_C_PUBLIC
+
+    override fun detachForTeardown(): SubflowTeardown? {
+        close()?.close()
+        return null
     }
 
     private fun identify(current: KeycardManagePort, channel: CardChannel) {

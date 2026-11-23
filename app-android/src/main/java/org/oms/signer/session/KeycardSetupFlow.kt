@@ -55,7 +55,7 @@ class KeycardSetupFlow internal constructor(
     private val verify: (CardChannel, ByteArray) -> KeycardSetupStatus = { channel, certificate ->
         CardChannelAdapter(channel).use { verifyKeycardSetup(it, certificate) }
     },
-) {
+) : SessionSubflow {
     var view = KeycardSetupView()
         private set
     private var setup: KeycardSetupPort? = null
@@ -233,6 +233,14 @@ class KeycardSetupFlow internal constructor(
         if (expected != null && setup?.attempted() == false) runCatching { journal.clear(expected) }
         return setup.also { setup = null }
     }
+
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier =
+        if (hasSecretMaterial()) LifecycleTier.TIER_A_SEED else LifecycleTier.TIER_C_PUBLIC
+
+    override fun onTierCBackground(currentPage: HostPage) = cancelWaitOnBackground()
+
+    override fun detachForTeardown(): SubflowTeardown? =
+        close()?.let { handle -> simpleSubflowTeardown({ handle.cancel() }, { handle.close() }) }
 
     private fun ready(): Boolean { host.checkOwner(); return !closed && !inFlight && host.available() }
     private fun publish(next: KeycardSetupView) { view = next; host.publish(next) }

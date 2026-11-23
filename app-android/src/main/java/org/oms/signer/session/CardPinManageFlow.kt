@@ -136,7 +136,7 @@ class CardPinManageFlow internal constructor(
     private val create: (List<SatochipRegistration>, List<ByteArray>) -> CardPinManagePort = { sato, kc ->
         FfiCardPinManagePort(sato, kc)
     },
-) {
+) : SessionSubflow {
     var view = CardPinManageView()
         private set
 
@@ -853,6 +853,20 @@ class CardPinManageFlow internal constructor(
         port?.cancel()
         return port.also { port = null }
     }
+
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier =
+        if (hasPendingCredentials() || currentPage == HostPage.CARD_PIN_MANAGE) {
+            LifecycleTier.TIER_B_CARD_PIN
+        } else {
+            LifecycleTier.TIER_C_PUBLIC
+        }
+
+    override fun onTierBBackground(currentPage: HostPage) {
+        if (currentPage == HostPage.CARD_PIN_MANAGE) clearPendingCredentialsOnBackground()
+    }
+
+    override fun detachForTeardown(): SubflowTeardown? =
+        close()?.let { handle -> simpleSubflowTeardown({ handle.cancel() }, { handle.close() }) }
 
     private fun clearStagingBuffers() {
         wipeArray(pendingOldPin)

@@ -236,7 +236,7 @@ class CardInitFlow internal constructor(
     private val host: CardInitHost,
     private val network: AppNetwork,
     initialModel: CardModel? = null,
-) {
+) : SessionSubflow {
     private var view = CardInitView()
     /** Placeholder until [modelResolved]; only pages shared by both Satochip versions may show before then. */
     private var model: CardModel = initialModel ?: CardModel.SATOCHIP_V0_12
@@ -1613,6 +1613,25 @@ class CardInitFlow internal constructor(
         session = null; wallet = null; setupSession = null; material = null; backup = null; generation = null
         view = CardInitView()
         return handles
+    }
+
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier = when {
+        hasSeedMaterial() || hasSetupSessionPin() -> LifecycleTier.TIER_A_SEED
+        hasPinSecret() -> LifecycleTier.TIER_B_CARD_PIN
+        else -> LifecycleTier.TIER_C_PUBLIC
+    }
+
+    override fun onTierBBackground(currentPage: HostPage) {
+        if (currentPage == HostPage.CARD_INIT) clearPinOnBackground()
+    }
+
+    override fun detachForTeardown(): SubflowTeardown? {
+        val handles = close()
+        if (handles.isEmpty()) return null
+        return object : SubflowTeardown {
+            override fun revoke(): Boolean = runCatching { handles.forEach(CardInitFlow::revoke) }.isSuccess
+            override fun close(): Boolean = disposeAllChecked(handles)
+        }
     }
 
     private fun discardMaterial() {

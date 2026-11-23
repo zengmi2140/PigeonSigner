@@ -70,7 +70,7 @@ class CardResetFlow internal constructor(
     private val create: () -> CardResetPort,
     private val host: CardResetHost,
     private val model: () -> CardModel? = { CardModel.SATOCHIP_V0_12 },
-) {
+) : SessionSubflow {
     var view = CardResetView()
         private set
     private var session: CardResetPort? = null
@@ -171,6 +171,12 @@ class CardResetFlow internal constructor(
         view = CardResetView()
         return session.also { session = null }
     }
+
+    override fun lifecycleTier(currentPage: HostPage): LifecycleTier =
+        if (currentPage == HostPage.CARD_RESET) LifecycleTier.TIER_A_SEED else LifecycleTier.TIER_C_PUBLIC
+
+    override fun detachForTeardown(): SubflowTeardown? =
+        close()?.let { handle -> simpleSubflowTeardown({ handle.cancel() }, { handle.close() }) }
 
     private fun launch(work: () -> CardResetProgress) {
         val started = epoch
