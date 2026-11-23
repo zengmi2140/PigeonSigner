@@ -51,13 +51,13 @@ import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.PendingCardPin
 
-private data class PendingCardSigning(
+internal data class PendingCardSigning(
     val sessionId: ULong,
     val transactionId: ULong,
     val resume: Boolean,
     val returnPage: HostPage,
 )
-private class CardTapResult(
+internal class CardTapResult(
     val candidate: WalletSession?,
     val snapshot: WalletSnapshot?,
     val identity: CardSessionIdentity?,
@@ -84,19 +84,19 @@ class SessionController(
     private val onSessionClosed: (Boolean, CardModel?, Boolean) -> Unit = { _, _, _ -> },
     private val onSessionClosing: () -> Unit = {},
     startupNoticeRevision: Int = 0,
-    private val onAccountRestartRequired: () -> Unit = {},
-    private val keycardRegistry: KeycardRegistry? = null,
-    private val keycardSetupJournal: KeycardSetupJournal? = null,
-    private val keycardPendingReset: KeycardPendingResetStore? = null,
-    private val deviceAuthenticator: DeviceAuthenticator = AlwaysAllowDeviceAuthenticator,
-    private val secretsAllowed: Boolean = true,
+    internal val onAccountRestartRequired: () -> Unit = {},
+    internal val keycardRegistry: KeycardRegistry? = null,
+    internal val keycardSetupJournal: KeycardSetupJournal? = null,
+    internal val keycardPendingReset: KeycardPendingResetStore? = null,
+    internal val deviceAuthenticator: DeviceAuthenticator = AlwaysAllowDeviceAuthenticator,
+    internal val secretsAllowed: Boolean = true,
     initialStrictFeeVerification: Boolean = false,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val operations = Mutex()
-    private val taskRunner = SessionTaskRunner(
+    internal val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    internal val operations = Mutex()
+    internal val taskRunner = SessionTaskRunner(
         scope = scope,
         operations = operations,
         isClosing = { closing },
@@ -116,23 +116,23 @@ class SessionController(
         strictFeeVerification = initialStrictFeeVerification,
         startupRiskAcknowledged = startupNoticeConfirmed(startupNoticeRevision)))
     val state = mutableState.asStateFlow()
-    private val cameraDrains=mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
-    @Volatile private var transaction: Transaction? = null
-    private var entry: SeedEntry? = null
-    @Volatile private var wallet: WalletSession? = null
-    private var fingerprint: ByteArray? = null // Public identifier, never seed material.
-    private var nativeSessionStarted = false
+    internal val cameraDrains = mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
+    @Volatile internal var transaction: Transaction? = null
+    internal var entry: SeedEntry? = null
+    @Volatile internal var wallet: WalletSession? = null
+    internal var fingerprint: ByteArray? = null // Public identifier, never seed material.
+    internal var nativeSessionStarted = false
         set(value) {
             check(!value || secretsAllowed) { "Secret sessions require the session process" }
             field = value
         }
-    private var enrollmentPolicy: org.oms.signer.bindings.ImportedMultisigView? = null
-    @Volatile private var selectedProfile: WalletEnrollmentResult? = null
-    private var selectedAccountNumber: UInt = 0u
-    private var seedEnrollmentSelection: Pair<UInt, AccountType>? = null
-    private var confirmedEnrollment: WalletEnrollmentResult? = null
-    private var completedEnrollment: WalletEnrollmentResult? = null
-    private var enrollmentCredentialTarget: ByteArray? = null
+    internal var enrollmentPolicy: org.oms.signer.bindings.ImportedMultisigView? = null
+    @Volatile internal var selectedProfile: WalletEnrollmentResult? = null
+    internal var selectedAccountNumber: UInt = 0u
+    internal var seedEnrollmentSelection: Pair<UInt, AccountType>? = null
+    internal var confirmedEnrollment: WalletEnrollmentResult? = null
+    internal var completedEnrollment: WalletEnrollmentResult? = null
+    internal var enrollmentCredentialTarget: ByteArray? = null
 
     internal fun takeEnrollmentResult(): WalletEnrollmentResult? =
         completedEnrollment.also { completedEnrollment = null }
@@ -161,7 +161,7 @@ class SessionController(
         pendingInitialPsbt = bytes?.takeIf { it.isNotEmpty() }?.copyOf()
     }
 
-    private fun consumePendingInitialPsbt(): Boolean {
+    internal fun consumePendingInitialPsbt(): Boolean {
         val initial = pendingInitialPsbt ?: return false
         pendingInitialPsbt = null
         importTransaction(initial)
@@ -291,7 +291,7 @@ class SessionController(
         }
     }
 
-    private fun publishEnrollmentAccount(current: WalletSession): org.oms.signer.bindings.PublicWalletAccount? =
+    internal fun publishEnrollmentAccount(current: WalletSession): org.oms.signer.bindings.PublicWalletAccount? =
         if (state.value.enrollingWallet) {
             val snapshot = current.snapshot()
             if (snapshot.accountType.isMultisig && snapshot.descriptor.isEmpty()) null
@@ -318,93 +318,71 @@ class SessionController(
         update { it.copy(enrollingWallet = false, temporaryCard = it.cardMode, enrollmentAccount = null) }
     }
 
-    private fun previewImportedEnrollmentPolicy() {
+    internal fun previewImportedEnrollmentPolicy() {
         val policy = enrollmentPolicy ?: return
         if (state.value.page != HostPage.WALLET) return
         showMultisigScanner()
         previewMultisig(policy.descriptor)
     }
 
-    private var sessionNetwork: AppNetwork? = null
-    private var pendingInitialPsbt: ByteArray? = null
-    private var cameraPermissionGranted = true
-    private var generation = 0L
-    private var closing = false
-    private var prefix: WordPrefix? = null
-    private var shownWords: EnteredWords? = null
-    private var typedPassphrase: SecretPassphrase? = null
-    private var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
-    private val cardAttemptGate = CardAttemptGate()
-    private var keycardExpectedIdentity: ByteArray? = null
-    private var keycardRecoveryKey: ByteArray? = null
-    private var keycardRecoveryPendingLabel: String? = null
-    private var keycardProbe: KeycardIdentityProbe? = null
-    private var satochipProbe: SatochipIdentityProbe? = null
-    private var satochipExpectedModel: CardModel? = null
-    private var keycardChannel: CardChannel? = null
-    private var keycardUnknownMode = false
-    private var keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
-    private var cardBackupReturnToSign = false
+    internal var sessionNetwork: AppNetwork? = null
+    internal var pendingInitialPsbt: ByteArray? = null
+    internal var cameraPermissionGranted = true
+    internal var generation = 0L
+    internal var closing = false
+    internal var prefix: WordPrefix? = null
+    internal var shownWords: EnteredWords? = null
+    internal var typedPassphrase: SecretPassphrase? = null
+    internal var unicodeScalar = 0
+    internal var unicodeLength = 0
+    internal var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
+    internal val cardAttemptGate = CardAttemptGate()
+    internal var keycardExpectedIdentity: ByteArray? = null
+    internal var keycardRecoveryKey: ByteArray? = null
+    internal var keycardRecoveryPendingLabel: String? = null
+    internal var keycardProbe: KeycardIdentityProbe? = null
+    internal var satochipProbe: SatochipIdentityProbe? = null
+    internal var satochipExpectedModel: CardModel? = null
+    internal var keycardChannel: CardChannel? = null
+    internal var keycardUnknownMode = false
+    internal var keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
+    internal var cardBackupReturnToSign = false
     /** The signing entry matches the probe against the registry; manage uses the just-read key. */
-    private var keycardMatchRegistry = false
-    private var keycardVerifyOnly = false
-    private var keycardVerifyReturn = HostPage.CARD_ACTIONS
-    private var pendingInitWords: List<String> = emptyList()
-    private var manualFallbackAction: CardEntryAction? = null
-    private var activeKeycardSetup: KeycardSetupFlow? = null
-    private var activeKeycardCredentials: KeycardCredentialsFlow? = null
-    private var activeCardPinManage: CardPinManageFlow? = null
-    private var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
-    private var cardCandidate: CardTapResult? = null
-    private var cardSetupAccount = 0u
-    private var cardSetupType = AccountType.P2WPKH
+    internal var keycardMatchRegistry = false
+    internal var keycardVerifyOnly = false
+    internal var keycardVerifyReturn = HostPage.CARD_ACTIONS
+    internal var pendingInitWords: List<String> = emptyList()
+    internal var manualFallbackAction: CardEntryAction? = null
+    internal var activeKeycardSetup: KeycardSetupFlow? = null
+    internal var activeKeycardCredentials: KeycardCredentialsFlow? = null
+    internal var activeCardPinManage: CardPinManageFlow? = null
+    internal var cardIdentity: CardSessionIdentity? = null // Locked on this session's first tap.
+    internal var cardCandidate: CardTapResult? = null
+    internal var cardSetupAccount = 0u
+    internal var cardSetupType = AccountType.P2WPKH
     /** Placeholder until [cardVersionResolved]; Rust re-checks the profile before sending a PIN. */
-    private var cardModel = CardModel.SATOCHIP_V0_12
+    internal var cardModel = CardModel.SATOCHIP_V0_12
     /** True once the Satochip protocol version was identified read-only, chosen manually, or handed back. */
-    private var cardVersionResolved = false
-    private var cardInitTrusted: ByteArray = ByteArray(0)
+    internal var cardVersionResolved = false
+    internal var cardInitTrusted: ByteArray = ByteArray(0)
     /** Identity of the Keycard whose reset was started; only its public key is persisted. */
-    private var pendingResetIdentity: ByteArray? = null
-    private var initializationReturnRequested = false
+    internal var pendingResetIdentity: ByteArray? = null
+    internal var initializationReturnRequested = false
     /** Set when the user finished a successful initialization and returned to the card actions. */
-    private var initializationFinished = false
-    private var resetReturnPending = false
-    private var accountCancelPending = false
-    private var pendingCardAccount: UInt? = null
-    private var pendingCardAccountType: AccountType? = null
-    private var pendingCardSigning: PendingCardSigning? = null
-    private var cardReturnPage: HostPage? = null
-    private val secretCleanups = mutableSetOf<() -> Unit>()
-    private val cardInitHost: CardInitHost = object : CardInitHost {
-        override fun checkOwner() = this@SessionController.checkOwner()
-        override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_INIT
-        override fun <T> run(work: () -> T, discard: (T) -> Unit, done: (Result<T>) -> Unit) =
-            taskRunner.runSubflow(work = work, discard = discard, done = done)
-        override fun publish(view: CardInitView) { if (!closing) update { it.copy(cardInit = view) } }
-        override fun resolveCardModel(model: CardModel) {
-            this@SessionController.cardModel = model
-            this@SessionController.cardVersionResolved = true
-        }
-        override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-            authenticateRegistryWrite(title, description, onResult)
-        override fun leave() = endCardInitialization()
-        override fun end() = endSession()
-    }
+    internal var initializationFinished = false
+    internal var resetReturnPending = false
+    internal var accountCancelPending = false
+    internal var pendingCardAccount: UInt? = null
+    internal var pendingCardAccountType: AccountType? = null
+    internal var pendingCardSigning: PendingCardSigning? = null
+    internal var cardReturnPage: HostPage? = null
+    internal val secretCleanups = mutableSetOf<() -> Unit>()
+    internal val cardInitHost: CardInitHost = buildCardInitHost()
     /** Card initialization; Rust owns every secret, this flow only navigates. */
-    private var activeCardInit: CardInitFlow? = null
+    internal var activeCardInit: CardInitFlow? = null
     val cardInit: CardInitFlow get() = requireNotNull(activeCardInit)
 
-    fun cancelCardInit() {
-        checkOwner()
-        if (state.value.page != HostPage.CARD_INIT) return
-        if (state.value.cardInit?.stage == CardInitStage.RESULT) finishCardInit()
-        else endCardInitialization()
-    }
-
-    private fun endCardInitialization() {
-        if (state.value.page != HostPage.CARD_INIT || closing) return
-        endSession()
-    }
+    fun cancelCardInit() = cancelCardInitImpl()
 
     fun saveStartupRisk(write: () -> Boolean) {
         if (!beginStartupRiskSave()) return
@@ -425,75 +403,21 @@ class SessionController(
             startupRiskSaveFailed = !saved) }
     }
 
-    fun restoreCardActions(model: CardModel? = null, identified: Boolean = true) {
-        checkOwner()
-        if (closing || nativeSessionStarted || !state.value.connectivity.offline || !state.value.startupRiskAcknowledged) return
-        if (model != null) {
-            cardModel = model
-            cardVersionResolved = identified || model == CardModel.KEYCARD4
-        } else {
-            cardVersionResolved = false
-        }
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = true, cardIdentify = null, pendingSessionLaunch = null) }
-    }
+    fun restoreCardActions(model: CardModel? = null, identified: Boolean = true) =
+        restoreCardActionsImpl(model, identified)
 
     /**
      * Card tools and completed card initialization return to [HostPage.CARD_ACTIONS]; signing or
      * seed sessions without a card-tools context return to [HostPage.HOME].
      */
-    fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false, cardFlow: Boolean = false) {
-        checkOwner()
-        if (closing || nativeSessionStarted) return
-        if (model != null) {
-            cardModel = model
-            cardVersionResolved = true
-        }
-        val target = if (model != null || cardFlow) HostPage.CARD_ACTIONS else HostPage.HOME
-        update { it.copy(page = target,
-            cardManagementMenu = target == HostPage.CARD_ACTIONS,
-            cardInitFinished = initializationFinished, error = null, cardIdentify = null, pendingSessionLaunch = null) }
-    }
+    fun returnFromSession(model: CardModel?, initializationFinished: Boolean = false, cardFlow: Boolean = false) =
+        returnFromSessionImpl(model, initializationFinished, cardFlow)
 
-    fun endAtCardActions() {
-        checkOwner()
-        if (closing || state.value.page != HostPage.CARD_ACTIONS) return
-        initializationReturnRequested = true
-        endSession()
-    }
+    fun endAtCardActions() = endAtCardActionsImpl()
 
-    fun finishCardInit() {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page != HostPage.CARD_INIT || !current.connectivity.offline) return
-        val flow = activeCardInit ?: return
-        if (flow.current.stage != CardInitStage.RESULT ||
-            flow.current.outcome != org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) return
-        if (current.enrollingWallet) {
-            val account = flow.current.account ?: return
-            val identity = if (cardModel == CardModel.KEYCARD4) cardInitTrusted.takeIf { it.size == 33 }?.let(::authentikeyHex)
-                else flow.verifiedSatochipIdentity()
-            if (identity == null) {
-                update { it.copy(error = HostError.INTERNAL) }
-                return
-            }
-            confirmedEnrollment = WalletEnrollmentResult(
-                org.oms.signer.bindings.PublicWalletAccount(
-                    account.network, AccountType.P2WPKH, account.path, fingerprintHex(account.masterFingerprint).uppercase(java.util.Locale.ROOT),
-                    account.accountXpub, null,
-                ),
-                WalletSignerBinding.BoundCard(identity, cardModel),
-                initializedCard = true,
-            )
-        }
-        initializationReturnRequested = true
-        initializationFinished = true
-        endSession()
-    }
+    fun finishCardInit() = finishCardInitImpl()
 
-    fun dismissCardInitFinished() {
-        checkOwner()
-        update { it.copy(cardInitFinished = false) }
-    }
+    fun dismissCardInitFinished() = dismissCardInitFinishedImpl()
 
     fun selectHomeNetwork(network: AppNetwork) {
         checkOwner()
@@ -520,896 +444,137 @@ class SessionController(
     val selectedCardModel: CardModel get() = cardModel
 
     /** Opens the top-level cross-family Card Tools screen (已登记卡片 / 初始化新卡 / 重置卡片). */
-    fun showCardTools() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.HOME) return
-        cardVersionResolved = false
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = true, cardIdentify = null,
-            cardInitFinished = false, pendingSessionLaunch = null, error = null) }
-    }
+    fun showCardTools() = showCardToolsImpl()
 
-    fun backFromCardActions() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_ACTIONS) return
-        cardAttemptGate.invalidate()
-        manualFallbackAction = null
-        update { it.copy(page = HostPage.HOME, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
-    }
+    fun backFromCardActions() = backFromCardActionsImpl()
 
     /** The manual model page only appears after auto-detection failed; back returns to the failed identify/probe page. */
-    fun leaveCardVersions() {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page != HostPage.CARD_VERSION) return
-        cardAttemptGate.invalidate()
-        val target = when {
-            current.cardIdentify != null -> HostPage.CARD_IDENTIFY
-            current.cardProbeFailed -> HostPage.CARD_FIRST_TAP
-            else -> HostPage.CARD_ACTIONS
-        }
-        update { it.copy(page = target, pendingSessionLaunch = null) }
-    }
+    fun leaveCardVersions() = leaveCardVersionsImpl()
 
     /**
      * Starts cross-family read-only identification for card initialization (no pre-tap family selection).
      */
-    fun beginAutoCardInit(words: List<String>) {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
-            !current.connectivity.offline) return
-        pendingInitWords = words
-        manualFallbackAction = CardEntryAction.INIT
-        val token = cardAttemptGate.begin()
-        update { it.copy(page = HostPage.CARD_IDENTIFY,
-            cardIdentify = CardIdentifyView(action = CardEntryAction.INIT, waitingForTap = true, tapToken = token),
-            cardInitFinished = false, error = null) }
-    }
+    fun beginAutoCardInit(words: List<String>) = beginAutoCardInitImpl(words)
 
     /**
      * Starts cross-family read-only identification for card factory reset (no pre-tap family selection).
      */
-    fun beginAutoCardReset() {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
-            !current.connectivity.offline) return
-        manualFallbackAction = CardEntryAction.RESET
-        val token = cardAttemptGate.begin()
-        update { it.copy(page = HostPage.CARD_IDENTIFY,
-            cardIdentify = CardIdentifyView(action = CardEntryAction.RESET, waitingForTap = true, tapToken = token),
-            cardInitFinished = false, error = null) }
-    }
+    fun beginAutoCardReset() = beginAutoCardResetImpl()
 
     /**
      * Direct Satochip action entry when the model was already chosen (e.g. manual fallback or single-family tests).
      */
-    fun beginCardAction(action: CardEntryAction, words: List<String>) {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
-            !current.connectivity.offline || cardModel == CardModel.KEYCARD4) return
-        dispatchCardAction(action, words)
-    }
+    fun beginCardAction(action: CardEntryAction, words: List<String>) = beginCardActionImpl(action, words)
 
-    fun waitForCardIdentify() {
-        checkOwner()
-        val current = state.value
-        val view = current.cardIdentify ?: return
-        if (!available() || current.page != HostPage.CARD_IDENTIFY || view.waitingForTap ||
-            view.identified != null || !current.connectivity.offline) return
-        val token = cardAttemptGate.begin()
-        update { it.copy(cardIdentify = view.copy(waitingForTap = true, tapToken = token, notice = null)) }
-    }
+    fun waitForCardIdentify() = waitForCardIdentifyImpl()
 
     /** Read-only cross-family identification: Satochip SELECT/(GET STATUS), else Keycard SELECT+IdentApplet. */
-    fun identifyCard(channel: CardChannel, token: Long) {
-        checkOwner()
-        val current = state.value
-        val view = current.cardIdentify
-        if (!available() || current.page != HostPage.CARD_IDENTIFY || view == null || !view.waitingForTap ||
-            !cardAttemptGate.accepts(token)) {
-            channel.close()
-            return
-        }
-        val started = generation
-        update { it.copy(busy = true, cardIdentify = view.copy(waitingForTap = false)) }
-        scope.launch {
-            val result = try {
-                Result.success(operations.withLock { withContext(Dispatchers.Default) {
-                    CardChannelAdapter(channel).use { identifyCardForManagement(it) }
-                } })
-            } catch (failure: Exception) {
-                Result.failure(failure)
-            }
-            if (closing || generation != started) return@launch
-            if (!cardAttemptGate.accepts(token)) {
-                update { it.copy(busy = false) }
-                return@launch
-            }
-            result.onSuccess { info ->
-                cardModel = info.model
-                cardVersionResolved = true
-                manualFallbackAction = null
-                update { it.copy(busy = false, cardIdentify = null) }
-                routeManagementIdentification(view.action, info)
-            }.onFailure { failure ->
-                update { it.copy(busy = false, cardIdentify = view.copy(notice = identifyFailureMessage(failure))) }
-            }
-        }
-    }
-
-    private fun routeManagementIdentification(
-        action: CardEntryAction,
-        info: org.oms.signer.bindings.CardManagementIdentification,
-    ) {
-        when (info.model) {
-            CardModel.KEYCARD4 -> {
-                val kcState = info.keycardState
-                when (action) {
-                    CardEntryAction.SIGN -> beginKeycardSign()
-                    CardEntryAction.INIT, CardEntryAction.RESET -> {
-                        clearInputBuffers()
-                        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null,
-                            keycardResetIntent = action == CardEntryAction.RESET, error = null) }
-                        if (kcState != null) keycardManage.startWithState(kcState) else keycardManage.start()
-                    }
-                }
-            }
-            CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> {
-                when (action) {
-                    CardEntryAction.SIGN -> beginSatochipSign()
-                    CardEntryAction.INIT -> {
-                        update { it.copy(page = HostPage.CARD_ACTIONS) }
-                        beginCardInit(pendingInitWords)
-                    }
-                    CardEntryAction.RESET -> {
-                        update { it.copy(page = HostPage.CARD_ACTIONS) }
-                        beginCardReset()
-                    }
-                }
-            }
-        }
-    }
+    fun identifyCard(channel: CardChannel, token: Long) = identifyCardImpl(channel, token)
 
     /** Failure is the only route to the manual card-model page; the identify/probe view stays for retry. */
-    fun showCardVersionFallback() {
-        checkOwner()
-        if (selectedProfile != null) return
-        val current = state.value
-        val fromIdentify = current.page == HostPage.CARD_IDENTIFY &&
-            current.cardIdentify?.identified == null && current.cardIdentify?.notice != null
-        val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardProbeFailed && !current.cardWaitingForTap
-        if (!available() || (!fromIdentify && !fromProbe)) return
-        if (fromProbe) manualFallbackAction = CardEntryAction.SIGN
-        cardAttemptGate.invalidate()
-        update { it.copy(page = HostPage.CARD_VERSION) }
-    }
+    fun showCardVersionFallback() = showCardVersionFallbackImpl()
 
-    fun chooseCardVersion(model: CardModel, words: List<String> = emptyList()) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_VERSION) return
-        cardModel = model
-        cardVersionResolved = true
-        val effectiveWords = if (words.isNotEmpty()) words else pendingInitWords
-        val action = manualFallbackAction ?: state.value.cardIdentify?.action
-        manualFallbackAction = null
-        clearCardIdentityFlow()
-        nativeSessionStarted = false
-        sessionNetwork = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, cardAutoDetect = false,
-            cardBlankGuide = null, cardProbeFailed = false, cardMessage = null, error = null) }
-        when (action) {
-            CardEntryAction.SIGN -> beginCardSign(explicitModel = model)
-            CardEntryAction.INIT -> if (model == CardModel.KEYCARD4) beginKeycardManage() else beginCardInit(effectiveWords)
-            CardEntryAction.RESET -> if (model == CardModel.KEYCARD4) beginKeycardReset() else beginCardReset()
-            null -> Unit
-        }
-    }
+    fun chooseCardVersion(model: CardModel, words: List<String> = emptyList()) = chooseCardVersionImpl(model, words)
 
-    fun cancelCardIdentify() {
-        checkOwner()
-        if (closing || state.value.page != HostPage.CARD_IDENTIFY) return
-        cardAttemptGate.invalidate()
-        manualFallbackAction = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null) }
-    }
+    fun cancelCardIdentify() = cancelCardIdentifyImpl()
 
     /** Continues with the chosen action; the entry process hands it to the session process instead. */
-    fun continueCardIdentify(): CardEntryAction? {
-        checkOwner()
-        val current = state.value
-        val view = current.cardIdentify ?: return null
-        if (current.page != HostPage.CARD_IDENTIFY || view.identified == null || current.busy) return null
-        if (!secretsAllowed) {
-            update { it.copy(pendingSessionLaunch = view.action) }
-            return null
-        }
-        return view.action
-    }
+    fun continueCardIdentify(): CardEntryAction? = continueCardIdentifyImpl()
 
     /** Entry-process UI launches the session process for this action; nothing starts here. */
-    fun consumePendingSessionLaunch(): CardEntryAction? {
-        checkOwner()
-        val action = state.value.pendingSessionLaunch ?: return null
-        update { it.copy(pendingSessionLaunch = null) }
-        return action
-    }
+    fun consumePendingSessionLaunch(): CardEntryAction? = consumePendingSessionLaunchImpl()
 
-    private fun dispatchCardAction(action: CardEntryAction, words: List<String>) {
-        if (!secretsAllowed) {
-            update { it.copy(pendingSessionLaunch = action) }
-            return
-        }
-        when (action) {
-            CardEntryAction.SIGN -> beginSatochipSign()
-            CardEntryAction.INIT -> beginCardInit(words)
-            CardEntryAction.RESET -> beginCardReset()
-        }
-    }
+    fun showKeycardRegistry() = showKeycardRegistryImpl()
 
-    private fun identifyFailureMessage(failure: Throwable): String = when (failure) {
-        is SessionException.CardAppletUnavailable ->
-            "没有检测到兼容的 Satochip 或 Keycard 芯片应用。连接已关闭，尚未发送 PIN 码。"
-        is Exception -> hostErrorMessage(hostErrorFor(failure, cardContext = true), cardModel)
-        else -> hostErrorMessage(HostError.INTERNAL, cardModel)
-    }
+    fun backFromKeycardRegistry() = backFromKeycardRegistryImpl()
 
-    fun showKeycardRegistry() {
-        checkOwner()
-        if (!available() || state.value.page !in setOf(
-                HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_RECOVERY,
-                HostPage.KEYCARD_REGISTRY)) return
-        cardBackupReturnToSign = false
-        keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
-        val records = try { requireNotNull(keycardRegistry).readAll() } catch (_: Exception) {
-            update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = emptyList(),
-                keycardSelected = null, keycardBackupText = null,
-                keycardRegistryDamaged = true, keycardResetConfirmation = false,
-                keycardRegistryError = "无法读取卡片登记库，记录可能损坏或不可访问。请检查设备存储后重试。") }
-            return
-        }
-        update { it.copy(page = HostPage.KEYCARD_REGISTRY, keycardRecords = records,
-            keycardSelected = null, keycardBackupText = null, keycardRegistryError = null,
-            keycardRegistryDamaged = false, keycardResetConfirmation = false) }
-    }
+    fun requestKeycardRegistryReset() = requestKeycardRegistryResetImpl()
 
-    fun backFromKeycardRegistry() = navigate(HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY)
+    fun cancelKeycardRegistryReset() = cancelKeycardRegistryResetImpl()
 
-    fun requestKeycardRegistryReset() {
-        checkOwner()
-        if (available() && state.value.page == HostPage.KEYCARD_REGISTRY && state.value.keycardRegistryDamaged)
-            update { it.copy(keycardResetConfirmation = true) }
-    }
+    fun confirmKeycardRegistryReset() = confirmKeycardRegistryResetImpl()
 
-    fun cancelKeycardRegistryReset() {
-        checkOwner()
-        update { it.copy(keycardResetConfirmation = false) }
-    }
-
-    fun confirmKeycardRegistryReset() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY ||
-            !state.value.keycardRegistryDamaged || !state.value.keycardResetConfirmation) return
-        authenticateRegistryWrite(
-            title = "重建卡片登记库",
-            description = "验证设备锁屏凭据后清除全部记录并重建登记库。",
-        ) { authResult ->
-            if (state.value.page != HostPage.KEYCARD_REGISTRY || !state.value.keycardRegistryDamaged) return@authenticateRegistryWrite
-            if (authResult != DeviceAuthResult.AUTHENTICATED) {
-                update { it.copy(keycardResetConfirmation = false,
-                    keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未重建登记库。")) }
-                return@authenticateRegistryWrite
-            }
-            try {
-                requireNotNull(keycardRegistry).reset()
-                showKeycardRegistry()
-            } catch (_: Exception) {
-                update { it.copy(keycardResetConfirmation = false,
-                    keycardRegistryError = "无法重建登记库，请检查设备存储后重试。") }
-            }
-        }
-    }
-
-    fun nextDefaultCardLabel(model: CardModel): String =
-        keycardRegistry?.nextDefaultLabel(model) ?: "${defaultCardPrefix(model)} #1"
+    fun nextDefaultCardLabel(model: CardModel): String = nextDefaultCardLabelImpl(model)
 
     /**
      * Device credential verification may only pause focus checks on registry-management or
      * registration-confirmation screens that hold no mnemonic or seed material.
      */
-    fun canHostDeviceAuthentication(): Boolean {
-        if (closing) return false
-        val current = state.value
-        return when (current.page) {
-            HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_RECOVERY -> true
-            HostPage.CARD_FIRST_TAP -> current.keycardRecovering
-            HostPage.CARD_FINGERPRINT -> current.canRegisterCardOnFingerprint && !current.cardMode
-            HostPage.KEYCARD_SETUP -> current.keycardSetup?.stage == KeycardSetupStage.REVIEW
-            HostPage.CARD_INIT -> current.cardInit?.stage == CardInitStage.SETUP_DONE
-            else -> false
-        }
-    }
+    fun canHostDeviceAuthentication(): Boolean = canHostDeviceAuthenticationImpl()
 
-    private fun authenticateRegistryWrite(
-        title: String,
-        description: String,
-        onResult: (DeviceAuthResult) -> Unit,
-    ) {
-        checkOwner()
-        if (closing || !state.value.connectivity.deviceSecure || !canHostDeviceAuthentication()) {
-            onResult(DeviceAuthResult.UNAVAILABLE)
-            return
-        }
-        val started = generation
-        deviceAuthenticator.authenticate(title, description) { result ->
-            checkOwner()
-            if (closing || generation != started) return@authenticate
-            onResult(result)
-        }
-    }
+    fun showKeycardDetail(key: ByteArray, model: CardModel? = null) = showKeycardDetailImpl(key, model)
 
-    private fun deviceAuthFailureMessage(result: DeviceAuthResult, suffix: String): String =
-        if (result == DeviceAuthResult.UNAVAILABLE) "设备未设置安全锁屏，$suffix"
-        else "未通过设备锁屏凭据认证，$suffix"
+    fun showKeycardBackup() = showKeycardBackupImpl()
 
-    fun showKeycardDetail(key: ByteArray, model: CardModel? = null) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY || state.value.keycardRegistryError != null) return
-        try {
-            val all = requireNotNull(keycardRegistry).readAll()
-            val record = all.single { it.key.contentEquals(key) && (model == null || it.model == model) }
-            update { it.copy(page = HostPage.KEYCARD_DETAIL, keycardSelected = record, keycardRegistryError = null) }
-        } catch (_: Exception) { showKeycardRegistry() }
-    }
+    fun renameKeycardRecord(newLabel: String) = renameKeycardRecordImpl(newLabel)
 
-    fun showKeycardBackup() {
-        checkOwner()
-        val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
-        try {
-            val record = requireNotNull(keycardRegistry).readAll().single {
-                it.key.contentEquals(selected.key) && it.model == selected.model
-            }
-            val text = if (record.model == CardModel.KEYCARD4) {
-                keycardIdentityBackup(record.key)
-            } else {
-                satochipIdentityBackup(record.model, record.key)
-            }
-            update { it.copy(page = HostPage.KEYCARD_BACKUP, keycardBackupText = text) }
-        } catch (_: Exception) { showKeycardRegistry() }
-    }
+    fun deleteKeycardRecord() = deleteKeycardRecordImpl()
 
-    fun renameKeycardRecord(newLabel: String) {
-        checkOwner()
-        val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
-        val normalized = normalizeCardLabel(newLabel) ?: run {
-            update { it.copy(keycardRegistryError = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
-            return
-        }
-        authenticateRegistryWrite(
-            title = "修改卡片名称",
-            description = "验证设备锁屏凭据后更新已登记卡片名称。",
-        ) { authResult ->
-            if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.keycardSelected?.keyHex != selected.keyHex) {
-                return@authenticateRegistryWrite
-            }
-            if (authResult != DeviceAuthResult.AUTHENTICATED) {
-                update { it.copy(keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未修改卡片名称。")) }
-                return@authenticateRegistryWrite
-            }
-            try {
-                val registry = requireNotNull(keycardRegistry)
-                val updated = registry.rename(selected.key, selected.model, normalized)
-                val records = registry.readAll()
-                update { it.copy(keycardSelected = updated, keycardRecords = records, keycardRegistryError = null) }
-            } catch (_: Exception) {
-                update { it.copy(keycardRegistryError = "无法修改卡片名称，请检查设备存储后重试。") }
-            }
-        }
-    }
+    fun showKeycardBackupScanner() = showKeycardBackupScannerImpl()
 
-    fun deleteKeycardRecord() {
-        checkOwner()
-        val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_DETAIL) return
-        authenticateRegistryWrite(
-            title = "删除已登记卡片",
-            description = "验证设备锁屏凭据后删除本机卡片记录。",
-        ) { authResult ->
-            if (state.value.page != HostPage.KEYCARD_DETAIL || state.value.keycardSelected?.keyHex != selected.keyHex) {
-                return@authenticateRegistryWrite
-            }
-            if (authResult != DeviceAuthResult.AUTHENTICATED) {
-                update { it.copy(keycardRegistryError = deviceAuthFailureMessage(authResult, "尚未删除本机记录。")) }
-                return@authenticateRegistryWrite
-            }
-            try {
-                requireNotNull(keycardRegistry).delete(selected.key, selected.model)
-                showKeycardRegistry()
-            } catch (_: Exception) {
-                update { it.copy(keycardRegistryError = "无法删除登记记录，请检查设备存储后重试。") }
-            }
-        }
-    }
+    fun beginCardBackupRecovery(text: String) = beginCardBackupRecoveryImpl(text)
 
-    fun showKeycardBackupScanner() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY || state.value.keycardRegistryError != null ||
-            !cameraPermissionGranted || !state.value.connectivity.offline) return
-        cardBackupReturnToSign = false
-        keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
-        update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
-    }
+    fun scanBackupFromProbe() = scanBackupFromProbeImpl()
 
-    fun beginCardBackupRecovery(text: String) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.HOME || wallet != null || !state.value.connectivity.offline) return
-        val registry = keycardRegistry
-        if (registry == null || runCatching { registry.readAll() }.isFailure) {
-            showKeycardRegistry()
-            return
-        }
-        val record = parseIdentityBackupRecord(text)
-        if (record == null) {
-            update { it.copy(error = HostError.INTERNAL) }
-            return
-        }
-        keycardScanReturnPage = HostPage.HOME
-        cardBackupReturnToSign = false
-        val defaultLabel = nextDefaultCardLabel(record.model)
-        update {
-            it.copy(
-                page = HostPage.KEYCARD_RECOVERY,
-                keycardSelected = record,
-                keycardRecoveryLabel = defaultLabel,
-                keycardRegistryError = null,
-                scanError = null,
-                error = null,
-            )
-        }
-    }
+    fun confirmKeycardBackupSource(label: String? = null) = confirmKeycardBackupSourceImpl(label)
 
-    fun scanBackupFromProbe() {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page != HostPage.CARD_FIRST_TAP || current.cardWaitingForTap ||
-            keycardVerifyOnly || current.keycardRecovering ||
-            !cameraPermissionGranted || !current.connectivity.offline) return
-        clearCardIdentityFlow()
-        nativeSessionStarted = false
-        sessionNetwork = null
-        cardBackupReturnToSign = true
-        keycardScanReturnPage = HostPage.CARD_FIRST_TAP
-        update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1,
-            cardAutoDetect = false, cardBlankGuide = null, cardProbeFailed = false,
-            satochipIdentityStatus = null, keycardIdentityStatus = null, keycardVerifiedKey = null,
-            keycardMatchedRecord = null, keycardCanAcceptRisk = false, cardMessage = null) }
-    }
-
-    fun confirmKeycardBackupSource(label: String? = null) {
-        checkOwner()
-        val selected = state.value.keycardSelected ?: return
-        if (!available() || state.value.page != HostPage.KEYCARD_RECOVERY) return
-        val normalized = if (label == null) {
-            normalizeCardLabel(state.value.keycardRecoveryLabel)
-        } else {
-            normalizeCardLabel(label) ?: run {
-                update { it.copy(keycardRegistryError = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
-                return
-            }
-        }
-        update { it.copy(keycardRegistryError = null) }
-        val resumeSigning = cardBackupReturnToSign
-        if (selected.model == CardModel.KEYCARD4) {
-            cardModel = CardModel.KEYCARD4
-            cardVersionResolved = true
-            startKeycardTap(selected.key, recovery = true, recoveryLabel = normalized)
-            cardBackupReturnToSign = resumeSigning
-        } else {
-            cardModel = selected.model
-            cardVersionResolved = true
-            startSatochipTap(expectedModel = selected.model, expectedIdentity = selected.key,
-                recovery = true, recoveryLabel = normalized)
-            cardBackupReturnToSign = resumeSigning
-        }
-    }
-
-    fun leaveKeycardRecovery() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.KEYCARD_RECOVERY) return
-        if (cardBackupReturnToSign) {
-            cardBackupReturnToSign = false
-            beginCardSign()
-        } else if (keycardScanReturnPage == HostPage.HOME) {
-            update {
-                it.copy(
-                    page = HostPage.HOME,
-                    keycardSelected = null,
-                    keycardRecoveryLabel = "",
-                    keycardRegistryError = null,
-                )
-            }
-        } else {
-            showKeycardRegistry()
-        }
-    }
+    fun leaveKeycardRecovery() = leaveKeycardRecoveryImpl()
 
     val keycardSetup: KeycardSetupFlow get() = requireNotNull(activeKeycardSetup)
 
     val keycardCredentials: KeycardCredentialsFlow get() = requireNotNull(activeKeycardCredentials)
     val cardPinManage: CardPinManageFlow get() = requireNotNull(activeCardPinManage)
 
-    fun beginCardPinManage() {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page !in cardEntryPages || current.wallet != null ||
-            !current.connectivity.offline || activeCardPinManage != null) return
-        val registry = keycardRegistry ?: return
-        val flow = CardPinManageFlow(
-            readRegistry = { CardPinRegistrySnapshot(registry.read()) },
-            host = object : CardPinManageHost {
-                override fun checkOwner() = this@SessionController.checkOwner()
-                override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_PIN_MANAGE
-                override fun publish(view: CardPinManageView) {
-                    if (!closing) update { it.copy(cardPinManage = view) }
-                }
-                override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
-                    taskRunner.runSubflow(work = work, done = done)
-            },
-        )
-        activeCardPinManage = flow
-        update { it.copy(page = HostPage.CARD_PIN_MANAGE, cardPinManage = null) }
-        flow.start()
-    }
+    fun beginCardPinManage() = beginCardPinManageImpl()
 
-    fun leaveCardPinManage() {
-        checkOwner()
-        if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
-        activeCardPinManage?.close()?.let { it.cancel(); it.close() }
-        activeCardPinManage = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
-    }
+    fun leaveCardPinManage() = leaveCardPinManageImpl()
 
-    fun startInitFromPinManage(words: List<String>) {
-        checkOwner()
-        if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
-        activeCardPinManage?.close()?.let { it.cancel(); it.close() }
-        activeCardPinManage = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
-        beginAutoCardInit(words)
-    }
+    fun startInitFromPinManage(words: List<String>) = startInitFromPinManageImpl(words)
 
-    fun startResetFromPinManage() {
-        checkOwner()
-        if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
-        activeCardPinManage?.close()?.let { it.cancel(); it.close() }
-        activeCardPinManage = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
-        beginAutoCardReset()
-    }
+    fun startResetFromPinManage() = startResetFromPinManageImpl()
 
     /** Card management already read the identity; no registry record is required. */
-    internal fun startKeycardCredentials(trusted: ByteArray) {
-        if (activeKeycardCredentials != null) return
-        val flow = KeycardCredentialsFlow(trusted, object : KeycardCredentialHost {
-            override fun checkOwner() = this@SessionController.checkOwner()
-            override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_CREDENTIALS
-            override fun beginSecretSession() { nativeSessionStarted = true }
-            override fun publish(view: KeycardCredentialView) { if (!closing) update { it.copy(keycardCredentials = view) } }
-            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
-                taskRunner.runSubflow(work = work, done = done)
-        })
-        activeKeycardCredentials = flow
-        if (state.value.enrollingWallet) enrollmentCredentialTarget = trusted.copyOf()
-        update { it.copy(page = HostPage.KEYCARD_CREDENTIALS, keycardCredentials = null) }
-        flow.start()
-    }
+    internal fun startKeycardCredentials(trusted: ByteArray) = startKeycardCredentialsImpl(trusted)
 
-    fun continueKeycardEnrollment(words: List<String>) {
-        checkOwner()
-        val current = state.value
-        if (!available() || !current.enrollingWallet) return
-        when (current.page) {
-            HostPage.KEYCARD_SETUP -> {
-                val view = current.keycardSetup ?: return
-                if (view.stage != KeycardSetupStage.SUCCESS || view.oldSettings) return
-                val key = view.backupText?.let(::parseIdentityBackupRecord)?.key ?: return
-                activeKeycardSetup?.close()?.let { it.cancel(); it.close() }
-                activeKeycardSetup = null
-                startKeycardCredentials(key)
-            }
-            HostPage.KEYCARD_CREDENTIALS -> {
-                val view = current.keycardCredentials ?: return
-                if (view.stage !in setOf(KeycardCredentialStage.REVIEW, KeycardCredentialStage.VERIFIED) ||
-                    view.status?.let { it.initialized && !it.keysInitialized } != true) return
-                val key = enrollmentCredentialTarget ?: return
-                activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
-                activeKeycardCredentials = null
-                enrollmentCredentialTarget = null
-                nativeSessionStarted = false
-                startKeycardWallet(key, words)
-            }
-            else -> Unit
-        }
-    }
+    fun continueKeycardEnrollment(words: List<String>) = continueKeycardEnrollmentImpl(words)
 
-    fun leaveKeycardCredentials() {
-        checkOwner()
-        if (state.value.page != HostPage.KEYCARD_CREDENTIALS || closing) return
-        if (nativeSessionStarted) {
-            val view = state.value.keycardCredentials
-            initializationReturnRequested = view?.stage == KeycardCredentialStage.REVIEW ||
-                (view?.stage == KeycardCredentialStage.VERIFIED && view.pinVerified)
-            endSession()
-            return
-        }
-        activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
-        activeKeycardCredentials = null
-        val returnPage = if (state.value.keycardSelected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
-        update { it.copy(page = returnPage, keycardCredentials = null) }
-    }
+    fun leaveKeycardCredentials() = leaveKeycardCredentialsImpl()
 
-    fun beginKeycardSetup() {
-        checkOwner()
-        if (!available() || state.value.page !in setOf(HostPage.CARD_ACTIONS, HostPage.KEYCARD_MANAGE) ||
-            cardModel != CardModel.KEYCARD4 || !state.value.connectivity.offline || activeKeycardSetup != null) return
-        val registry = keycardRegistry ?: return
-        // Writing a new identity is only useful if the phone can record it afterwards. This is a
-        // storage preflight, not a trust decision about the card that is about to be written.
-        if (runCatching { registry.read() }.isFailure) {
-            keycardManage.close()?.close()
-            update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardSetup = null) }
-            showKeycardRegistry()
-            return
-        }
-        val journal = keycardSetupJournal ?: return
-        val flow = KeycardSetupFlow(registry, journal, object : KeycardSetupHost {
-            override fun checkOwner() = this@SessionController.checkOwner()
-            override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_SETUP
-            override fun beginSecretSession() { nativeSessionStarted = true }
-            override fun publish(view: KeycardSetupView) { if (!closing) update { it.copy(keycardSetup = view) } }
-            override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-                authenticateRegistryWrite(title, description, onResult)
-            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
-                taskRunner.runSubflow(work = work, done = done)
-        })
-        activeKeycardSetup = flow
-        update { it.copy(page = HostPage.KEYCARD_SETUP, keycardSetup = null) }
-        flow.start()
-    }
+    fun beginKeycardSetup() = beginKeycardSetupImpl()
 
-    fun leaveKeycardSetup() {
-        checkOwner()
-        if (state.value.page != HostPage.KEYCARD_SETUP || closing) return
-        if (nativeSessionStarted) { endSession(); return }
-        activeKeycardSetup?.close()?.let { it.cancel(); it.close() }
-        activeKeycardSetup = null
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardSetup = null) }
-    }
+    fun leaveKeycardSetup() = leaveKeycardSetupImpl()
 
-    val keycardManage: KeycardManageFlow = KeycardManageFlow(
-        { FfiKeycardManagePort() },
-        hasPendingReset = { key ->
-            requireNotNull(keycardPendingReset).read()?.contentEquals(key) == true
-        },
-        host = object : KeycardManageHost {
-            override fun checkOwner() = this@SessionController.checkOwner()
-            override fun available() = this@SessionController.available() && state.value.page == HostPage.KEYCARD_MANAGE
-            override fun publish(view: KeycardManageView) { if (!closing) update { it.copy(keycardManage = view) } }
-            override fun clearPendingReset(key: ByteArray) {
-                val store = requireNotNull(keycardPendingReset)
-                check(store.read()?.contentEquals(key) == true)
-                store.clear()
-                check(store.read() == null)
-            }
-            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
-                taskRunner.runSubflow(work = work, done = done)
-        },
-    )
+    val keycardManage: KeycardManageFlow = buildKeycardManageFlow()
 
     /** Read-only identification entry: no PIN, no write and no secure channel. */
-    fun beginKeycardManage() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_ACTIONS || cardModel != CardModel.KEYCARD4 ||
-            state.value.wallet != null || !state.value.connectivity.offline) return
-        clearInputBuffers()
-        update { it.copy(page = HostPage.KEYCARD_MANAGE, keycardManage = null, keycardResetIntent = false, error = null) }
-        keycardManage.start()
-    }
+    fun beginKeycardManage() = beginKeycardManageImpl()
 
-    fun leaveKeycardManage() {
-        checkOwner()
-        if (state.value.page != HostPage.KEYCARD_MANAGE || closing) return
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardResetIntent = false) }
-    }
+    fun leaveKeycardManage() = leaveKeycardManageImpl()
 
-    /**
-     * Configuration never depends on the local registration list. The only extra gate is a
-     * previous factory reset whose outcome is still unknown; that must be read back first.
-     */
-    private fun manageTrusted(): Boolean {
-        val view = keycardManage.view
-        return !view.pendingReset && keycardResetResolved()
-    }
+    fun manageKeycardInitializeIdentity() = manageKeycardInitializeIdentityImpl()
 
-    private fun keycardResetResolved(): Boolean {
-        val clear = runCatching { requireNotNull(keycardPendingReset).read() == null }.getOrDefault(false)
-        if (!clear) update { it.copy(error = HostError.KEYCARD_RESET_PENDING) }
-        return clear
-    }
+    fun manageKeycardCredentials() = manageKeycardCredentialsImpl()
 
-    fun manageKeycardInitializeIdentity() {
-        checkOwner()
-        if (state.value.page != HostPage.KEYCARD_MANAGE || keycardManage.view.card?.hasIdentity != false) return
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
-        beginKeycardSetup()
-    }
+    fun manageKeycardWallet(words: List<String>) = manageKeycardWalletImpl(words)
 
-    fun manageKeycardCredentials() {
-        checkOwner()
-        val card = keycardManage.view.card ?: return
-        if (!manageTrusted() || !state.value.connectivity.offline || state.value.busy) return
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
-        cardModel = CardModel.KEYCARD4
-        startKeycardCredentials(card.identityPublicKey)
-    }
+    fun manageKeycardUseWallet() = manageKeycardUseWalletImpl()
 
-    fun manageKeycardWallet(words: List<String>) {
-        checkOwner()
-        val card = keycardManage.view.card ?: return
-        if (!manageTrusted() || !state.value.connectivity.offline || state.value.wallet != null || state.value.busy) return
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null) }
-        startKeycardWallet(card.identityPublicKey, words)
-    }
+    fun manageKeycardReset() = manageKeycardResetImpl()
 
-    fun manageKeycardUseWallet() {
-        checkOwner()
-        if (!manageTrusted() || state.value.wallet != null) return
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardResetIntent = false) }
-        beginKeycardSign()
-    }
+    val cardReset: CardResetFlow = buildCardResetFlow()
 
-    fun manageKeycardReset() {
-        checkOwner()
-        val card = keycardManage.view.card ?: return
-        if (!manageTrusted() || !card.factoryReset || !state.value.connectivity.offline) return
-        pendingResetIdentity = card.identityPublicKey
-        keycardManage.close()?.close()
-        update { it.copy(page = HostPage.CARD_ACTIONS, keycardManage = null, keycardResetIntent = false) }
-        beginCardReset()
-    }
+    fun beginCardReset() = beginCardResetImpl()
 
-    private fun resolvedCardModel(): CardModel? =
-        if (cardModel == CardModel.KEYCARD4 || cardVersionResolved) cardModel else null
+    fun cancelCardReset() = cancelCardResetImpl()
 
-    val cardReset: CardResetFlow = CardResetFlow(
-        { FfiCardResetPort(resolvedCardModel(), pendingResetIdentity) },
-        object : CardResetHost {
-        override fun checkOwner() = this@SessionController.checkOwner()
-        override fun available() = this@SessionController.available() && state.value.page == HostPage.CARD_RESET
-        override fun publish(view: CardResetView) {
-            if (!closing) update { it.copy(cardReset = view) }
-        }
-        override fun resolveCardModel(model: CardModel) {
-            this@SessionController.cardModel = model
-            this@SessionController.cardVersionResolved = true
-        }
-        override fun prepareKeycardReset() {
-            val identity = requireNotNull(pendingResetIdentity)
-            val store = requireNotNull(keycardPendingReset)
-            check(store.read() == null) { "pending reset already exists" }
-            store.write(identity)
-            check(store.read()?.contentEquals(identity) == true)
-        }
-        override fun finishKeycardReset(outcome: org.oms.signer.bindings.CardResetOutcome) {
-            check(outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT ||
-                outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK)
-            val identity = requireNotNull(pendingResetIdentity)
-            val store = requireNotNull(keycardPendingReset)
-            check(store.read()?.contentEquals(identity) == true)
-            store.clear()
-            check(store.read() == null)
-        }
-        override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
-            taskRunner.runSubflow(work = work, keepBusyOnComplete = { resetReturnPending }, done = done)
-    }, { resolvedCardModel() })
-
-    fun beginCardReset() {
-        checkOwner()
-        if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
-            !state.value.connectivity.offline || !supportsCardFactoryReset(cardModel)) return
-        if (cardModel == CardModel.KEYCARD4 && pendingResetIdentity == null) return
-        if (cardModel != CardModel.KEYCARD4) pendingResetIdentity = null
-        clearInputBuffers()
-        nativeSessionStarted = true
-        update { it.copy(page = HostPage.CARD_RESET, error = null, cardInitFinished = false) }
-        cardReset.start()
-    }
-
-    fun cancelCardReset() {
-        checkOwner()
-        if (state.value.page != HostPage.CARD_RESET || resetReturnPending) return
-        val handle = cardReset.close()
-        if (handle == null) {
-            nativeSessionStarted = false
-            sessionNetwork = null
-            update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
-            return
-        }
-        resetReturnPending = true
-        handle.cancel()
-        update { it.copy(busy = true, cardReset = CardResetView(stage = CardResetStage.STOPPED,
-            outcome = org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN,
-            notice = "正在停止操作，请等待卡片连接关闭。")) }
-        scope.launch {
-            try {
-                val outcome = operations.withLock { withContext(Dispatchers.Default) { handle.outcome() } }
-                if (!closing) {
-                    if (outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT ||
-                        outcome == org.oms.signer.bindings.CardResetOutcome.VERIFIED_BLANK) {
-                        nativeSessionStarted = false
-                        sessionNetwork = null
-                        update { it.copy(page = HostPage.CARD_ACTIONS, cardReset = null) }
-                    } else {
-                        update { it.copy(cardReset = CardResetView(stage = CardResetStage.STOPPED, outcome = outcome)) }
-                    }
-                }
-            } finally {
-                handle.close()
-                resetReturnPending = false
-                if (!closing) update { it.copy(busy = false) }
-            }
-        }
-    }
-
-    fun initializeAfterReset(words: List<String>) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_RESET ||
-            cardReset.view.stage != CardResetStage.RESULT || !cardReset.view.removed) return
-        if (cardReset.view.model == CardModel.KEYCARD4) return
-        if (!freezeNetwork()) return
-        cardReset.close()?.let { it.cancel(); it.close() }
-        activeCardInit = CardInitFlow(FfiCardInitPorts(registry = keycardRegistry), cardInitHost, requireNotNull(sessionNetwork), resolvedCardModel())
-        update { it.copy(page = HostPage.CARD_INIT, cardReset = null) }
-        cardInit.start(words)
-    }
+    fun initializeAfterReset(words: List<String>) = initializeAfterResetImpl(words)
 
     /** Starts a secret initialization session; the first choice is generating or entering a backup. */
-    fun beginCardInit(words: List<String>) {
-        checkOwner()
-        if (!available() || state.value.page !in cardEntryPages || state.value.wallet != null ||
-            !state.value.connectivity.offline || cardModel == CardModel.KEYCARD4) return
-        if (!freezeNetwork()) return
-        clearInputBuffers()
-        nativeSessionStarted = true
-        activeCardInit = CardInitFlow(FfiCardInitPorts(registry = keycardRegistry), cardInitHost, requireNotNull(sessionNetwork), resolvedCardModel())
-        update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
-        cardInit.start(words)
-    }
-
-    /** Card management already read the identity; no registry record is required. */
-    private fun startKeycardWallet(trusted: ByteArray, words: List<String>) {
-        if (!freezeNetwork()) return
-        clearInputBuffers()
-        nativeSessionStarted = true
-        cardModel = CardModel.KEYCARD4
-        cardInitTrusted = trusted
-        activeCardInit = CardInitFlow(FfiCardInitPorts(trusted, registry = keycardRegistry), cardInitHost, requireNotNull(sessionNetwork), CardModel.KEYCARD4)
-        update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
-        cardInit.start(words)
-    }
+    fun beginCardInit(words: List<String>) = beginCardInitImpl(words)
 
     /** The SeedQR scanner hands over its entry; the flow erases it if the page has moved on. */
-    fun acceptScannedInitBackup(candidate: org.oms.signer.bindings.CardInitBackupEntry) {
-        cardInit.acceptScannedBackup(FfiBackupEntry(candidate, cardInitTrusted))
-    }
+    fun acceptScannedInitBackup(candidate: org.oms.signer.bindings.CardInitBackupEntry) =
+        acceptScannedInitBackupImpl(candidate)
 
     fun registerSecretCleanup(cleanup: () -> Unit): () -> Unit {
         checkOwner()
@@ -1417,25 +582,7 @@ class SessionController(
         return { checkOwner(); secretCleanups.remove(cleanup) }
     }
 
-    private var unicodeScalar = 0
-    private var unicodeLength = 0
-
-    fun beginImport() {
-        checkOwner()
-        if (!available() || !cameraPermissionGranted || state.value.page !in seedEntryPages ||
-            state.value.wallet != null || !state.value.connectivity.offline) return
-        if (state.value.page == HostPage.HOME) {
-            if (!freezeNetwork()) return
-        } else if (requireSessionNetwork() == null) return
-        clearInputBuffers()
-        fingerprint = null
-        nativeSessionStarted = true
-        submit(work = {
-            entry?.endImport()
-            entry?.close()
-            entry = SeedEntry()
-        }) { update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null, prefixLength = 0, inputRevision = it.inputRevision + 1, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, passphraseUsed = false, error = null) } }
-    }
+    fun beginImport() = beginImportImpl()
 
     /** Only a completion handle is retained; camera/lifecycle owners stay in the UI. */
     fun trackCameraDrain(drain:java.util.concurrent.CompletableFuture<Unit>):Boolean {
@@ -1444,1075 +591,90 @@ class SessionController(
         cameraDrains.removeAll {it.isDone}
         cameraDrains.add(drain);return true
     }
-    fun showSeedScanner() {
-        checkOwner()
-        if (available() && state.value.page == HostPage.IMPORT) update { it.copy(page=HostPage.SEED_SCAN,scanError=null,scanRevision=it.scanRevision+1) }
-    }
+
+    fun showSeedScanner() = showSeedScannerImpl()
     fun showPsbtScanner() = openPsbtScanner(false)
-
     fun scanAfterMultisigRiskConfirmation() = openPsbtScanner(true)
-
-    private fun openPsbtScanner(allowUnverified: Boolean) {
-        checkOwner()
-        val current = state.value.wallet ?: return
-        val unverified = current.accountType == AccountType.P2WSH && current.descriptor.isEmpty()
-        if (!available() || state.value.page != HostPage.WALLET) return
-        if (current.descriptor.isEmpty() && !(allowUnverified && unverified)) return
-        update { it.copy(page = HostPage.PSBT_SCAN, unverifiedMultisigScan = unverified,
-            scanError = null, scanPercent = 0, receivedPsbtBytes = 0, scanRevision = it.scanRevision + 1) }
-    }
-    fun restartScanner() {
-        checkOwner()
-        if (available() && state.value.page in listOf(HostPage.SEED_SCAN,HostPage.PSBT_SCAN,HostPage.ADDRESS_SCAN,HostPage.POLICY_SCAN,HostPage.KEYCARD_SCAN)) {
-            update { it.copy(scanError=null,scanPercent=0,scanRevision=it.scanRevision+1) }
-        }
-    }
-    fun leaveScanner() {
-        checkOwner()
-        if (!available()) return
-        if (state.value.page == HostPage.KEYCARD_SCAN && cardBackupReturnToSign) {
-            cardBackupReturnToSign = false
-            beginCardSign()
-            return
-        }
-        val page=when(state.value.page) {
-            HostPage.SEED_SCAN -> HostPage.IMPORT
-            HostPage.PSBT_SCAN, HostPage.POLICY_SCAN -> HostPage.WALLET
-            HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
-            HostPage.KEYCARD_SCAN -> keycardScanReturnPage
-            else -> return
-        }
-        update { it.copy(page=page,scanError=null,scanPercent=0,receivedPsbtBytes=0,scanRevision=it.scanRevision+1) }
-    }
-    fun scanCameraRunning(running:Boolean) {
-        checkOwner()
-        if (!closing)update {it.copy(scanCameraRunning=running)}
-    }
-    fun scanFailed(message:String) {
-        checkOwner()
-        if (available())update { it.copy(scanError=message) }
-    }
-    fun acceptScannedSeed(candidate:SeedEntry) {
-        checkOwner()
-        if (!available() || state.value.page!=HostPage.SEED_SCAN) {
-            try { candidate.endImport() } finally {candidate.close()};return
-        }
-        try {entry?.endImport()} finally {entry?.close()}
-        entry=candidate
-        update { it.copy(page=HostPage.PASSPHRASE_CHOICE,wordCount=0,scanError=null,passphraseUsed=false) }
-    }
-    fun publicScanResult(result:org.oms.signer.camera.PublicScanResult) {
-        checkOwner()
-        if (!available()) return
-        if (state.value.page == HostPage.KEYCARD_SCAN) {
-            when (result) {
-                is org.oms.signer.camera.PublicScanResult.Address -> {
-                    val record = parseIdentityBackupRecord(result.text)
-                    if (record != null) {
-                        val defaultLabel = nextDefaultCardLabel(record.model)
-                        update { it.copy(page = HostPage.KEYCARD_RECOVERY, keycardSelected = record,
-                            keycardRecoveryLabel = defaultLabel, keycardRegistryError = null,
-                            scanError = null, scanRevision = it.scanRevision + 1) }
-                    } else {
-                        scanFailed("备份二维码无效或损坏，请检查后重新扫描。")
-                    }
-                }
-                is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-                else -> Unit
-            }
-            return
-        }
-        if (state.value.page == HostPage.POLICY_SCAN) {
-            when (result) {
-                is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent = result.percent) }
-                is org.oms.signer.camera.PublicScanResult.Address -> previewMultisig(result.text)
-                is org.oms.signer.camera.PublicScanResult.PolicyText -> previewMultisig(result.text)
-                is org.oms.signer.camera.PublicScanResult.PolicyUrOutput -> previewMultisigUrOutput(result.cbor)
-                is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-                else -> Unit
-            }
-            return
-        }
-        if(state.value.page==HostPage.ADDRESS_SCAN) {
-            when(result) {
-                is org.oms.signer.camera.PublicScanResult.Address -> lookupScannedAddress(result.text)
-                is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-                else -> Unit
-            }
-            return
-        }
-        if(state.value.page!=HostPage.PSBT_SCAN)return
-        when(result) {
-            is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent=result.percent) }
-            is org.oms.signer.camera.PublicScanResult.Psbt -> {
-                importTransaction(result.bytes)
-            }
-            is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-            else -> Unit
-        }
-    }
-
-    private fun importTransaction(bytes: ByteArray) {
-        val unverified = state.value.unverifiedMultisigScan
-        val strictUtxo = state.value.strictFeeVerification
-        submit(work = {
-            transaction?.close()
-            val session = requireNotNull(wallet)
-            val current = session.importTransactionWithPolicy(bytes, unverified, strictUtxo)
-            transaction = current
-            try { Pair(current.review(), null) }
-            catch (failure: SessionException.ReviewRejected) {
-                Pair<ReviewSnapshot?, RejectionView?>(null, RejectionView(failure.code, failure.reason))
-            }
-        }) { result -> update { it.copy(page=if(result.first!=null) HostPage.REVIEW else HostPage.REJECTED,
-            review=result.first,rejection=result.second,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,scanError=null,
-            scanRevision=it.scanRevision+1,receivedPsbtBytes=bytes.size) } }
-    }
-    fun showTransactionAddress(address: String) {
-        checkOwner()
-        val review=state.value.review ?: return
-        if(!available() || state.value.page!=HostPage.REVIEW)return
-        val permitted=review.payments.any { (it.destination as? org.oms.signer.bindings.PaymentDestination.Address)?.address==address } ||
-            review.change.any {it.address==address}
-        if(permitted)update {it.copy(page=HostPage.ADDRESS_DETAIL,detailAddress=address)}
-    }
-    fun returnToReview() {
-        checkOwner()
-        if(available() && state.value.page==HostPage.ADDRESS_DETAIL)update {it.copy(page=HostPage.REVIEW,detailAddress=null)}
-    }
-    fun discardTransaction() {
-        checkOwner()
-        if(!available() || state.value.page !in listOf(HostPage.REVIEW,HostPage.ADDRESS_DETAIL,HostPage.REJECTED,HostPage.SIGNED_QR))return
-        clearInputBuffers()
-        submit(work={
-            entry?.endImport(); entry?.close(); entry = null
-            val old=transaction;transaction=null
-            try { old?.discardReview() } finally {old?.close()}
-        }) {update {it.copy(page=HostPage.WALLET,seedOnDemandSigning=false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,receivedPsbtBytes=0,signProgress=null,signReason=null,signedPsbt=null)}}
-    }
+    fun restartScanner() = restartScannerImpl()
+    fun leaveScanner() = leaveScannerImpl()
+    fun scanCameraRunning(running: Boolean) = scanCameraRunningImpl(running)
+    fun scanFailed(message: String) = scanFailedImpl(message)
+    fun acceptScannedSeed(candidate: SeedEntry) = acceptScannedSeedImpl(candidate)
+    fun publicScanResult(result: org.oms.signer.camera.PublicScanResult) = publicScanResultImpl(result)
+    fun showTransactionAddress(address: String) = showTransactionAddressImpl(address)
+    fun returnToReview() = returnToReviewImpl()
+    fun discardTransaction() = discardTransactionImpl()
 
     /** One user action: re-read the bound review, then start signing exactly that transaction. */
-    fun confirmAndSign(sessionId: ULong, transactionId: ULong) {
-        checkOwner()
-        val shown=state.value.review ?: return
-        if(!available() || state.value.page!=HostPage.REVIEW ||
-            shown.sessionId!=sessionId || shown.transactionId!=transactionId)return
-        val visibleGeneration=state.value.visibilityGeneration
-        submit(work={requireNotNull(transaction).review()},then={
-            if(state.value.reviewConfirmed)startSigning(sessionId,transactionId)
-        }) { current ->
-            if(state.value.foreground && state.value.visibilityGeneration==visibleGeneration &&
-                current.sessionId==shown.sessionId && current.transactionId==shown.transactionId)update {it.copy(reviewConfirmed=true)}
-        }
-    }
-    fun startSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId,transactionId,false)
-    fun resumeSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId,transactionId,true)
-    private fun signTransaction(sessionId: ULong, transactionId: ULong, resume: Boolean) {
-        checkOwner()
-        val shown=state.value.review ?: return
-        if(!available() || shown.sessionId!=sessionId || shown.transactionId!=transactionId ||
-            state.value.page!=(if(resume)HostPage.INTERRUPTED else HostPage.REVIEW) ||
-            (!resume && !state.value.reviewConfirmed))return
-        val current=transaction ?: return
-        if (state.value.cardMode) {
-            beginCardSigning(shown, resume)
-            return
-        }
-        if (state.value.savedProfile) {
-            if (!resume) beginSeedProfileSigning(shown)
-            return
-        }
-        val started=generation
-        val observer=transactionObserver(shown, started)
-        update {it.copy(page=HostPage.SIGNING,signProgress=null,signReason=null,signedPsbt=null)}
-        submit(work={
-            runTransactionSigning(current, transactionId, resume, observer)
-        }) { result -> applyTransactionSigningResult(result) }
-    }
+    fun confirmAndSign(sessionId: ULong, transactionId: ULong) = confirmAndSignImpl(sessionId, transactionId)
+    fun startSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId, transactionId, false)
+    fun resumeSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId, transactionId, true)
+    fun retrySeedProfilePassphrase() = retrySeedProfilePassphraseImpl()
+    fun reenterSeedProfileWords() = reenterSeedProfileWordsImpl()
+    fun cancelSeedProfileSigning() = cancelSeedProfileSigningImpl()
+    fun finishTransaction() = finishTransactionImpl()
 
-    private fun beginSeedProfileSigning(review: ReviewSnapshot) {
-        val currentTransaction = transaction ?: return
-        clearInputBuffers()
-        submit(work = {
-            currentTransaction.confirm(review.transactionId)
-            entry?.endImport()
-            entry?.close()
-            entry = SeedEntry()
-        }) {
-            update { it.copy(
-                page = HostPage.IMPORT,
-                seedOnDemandSigning = true,
-                wordCount = 0,
-                editingWord = null,
-                pendingWordTarget = null,
-                wordsRejected = false,
-                prefixLength = 0,
-                inputRevision = it.inputRevision + 1,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-                passphraseUsed = false,
-                reviewConfirmed = false,
-                signProgress = null,
-                signReason = null,
-                signedPsbt = null,
-                error = null,
-            ) }
-        }
-    }
-
-    fun retrySeedProfilePassphrase() {
-        checkOwner()
-        if (!available() || !state.value.seedOnDemandSigning || state.value.error != HostError.WALLET_ACCOUNT_MISMATCH) return
-        clearInputBuffers()
-        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, error = null) }
-    }
-
-    fun reenterSeedProfileWords() {
-        checkOwner()
-        if (!available() || !state.value.seedOnDemandSigning) return
-        clearInputBuffers()
-        submit(work = {
-            entry?.endImport()
-            entry?.close()
-            entry = SeedEntry()
-        }) {
-            update { it.copy(
-                page = HostPage.IMPORT,
-                wordCount = 0,
-                editingWord = null,
-                pendingWordTarget = null,
-                wordsRejected = false,
-                prefixLength = 0,
-                inputRevision = it.inputRevision + 1,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-                passphraseUsed = false,
-                error = null,
-            ) }
-        }
-    }
-
-    fun cancelSeedProfileSigning() {
-        checkOwner()
-        if (!available() || !state.value.seedOnDemandSigning) return
-        val review = state.value.review
-        val currentTx = transaction
-        clearInputBuffers()
-        submit(work = {
-            entry?.endImport()
-            entry?.close()
-            entry = null
-            if (review != null) {
-                runCatching { currentTx?.cancelAuthorization(review.transactionId) }
-            }
-        }) {
-            update { it.copy(
-                page = HostPage.REVIEW,
-                seedOnDemandSigning = false,
-                wordCount = 0,
-                editingWord = null,
-                pendingWordTarget = null,
-                wordsRejected = false,
-                prefixLength = 0,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-                passphraseUsed = false,
-                reviewConfirmed = false,
-                error = null,
-            ) }
-        }
-    }
-
-    private fun beginCardSigning(review: ReviewSnapshot, resume: Boolean) {
-        val currentWallet = wallet ?: return
-        val currentTransaction = transaction ?: return
-        val returnPage = if (resume) HostPage.INTERRUPTED else HostPage.REVIEW
-        val request = PendingCardSigning(
-            review.sessionId,
-            review.transactionId,
-            resume,
-            returnPage,
-        )
-        pendingCardSigning = request
-        cardReturnPage = returnPage
-        val token = cardAttemptGate.begin()
-        submit(work = {
-            currentWallet.closeCardAuthorization()
-            if (!resume) currentTransaction.confirm(review.transactionId)
-            currentWallet.hasCardSessionPin()
-        }) { sessionPin ->
-            if (pendingCardSigning != request) return@submit
-            update { it.copy(
-                page = HostPage.CARD_REAUTHORIZE,
-                cardTargetAccount = null,
-                cardWaitingForTap = sessionPin,
-                cardSessionPin = sessionPin,
-                cardAttemptToken = token,
-                cardPinRevision = it.cardPinRevision + 1,
-                cardMessage = cardSigningPrompt(resume, sessionPin),
-                reviewConfirmed = false,
-                signReason = null,
-                signedPsbt = null,
-            ) }
-        }
-    }
-
-    private fun transactionObserver(review: ReviewSnapshot, started: Long) = object : TransactionObserver {
-        override fun onProgress(progress: SignProgress) {
-            scope.launch {
-                val active = state.value.review
-                if (!closing && generation == started && state.value.page == HostPage.SIGNING &&
-                    active?.sessionId == review.sessionId && active.transactionId == review.transactionId &&
-                    progress.sessionId == review.sessionId && progress.transactionId == review.transactionId) {
-                    update { it.copy(signProgress = progress) }
-                }
-            }
-        }
-    }
-
-    private fun runTransactionSigning(
-        current: Transaction,
-        transactionId: ULong,
-        resume: Boolean,
-        observer: TransactionObserver,
-    ): Pair<SignSnapshot, ByteArray?> {
-        var failure: Exception? = null
-        try {
-            if (resume) current.resume(transactionId, observer) else current.sign(transactionId, observer)
-        } catch (caught: Exception) {
-            failure = caught
-        }
-        val status = current.status()
-        if (failure != null && (failure is SessionException.CardWalletMismatch ||
-                status.state !in setOf(SignState.EXPORT, SignState.INTERRUPTED, SignState.REJECTED))) {
-            throw failure
-        }
-        val signed = if (status.state == SignState.EXPORT) current.signedPsbt() else null
-        return status to signed
-    }
-
-    private fun applyTransactionSigningResult(result: Pair<SignSnapshot, ByteArray?>) {
-        val (status, signedPsbt) = result
-        when (status.state) {
-            SignState.EXPORT -> update { it.copy(
-                page = HostPage.SIGNED_QR,
-                signProgress = status.progress,
-                signedPsbt = signedPsbt,
-                cardMessage = null,
-            ) }
-            SignState.INTERRUPTED -> update { it.copy(
-                page = HostPage.INTERRUPTED,
-                signProgress = status.progress,
-                signReason = status.reason,
-                reviewConfirmed = false,
-                cardMessage = null,
-            ) }
-            SignState.REJECTED -> update { it.copy(
-                page = HostPage.REJECTED,
-                review = null,
-                reviewConfirmed = false,
-                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
-            ) }
-            else -> endSession()
-        }
-    }
-    fun finishTransaction() {
-        checkOwner()
-        if(state.value.page==HostPage.SIGNED_QR)discardTransaction()
-    }
-
-    fun showPassphraseEntry() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE_CHOICE) return
-        typedPassphrase?.close()
-        typedPassphrase = SecretPassphrase()
-        resetUnicode()
-        update { it.copy(page = HostPage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
-    }
-    fun startWords(total: Int, words: List<String>) {
-        checkOwner()
-        require(total == 12 || total == 24)
-        if (!available() || state.value.page != HostPage.IMPORT) return
-        submit(work = { requireEntry().beginWords(total.toUInt()) }) {
-            prefix?.close()
-            prefix = WordPrefix(words)
-            closeShownWords()
-            shownWords = EnteredWords()
-            update { it.copy(page = HostPage.WORDS, targetWords = total, wordCount = 0, editingWord = null,
-                pendingWordTarget = null, wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        }
-    }
+    fun showPassphraseEntry() = showPassphraseEntryImpl()
+    fun startWords(total: Int, words: List<String>) = startWordsImpl(total, words)
     /** Canvas read of one entered slot; -1 outside the entry page or past the entered words. */
-    fun displayedWord(position: Int): Int {
-        val words = shownWords ?: return -1
-        val current = state.value
-        if (closing || current.page != HostPage.WORDS || position !in 0 until current.wordCount) return -1
-        return words[position]
-    }
-    fun editWord(position: Int) {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page != HostPage.WORDS || current.pendingWordTarget != null ||
-            position !in 0 until current.wordCount) return
-        prefix?.clear()
-        update { it.copy(editingWord = position, prefixLength = 0, inputRevision = it.inputRevision + 1, wordsRejected = false) }
-    }
-    fun cancelWordEdit() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.WORDS || state.value.editingWord == null) return
-        prefix?.clear()
-        update { it.copy(editingWord = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
-    }
+    fun displayedWord(position: Int): Int = displayedWordImpl(position)
+    fun editWord(position: Int) = editWordImpl(position)
+    fun cancelWordEdit() = cancelWordEditImpl()
     /** Switching with words entered waits for [confirmWordTarget]; the switch always clears them. */
-    fun requestWordTarget(total: Int) {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page != HostPage.WORDS || (total != 12 && total != 24) || total == current.targetWords) return
-        if (current.wordCount == 0) applyWordTarget(total) else update { it.copy(pendingWordTarget = total) }
-    }
-    fun confirmWordTarget() {
-        checkOwner()
-        val total = state.value.pendingWordTarget ?: return
-        if (available() && state.value.page == HostPage.WORDS) applyWordTarget(total)
-    }
-    fun cancelWordTarget() {
-        checkOwner()
-        if (state.value.page == HostPage.WORDS) update { it.copy(pendingWordTarget = null) }
-    }
-    private fun applyWordTarget(total: Int) {
-        prefix?.clear()
-        submit(work = { requireEntry().beginWords(total.toUInt()) }) {
-            shownWords?.wipe()
-            update { it.copy(targetWords = total, wordCount = 0, editingWord = null, pendingWordTarget = null,
-                wordsRejected = false, prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        }
-    }
+    fun requestWordTarget(total: Int) = requestWordTargetImpl(total)
+    fun confirmWordTarget() = confirmWordTargetImpl()
+    fun cancelWordTarget() = cancelWordTargetImpl()
     /** Validation runs only on the user's request; a bad checksum keeps entered words for positional editing. */
-    fun confirmWords() {
-        checkOwner()
-        val current = state.value
-        if (!available() || current.page != HostPage.WORDS || current.wordCount != current.targetWords ||
-            current.editingWord != null || current.pendingWordTarget != null) return
-        submit(work = {
-            try {
-                requireEntry().finishWords()
-                true
-            } catch (failure: SessionException.InvalidChecksum) {
-                false
-            }
-        }) { valid ->
-            if (valid) {
-                shownWords?.wipe()
-                prefix?.close(); prefix = null
-                update { it.copy(page = HostPage.PASSPHRASE_CHOICE, wordsRejected = false) }
-            } else {
-                prefix?.clear()
-                update { it.copy(wordsRejected = true, prefixLength = 0, inputRevision = it.inputRevision + 1) }
-            }
-        }
-    }
+    fun confirmWords() = confirmWordsImpl()
     fun canTypeLetter(letter: Char): Boolean = prefix?.canAppend(letter) == true
     fun matchesWord(publicWord: String): Boolean = prefix?.matches(publicWord) == true
-    fun typeLetter(letter: Char) {
-        checkOwner()
-        if (available() && state.value.page == HostPage.WORDS && prefix?.appendLetter(letter) == true) {
-            update { it.copy(prefixLength = requireNotNull(prefix).length, inputRevision = it.inputRevision + 1) }
-        }
-    }
-    fun deletePrefix() {
-        checkOwner()
-        if (available() && state.value.page == HostPage.WORDS) {
-            prefix?.deleteLast()
-            update { it.copy(prefixLength = prefix?.length ?: 0, inputRevision = it.inputRevision + 1) }
-        }
-    }
-    fun selectWord(index: Int, revision: Long = state.value.inputRevision) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.WORDS) return
-        // A delayed view callback cannot select a word for a newer prefix.
-        if (revision != state.value.inputRevision) return
-        if (index !in 0..2047 || prefix?.matchesIndex(index) != true) {
-            update { it.copy(error = HostError.INVALID_WORD) }
-            return
-        }
-        val current = state.value
-        val editing = current.editingWord
-        if (current.pendingWordTarget != null || (editing == null && current.wordCount == current.targetWords)) return
-        prefix?.clear()
-        update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        val scratch = EnteredWords.scratch()
-        // The display shows what Rust holds, read back after the change, never the tapped candidate.
-        submit(cleanup = { scratch.fill(0) }, work = {
-            val entry = requireEntry()
-            val position = if (editing != null) {
-                entry.replaceWord(editing.toUInt(), index.toUShort())
-                editing
-            } else {
-                entry.pushWord(index.toUShort())
-                entry.wordCount().toInt() - 1
-            }
-            EnteredWords.store(scratch, entry.wordAt(position.toUInt()).toInt())
-            position
-        }) { position ->
-            shownWords?.take(position, scratch)
-            update { it.copy(wordCount = if (editing == null) position + 1 else it.wordCount, editingWord = null, wordsRejected = false) }
-        }
-    }
-    fun resetWords() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.WORDS) return
-        prefix?.clear()
-        submit(work = { requireEntry().clearWords() }) {
-            shownWords?.wipe()
-            update { it.copy(wordCount = 0, editingWord = null, pendingWordTarget = null, prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        }
-    }
-    fun typeScalar(point: Int) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE) return
-        val input = requireNotNull(typedPassphrase)
-        if (state.value.passphraseReviewing) return
-        if (input.appendScalar(point)) update { it.copy(passphraseLength = input.characterCount, passphraseRevision = input.revision) }
-        else update { it.copy(error = HostError.INVALID_CODEPOINT) }
-    }
-    fun deleteScalar() {
-        checkOwner()
-        if (available() && state.value.page == HostPage.PASSPHRASE && !state.value.passphraseReviewing) {
-            typedPassphrase?.deleteLast()
-            update { it.copy(passphraseLength = typedPassphrase?.characterCount ?: 0, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
-        }
-    }
-    fun typeUnicodeDigit(digit: Int) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.passphraseReviewing || digit !in 0..15 || unicodeLength == 6) return
-        unicodeScalar = (unicodeScalar shl 4) or digit
-        unicodeLength++
-        update { it.copy(unicodeDigits = unicodeLength) }
-    }
-    fun deleteUnicodeDigit() {
-        checkOwner()
-        if (available() && !state.value.passphraseReviewing && unicodeLength > 0) {
-            unicodeScalar = unicodeScalar ushr 4
-            unicodeLength--
-            update { it.copy(unicodeDigits = unicodeLength) }
-        }
-    }
-    fun commitUnicode() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || unicodeLength == 0) return
-        typeScalar(unicodeScalar)
-        resetUnicode()
-        update { it.copy(unicodeDigits = 0) }
-    }
-    fun clearPassphrase() {
-        checkOwner()
-        if (!available()) return
-        typedPassphrase?.clear()
-        resetUnicode()
-        update { it.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
-    }
-    fun backToPassphraseChoice() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE) return
-        typedPassphrase?.close(); typedPassphrase = null
-        resetUnicode()
-        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
-    }
-    fun readPassphrase(position: Int, revision: ULong): Int {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE) return -1
-        return typedPassphrase?.read(position, revision) ?: -1
-    }
-    fun submitTypedPassphrase() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || state.value.passphraseLength == 0 || unicodeLength != 0 || state.value.passphraseReviewing) return
-        requireNotNull(typedPassphrase).beginReview()
-        update { it.copy(passphraseReviewing = true, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
-    }
-    fun resumePassphraseEditing() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.passphraseReviewing) return
-        typedPassphrase?.resumeEditing()
-        update { it.copy(passphraseReviewing = false, passphraseRevision = typedPassphrase?.revision ?: 0uL) }
-    }
-    fun confirmTypedPassphrase() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.passphraseReviewing) return
-        val bytes = requireNotNull(typedPassphrase).takeBytes()
-        typedPassphrase?.close(); typedPassphrase = null
-        update { it.copy(passphraseLength = 0, passphraseReviewing = false, passphraseRevision = 0uL) }
-        choosePassphrase(bytes)
-    }
-    private fun resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
-    private fun clearInputBuffers(): Boolean {
-        var cleared = true
-        secretCleanups.toList().forEach { if (runCatching { it() }.isFailure) cleared = false }
-        closeShownWords()
-        prefix?.close(); prefix = null
-        typedPassphrase?.close(); typedPassphrase = null
-        clearCardIdentityFlow()
-        resetUnicode()
-        return cleared
-    }
+    fun typeLetter(letter: Char) = typeLetterImpl(letter)
+    fun deletePrefix() = deletePrefixImpl()
+    fun selectWord(index: Int, revision: Long = state.value.inputRevision) = selectWordImpl(index, revision)
+    fun resetWords() = resetWordsImpl()
+    fun typeScalar(point: Int) = typeScalarImpl(point)
+    fun deleteScalar() = deleteScalarImpl()
+    fun typeUnicodeDigit(digit: Int) = typeUnicodeDigitImpl(digit)
+    fun deleteUnicodeDigit() = deleteUnicodeDigitImpl()
+    fun commitUnicode() = commitUnicodeImpl()
+    fun clearPassphrase() = clearPassphraseImpl()
+    fun backToPassphraseChoice() = backToPassphraseChoiceImpl()
+    fun readPassphrase(position: Int, revision: ULong): Int = readPassphraseImpl(position, revision)
+    fun submitTypedPassphrase() = submitTypedPassphraseImpl()
+    fun resumePassphraseEditing() = resumePassphraseEditingImpl()
+    fun confirmTypedPassphrase() = confirmTypedPassphraseImpl()
     fun showCameraCheck() = navigate(HostPage.CAMERA_CHECK, HostPage.GUIDE)
     fun completeGuide() = navigate(HostPage.HOME, HostPage.CAMERA_CHECK)
     fun showGuide() = navigate(HostPage.GUIDE, HostPage.CAMERA_CHECK)
-    fun cancelEmptyImport() {
-        checkOwner()
-        if (state.value.page != HostPage.IMPORT) return
-        if (state.value.seedOnDemandSigning) {
-            cancelSeedProfileSigning()
-            return
-        }
-        if (state.value.wordCount != 0) return
-        submit(work = {
-            entry?.endImport()
-            entry?.close()
-            entry = null
-        }) {
-            nativeSessionStarted = false
-            sessionNetwork = null
-            update { it.copy(page = HostPage.HOME) }
-        }
-    }
-
-    fun cancelWords() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.WORDS) return
-        closeShownWords()
-        prefix?.close(); prefix = null
-        submit(work = {
-            entry?.endImport()
-            entry?.close()
-            entry = SeedEntry()
-        }) {
-            update { it.copy(page = HostPage.IMPORT, wordCount = 0, targetWords = 0, pendingWordTarget = null, editingWord = null, wordsRejected = false, prefixLength = 0) }
-        }
-    }
-
-    fun pushWord(index: UShort) = submit(work = {
-        requireEntry().pushWord(index)
-        requireEntry().wordCount().toInt()
-    }) { count -> update { it.copy(wordCount = count) } }
-
-    fun popWord() {
-        checkOwner()
-        if (!available() || state.value.editingWord != null || state.value.pendingWordTarget != null) return
-        prefix?.clear()
-        update { it.copy(prefixLength = 0, inputRevision = it.inputRevision + 1) }
-        submit(work = {
-            requireEntry().popWord()
-            requireEntry().wordCount().toInt()
-        }) { count ->
-            shownWords?.clear(count)
-            update { it.copy(wordCount = count, wordsRejected = false) }
-        }
-    }
-
-    fun finishWords() = submit(work = { requireEntry().finishWords() }) {
-        update { it.copy(page = HostPage.PASSPHRASE_CHOICE) }
-    }
-
+    fun cancelEmptyImport() = cancelEmptyImportImpl()
+    fun cancelWords() = cancelWordsImpl()
+    fun pushWord(index: UShort) = pushWordImpl(index)
+    fun popWord() = popWordImpl()
+    fun finishWords() = finishWordsImpl()
     /** Ownership transfers on entry, including rejection/busy/closing paths. */
-    fun choosePassphrase(bytes: ByteArray) {
-        if (state.value.seedOnDemandSigning) {
-            signSavedSeedTransaction(bytes)
-            return
-        }
-        submit(cleanup = { bytes.fill(0) }, work = {
-            requireEntry().choosePassphraseClearing(bytes)
-        }, then = {
-            val profile = selectedProfile
-            if (profile != null) establishSeedProfile(profile)
-            else seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
-        }) { publicFingerprint ->
-            clearInputBuffers()
-            fingerprint = publicFingerprint
-            val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
-            update { it.copy(page = if (selectedProfile == null) HostPage.FINGERPRINT else HostPage.PROFILE_VERIFY,
-                fingerprint = text, passphraseUsed = bytes.isNotEmpty(), passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0) }
-        }
-    }
-
-    private fun signSavedSeedTransaction(bytes: ByteArray) {
-        try { checkOwner() } catch (failure: Exception) { bytes.fill(0); throw failure }
-        val review = state.value.review
-        val currentTransaction = transaction
-        val currentEntry = entry
-        if (!available() || !state.value.seedOnDemandSigning || review == null ||
-            currentTransaction == null || currentEntry == null) {
-            bytes.fill(0)
-            return
-        }
-        val passphraseUsed = bytes.isNotEmpty()
-        clearInputBuffers()
-        val started = generation
-        val observer = transactionObserver(review, started)
-        update { it.copy(
-            page = HostPage.SIGNING,
-            passphraseUsed = passphraseUsed,
-            passphraseLength = 0,
-            passphraseReviewing = false,
-            unicodeDigits = 0,
-            signProgress = null,
-            signReason = null,
-            signedPsbt = null,
-            error = null,
-        ) }
-        submit(cleanup = { bytes.fill(0) }, work = {
-            val status = currentTransaction.signWithSeed(review.transactionId, currentEntry, bytes, observer)
-            val signed = if (status.state == SignState.EXPORT) currentTransaction.signedPsbt() else null
-            status to signed
-        }) { result ->
-            entry?.endImport()
-            entry?.close()
-            entry = null
-            update { it.copy(seedOnDemandSigning = false) }
-            applyTransactionSigningResult(result)
-        }
-    }
-
-    private fun establishSeedProfile(profile: WalletEnrollmentResult) {
-        submit(work = {
-            val established = requireEntry().confirmProfile(profile.account)
-            wallet = established
-            entry?.close()
-            entry = null
-            val snapshot = established.snapshot()
-            Pair(snapshot, established.address(AddressChain.RECEIVE, 0u))
-        }, then = ::showPsbtScanner) { (snapshot, address) ->
-            if (checkWalletNetwork(snapshot)) update { it.copy(page = HostPage.WALLET, wallet = snapshot,
-                fingerprint = profile.account.masterFingerprint, receiveAddress = address, wordCount = 0,
-                cardMode = false, cardIdentityKey = null) }
-        }
-    }
-
-    fun confirmFingerprint() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.FINGERPRINT) return
-        if (requireSessionNetwork() == null) return
-        showAccountSelection(HostPage.FINGERPRINT, SEED_ACCOUNT_TYPES)
-    }
-
-    private fun establishSeedWallet(account: UInt, type: AccountType) {
-        val network = requireSessionNetwork() ?: return
-        submit(work = {
-            val established = requireEntry().confirmWithType(requireNotNull(fingerprint), network, account, type)
-            wallet = established
-            entry?.close()
-            entry = null
-            val snapshot = established.snapshot()
-            Triple(snapshot, if (snapshot.descriptor.isEmpty()) null else established.address(AddressChain.RECEIVE, 0u),
-                publishEnrollmentAccount(established))
-        }, then = ::previewImportedEnrollmentPolicy) { (snapshot, address, enrollment) ->
-            if (checkWalletNetwork(snapshot)) {
-                update { it.copy(page = HostPage.WALLET, accountSelection = null, wallet = snapshot,
-                    receiveAddress = address, wordCount = 0, cardMode = false, cardIdentityKey = null,
-                    enrollmentAccount = enrollment) }
-                if (enrollmentPolicy == null) consumePendingInitialPsbt()
-            }
-        }
-    }
-
-    fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) {
-        checkOwner()
-        if (selectedProfile != null) return
-        if (!available() || requireSessionNetwork() == null) return
-        if (account >= 0x80000000u || (accountType == AccountType.P2SH_MULTISIG && account != 0u)) {
-            update { it.copy(error = HostError.INVALID_ACCOUNT) }
-            return
-        }
-        val current = state.value.wallet
-        if (current?.account == account && current.accountType == accountType) {
-            update { it.copy(page = HostPage.WALLET, editingAccount = false, error = null) }
-            return
-        }
-        if (state.value.cardMode && current != null) {
-            if (!available() || state.value.page != HostPage.ACCOUNT) return
-            pendingCardAccount = account
-            pendingCardAccountType = accountType
-            cardReturnPage = HostPage.ACCOUNT
-            val currentWallet = wallet ?: return
-            submit(work = {
-                transaction?.close()
-                transaction = null
-                currentWallet.closeCardAuthorization()
-                currentWallet.hasCardSessionPin()
-            }) { sessionPin ->
-                val token = cardAttemptGate.begin()
-                update { it.copy(
-                    page = HostPage.CARD_REAUTHORIZE,
-                    cardTargetAccount = account,
-                    cardMessage = null,
-                    cardWaitingForTap = sessionPin,
-                    cardSessionPin = sessionPin,
-                    cardAttemptToken = token,
-                    cardPinRevision = it.cardPinRevision + 1,
-                    review = null,
-                    rejection = null,
-                    reviewConfirmed = false,
-                    detailAddress = null,
-                    signProgress = null,
-                    signReason = null,
-                    signedPsbt = null,
-                    accountExport = null,
-                    addressRows = emptyList(),
-                    addressQr = null,
-                    addressLookup = null,
-                    scanError = null,
-                    scanRevision = it.scanRevision + 1,
-                ) }
-            }
-            return
-        }
-        submit(work = {
-            transaction?.close(); transaction=null
-            requireNotNull(wallet).changeAccountType(account, accountType)
-            val currentWallet = requireNotNull(wallet)
-            val snapshot = currentWallet.snapshot()
-            Pair(snapshot, if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u))
-        }) { result -> if (checkWalletNetwork(result.first)) update { it.copy(page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,review=null,rejection=null,reviewConfirmed=false,detailAddress=null,signProgress=null,signReason=null,signedPsbt=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1) } }
-    }
-
+    fun choosePassphrase(bytes: ByteArray) = choosePassphraseImpl(bytes)
+    fun confirmFingerprint() = confirmFingerprintImpl()
+    fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) =
+        changeAccountImpl(account, accountType)
     /** Core establishes the wallet only after the user confirms the previewed fingerprint. */
     fun confirmCardWalletFingerprint() = finishCardWalletFingerprint(temporary = false)
-
     fun confirmTemporaryCardWallet() = finishCardWalletFingerprint(temporary = true)
-
-    private fun finishCardWalletFingerprint(temporary: Boolean) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_FINGERPRINT || state.value.cardMode) return
-        val result = cardCandidate ?: return
-        val snapshot = result.snapshot ?: return
-        if (!checkWalletNetwork(snapshot)) return
-        wallet = checkNotNull(result.candidate)
-        cardCandidate = null
-        cardIdentity?.close()
-        cardIdentity = null
-        if (temporary) enrollmentPolicy = null
-        update { it.copy(page = HostPage.WALLET, wallet = snapshot,
-            fingerprint = result.fingerprint, cardMode = true, cardSessionPin = cardSessionPinRetained(requireNotNull(wallet)),
-            cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardWaitingForTap = false,
-            canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
-            enrollingWallet = it.enrollingWallet && !temporary, temporaryCard = it.temporaryCard || temporary) }
-        if (state.value.enrollingWallet && !snapshot.accountType.isMultisig) {
-            submit(work = { requireNotNull(wallet).confirmedProfileAccount() }, then = ::saveWalletEnrollment) { account ->
-                update { it.copy(enrollmentAccount = account) }
-            }
-        } else if (!temporary) {
-            previewImportedEnrollmentPolicy()
-        } else if (enrollmentPolicy == null) {
-            consumePendingInitialPsbt()
-        }
-    }
-
-    fun showMultisigScanner() {
-        checkOwner()
-        if (selectedProfile != null) return
-        if (available() && state.value.page == HostPage.WALLET && state.value.wallet?.accountType?.isMultisig == true) {
-            update { it.copy(page = HostPage.POLICY_SCAN, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
-        }
-    }
-
-    private fun previewMultisig(text: String) = submitMultisigPreview {
-        requireNotNull(wallet).previewMultisig(text)
-    }
-
-    private fun previewMultisigUrOutput(cbor: ByteArray) = submitMultisigPreview {
-        requireNotNull(wallet).previewMultisigUrOutput(cbor)
-    }
-
-    private fun submitMultisigPreview(load: () -> MultisigPreview) {
-        submit(work = {
-            try {
-                val requested = enrollmentPolicy?.descriptor
-                load().takeIf { requested == null || requested == it.descriptor }
-            }
-            catch (_: SessionException) { null }
-        }) { preview ->
-            if (preview == null) {
-                update { it.copy(scanError = "配置无效，或与本机账户、脚本类型及网络不一致。", scanPercent = 0) }
-            } else {
-                update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null, scanPercent = 0) }
-            }
-        }
-    }
-
-    fun confirmMultisig() {
-        checkOwner()
-        if (selectedProfile != null) return
-        val preview = state.value.multisigPreview ?: return
-        if (!available() || state.value.page != HostPage.POLICY_REVIEW) return
-        submit(work = {
-            val current = requireNotNull(wallet)
-            current.confirmMultisig(preview)
-            transaction?.close()
-            transaction = null
-            Triple(current.snapshot(), current.address(AddressChain.RECEIVE, 0u), publishEnrollmentAccount(current))
-        }) { (snapshot, address, enrollment) ->
-            update { it.copy(page = HostPage.WALLET, wallet = snapshot, receiveAddress = address, multisigPreview = null,
-                enrollmentAccount = enrollment) }
-        }
-    }
-
-    fun showAccountQr() {
-        checkOwner()
-        if(state.value.page!=HostPage.WALLET)return
-        submit(work={requireNotNull(wallet).exportAccount()}) {data ->
-            update {it.copy(page=HostPage.ACCOUNT_QR,accountExport=data)}
-        }
-    }
-    fun returnToWallet() {
-        checkOwner()
-        if(available() && state.value.page in listOf(HostPage.ACCOUNT_QR,HostPage.POLICY_REVIEW,HostPage.ADDRESS,HostPage.ADDRESS_SCAN,HostPage.ADDRESS_RESULT)) {
-            update {it.copy(page=HostPage.WALLET,multisigPreview=null,accountExport=null,addressRows=emptyList(),addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1)}
-        }
-    }
-    fun showAddress() {
-        checkOwner()
-        if(state.value.page==HostPage.WALLET && !state.value.wallet?.descriptor.isNullOrEmpty())loadAddressPage(AddressChain.RECEIVE,0)
-    }
-    fun showAddressPage(chain:AddressChain,page:Int) {
-        checkOwner()
-        if(state.value.page==HostPage.ADDRESS && page in 0 until ADDRESS_PAGES)loadAddressPage(chain,page)
-    }
-    private fun loadAddressPage(chain:AddressChain,page:Int) {
-        submit(work={
-            val current=requireNotNull(wallet)
-            List(ADDRESS_PAGE_SIZE) {current.address(chain,(page*ADDRESS_PAGE_SIZE+it).toUInt())}
-        }) {rows ->
-            update {it.copy(page=HostPage.ADDRESS,addressChain=chain,addressPage=page,addressRows=rows,addressQr=null,addressLookup=null)}
-        }
-    }
-    fun showAddressQr(index:UInt) {
-        checkOwner()
-        val first=(state.value.addressPage*ADDRESS_PAGE_SIZE).toUInt()
-        if(available() && state.value.page==HostPage.ADDRESS && index>=first && index<first+state.value.addressRows.size.toUInt()) {
-            update {it.copy(addressQr=index)}
-        }
-    }
-    fun hideAddressQr() {
-        checkOwner()
-        update {it.copy(addressQr=null)}
-    }
-    fun showAddressScanner() {
-        checkOwner()
-        if(available() && state.value.page in listOf(HostPage.ADDRESS,HostPage.ADDRESS_RESULT)) {
-            update {it.copy(page=HostPage.ADDRESS_SCAN,addressQr=null,addressLookup=null,scanError=null,scanRevision=it.scanRevision+1)}
-        }
-    }
-    fun returnToAddressList() {
-        checkOwner()
-        if(available() && state.value.page==HostPage.ADDRESS_RESULT)update {it.copy(page=HostPage.ADDRESS,addressLookup=null)}
-    }
-    /** Core searches the bounded range (docs/04 section 3 item 6); the shell only shows the outcome. */
-    private fun lookupScannedAddress(text:String) {
-        update {it.copy(page=HostPage.ADDRESS_RESULT,addressLookup=null)}
-        submit(work={
-            try { AddressLookupView(text,requireNotNull(wallet).findAddress(text),false) }
-            catch(failure:SessionException) {
-                if(failure !is SessionException.InvalidAddress)throw failure
-                AddressLookupView(text,null,true)
-            }
-        }) {result ->update {it.copy(addressLookup=result)}}
-    }
-
-    fun showAccountSettings() {
-        checkOwner()
-        if (selectedProfile != null) return
-        if (available() && state.value.page == HostPage.WALLET) update { it.copy(page = HostPage.ACCOUNT, editingAccount = true) }
-    }
-    fun keepAccount() {
-        checkOwner()
-        if (available() && state.value.page == HostPage.ACCOUNT && state.value.editingAccount) {
-            update { it.copy(page = HostPage.WALLET, editingAccount = false) }
-        }
-    }
-
-    fun showCardAccountSelection() {
-        checkOwner()
-        if (!available() || !cameraPermissionGranted || state.value.page !in cardEntryPages ||
-            !state.value.connectivity.offline || state.value.wallet != null || !supportsPinFirstTap(cardModel)) return
-        // Pre-tap upper bound from Rust; the tapped card's capabilities still decide the account read.
-        showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)
-    }
-
-    private fun showAccountSelection(returnPage: HostPage, types: List<AccountType>) {
-        val fixed = enrollmentPolicy?.accountNumber
-        update { it.copy(page = HostPage.ACCOUNT,
-            accountSelection = AccountSelection(returnPage, if (fixed == null) types else types.filter { it == AccountType.P2WSH }, fixed),
-            cardInitFinished = false) }
-    }
-
-    fun applyAccountSelection(account: UInt, type: AccountType) {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.ACCOUNT) return
-        val selection = state.value.accountSelection ?: return
-        if (type !in selection.types || account >= 0x80000000u ||
-            (selection.fixedAccount != null && account != selection.fixedAccount)) return
-        if (selection.returnPage == HostPage.IMPORT && state.value.enrollingWallet) {
-            seedEnrollmentSelection = account to type
-            update { it.copy(page = HostPage.HOME, accountSelection = null) }
-            beginImport()
-        } else if (selection.returnPage == HostPage.FINGERPRINT) {
-            establishSeedWallet(account, type)
-        } else {
-            val activeProbe = when {
-                selection.returnPage != HostPage.CARD_FIRST_TAP -> true
-                state.value.satochipFirstUseFallback -> true
-                cardModel == CardModel.KEYCARD4 -> keycardProbe?.isConfirmed() == true
-                else -> satochipProbe?.isConfirmed() == true
-            }
-            if (!activeProbe) {
-                expireCardConfirmation()
-                return
-            }
-            cardSetupAccount = account
-            cardSetupType = type
-            when (selection.returnPage) {
-                HostPage.CARD_FIRST_TAP -> {
-                    // The signing entry picks the account after the identity check; the next tap sends PIN.
-                    update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null,
-                        keycardPinAllowed = true, cardWaitingForTap = false) }
-                }
-                HostPage.CARD_REAUTHORIZE -> {
-                    update { it.copy(page = HostPage.CARD_REAUTHORIZE, accountSelection = null,
-                        cardWaitingForTap = false, cardMessage = null) }
-                }
-                else -> showCardFirstTap()
-            }
-        }
-    }
-
-    fun reselectCardAccount() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || state.value.cardMode) return
-        if (cardIdentity != null) {
-            showAccountSelection(HostPage.CARD_REAUTHORIZE, cardModelInfo(cardModel).accountTypes)
-        } else {
-            cancelCardIdentityFlow()
-            showCardAccountSelection()
-        }
-    }
-
-    fun leaveAccountSelection() {
-        checkOwner()
-        if (!available() || state.value.page != HostPage.ACCOUNT) return
-        val selection = state.value.accountSelection
-        if (selection == null) {
-            keepAccount()
-        } else if (selection.returnPage == HostPage.IMPORT && state.value.enrollingWallet) {
-            endSession()
-        } else if (selection.returnPage == HostPage.CARD_FIRST_TAP) {
-            // Leaving the account page revokes the confirmed probe instead of keeping it usable.
-            cancelCardIdentityFlow()
-        } else {
-            update { it.copy(page = selection.returnPage, accountSelection = null) }
-        }
-    }
+    fun showMultisigScanner() = showMultisigScannerImpl()
+    fun confirmMultisig() = confirmMultisigImpl()
+    fun showAccountQr() = showAccountQrImpl()
+    fun returnToWallet() = returnToWalletImpl()
+    fun showAddress() = showAddressImpl()
+    fun showAddressPage(chain: AddressChain, page: Int) = showAddressPageImpl(chain, page)
+    fun showAddressQr(index: UInt) = showAddressQrImpl(index)
+    fun hideAddressQr() = hideAddressQrImpl()
+    fun showAddressScanner() = showAddressScannerImpl()
+    fun returnToAddressList() = returnToAddressListImpl()
+    fun showAccountSettings() = showAccountSettingsImpl()
+    fun keepAccount() = keepAccountImpl()
+    fun showCardAccountSelection() = showCardAccountSelectionImpl()
+    fun applyAccountSelection(account: UInt, type: AccountType) = applyAccountSelectionImpl(account, type)
+    fun reselectCardAccount() = reselectCardAccountImpl()
+    fun leaveAccountSelection() = leaveAccountSelectionImpl()
 
     /** Starts a card session; its first tap will lock the card identity for this session. */
     fun showCardFirstTap() {
@@ -2708,7 +870,7 @@ class SessionController(
             cardMessage = null, error = null) }
     }
 
-    private fun startKeycardTap(
+    internal fun startKeycardTap(
         expectedIdentity: ByteArray?,
         recovery: Boolean,
         matchRegistry: Boolean = false,
@@ -2737,7 +899,7 @@ class SessionController(
             cardMessage = null, error = null) }
     }
 
-    private fun startSatochipTap(
+    internal fun startSatochipTap(
         expectedModel: CardModel?,
         expectedIdentity: ByteArray?,
         recovery: Boolean,
@@ -3235,7 +1397,7 @@ class SessionController(
         }
     }
 
-    private fun expireCardConfirmation() {
+    internal fun expireCardConfirmation() {
         clearKeycardProbe()
         clearPendingCardPin()
         update { it.copy(page = HostPage.CARD_FIRST_TAP, accountSelection = null, keycardPinAllowed = false,
@@ -3895,7 +2057,7 @@ class SessionController(
             cardPinRevision = it.cardPinRevision + 1) }
     }
 
-    private fun clearCardIdentityFlow() {
+    internal fun clearCardIdentityFlow() {
         cardAttemptGate.invalidate()
         clearKeycardProbe()
         keycardUnknownMode = false
@@ -3910,7 +2072,7 @@ class SessionController(
         clearPendingCardPin()
     }
 
-    private fun clearKeycardProbe() {
+    internal fun clearKeycardProbe() {
         keycardChannel?.close()
         keycardChannel = null
         keycardProbe?.let { probe -> probe.cancel(); probe.close() }
@@ -3921,25 +2083,6 @@ class SessionController(
         keycardExpectedIdentity = null
         keycardRecoveryKey = null
         keycardRecoveryPendingLabel = null
-    }
-
-    private fun parseIdentityBackupRecord(text: String): KeycardRecord? {
-        runCatching { return KeycardRecord(parseKeycardIdentityBackup(text), KeycardRecordSource.BACKUP, CardModel.KEYCARD4) }
-        return runCatching {
-            val parsed = parseSatochipIdentityBackup(text)
-            KeycardRecord(parsed.identityPublicKey, KeycardRecordSource.BACKUP, parsed.model)
-        }.getOrNull()
-    }
-
-    private fun hexToBytesOrNull(hex: String): ByteArray? {
-        if (hex.length != 66 || hex.length % 2 != 0) return null
-        val out = ByteArray(hex.length / 2)
-        for (i in out.indices) {
-            val hi = hex[i * 2].digitToIntOrNull(16) ?: return null
-            val lo = hex[i * 2 + 1].digitToIntOrNull(16) ?: return null
-            out[i] = ((hi shl 4) or lo).toByte()
-        }
-        return out
     }
 
     fun dismissError() { checkOwner(); update { it.copy(error = null) } }
@@ -3976,7 +2119,7 @@ class SessionController(
         clearPendingCardPin()
     }
 
-    private fun clearPendingCardPin() {
+    internal fun clearPendingCardPin() {
         pendingCardPin?.cancel()
         pendingCardPin = null
     }
@@ -4305,36 +2448,36 @@ class SessionController(
 
     override fun onCleared() { endSession() }
 
-    private fun checkOwner() = check(Thread.currentThread() === ownerThread) { "Session actions require the owner thread" }
-    private fun freezeNetwork(): Boolean {
+    internal fun checkOwner() = check(Thread.currentThread() === ownerThread) { "Session actions require the owner thread" }
+    internal fun freezeNetwork(): Boolean {
         if (sessionNetwork != null || (nativeSessionStarted && state.value.page != HostPage.CARD_RESET)) return false
         sessionNetwork = state.value.homeNetwork
         return true
     }
-    private fun requireSessionNetwork(): AppNetwork? = sessionNetwork ?: run {
+    internal fun requireSessionNetwork(): AppNetwork? = sessionNetwork ?: run {
         endSession(internalError = true)
         null
     }
-    private fun checkWalletNetwork(snapshot: WalletSnapshot): Boolean {
+    internal fun checkWalletNetwork(snapshot: WalletSnapshot): Boolean {
         val network = requireSessionNetwork() ?: return false
         if (snapshot.network == network) return true
         endSession(internalError = true)
         return false
     }
-    private fun requireEntry() = requireNotNull(entry) { "No active seed entry" }
-    private fun available() = !closing && state.value.foreground && !state.value.busy
-    private fun update(change: (HostState) -> HostState) {
+    internal fun requireEntry() = requireNotNull(entry) { "No active seed entry" }
+    internal fun available() = !closing && state.value.foreground && !state.value.busy
+    internal fun update(change: (HostState) -> HostState) {
         mutableState.value = change(mutableState.value)
         // Leaving the entry page by any route erases its display copy.
         if (mutableState.value.page != HostPage.WORDS) closeShownWords()
     }
-    private fun closeShownWords() { shownWords?.close(); shownWords = null }
-    private fun navigate(page: HostPage, from: HostPage) {
+    internal fun closeShownWords() { shownWords?.close(); shownWords = null }
+    internal fun navigate(page: HostPage, from: HostPage) {
         checkOwner()
         if (available() && state.value.page == from) update { it.copy(page = page, cardInitFinished = false) }
     }
     /** `then` runs after busy is cleared, so it may start the next serialized operation. */
-    private fun <T> submit(cleanup: () -> Unit = {}, work: () -> T, then: (() -> Unit)? = null, success: (T) -> Unit) {
+    internal fun <T> submit(cleanup: () -> Unit = {}, work: () -> T, then: (() -> Unit)? = null, success: (T) -> Unit) {
         try { checkOwner() } catch (failure: Exception) { cleanup(); throw failure }
         if (!available()) { cleanup(); return }
         val started = generation
@@ -4367,7 +2510,7 @@ class SessionController(
             }
         }
     }
-    private fun <T> submitCardFlow(
+    internal fun <T> submitCardFlow(
         token: Long,
         cleanup: () -> Unit = {},
         discard: (T) -> Unit = {},
@@ -4398,7 +2541,7 @@ class SessionController(
             }
         }
     }
-    private fun errorFor(failure: Exception): HostError = hostErrorFor(
+    internal fun errorFor(failure: Exception): HostError = hostErrorFor(
         failure,
         cardContext = state.value.cardMode || state.value.cardIdentityKey != null ||
             state.value.page in cardPages,
@@ -4407,16 +2550,16 @@ class SessionController(
         const val ADDRESS_PAGE_SIZE = 10
         /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
         const val ADDRESS_PAGES = 20
-        private val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
-        private val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
-        private val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
+        internal val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
+        internal val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
+        internal val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
             HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
             HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)
-        private val cardPages = setOf(
+        internal val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )
-        private val cardTapPages = setOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
-        private val SEED_ACCOUNT_TYPES = listOf(
+        internal val cardTapPages = setOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
+        internal val SEED_ACCOUNT_TYPES = listOf(
             AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2TR, AccountType.P2WSH,
         )
     }
