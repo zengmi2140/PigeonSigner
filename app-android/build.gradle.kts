@@ -127,7 +127,7 @@ val runtimeInventory by tasks.registering {
 val buildRust by tasks.registering(Exec::class) {
     workingDir(rootDir.parentFile)
     commandLine("sh", "scripts/build-android.sh", "--native-only")
-    // Only the dedicated internal acceptance build compiles in the Keycard BIP86 entry.
+    // Keep the dedicated internal acceptance build in its isolated output directory.
     environment("OMS_KEYCARD_BIP86_ACCEPTANCE", if (keycardBip86Acceptance) "1" else "0")
     inputs.property("keycardBip86Acceptance", keycardBip86Acceptance)
     inputs.dir(rootDir.parentFile.resolve("crates"))

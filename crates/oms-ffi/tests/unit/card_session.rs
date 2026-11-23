@@ -1102,8 +1102,6 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
                 ScriptType::P2tr,
             ],
         ),
-        // The Keycard backend signs BIP86; the entry is compiled in only for the
-        // dedicated acceptance build.
         (
             crate::CardModel::Keycard4,
             vec![
@@ -1120,23 +1118,148 @@ fn card_model_info_matches_the_account_types_the_card_reports_after_the_tap() {
             script_types,
         };
         assert_eq!(
-            crate::session::card_account_types(model, &signer),
+            crate::session::account_types(&signer),
             crate::card_model_info(model).account_types,
             "{model:?} must offer exactly the account types its shell entry allows"
         );
     }
-    // The product build hides BIP86 for Keycard; the acceptance build opens it.
     let keycard = crate::card_model_info(crate::CardModel::Keycard4).account_types;
-    #[cfg(not(feature = "keycard-bip86-acceptance"))]
-    assert!(
-        !keycard.contains(&crate::AccountType::P2tr),
-        "the product build must not offer the Keycard BIP86 entry"
-    );
-    #[cfg(feature = "keycard-bip86-acceptance")]
     assert!(
         keycard.contains(&crate::AccountType::P2tr),
-        "the acceptance build must offer the Keycard BIP86 entry"
+        "the product build must offer the Keycard BIP86 entry"
     );
+}
+
+#[test]
+fn keycard_p2tr_wallet_uses_the_official_address_and_requires_backend_support() {
+    use crate::card_family::CardIdentity;
+    use oms_signer_api::ScriptType;
+
+    let tap_for = |signer: Arc<dyn Signer>| {
+        let (state, adapter) = probe_adapter();
+        let tap = crate::CardTapAuthorization::verified(
+            CardAuthorization::new(signer, adapter, || {}),
+            CardIdentity::Keycard4 {
+                key: TEST_AUTHENTIKEY,
+                unknown: false,
+            },
+            session_pin(),
+        );
+        (tap, state)
+    };
+    let (tap, _) = tap_for(Arc::new(TestSeedSigner::new()));
+    let wallet =
+        WalletSession::new_card_candidate(tap, AppNetwork::Bitcoin, 0, crate::AccountType::P2tr)
+            .expect("Keycard P2TR account");
+    assert!(
+        wallet
+            .snapshot()
+            .unwrap()
+            .account_types
+            .contains(&crate::AccountType::P2tr)
+    );
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/keycard/schnorr-vectors.json"
+    ))
+    .expect("official BIP86 vector");
+    assert_eq!(
+        wallet.address(crate::AddressChain::Receive, 0).unwrap(),
+        vectors["bip86"]["address"].as_str().unwrap()
+    );
+
+    let limited = CardCapabilitySigner {
+        seed: TestSeedSigner::new(),
+        script_types: vec![ScriptType::P2wpkh],
+    };
+    let (tap, state) = tap_for(Arc::new(limited));
+    assert_eq!(
+        WalletSession::new_card_candidate(tap, AppNetwork::Bitcoin, 0, crate::AccountType::P2tr)
+            .err(),
+        Some(crate::SessionError::InvalidAccount)
+    );
+    assert!(state.closed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn saved_keycard_p2tr_profile_signs_only_with_a_capable_backend() {
+    use crate::card_family::CardIdentity;
+    use oms_signer_api::ScriptType;
+
+    let (_, adapter) = probe_adapter();
+    let tap = crate::CardTapAuthorization::verified(
+        CardAuthorization::new(Arc::new(TestSeedSigner::new()), adapter, || {}),
+        CardIdentity::Keycard4 {
+            key: TEST_AUTHENTIKEY,
+            unknown: false,
+        },
+        session_pin(),
+    );
+    let original =
+        WalletSession::new_card_candidate(tap, AppNetwork::Signet, 0, crate::AccountType::P2tr)
+            .unwrap();
+    let profile = original.confirmed_profile_account().unwrap();
+    original.end_session();
+    let vectors: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../test-vectors/psbt/single-sig-core.json"
+    ))
+    .unwrap();
+    let psbt = vectors["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["type"] == "p2tr" && case["sighash"] == "DEFAULT")
+        .unwrap()["psbt"]
+        .as_str()
+        .unwrap()
+        .as_bytes()
+        .to_vec();
+
+    for supports_p2tr in [true, false] {
+        let wallet = WalletSession::open_card_profile(
+            profile.clone(),
+            crate::CardModel::Keycard4,
+            TEST_AUTHENTIKEY.to_vec(),
+        )
+        .unwrap();
+        let tx = wallet.clone().import_transaction(psbt.clone()).unwrap();
+        let review = tx.review().unwrap();
+        tx.confirm(review.transaction_id).unwrap();
+        let (state, adapter) = probe_adapter();
+        let signer: Arc<dyn Signer> = if supports_p2tr {
+            Arc::new(TestSeedSigner::new())
+        } else {
+            Arc::new(CardCapabilitySigner {
+                seed: TestSeedSigner::new(),
+                script_types: vec![ScriptType::P2wpkh],
+            })
+        };
+        let result = tx.run_with_card_using(
+            review.transaction_id,
+            false,
+            adapter,
+            Some(
+                PendingCardPin::new_for_model(b"123456".to_vec(), crate::CardModel::Keycard4)
+                    .unwrap(),
+            ),
+            Box::new(IgnoreEvents),
+            move |locked, channel, _| {
+                assert_eq!(locked.model(), crate::CardModel::Keycard4);
+                Ok(CardAuthorization::new(signer, channel, || {}))
+            },
+        );
+        assert!(state.closed.load(Ordering::SeqCst));
+        if supports_p2tr {
+            let snapshot = result.unwrap();
+            assert_eq!(snapshot.state, crate::SignState::Export);
+            assert_eq!(snapshot.progress.completed, 1);
+            assert!(!tx.signed_psbt().unwrap().is_empty());
+        } else {
+            assert_eq!(result.err(), Some(crate::SessionError::InvalidAccount));
+            assert_eq!(tx.status().unwrap().progress.completed, 0);
+            assert!(tx.signed_psbt().is_err());
+        }
+        wallet.end_session();
+    }
 }
 
 #[test]
@@ -2367,12 +2490,13 @@ fn unknown_keycard_never_retains_a_pin_even_after_successful_reauthorization() {
             wallet.change_account_type(0, crate::AccountType::P2shMultisig),
             Err(crate::SessionError::InvalidAccount)
         );
-        if !cfg!(feature = "keycard-bip86-acceptance") {
-            assert_eq!(
-                wallet.change_account_type(0, crate::AccountType::P2tr),
-                Err(crate::SessionError::InvalidAccount)
-            );
-        }
+        assert!(
+            wallet
+                .snapshot()
+                .unwrap()
+                .account_types
+                .contains(&crate::AccountType::P2tr)
+        );
         if unknown {
             let (state, adapter) = probe_adapter();
             assert_eq!(

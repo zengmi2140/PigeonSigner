@@ -348,17 +348,13 @@ pub(super) fn check_pin(pin: &[u8]) -> Result<(), SessionError> {
 }
 
 pub(super) fn model_info() -> CardModelInfo {
-    let mut account_types = vec![
+    let account_types = vec![
         AccountType::P2pkh,
         AccountType::P2shP2wpkh,
         AccountType::P2wpkh,
+        AccountType::P2tr,
+        AccountType::P2wsh,
     ];
-    // The backend signs BIP86, but Android's entry stays closed in the product build;
-    // only the dedicated acceptance build compiles it in (docs/04 section 8.6).
-    if cfg!(feature = "keycard-bip86-acceptance") {
-        account_types.push(AccountType::P2tr);
-    }
-    account_types.push(AccountType::P2wsh);
     CardModelInfo {
         pin_min_length: CARD_PIN_LEN as u8,
         pin_max_length: CARD_PIN_LEN as u8,

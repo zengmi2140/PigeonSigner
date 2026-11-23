@@ -792,8 +792,7 @@ impl Transaction {
             .ok_or(SessionError::Busy)?;
 
         // Step ③: live capability check + single get_account comparison, then Step ④: signing.
-        let supported_types =
-            crate::session::card_account_types(backend.identity.model(), lease.signer.as_ref());
+        let supported_types = crate::session::account_types(lease.signer.as_ref());
         let mut interruption = None;
         let mut refusal = None;
         let result = if !supported_types.contains(&wallet_account_type) {

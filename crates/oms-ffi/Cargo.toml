@@ -9,8 +9,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-# Dedicated internal acceptance build only: opens the Keycard BIP86 account entry.
-# The product build leaves this off, so the candidate package has no runtime switch.
+# Retained for the isolated internal Debug build; Keycard BIP86 is in all builds.
 keycard-bip86-acceptance = []
 
 [lib]

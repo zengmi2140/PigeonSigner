@@ -53,6 +53,8 @@ class BindingInstrumentation : HostInstrumentation() {
     private var refinementSuite = false
     private var handoffSuite = false
     private var walletDetailSuite = false
+    private var authFixtureSuite = false
+    private var focusedUiScenario: String? = null
     override fun onCreate(arguments: Bundle?) {
         UiSnapshots.enabled = arguments?.getString("capture_ui") == "true"
         multisigSuite = arguments?.getString("suite") == "multisig"
@@ -73,6 +75,10 @@ class BindingInstrumentation : HostInstrumentation() {
         refinementSuite = settingsSuite || arguments?.getString("suite") == "uirefinement"
         handoffSuite = arguments?.getString("suite") == "handoffbinder"
         walletDetailSuite = arguments?.getString("suite") == "walletdetailui"
+        authFixtureSuite = arguments?.getString("suite") == "authfixture160"
+        if (arguments?.getString("suite") == "focused160") {
+            focusedUiScenario = arguments.getString("scenario") ?: ""
+        }
         lifecycleSuite = arguments?.getString("suite") == "lifecycle"
         coldSuite = arguments?.getString("suite") == "cold"
         lifecyclePhase = arguments?.getString("phase")?.toInt() ?: 0
@@ -102,6 +108,21 @@ class BindingInstrumentation : HostInstrumentation() {
         val sessionProcess = processName.length >= 8 && processName.substring(processName.length - 8) == ":session"
         val result = Bundle()
         try {
+            focusedUiScenario?.let { scenario ->
+                require(scenario == "words" || scenario == "review" || scenario == "card")
+                val statusFile = "focused-160-$scenario-status.txt"
+                if (sessionProcess) {
+                    runInSession(this, statusFile) { checkFocused160Ui(this, scenario, statusFile) }
+                    return
+                }
+                clearSessionStatus(this, statusFile)
+                val home = startEntryHome(this)
+                val action = if (scenario == "card") SessionAction.CARD_PIN_MANAGE else SessionAction.IMPORT
+                launchSessionFromHome(home, action, null, AppNetwork.SIGNET)
+                result.putString("result", awaitSessionStatus(this, statusFile, 240_000))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (reviewSuite || cameraSuite || accountSuite) {
                 // Review, camera and account pages live in :session; the entry starts the import session.
                 val statusFile = if (reviewSuite) REVIEW_STATUS else CAMERA_STATUS
@@ -263,6 +284,7 @@ class BindingInstrumentation : HostInstrumentation() {
             // Every other suite belongs to the entry process; the session copy must stay idle and
             // must not finish the shared instrumentation session.
             if (sessionProcess) return
+            if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
             if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this)); finish(Activity.RESULT_OK, result); return }
             startupPreferenceScenario?.let { result.putString("result", checkStartupPreference(this, it)); finish(Activity.RESULT_OK, result); return }

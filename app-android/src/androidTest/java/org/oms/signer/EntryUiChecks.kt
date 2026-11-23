@@ -73,6 +73,10 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("我的钱包")
     ui.seek("扫一扫")
     ui.seek("＋ 添加钱包")
+    val cardToolsBounds = ui.onScreen("卡片工具，已登记卡片、初始化、PIN 管理、重置")
+    val temporaryBounds = ui.onScreen("临时使用，助记词或贴卡")
+    check(cardToolsBounds.bottom <= temporaryBounds.top && cardToolsBounds.left == temporaryBounds.left &&
+        cardToolsBounds.right == temporaryBounds.right) { "home tools must be stacked at equal width" }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null)
     UiSnapshots.capture(test, "02-home-workbench")
     fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
@@ -82,7 +86,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
     ui.click("扫一扫")
-    ui.seek("用临时钱包扫描交易")
+    ui.seek("支持交易 PSBT、收款地址、多签配置或卡片身份迁移码，不会识别助记词。")
     ui.click("返回")
     ui.click("＋ 添加钱包")
     val addCard = "从硬件签名卡添加，可直接贴卡；支持已有钱包和空白卡"
@@ -105,7 +109,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.click("返回")
     ui.click("返回")
     ui.seek("我的钱包")
-    test.runOnMainSync { host.showCardTools() }
+    ui.click("卡片工具，已登记卡片、初始化、PIN 管理、重置")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     fun findDeep(node: android.view.accessibility.AccessibilityNodeInfo?, text: String):
@@ -140,6 +144,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     requireOrder(
         "已登记卡片，查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡",
         "初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
+        "修改 PIN / PUK 解锁，贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
         "重置卡片，贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
     )
     UiSnapshots.capture(test, "04-card-tools")

@@ -82,6 +82,7 @@ internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, mo
     network: AppNetwork = AppNetwork.SIGNET) {
     val handoff = object : android.os.Binder() {
         private var registered = false
+        private var initialPsbtRead = false
         override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean =
             when (code) {
                 android.os.IBinder.FIRST_CALL_TRANSACTION -> {
@@ -94,6 +95,14 @@ internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, mo
                 }
                 android.os.IBinder.FIRST_CALL_TRANSACTION + 1,
                 android.os.IBinder.FIRST_CALL_TRANSACTION + 2 -> true
+                android.os.IBinder.FIRST_CALL_TRANSACTION + 6 -> {
+                    if (!registered || initialPsbtRead || reply == null) false else {
+                        initialPsbtRead = true
+                        reply.writeNoException()
+                        reply.writeInt(-1)
+                        true
+                    }
+                }
                 else -> super.onTransact(code, data, reply, flags)
             }
     }

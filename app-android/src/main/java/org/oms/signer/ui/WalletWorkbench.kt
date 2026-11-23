@@ -2,9 +2,7 @@ package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -286,16 +284,10 @@ internal fun WalletWorkbench(
                     }
                     Ghost("＋ 添加钱包") { tapNotice = null; page = WorkbenchPage.ADD }
                     Label("更多工具")
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.weight(1f)) {
-                            ModeCard("卡片工具", "已登记卡片、初始化、PIN 管理、重置", enabled = true, appIcon = IconKind.CARD, onClick = session::showCardTools)
-                        }
-                        Box(Modifier.weight(1f)) {
-                            ModeCard("临时使用", "助记词或贴卡", enabled = true, appIcon = IconKind.SEED) {
-                                tapNotice = null
-                                page = WorkbenchPage.TEMPORARY
-                            }
-                        }
+                    ModeCard("卡片工具", "已登记卡片、初始化、PIN 管理、重置", enabled = true, appIcon = IconKind.CARD, onClick = session::showCardTools)
+                    ModeCard("临时使用", "助记词或贴卡", enabled = true, appIcon = IconKind.SEED) {
+                        tapNotice = null
+                        page = WorkbenchPage.TEMPORARY
                     }
                 }
                 WorkbenchPage.ADD -> Page(foot = { Quiet("返回", onClick = back) }) {
