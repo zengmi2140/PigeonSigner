@@ -44,7 +44,7 @@ fun main() = runBlocking {
     check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     for (index in 0 until 11) { controller.pushWord(0u); idle() }
     controller.pushWord(3u); idle()
-    check(controller.state.value.wordCount == 12)
+    check(controller.state.value.seedDraft.wordCount == 12)
     controller.finishWords(); idle()
     check(controller.state.value.page == HostPage.PASSPHRASE_CHOICE)
     val invalid = byteArrayOf(-1)
@@ -99,7 +99,7 @@ fun main() = runBlocking {
     val fresh = SessionController(false, dispatcher, { exits++ })
     check(fresh.state.value.page == HostPage.GUIDE)
     check(fresh.state.value.homeNetwork == AppNetwork.SIGNET)
-    check(fresh.state.value.wallet == null && fresh.state.value.wordCount == 0)
+    check(fresh.state.value.wallet == null && fresh.state.value.seedDraft.wordCount == 0)
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
     run {
@@ -244,7 +244,7 @@ fun main() = runBlocking {
             "settings" -> check(!partial.prepareExternalUi())
         }
         check(pinBuffer.all { it == 0.toByte() })
-        check(partial.state.value.page == HostPage.ENDED && partial.state.value.wordCount == 0)
+        check(partial.state.value.page == HostPage.ENDED && partial.state.value.seedDraft.wordCount == 0)
         partial.foreground();partial.beginImport();partial.endSession()
         withTimeout(5000) { while(finished == 0) delay(1) }
         check(finished == 1)

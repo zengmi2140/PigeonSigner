@@ -31,7 +31,7 @@ import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.qrSize
 
 @Composable fun SignedQrScreen(state: HostState, session: SessionController, visible: Boolean) {
-    val bytes = state.signedPsbt ?: return
+    val bytes = state.transaction.signedPsbt ?: return
     val payload = remember(bytes) { cborBytes(bytes) }
     var density by remember(bytes) { mutableStateOf(30) }
     var interval by remember(bytes) { mutableStateOf(200L) }
@@ -40,10 +40,10 @@ import org.oms.signer.ui.qrSize
     var showQrControls by remember(bytes) { mutableStateOf(false) }
     Page(spacing = 6.dp, foot = { Primary("完成", onClick = session::finishTransaction) }) {
         val height = qrSize(300.dp * LocalDensity.current.fontScale)
-        state.signProgress?.let {
+        state.transaction.signProgress?.let {
             Tiny("签名已完成（${it.completed} / ${it.total}）", center = true)
         }
-        state.review?.let { review ->
+        state.transaction.review?.let { review ->
             if (review.multisigThreshold != null) {
                 Tiny("已有 ${review.thresholdMetAfterSigning} / ${review.inputCount} 个输入满足多签门限。", center = true)
                 Tiny("请在观察钱包中合并其他签名并广播。", center = true)

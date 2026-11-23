@@ -33,10 +33,12 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     // The live page is waiting for a tap; the disclosure state is the one shown after it.
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FIRST_TAP,
-        cardWaitingForTap = false,
-        keycardIdentityStatus = KeycardIdentityStatus.UNKNOWN_ISSUER,
-        keycardVerifiedKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-        keycardCanAcceptRisk = true,
+        cardSession = host.state.value.cardSession.copy(
+            waitingForTap = false,
+            keycardIdentityStatus = KeycardIdentityStatus.UNKNOWN_ISSUER,
+            verifiedKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            canAcceptRisk = true,
+        ),
     ), "keycard-unknown-risk") {
         ui.seek("未保存的卡片")
         ui.seek("卡片识别码")
@@ -58,14 +60,16 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(
         page = HostPage.CARD_FINGERPRINT,
         homeNetwork = AppNetwork.BITCOIN,
-        cardIdentityKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-        cardFingerprintPreview = "73c5da0a",
-        cardWalletReference = CardWalletReference(
-            "m/84h/0h/0h",
-            "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPj4ZeZXYVUhLv1VMrjPC7PW6V",
-            "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+        cardSession = host.state.value.cardSession.copy(
+            identityKey = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            fingerprintPreview = "73c5da0a",
+            walletReference = CardWalletReference(
+                "m/84h/0h/0h",
+                "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPj4ZeZXYVUhLv1VMrjPC7PW6V",
+                "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu",
+            ),
+            canRegisterOnFingerprint = true,
         ),
-        canRegisterCardOnFingerprint = true,
     ), "keycard-unknown-wallet") {
         ui.seek("继续使用此钱包")
         ui.seek("确认指纹无误，保存为本机常用卡")

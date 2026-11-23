@@ -31,14 +31,14 @@ import org.oms.signer.ui.Mark
 
 @Composable fun SigningScreen(state: HostState, session: SessionController) {
     val interrupted = state.page == HostPage.INTERRUPTED
-    val progress = state.signProgress
+    val progress = state.transaction.signProgress
     Page(foot = {
-        if (interrupted) state.review?.let { review ->
+        if (interrupted) state.transaction.review?.let { review ->
             Primary("继续签名", enabled = !state.busy) { session.resumeSigning(review.sessionId, review.transactionId) }
         }
     }) {
         if (interrupted) BigMark(Mark.PAUSE)
-        Sub(if (interrupted) "卡片移开太快或连接中断，已完成的签名进度已安全保留。" else if (state.cardMode) "请保持卡片稳稳贴在手机背面，不要移动。" else "正在逐条验证并安全生成签名。")
+        Sub(if (interrupted) "卡片移开太快或连接中断，已完成的签名进度已安全保留。" else if (state.cardSession.cardMode) "请保持卡片稳稳贴在手机背面，不要移动。" else "正在逐条验证并安全生成签名。")
         Spacer(Modifier.height(8.dp))
         if (!interrupted) RoundIllustration("▣")
         if (interrupted) SubtleCard {
@@ -59,7 +59,7 @@ import org.oms.signer.ui.Mark
             }
         }
         if (interrupted) {
-            state.signReason?.let {
+            state.transaction.signReason?.let {
                 Spacer(Modifier.height(8.dp))
                 HintCard(it)
             }

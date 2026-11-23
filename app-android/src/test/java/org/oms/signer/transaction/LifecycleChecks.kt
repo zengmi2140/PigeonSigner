@@ -36,21 +36,21 @@ fun main()=runBlocking {
             host.applyAccountSelection(0u, AccountType.P2WPKH);idle();host.showPsbtScanner()
             if(phase!="scan") {
                 host.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes()));idle()
-                val review=checkNotNull(host.state.value.review)
+                val review=checkNotNull(host.state.value.transaction.review)
                 if(phase=="export") {
                     host.confirmAndSign(review.sessionId,review.transactionId);idle()
                     check(host.state.value.page==HostPage.SIGNED_QR)
                 }
             }
         }
-        val review=host.state.value.review
+        val review=host.state.value.transaction.review
         host.pauseDisplay()
         check(host.state.value.page==HostPage.ENDED) { "focus loss must immediately invalidate the session" }
         host.foreground();host.background();host.pauseDisplay()
         if(review!=null)host.confirmAndSign(review.sessionId,review.transactionId)
         host.publicScanResult(PublicScanResult.Progress(99))
         withTimeout(10000){while(exits==0)delay(1)}
-        check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.wallet==null && host.state.value.review==null && host.state.value.signedPsbt==null)
+        check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.wallet==null && host.state.value.transaction.review==null && host.state.value.transaction.signedPsbt==null)
         check(FfiConverterTypeTransactionObserver.handleMap.size==observers){"native signing observer retained after shutdown"}
     }
 
@@ -85,12 +85,12 @@ fun main()=runBlocking {
     check(savedExits == 0 && profileController.state.value.page == HostPage.PSBT_SCAN)
     profileController.foreground()
     profileController.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes())); waitProfile()
-    val savedReview = checkNotNull(profileController.state.value.review)
+    val savedReview = checkNotNull(profileController.state.value.transaction.review)
     check(profileController.state.value.page == HostPage.REVIEW &&
         profileController.currentLifecycleTier() == LifecycleTier.TIER_C_PUBLIC)
     profileController.background()
     check(savedExits == 0 && profileController.state.value.page == HostPage.REVIEW &&
-        profileController.state.value.review?.transactionId == savedReview.transactionId)
+        profileController.state.value.transaction.review?.transactionId == savedReview.transactionId)
     profileController.foreground()
     profileController.confirmAndSign(savedReview.sessionId, savedReview.transactionId); waitProfile()
     check(profileController.state.value.page == HostPage.IMPORT &&

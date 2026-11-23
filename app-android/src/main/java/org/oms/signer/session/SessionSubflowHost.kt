@@ -139,7 +139,7 @@ internal fun SessionController.leaveKeycardCredentialsImpl() {
     }
     activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
     activeKeycardCredentials = null
-    val returnPage = if (state.value.keycardSelected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
+    val returnPage = if (state.value.cardRegistry.selected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
     update { it.copy(page = returnPage, keycardCredentials = null) }
 }
 

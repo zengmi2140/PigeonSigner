@@ -61,7 +61,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     check(applied == (0u to AccountType.P2WPKH))
     for (cardMode in java.util.Arrays.asList(false, true)) {
         applied = null
-        val editing = state.copy(wallet = wallet, accountSelection = null, cardMode = cardMode, editingAccount = true)
+        val editing = state.copy(wallet = wallet, accountSelection = null, cardSession = state.cardSession.copy(cardMode = cardMode), editingAccount = true)
         test.runOnMainSync {
             activity.setContent {
                 androidx.compose.runtime.key(cardMode) {

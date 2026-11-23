@@ -69,7 +69,7 @@ fun main()=runBlocking {
     }
     scan(bytes)
     check(host.state.value.page==HostPage.REVIEW)
-    val review=checkNotNull(host.state.value.review)
+    val review=checkNotNull(host.state.value.transaction.review)
     check(review.feeSat==5000uL && review.payments.single().amountBtc=="0.01000000")
     check(review.change.single().amountBtc=="0.98995000")
     // Slide-to-confirm scroll gate, drag threshold (>= 0.85), snap-back, and risk-warning checks.
@@ -93,26 +93,26 @@ fun main()=runBlocking {
     check(!org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = true))
     host.confirmAndSign(review.sessionId,review.transactionId+1u);idle()
-    check(host.state.value.page==HostPage.REVIEW && !host.state.value.reviewConfirmed)
+    check(host.state.value.page==HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
     host.discardTransaction();idle()
-    check(host.state.value.page==HostPage.WALLET && host.state.value.review==null)
+    check(host.state.value.page==HostPage.WALLET && host.state.value.transaction.review==null)
     scan(bytes)
-    val next=checkNotNull(host.state.value.review)
-    check(next.transactionId!=review.transactionId && !host.state.value.reviewConfirmed)
+    val next=checkNotNull(host.state.value.transaction.review)
+    check(next.transactionId!=review.transactionId && !host.state.value.transaction.reviewConfirmed)
     host.confirmAndSign(review.sessionId,review.transactionId);idle()
-    check(host.state.value.page==HostPage.REVIEW && !host.state.value.reviewConfirmed)
+    check(host.state.value.page==HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
     host.changeAccount(1u);idle()
     host.confirmAndSign(next.sessionId,next.transactionId);idle()
-    check(host.state.value.review==null && !host.state.value.reviewConfirmed)
+    check(host.state.value.transaction.review==null && !host.state.value.transaction.reviewConfirmed)
     host.showAccountSettings();host.changeAccount(0u);idle()
     scan(byteArrayOf(0,1,2))
-    check(host.state.value.page==HostPage.REJECTED && host.state.value.review==null)
-    check(checkNotNull(host.state.value.rejection).reason.isNotBlank())
+    check(host.state.value.page==HostPage.REJECTED && host.state.value.transaction.review==null)
+    check(checkNotNull(host.state.value.transaction.rejection).reason.isNotBlank())
     host.confirmAndSign(next.sessionId,next.transactionId);idle()
-    check(!host.state.value.reviewConfirmed)
+    check(!host.state.value.transaction.reviewConfirmed)
     host.discardTransaction();idle()
     scan(bytes)
-    val finalReview=checkNotNull(host.state.value.review)
+    val finalReview=checkNotNull(host.state.value.transaction.review)
     host.confirmAndSign(finalReview.sessionId,finalReview.transactionId);idle()
     check(host.state.value.page==HostPage.SIGNED_QR)
     host.discardTransaction();idle()
@@ -132,8 +132,8 @@ fun main()=runBlocking {
     strictHost.finishWords();idle(strictHost);strictHost.choosePassphrase(byteArrayOf());idle(strictHost);strictHost.confirmFingerprint();idle(strictHost)
     strictHost.applyAccountSelection(0u, AccountType.P2WPKH);idle(strictHost)
     strictHost.showPsbtScanner();strictHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(strictHost)
-    check(strictHost.state.value.page==HostPage.REJECTED && strictHost.state.value.rejection?.code=="missing_full_prevtx") {
-        "unexpected strict state: ${strictHost.state.value.page} / ${strictHost.state.value.rejection}"
+    check(strictHost.state.value.page==HostPage.REJECTED && strictHost.state.value.transaction.rejection?.code=="missing_full_prevtx") {
+        "unexpected strict state: ${strictHost.state.value.page} / ${strictHost.state.value.transaction.rejection}"
     }
     strictHost.endSession();withTimeout(5000){while(strictExits==0)delay(1)}
 
@@ -146,7 +146,7 @@ fun main()=runBlocking {
     compatHost.finishWords();idle(compatHost);compatHost.choosePassphrase(byteArrayOf());idle(compatHost);compatHost.confirmFingerprint();idle(compatHost)
     compatHost.applyAccountSelection(0u, AccountType.P2WPKH);idle(compatHost)
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
-    val unverifiedReview=checkNotNull(compatHost.state.value.review)
+    val unverifiedReview=checkNotNull(compatHost.state.value.transaction.review)
     check(!unverifiedReview.feeVerified)
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(unverifiedReview, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first=="电脑申报手续费（未核验）" })
@@ -154,8 +154,8 @@ fun main()=runBlocking {
     withTimeout(5000){while(compatHost.state.value.page!=HostPage.SIGNED_QR)delay(1)}
     compatHost.discardTransaction();idle(compatHost)
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
-    check(compatHost.state.value.page==HostPage.REJECTED && compatHost.state.value.rejection?.code=="repeated_unverified_tx") {
-        "unexpected compat repeat state: ${compatHost.state.value.page} / ${compatHost.state.value.rejection}"
+    check(compatHost.state.value.page==HostPage.REJECTED && compatHost.state.value.transaction.rejection?.code=="repeated_unverified_tx") {
+        "unexpected compat repeat state: ${compatHost.state.value.page} / ${compatHost.state.value.transaction.rejection}"
     }
     compatHost.endSession();withTimeout(5000){while(compatExits==0)delay(1)}
 

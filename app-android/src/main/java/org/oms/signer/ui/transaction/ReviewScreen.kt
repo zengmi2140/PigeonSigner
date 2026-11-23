@@ -136,7 +136,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 }
 
 @Composable fun ReviewScreen(state: HostState, session: SessionController) {
-    val review = state.review ?: return
+    val review = state.transaction.review ?: return
     val pageScroll = LocalPageScroll.current
 
     var hasScrolledToBottom by remember(review.transactionId) { mutableStateOf(false) }
@@ -153,10 +153,10 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     }
 
     val canConfirm = reviewCanConfirm(state.busy, hasScrolledToBottom)
-    val risky = reviewHasRiskWarning(review, state.unverifiedMultisigScan)
+    val risky = reviewHasRiskWarning(review, state.transaction.unverifiedMultisigScan)
 
     key(review.transactionId) {
-    Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = if (state.unverifiedMultisigScan) {{
+    Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = if (state.transaction.unverifiedMultisigScan) {{
         HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
     }} else null, foot = {
         SlideToConfirm(
@@ -172,7 +172,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
     }) {
         Sub("请像核对银行转账单一样，确认每一笔转出地址、金额与手续费。")
-        if (state.unverifiedMultisigScan) {
+        if (state.transaction.unverifiedMultisigScan) {
             for (index in 0u until review.inputCount) {
                 Tiny("输入 ${index + 1u} · 钱包归属未验证")
             }
@@ -183,7 +183,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             Tiny("本机将签署 ${review.signedInputs.size} 个输入，每笔需要 $threshold 个有效签名。")
         }
         for (warning in review.warnings) {
-            HintCard(if (state.unverifiedMultisigScan && warning.code == "foreign_inputs")
+            HintCard(if (state.transaction.unverifiedMultisigScan && warning.code == "foreign_inputs")
                 "部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
             else warning.message)
         }
@@ -445,7 +445,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 @Composable fun RejectionScreen(state: HostState, session: SessionController) {
     Page(foot = { Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction) }) {
         BigMark(Mark.BAD)
-        state.rejection?.let {
+        state.transaction.rejection?.let {
             Sub(it.reason)
             SubtleCard { Sub("请在电脑上检查钱包和账户，然后重新扫描交易。") }
             org.oms.signer.ui.Disclosure("查看详情", listOf("原因代码：${it.code}"), dropdown = true)

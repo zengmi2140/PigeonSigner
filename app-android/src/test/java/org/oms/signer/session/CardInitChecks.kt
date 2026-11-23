@@ -943,7 +943,7 @@ private fun initializationReturnNotice() = runBlocking {
     unresolved.returnFromSession(null, cardFlow = true)
     check(unresolved.state.value.page == HostPage.CARD_ACTIONS)
     unresolved.beginCardAction(CardEntryAction.SIGN, emptyList())
-    check(unresolved.state.value.page == HostPage.CARD_FIRST_TAP && unresolved.state.value.cardWaitingForTap) {
+    check(unresolved.state.value.page == HostPage.CARD_FIRST_TAP && unresolved.state.value.cardSession.waitingForTap) {
         "an unsettled Satochip version must probe identity without PIN before signing"
     }
 }

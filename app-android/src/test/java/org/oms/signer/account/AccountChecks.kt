@@ -105,8 +105,8 @@ fun main()=runBlocking {
         host.returnToWallet();host.showAddress();idle()
         for(chain in listOf(AddressChain.RECEIVE,AddressChain.CHANGE)) {
             host.showAddressPage(chain,0);idle()
-            check(host.state.value.addressRows.size==10)
-            check(host.state.value.addressRows.take(3)==(if(chain==AddressChain.RECEIVE)case.receive else case.change))
+            check(host.state.value.addressBook.rows.size==10)
+            check(host.state.value.addressBook.rows.take(3)==(if(chain==AddressChain.RECEIVE)case.receive else case.change))
         }
     }
     DataInputStream(FileInputStream("build/generated/qr-fixtures/single-sig-accounts.bin")).use { input ->
@@ -140,8 +140,8 @@ fun main()=runBlocking {
             check(!recoveredHdKey.isPrivateKey && hex(recoveredHdKey.key)==publicKey && hex(recoveredHdKey.chainCode)==chainCode)
             check(recoveredHdKey.origin.path=="${purpose}'/${if(network==AppNetwork.BITCOIN)0 else 1}'/${account}'")
             host.returnToWallet();host.showAddress();idle()
-            check(host.state.value.addressRows.take(3)==receive)
-            host.showAddressPage(AddressChain.CHANGE,0);idle();check(host.state.value.addressRows.take(3)==change)
+            check(host.state.value.addressBook.rows.take(3)==receive)
+            host.showAddressPage(AddressChain.CHANGE,0);idle();check(host.state.value.addressBook.rows.take(3)==change)
         }
     }
     if(host.state.value.wallet?.network!=AppNetwork.SIGNET) restartWallet(AppNetwork.SIGNET)
@@ -149,35 +149,35 @@ fun main()=runBlocking {
     host.returnToWallet()
     check(host.state.value.accountExport==null)
     host.showAddress();idle()
-    check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressRows.take(3)==expectedNative.receive)
+    check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressBook.rows.take(3)==expectedNative.receive)
     // Paging stops at the core lookup range: pages 0..19 cover indices 0..199.
     host.showAddressPage(AddressChain.CHANGE,19);idle()
-    check(host.state.value.addressPage==19 && host.state.value.addressRows.size==10 && host.state.value.addressChain==AddressChain.CHANGE)
+    check(host.state.value.addressBook.page==19 && host.state.value.addressBook.rows.size==10 && host.state.value.addressBook.chain==AddressChain.CHANGE)
     host.showAddressPage(AddressChain.CHANGE,20);host.showAddressPage(AddressChain.CHANGE,-1);idle()
-    check(host.state.value.addressPage==19)
-    host.showAddressQr(5u);check(host.state.value.addressQr==null)
-    host.showAddressQr(195u);check(host.state.value.addressQr==195u)
-    host.hideAddressQr();check(host.state.value.addressQr==null)
+    check(host.state.value.addressBook.page==19)
+    host.showAddressQr(5u);check(host.state.value.addressBook.qrIndex==null)
+    host.showAddressQr(195u);check(host.state.value.addressBook.qrIndex==195u)
+    host.hideAddressQr();check(host.state.value.addressBook.qrIndex==null)
     host.showAddressPage(AddressChain.RECEIVE,0);idle()
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address(receive[0]));idle()
     check(host.state.value.page==HostPage.ADDRESS_RESULT)
-    check(host.state.value.addressLookup?.match==null && host.state.value.addressLookup?.invalid==false)
+    check(host.state.value.addressBook.lookup?.match==null && host.state.value.addressBook.lookup?.invalid==false)
     for(chain in listOf(AddressChain.RECEIVE,AddressChain.CHANGE))for(index in 0..2) {
         val expectedAddress=(if(chain==AddressChain.RECEIVE)expectedNative.receive else expectedNative.change)[index]
         host.showAddressScanner()
         host.publicScanResult(PublicScanResult.Address("bitcoin:$expectedAddress?amount=0.001&label=OMS"));idle()
-        val match=checkNotNull(host.state.value.addressLookup?.match)
+        val match=checkNotNull(host.state.value.addressBook.lookup?.match)
         check(match.chain==chain && match.index==index.toUInt() && match.address==expectedAddress)
         check(match.path.endsWith("/${if(chain==AddressChain.RECEIVE) 0 else 1}/$index")) {match.path}
     }
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"));idle()
-    check(host.state.value.addressLookup?.match==null && host.state.value.addressLookup?.invalid==false)
+    check(host.state.value.addressBook.lookup?.match==null && host.state.value.addressBook.lookup?.invalid==false)
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address("invalid"));idle()
-    check(host.state.value.addressLookup?.invalid==true)
-    host.returnToAddressList();check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressLookup==null)
+    check(host.state.value.addressBook.lookup?.invalid==true)
+    host.returnToAddressList();check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressBook.lookup==null)
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address(expectedNative.change[1]));idle()
     restartWallet(AppNetwork.BITCOIN)
-    check(host.state.value.accountExport==null && host.state.value.addressLookup==null && host.state.value.addressRows.isEmpty())
+    check(host.state.value.accountExport==null && host.state.value.addressBook.lookup==null && host.state.value.addressBook.rows.isEmpty())
     host.showAccountQr();idle()
     val main=checkNotNull(host.state.value.accountExport)
     check(main.coinType==0u && main.text!=text)
@@ -327,10 +327,10 @@ fun main()=runBlocking {
         check(host.state.value.page == HostPage.WALLET && host.state.value.multisigPreview == null)
         host.showAddress()
         idle()
-        check(host.state.value.addressRows.first() == receiveAddress)
+        check(host.state.value.addressBook.rows.first() == receiveAddress)
         host.showAddressPage(AddressChain.CHANGE, 0)
         idle()
-        check(host.state.value.addressRows.first() == changeAddress)
+        check(host.state.value.addressBook.rows.first() == changeAddress)
     }
     val prior=exits
     host.endSession();withTimeout(5000){while(exits==prior)delay(1)}

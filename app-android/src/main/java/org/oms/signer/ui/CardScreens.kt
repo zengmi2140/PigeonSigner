@@ -201,8 +201,8 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     nfc: NfcReaderState,
     words: List<String> = emptyList(),
 ) {
-    val blankGuide = state.cardBlankGuide
-    if (blankGuide != null && !state.keycardVerifyOnly) {
+    val blankGuide = state.cardSession.blankGuide
+    if (blankGuide != null && !state.cardSession.verifyOnly) {
         val familyName = if (blankGuide.model == CardModel.KEYCARD4) "Keycard" else "Satochip"
         val stageSummary = when {
             blankGuide.model == CardModel.KEYCARD4 -> {
@@ -248,19 +248,19 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
         return
     }
-    if (state.cardProbeFailed && !state.cardWaitingForTap) {
+    if (state.cardSession.probeFailed && !state.cardSession.waitingForTap) {
         Page(foot = {
             Primary("重新贴卡", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::retryCardProbeTap)
-            if (!state.savedProfile && !state.keycardVerifyOnly && !state.keycardRecovering) {
+            if (!state.savedProfile && !state.cardSession.verifyOnly && !state.cardSession.recovering) {
                 Quiet("手动选择卡型 / 版本", enabled = !state.busy, onClick = session::showCardVersionFallback)
             }
             Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
             BigMark(Mark.ALERT)
             Title("未能自动识别卡片")
-            Sub(state.cardMessage ?: "未检测到受支持的 Satochip 或 Keycard 芯片应用，请确认卡片放稳后重试。")
-            if (!state.savedProfile && !state.keycardVerifyOnly && !state.keycardRecovering) {
+            Sub(state.cardSession.message ?: "未检测到受支持的 Satochip 或 Keycard 芯片应用，请确认卡片放稳后重试。")
+            if (!state.savedProfile && !state.cardSession.verifyOnly && !state.cardSession.recovering) {
                 Tiny("如果自动识别持续失败，可点击下方「手动选择卡型 / 版本」指定协议继续。")
             }
         }
@@ -268,22 +268,22 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     val model = session.selectedCardModel
     val keycard = model == CardModel.KEYCARD4
-    val keycardStatus = state.keycardIdentityStatus
-    val satochipStatus = state.satochipIdentityStatus
-    val verifyOnly = state.keycardVerifyOnly
+    val keycardStatus = state.cardSession.keycardIdentityStatus
+    val satochipStatus = state.cardSession.satochipIdentityStatus
+    val verifyOnly = state.cardSession.verifyOnly
     val registered = if (keycard) keycardStatus == KeycardIdentityStatus.REGISTERED else satochipStatus == SatochipIdentityStatus.REGISTERED
-    val canConfirm = !verifyOnly && registered && !state.keycardRecovering
-    val satochip012Unregistered = !keycard && !verifyOnly && !state.keycardRecovering &&
+    val canConfirm = !verifyOnly && registered && !state.cardSession.recovering
+    val satochip012Unregistered = !keycard && !verifyOnly && !state.cardSession.recovering &&
         satochipStatus == SatochipIdentityStatus.UNREGISTERED_V0_12
-    val unregisteredWalletCard = !verifyOnly && !state.keycardRecovering &&
-        (state.keycardCanAcceptRisk || satochip012Unregistered)
-    val wizard = !verifyOnly && !state.keycardRecovering
-    Page(centerBody = state.cardWaitingForTap, head = if (wizard && !state.savedProfile) ({ CardTapStepProgress(1) }) else null, foot = {
+    val unregisteredWalletCard = !verifyOnly && !state.cardSession.recovering &&
+        (state.cardSession.canAcceptRisk || satochip012Unregistered)
+    val wizard = !verifyOnly && !state.cardSession.recovering
+    Page(centerBody = state.cardSession.waitingForTap, head = if (wizard && !state.savedProfile) ({ CardTapStepProgress(1) }) else null, foot = {
         if (canConfirm) {
             Primary("下一步：选择账户", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::confirmCardIdentity)
         }
-        if (!verifyOnly && state.keycardCanAcceptRisk) {
+        if (!verifyOnly && state.cardSession.canAcceptRisk) {
             Primary("确认是我的卡，继续", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::acceptUnknownCardRisk)
         }
@@ -295,11 +295,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             Quiet("扫描卡片备份码（PIGEON-SC1 / PIGEON-KC1）匹配",
                 enabled = !state.busy, onClick = session::scanBackupFromProbe)
         }
-        Ghost(if (!verifyOnly && (state.cardWaitingForTap || canConfirm || state.keycardCanAcceptRisk || satochip012Unregistered)) "取消" else "返回",
+        Ghost(if (!verifyOnly && (state.cardSession.waitingForTap || canConfirm || state.cardSession.canAcceptRisk || satochip012Unregistered)) "取消" else "返回",
             onClick = session::cancelCardIdentityFlow)
     }) {
-        if (state.cardWaitingForTap) {
-            val prompt = if (state.keycardRecovering) {
+        if (state.cardSession.waitingForTap) {
+            val prompt = if (state.cardSession.recovering) {
                 "只读核对备份中的卡片识别码，不会要求或发送 PIN 码。"
             } else {
                 "自动识别 Satochip 或 Keycard 型号与身份，绝不发送 PIN 码。"
@@ -311,7 +311,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 animate = state.foreground && !state.endConfirmation,
             )
         } else {
-            val matchedRecord = state.keycardMatchedRecord
+            val matchedRecord = state.cardSession.matchedRecord
             val modelLabel = cardSessionLabel(model)
             Title(
                 when {
@@ -347,7 +347,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     } else {
                         add("证书状态：无出厂硬件证书链")
                     }
-                    state.keycardVerifiedKey?.let { key ->
+                    state.cardSession.verifiedKey?.let { key ->
                         add("完整卡片公钥：\n${key.chunked(22).joinToString("\n")}")
                     } ?: if (satochip012Unregistered) {
                         add("完整卡片公钥：Satochip 0.12 需验证 PIN 后才可读取")
@@ -361,10 +361,10 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                         KeycardIdentityStatus.UNKNOWN_ISSUER -> "卡片签发者未经本机验证，这台手机尚未登记此卡。"
                         else -> null
                     }
-                    Sub(state.cardMessage ?: (if (verifyOnly) issuer else keycardStatus?.let(::keycardIdentityMessage))
+                    Sub(state.cardSession.message ?: (if (verifyOnly) issuer else keycardStatus?.let(::keycardIdentityMessage))
                         ?: "本次未能读取到可验证的卡片身份。")
                 } else {
-                    Sub(state.cardMessage ?: satochipStatus?.let(::satochipIdentityMessage) ?: "本次未能读取到可验证的卡片身份。")
+                    Sub(state.cardSession.message ?: satochipStatus?.let(::satochipIdentityMessage) ?: "本次未能读取到可验证的卡片身份。")
                 }
                 if (verifyOnly) {
                     val techDetails = buildList {
@@ -378,7 +378,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                             }
                             add("证书状态：$certLabel")
                         }
-                        state.keycardVerifiedKey?.let { key ->
+                        state.cardSession.verifiedKey?.let { key ->
                             add("完整卡片公钥：\n${key.chunked(22).joinToString("\n")}")
                         }
                     }
@@ -412,8 +412,8 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     firstUse: Boolean,
 ) {
     val model = session.selectedCardModel
-    LaunchedEffect(model, state.keycardPinAllowed, state.satochipFirstUseFallback) {
-        if (firstUse && state.keycardPinAllowed && !state.satochipFirstUseFallback) {
+    LaunchedEffect(model, state.cardSession.pinAllowed, state.cardSession.satochipFirstUseFallback) {
+        if (firstUse && state.cardSession.pinAllowed && !state.cardSession.satochipFirstUseFallback) {
             while (true) {
                 session.checkCardProbeConfirmation()
                 delay(1000)
@@ -421,19 +421,19 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
     }
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
-    val tapMessage = state.cardMessage ?: if (!nfcReady) cardEntryMessage(nfcState.availability, model) ?: "" else cardNfcMessage(nfcState.status)
-    val accountChange = state.cardMode && state.cardTargetAccount != null
+    val tapMessage = state.cardSession.message ?: if (!nfcReady) cardEntryMessage(nfcState.availability, model) ?: "" else cardNfcMessage(nfcState.status)
+    val accountChange = state.cardSession.cardMode && state.cardSession.targetAccount != null
     val details = if (firstUse) cardFirstTapDetails(model)
-        else cardLockedTapDetails(model, accountChange, state.cardMode)
+        else cardLockedTapDetails(model, accountChange, state.cardSession.cardMode)
     val summary = if (firstUse) cardFirstTapSummary(model) else cardLockedTapSummary(model)
     @Composable fun ColumnScope.Context() {
-        if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardTargetAccount}，需要重新贴卡。")
-        state.cardMessage?.let { Sub(it) }
+        if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardSession.targetAccount}，需要重新贴卡。")
+        state.cardSession.message?.let { Sub(it) }
         if (!nfcReady) cardEntryMessage(nfcState.availability, model)?.let { Sub(it) }
         else if (nfcState.status in setOf(NfcReaderStatus.UNSUPPORTED_TAG, NfcReaderStatus.CONNECTION_FAILED)) Sub(cardNfcMessage(nfcState.status))
     }
-    if (!firstUse && state.cardMode && state.cardSessionPin) {
-        if (state.cardWaitingForTap) {
+    if (!firstUse && state.cardSession.cardMode && state.cardSession.sessionPin) {
+        if (state.cardSession.waitingForTap) {
             Page(centerBody = true, foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
                 TapWaiting(tapMessage, title = if (state.busy) "保持贴合" else "重新贴卡",
                     instruction = "请贴回本次已核对的同一张卡。",
@@ -454,7 +454,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
         return
     }
-    key(state.cardPinRevision) {
+    key(state.cardSession.pinRevision) {
         CardPinKeyboard(
             model = session.selectedCardModel,
             registerCleanup = session::registerSecretCleanup,
@@ -465,16 +465,16 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             head = if (firstUse && !state.savedProfile) ({ CardTapStepProgress(3) }) else null,
             notice = {
                 Context()
-                if (!firstUse && !state.cardMode && model != CardModel.KEYCARD4)
+                if (!firstUse && !state.cardSession.cardMode && model != CardModel.KEYCARD4)
                     Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
                 HintCard(summary, details = details,
-                    kind = if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.satochipFirstUseFallback) HintKind.DANGER else HintKind.INFO, fontSize = 15.sp)
+                    kind = if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.cardSession.satochipFirstUseFallback) HintKind.DANGER else HintKind.INFO, fontSize = 15.sp)
             },
             waiting = {
                 TapWaiting(tapMessage, title = if (firstUse) "将卡片贴近手机背面，保持不动" else "重新贴卡",
                     instruction = when {
                         model == CardModel.KEYCARD4 -> "请贴回刚才同一张 Keycard，手机将再次核对卡片识别码并解锁。"
-                        firstUse && !state.satochipFirstUseFallback -> "请贴回刚才识别过的同一张 Satochip 并完成解锁。"
+                        firstUse && !state.cardSession.satochipFirstUseFallback -> "请贴回刚才识别过的同一张 Satochip 并完成解锁。"
                         firstUse -> "请贴回刚才的卡片并完成解锁。"
                         else -> "请贴回本次已核对的同一张卡。"
                     },
@@ -485,12 +485,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
 }
 
 @Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
-    val reference = state.cardWalletReference
+    val reference = state.cardSession.walletReference
     val unknown = reference?.unknownIdentity == true
-    val defaultLabel = remember(state.cardIdentityKey, session.selectedCardModel) {
+    val defaultLabel = remember(state.cardSession.identityKey, session.selectedCardModel) {
         session.nextDefaultCardLabel(session.selectedCardModel)
     }
-    var cardLabel by remember(state.cardIdentityKey, defaultLabel) { mutableStateOf(defaultLabel) }
+    var cardLabel by remember(state.cardSession.identityKey, defaultLabel) { mutableStateOf(defaultLabel) }
     Page(foot = {
         val singleEnrollment = state.enrollingWallet && reference?.firstReceiveAddress != null
         Primary(if (singleEnrollment) "保存为常用钱包" else if (!unknown) "一致，进入钱包" else "继续使用此钱包",
@@ -498,7 +498,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         if (state.enrollingWallet) {
             Ghost("仅本次临时使用（不保存）", enabled = !state.busy, onClick = session::confirmTemporaryCardWallet)
         }
-        if (state.canRegisterCardOnFingerprint && !state.cardRegisteredNotice) {
+        if (state.cardSession.canRegisterOnFingerprint && !state.cardSession.registeredNotice) {
             Ghost("确认指纹无误，登记为本机卡片",
                 enabled = !state.busy && normalizeCardLabel(cardLabel) != null) {
                 session.registerCurrentCardIdentity(cardLabel)
@@ -513,10 +513,10 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             else -> Sub("请核对电脑钱包（如 Sparrow）相同网络和路径下的账户 xpub，或独立保存的首个收款地址。如不一致，请取消。")
         }
         Spacer(Modifier.height(12.dp))
-        FingerprintBadgeCard(state.cardFingerprintPreview ?: "", sourceLabel = cardSessionLabel(session.selectedCardModel))
+        FingerprintBadgeCard(state.cardSession.fingerprintPreview ?: "", sourceLabel = cardSessionLabel(session.selectedCardModel))
         SubtleCard {
             KeyValue("网络", networkName(state.homeNetwork), mono = false)
-            KeyValue("账户", "#${state.cardTargetAccount ?: 0u}", mono = false)
+            KeyValue("账户", "#${state.cardSession.targetAccount ?: 0u}", mono = false)
             reference?.let {
                 KeyValue("派生路径", it.path)
                 KeyValue("账户 xpub", it.xpub)
@@ -525,7 +525,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 }
             }
         }
-        if (state.canRegisterCardOnFingerprint && !state.cardRegisteredNotice) {
+        if (state.cardSession.canRegisterOnFingerprint && !state.cardSession.registeredNotice) {
             CardLabelField(
                 value = cardLabel,
                 onValueChange = { cardLabel = it },
@@ -533,7 +533,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 placeholder = defaultLabel,
             )
         }
-        if (state.cardRegisteredNotice) {
+        if (state.cardSession.registeredNotice) {
             val nextHint = if (session.selectedCardModel == CardModel.KEYCARD4) {
                 "已登记这张 Keycard（$cardLabel）。下次起可自动识别；迁移与备份请到「卡片工具 → 已登记卡片 → 卡片详情」。"
             } else {
@@ -541,7 +541,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             }
             HintCard(nextHint, kind = HintKind.INFO)
         }
-        state.cardMessage?.let { HintCard(it, kind = HintKind.DANGER) }
+        state.cardSession.message?.let { HintCard(it, kind = HintKind.DANGER) }
         if (!unknown) Tiny("账户已读取，现在可以移开卡片。确认一致后点击下方按钮进入钱包。", center = true)
         else Tiny("现在可以移开卡片。若暂无独立备份也可继续，但应用不会将此卡标记为已登记。", center = true)
     }

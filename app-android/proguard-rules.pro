@@ -43,15 +43,16 @@
     public org.oms.signer.bindings.WalletSnapshot getWallet();
     public boolean getBusy();
     public boolean getForeground();
-    public int getWordCount();
-    public int getPrefixLength();
-    public int getPassphraseLength();
-    public int getUnicodeDigits();
-    public boolean getPassphraseUsed();
     public java.lang.String getFingerprint();
     public java.lang.String getReceiveAddress();
     public org.oms.signer.session.HostError getError();
     public boolean getEndConfirmation();
+    public org.oms.signer.session.SeedDraftUiState getSeedDraft();
+    public org.oms.signer.bindings.AccountExportView getAccountExport();
+    public org.oms.signer.session.AddressBookUiState getAddressBook();
+    public org.oms.signer.session.TransactionUiState getTransaction();
+    public org.oms.signer.session.CardSessionUiState getCardSession();
+    public org.oms.signer.session.CardRegistryUiState getCardRegistry();
 }
 -keep,allowobfuscation enum org.oms.signer.session.HostPage { *; }
 -keep,allowobfuscation enum org.oms.signer.session.HostError { *; }
@@ -73,14 +74,6 @@
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void publicScanResult(org.oms.signer.camera.PublicScanResult);
 }
--keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
-    public org.oms.signer.bindings.AccountExportView getAccountExport();
-    public org.oms.signer.bindings.AddressChain getAddressChain();
-    public int getAddressPage();
-    public java.util.List getAddressRows();
-    public *** getAddressQr*();
-    public org.oms.signer.session.AddressLookupView getAddressLookup();
-}
 -keep class org.oms.signer.session.AddressLookupView { *; }
 -keep class org.oms.signer.qr.AccountQrKt {
     public static byte[] accountCbor(org.oms.signer.bindings.AccountExportView);
@@ -93,17 +86,7 @@
     public static void endSession$default(org.oms.signer.session.SessionController, boolean, boolean, int, java.lang.Object);
     public void changeAccount-**(...);
 }
--keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
-    public org.oms.signer.bindings.ReviewSnapshot getReview();
-    public org.oms.signer.session.RejectionView getRejection();
-    public boolean getReviewConfirmed();
-}
 -keep class org.oms.signer.session.RejectionView { *; }
-# Public signing state is observed by the independent release test APK.
--keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
-    public org.oms.signer.bindings.SignProgress getSignProgress();
-    public byte[] getSignedPsbt();
-}
 # Lifecycle acceptance observes the production camera and dispatches normal owner actions.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
     public boolean getScanCameraRunning();
@@ -128,11 +111,6 @@
     public void showCardFirstTap();
     public boolean submitCardPin(byte[]);
     public void authorizeCardFirstUse(org.oms.signer.bindings.CardChannel, long);
-}
--keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
-    public boolean getCardWaitingForTap();
-    public long getCardAttemptToken();
-    public int getCardPinRevision();
 }
 # Card initialization pages are driven by the independent release test APK through public state.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
@@ -203,17 +181,18 @@
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
     public org.oms.signer.session.AccountSelection getAccountSelection();
-    public boolean getKeycardCanAcceptRisk();
-    public boolean getKeycardPinAllowed();
-    public java.lang.String getKeycardBackupText();
-    public java.lang.String getKeycardRegistryError();
     public boolean getKeycardResetIntent();
     public org.oms.signer.session.KeycardManageView getKeycardManage();
     public org.oms.signer.session.KeycardCredentialView getKeycardCredentials();
     public org.oms.signer.session.KeycardSetupView getKeycardSetup();
-    public org.oms.signer.session.HostState copy-**(...);
-    public static org.oms.signer.session.HostState copy-**$default(...);
+    public org.oms.signer.session.HostState copy*(...);
+    public static org.oms.signer.session.HostState copy*$default(...);
 }
+-keep,allowobfuscation class org.oms.signer.session.SeedDraftUiState { *; }
+-keep,allowobfuscation class org.oms.signer.session.AddressBookUiState { *; }
+-keep,allowobfuscation class org.oms.signer.session.TransactionUiState { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardSessionUiState { *; }
+-keep,allowobfuscation class org.oms.signer.session.CardRegistryUiState { *; }
 -keep,allowobfuscation class org.oms.signer.session.AccountSelection { *; }
 -keep,allowobfuscation class org.oms.signer.session.CardWalletReference { *; }
 -keep,allowobfuscation class org.oms.signer.session.KeycardCredentialView { *; }

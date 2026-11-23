@@ -129,19 +129,19 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
         test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes))}
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
-        val review=checkNotNull(host.state.value.review)
+        val review=checkNotNull(host.state.value.transaction.review)
         if(phase==4) {
             test.runOnMainSync{host.confirmAndSign(review.sessionId,review.transactionId)}
             ui.await{!host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR}
         }
     }
-    val original=host.state.value.review
+    val original=host.state.value.transaction.review
     val originalId=if(original!=null)original.transactionId.toLong() else -1L
     fun markReviewConfirmed() {
         val field=host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         val state=field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
-        state.value=state.value.copy(reviewConfirmed=true)
+        state.value=state.value.copy(transaction=state.value.transaction.copy(reviewConfirmed=true))
     }
     fun ready()=test.sendStatus(1,Bundle().apply {
         putInt("pid",android.os.Process.myPid());putString("ready","lifecycle")
@@ -153,13 +153,13 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     }
     if(operation=="sign-cancel" || operation=="sign-background") {
         check(phase==3)
-        val review=checkNotNull(host.state.value.review)
+        val review=checkNotNull(host.state.value.transaction.review)
         ready()
         test.runOnMainSync {
             markReviewConfirmed()
             host.startSigning(review.sessionId,review.transactionId)
             check(host.state.value.page==HostPage.SIGNING)
-            check(host.state.value.signedPsbt==null)
+            check(host.state.value.transaction.signedPsbt==null)
             if(operation=="sign-cancel")host.requestEnd()
         }
         if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
@@ -169,7 +169,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         }
     } else if(operation=="kill") {
         if(phase==3) {
-            val review=checkNotNull(host.state.value.review)
+            val review=checkNotNull(host.state.value.transaction.review)
             test.runOnMainSync{markReviewConfirmed();host.startSigning(review.sessionId,review.transactionId);check(host.state.value.page==HostPage.SIGNING);ready()}
         } else ready() // The independent host kills this PID, then verifies a fresh process.
     } else if(operation == "quick-return") {
@@ -218,7 +218,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         }
         check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         if(phase==3) {
-            val review=checkNotNull(host.state.value.review)
+            val review=checkNotNull(host.state.value.transaction.review)
             test.runOnMainSync { host.startSigning(review.sessionId,review.transactionId) }
             ui.await { !host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR }
         }
@@ -312,9 +312,9 @@ private fun checkCardPendingTapLifecycle(test: Instrumentation, operation: Strin
     val ui = UiActions(test)
     val host = activity.session
     // Card account first enters the zero-PIN identity probe tap before enabling PIN entry.
-    ui.await { host.state.value.foreground && host.state.value.page == HostPage.CARD_FIRST_TAP && host.state.value.cardWaitingForTap }
-    test.runOnMainSync { host.authorizeCardFirstUse(ProbeV016Channel(), host.state.value.cardAttemptToken) }
-    ui.await { !host.state.value.busy && !host.state.value.cardWaitingForTap }
+    ui.await { host.state.value.foreground && host.state.value.page == HostPage.CARD_FIRST_TAP && host.state.value.cardSession.waitingForTap }
+    test.runOnMainSync { host.authorizeCardFirstUse(ProbeV016Channel(), host.state.value.cardSession.attemptToken) }
+    ui.await { !host.state.value.busy && !host.state.value.cardSession.waitingForTap }
     ui.click("确认是我的卡，继续")
     ui.await { host.state.value.page == HostPage.ACCOUNT }
     ui.click("继续")
@@ -382,7 +382,7 @@ fun checkColdProduct(test: Instrumentation): String {
     val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val ui=UiActions(test);ui.await{activity.hasWindowFocus()}
     val state=activity.session.state.value
-    check(state.wallet==null && state.review==null && state.signedPsbt==null && state.wordCount==0 && state.prefixLength==0 && state.cardInit==null)
+    check(state.wallet==null && state.transaction.review==null && state.transaction.signedPsbt==null && state.seedDraft.wordCount==0 && state.seedDraft.prefixLength==0 && state.cardInit==null)
     check(state.page==HostPage.GUIDE || state.page==HostPage.HOME)
     return "PASS: fresh process has no seed, wallet, review, export, card init or input state"
 }

@@ -168,10 +168,10 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
     val seedInMemory = when (state.page) {
         HostPage.CARD_INIT -> state.cardInit?.stage in cardInitSeedStages
         in nonSeedCardToolPages -> false
-        else -> if (state.savedProfile && !state.cardMode) {
+        else -> if (state.savedProfile && !state.cardSession.cardMode) {
             state.seedOnDemandSigning || state.page in seedOnDemandSecretPages
         } else {
-            !state.cardMode
+            !state.cardSession.cardMode
         }
     }
     return if (seedInMemory) {
@@ -184,7 +184,7 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
             else "将清空内存中的助记词与本次临时数据，并退出当前流程。",
             confirmLabel = "清空并退出",
         )
-    } else if (!state.cardMode && state.savedProfile) {
+    } else if (!state.cardSession.cardMode && state.savedProfile) {
         SessionExitCopy(
             kind = SessionExitKind.PUBLIC_PROFILE,
             topBarLabel = "退出钱包",

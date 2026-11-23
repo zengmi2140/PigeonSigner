@@ -142,7 +142,7 @@ open class HostInstrumentation : Instrumentation() {
                     for (letter in "ab") typedClick(current, "字母 $letter")
                     reportState(current, "typed_letters_" + word)
                     selectCandidate(current)
-                    await { current.session.state.value.wordCount == word + 1 }
+                    await { current.session.state.value.seedDraft.wordCount == word + 1 }
                 }
                 typedClick(current, "字母 a")
                 reportState(current, "typed_final_a")
@@ -151,46 +151,46 @@ open class HostInstrumentation : Instrumentation() {
 
                 selectCandidate(current)
                 reportState(current, "typed_final_word")
-                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.wordCount == 12 }
+                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.seedDraft.wordCount == 12 }
                 typedClick(current, "确认并校验")
-                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.wordCount == 0 && s.wordsRejected }
+                await { val s = current.session.state.value; !s.busy && s.page == HostPage.WORDS && s.seedDraft.wordCount == 0 && s.seedDraft.wordsRejected }
                 result.putString("checksum_rejected", "12 identical words rejected after confirmation and cleared in place")
                 // Corrections through the real keyboard: letter delete, word undo, then the valid checksum.
                 for (letter in "aba") typedClick(current, "字母 $letter")
                 typedClick(current, "删除字母")
-                await { current.session.state.value.prefixLength == 2 }
+                await { current.session.state.value.seedDraft.prefixLength == 2 }
                 // The delete left "ab", so the word is completed from the remaining prefix.
                 for (letter in "an") typedClick(current, "字母 $letter")
                 selectCandidate(current)
-                await { current.session.state.value.wordCount == 1 }
+                await { current.session.state.value.seedDraft.wordCount == 1 }
                 for (letter in "ab") typedClick(current, "字母 $letter")
                 selectCandidate(current)
-                await { current.session.state.value.wordCount == 2 }
+                await { current.session.state.value.seedDraft.wordCount == 2 }
                 typedClick(current, "撤销上一词")
-                await { current.session.state.value.wordCount == 1 }
+                await { current.session.state.value.seedDraft.wordCount == 1 }
                 for (word in 1 until 11) {
                     for (letter in "ab") typedClick(current, "字母 $letter")
                     selectCandidate(current)
-                    await { current.session.state.value.wordCount == word + 1 }
+                    await { current.session.state.value.seedDraft.wordCount == word + 1 }
                 }
                 for (letter in "abou") typedClick(current, "字母 $letter")
                 selectCandidate(current)
-                await { val s = current.session.state.value; !s.busy && s.wordCount == 12 }
+                await { val s = current.session.state.value; !s.busy && s.seedDraft.wordCount == 12 }
                 typedClick(current, "确认并校验")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.PASSPHRASE_CHOICE }
                 typedClick(current, "输入密码短语（高级用户）")
                 await { current.session.state.value.page == HostPage.PASSPHRASE }
                 typedClick(current, "键 a")
-                await { current.session.state.value.passphraseLength == 1 }
+                await { current.session.state.value.seedDraft.passphraseLength == 1 }
                 typedClick(current, "删除字符")
-                await { current.session.state.value.passphraseLength == 0 }
+                await { current.session.state.value.seedDraft.passphraseLength == 0 }
                 typedClick(current, "大写")
                 typedClick(current, "键 Q")
-                await { current.session.state.value.passphraseLength == 1 }
+                await { current.session.state.value.seedDraft.passphraseLength == 1 }
                 typedClick(current, "数字与符号")
                 typedClick(current, "键 5")
                 typedClick(current, "键 !")
-                await { current.session.state.value.passphraseLength == 3 }
+                await { current.session.state.value.seedDraft.passphraseLength == 3 }
                 typedClick(current, "高级字符")
                 typedClick(current, "码点 D")
                 typedClick(current, "码点 8")
@@ -201,12 +201,12 @@ open class HostInstrumentation : Instrumentation() {
                 typedClick(current, "返回重试")
                 await { val s = current.session.state.value; !s.busy && s.error == null && s.page == HostPage.PASSPHRASE }
                 typedClick(current, "清空")
-                await { current.session.state.value.passphraseLength == 0 }
+                await { current.session.state.value.seedDraft.passphraseLength == 0 }
                 typedClick(current, "返回选择")
                 await { current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
                 typedClick(current, "不使用密码短语（推荐大多数用户）")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.FINGERPRINT }
-                runOnMainSync { check(current.session.state.value.fingerprint == "73c5da0a" && !current.session.state.value.passphraseUsed) }
+                runOnMainSync { check(current.session.state.value.fingerprint == "73c5da0a" && !current.session.state.value.seedDraft.passphraseUsed) }
                 await { hasText("73c5da0a") }
                 await { hasText("核对钱包指纹") }
                 }
@@ -263,7 +263,7 @@ open class HostInstrumentation : Instrumentation() {
     }
     private fun selectCandidate(current: MainActivity) {
         val state = current.session.state.value
-        typedClick(current, "选择候选 1 · 第 ${state.wordCount + 1} 词 · ${state.prefixLength} 个字母")
+        typedClick(current, "选择候选 1 · 第 ${state.seedDraft.wordCount + 1} 词 · ${state.seedDraft.prefixLength} 个字母")
     }
     private fun typedMatrix(current: MainActivity): String {
         val dictionary = java.io.BufferedReader(java.io.InputStreamReader(
@@ -290,12 +290,12 @@ open class HostInstrumentation : Instrumentation() {
                 repeat(count) { position ->
                     val word = words[indices[position]]
                     for (letter in word.substring(0, if (word == words[0]) 2 else Math.min(4, word.length)).toCharArray()) typedClick(current, "字母 $letter")
-                    check(current.session.state.value.prefixLength == if (word == words[0]) 2 else Math.min(4, word.length)) { "prefix length mismatch before candidate" }
+                    check(current.session.state.value.seedDraft.prefixLength == if (word == words[0]) 2 else Math.min(4, word.length)) { "prefix length mismatch before candidate" }
                     selectCandidate(current)
-                    try { await { current.session.state.value.wordCount == position + 1 } }
+                    try { await { current.session.state.value.seedDraft.wordCount == position + 1 } }
                     catch (failure: Exception) {
                         val state = current.session.state.value
-                        throw IllegalStateException("matrix=$id; position=$position; page=${state.page}; words=${state.wordCount}; prefix=${state.prefixLength}; busy=${state.busy}; error=${state.error}", failure)
+                        throw IllegalStateException("matrix=$id; position=$position; page=${state.page}; words=${state.seedDraft.wordCount}; prefix=${state.seedDraft.prefixLength}; busy=${state.busy}; error=${state.error}", failure)
                     }
                     if ((position + 1) % 6 == 0) sendStatus(1, Bundle().apply { putString("matrix_words", "$id: ${position + 1}/$count") })
                 }
@@ -311,7 +311,7 @@ open class HostInstrumentation : Instrumentation() {
                             typedClick(current, "码点 ${Character.toUpperCase(digit)}")
                         }
                         typedClick(current, "确认码点")
-                        await { current.session.state.value.passphraseLength == index + 1 }
+                        await { current.session.state.value.seedDraft.passphraseLength == index + 1 }
                     }
                     typedClick(current, "核对密码短语")
                 }
@@ -370,8 +370,8 @@ open class HostInstrumentation : Instrumentation() {
                 if (SystemClock.elapsedRealtime() >= deadline) {
                     val s = current.session.state.value
                     throw IllegalStateException("typed click failed: \"$text\"; state=${s.page} busy=${s.busy} " +
-                        "error=${s.error} words=${s.wordCount} prefix=${s.prefixLength} pass=${s.passphraseLength} " +
-                        "digits=${s.unicodeDigits} confirm=${s.endConfirmation}; " +
+                        "error=${s.error} words=${s.seedDraft.wordCount} prefix=${s.seedDraft.prefixLength} pass=${s.seedDraft.passphraseLength} " +
+                        "digits=${s.seedDraft.unicodeDigits} confirm=${s.endConfirmation}; " +
                         "tree=${describeTree(uiAutomation.rootInActiveWindow)}", failure)
                 }
                 SystemClock.sleep(300)
@@ -381,7 +381,7 @@ open class HostInstrumentation : Instrumentation() {
     private fun reportState(current: MainActivity, tag: String) {
         val s = current.session.state.value
         sendStatus(1, Bundle().apply {
-            putString(tag, "page=${s.page} busy=${s.busy} foreground=${s.foreground} words=${s.wordCount} prefix=${s.prefixLength}")
+            putString(tag, "page=${s.page} busy=${s.busy} foreground=${s.foreground} words=${s.seedDraft.wordCount} prefix=${s.seedDraft.prefixLength}")
         })
     }
     private fun rotate(activity: MainActivity, orientation: Int): MainActivity {

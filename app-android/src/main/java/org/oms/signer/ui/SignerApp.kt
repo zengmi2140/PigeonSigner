@@ -170,9 +170,9 @@ internal fun SignerApp(
     var lastReviewTxId by remember { mutableStateOf<ULong?>(null) }
     var lastReviewScroll by remember { mutableStateOf(0) }
     var previousPage by remember { mutableStateOf<HostPage?>(null) }
-    LaunchedEffect(state.page, state.review?.transactionId) {
-        if (state.page == HostPage.REVIEW && state.review != null) {
-            lastReviewTxId = state.review.transactionId
+    LaunchedEffect(state.page, state.transaction.review?.transactionId) {
+        if (state.page == HostPage.REVIEW && state.transaction.review != null) {
+            lastReviewTxId = state.transaction.review.transactionId
             snapshotFlow { pageScroll.value }.collect {
                 lastReviewScroll = it
             }
@@ -180,10 +180,10 @@ internal fun SignerApp(
     }
 
     val nfcState by nfcReader.state.collectAsStateWithLifecycle()
-    val readCard = visible && state.foreground && state.cardWaitingForTap &&
+    val readCard = visible && state.foreground && state.cardSession.waitingForTap &&
         state.page in listOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
     val tapPage = state.page
-    val tapAttempt = state.cardAttemptToken
+    val tapAttempt = state.cardSession.attemptToken
     NfcTapEffect(nfcReader, readCard, tapPage to tapAttempt) { channel ->
         if (tapPage == HostPage.CARD_FIRST_TAP) session.authorizeCardFirstUse(channel, tapAttempt)
         else session.authorizeCardIdentity(channel, tapAttempt)
@@ -252,16 +252,16 @@ internal fun SignerApp(
         if (initToken != null) session.cardInit.onChannel(channel, initToken) else channel.close()
     }
 
-    LaunchedEffect(state.page, state.error, state.addressPage, state.addressChain, initView?.stage, initView?.position) {
+    LaunchedEffect(state.page, state.error, state.addressBook.page, state.addressBook.chain, initView?.stage, initView?.position) {
         val returningFromDetail = state.page == HostPage.REVIEW && previousPage == HostPage.ADDRESS_DETAIL &&
-            state.review?.transactionId == lastReviewTxId
+            state.transaction.review?.transactionId == lastReviewTxId
         if (state.page == HostPage.ADDRESS_DETAIL) {
             // The full-address panel covers the same review; keep its scroll and confirmation gate.
         } else if (returningFromDetail) {
             pageScroll.scrollTo(lastReviewScroll)
         } else {
             pageScroll.scrollTo(0)
-            if (state.page == HostPage.REVIEW && state.review?.transactionId != lastReviewTxId) {
+            if (state.page == HostPage.REVIEW && state.transaction.review?.transactionId != lastReviewTxId) {
                 lastReviewScroll = 0
             }
         }
@@ -388,7 +388,7 @@ internal fun SignerApp(
                                 HostPage.CARD_PIN_MANAGE -> CardPinManageScreen(state, session, nfcState, wordList)
                                 HostPage.CARD_INIT -> CardInitScreen(state, session, nfcState, visible, cameraPermission, requestCamera, openSettings, wordList)
                                 HostPage.CARD_RESET -> CardResetScreen(state, session, nfcState, wordList)
-                                HostPage.CARD_FIRST_TAP -> if (!state.keycardPinAllowed) {
+                                HostPage.CARD_FIRST_TAP -> if (!state.cardSession.pinAllowed) {
                                     KeycardIdentityScreen(state, session, nfcState, wordList)
                                 } else CardTapScreen(state, session, nfcState, firstUse = true)
                                 HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
@@ -400,7 +400,7 @@ internal fun SignerApp(
                                     Box(Modifier.then(if (state.page == HostPage.ADDRESS_DETAIL) Modifier.clearAndSetSemantics {} else Modifier)) {
                                         ReviewScreen(state, session)
                                     }
-                                    if (state.page == HostPage.ADDRESS_DETAIL) state.detailAddress?.let {
+                                    if (state.page == HostPage.ADDRESS_DETAIL) state.transaction.detailAddress?.let {
                                         AddressDetailScreen(it, session::returnToReview)
                                     }
                                 }

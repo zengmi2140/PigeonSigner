@@ -172,7 +172,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     ui.onScreen("删除字母");ui.onScreen("12 词");ui.onScreen("24 词")
     UiSnapshots.capture(test,"07-words-12")
     ui.click("24 词")
-    ui.await{host.state.value.targetWords==24}
+    ui.await{host.state.value.seedDraft.targetWords==24}
     ui.seek("第 24 词，未输入")
     UiSnapshots.capture(test,"07-words-24")
     check(ui.onScreen("字母 q")==keys){"24-word grid moved the keyboard"}

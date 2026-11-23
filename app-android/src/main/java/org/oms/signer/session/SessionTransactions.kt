@@ -29,8 +29,11 @@ internal fun SessionController.openPsbtScanner(allowUnverified: Boolean) {
     if (current.descriptor.isEmpty() && !(allowUnverified && unverified)) return
     update {
         it.copy(
-            page = HostPage.PSBT_SCAN, unverifiedMultisigScan = unverified,
-            scanError = null, scanPercent = 0, receivedPsbtBytes = 0, scanRevision = it.scanRevision + 1,
+            page = HostPage.PSBT_SCAN,
+            transaction = it.transaction.copy(unverifiedMultisigScan = unverified),
+            scanError = null,
+            scanPercent = 0,
+            scanRevision = it.scanRevision + 1,
         )
     }
 }
@@ -57,7 +60,7 @@ internal fun SessionController.leaveScannerImpl() {
         HostPage.KEYCARD_SCAN -> keycardScanReturnPage
         else -> return
     }
-    update { it.copy(page = page, scanError = null, scanPercent = 0, receivedPsbtBytes = 0, scanRevision = it.scanRevision + 1) }
+    update { it.copy(page = page, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
 }
 
 internal fun SessionController.scanCameraRunningImpl(running: Boolean) {
@@ -78,7 +81,13 @@ internal fun SessionController.acceptScannedSeedImpl(candidate: SeedEntry) {
     }
     try { entry?.endImport() } finally { entry?.close() }
     entry = candidate
-    update { it.copy(page = HostPage.PASSPHRASE_CHOICE, wordCount = 0, scanError = null, passphraseUsed = false) }
+    update {
+        it.copy(
+            page = HostPage.PASSPHRASE_CHOICE,
+            seedDraft = it.seedDraft.copy(wordCount = 0, passphraseUsed = false),
+            scanError = null,
+        )
+    }
 }
 
 internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camera.PublicScanResult) {
@@ -92,9 +101,10 @@ internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camer
                     val defaultLabel = nextDefaultCardLabel(record.model)
                     update {
                         it.copy(
-                            page = HostPage.KEYCARD_RECOVERY, keycardSelected = record,
-                            keycardRecoveryLabel = defaultLabel, keycardRegistryError = null,
-                            scanError = null, scanRevision = it.scanRevision + 1,
+                            page = HostPage.KEYCARD_RECOVERY,
+                            cardRegistry = it.cardRegistry.copy(selected = record, recoveryLabel = defaultLabel, error = null),
+                            scanError = null,
+                            scanRevision = it.scanRevision + 1,
                         )
                     }
                 } else {
@@ -135,7 +145,7 @@ internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camer
 }
 
 internal fun SessionController.importTransaction(bytes: ByteArray) {
-    val unverified = state.value.unverifiedMultisigScan
+    val unverified = state.value.transaction.unverifiedMultisigScan
     val strictUtxo = state.value.strictFeeVerification
     submit(work = {
         transaction?.close()
@@ -150,9 +160,17 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
         update {
             it.copy(
                 page = if (result.first != null) HostPage.REVIEW else HostPage.REJECTED,
-                review = result.first, rejection = result.second, reviewConfirmed = false,
-                detailAddress = null, signProgress = null, signReason = null, signedPsbt = null,
-                scanError = null, scanRevision = it.scanRevision + 1, receivedPsbtBytes = bytes.size,
+                transaction = it.transaction.copy(
+                    review = result.first,
+                    rejection = result.second,
+                    reviewConfirmed = false,
+                    detailAddress = null,
+                    signProgress = null,
+                    signReason = null,
+                    signedPsbt = null,
+                ),
+                scanError = null,
+                scanRevision = it.scanRevision + 1,
             )
         }
     }
@@ -160,16 +178,18 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
 
 internal fun SessionController.showTransactionAddressImpl(address: String) {
     checkOwner()
-    val review = state.value.review ?: return
+    val review = state.value.transaction.review ?: return
     if (!available() || state.value.page != HostPage.REVIEW) return
     val permitted = review.payments.any { (it.destination as? org.oms.signer.bindings.PaymentDestination.Address)?.address == address } ||
         review.change.any { it.address == address }
-    if (permitted) update { it.copy(page = HostPage.ADDRESS_DETAIL, detailAddress = address) }
+    if (permitted) update { it.copy(page = HostPage.ADDRESS_DETAIL, transaction = it.transaction.copy(detailAddress = address)) }
 }
 
 internal fun SessionController.returnToReviewImpl() {
     checkOwner()
-    if (available() && state.value.page == HostPage.ADDRESS_DETAIL) update { it.copy(page = HostPage.REVIEW, detailAddress = null) }
+    if (available() && state.value.page == HostPage.ADDRESS_DETAIL) {
+        update { it.copy(page = HostPage.REVIEW, transaction = it.transaction.copy(detailAddress = null)) }
+    }
 }
 
 internal fun SessionController.discardTransactionImpl() {
@@ -183,9 +203,9 @@ internal fun SessionController.discardTransactionImpl() {
     }) {
         update {
             it.copy(
-                page = HostPage.WALLET, seedOnDemandSigning = false, review = null, rejection = null,
-                reviewConfirmed = false, detailAddress = null, receivedPsbtBytes = 0, signProgress = null,
-                signReason = null, signedPsbt = null,
+                page = HostPage.WALLET,
+                seedOnDemandSigning = false,
+                transaction = TransactionUiState(),
             )
         }
     }
@@ -193,28 +213,28 @@ internal fun SessionController.discardTransactionImpl() {
 
 internal fun SessionController.confirmAndSignImpl(sessionId: ULong, transactionId: ULong) {
     checkOwner()
-    val shown = state.value.review ?: return
+    val shown = state.value.transaction.review ?: return
     if (!available() || state.value.page != HostPage.REVIEW ||
         shown.sessionId != sessionId || shown.transactionId != transactionId) return
-    val visibleGeneration = state.value.visibilityGeneration
+    val visibleGeneration = visibilityGeneration
     submit(work = { requireNotNull(transaction).review() }, then = {
-        if (state.value.reviewConfirmed) startSigning(sessionId, transactionId)
+        if (state.value.transaction.reviewConfirmed) startSigning(sessionId, transactionId)
     }) { current ->
-        if (state.value.foreground && state.value.visibilityGeneration == visibleGeneration &&
+        if (state.value.foreground && visibilityGeneration == visibleGeneration &&
             current.sessionId == shown.sessionId && current.transactionId == shown.transactionId) {
-            update { it.copy(reviewConfirmed = true) }
+            update { it.copy(transaction = it.transaction.copy(reviewConfirmed = true)) }
         }
     }
 }
 
 internal fun SessionController.signTransaction(sessionId: ULong, transactionId: ULong, resume: Boolean) {
     checkOwner()
-    val shown = state.value.review ?: return
+    val shown = state.value.transaction.review ?: return
     if (!available() || shown.sessionId != sessionId || shown.transactionId != transactionId ||
         state.value.page != (if (resume) HostPage.INTERRUPTED else HostPage.REVIEW) ||
-        (!resume && !state.value.reviewConfirmed)) return
+        (!resume && !state.value.transaction.reviewConfirmed)) return
     val current = transaction ?: return
-    if (state.value.cardMode) {
+    if (state.value.cardSession.cardMode) {
         beginCardSigning(shown, resume)
         return
     }
@@ -224,7 +244,12 @@ internal fun SessionController.signTransaction(sessionId: ULong, transactionId: 
     }
     val started = generation
     val observer = transactionObserver(shown, started)
-    update { it.copy(page = HostPage.SIGNING, signProgress = null, signReason = null, signedPsbt = null) }
+    update {
+        it.copy(
+            page = HostPage.SIGNING,
+            transaction = it.transaction.copy(signProgress = null, signReason = null, signedPsbt = null),
+        )
+    }
     submit(work = {
         runTransactionSigning(current, transactionId, resume, observer)
     }) { result -> applyTransactionSigningResult(result) }
@@ -243,20 +268,24 @@ private fun SessionController.beginSeedProfileSigning(review: ReviewSnapshot) {
             it.copy(
                 page = HostPage.IMPORT,
                 seedOnDemandSigning = true,
-                wordCount = 0,
-                editingWord = null,
-                pendingWordTarget = null,
-                wordsRejected = false,
-                prefixLength = 0,
-                inputRevision = it.inputRevision + 1,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-                passphraseUsed = false,
-                reviewConfirmed = false,
-                signProgress = null,
-                signReason = null,
-                signedPsbt = null,
+                seedDraft = it.seedDraft.copy(
+                    wordCount = 0,
+                    editingWord = null,
+                    pendingWordTarget = null,
+                    wordsRejected = false,
+                    prefixLength = 0,
+                    inputRevision = it.seedDraft.inputRevision + 1,
+                    passphraseLength = 0,
+                    passphraseReviewing = false,
+                    unicodeDigits = 0,
+                    passphraseUsed = false,
+                ),
+                transaction = it.transaction.copy(
+                    reviewConfirmed = false,
+                    signProgress = null,
+                    signReason = null,
+                    signedPsbt = null,
+                ),
                 error = null,
             )
         }
@@ -267,7 +296,13 @@ internal fun SessionController.retrySeedProfilePassphraseImpl() {
     checkOwner()
     if (!available() || !state.value.seedOnDemandSigning || state.value.error != HostError.WALLET_ACCOUNT_MISMATCH) return
     clearInputBuffers()
-    update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, error = null) }
+    update {
+        it.copy(
+            page = HostPage.PASSPHRASE_CHOICE,
+            seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0),
+            error = null,
+        )
+    }
 }
 
 internal fun SessionController.reenterSeedProfileWordsImpl() {
@@ -282,16 +317,18 @@ internal fun SessionController.reenterSeedProfileWordsImpl() {
         update {
             it.copy(
                 page = HostPage.IMPORT,
-                wordCount = 0,
-                editingWord = null,
-                pendingWordTarget = null,
-                wordsRejected = false,
-                prefixLength = 0,
-                inputRevision = it.inputRevision + 1,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-                passphraseUsed = false,
+                seedDraft = it.seedDraft.copy(
+                    wordCount = 0,
+                    editingWord = null,
+                    pendingWordTarget = null,
+                    wordsRejected = false,
+                    prefixLength = 0,
+                    inputRevision = it.seedDraft.inputRevision + 1,
+                    passphraseLength = 0,
+                    passphraseReviewing = false,
+                    unicodeDigits = 0,
+                    passphraseUsed = false,
+                ),
                 error = null,
             )
         }
@@ -301,7 +338,7 @@ internal fun SessionController.reenterSeedProfileWordsImpl() {
 internal fun SessionController.cancelSeedProfileSigningImpl() {
     checkOwner()
     if (!available() || !state.value.seedOnDemandSigning) return
-    val review = state.value.review
+    val review = state.value.transaction.review
     val currentTx = transaction
     clearInputBuffers()
     submit(work = {
@@ -316,16 +353,8 @@ internal fun SessionController.cancelSeedProfileSigningImpl() {
             it.copy(
                 page = HostPage.REVIEW,
                 seedOnDemandSigning = false,
-                wordCount = 0,
-                editingWord = null,
-                pendingWordTarget = null,
-                wordsRejected = false,
-                prefixLength = 0,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-                passphraseUsed = false,
-                reviewConfirmed = false,
+                seedDraft = SeedDraftUiState(targetWords = it.seedDraft.targetWords, inputRevision = it.seedDraft.inputRevision),
+                transaction = it.transaction.copy(reviewConfirmed = false),
                 error = null,
             )
         }
@@ -354,15 +383,15 @@ private fun SessionController.beginCardSigning(review: ReviewSnapshot, resume: B
         update {
             it.copy(
                 page = HostPage.CARD_REAUTHORIZE,
-                cardTargetAccount = null,
-                cardWaitingForTap = sessionPin,
-                cardSessionPin = sessionPin,
-                cardAttemptToken = token,
-                cardPinRevision = it.cardPinRevision + 1,
-                cardMessage = cardSigningPrompt(resume, sessionPin),
-                reviewConfirmed = false,
-                signReason = null,
-                signedPsbt = null,
+                cardSession = it.cardSession.copy(
+                    targetAccount = null,
+                    waitingForTap = sessionPin,
+                    sessionPin = sessionPin,
+                    attemptToken = token,
+                    pinRevision = it.cardSession.pinRevision + 1,
+                    message = cardSigningPrompt(resume, sessionPin),
+                ),
+                transaction = it.transaction.copy(reviewConfirmed = false, signReason = null, signedPsbt = null),
             )
         }
     }
@@ -371,11 +400,11 @@ private fun SessionController.beginCardSigning(review: ReviewSnapshot, resume: B
 internal fun SessionController.transactionObserver(review: ReviewSnapshot, started: Long) = object : TransactionObserver {
     override fun onProgress(progress: SignProgress) {
         scope.launch {
-            val active = state.value.review
+            val active = state.value.transaction.review
             if (!closing && generation == started && state.value.page == HostPage.SIGNING &&
                 active?.sessionId == review.sessionId && active.transactionId == review.transactionId &&
                 progress.sessionId == review.sessionId && progress.transactionId == review.transactionId) {
-                update { it.copy(signProgress = progress) }
+                update { it.copy(transaction = it.transaction.copy(signProgress = progress)) }
             }
         }
     }
@@ -408,26 +437,29 @@ internal fun SessionController.applyTransactionSigningResult(result: Pair<SignSn
         SignState.EXPORT -> update {
             it.copy(
                 page = HostPage.SIGNED_QR,
-                signProgress = status.progress,
-                signedPsbt = signedPsbt,
-                cardMessage = null,
+                transaction = it.transaction.copy(signProgress = status.progress, signedPsbt = signedPsbt),
+                cardSession = it.cardSession.copy(message = null),
             )
         }
         SignState.INTERRUPTED -> update {
             it.copy(
                 page = HostPage.INTERRUPTED,
-                signProgress = status.progress,
-                signReason = status.reason,
-                reviewConfirmed = false,
-                cardMessage = null,
+                transaction = it.transaction.copy(
+                    signProgress = status.progress,
+                    signReason = status.reason,
+                    reviewConfirmed = false,
+                ),
+                cardSession = it.cardSession.copy(message = null),
             )
         }
         SignState.REJECTED -> update {
             it.copy(
                 page = HostPage.REJECTED,
-                review = null,
-                reviewConfirmed = false,
-                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                transaction = it.transaction.copy(
+                    review = null,
+                    reviewConfirmed = false,
+                    rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                ),
             )
         }
         else -> endSession()
@@ -455,7 +487,7 @@ internal fun SessionController.changeAccountImpl(
         update { it.copy(page = HostPage.WALLET, editingAccount = false, error = null) }
         return
     }
-    if (state.value.cardMode && current != null) {
+    if (state.value.cardSession.cardMode && current != null) {
         if (!available() || state.value.page != HostPage.ACCOUNT) return
         pendingCardAccount = account
         pendingCardAccountType = accountType
@@ -471,23 +503,17 @@ internal fun SessionController.changeAccountImpl(
             update {
                 it.copy(
                     page = HostPage.CARD_REAUTHORIZE,
-                    cardTargetAccount = account,
-                    cardMessage = null,
-                    cardWaitingForTap = sessionPin,
-                    cardSessionPin = sessionPin,
-                    cardAttemptToken = token,
-                    cardPinRevision = it.cardPinRevision + 1,
-                    review = null,
-                    rejection = null,
-                    reviewConfirmed = false,
-                    detailAddress = null,
-                    signProgress = null,
-                    signReason = null,
-                    signedPsbt = null,
+                    cardSession = it.cardSession.copy(
+                        targetAccount = account,
+                        message = null,
+                        waitingForTap = sessionPin,
+                        sessionPin = sessionPin,
+                        attemptToken = token,
+                        pinRevision = it.cardSession.pinRevision + 1,
+                    ),
+                    transaction = TransactionUiState(),
                     accountExport = null,
-                    addressRows = emptyList(),
-                    addressQr = null,
-                    addressLookup = null,
+                    addressBook = AddressBookUiState(),
                     scanError = null,
                     scanRevision = it.scanRevision + 1,
                 )
@@ -504,10 +530,15 @@ internal fun SessionController.changeAccountImpl(
     }) { result ->
         if (checkWalletNetwork(result.first)) update {
             it.copy(
-                page = HostPage.WALLET, wallet = result.first, receiveAddress = result.second, editingAccount = false,
-                review = null, rejection = null, reviewConfirmed = false, detailAddress = null,
-                signProgress = null, signReason = null, signedPsbt = null, accountExport = null,
-                addressRows = emptyList(), addressQr = null, addressLookup = null, scanError = null, scanRevision = it.scanRevision + 1,
+                page = HostPage.WALLET,
+                wallet = result.first,
+                receiveAddress = result.second,
+                editingAccount = false,
+                transaction = TransactionUiState(),
+                accountExport = null,
+                addressBook = AddressBookUiState(),
+                scanError = null,
+                scanRevision = it.scanRevision + 1,
             )
         }
     }
@@ -515,7 +546,7 @@ internal fun SessionController.changeAccountImpl(
 
 internal fun SessionController.finishCardWalletFingerprint(temporary: Boolean) {
     checkOwner()
-    if (!available() || state.value.page != HostPage.CARD_FINGERPRINT || state.value.cardMode) return
+    if (!available() || state.value.page != HostPage.CARD_FINGERPRINT || state.value.cardSession.cardMode) return
     val result = cardCandidate ?: return
     val snapshot = result.snapshot ?: return
     if (!checkWalletNetwork(snapshot)) return
@@ -526,11 +557,21 @@ internal fun SessionController.finishCardWalletFingerprint(temporary: Boolean) {
     if (temporary) enrollmentPolicy = null
     update {
         it.copy(
-            page = HostPage.WALLET, wallet = snapshot,
-            fingerprint = result.fingerprint, cardMode = true, cardSessionPin = cardSessionPinRetained(requireNotNull(wallet)),
-            cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardWaitingForTap = false,
-            canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
-            enrollingWallet = it.enrollingWallet && !temporary, temporaryCard = it.temporaryCard || temporary,
+            page = HostPage.WALLET,
+            wallet = snapshot,
+            fingerprint = result.fingerprint,
+            cardSession = it.cardSession.copy(
+                cardMode = true,
+                sessionPin = cardSessionPinRetained(requireNotNull(wallet)),
+                fingerprintPreview = null,
+                walletReference = null,
+                targetAccount = null,
+                waitingForTap = false,
+                canRegisterOnFingerprint = false,
+                registeredNotice = false,
+            ),
+            enrollingWallet = it.enrollingWallet && !temporary,
+            temporaryCard = it.temporaryCard || temporary,
         )
     }
     if (state.value.enrollingWallet && !snapshot.accountType.isMultisig) {
@@ -608,7 +649,16 @@ internal fun SessionController.showAccountQrImpl() {
 internal fun SessionController.returnToWalletImpl() {
     checkOwner()
     if (available() && state.value.page in listOf(HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS, HostPage.ADDRESS_SCAN, HostPage.ADDRESS_RESULT)) {
-        update { it.copy(page = HostPage.WALLET, multisigPreview = null, accountExport = null, addressRows = emptyList(), addressQr = null, addressLookup = null, scanError = null, scanRevision = it.scanRevision + 1) }
+        update {
+            it.copy(
+                page = HostPage.WALLET,
+                multisigPreview = null,
+                accountExport = null,
+                addressBook = AddressBookUiState(),
+                scanError = null,
+                scanRevision = it.scanRevision + 1,
+            )
+        }
     }
 }
 
@@ -627,44 +677,58 @@ private fun SessionController.loadAddressPage(chain: AddressChain, page: Int) {
         val current = requireNotNull(wallet)
         List(SessionController.ADDRESS_PAGE_SIZE) { current.address(chain, (page * SessionController.ADDRESS_PAGE_SIZE + it).toUInt()) }
     }) { rows ->
-        update { it.copy(page = HostPage.ADDRESS, addressChain = chain, addressPage = page, addressRows = rows, addressQr = null, addressLookup = null) }
+        update {
+            it.copy(
+                page = HostPage.ADDRESS,
+                addressBook = it.addressBook.copy(chain = chain, page = page, rows = rows, qrIndex = null, lookup = null),
+            )
+        }
     }
 }
 
 internal fun SessionController.showAddressQrImpl(index: UInt) {
     checkOwner()
-    val first = (state.value.addressPage * SessionController.ADDRESS_PAGE_SIZE).toUInt()
-    if (available() && state.value.page == HostPage.ADDRESS && index >= first && index < first + state.value.addressRows.size.toUInt()) {
-        update { it.copy(addressQr = index) }
+    val first = (state.value.addressBook.page * SessionController.ADDRESS_PAGE_SIZE).toUInt()
+    if (available() && state.value.page == HostPage.ADDRESS && index >= first && index < first + state.value.addressBook.rows.size.toUInt()) {
+        update { it.copy(addressBook = it.addressBook.copy(qrIndex = index)) }
     }
 }
 
 internal fun SessionController.hideAddressQrImpl() {
     checkOwner()
-    update { it.copy(addressQr = null) }
+    update { it.copy(addressBook = it.addressBook.copy(qrIndex = null)) }
 }
 
 internal fun SessionController.showAddressScannerImpl() {
     checkOwner()
     if (available() && state.value.page in listOf(HostPage.ADDRESS, HostPage.ADDRESS_RESULT)) {
-        update { it.copy(page = HostPage.ADDRESS_SCAN, addressQr = null, addressLookup = null, scanError = null, scanRevision = it.scanRevision + 1) }
+        update {
+            it.copy(
+                page = HostPage.ADDRESS_SCAN,
+                addressBook = it.addressBook.copy(qrIndex = null, lookup = null),
+                scanError = null,
+                scanRevision = it.scanRevision + 1,
+            )
+        }
     }
 }
 
 internal fun SessionController.returnToAddressListImpl() {
     checkOwner()
-    if (available() && state.value.page == HostPage.ADDRESS_RESULT) update { it.copy(page = HostPage.ADDRESS, addressLookup = null) }
+    if (available() && state.value.page == HostPage.ADDRESS_RESULT) {
+        update { it.copy(page = HostPage.ADDRESS, addressBook = it.addressBook.copy(lookup = null)) }
+    }
 }
 
 private fun SessionController.lookupScannedAddress(text: String) {
-    update { it.copy(page = HostPage.ADDRESS_RESULT, addressLookup = null) }
+    update { it.copy(page = HostPage.ADDRESS_RESULT, addressBook = it.addressBook.copy(lookup = null)) }
     submit(work = {
         try { AddressLookupView(text, requireNotNull(wallet).findAddress(text), false) }
         catch (failure: SessionException) {
             if (failure !is SessionException.InvalidAddress) throw failure
             AddressLookupView(text, null, true)
         }
-    }) { result -> update { it.copy(addressLookup = result) } }
+    }) { result -> update { it.copy(addressBook = it.addressBook.copy(lookup = result)) } }
 }
 
 internal fun SessionController.showAccountSettingsImpl() {
@@ -714,7 +778,7 @@ internal fun SessionController.applyAccountSelectionImpl(account: UInt, type: Ac
     } else {
         val activeProbe = when {
             selection.returnPage != HostPage.CARD_FIRST_TAP -> true
-            state.value.satochipFirstUseFallback -> true
+            state.value.cardSession.satochipFirstUseFallback -> true
             cardModel == CardModel.KEYCARD4 -> keycardProbe?.isConfirmed() == true
             else -> satochipProbe?.isConfirmed() == true
         }
@@ -729,16 +793,18 @@ internal fun SessionController.applyAccountSelectionImpl(account: UInt, type: Ac
                 // The signing entry picks the account after the identity check; the next tap sends PIN.
                 update {
                     it.copy(
-                        page = HostPage.CARD_FIRST_TAP, accountSelection = null,
-                        keycardPinAllowed = true, cardWaitingForTap = false,
+                        page = HostPage.CARD_FIRST_TAP,
+                        accountSelection = null,
+                        cardSession = it.cardSession.copy(pinAllowed = true, waitingForTap = false),
                     )
                 }
             }
             HostPage.CARD_REAUTHORIZE -> {
                 update {
                     it.copy(
-                        page = HostPage.CARD_REAUTHORIZE, accountSelection = null,
-                        cardWaitingForTap = false, cardMessage = null,
+                        page = HostPage.CARD_REAUTHORIZE,
+                        accountSelection = null,
+                        cardSession = it.cardSession.copy(waitingForTap = false, message = null),
                     )
                 }
             }
@@ -749,7 +815,7 @@ internal fun SessionController.applyAccountSelectionImpl(account: UInt, type: Ac
 
 internal fun SessionController.reselectCardAccountImpl() {
     checkOwner()
-    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || state.value.cardMode) return
+    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || state.value.cardSession.cardMode) return
     if (cardIdentity != null) {
         showAccountSelection(HostPage.CARD_REAUTHORIZE, cardModelInfo(cardModel).accountTypes)
     } else {

@@ -59,15 +59,15 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.seek("输入 1 · 钱包归属未验证")
     ui.seek("部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。")
     ui.seek("疑似找零（未验证，仍按对外转出展示）")
-    check(host.state.value.review?.change?.isEmpty() == true)
+    check(host.state.value.transaction.review?.change?.isEmpty() == true)
     ui.scrollToBottom()
     ui.onScreen("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
-    check(host.state.value.signProgress?.completed == 2u)
+    check(host.state.value.transaction.signProgress?.completed == 2u)
     test.sendStatus(1, Bundle().apply {
         putString("multisig_unverified_signed", android.util.Base64.encodeToString(
-            checkNotNull(host.state.value.signedPsbt), android.util.Base64.NO_WRAP))
+            checkNotNull(host.state.value.transaction.signedPsbt), android.util.Base64.NO_WRAP))
     })
     ui.click("完成")
     ui.click("导入描述符")
@@ -81,7 +81,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.seek("多签钱包配置已验证")
     ui.click("显示钱包地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
-    check(host.state.value.addressRows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })
+    check(host.state.value.addressBook.rows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })
     ui.click("返回")
     ui.click("扫描交易")
     ui.await { host.state.value.page == HostPage.PSBT_SCAN }
@@ -93,10 +93,10 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.scrollToBottom()
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
-    check(host.state.value.signProgress?.completed == 2u)
+    check(host.state.value.transaction.signProgress?.completed == 2u)
     val summary = "PASS: multisig account, policy confirmation, address, review and signing"
     test.sendStatus(1, Bundle().apply {
-        putString("multisig_signed", android.util.Base64.encodeToString(checkNotNull(host.state.value.signedPsbt), android.util.Base64.NO_WRAP))
+        putString("multisig_signed", android.util.Base64.encodeToString(checkNotNull(host.state.value.transaction.signedPsbt), android.util.Base64.NO_WRAP))
         putString("result", summary)
         putInt("pid", android.os.Process.myPid()); putString("ready", "multisig")
     })

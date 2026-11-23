@@ -40,7 +40,7 @@ fun checkReviewUi(test: Instrumentation) {
             if(network=="bitcoin" && name in wanted) {
                 test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
                 ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
-                val review=checkNotNull(host.state.value.review)
+                val review=checkNotNull(host.state.value.transaction.review)
                 UiSnapshots.capture(test,"23-review-"+UiSnapshots.safeName(name))
                 val enabledAtStart = confirmationEnabled()
                 val endVisible = ui.find(test.uiAutomation.rootInActiveWindow,
@@ -68,7 +68,7 @@ fun checkReviewUi(test: Instrumentation) {
                             ui.await { ui.find(test.uiAutomation.rootInActiveWindow, destination.address) != null }
                             // The same address text also exists in the detail sheet, so compare visibility and the
                             // gate instead of one node's bounds; the review page itself is not re-scrolled.
-                            check(host.state.value.review?.transactionId == review.transactionId) {
+                            check(host.state.value.transaction.review?.transactionId == review.transactionId) {
                                 "address panel left the reviewed transaction"
                             }
                             ui.onScreen(destination.address)
@@ -81,7 +81,7 @@ fun checkReviewUi(test: Instrumentation) {
                 UiSnapshots.capture(test,"24-review-bottom-"+UiSnapshots.safeName(name))
                 check(ui.seek("确认并签名").let{it.isEnabled || it.parent?.isEnabled==true})
                 ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}
-                check(host.state.value.review==null && !host.state.value.reviewConfirmed)
+                check(host.state.value.transaction.review==null && !host.state.value.transaction.reviewConfirmed)
                 tested++
                 test.sendStatus(1,Bundle().apply{putString("review_case",name)})
             }
@@ -90,10 +90,10 @@ fun checkReviewUi(test: Instrumentation) {
     check(tested==wanted.size)
     test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(byteArrayOf(0,1,2)))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.REJECTED}
-    ui.seek(checkNotNull(host.state.value.rejection).reason)
+    ui.seek(checkNotNull(host.state.value.transaction.rejection).reason)
     ui.seek("查看详情 ⌄")
     ui.click("查看详情 ⌄")
-    ui.seek("原因代码：${checkNotNull(host.state.value.rejection).code}")
+    ui.seek("原因代码：${checkNotNull(host.state.value.transaction.rejection).code}")
     ui.click("查看详情 ⌃")
     UiSnapshots.capture(test,"29-rejection")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"确认并签名")==null)

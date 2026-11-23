@@ -49,7 +49,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         if(UiSnapshots.enabled) {ui.await{host.state.value.page==HostPage.PSBT_SCAN};UiSnapshots.capture(test,"22-transaction-scan")}
         test.runOnMainSync{host.publicScanResult(PublicScanResult.Psbt(payload))}
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
-        val review=checkNotNull(host.state.value.review)
+        val review=checkNotNull(host.state.value.transaction.review)
         check(review.transactionId.toLong()>previousId);previousId=review.transactionId.toLong()
         ui.scrollToBottom()
         ui.click("确认并签名");ui.await{host.state.value.page==HostPage.SIGNED_QR && !host.state.value.busy}
@@ -58,16 +58,16 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         ui.click("电脑扫不出？调节二维码密度与速度 ⌄")
         ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null}
         ui.onScreen("暂停播放");ui.onScreen("快 · 200 ms")
-        val progress=checkNotNull(host.state.value.signProgress)
+        val progress=checkNotNull(host.state.value.transaction.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(multi)2 else 1)
         ui.seek("签名已完成（${progress.completed} / ${progress.total}）")
         UiSnapshots.capture(test,"27-signed-transaction")
         if (UiSnapshots.enabled && round == 0) {
-            val value = host.state.value.copy(signProgress = progress.copy(completed = 1u, total = 2u))
+            val value = host.state.value.copy(transaction = host.state.value.transaction.copy(signProgress = progress.copy(completed = 1u, total = 2u)))
             UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNING), "26-signing-public-state-fixture")
-            UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, signReason = "卡片连接中断。"), "28-interrupted-public-state-fixture")
+            UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, transaction = value.transaction.copy(signReason = "卡片连接中断。")), "28-interrupted-public-state-fixture")
         }
-        val signed=checkNotNull(host.state.value.signedPsbt)
+        val signed=checkNotNull(host.state.value.transaction.signedPsbt)
         if(round==0) {
             test.sendStatus(1,Bundle().apply{putString("signed_$name",android.util.Base64.encodeToString(signed,android.util.Base64.NO_WRAP))})
             for(density in intArrayOf(10,30,120)) {
@@ -121,7 +121,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
             ui.click("快 · 200 ms");ui.seek("慢 · 500 ms");ui.click("慢 · 500 ms");ui.seek("快 · 200 ms")
         }
         ui.click("完成");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
-        check(host.state.value.signedPsbt==null && host.state.value.review==null)
+        check(host.state.value.transaction.signedPsbt==null && host.state.value.transaction.review==null)
     }
     val summary = "PASS: $name native product signing, verified count, trimmed public export, fountain/ZXing readback, pause/speed/density, consecutive transactions"
     test.sendStatus(1,Bundle().apply {

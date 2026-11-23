@@ -44,8 +44,9 @@ internal class CardTapResult(
 internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
     try {
         checkOwner()
-        val probeFirstUse = state.value.page == HostPage.CARD_FIRST_TAP && !state.value.satochipFirstUseFallback
-        if (probeFirstUse && state.value.keycardPinAllowed) {
+        val cs = state.value.cardSession
+        val probeFirstUse = state.value.page == HostPage.CARD_FIRST_TAP && !cs.satochipFirstUseFallback
+        if (probeFirstUse && cs.pinAllowed) {
             val confirmed = if (cardModel == CardModel.KEYCARD4) keycardProbe?.isConfirmed() == true
                 else satochipProbe?.isConfirmed() == true
             if (!confirmed) {
@@ -53,16 +54,16 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
                 return false
             }
         }
-        val identityReady = if (state.value.cardMode) {
+        val identityReady = if (cs.cardMode) {
             (pendingCardAccount != null || pendingCardSigning != null) &&
-                state.value.cardIdentityKey != null
+                cs.identityKey != null
         } else if (state.value.page == HostPage.CARD_FIRST_TAP) {
             when {
-                state.value.satochipFirstUseFallback -> state.value.keycardPinAllowed && supportsPinFirstTap(cardModel)
-                cardModel == CardModel.KEYCARD4 -> state.value.keycardPinAllowed && keycardProbe != null &&
-                    !state.value.cardWaitingForTap && cardAttemptGate.accepts(state.value.cardAttemptToken)
-                else -> state.value.keycardPinAllowed && satochipProbe != null &&
-                    !state.value.cardWaitingForTap && cardAttemptGate.accepts(state.value.cardAttemptToken)
+                cs.satochipFirstUseFallback -> cs.pinAllowed && supportsPinFirstTap(cardModel)
+                cardModel == CardModel.KEYCARD4 -> cs.pinAllowed && keycardProbe != null &&
+                    !cs.waitingForTap && cardAttemptGate.accepts(cs.attemptToken)
+                else -> cs.pinAllowed && satochipProbe != null &&
+                    !cs.waitingForTap && cardAttemptGate.accepts(cs.attemptToken)
             }
         } else cardIdentity != null
         if (!available() || state.value.page !in SessionController.cardTapPages || !identityReady) return false
@@ -71,8 +72,7 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
         pendingCardPin = pendingCardPinClearing(bytes, cardModel)
         // A new NFC callback token rejects callbacks from the first tap; the confirmed probe stays bound to this flow.
         val token = cardAttemptGate.begin()
-        update { it.copy(cardWaitingForTap = true, cardMessage = null,
-            cardAttemptToken = token) }
+        update { it.copy(cardSession = it.cardSession.copy(waitingForTap = true, message = null, attemptToken = token)) }
         return true
     } finally {
         bytes.fill(0)
@@ -81,7 +81,8 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
 
 internal fun SessionController.authorizeCardFirstUseImpl(channel: CardChannel, attemptToken: Long) {
     checkOwner()
-    if (state.value.cardAutoDetect && !state.value.keycardPinAllowed) {
+    val cs = state.value.cardSession
+    if (cs.autoDetect && !cs.pinAllowed) {
         return handleCrossFamilyTap(channel, attemptToken)
     }
     if (cardModel == CardModel.KEYCARD4) return handleKeycardTap(channel, attemptToken)
@@ -131,58 +132,80 @@ internal fun SessionController.applyCardTapResult(result: CardTapResult) {
     cardCandidate = result.takeIf { it.candidate != null }
     val failure = result.failure
     if (failure != null) {
-        update { it.copy(page = HostPage.CARD_REAUTHORIZE,
-            cardIdentityKey = result.identityKey,
-            cardWaitingForTap = false,
-            cardPinRevision = it.cardPinRevision + 1,
-            cardMessage = if (failure is SessionException.InvalidAccount)
-                "此卡不支持所选账户类型，请重新选择账户。"
-            else "账户读取未完成；请重新输入 PIN 并贴卡。",
-            error = if (failure is SessionException.InvalidAccount) null else errorFor(failure)) }
+        update {
+            it.copy(
+                page = HostPage.CARD_REAUTHORIZE,
+                cardSession = it.cardSession.copy(
+                    identityKey = result.identityKey,
+                    waitingForTap = false,
+                    pinRevision = it.cardSession.pinRevision + 1,
+                    message = if (failure is SessionException.InvalidAccount)
+                        "此卡不支持所选账户类型，请重新选择账户。"
+                    else "账户读取未完成；请重新输入 PIN 并贴卡。",
+                ),
+                error = if (failure is SessionException.InvalidAccount) null else errorFor(failure),
+            )
+        }
         return
     }
-    update { it.copy(page = HostPage.CARD_FINGERPRINT,
-        cardIdentityKey = result.identityKey,
-        cardFingerprintPreview = result.fingerprint,
-        cardWalletReference = result.reference,
-        canRegisterCardOnFingerprint = !it.enrollingWallet && !it.temporaryCard && result.reference?.unknownIdentity == true,
-        cardRegisteredNotice = false,
-        cardTargetAccount = result.snapshot?.account,
-        cardWaitingForTap = false,
-        cardMessage = null,
-        cardPinRevision = it.cardPinRevision + 1) }
+    update {
+        it.copy(
+            page = HostPage.CARD_FINGERPRINT,
+            cardSession = it.cardSession.copy(
+                identityKey = result.identityKey,
+                fingerprintPreview = result.fingerprint,
+                walletReference = result.reference,
+                canRegisterOnFingerprint = !it.enrollingWallet && !it.temporaryCard && result.reference?.unknownIdentity == true,
+                registeredNotice = false,
+                targetAccount = result.snapshot?.account,
+                waitingForTap = false,
+                message = null,
+                pinRevision = it.cardSession.pinRevision + 1,
+            ),
+        )
+    }
 }
 
 internal fun SessionController.registerCurrentCardIdentityImpl(label: String? = null) {
     checkOwner()
     val current = state.value
-    if (!available() || current.page != HostPage.CARD_FINGERPRINT || current.cardMode ||
-        !current.canRegisterCardOnFingerprint) return
+    val cs = current.cardSession
+    if (!available() || current.page != HostPage.CARD_FINGERPRINT || cs.cardMode ||
+        !cs.canRegisterOnFingerprint) return
     val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
-        update { it.copy(cardMessage = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
+        update { it.copy(cardSession = it.cardSession.copy(message = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。")) }
         return
     }
-    val keyHex = current.cardIdentityKey ?: return
+    val keyHex = cs.identityKey ?: return
     val modelSnapshot = cardModel
     authenticateRegistryWrite(
         title = "登记已核对卡片",
         description = "验证设备锁屏凭据后保存已登记卡片。",
     ) { authResult ->
         val latest = state.value
-        if (latest.page != HostPage.CARD_FINGERPRINT || latest.cardMode ||
-            !latest.canRegisterCardOnFingerprint || latest.cardIdentityKey != keyHex) {
+        val latestCs = latest.cardSession
+        if (latest.page != HostPage.CARD_FINGERPRINT || latestCs.cardMode ||
+            !latestCs.canRegisterOnFingerprint || latestCs.identityKey != keyHex) {
             return@authenticateRegistryWrite
         }
         if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            update { it.copy(cardMessage = deviceAuthFailureMessage(authResult, "尚未保存卡片登记。")) }
+            update { it.copy(cardSession = it.cardSession.copy(message = deviceAuthFailureMessage(authResult, "尚未保存卡片登记。"))) }
             return@authenticateRegistryWrite
         }
         val bytes = hexToBytesOrNull(keyHex) ?: return@authenticateRegistryWrite
         try {
             requireNotNull(keycardRegistry).addFirstUseConfirmed(modelSnapshot, bytes, normalized)
-            update { it.copy(canRegisterCardOnFingerprint = false, cardRegisteredNotice = true, cardMessage = null) }
+            update {
+                it.copy(
+                    cardSession = it.cardSession.copy(
+                        canRegisterOnFingerprint = false,
+                        registeredNotice = true,
+                        message = null,
+                    ),
+                )
+            }
         } catch (_: Exception) {
-            update { it.copy(cardMessage = "无法保存本机卡片登记记录，请检查存储与 Keystore 状态。") }
+            update { it.copy(cardSession = it.cardSession.copy(message = "无法保存本机卡片登记记录，请检查存储与 Keystore 状态。")) }
         } finally {
             bytes.fill(0)
         }
@@ -191,18 +214,19 @@ internal fun SessionController.registerCurrentCardIdentityImpl(label: String? = 
 
 internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, attemptToken: Long) {
     checkOwner()
-    if (state.value.page != HostPage.CARD_REAUTHORIZE || !state.value.cardWaitingForTap ||
+    val cs = state.value.cardSession
+    if (state.value.page != HostPage.CARD_REAUTHORIZE || !cs.waitingForTap ||
         !cardAttemptGate.accepts(attemptToken)) {
         channel.close()
         return
     }
     val network = requireSessionNetwork() ?: run { channel.close(); return }
     val pin = takePendingCardPin()
-    val useSessionPin = pin == null && state.value.cardMode && state.value.cardSessionPin
+    val useSessionPin = pin == null && cs.cardMode && cs.sessionPin
     val target = pendingCardAccount
     val targetType = pendingCardAccountType
     val currentWallet = wallet
-    if (state.value.cardMode && target != null && currentWallet != null) {
+    if (cs.cardMode && target != null && currentWallet != null) {
         if (pin == null && !useSessionPin) {
             channel.close()
             cancelCardTapAttempt()
@@ -211,7 +235,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
         submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
             onFailure = {
                 val retained = cardSessionPinRetained(currentWallet)
-                update { it.copy(cardSessionPin = retained) }
+                update { it.copy(cardSession = it.cardSession.copy(sessionPin = retained)) }
             }, work = {
             installCardTap(currentWallet, channel, pin)
             currentWallet.changeAccountType(target, requireNotNull(targetType))
@@ -225,28 +249,26 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             pendingCardAccount = null
             pendingCardAccountType = null
             cardReturnPage = null
-            update { it.copy(page = HostPage.WALLET,
-                cardSessionPin = sessionPin,
-                wallet = snapshot,
-                receiveAddress = address,
-                fingerprint = fingerprintHex(snapshot.fingerprint),
-                cardTargetAccount = null,
-                cardMessage = null,
-                cardWaitingForTap = false,
-                editingAccount = false,
-                review = null,
-                rejection = null,
-                reviewConfirmed = false,
-                detailAddress = null,
-                signProgress = null,
-                signReason = null,
-                signedPsbt = null,
-                accountExport = null,
-                addressRows = emptyList(),
-                addressQr = null,
-                addressLookup = null,
-                scanError = null,
-                scanRevision = it.scanRevision + 1) }
+            update {
+                it.copy(
+                    page = HostPage.WALLET,
+                    cardSession = it.cardSession.copy(
+                        sessionPin = sessionPin,
+                        targetAccount = null,
+                        message = null,
+                        waitingForTap = false,
+                    ),
+                    wallet = snapshot,
+                    receiveAddress = address,
+                    fingerprint = fingerprintHex(snapshot.fingerprint),
+                    editingAccount = false,
+                    transaction = TransactionUiState(),
+                    accountExport = null,
+                    addressBook = AddressBookUiState(),
+                    scanError = null,
+                    scanRevision = it.scanRevision + 1,
+                )
+            }
             if (!state.value.enrollingWallet && enrollmentPolicy == null) {
                 consumePendingInitialPsbt()
             }
@@ -254,9 +276,9 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
         return
     }
     val signing = pendingCardSigning
-    val review = state.value.review
+    val review = state.value.transaction.review
     val currentTransaction = transaction
-    if (state.value.cardMode && signing != null && currentWallet != null) {
+    if (cs.cardMode && signing != null && currentWallet != null) {
         val pinMissing = if (signing.resume) pin == null && !useSessionPin else pin == null
         if (pinMissing || currentTransaction == null || review == null ||
             review.sessionId != signing.sessionId || review.transactionId != signing.transactionId) {
@@ -267,8 +289,14 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
         }
         val started = generation
         val observer = transactionObserver(review, started)
-        update { it.copy(page = HostPage.SIGNING, cardWaitingForTap = false,
-            signProgress = null, signReason = null, signedPsbt = null, error = null) }
+        update {
+            it.copy(
+                page = HostPage.SIGNING,
+                cardSession = it.cardSession.copy(waitingForTap = false),
+                transaction = it.transaction.copy(signProgress = null, signReason = null, signedPsbt = null),
+                error = null,
+            )
+        }
         submitCardFlow(
             attemptToken,
             cleanup = { pin?.cancel() },
@@ -280,22 +308,35 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                 if (status == null || status.state == SignState.REJECTED || status.state == SignState.CLOSED) {
                     pendingCardSigning = null
                     cardReturnPage = null
-                    update { it.copy(page = HostPage.REJECTED, review = null,
-                        reviewConfirmed = false,
-                        cardSessionPin = sessionPin,
-                        rejection = RejectionView("signing_rejected",
-                            if (failure is SessionException.CardWalletMismatch)
-                                hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
-                            else status?.reason ?: "本次签名已结束，请重新导入交易。")) }
+                    update {
+                        it.copy(
+                            page = HostPage.REJECTED,
+                            transaction = it.transaction.copy(
+                                review = null,
+                                reviewConfirmed = false,
+                                rejection = RejectionView("signing_rejected",
+                                    if (failure is SessionException.CardWalletMismatch)
+                                        hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
+                                    else status?.reason ?: "本次签名已结束，请重新导入交易。"),
+                            ),
+                            cardSession = it.cardSession.copy(sessionPin = sessionPin),
+                        )
+                    }
                 } else {
-                    update { it.copy(page = HostPage.CARD_REAUTHORIZE,
-                        cardWaitingForTap = false,
-                        cardSessionPin = sessionPin,
-                        cardMessage = if (sessionPin) {
-                            "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
-                        } else {
-                            "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
-                        }) }
+                    update {
+                        it.copy(
+                            page = HostPage.CARD_REAUTHORIZE,
+                            cardSession = it.cardSession.copy(
+                                waitingForTap = false,
+                                sessionPin = sessionPin,
+                                message = if (sessionPin) {
+                                    "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
+                                } else {
+                                    "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
+                                },
+                            ),
+                        )
+                    }
                 }
             },
             work = {
@@ -314,7 +355,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
         ) { (result, sessionPin) ->
             pendingCardSigning = null
             cardReturnPage = null
-            update { it.copy(cardSessionPin = sessionPin) }
+            update { it.copy(cardSession = it.cardSession.copy(sessionPin = sessionPin)) }
             applyTransactionSigningResult(result)
         }
         return
@@ -350,46 +391,54 @@ private fun SessionController.installCardTap(currentWallet: WalletSession, chann
 }
 
 private fun SessionController.forgetSessionPinUnlessKept(currentWallet: WalletSession) {
-    if (!cardSessionPinRetained(currentWallet)) update { it.copy(cardSessionPin = false) }
+    if (!cardSessionPinRetained(currentWallet)) update { it.copy(cardSession = it.cardSession.copy(sessionPin = false)) }
 }
 
 internal fun SessionController.waitForCardWithSessionPinImpl() {
     checkOwner()
-    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || !state.value.cardMode ||
-        !state.value.cardSessionPin || state.value.cardWaitingForTap ||
+    val cs = state.value.cardSession
+    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || !cs.cardMode ||
+        !cs.sessionPin || cs.waitingForTap ||
         (pendingCardAccount == null && pendingCardSigning == null)) return
     clearPendingCardPin()
     val token = cardAttemptGate.begin()
-    update { it.copy(cardWaitingForTap = true, cardMessage = null, cardAttemptToken = token, error = null) }
+    update {
+        it.copy(
+            cardSession = it.cardSession.copy(waitingForTap = true, message = null, attemptToken = token),
+            error = null,
+        )
+    }
 }
 
 internal fun SessionController.cancelCardIdentityFlowImpl() {
     checkOwner()
     val current = state.value
+    val cs = current.cardSession
     val awaitingAccount = current.page == HostPage.ACCOUNT &&
         current.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
     if ((current.page !in SessionController.cardPages && !awaitingAccount) || accountCancelPending) return
     val cancelPage = when {
         keycardVerifyOnly -> keycardVerifyReturn
-        current.cardAutoDetect || keycardVerifyReturn == HostPage.HOME -> HostPage.HOME
+        cs.autoDetect || keycardVerifyReturn == HostPage.HOME -> HostPage.HOME
         else -> HostPage.CARD_ACTIONS
     }
     clearCardIdentityFlow()
-    val cardWalletActive = state.value.cardMode && wallet != null
+    val cardWalletActive = cs.cardMode && wallet != null
     if (!cardWalletActive) {
         nativeSessionStarted = false
         sessionNetwork = null
         cardIdentity = null
-        update { it.copy(page = cancelPage, cardMessage = null, cardWaitingForTap = false,
-            cardAutoDetect = false, cardBlankGuide = null, cardProbeFailed = false,
-            cardFingerprintPreview = null, cardWalletReference = null, cardTargetAccount = null, cardIdentityKey = null,
-            keycardIdentityStatus = null, satochipIdentityStatus = null, satochipFirstUseFallback = false,
-            canRegisterCardOnFingerprint = false, cardRegisteredNotice = false,
-            keycardPinAllowed = false, keycardCanAcceptRisk = false, keycardRecovering = false,
-            keycardVerifiedKey = null, keycardMatchedRecord = null,
-            keycardVerifyOnly = false,
-            cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
-            error = null, busy = false) }
+        update {
+            it.copy(
+                page = cancelPage,
+                cardSession = CardSessionUiState(
+                    attemptToken = cardAttemptGate.invalidate(),
+                    pinRevision = it.cardSession.pinRevision + 1,
+                ),
+                error = null,
+                busy = false,
+            )
+        }
         if (cancelPage == HostPage.KEYCARD_REGISTRY) showKeycardRegistry()
         return
     }
@@ -402,8 +451,16 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
         pendingCardAccount = null
         pendingCardAccountType = null
         cardReturnPage = null
-        update { it.copy(cardWaitingForTap = false, cardAttemptToken = cardAttemptGate.invalidate(),
-            cardPinRevision = it.cardPinRevision + 1, error = null) }
+        update {
+            it.copy(
+                cardSession = it.cardSession.copy(
+                    waitingForTap = false,
+                    attemptToken = cardAttemptGate.invalidate(),
+                    pinRevision = it.cardSession.pinRevision + 1,
+                ),
+                error = null,
+            )
+        }
         scope.launch {
             val unchanged = try {
                 operations.withLock {
@@ -422,8 +479,18 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
                 if (!unchanged) {
                     try { onAccountRestartRequired() } finally { endSession() }
                 } else {
-                    update { it.copy(page = returnPage, busy = false, cardMessage = null,
-                        cardWaitingForTap = false, cardTargetAccount = null, error = null) }
+                    update {
+                        it.copy(
+                            page = returnPage,
+                            busy = false,
+                            cardSession = it.cardSession.copy(
+                                message = null,
+                                waitingForTap = false,
+                                targetAccount = null,
+                            ),
+                            error = null,
+                        )
+                    }
                 }
             }
         }
@@ -440,11 +507,21 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
         pendingCardAccountType = null
         pendingCardSigning = null
         cardReturnPage = null
-        update { it.copy(busy = true, cardMessage = null, cardWaitingForTap = false,
-            cardFingerprintPreview = null, cardTargetAccount = null,
-            reviewConfirmed = false,
-            cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
-            error = null) }
+        update {
+            it.copy(
+                busy = true,
+                cardSession = it.cardSession.copy(
+                    message = null,
+                    waitingForTap = false,
+                    fingerprintPreview = null,
+                    targetAccount = null,
+                    attemptToken = cardAttemptGate.invalidate(),
+                    pinRevision = it.cardSession.pinRevision + 1,
+                ),
+                transaction = it.transaction.copy(reviewConfirmed = false),
+                error = null,
+            )
+        }
         scope.launch {
             val (status, sessionPin) = try {
                 operations.withLock {
@@ -466,17 +543,46 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
             }
             if (!closing && generation == started) {
                 when (status?.state) {
-                    SignState.INTERRUPTED -> update { it.copy(page = HostPage.INTERRUPTED,
-                        signProgress = status.progress, signReason = status.reason,
-                        cardSessionPin = sessionPin, reviewConfirmed = false, busy = false) }
-                    SignState.REJECTED -> update { it.copy(page = HostPage.REJECTED,
-                        review = null, cardSessionPin = false, reviewConfirmed = false,
-                        rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
-                        busy = false) }
-                    SignState.REVIEW -> update { it.copy(page = HostPage.REVIEW,
-                        cardSessionPin = false, reviewConfirmed = false, busy = false) }
-                    else -> update { it.copy(page = returnPage,
-                        cardSessionPin = sessionPin, reviewConfirmed = false, busy = false) }
+                    SignState.INTERRUPTED -> update {
+                        it.copy(
+                            page = HostPage.INTERRUPTED,
+                            transaction = it.transaction.copy(
+                                signProgress = status.progress,
+                                signReason = status.reason,
+                                reviewConfirmed = false,
+                            ),
+                            cardSession = it.cardSession.copy(sessionPin = sessionPin),
+                            busy = false,
+                        )
+                    }
+                    SignState.REJECTED -> update {
+                        it.copy(
+                            page = HostPage.REJECTED,
+                            transaction = it.transaction.copy(
+                                review = null,
+                                reviewConfirmed = false,
+                                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                            ),
+                            cardSession = it.cardSession.copy(sessionPin = false),
+                            busy = false,
+                        )
+                    }
+                    SignState.REVIEW -> update {
+                        it.copy(
+                            page = HostPage.REVIEW,
+                            transaction = it.transaction.copy(reviewConfirmed = false),
+                            cardSession = it.cardSession.copy(sessionPin = false),
+                            busy = false,
+                        )
+                    }
+                    else -> update {
+                        it.copy(
+                            page = returnPage,
+                            transaction = it.transaction.copy(reviewConfirmed = false),
+                            cardSession = it.cardSession.copy(sessionPin = sessionPin),
+                            busy = false,
+                        )
+                    }
                 }
             }
         }
@@ -488,12 +594,21 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
     pendingCardAccountType = null
     pendingCardSigning = null
     cardReturnPage = null
-    update { it.copy(page = returnPage, cardMessage = null, cardWaitingForTap = false,
-        cardFingerprintPreview = null,
-        cardTargetAccount = null,
-        cardIdentityKey = it.cardIdentityKey,
-        cardAttemptToken = cardAttemptGate.invalidate(), cardPinRevision = it.cardPinRevision + 1,
-        error = null, busy = false) }
+    update {
+        it.copy(
+            page = returnPage,
+            cardSession = it.cardSession.copy(
+                message = null,
+                waitingForTap = false,
+                fingerprintPreview = null,
+                targetAccount = null,
+                attemptToken = cardAttemptGate.invalidate(),
+                pinRevision = it.cardSession.pinRevision + 1,
+            ),
+            error = null,
+            busy = false,
+        )
+    }
 }
 
 internal fun SessionController.onCardAttemptCancelledImpl() {
@@ -501,8 +616,16 @@ internal fun SessionController.onCardAttemptCancelledImpl() {
     clearPendingCardPin()
     if (state.value.page == HostPage.CARD_IDENTIFY && state.value.cardIdentify?.waitingForTap == true) {
         val token = cardAttemptGate.invalidate()
-        update { it.copy(busy = false, cardIdentify = state.value.cardIdentify?.copy(waitingForTap = false,
-            tapToken = token, notice = "贴卡未完成，请重新贴卡或手动选择版本。")) }
+        update {
+            it.copy(
+                busy = false,
+                cardIdentify = state.value.cardIdentify?.copy(
+                    waitingForTap = false,
+                    tapToken = token,
+                    notice = "贴卡未完成，请重新贴卡或手动选择版本。",
+                ),
+            )
+        }
         return
     }
     if (state.value.page == HostPage.CARD_INIT) cardInit.onTapCancelled()
@@ -510,27 +633,52 @@ internal fun SessionController.onCardAttemptCancelledImpl() {
     if (state.value.page == HostPage.KEYCARD_SETUP) activeKeycardSetup?.onTapCancelled()
     if (state.value.page == HostPage.KEYCARD_CREDENTIALS) activeKeycardCredentials?.onTapCancelled()
     if (state.value.page == HostPage.CARD_PIN_MANAGE) activeCardPinManage?.onTapCancelled()
-    if (state.value.page == HostPage.CARD_FIRST_TAP && state.value.cardWaitingForTap && !state.value.satochipFirstUseFallback) {
-        val autoDetect = state.value.cardAutoDetect
+    val cs = state.value.cardSession
+    if (state.value.page == HostPage.CARD_FIRST_TAP && cs.waitingForTap && !cs.satochipFirstUseFallback) {
+        val autoDetect = cs.autoDetect
         clearKeycardProbe()
         cancelCardTapAttempt()
-        update { it.copy(keycardPinAllowed = false, keycardIdentityStatus = null, satochipIdentityStatus = null,
-            keycardCanAcceptRisk = false, cardProbeFailed = autoDetect,
-            cardMessage = if (autoDetect) "贴卡未完成，请重新贴卡或手动选择卡型。" else "贴卡未完成，请返回后重试。", busy = false) }
+        update {
+            it.copy(
+                cardSession = it.cardSession.copy(
+                    pinAllowed = false,
+                    keycardIdentityStatus = null,
+                    satochipIdentityStatus = null,
+                    canAcceptRisk = false,
+                    probeFailed = autoDetect,
+                    message = if (autoDetect) "贴卡未完成，请重新贴卡或手动选择卡型。" else "贴卡未完成，请返回后重试。",
+                ),
+                busy = false,
+            )
+        }
         return
     }
-    if (state.value.page in SessionController.cardPages && state.value.cardWaitingForTap) {
+    if (state.value.page in SessionController.cardPages && cs.waitingForTap) {
         val token = cardAttemptGate.invalidate()
-        update { it.copy(cardWaitingForTap = false, cardAttemptToken = token,
-            cardPinRevision = it.cardPinRevision + 1) }
+        update {
+            it.copy(
+                cardSession = it.cardSession.copy(
+                    waitingForTap = false,
+                    attemptToken = token,
+                    pinRevision = it.cardSession.pinRevision + 1,
+                ),
+            )
+        }
     }
 }
 
 internal fun SessionController.cancelCardTapAttempt() {
     val token = cardAttemptGate.invalidate()
     clearPendingCardPin()
-    update { it.copy(cardWaitingForTap = false, cardAttemptToken = token,
-        cardPinRevision = it.cardPinRevision + 1) }
+    update {
+        it.copy(
+            cardSession = it.cardSession.copy(
+                waitingForTap = false,
+                attemptToken = token,
+                pinRevision = it.cardSession.pinRevision + 1,
+            ),
+        )
+    }
 }
 
 internal fun SessionController.clearCardIdentityFlow() {

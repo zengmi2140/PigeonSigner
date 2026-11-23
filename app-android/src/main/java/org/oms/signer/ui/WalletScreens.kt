@@ -117,7 +117,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             ) {
                 Text("钱包指纹", Modifier.weight(1f), color = Color(0xffb7c2d2), fontSize = 12.sp)
                 Text(
-                    if (state.cardMode) cardSessionLabel(session.selectedCardModel) else if (state.savedProfile) "已保存钱包" else "临时使用",
+                    if (state.cardSession.cardMode) cardSessionLabel(session.selectedCardModel) else if (state.savedProfile) "已保存钱包" else "临时使用",
                     Modifier.weight(1f),
                     color = Color(0xffb7c2d2),
                     fontSize = 12.sp,
@@ -193,9 +193,9 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     val selectedAccount = if (legacy) 0u else account
     val changed = selectedAccount != initialAccount || kind != initialType
     val fromCardTap = state.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
-    val matchedCard = state.keycardMatchedRecord
+    val matchedCard = state.cardSession.matchedRecord
     Page(spacing = 8.dp, head = if (fromCardTap) ({ CardTapStepProgress(2) }) else null, foot = {
-        Primary(if (firstSelection) "继续" else if (state.cardMode && changed) "应用并贴卡" else "应用",
+        Primary(if (firstSelection) "继续" else if (state.cardSession.cardMode && changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
         if (fromCardTap && matchedCard != null) {
@@ -296,7 +296,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 }
             }
         }
-        if (state.cardMode && !firstSelection) {
+        if (state.cardSession.cardMode && !firstSelection) {
             Spacer(Modifier.height(6.dp))
             Tiny("卡片钱包更改账户需要重新贴卡；本次已验证过 PIN 码时无需重输。")
         }
@@ -433,28 +433,28 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
 
 @Composable internal fun AddressListScreen(state: HostState, session: SessionController, visible: Boolean) {
     val wallet = state.wallet ?: return
-    val first = state.addressPage * SessionController.ADDRESS_PAGE_SIZE
+    val first = state.addressBook.page * SessionController.ADDRESS_PAGE_SIZE
     Box(Modifier.fillMaxSize()) {
         Page(spacing = 6.dp, foot = {
             Primary("扫描核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
         }) {
             AddressListContent(
-                chain = state.addressChain,
-                page = state.addressPage,
-                rows = state.addressRows,
+                chain = state.addressBook.chain,
+                page = state.addressBook.page,
+                rows = state.addressBook.rows,
                 pageSize = SessionController.ADDRESS_PAGE_SIZE,
                 pageCount = SessionController.ADDRESS_PAGES,
                 enabled = !state.busy,
                 onChainChange = { session.showAddressPage(it, 0) },
-                onPageChange = { session.showAddressPage(state.addressChain, it) },
+                onPageChange = { session.showAddressPage(state.addressBook.chain, it) },
                 onShowQr = { session.showAddressQr(it.toUInt()) },
             )
         }
-        val shown = state.addressQr
-        val address = shown?.let { state.addressRows.getOrNull(it.toInt() - first) }
+        val shown = state.addressBook.qrIndex
+        val address = shown?.let { state.addressBook.rows.getOrNull(it.toInt() - first) }
         if (shown != null && address != null) {
             AddressQrSheet(
-                chain = state.addressChain,
+                chain = state.addressBook.chain,
                 index = shown.toInt(),
                 address = address,
                 derivationPath = wallet.path,
@@ -466,7 +466,7 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
 }
 
 @Composable internal fun AddressResultScreen(state: HostState, session: SessionController) {
-    val lookup = state.addressLookup
+    val lookup = state.addressBook.lookup
     val wallet = state.wallet
     Page(foot = {
         Primary("再扫一个", enabled = !state.busy, onClick = session::showAddressScanner)

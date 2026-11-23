@@ -70,7 +70,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         ui.seek("不使用密码短语（推荐大多数用户）")
         ui.seek("输入密码短语（高级用户）")
     }
-    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE, passphraseLength = 3, passphraseReviewing = true), "refinement-passphrase-review") {
+    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE, seedDraft = original.seedDraft.copy(passphraseLength = 3, passphraseReviewing = true)), "refinement-passphrase-review") {
         ui.seek("确认并继续")
         ui.seek("返回修改")
         ui.seek("密码短语已显示，请在屏幕上核对")
@@ -91,7 +91,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
             ui.seek("返回修改")
             UiSnapshots.capture(test, "refinement-passphrase-confirm-public-fixture")
             ui.click("返回修改")
-            test.runOnMainSync { check(!host.state.value.passphraseReviewing && host.state.value.passphraseLength == 5) }
+            test.runOnMainSync { check(!host.state.value.seedDraft.passphraseReviewing && host.state.value.seedDraft.passphraseLength == 5) }
             ui.click("清空")
             ui.seek("显示密码短语")
             test.runOnMainSync { host.typeScalar(0x42) }

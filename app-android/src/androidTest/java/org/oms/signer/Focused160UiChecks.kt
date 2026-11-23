@@ -72,26 +72,26 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         ui.click("输入助记词")
         ui.await { host.state.value.page == HostPage.WORDS && !host.state.value.busy }
         ui.click("24 词")
-        ui.await { host.state.value.targetWords == 24 && !host.state.value.busy }
+        ui.await { host.state.value.seedDraft.targetWords == 24 && !host.state.value.busy }
         ui.seek("第 24 词，未输入")
         ui.onScreen("字母 q")
         ui.click("12 词")
-        ui.await { host.state.value.targetWords == 12 && !host.state.value.busy }
+        ui.await { host.state.value.seedDraft.targetWords == 12 && !host.state.value.busy }
         ui.seek("第 12 词，未输入")
         repeat(12) { index ->
             ui.click("字母 a")
             ui.click("字母 b")
             ui.click("选择候选 1 · 第 ${index + 1} 词 · 2 个字母")
-            ui.await { host.state.value.wordCount == index + 1 && !host.state.value.busy }
+            ui.await { host.state.value.seedDraft.wordCount == index + 1 && !host.state.value.busy }
         }
         ui.click("确认并校验")
-        ui.await { host.state.value.wordsRejected && host.state.value.wordCount == 12 && !host.state.value.busy }
+        ui.await { host.state.value.seedDraft.wordsRejected && host.state.value.seedDraft.wordCount == 12 && !host.state.value.busy }
         ui.seek("助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。")
         ui.click("第 12 词，已输入，点按修改")
-        ui.await { host.state.value.editingWord == 11 }
+        ui.await { host.state.value.seedDraft.editingWord == 11 }
         for (letter in "abou") ui.click("字母 $letter")
         ui.click("选择候选 1 · 第 12 词 · 4 个字母")
-        ui.await { host.state.value.editingWord == null && host.state.value.wordCount == 12 && !host.state.value.busy }
+        ui.await { host.state.value.seedDraft.editingWord == null && host.state.value.seedDraft.wordCount == 12 && !host.state.value.busy }
         ui.click("确认并校验")
         ui.await { host.state.value.page == HostPage.PASSPHRASE_CHOICE && !host.state.value.busy }
     } else {
@@ -123,7 +123,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         UiSnapshots.capture(test, "160-review-before-slide")
         dragReviewSlider(test, bounds, 0.45f)
         SystemClock.sleep(400)
-        check(host.state.value.page == HostPage.REVIEW && !host.state.value.reviewConfirmed) {
+        check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed) {
             "a partial slide confirmed the transaction"
         }
         UiSnapshots.capture(test, "160-review-after-partial-slide")

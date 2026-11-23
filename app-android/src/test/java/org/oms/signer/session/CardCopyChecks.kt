@@ -108,10 +108,10 @@ fun main() {
     check(cardEntryMessage(NfcAvailability.ENABLED, CardModel.SATOCHIP_V0_16) == null)
 
     // Exit wording is decoupled by whether a mnemonic/seed is held in memory.
-    val seedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardMode = false))
+    val seedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = false)))
     check(seedWalletExit.kind == SessionExitKind.SEED_IN_MEMORY && seedWalletExit.topBarLabel == "清空并退出" &&
         seedWalletExit.sheetBody.contains("清空内存中的助记词"))
-    val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardMode = true))
+    val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = true)))
     check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "退出钱包" &&
         !cardWalletExit.sheetTitle.contains("清空内存") && !cardWalletExit.sheetBody.contains("清空内存") &&
         cardWalletExit.sheetBody.contains("卡片内的钱包不受影响"))
@@ -125,12 +125,12 @@ fun main() {
     // SeedOnDemand profile: public pages show "退出钱包" without claiming seed is in memory;
     // secret-entry/signing pages show "清空并退出".
     for (publicPage in listOf(HostPage.WALLET, HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.SIGNED_QR)) {
-        val exit = sessionExitCopy(HostState(page = publicPage, cardMode = false, savedProfile = true, seedOnDemandSigning = false))
+        val exit = sessionExitCopy(HostState(page = publicPage, cardSession = CardSessionUiState(cardMode = false), savedProfile = true, seedOnDemandSigning = false))
         check(exit.kind == SessionExitKind.PUBLIC_PROFILE && exit.topBarLabel == "退出钱包" &&
             !exit.sheetBody.contains("清空内存") && exit.sheetBody.contains("钱包档案不受影响"))
     }
     for (secretPage in listOf(HostPage.IMPORT, HostPage.SEED_SCAN, HostPage.WORDS, HostPage.PASSPHRASE_CHOICE, HostPage.PASSPHRASE, HostPage.SIGNING)) {
-        val exit = sessionExitCopy(HostState(page = secretPage, cardMode = false, savedProfile = true, seedOnDemandSigning = true))
+        val exit = sessionExitCopy(HostState(page = secretPage, cardSession = CardSessionUiState(cardMode = false), savedProfile = true, seedOnDemandSigning = true))
         check(exit.kind == SessionExitKind.SEED_IN_MEMORY && exit.topBarLabel == "清空并退出")
     }
 

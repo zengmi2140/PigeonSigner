@@ -807,7 +807,7 @@ fun main() = runBlocking {
         preflight.finishStartupRiskSave(true)
         preflight.restoreCardActions(CardModel.KEYCARD4)
         preflight.beginKeycardSetup()
-        check(preflight.state.value.page == HostPage.KEYCARD_REGISTRY && preflight.state.value.keycardRegistryDamaged) {
+        check(preflight.state.value.page == HostPage.KEYCARD_REGISTRY && preflight.state.value.cardRegistry.damaged) {
             "a new identity must not be written when the registry cannot be read"
         }
         check(preflight.state.value.keycardSetup == null)
@@ -873,27 +873,27 @@ fun main() = runBlocking {
         controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
         check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && registry.read().isEmpty())
         controller.confirmCardIdentity()
-        check(!controller.state.value.keycardPinAllowed && registry.read().isEmpty())
+        check(!controller.state.value.cardSession.pinAllowed && registry.read().isEmpty())
         controller.confirmKeycardBackupSource()
-        check(controller.state.value.keycardRecovering && controller.state.value.cardWaitingForTap)
+        check(controller.state.value.cardSession.recovering && controller.state.value.cardSession.waitingForTap)
         val pin = "246810".toByteArray()
         check(!controller.submitCardPin(pin) && pin.all { it == 0.toByte() })
-        controller.authorizeCardFirstUse(card, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(card, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         check(card.instructions == listOf(0xa4, 0x10) && card.closed)
         check(controller.state.value.page == HostPage.KEYCARD_REGISTRY)
         check(registry.read().single().key.contentEquals(card.identity))
-        check(controller.state.value.keycardRecords.single().key.contentEquals(card.identity))
+        check(controller.state.value.cardRegistry.records.single().key.contentEquals(card.identity))
         controller.showKeycardDetail(card.identity)
         check(controller.state.value.page == HostPage.KEYCARD_DETAIL)
         controller.showKeycardRegistry()
         controller.backFromKeycardRegistry()
         controller.beginKeycardSign()
-        check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardWaitingForTap)
+        check(controller.state.value.page == HostPage.CARD_FIRST_TAP && controller.state.value.cardSession.waitingForTap)
         val signProbe = VectorCard(testKey)
-        controller.authorizeCardFirstUse(signProbe, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(signProbe, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(controller.state.value.keycardIdentityStatus ==
+        check(controller.state.value.cardSession.keycardIdentityStatus ==
             org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED)
         controller.confirmCardIdentity()
         check(controller.state.value.page == HostPage.ACCOUNT)
@@ -901,17 +901,17 @@ fun main() = runBlocking {
         check(controller.state.value.page == HostPage.CARD_ACTIONS)
         controller.beginKeycardSign()
         val accountProbe = VectorCard(testKey)
-        controller.authorizeCardFirstUse(accountProbe, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(accountProbe, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         controller.confirmCardIdentity()
         controller.applyAccountSelection(3u, org.oms.signer.bindings.AccountType.P2WSH)
         check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
-        check(controller.state.value.accountSelection == null && controller.state.value.keycardPinAllowed)
+        check(controller.state.value.accountSelection == null && controller.state.value.cardSession.pinAllowed)
         controller.cancelCardIdentityFlow()
         controller.showKeycardRegistry()
         controller.showKeycardDetail(card.identity)
         controller.showKeycardBackup()
-        check(controller.state.value.keycardBackupText == recoveryBackup)
+        check(controller.state.value.cardRegistry.backupText == recoveryBackup)
         controller.showKeycardRegistry()
         registry.delete(card.identity)
         controller.showKeycardRegistry()
@@ -919,11 +919,11 @@ fun main() = runBlocking {
         controller.publicScanResult(PublicScanResult.Address(backup))
         controller.confirmKeycardBackupSource()
         val wrongCard = VectorCard(testKey)
-        controller.authorizeCardFirstUse(wrongCard, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(wrongCard, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(registry.read().isEmpty() && controller.state.value.keycardRecovering)
-        check(!controller.state.value.keycardPinAllowed && wrongCard.instructions == listOf(0xa4, 0x10))
-        val cancelledAttempt = controller.state.value.cardAttemptToken
+        check(registry.read().isEmpty() && controller.state.value.cardSession.recovering)
+        check(!controller.state.value.cardSession.pinAllowed && wrongCard.instructions == listOf(0xa4, 0x10))
+        val cancelledAttempt = controller.state.value.cardSession.attemptToken
         controller.cancelCardIdentityFlow()
         val late = VectorCard(testKey)
         controller.authorizeCardFirstUse(late, cancelledAttempt)
@@ -937,31 +937,31 @@ fun main() = runBlocking {
         controller.confirmKeycardBackupSource()
         file.failWrite = true
         val writeFailureCard = VectorCard(testKey)
-        controller.authorizeCardFirstUse(writeFailureCard, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(writeFailureCard, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(controller.state.value.page == HostPage.KEYCARD_REGISTRY && controller.state.value.keycardRegistryError != null)
+        check(controller.state.value.page == HostPage.KEYCARD_REGISTRY && controller.state.value.cardRegistry.error != null)
         file.failWrite = false
         check(registry.read().isEmpty())
         check(writeFailureCard.instructions == listOf(0xa4, 0x10))
         file.bytes = byteArrayOf(1, 2, 3)
         controller.showKeycardRegistry()
-        check(controller.state.value.keycardRegistryDamaged)
+        check(controller.state.value.cardRegistry.damaged)
         controller.confirmKeycardRegistryReset()
         check(runCatching { registry.read() }.isFailure)
         controller.requestKeycardRegistryReset()
         controller.confirmKeycardRegistryReset()
-        check(registry.read().isEmpty() && !controller.state.value.keycardRegistryDamaged)
+        check(registry.read().isEmpty() && !controller.state.value.cardRegistry.damaged)
 
         controller.backFromKeycardRegistry()
         suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         suspend fun probeUnknown(): Long {
             controller.beginKeycardSign()
-            val token = controller.state.value.cardAttemptToken
+            val token = controller.state.value.cardSession.attemptToken
             val probe = VectorCard(testKey)
             controller.authorizeCardFirstUse(probe, token)
             idle()
             check(probe.instructions == listOf(0xa4, 0x10) && probe.closed)
-            check(controller.state.value.keycardCanAcceptRisk && !controller.state.value.keycardPinAllowed)
+            check(controller.state.value.cardSession.canAcceptRisk && !controller.state.value.cardSession.pinAllowed)
             return token
         }
         probeUnknown()
@@ -971,9 +971,9 @@ fun main() = runBlocking {
         controller.acceptUnknownCardRisk()
         check(controller.state.value.page == HostPage.ACCOUNT)
         controller.applyAccountSelection(0u, org.oms.signer.bindings.AccountType.P2WPKH)
-        check(controller.state.value.keycardPinAllowed)
+        check(controller.state.value.cardSession.pinAllowed)
         check(controller.submitCardPin("246810".toByteArray()))
-        val cancelledToken = controller.state.value.cardAttemptToken
+        val cancelledToken = controller.state.value.cardSession.attemptToken
         controller.cancelCardIdentityFlow()
         val cancelled = VectorCard(testKey)
         controller.authorizeCardFirstUse(cancelled, cancelledToken)
@@ -987,12 +987,12 @@ fun main() = runBlocking {
         controller.authorizeCardFirstUse(stale, probeToken)
         check(stale.instructions.isEmpty() && stale.closed)
         val corrupt = VectorCard(testKey, corruptPinResponse = true)
-        controller.authorizeCardFirstUse(corrupt, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(corrupt, controller.state.value.cardSession.attemptToken)
         idle()
         check(corrupt.instructions == listOf(0xa4, 0x10, 0x18) && corrupt.closed)
         check(controller.state.value.error == HostError.CARD_SECURITY_FAILURE)
-        check(!controller.state.value.keycardPinAllowed && !controller.state.value.keycardCanAcceptRisk)
-        check(controller.state.value.wallet == null && controller.state.value.signProgress == null)
+        check(!controller.state.value.cardSession.pinAllowed && !controller.state.value.cardSession.canAcceptRisk)
+        check(controller.state.value.wallet == null && controller.state.value.transaction.signProgress == null)
         check(registry.read().isEmpty())
     } finally {
         testKey.delete()
@@ -1080,7 +1080,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     check(auth.requests.size == 1 && registry.readAll().single().label == "备用 Satochip") {
         "cancelled device auth must block rename"
     }
-    check(controller.state.value.keycardRegistryError != null)
+    check(controller.state.value.cardRegistry.error != null)
 
     auth.nextResult = DeviceAuthResult.UNAVAILABLE
     controller.deleteKeycardRecord()
@@ -1091,7 +1091,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     auth.nextResult = DeviceAuthResult.AUTHENTICATED
     controller.renameKeycardRecord("已认证新名称")
     check(auth.requests.size == 3 && registry.readAll().single().label == "已认证新名称")
-    check(controller.state.value.keycardSelected?.label == "已认证新名称")
+    check(controller.state.value.cardRegistry.selected?.label == "已认证新名称")
 
     controller.deleteKeycardRecord()
     check(auth.requests.size == 4 && registry.readAll().isEmpty())
@@ -1100,7 +1100,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     // Damaged registry reset also requires device credential authentication.
     file.bytes = byteArrayOf(3, 0, 1, 9, 9)
     controller.showKeycardRegistry()
-    check(controller.state.value.keycardRegistryDamaged)
+    check(controller.state.value.cardRegistry.damaged)
     controller.requestKeycardRegistryReset()
     auth.nextResult = DeviceAuthResult.CANCELLED
     controller.confirmKeycardRegistryReset()
@@ -1110,7 +1110,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     controller.requestKeycardRegistryReset()
     auth.nextResult = DeviceAuthResult.AUTHENTICATED
     controller.confirmKeycardRegistryReset()
-    check(auth.requests.size == 6 && registry.readAll().isEmpty() && !controller.state.value.keycardRegistryDamaged)
+    check(auth.requests.size == 6 && registry.readAll().isEmpty() && !controller.state.value.cardRegistry.damaged)
 
     // KeycardSetupFlow registration gate: CANCELLED refuses write; AUTHENTICATED saves custom label.
     val setupJournal = MemorySetupJournal()
@@ -1150,14 +1150,14 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
         controller.showKeycardRegistry()
         controller.showKeycardBackupScanner()
         controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
-        check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && controller.state.value.keycardRecoveryLabel == "Keycard #1")
+        check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && controller.state.value.cardRegistry.recoveryLabel == "Keycard #1")
         controller.confirmKeycardBackupSource("异地备份卡")
-        controller.authorizeCardFirstUse(recoveryCard, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(recoveryCard, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         check(auth.requests.size == 7 && registry.readAll().isEmpty()) {
             "cancelled device auth must refuse saving a recovered card backup"
         }
-        check(controller.state.value.keycardRegistryError != null)
+        check(controller.state.value.cardRegistry.error != null)
 
         auth.nextResult = DeviceAuthResult.AUTHENTICATED
         val recoveryCard2 = VectorCard(recoveryKeyFile)
@@ -1165,7 +1165,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
         controller.showKeycardBackupScanner()
         controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
         controller.confirmKeycardBackupSource("异地备份卡")
-        controller.authorizeCardFirstUse(recoveryCard2, controller.state.value.cardAttemptToken)
+        controller.authorizeCardFirstUse(recoveryCard2, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
         check(auth.requests.size == 8 && registry.readAll().single().label == "异地备份卡") {
             "authenticated device credential must save recovered card with custom label"

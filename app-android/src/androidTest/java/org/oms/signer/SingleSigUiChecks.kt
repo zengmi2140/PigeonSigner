@@ -70,14 +70,14 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
     ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}
     ui.click("收款地址");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ADDRESS}
-    check(host.state.value.addressRows.subList(0,3)==java.util.Arrays.asList(*golden(0).receive))
+    check(host.state.value.addressBook.rows.subList(0,3)==java.util.Arrays.asList(*golden(0).receive))
     UiSnapshots.capture(test,"issue69-$name-receive")
-    ui.click("找零地址");ui.await{!host.state.value.busy && host.state.value.addressChain==AddressChain.CHANGE}
-    check(host.state.value.addressRows.subList(0,3)==java.util.Arrays.asList(*golden(0).change))
+    ui.click("找零地址");ui.await{!host.state.value.busy && host.state.value.addressBook.chain==AddressChain.CHANGE}
+    check(host.state.value.addressBook.rows.subList(0,3)==java.util.Arrays.asList(*golden(0).change))
     ui.click("扫描核验地址");ui.await{host.state.value.page==HostPage.ADDRESS_SCAN}
     test.runOnMainSync{host.publicScanResult(PublicScanResult.Address(golden(0).change[2]))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.ADDRESS_RESULT}
-    val found=checkNotNull(host.state.value.addressLookup?.match)
+    val found=checkNotNull(host.state.value.addressBook.lookup?.match)
     check(found.index==2u && found.chain==AddressChain.CHANGE)
     UiSnapshots.capture(test,"issue69-$name-address-result")
     ui.click("返回地址列表");ui.click("返回");ui.await{host.state.value.page==HostPage.WALLET}
@@ -85,14 +85,14 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     val payload=ByteArray(source.available());try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
     test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(payload))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
-    checkNotNull(host.state.value.review)
+    checkNotNull(host.state.value.transaction.review)
     UiSnapshots.capture(test,"issue69-$name-review")
     ui.scrollToBottom();ui.click("确认并签名")
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR}
-    val progress=checkNotNull(host.state.value.signProgress)
+    val progress=checkNotNull(host.state.value.transaction.signProgress)
     check(progress.completed==3u && progress.total==3u)
     ui.seek("电脑扫不出？调节二维码密度与速度 ⌄");ui.onScreen("签名交易二维码");UiSnapshots.capture(test,"issue69-$name-signed")
-    val signed=checkNotNull(host.state.value.signedPsbt)
+    val signed=checkNotNull(host.state.value.transaction.signedPsbt)
     test.sendStatus(1,Bundle().apply{putString("signed_single_sig",android.util.Base64.encodeToString(signed,android.util.Base64.NO_WRAP));putString("single_sig_case",name)})
     val encoder=UrEncoder("crypto-psbt",cborBytes(signed),30)
     val decoder=org.oms.signer.camera.PublicQrScanner()
@@ -109,11 +109,11 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     ui.click("完成");ui.await{host.state.value.page==HostPage.WALLET}
     ui.click("账户设置");ui.click("修改 ⌄");ui.click("账户编号加一");ui.click("应用")
     ui.await{!host.state.value.busy && host.state.value.wallet?.account?.toInt()==1 && host.state.value.page==HostPage.WALLET}
-    check(host.state.value.wallet?.accountType==kind && host.state.value.review==null && host.state.value.signedPsbt==null)
+    check(host.state.value.wallet?.accountType==kind && host.state.value.transaction.review==null && host.state.value.transaction.signedPsbt==null)
     ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
     check(host.state.value.accountExport?.text==golden(1).text)
     ui.click("完成")
-    check(host.state.value.page==HostPage.WALLET && host.state.value.signedPsbt==null)
+    check(host.state.value.page==HostPage.WALLET && host.state.value.transaction.signedPsbt==null)
     ui.click("账户设置")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)

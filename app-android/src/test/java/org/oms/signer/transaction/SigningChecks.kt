@@ -31,16 +31,16 @@ fun main()=runBlocking {
             host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()
         }
         scan()
-        val first=checkNotNull(host.state.value.review)
+        val first=checkNotNull(host.state.value.transaction.review)
         host.startSigning(first.sessionId,first.transactionId)
         check(host.state.value.page==HostPage.REVIEW) {"unsigned approval bypass"}
         host.confirmAndSign(first.sessionId,first.transactionId+1u);idle()
         check(host.state.value.page==HostPage.REVIEW)
         host.confirmAndSign(first.sessionId,first.transactionId);idle()
         check(host.state.value.page==HostPage.SIGNED_QR)
-        val progress=checkNotNull(host.state.value.signProgress)
+        val progress=checkNotNull(host.state.value.transaction.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(name=="review")1 else 2)
-        val signed=checkNotNull(host.state.value.signedPsbt)
+        val signed=checkNotNull(host.state.value.transaction.signedPsbt)
         for(density in listOf(10,30,120)) {
             val encoder=UrEncoder("crypto-psbt",cborBytes(signed),density)
             val decoder=URDecoder()
@@ -56,21 +56,21 @@ fun main()=runBlocking {
             encoder.close()
         }
         host.finishTransaction();idle();check(host.state.value.page==HostPage.WALLET)
-        check(host.state.value.signedPsbt==null && host.state.value.signProgress==null)
-        scan();val combined=checkNotNull(host.state.value.review)
+        check(host.state.value.transaction.signedPsbt==null && host.state.value.transaction.signProgress==null)
+        scan();val combined=checkNotNull(host.state.value.transaction.review)
         host.confirmAndSign(combined.sessionId,combined.transactionId+1u);idle()
-        check(host.state.value.page==HostPage.REVIEW && !host.state.value.reviewConfirmed) {"stale one-step approval accepted"}
+        check(host.state.value.page==HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed) {"stale one-step approval accepted"}
         host.confirmAndSign(combined.sessionId,combined.transactionId);idle()
-        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.signProgress?.let{it.completed==it.total}==true)
+        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.transaction.signProgress?.let{it.completed==it.total}==true)
         host.finishTransaction();idle();check(host.state.value.page==HostPage.WALLET)
-        scan();val next=checkNotNull(host.state.value.review)
+        scan();val next=checkNotNull(host.state.value.transaction.review)
         check(next.transactionId!=first.transactionId)
         host.startSigning(first.sessionId,first.transactionId)
         check(host.state.value.page==HostPage.REVIEW)
         host.confirmAndSign(next.sessionId,next.transactionId)
         if(name=="review")host.background() else host.endSession()
         withTimeout(10000){while(exits==0)delay(1)}
-        check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.signedPsbt==null)
+        check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.transaction.signedPsbt==null)
     }
     for((kind,label,sighash) in listOf(
         Triple(AccountType.P2PKH,"p2pkh","ALL"),Triple(AccountType.P2SH_P2WPKH,"p2sh-p2wpkh","ALL"),
@@ -84,15 +84,15 @@ fun main()=runBlocking {
         check(host.state.value.wallet?.accountType==kind)
         val bytes=File("build/generated/binding-fixtures/single-sig-$label-3-$sighash.psbt").readBytes()
         host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()
-        val review=checkNotNull(host.state.value.review)
+        val review=checkNotNull(host.state.value.transaction.review)
         host.confirmAndSign(review.sessionId,review.transactionId);idle()
-        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.signProgress?.completed==3u)
-        val signed=checkNotNull(host.state.value.signedPsbt)
+        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.transaction.signProgress?.completed==3u)
+        val signed=checkNotNull(host.state.value.transaction.signedPsbt)
         val encoder=UrEncoder("crypto-psbt",cborBytes(signed),30);val decoder=URDecoder()
         repeat(encoder.partCount*3){if(decoder.result==null)decoder.receivePart(encoder.nextPart())};encoder.close()
         check(decoder.result.ur.cborBytes.contentEquals(cborBytes(signed)))
         host.finishTransaction();idle();host.showAccountSettings();host.changeAccount(1u,AccountType.P2WPKH);idle()
-        check(host.state.value.review==null && host.state.value.signedPsbt==null && host.state.value.wallet?.account==1u)
+        check(host.state.value.transaction.review==null && host.state.value.transaction.signedPsbt==null && host.state.value.wallet?.account==1u)
         host.confirmAndSign(review.sessionId,review.transactionId);idle();check(host.state.value.page==HostPage.WALLET)
         host.endSession();withTimeout(10000){while(exits==0)delay(1)}
     }
@@ -123,7 +123,7 @@ private suspend fun seedOnDemandProfileChecks(dispatcher: CoroutineDispatcher) {
 
         val wallet = checkNotNull(walletField.get(host) as? WalletSession)
         check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.savedProfile &&
-            !host.state.value.cardMode && !host.state.value.seedOnDemandSigning && !wallet.hasActiveSeed()) {
+            !host.state.value.cardSession.cardMode && !host.state.value.seedOnDemandSigning && !wallet.hasActiveSeed()) {
             "openSavedSeedProfile must start zero-secret on PSBT_SCAN for $kind"
         }
 
@@ -134,7 +134,7 @@ private suspend fun seedOnDemandProfileChecks(dispatcher: CoroutineDispatcher) {
         host.showPsbtScanner()
         host.publicScanResult(PublicScanResult.Psbt(psbt)); idle()
         check(host.state.value.page == HostPage.REVIEW && !wallet.hasActiveSeed())
-        val review = checkNotNull(host.state.value.review)
+        val review = checkNotNull(host.state.value.transaction.review)
 
         // Confirm -> enters IMPORT, cancel back to REVIEW without signing.
         host.confirmAndSign(review.sessionId, review.transactionId); idle()
@@ -168,7 +168,7 @@ private suspend fun seedOnDemandProfileChecks(dispatcher: CoroutineDispatcher) {
         check(host.state.value.page == HostPage.PASSPHRASE_CHOICE && host.state.value.error == null)
         host.choosePassphrase(ByteArray(0)); idle()
         check(host.state.value.page == HostPage.SIGNED_QR && !host.state.value.seedOnDemandSigning &&
-            host.state.value.signProgress?.completed == 3u && host.state.value.signedPsbt != null)
+            host.state.value.transaction.signProgress?.completed == 3u && host.state.value.transaction.signedPsbt != null)
         check(!wallet.hasActiveSeed() && entryField.get(host) == null) {
             "Rust seed holder and SeedEntry must be destroyed before showing SIGNED_QR"
         }
@@ -178,7 +178,7 @@ private suspend fun seedOnDemandProfileChecks(dispatcher: CoroutineDispatcher) {
         check(host.state.value.page == HostPage.WALLET && !wallet.hasActiveSeed())
         host.showPsbtScanner()
         host.publicScanResult(PublicScanResult.Psbt(psbt)); idle()
-        val review2 = checkNotNull(host.state.value.review)
+        val review2 = checkNotNull(host.state.value.transaction.review)
         host.confirmAndSign(review2.sessionId, review2.transactionId); idle()
         check(host.state.value.page == HostPage.IMPORT && host.state.value.seedOnDemandSigning)
 

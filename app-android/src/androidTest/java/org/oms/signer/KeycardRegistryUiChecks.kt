@@ -52,7 +52,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     ui.click(label)
     ui.seek("完整卡片识别公钥")
     ui.click("导出身份备份")
-    ui.await { host.state.value.page == HostPage.KEYCARD_BACKUP && host.state.value.keycardBackupText == REGISTRY_BACKUP }
+    ui.await { host.state.value.page == HostPage.KEYCARD_BACKUP && host.state.value.cardRegistry.backupText == REGISTRY_BACKUP }
     ui.seek("卡片身份备份二维码")
     UiSnapshots.capture(test, "keycard-registry-backup")
     ui.click("返回")
@@ -68,7 +68,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     ui.click("重建登记库")
     ui.seek("重建会删除这台手机的全部卡片身份记录，不会修改卡片。请先确认每张卡都有独立可信备份。")
     ui.click("确认清除全部记录并重建")
-    ui.await { !pending.exists() && host.state.value.keycardRegistryError == null }
+    ui.await { !pending.exists() && host.state.value.cardRegistry.error == null }
     check(registry.read().isEmpty())
     ui.click("从备份恢复")
     ui.await { host.state.value.page == HostPage.KEYCARD_SCAN }

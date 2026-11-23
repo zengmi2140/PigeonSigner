@@ -181,16 +181,17 @@ class SessionController(
                 wallet = snapshot,
                 fingerprint = fingerprintHex(snapshot.fingerprint),
                 receiveAddress = address,
-                cardMode = true,
-                cardSessionPin = false,
                 savedProfile = true,
-                cardIdentityKey = binding.cardIdentityPublicKeyHex.lowercase(),
-                cardFingerprintPreview = null,
-                cardWalletReference = null,
-                cardWaitingForTap = false,
+                cardSession = it.cardSession.copy(
+                    cardMode = true,
+                    sessionPin = false,
+                    identityKey = binding.cardIdentityPublicKeyHex.lowercase(),
+                    fingerprintPreview = null,
+                    walletReference = null,
+                    waitingForTap = false,
+                ),
                 scanError = null,
                 scanPercent = 0,
-                receivedPsbtBytes = 0,
                 scanRevision = it.scanRevision + 1,
                 error = null,
             ) }
@@ -230,13 +231,11 @@ class SessionController(
                 wallet = snapshot,
                 fingerprint = fingerprintHex(snapshot.fingerprint),
                 receiveAddress = address,
-                cardMode = false,
                 savedProfile = true,
                 seedOnDemandSigning = false,
-                cardIdentityKey = null,
+                cardSession = it.cardSession.copy(cardMode = false, identityKey = null),
                 scanError = null,
                 scanPercent = 0,
-                receivedPsbtBytes = 0,
                 scanRevision = it.scanRevision + 1,
                 error = null,
             ) }
@@ -265,8 +264,8 @@ class SessionController(
         val current = state.value
         if (!available() || !current.enrollingWallet || current.page != HostPage.WALLET) return
         val account = current.enrollmentAccount ?: return
-        val binding = if (current.cardMode) WalletSignerBinding.BoundCard(
-            current.cardIdentityKey ?: return, cardModel,
+        val binding = if (current.cardSession.cardMode) WalletSignerBinding.BoundCard(
+            current.cardSession.identityKey ?: return, cardModel,
         ) else WalletSignerBinding.SeedOnDemand
         if (account.network != sessionNetwork) return
         confirmedEnrollment = WalletEnrollmentResult(account, binding)
@@ -277,7 +276,7 @@ class SessionController(
         checkOwner()
         if (!available() || !state.value.enrollingWallet || state.value.page != HostPage.WALLET) return
         enrollmentPolicy = null
-        update { it.copy(enrollingWallet = false, temporaryCard = it.cardMode, enrollmentAccount = null) }
+        update { it.copy(enrollingWallet = false, temporaryCard = it.cardSession.cardMode, enrollmentAccount = null) }
     }
 
     internal fun previewImportedEnrollmentPolicy() {
@@ -297,6 +296,7 @@ class SessionController(
     internal var typedPassphrase: SecretPassphrase? = null
     internal var unicodeScalar = 0
     internal var unicodeLength = 0
+    internal var visibilityGeneration = 0L
     internal var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     internal val cardAttemptGate = CardAttemptGate()
     internal var keycardExpectedIdentity: ByteArray? = null
@@ -592,7 +592,7 @@ class SessionController(
     fun matchesWord(publicWord: String): Boolean = prefix?.matches(publicWord) == true
     fun typeLetter(letter: Char) = typeLetterImpl(letter)
     fun deletePrefix() = deletePrefixImpl()
-    fun selectWord(index: Int, revision: Long = state.value.inputRevision) = selectWordImpl(index, revision)
+    fun selectWord(index: Int, revision: Long = state.value.seedDraft.inputRevision) = selectWordImpl(index, revision)
     fun resetWords() = resetWordsImpl()
     fun typeScalar(point: Int) = typeScalarImpl(point)
     fun deleteScalar() = deleteScalarImpl()
@@ -741,7 +741,7 @@ class SessionController(
         val current = state.value
         if (closing || current.page == HostPage.ENDED) return LifecycleTier.TIER_C_PUBLIC
         val subflowTiers = activeSubflows().map { it.lifecycleTier(current.page) }
-        val temporarySeedWallet = wallet != null && !current.cardMode && !current.savedProfile && selectedProfile == null
+        val temporarySeedWallet = wallet != null && !current.cardSession.cardMode && !current.savedProfile && selectedProfile == null
         if (entry != null ||
             fingerprint != null ||
             shownWords != null ||
@@ -767,7 +767,7 @@ class SessionController(
             pendingCardSigning != null ||
             pendingCardAccount != null ||
             pendingCardAccountType != null ||
-            (wallet != null && current.cardMode && current.cardSessionPin) ||
+            (wallet != null && current.cardSession.cardMode && current.cardSession.sessionPin) ||
             current.page in setOf(
                 HostPage.CARD_FIRST_TAP,
                 HostPage.CARD_REAUTHORIZE,
@@ -790,8 +790,8 @@ class SessionController(
         val activeSigning = pendingCardSigning
         val pendingAccount = pendingCardAccount
         val currentTx = transaction
-        val hasReview = current.review != null
-        val isInterrupted = current.signProgress != null && current.page != HostPage.SIGNED_QR
+        val hasReview = current.transaction.review != null
+        val isInterrupted = current.transaction.signProgress != null && current.page != HostPage.SIGNED_QR
         val accountSwitchReturn = cardReturnPage
         val reauthOrSigning = activeSigning != null || pendingAccount != null ||
             current.page in setOf(HostPage.CARD_REAUTHORIZE, HostPage.SIGNING)
@@ -832,34 +832,32 @@ class SessionController(
                         SignState.EXPORT -> if (exported != null) update {
                             it.copy(
                                 page = HostPage.SIGNED_QR,
-                                signProgress = status.progress,
-                                signedPsbt = exported,
-                                cardSessionPin = false,
-                                cardWaitingForTap = false,
-                                cardMessage = null,
+                                transaction = it.transaction.copy(signProgress = status.progress, signedPsbt = exported),
+                                cardSession = it.cardSession.copy(sessionPin = false, waitingForTap = false, message = null),
                                 busy = false,
                             )
                         }
                         SignState.INTERRUPTED -> update {
                             it.copy(
                                 page = HostPage.INTERRUPTED,
-                                signProgress = status.progress,
-                                signReason = status.reason,
-                                cardSessionPin = false,
-                                cardWaitingForTap = false,
-                                reviewConfirmed = false,
-                                cardMessage = null,
+                                transaction = it.transaction.copy(
+                                    signProgress = status.progress,
+                                    signReason = status.reason,
+                                    reviewConfirmed = false,
+                                ),
+                                cardSession = it.cardSession.copy(sessionPin = false, waitingForTap = false, message = null),
                                 busy = false,
                             )
                         }
                         SignState.REJECTED -> update {
                             it.copy(
                                 page = HostPage.REJECTED,
-                                review = null,
-                                reviewConfirmed = false,
-                                cardSessionPin = false,
-                                cardWaitingForTap = false,
-                                rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                                transaction = it.transaction.copy(
+                                    review = null,
+                                    reviewConfirmed = false,
+                                    rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+                                ),
+                                cardSession = it.cardSession.copy(sessionPin = false, waitingForTap = false),
                                 busy = false,
                             )
                         }
@@ -880,12 +878,14 @@ class SessionController(
             update {
                 it.copy(
                     page = targetPage,
-                    cardSessionPin = false,
-                    cardWaitingForTap = false,
-                    cardTargetAccount = null,
-                    cardMessage = null,
-                    reviewConfirmed = false,
-                    cardPinRevision = it.cardPinRevision + 1,
+                    transaction = it.transaction.copy(reviewConfirmed = false),
+                    cardSession = it.cardSession.copy(
+                        sessionPin = false,
+                        waitingForTap = false,
+                        targetAccount = null,
+                        message = null,
+                        pinRevision = it.cardSession.pinRevision + 1,
+                    ),
                     busy = false,
                 )
             }
@@ -895,10 +895,12 @@ class SessionController(
         activeSubflows().forEach { it.onTierBBackground(current.page) }
         update {
             it.copy(
-                cardSessionPin = false,
-                cardWaitingForTap = false,
-                cardMessage = null,
-                cardPinRevision = it.cardPinRevision + 1,
+                cardSession = it.cardSession.copy(
+                    sessionPin = false,
+                    waitingForTap = false,
+                    message = null,
+                    pinRevision = it.cardSession.pinRevision + 1,
+                ),
                 busy = if (current.page == HostPage.CARD_FIRST_TAP) false else it.busy,
             )
         }
@@ -912,12 +914,12 @@ class SessionController(
             return
         }
         val tier = currentLifecycleTier()
+        visibilityGeneration++
         update {
             it.copy(
                 foreground = false,
-                visibilityGeneration = it.visibilityGeneration + 1,
                 scanCameraRunning = false,
-                reviewConfirmed = false,
+                transaction = it.transaction.copy(reviewConfirmed = false),
             )
         }
         when (tier) {
@@ -927,10 +929,10 @@ class SessionController(
                 cardAttemptGate.invalidate()
                 activeSubflows().forEach { it.onTierCBackground(state.value.page) }
                 val current = state.value
-                if (current.cardIdentify?.waitingForTap == true || current.cardWaitingForTap) {
+                if (current.cardIdentify?.waitingForTap == true || current.cardSession.waitingForTap) {
                     update {
                         it.copy(
-                            cardWaitingForTap = false,
+                            cardSession = it.cardSession.copy(waitingForTap = false),
                             cardIdentify = it.cardIdentify?.copy(waitingForTap = false),
                         )
                     }
@@ -1101,13 +1103,13 @@ class SessionController(
                 if (!closing && generation == started) {
                     if (failure is SessionException.WalletAccountMismatch && state.value.seedOnDemandSigning) {
                         clearInputBuffers()
-                        update { it.copy(page = HostPage.PASSPHRASE_CHOICE, passphraseLength = 0,
-                            passphraseReviewing = false, unicodeDigits = 0,
+                        update { it.copy(page = HostPage.PASSPHRASE_CHOICE,
+                            seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0),
                             error = HostError.WALLET_ACCOUNT_MISMATCH) }
                     } else if (failure is SessionException.WalletAccountMismatch && selectedProfile != null) {
                         entry?.endImport(); entry?.close(); entry = SeedEntry()
                         clearInputBuffers()
-                        update { it.copy(page = HostPage.IMPORT, wordCount = 0, fingerprint = null,
+                        update { it.copy(page = HostPage.IMPORT, seedDraft = it.seedDraft.copy(wordCount = 0), fingerprint = null,
                             error = HostError.WALLET_ACCOUNT_MISMATCH) }
                     } else update { it.copy(error = errorFor(failure)) }
                 }
@@ -1140,8 +1142,8 @@ class SessionController(
             } catch (failure: Exception) {
                 if (!closing && generation == started && cardAttemptGate.accepts(token)) {
                     onFailure(failure)
-                    update { it.copy(error = errorFor(failure), cardWaitingForTap = false,
-                        cardPinRevision = it.cardPinRevision + 1) }
+                    update { it.copy(error = errorFor(failure),
+                        cardSession = it.cardSession.copy(waitingForTap = false, pinRevision = it.cardSession.pinRevision + 1)) }
                 }
             } finally {
                 cleanup()
@@ -1153,7 +1155,7 @@ class SessionController(
     }
     internal fun errorFor(failure: Exception): HostError = hostErrorFor(
         failure,
-        cardContext = state.value.cardMode || state.value.cardIdentityKey != null ||
+        cardContext = state.value.cardSession.cardMode || state.value.cardSession.identityKey != null ||
             state.value.page in cardPages,
     )
     companion object {

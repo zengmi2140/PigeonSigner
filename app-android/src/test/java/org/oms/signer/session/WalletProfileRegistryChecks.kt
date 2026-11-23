@@ -193,7 +193,7 @@ private suspend fun savedSeedProfileChecks(dispatcher: CoroutineDispatcher) {
     host.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(
         File("build/generated/binding-fixtures/single-sig-p2wpkh-3-ALL.psbt").readBytes()))
     idle()
-    val review = checkNotNull(host.state.value.review)
+    val review = checkNotNull(host.state.value.transaction.review)
     host.confirmAndSign(review.sessionId, review.transactionId); idle()
     check(host.state.value.page == HostPage.IMPORT && host.state.value.seedOnDemandSigning)
     host.showSeedScanner(); host.acceptScannedSeed(seed())
@@ -203,7 +203,7 @@ private suspend fun savedSeedProfileChecks(dispatcher: CoroutineDispatcher) {
     check(!wallet.hasActiveSeed())
     host.retrySeedProfilePassphrase()
     host.choosePassphrase(byteArrayOf()); idle()
-    check(host.state.value.page == HostPage.SIGNED_QR && host.state.value.signProgress?.completed == 3u)
+    check(host.state.value.page == HostPage.SIGNED_QR && host.state.value.transaction.signProgress?.completed == 3u)
     check(!wallet.hasActiveSeed() && !host.state.value.seedOnDemandSigning)
     host.finishTransaction(); idle()
     host.showAccountSettings()

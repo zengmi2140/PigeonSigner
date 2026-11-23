@@ -20,7 +20,7 @@ internal fun SessionController.restoreCardActionsImpl(model: CardModel? = null, 
     } else {
         cardVersionResolved = false
     }
-    update { it.copy(page = HostPage.CARD_ACTIONS, cardManagementMenu = true, cardIdentify = null, pendingSessionLaunch = null) }
+    update { it.copy(page = HostPage.CARD_ACTIONS, cardIdentify = null, pendingSessionLaunch = null) }
 }
 
 internal fun SessionController.returnFromSessionImpl(
@@ -38,7 +38,6 @@ internal fun SessionController.returnFromSessionImpl(
     update {
         it.copy(
             page = target,
-            cardManagementMenu = target == HostPage.CARD_ACTIONS,
             cardInitFinished = initializationFinished,
             error = null,
             cardIdentify = null,
@@ -95,7 +94,7 @@ internal fun SessionController.showCardToolsImpl() {
     cardVersionResolved = false
     update {
         it.copy(
-            page = HostPage.CARD_ACTIONS, cardManagementMenu = true, cardIdentify = null,
+            page = HostPage.CARD_ACTIONS, cardIdentify = null,
             cardInitFinished = false, pendingSessionLaunch = null, error = null,
         )
     }
@@ -106,7 +105,7 @@ internal fun SessionController.backFromCardActionsImpl() {
     if (!available() || state.value.page != HostPage.CARD_ACTIONS) return
     cardAttemptGate.invalidate()
     manualFallbackAction = null
-    update { it.copy(page = HostPage.HOME, cardManagementMenu = false, cardIdentify = null, pendingSessionLaunch = null) }
+    update { it.copy(page = HostPage.HOME, cardIdentify = null, pendingSessionLaunch = null) }
 }
 
 internal fun SessionController.leaveCardVersionsImpl() {
@@ -116,7 +115,7 @@ internal fun SessionController.leaveCardVersionsImpl() {
     cardAttemptGate.invalidate()
     val target = when {
         current.cardIdentify != null -> HostPage.CARD_IDENTIFY
-        current.cardProbeFailed -> HostPage.CARD_FIRST_TAP
+        current.cardSession.probeFailed -> HostPage.CARD_FIRST_TAP
         else -> HostPage.CARD_ACTIONS
     }
     update { it.copy(page = target, pendingSessionLaunch = null) }
@@ -252,7 +251,7 @@ internal fun SessionController.showCardVersionFallbackImpl() {
     val current = state.value
     val fromIdentify = current.page == HostPage.CARD_IDENTIFY &&
         current.cardIdentify?.identified == null && current.cardIdentify?.notice != null
-    val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardProbeFailed && !current.cardWaitingForTap
+    val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardSession.probeFailed && !current.cardSession.waitingForTap
     if (!available() || (!fromIdentify && !fromProbe)) return
     if (fromProbe) manualFallbackAction = CardEntryAction.SIGN
     cardAttemptGate.invalidate()
@@ -272,8 +271,13 @@ internal fun SessionController.chooseCardVersionImpl(model: CardModel, words: Li
     sessionNetwork = null
     update {
         it.copy(
-            page = HostPage.CARD_ACTIONS, cardIdentify = null, cardAutoDetect = false,
-            cardBlankGuide = null, cardProbeFailed = false, cardMessage = null, error = null,
+            page = HostPage.CARD_ACTIONS, cardIdentify = null, error = null,
+            cardSession = it.cardSession.copy(
+                autoDetect = false,
+                blankGuide = null,
+                probeFailed = false,
+                message = null,
+            ),
         )
     }
     when (action) {

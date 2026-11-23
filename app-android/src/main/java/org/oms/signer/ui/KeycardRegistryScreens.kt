@@ -49,19 +49,19 @@ import org.oms.signer.session.normalizeCardLabel
     Page {
         Title("已登记卡片")
         Sub("这里保存着本机登记的硬件卡片记录（受系统硬件密钥保护）。新增、恢复、重命名或删除前须通过设备锁屏凭据认证。")
-        if (state.keycardRegistryError != null) {
-            HintCard(state.keycardRegistryError)
-            if (state.keycardResetConfirmation) {
+        if (state.cardRegistry.error != null) {
+            HintCard(state.cardRegistry.error)
+            if (state.cardRegistry.resetConfirmation) {
                 HintCard("重建会删除这台手机的全部卡片身份记录，不会修改卡片。请先确认每张卡都有独立可信备份。")
                 Primary("确认清除全部记录并重建", onClick = session::confirmKeycardRegistryReset)
                 Ghost("取消重建", onClick = session::cancelKeycardRegistryReset)
             } else {
                 Primary("重试读取", onClick = session::showKeycardRegistry)
-                if (state.keycardRegistryDamaged) Ghost("重建登记库", onClick = session::requestKeycardRegistryReset)
+                if (state.cardRegistry.damaged) Ghost("重建登记库", onClick = session::requestKeycardRegistryReset)
             }
         } else {
-            if (state.keycardRecords.isEmpty()) Sub("这台手机还没有登记记录。可以从独立备份恢复。")
-            state.keycardRecords.forEach { record ->
+            if (state.cardRegistry.records.isEmpty()) Sub("这台手机还没有登记记录。可以从独立备份恢复。")
+            state.cardRegistry.records.forEach { record ->
                 val summary = "${cardSessionLabel(record.model)} · ${record.sourceListLabel()}"
                 ModeCard(record.displayName, summary, enabled = !state.busy, appIcon = IconKind.CARD) {
                     session.showKeycardDetail(record.key, record.model)
@@ -89,7 +89,7 @@ import org.oms.signer.session.normalizeCardLabel
 }
 
 @Composable internal fun KeycardDetailScreen(state: HostState, session: SessionController) {
-    val record = state.keycardSelected ?: return
+    val record = state.cardRegistry.selected ?: return
     var deleting by remember(record.keyHex) { mutableStateOf(false) }
     var renaming by remember(record.keyHex) { mutableStateOf(false) }
     var draftLabel by remember(record.keyHex, record.label) { mutableStateOf(record.displayName) }
@@ -103,7 +103,7 @@ import org.oms.signer.session.normalizeCardLabel
             record.source == KeycardRecordSource.BACKUP ->
                 Tiny("仅保存独立备份中的公开身份公钥；卡片所持证书的签发类别在每次贴卡核验时实时判定。")
         }
-        state.keycardRegistryError?.let { HintCard(it) }
+        state.cardRegistry.error?.let { HintCard(it) }
         if (renaming) {
             CardLabelField(
                 value = draftLabel,
@@ -151,7 +151,7 @@ internal fun KeycardRecord.sourceListLabel(): String = when (source) {
 }
 
 @Composable internal fun KeycardBackupScreen(state: HostState) {
-    val text = state.keycardBackupText ?: return
+    val text = state.cardRegistry.backupText ?: return
     var failed by remember(text) { mutableStateOf(false) }
     Page {
         Title("迁移与备份")
@@ -162,9 +162,9 @@ internal fun KeycardRecord.sourceListLabel(): String = when (source) {
 }
 
 @Composable internal fun KeycardRecoveryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
-    val record = state.keycardSelected ?: return
-    var label by remember(record.keyHex, state.keycardRecoveryLabel) {
-        mutableStateOf(state.keycardRecoveryLabel.ifBlank { session.nextDefaultCardLabel(record.model) })
+    val record = state.cardRegistry.selected ?: return
+    var label by remember(record.keyHex, state.cardRegistry.recoveryLabel) {
+        mutableStateOf(state.cardRegistry.recoveryLabel.ifBlank { session.nextDefaultCardLabel(record.model) })
     }
     Page {
         Title("恢复已登记卡片")
@@ -176,7 +176,7 @@ internal fun KeycardRecord.sourceListLabel(): String = when (source) {
             placeholder = session.nextDefaultCardLabel(record.model),
         )
         CardPublicKeyDetails(record)
-        state.keycardRegistryError?.let { HintCard(it) }
+        state.cardRegistry.error?.let { HintCard(it) }
         HintCard("接下来请贴同一张卡。新握手与卡片公钥匹配后，验证设备锁屏凭据才保存记录，不会发送卡 PIN。")
         Primary(
             "确认来源可信并贴卡",

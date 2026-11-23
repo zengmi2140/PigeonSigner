@@ -103,32 +103,32 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     UiSnapshots.capture(test,"20-addresses")
     check(layout.find(test.uiAutomation.rootInActiveWindow,"ADDRESS BOOK")==null)
     // Plain java.util.List calls: the release test APK cannot link to the app's shrunk Kotlin stdlib.
-    check(state().addressRows.subList(0,3)==java.util.Arrays.asList(*expected.receive))
+    check(state().addressBook.rows.subList(0,3)==java.util.Arrays.asList(*expected.receive))
     click("找零地址")
-    await {!state().busy && state().addressChain==AddressChain.CHANGE && state().addressRows.let{!it.isEmpty() && it[0]==expected.change[0]}}
-    check(state().addressRows.subList(0,3)==java.util.Arrays.asList(*expected.change))
+    await {!state().busy && state().addressBook.chain==AddressChain.CHANGE && state().addressBook.rows.let{!it.isEmpty() && it[0]==expected.change[0]}}
+    check(state().addressBook.rows.subList(0,3)==java.util.Arrays.asList(*expected.change))
     click("下一页")
-    await {!state().busy && state().addressPage==1 && state().addressRows.size==10}
+    await {!state().busy && state().addressBook.page==1 && state().addressBook.rows.size==10}
     click("上一页")
-    await {!state().busy && state().addressPage==0}
+    await {!state().busy && state().addressBook.page==0}
     click("显示地址 1 二维码")
-    await {state().addressQr==1u}
+    await {state().addressBook.qrIndex==1u}
     UiSnapshots.capture(test,"20B-receive-address")
     click("关闭")
-    await {state().addressQr==null}
+    await {state().addressBook.qrIndex==null}
     click("扫描核验地址")
     await {state().page==HostPage.ADDRESS_SCAN}
     UiSnapshots.capture(test,"20A-address-scan")
     test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address("bitcoin:"+expected.change[2]+"?amount=0.01"))}
-    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressLookup!=null}
-    val found=checkNotNull(state().addressLookup?.match)
+    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressBook.lookup!=null}
+    val found=checkNotNull(state().addressBook.lookup?.match)
     check(found.chain==AddressChain.CHANGE && found.index==2u && found.address==expected.change[2])
     click("再扫一个")
     await {state().page==HostPage.ADDRESS_SCAN}
     // A mainnet address of the same seed is outside the signet wallet and must not be reported as ours.
     test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address(golden("bitcoin",0).receive[0]))}
-    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressLookup!=null}
-    check(state().addressLookup?.match==null && state().addressLookup?.invalid==false)
+    await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressBook.lookup!=null}
+    check(state().addressBook.lookup?.match==null && state().addressBook.lookup?.invalid==false)
     click("返回地址列表")
     await {state().page==HostPage.ADDRESS}
     click("返回")
@@ -143,7 +143,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     click("修改 ⌄")
     click("账户编号加一");click("应用")
     await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}
-    check(state().accountExport==null && state().addressLookup==null)
+    check(state().accountExport==null && state().addressBook.lookup==null)
     click("导出账户")
     await {!state().busy && state().accountExport!=null}
     check(state().accountExport?.text==golden("signet",1).text)

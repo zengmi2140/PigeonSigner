@@ -109,10 +109,10 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     HostPage.PASSPHRASE_CHOICE -> "使用密码短语？"
     HostPage.PASSPHRASE -> "输入密码短语"
     HostPage.FINGERPRINT -> "核对钱包指纹"
-    HostPage.CARD_FINGERPRINT -> if (state.cardWalletReference?.unknownIdentity == true) "核对钱包资料" else "核对钱包指纹"
+    HostPage.CARD_FINGERPRINT -> if (state.cardSession.walletReference?.unknownIdentity == true) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
-        if (state.page == HostPage.CARD_FIRST_TAP && !state.keycardPinAllowed) "识别卡片"
-        else if (state.cardWaitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
+        if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) "识别卡片"
+        else if (state.cardSession.waitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "钱包地址"
     HostPage.ADDRESS_SCAN -> "扫描地址二维码"
@@ -125,7 +125,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> "审核交易"
     HostPage.SIGNING -> "正在签名"
     HostPage.INTERRUPTED -> "签名已暂停"
-    HostPage.SIGNED_QR -> if (state.unverifiedMultisigScan || state.review?.multisigThreshold != null) "本机签名已完成" else "已签交易"
+    HostPage.SIGNED_QR -> if (state.transaction.unverifiedMultisigScan || state.transaction.review?.multisigThreshold != null) "本机签名已完成" else "已签交易"
     HostPage.REJECTED -> "交易未签名"
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
     HostPage.CARD_RESET -> cardResetPageTitle(state.cardReset)
