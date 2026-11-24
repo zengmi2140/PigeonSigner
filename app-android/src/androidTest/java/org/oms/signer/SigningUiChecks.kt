@@ -120,7 +120,8 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
             for(label in arrayOf("低","中","高"))ui.click(label)
             ui.click("快 · 200 ms");ui.seek("慢 · 500 ms");ui.click("慢 · 500 ms");ui.seek("快 · 200 ms")
         }
-        ui.click("完成");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
+        ui.seek("请用观察钱包扫描此二维码")
+        ui.click("已在观察钱包扫码，返回钱包");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         check(host.state.value.transaction.signedPsbt==null && host.state.value.transaction.review==null)
     }
     val summary = "PASS: $name native product signing, verified count, trimmed public export, fountain/ZXing readback, pause/speed/density, consecutive transactions"

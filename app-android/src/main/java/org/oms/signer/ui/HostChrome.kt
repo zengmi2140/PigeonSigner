@@ -57,7 +57,7 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
     Page(spacing = 12.dp) {
         when (state.stage) {
             WalletProfileStage.Checking, WalletProfileStage.Working -> {
-                Title(if (state.stage == WalletProfileStage.Checking) "正在检查钱包档案库" else "正在验证钱包档案库")
+                Title(if (state.stage == WalletProfileStage.Checking) "正在检查本机钱包" else "正在验证本机钱包")
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             WalletProfileStage.Locked -> {
@@ -68,15 +68,15 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
             WalletProfileStage.Failed -> {
                 if (confirmRebuild) {
                     Title("清空本机钱包列表并重新开始？")
-                    Sub("此操作会删除本机保存的全部钱包档案。")
+                    Sub("此操作会删除本机保存的全部钱包。")
                     Primary("确认清空并重新开始") {
                         confirmRebuild = false
                         onAction(WalletProfileAction.Rebuild)
                     }
                     Ghost("返回") { confirmRebuild = false }
                 } else {
-                    Title("无法读取钱包档案库")
-                    Sub("档案库可能已损坏，或系统密钥不可用。")
+                    Title("无法读取本机钱包")
+                    Sub("本机钱包存储可能已损坏，或系统密钥不可用。")
                     Primary("重试解锁") { onAction(WalletProfileAction.Unlock) }
                     TextButton(onClick = { confirmRebuild = true }) { Text("清空本机钱包列表并重新开始") }
                 }
@@ -111,7 +111,9 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     HostPage.FINGERPRINT -> "核对钱包指纹"
     HostPage.CARD_FINGERPRINT -> if (state.cardSession.walletReference?.unknownIdentity == true) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
-        if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) "识别卡片"
+        if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) {
+            if (state.cardSession.verifyOnly) "核验卡片" else "识别卡片"
+        } else if (state.cardSession.wrongCardRetry) "卡片不匹配"
         else if (state.cardSession.waitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "收款地址"

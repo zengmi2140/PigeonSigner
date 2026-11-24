@@ -312,7 +312,7 @@ fn first_use_wrong_pin_is_not_retried_and_never_reads_authentikey() {
             synthetic_pin(),
             &mut random,
         ),
-        Err(crate::SatochipError::WrongPin)
+        Err(crate::SatochipError::WrongPin { remaining: Some(2) })
     ));
     assert_eq!(card.commands().len(), 4, "PIN is never retried");
     assert!(!card.is_connected());
@@ -375,7 +375,7 @@ fn signer_rejects_bad_pin_once_and_profile_before_pin() {
             synthetic_pin(),
             &mut random,
         ),
-        Err(crate::SatochipError::WrongPin)
+        Err(crate::SatochipError::WrongPin { remaining: Some(2) })
     ));
     assert_eq!(wrong_pin_card.commands().len(), 4, "PIN is never retried");
     assert_eq!(wrong_pin_card.close_count(), 1);

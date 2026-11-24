@@ -153,7 +153,7 @@ internal class WordEntryControls(
             enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
         notice?.let { Sub(it) }
         if (controls.pendingTarget != null) {
-            Sub("切换到 ${controls.pendingTarget} 词会清空已输入的 ${controls.entered} 个词。")
+            Sub("已输入超过 12 个词，切换为 ${controls.pendingTarget} 词将清空已输入的助记词，是否继续？")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
                 Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)

@@ -186,26 +186,37 @@ internal fun CardInitFlow.cancelBackupEditImpl() {
 
 internal fun CardInitFlow.requestBackupWordCountImpl(count: Int) {
     if (!ready(CardInitStage.BACKUP_WORDS) || (count != 12 && count != 24) || count == view.wordCount) return
-    if (view.enteredWords == 0) applyBackupWordCount(count) else publish(view.copy(pendingWordCount = count))
+    if (count == 24 || view.enteredWords <= 12) applyBackupWordCount(count, preserveWords = true)
+    else publish(view.copy(pendingWordCount = count))
 }
 
 internal fun CardInitFlow.confirmBackupWordCountImpl() {
     val count = view.pendingWordCount ?: return
-    if (ready(CardInitStage.BACKUP_WORDS)) applyBackupWordCount(count)
+    if (ready(CardInitStage.BACKUP_WORDS)) applyBackupWordCount(count, preserveWords = false)
 }
 
 internal fun CardInitFlow.cancelBackupWordCountImpl() {
     if (ready(CardInitStage.BACKUP_WORDS) && view.pendingWordCount != null) publish(view.copy(pendingWordCount = null))
 }
 
-private fun CardInitFlow.applyBackupWordCount(count: Int) {
+private fun CardInitFlow.applyBackupWordCount(count: Int, preserveWords: Boolean) {
     val current = backup ?: return
     prefix?.clear()
-    launch(work = { current.beginWords(count) }) { result ->
+    launch(work = {
+        if (preserveWords) current.resizeWordTarget(count)
+        else current.beginWords(count)
+    }) { result ->
         result.onSuccess {
-            backupWords?.wipe()
-            publish(view.copy(wordCount = count, enteredWords = 0, editingPosition = null, pendingWordCount = null,
-                prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
+            if (!preserveWords) backupWords?.wipe()
+            publish(view.copy(
+                wordCount = count,
+                enteredWords = if (preserveWords) view.enteredWords else 0,
+                editingPosition = null,
+                pendingWordCount = null,
+                prefixLength = 0,
+                inputRevision = view.inputRevision + 1,
+                notice = null,
+            ))
         }.onFailure(::stop)
     }
 }

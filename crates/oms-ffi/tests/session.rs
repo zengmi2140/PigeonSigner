@@ -195,6 +195,12 @@ fn seed_entry_supports_word_count_switch_and_positional_edits() {
     assert_eq!(entry.begin_words(18), Err(SessionError::InvalidWordCount));
     entry.begin_words(24).unwrap();
     entry.push_word(9).unwrap();
+    entry.resize_word_target(12).unwrap();
+    assert_eq!(entry.word_count(), Ok(1));
+    assert_eq!(entry.word_at(0), Ok(9));
+    entry.resize_word_target(24).unwrap();
+    assert_eq!(entry.word_count(), Ok(1));
+    assert_eq!(entry.word_at(0), Ok(9));
     entry.begin_words(12).unwrap();
     assert_eq!(entry.word_count(), Ok(0));
     // External BIP84 mnemonic, entered with the first and last words wrong.

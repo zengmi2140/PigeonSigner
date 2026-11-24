@@ -72,7 +72,15 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
         pendingCardPin = pendingCardPinClearing(bytes, cardModel)
         // A new NFC callback token rejects callbacks from the first tap; the confirmed probe stays bound to this flow.
         val token = cardAttemptGate.begin()
-        updateCardSession { it.copy(waitingForTap = true, message = null, attemptToken = token) }
+        updateCardSession {
+            it.copy(
+                waitingForTap = true,
+                message = null,
+                attemptToken = token,
+                remainingPinTries = null,
+                wrongCardRetry = false,
+            )
+        }
         return true
     } finally {
         bytes.fill(0)
@@ -194,10 +202,19 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             return
         }
         submitCardFlow(attemptToken, cleanup = { pin?.cancel() },
-            onFailure = {
+            onFailure = { failure ->
                 val retained = cardSessionPinRetained(currentWallet)
-                updateCardSession { it.copy(sessionPin = retained) }
+                val rem = inlineRemainingPinTries(failure)
+                updateCardSession {
+                    it.copy(
+                        sessionPin = retained,
+                        remainingPinTries = rem,
+                        wrongCardRetry = false,
+                        message = if (rem != null) null else it.message,
+                    )
+                }
             },
+            reportError = { failure -> inlineRemainingPinTries(failure) == null },
             then = {},
             work = {
             installCardTap(currentWallet, channel, pin)
@@ -267,6 +284,9 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             attemptToken,
             cleanup = { pin?.cancel() },
             discard = { currentWallet.closeCardAuthorization() },
+            reportError = { failure ->
+                shouldReportSigningFailure(failure, currentTransaction)
+            },
             onFailure = { failure ->
                 forgetSessionPinUnlessKept(currentWallet)
                 val sessionPin = cardSessionPinRetained(currentWallet)
@@ -285,18 +305,26 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                                         hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
                                     else status?.reason ?: "本次签名已结束，请重新导入交易。"),
                             ),
-                            cardSession = it.cardSession.copy(sessionPin = sessionPin),
+                            cardSession = it.cardSession.copy(
+                                sessionPin = sessionPin,
+                                remainingPinTries = null,
+                                wrongCardRetry = false,
+                            ),
                         )
                     }
                 } else {
+                    val rem = inlineRemainingPinTries(failure)
+                    val savedWrongCard = state.value.savedProfile && failure is SessionException.InvalidCardIdentity
                     updateCardSession(page = HostPage.CARD_REAUTHORIZE) {
                         it.copy(
                             waitingForTap = false,
                             sessionPin = sessionPin,
-                            message = if (sessionPin) {
-                                "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
-                            } else {
-                                "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
+                            remainingPinTries = rem,
+                            wrongCardRetry = savedWrongCard,
+                            message = when {
+                                savedWrongCard || rem != null -> null
+                                sessionPin -> "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
+                                else -> "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
                             },
                         )
                     }
@@ -367,10 +395,56 @@ internal fun SessionController.waitForCardWithSessionPinImpl() {
     val token = cardAttemptGate.begin()
     update {
         it.copy(
-            cardSession = it.cardSession.copy(waitingForTap = true, message = null, attemptToken = token),
+            cardSession = it.cardSession.copy(
+                waitingForTap = true,
+                message = null,
+                attemptToken = token,
+                remainingPinTries = null,
+                wrongCardRetry = false,
+            ),
             error = null,
         )
     }
+}
+
+internal fun SessionController.retryWrongCardTapImpl() {
+    checkOwner()
+    val cs = state.value.cardSession
+    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || !cs.cardMode || !cs.wrongCardRetry) return
+    clearPendingCardPin()
+    if (cs.sessionPin) {
+        waitForCardWithSessionPinImpl()
+    } else {
+        update {
+            it.copy(
+                cardSession = it.cardSession.copy(
+                    waitingForTap = false,
+                    wrongCardRetry = false,
+                    remainingPinTries = null,
+                    message = null,
+                    pinRevision = it.cardSession.pinRevision + 1,
+                ),
+                error = null,
+            )
+        }
+    }
+}
+
+private fun inlineRemainingPinTries(failure: Exception): Int? = when {
+    failure is SessionException.CardWrongPin && failure.remaining > 0u -> failure.remaining.toInt()
+    failure is SessionException.CardPinRejected -> -1
+    else -> null
+}
+
+private fun SessionController.shouldReportSigningFailure(
+    failure: Exception,
+    currentTransaction: org.oms.signer.bindings.Transaction,
+): Boolean {
+    val inlineWrongPin = inlineRemainingPinTries(failure) != null
+    val savedWrongCard = state.value.savedProfile && failure is SessionException.InvalidCardIdentity
+    if (!inlineWrongPin && !savedWrongCard) return true
+    val status = runCatching { currentTransaction.status() }.getOrNull() ?: return true
+    return status.state == SignState.REJECTED || status.state == SignState.CLOSED
 }
 
 internal fun SessionController.cancelCardIdentityFlowImpl() {
@@ -478,6 +552,8 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
                     waitingForTap = false,
                     fingerprintPreview = null,
                     targetAccount = null,
+                    remainingPinTries = null,
+                    wrongCardRetry = false,
                     attemptToken = cardAttemptGate.invalidate(),
                     pinRevision = it.cardSession.pinRevision + 1,
                 ),

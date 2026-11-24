@@ -155,6 +155,10 @@ data class CardSessionUiState(
     val canAcceptRisk: Boolean = false,
     /** Identity-management verification: one probe, no confirmation, no PIN. */
     val verifyOnly: Boolean = false,
+    /** Remaining PIN tries from the last failed card verification (-1 if rejected without count). */
+    val remainingPinTries: Int? = null,
+    /** Saved-wallet signing hit a mismatched card; preserves reviewed tx and offers retry. */
+    val wrongCardRetry: Boolean = false,
 )
 
 data class CardRegistryUiState(
@@ -169,6 +173,7 @@ data class HostState(
     val enrollingWallet: Boolean = false,
     val temporaryCard: Boolean = false,
     val savedProfile: Boolean = false,
+    val walletName: String? = null,
     val enrollmentAccount: PublicWalletAccount? = null,
     val strictFeeVerification: Boolean = false,
     val busy: Boolean = false,

@@ -117,14 +117,14 @@ internal fun SessionController.requestWordTargetImpl(total: Int) {
     val current = state.value
     val draft = current.seedDraft
     if (!available() || current.page != HostPage.WORDS || (total != 12 && total != 24) || total == draft.targetWords) return
-    if (draft.wordCount == 0) applyWordTarget(total)
+    if (total == 24 || draft.wordCount <= 12) applyWordTarget(total, preserveWords = true)
     else updateSeedDraft { it.copy(pendingWordTarget = total) }
 }
 
 internal fun SessionController.confirmWordTargetImpl() {
     checkOwner()
     val total = state.value.seedDraft.pendingWordTarget ?: return
-    if (available() && state.value.page == HostPage.WORDS) applyWordTarget(total)
+    if (available() && state.value.page == HostPage.WORDS) applyWordTarget(total, preserveWords = false)
 }
 
 internal fun SessionController.cancelWordTargetImpl() {
@@ -132,14 +132,17 @@ internal fun SessionController.cancelWordTargetImpl() {
     if (state.value.page == HostPage.WORDS) updateSeedDraft { it.copy(pendingWordTarget = null) }
 }
 
-private fun SessionController.applyWordTarget(total: Int) {
+private fun SessionController.applyWordTarget(total: Int, preserveWords: Boolean) {
     prefix?.clear()
-    submit(work = { requireEntry().beginWords(total.toUInt()) }) {
-        shownWords?.wipe()
+    submit(work = {
+        if (preserveWords) requireEntry().resizeWordTarget(total.toUInt())
+        else requireEntry().beginWords(total.toUInt())
+    }) {
+        if (!preserveWords) shownWords?.wipe()
         updateSeedDraft {
             it.copy(
                 targetWords = total,
-                wordCount = 0,
+                wordCount = if (preserveWords) it.wordCount else 0,
                 editingWord = null,
                 pendingWordTarget = null,
                 wordsRejected = false,

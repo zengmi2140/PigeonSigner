@@ -220,7 +220,7 @@ internal fun WalletDetail(
                         }
                     }
                     editError?.let { HintCard(it, kind = HintKind.DANGER) }
-                    if (wallet == null) HintCard("无法加载钱包档案，请返回后重试。", kind = HintKind.DANGER)
+                    if (wallet == null) HintCard("无法加载钱包，请返回后重试。", kind = HintKind.DANGER)
                     SubtleCard {
                         ListRow(
                             IconKind.LIST,
@@ -292,7 +292,7 @@ internal fun WalletDetail(
                         if (permission.blocked) "打开应用设置" else "允许使用相机",
                         onClick = if (permission.blocked) openSettings else requestCamera,
                     )
-                    if (scanError != null) Ghost("重新扫描") { startScan(page) }
+                    if (scanError != null || scanProgress > 0) Ghost("重新扫描") { startScan(page) }
                 }) {
                     Sub(if (page == DetailPage.ADDRESS_SCAN) "扫描比特币地址或 bitcoin: 链接。" else "扫描 BSMS、UR 配置码或带校验和的描述符。")
                     scanError?.let { HintCard(it, kind = HintKind.DANGER) }

@@ -271,6 +271,7 @@ private fun Parcel.writeEnrollment(result: WalletEnrollmentResult) {
     writeInt(cardModelCode(binding.cardModel))
     writeString(binding.cardIdentityPublicKeyHex)
     writeInt(if (result.initializedCard) 1 else 0)
+    writeString(result.walletName)
 }
 
 private fun Parcel.readEnrollment(): WalletEnrollmentResult {
@@ -283,7 +284,8 @@ private fun Parcel.readEnrollment(): WalletEnrollmentResult {
     val binding = WalletSignerBinding.BoundCard(key, checkNotNull(cardModelFromCode(model)))
     val initialized = readInt()
     check(initialized in 0..1)
-    return WalletEnrollmentResult(account, binding, initialized == 1)
+    val walletName = readString()
+    return WalletEnrollmentResult(account, binding, initialized == 1, walletName = walletName)
 }
 
 internal fun reportSessionClosing(parent: IBinder) = transactOneWay(parent, CLOSING)

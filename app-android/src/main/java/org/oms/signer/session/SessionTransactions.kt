@@ -299,6 +299,8 @@ private fun SessionController.beginCardSigning(review: ReviewSnapshot, resume: B
                     sessionPin = sessionPin,
                     attemptToken = token,
                     pinRevision = it.cardSession.pinRevision + 1,
+                    remainingPinTries = null,
+                    wrongCardRetry = false,
                     message = cardSigningPrompt(resume, sessionPin),
                 ),
                 transaction = it.transaction.copy(reviewConfirmed = false, signReason = null, signedPsbt = null),

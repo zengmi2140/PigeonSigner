@@ -106,8 +106,11 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
     click("扫描交易")
     await {activity.session.state.value.page==HostPage.PSBT_SCAN && activity.session.state.value.scanCameraRunning}
-    click("重新开始")
-    await {activity.session.state.value.scanCameraRunning}
+    check(node("重新扫描") == null && node("重新开始") == null)
+    test.runOnMainSync { activity.session.scanFailed("测试扫码提示") }
+    await {activity.session.state.value.scanError != null && node("重新扫描") != null}
+    click("重新扫描")
+    await {activity.session.state.value.scanCameraRunning && activity.session.state.value.scanError == null}
     click("返回")
     await {activity.session.state.value.page==HostPage.WALLET && node("返回")==null}
     UiSnapshots.capture(test,"18-wallet")

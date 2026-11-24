@@ -399,7 +399,8 @@ pub(crate) fn map_error(error: KeycardError) -> SessionError {
             SessionError::InvalidCardIdentity
         }
         KeycardError::InvalidPin => SessionError::InvalidPin,
-        KeycardError::WrongPin { .. } => SessionError::CardPinRejected,
+        KeycardError::WrongPin { remaining: 0 } => SessionError::CardPinBlocked,
+        KeycardError::WrongPin { remaining } => SessionError::CardWrongPin { remaining },
         KeycardError::PinBlocked => SessionError::CardPinBlocked,
         KeycardError::Channel(_) => SessionError::CardChannelFailed,
         KeycardError::SessionEnded => SessionError::SessionEnded,

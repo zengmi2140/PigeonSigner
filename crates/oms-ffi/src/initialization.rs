@@ -219,7 +219,11 @@ fn map_satochip_error(error: SatochipError) -> CardInitError {
         SatochipError::ProfileMismatch => CardInitError::CardVersionMismatch,
         SatochipError::NfcDisabled => CardInitError::CardNfcDisabled,
         SatochipError::TwoFactorEnabled => CardInitError::CardTwoFactorEnabled,
-        SatochipError::WrongPin => CardInitError::CardPinRejected,
+        SatochipError::WrongPin { remaining: Some(0) } => CardInitError::CardPinBlocked,
+        SatochipError::WrongPin {
+            remaining: Some(remaining),
+        } => CardInitError::WrongPin { remaining },
+        SatochipError::WrongPin { remaining: None } => CardInitError::CardPinRejected,
         SatochipError::PinBlocked => CardInitError::CardPinBlocked,
         SatochipError::InvalidAuthentikey | SatochipError::IdentityMismatch => {
             CardInitError::InvalidCardIdentity
@@ -496,6 +500,11 @@ impl CardInitBackupEntry {
     pub fn begin_words(&self, count: u32) -> Result<(), CardInitError> {
         let count = usize::try_from(count).map_err(|_| CardInitError::InvalidWordCount)?;
         Ok(lock(&self.entry)?.begin_words(count)?)
+    }
+
+    pub fn resize_word_target(&self, count: u32) -> Result<(), CardInitError> {
+        let count = usize::try_from(count).map_err(|_| CardInitError::InvalidWordCount)?;
+        Ok(lock(&self.entry)?.resize_word_target(count)?)
     }
 
     pub fn push_word(&self, index: u16) -> Result<(), CardInitError> {

@@ -1016,10 +1016,14 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         val wrongHost = SessionController(true, dispatcher, { wrongExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         wrongHost.selectHomeNetwork(AppNetwork.SIGNET)
-        wrongHost.configureSelectedProfile(profile.copy(binding = binding.copy(cardIdentityPublicKeyHex = otherKey)))
+        wrongHost.configureSelectedProfile(
+            profile.copy(binding = binding.copy(cardIdentityPublicKeyHex = otherKey), walletName = "测试主钱包"),
+        )
         wrongHost.openSavedCardProfile()
         idle(wrongHost)
-        check(wrongHost.state.value.page == HostPage.PSBT_SCAN && !wrongHost.state.value.cardSession.sessionPin)
+        check(wrongHost.state.value.page == HostPage.PSBT_SCAN && !wrongHost.state.value.cardSession.sessionPin &&
+            wrongHost.state.value.walletName == "测试主钱包" &&
+            wrongHost.state.value.cardSession.matchedRecord?.displayName == "我的 Satochip")
         wrongHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt))
         idle(wrongHost)
         val wrongReview = checkNotNull(wrongHost.state.value.transaction.review)
@@ -1039,9 +1043,19 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         check(wrongHost.submitCardPin("123456".toByteArray()))
         wrongHost.authorizeCardIdentity(probeWrong, wrongHost.state.value.cardSession.attemptToken)
         idle(wrongHost)
-        check(wrongHost.state.value.error == HostError.INVALID_CARD_IDENTITY) { wrongHost.state.value }
+        check(wrongHost.state.value.error == null &&
+            wrongHost.state.value.page == HostPage.CARD_REAUTHORIZE &&
+            wrongHost.state.value.cardSession.wrongCardRetry &&
+            wrongHost.state.value.transaction.review?.transactionId == wrongReview.transactionId) { wrongHost.state.value }
         check(secureCommandsSent == 0) { "wrong card must abort at handshake before sending any PIN APDU on $model" }
         check(!wrongHost.state.value.cardSession.sessionPin)
+        wrongHost.retryWrongCardTap()
+        check(!wrongHost.state.value.cardSession.wrongCardRetry && wrongHost.state.value.page == HostPage.CARD_REAUTHORIZE &&
+            wrongHost.state.value.transaction.review?.transactionId == wrongReview.transactionId)
+        wrongHost.cancelCardIdentityFlow()
+        idle(wrongHost)
+        check(wrongHost.state.value.page == HostPage.REVIEW &&
+            wrongHost.state.value.transaction.review?.transactionId == wrongReview.transactionId)
         wrongHost.endSession()
         withTimeout(10000) { while (!wrongExited) delay(1) }
 
@@ -1103,10 +1117,19 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         secondHost.confirmAndSign(review2.sessionId, review2.transactionId); idle(secondHost)
         check(secondHost.state.value.page == HostPage.CARD_REAUTHORIZE && !secondHost.state.value.cardSession.sessionPin &&
             !secondHost.state.value.cardSession.waitingForTap)
+        check(secondHost.submitCardPin("999999".toByteArray()))
+        secondHost.authorizeCardIdentity(simulator.tap(), secondHost.state.value.cardSession.attemptToken)
+        idle(secondHost)
+        check(secondHost.state.value.error == null &&
+            secondHost.state.value.page == HostPage.CARD_REAUTHORIZE &&
+            !secondHost.state.value.cardSession.wrongCardRetry &&
+            (secondHost.state.value.cardSession.remainingPinTries ?: 0) > 0 &&
+            secondHost.state.value.transaction.review?.transactionId == review2.transactionId) { secondHost.state.value }
         check(secondHost.submitCardPin("123456".toByteArray()))
         secondHost.authorizeCardIdentity(simulator.tap(), secondHost.state.value.cardSession.attemptToken)
         idle(secondHost)
-        check(secondHost.state.value.page == HostPage.SIGNED_QR && !secondHost.state.value.cardSession.sessionPin)
+        check(secondHost.state.value.page == HostPage.SIGNED_QR && !secondHost.state.value.cardSession.sessionPin &&
+            secondHost.state.value.cardSession.remainingPinTries == null)
         secondHost.endSession()
         withTimeout(10000) { while (!secondExited) delay(1) }
 

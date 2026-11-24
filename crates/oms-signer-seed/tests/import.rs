@@ -294,3 +294,36 @@ fn completed_entry_waits_and_wrong_checksum_keeps_words_for_correction() {
     entry.finish_words().unwrap();
     assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
 }
+
+#[test]
+fn resize_word_target_preserves_up_to_12_and_wipes_beyond_12() {
+    let mut entry = SeedImport::new();
+    for index in 0..8u16 {
+        entry.push_word(index).unwrap();
+    }
+    entry.resize_word_target(24).unwrap();
+    assert_eq!((entry.word_count(), entry.word_target()), (8, 24));
+    for pos in 0..8 {
+        assert_eq!(entry.word_at(pos).unwrap(), pos as u16);
+    }
+
+    // Shrinking back to 12 with <= 12 entered words keeps them intact.
+    entry.resize_word_target(12).unwrap();
+    assert_eq!((entry.word_count(), entry.word_target()), (8, 12));
+    for pos in 0..8 {
+        assert_eq!(entry.word_at(pos).unwrap(), pos as u16);
+    }
+
+    // Expanding to 24 and filling 13 words, then shrinking to 12 clears all words.
+    entry.resize_word_target(24).unwrap();
+    for index in 8..13u16 {
+        entry.push_word(index).unwrap();
+    }
+    assert_eq!(entry.word_count(), 13);
+    entry.resize_word_target(12).unwrap();
+    assert_eq!((entry.word_count(), entry.word_target()), (0, 12));
+    assert!(matches!(
+        entry.resize_word_target(18),
+        Err(ImportError::Seed(SeedError::InvalidWordCount))
+    ));
+}

@@ -892,7 +892,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                         it.copy(
                             waitingForTap = false,
                             autoDetect = false,
-                            message = "无法读取匹配的登记记录，请返回后检查登记库。",
+                            message = "无法读取匹配的卡片记录，请返回后检查「我的卡片」。",
                         )
                     }
                     return@launch
@@ -956,7 +956,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                     it.copy(
                         waitingForTap = false,
                         autoDetect = false,
-                        message = "无法读取匹配的登记记录，请返回后检查登记库。",
+                        message = "无法读取匹配的卡片记录，请返回后检查「我的卡片」。",
                     )
                 }
                 return@launch

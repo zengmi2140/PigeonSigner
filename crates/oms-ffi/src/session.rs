@@ -33,6 +33,10 @@ impl SeedEntry {
         let count = usize::try_from(count).map_err(|_| SessionError::InvalidWordCount)?;
         Ok(self.lock()?.begin_words(count)?)
     }
+    pub fn resize_word_target(&self, count: u32) -> Result<(), SessionError> {
+        let count = usize::try_from(count).map_err(|_| SessionError::InvalidWordCount)?;
+        Ok(self.lock()?.resize_word_target(count)?)
+    }
     pub fn push_word(&self, index: u16) -> Result<(), SessionError> {
         Ok(self.lock()?.push_word(index)?)
     }

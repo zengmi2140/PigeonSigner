@@ -103,6 +103,7 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
     var readbackShift = 0
     var resultNetwork = expectedNetwork
     override fun beginWords(count: Int) { check(count == 12 || count == 24); words.clear(); target = count }
+    override fun resizeWordTarget(count: Int) { check(count == 12 || count == 24); if (count == 12 && words.size > 12) words.clear(); target = count }
     override fun replaceWord(position: Int, index: Int) {
         if (position !in words.indices) throw CardInitException.InvalidPosition()
         words[position] = index
@@ -1616,15 +1617,25 @@ private fun backupCorrections(words: List<String>) {
     rig.flow.editBackupWord(0); rig.flow.cancelBackupEdit()
     check(rig.view.editingPosition == null && entry.words[0] == 0)
     val buffer = checkNotNull(backupDisplayBuffer(rig.flow))
-    rig.flow.requestBackupWordCount(24)
-    check(rig.view.pendingWordCount == 24 && entry.target == 12)
-    rig.flow.cancelBackupWordCount()
-    check(rig.view.pendingWordCount == null && rig.view.enteredWords == 12 && buffer.any { it != 0.toByte() })
-    rig.flow.requestBackupWordCount(24); rig.flow.confirmBackupWordCount(); rig.host.drain()
-    check(rig.view.wordCount == 24 && rig.view.enteredWords == 0 && entry.target == 24 && entry.words.isEmpty())
-    check(buffer.all { it == 0.toByte() })
+    rig.flow.requestBackupWordCount(24); rig.host.drain()
+    check(rig.view.wordCount == 24 && rig.view.enteredWords == 12 && entry.target == 24 &&
+        rig.view.pendingWordCount == null && buffer.any { it != 0.toByte() }) {
+        "12 -> 24 backup switch must keep entered words"
+    }
     rig.flow.requestBackupWordCount(12); rig.host.drain()
-    check(rig.view.wordCount == 12 && rig.view.pendingWordCount == null) { "an empty entry asked to confirm" }
+    check(rig.view.wordCount == 12 && rig.view.enteredWords == 12 && rig.view.pendingWordCount == null) {
+        "24 -> 12 backup switch with <= 12 words must not ask to confirm"
+    }
+    rig.flow.requestBackupWordCount(24); rig.host.drain()
+    rig.enterWord(7)
+    check(rig.view.enteredWords == 13)
+    rig.flow.requestBackupWordCount(12)
+    check(rig.view.pendingWordCount == 12 && entry.target == 24)
+    rig.flow.cancelBackupWordCount()
+    check(rig.view.pendingWordCount == null && rig.view.enteredWords == 13 && buffer.any { it != 0.toByte() })
+    rig.flow.requestBackupWordCount(12); rig.flow.confirmBackupWordCount(); rig.host.drain()
+    check(rig.view.wordCount == 12 && rig.view.enteredWords == 0 && entry.target == 12 && entry.words.isEmpty())
+    check(buffer.all { it == 0.toByte() })
     for (position in 0 until 12) rig.enterWord(position * 3)
     val accepted = checkNotNull(backupDisplayBuffer(rig.flow))
     rig.flow.back()

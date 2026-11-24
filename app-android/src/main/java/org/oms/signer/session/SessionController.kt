@@ -117,7 +117,7 @@ class SessionController(
         check(!nativeSessionStarted && state.value.page == HostPage.HOME && profile.validate(state.value.homeNetwork))
         selectedAccountNumber = org.oms.signer.bindings.PublicWallet.restore(profile.account).use { it.exportAccount().account }
         selectedProfile = profile
-        update { it.copy(savedProfile = true) }
+        update { it.copy(savedProfile = true, walletName = profile.walletName) }
     }
 
     /** Opens a previously saved bound-card profile offline (zero card tap, zero PIN) straight to PSBT scan. */
@@ -140,10 +140,9 @@ class SessionController(
         if (!freezeNetwork()) return
         nativeSessionStarted = true
         submit(work = {
-            val matched = registry.readAll().any {
+            val matchedRecord = registry.readAll().singleOrNull {
                 it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
-            }
-            if (!matched) throw SessionException.InvalidCardIdentity()
+            } ?: throw SessionException.InvalidCardIdentity()
             val keyBytes = hexToBytesOrNull(binding.cardIdentityPublicKeyHex)
                 ?: throw SessionException.InvalidCardIdentity()
             val opened = try {
@@ -154,12 +153,14 @@ class SessionController(
             try {
                 val snapshot = opened.snapshot()
                 val address = if (snapshot.descriptor.isEmpty()) null else opened.address(AddressChain.RECEIVE, 0u)
-                Triple(opened, snapshot, address)
+                Pair(Pair(opened, snapshot), Pair(address, matchedRecord))
             } catch (failure: Exception) {
                 opened.close()
                 throw failure
             }
-        }, then = {}) { (opened, snapshot, address) ->
+        }, then = {}) { (walletPair, metaPair) ->
+            val (opened, snapshot) = walletPair
+            val (address, matchedRecord) = metaPair
             if (!checkWalletNetwork(snapshot)) {
                 opened.close()
                 return@submit
@@ -171,13 +172,17 @@ class SessionController(
                 fingerprint = fingerprintHex(snapshot.fingerprint),
                 receiveAddress = address,
                 savedProfile = true,
+                walletName = profile.walletName,
                 cardSession = it.cardSession.copy(
                     cardMode = true,
                     sessionPin = false,
                     identityKey = binding.cardIdentityPublicKeyHex.lowercase(),
+                    matchedRecord = matchedRecord,
                     fingerprintPreview = null,
                     walletReference = null,
                     waitingForTap = false,
+                    remainingPinTries = null,
+                    wrongCardRetry = false,
                 ),
                 scanError = null,
                 scanPercent = 0,
@@ -615,6 +620,9 @@ class SessionController(
 
     /** Starts another tap wait with the Rust-held session PIN; no PIN is typed or staged. */
     fun waitForCardWithSessionPin() = waitForCardWithSessionPinImpl()
+
+    /** Clears an inline mismatched-card retry prompt and allows re-tapping the bound card. */
+    fun retryWrongCardTap() = retryWrongCardTapImpl()
 
     fun cancelCardIdentityFlow() = cancelCardIdentityFlowImpl()
 
@@ -1067,6 +1075,7 @@ class SessionController(
         cleanup: () -> Unit = {},
         discard: (T) -> Unit = {},
         onFailure: (Exception) -> Unit = {},
+        reportError: (Exception) -> Boolean = { true },
         then: (() -> Unit)? = null,
         work: () -> T,
         success: (T) -> Unit,
@@ -1086,7 +1095,8 @@ class SessionController(
             } catch (failure: Exception) {
                 if (!closing && generation == started && cardAttemptGate.accepts(token)) {
                     onFailure(failure)
-                    update { it.copy(error = errorFor(failure),
+                    val reportedError = if (reportError(failure)) errorFor(failure) else null
+                    update { it.copy(error = reportedError,
                         cardSession = it.cardSession.copy(waitingForTap = false, pinRevision = it.cardSession.pinRevision + 1)) }
                 }
             } finally {

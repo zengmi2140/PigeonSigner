@@ -954,6 +954,8 @@ external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_push_word(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_replace_word(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_resize_word_target(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_scan_frame(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_step(
@@ -1083,6 +1085,8 @@ external fun uniffi_oms_ffi_checksum_method_seedentry_pop_word(
 external fun uniffi_oms_ffi_checksum_method_seedentry_push_word(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_replace_word(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_resize_word_target(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_scan_frame(
 ): Int
@@ -1523,6 +1527,8 @@ external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_push_word(`ptr`: Long,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_replace_word(`ptr`: Long,`position`: Int,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_resize_word_target(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_scan_frame(`ptr`: Long,`luma`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Byte
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_step(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1694,6 +1700,8 @@ external fun uniffi_oms_ffi_fn_method_seedentry_pop_word(`ptr`: Long,uniffi_out_
 external fun uniffi_oms_ffi_fn_method_seedentry_push_word(`ptr`: Long,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_seedentry_replace_word(`ptr`: Long,`position`: Int,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_seedentry_resize_word_target(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_seedentry_scan_frame(`ptr`: Long,`luma`: RustBuffer.ByValue,`width`: Int,`height`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Byte
@@ -2240,6 +2248,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_replace_word() != 12344) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_resize_word_target() != 18847) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_scan_frame() != 36777) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2433,6 +2444,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_replace_word() != 9229) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_seedentry_resize_word_target() != 54565) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_scan_frame() != 23519) {
@@ -4115,6 +4129,8 @@ public interface CardInitBackupEntryInterface {
 
     fun `replaceWord`(`position`: kotlin.UInt, `index`: kotlin.UShort)
 
+    fun `resizeWordTarget`(`count`: kotlin.UInt)
+
     fun `scanFrame`(`luma`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt): kotlin.Boolean
 
     fun `step`(): ImportStep
@@ -4335,6 +4351,19 @@ open class CardInitBackupEntry: Disposable, AutoCloseable, CardInitBackupEntryIn
     UniffiLib.uniffi_oms_ffi_fn_method_cardinitbackupentry_replace_word(
         it,
         FfiConverterUInt.lower(`position`),FfiConverterUShort.lower(`index`),_status)
+}
+    }
+
+
+
+
+    @Throws(CardInitException::class)override fun `resizeWordTarget`(`count`: kotlin.UInt)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitbackupentry_resize_word_target(
+        it,
+        FfiConverterUInt.lower(`count`),_status)
 }
     }
 
@@ -10902,6 +10931,8 @@ public interface SeedEntryInterface {
 
     fun `replaceWord`(`position`: kotlin.UInt, `index`: kotlin.UShort)
 
+    fun `resizeWordTarget`(`count`: kotlin.UInt)
+
     fun `scanFrame`(`luma`: kotlin.ByteArray, `width`: kotlin.UInt, `height`: kotlin.UInt): kotlin.Boolean
 
     fun `step`(): ImportStep
@@ -11144,6 +11175,19 @@ open class SeedEntry: Disposable, AutoCloseable, SeedEntryInterface
     UniffiLib.uniffi_oms_ffi_fn_method_seedentry_replace_word(
         it,
         FfiConverterUInt.lower(`position`),FfiConverterUShort.lower(`index`),_status)
+}
+    }
+
+
+
+
+    @Throws(SessionException::class)override fun `resizeWordTarget`(`count`: kotlin.UInt)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_seedentry_resize_word_target(
+        it,
+        FfiConverterUInt.lower(`count`),_status)
 }
     }
 

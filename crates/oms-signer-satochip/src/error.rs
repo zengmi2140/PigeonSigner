@@ -29,7 +29,7 @@ pub enum SatochipError {
     #[error("Satochip does not require a secure channel")]
     SecureChannelNotRequired,
     #[error("card rejected the PIN")]
-    WrongPin,
+    WrongPin { remaining: Option<u8> },
     #[error("card PIN is blocked")]
     PinBlocked,
     #[error("card authorization is required")]
@@ -72,7 +72,11 @@ impl SatochipError {
             ProtocolError::StatusWord(0x9C04) => Self::SetupIncomplete,
             ProtocolError::StatusWord(0x9C0C) => Self::PinBlocked,
             ProtocolError::StatusWord(0x9C14) => Self::Uninitialized,
-            ProtocolError::StatusWord(0x63C0..=0x63CF) => Self::WrongPin,
+            ProtocolError::StatusWord(0x63C0) => Self::PinBlocked,
+            ProtocolError::StatusWord(sw @ 0x63C1..=0x63CF) => Self::WrongPin {
+                remaining: Some((sw & 0x0F) as u8),
+            },
+            ProtocolError::StatusWord(0x9C02) => Self::WrongPin { remaining: None },
             ProtocolError::StatusWord(status) => Self::CardRejected(status),
             ProtocolError::Signature => Self::InvalidSignature,
             ProtocolError::PublicKey | ProtocolError::UnverifiedIdentity => {
@@ -95,7 +99,7 @@ impl SatochipError {
                 ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
             ) => SignerError::Disconnected,
             Self::Channel(ChannelError::Timeout) => SignerError::Timeout,
-            Self::AuthorizationRequired | Self::WrongPin | Self::PinBlocked => {
+            Self::AuthorizationRequired | Self::WrongPin { .. } | Self::PinBlocked => {
                 SignerError::AuthorizationRequired
             }
             Self::PathTooDeep => SignerError::InvalidPath,
@@ -111,7 +115,7 @@ impl SatochipError {
                 ChannelError::NotConnected | ChannelError::Disconnected | ChannelError::Transport,
             ) => Some(InterruptReason::Disconnected),
             Self::Channel(ChannelError::Timeout) => Some(InterruptReason::Timeout),
-            Self::AuthorizationRequired | Self::WrongPin | Self::PinBlocked => {
+            Self::AuthorizationRequired | Self::WrongPin { .. } | Self::PinBlocked => {
                 Some(InterruptReason::AuthorizationRequired)
             }
             _ => None,

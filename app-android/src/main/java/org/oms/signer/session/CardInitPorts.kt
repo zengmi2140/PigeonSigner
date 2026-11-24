@@ -93,6 +93,7 @@ internal interface CardInitGenerationPort : AutoCloseable {
 
 internal interface CardInitBackupPort : AutoCloseable {
     fun beginWords(count: Int)
+    fun resizeWordTarget(count: Int)
     fun replaceWord(position: Int, index: Int)
     fun wordAt(position: Int): Int
     fun pushWord(index: Int)
@@ -244,6 +245,7 @@ internal class FfiGeneration(private val inner: CardInitGeneration, private val 
 /** Also adopted from the SeedQR scanner, which owns its entry until the page accepts it. */
 internal class FfiBackupEntry(private val inner: CardInitBackupEntry, private val trusted: ByteArray) : CardInitBackupPort {
     override fun beginWords(count: Int) = inner.beginWords(count.toUInt())
+    override fun resizeWordTarget(count: Int) = inner.resizeWordTarget(count.toUInt())
     override fun replaceWord(position: Int, index: Int) = inner.replaceWord(position.toUInt(), index.toUShort())
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun pushWord(index: Int) = inner.pushWord(index.toUShort())

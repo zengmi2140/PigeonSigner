@@ -211,7 +211,9 @@ import org.oms.signer.session.cardSessionLabel
                 onClick = if (permission.blocked) openSettings else requestCamera,
             )
         }
-        Primary("重新开始", onClick = session::restartScanner)
+        if (state.scanPercent > 0 || state.scanError != null) {
+            Ghost("重新扫描", onClick = session::restartScanner)
+        }
     }) {
         PigeonMessenger("信鸽正在收信")
         if (!permission.granted) {

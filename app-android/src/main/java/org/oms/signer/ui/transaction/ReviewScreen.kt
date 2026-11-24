@@ -154,13 +154,29 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
     val canConfirm = reviewCanConfirm(state.busy, hasScrolledToBottom)
     val risky = reviewHasRiskWarning(review, state.transaction.unverifiedMultisigScan)
+    val sourceLabel = if (state.savedProfile) {
+        val wName = state.walletName?.takeIf { it.isNotBlank() } ?: "已保存钱包"
+        val cName = state.cardSession.matchedRecord?.displayName
+            ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
+        "付款钱包：$wName · 使用「$cName」签名"
+    } else if (state.cardSession.cardMode) {
+        val cName = state.cardSession.matchedRecord?.displayName
+            ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
+        "付款钱包：临时钱包（使用「$cName」，离开即清空）"
+    } else {
+        "付款钱包：临时钱包（离开即清空）"
+    }
+    val slideLabel = if (state.cardSession.cardMode) "向右滑动确认，下一步贴卡签名 ➔" else "向右滑动确认并生成签名 ➔"
 
     key(review.transactionId) {
-    Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = if (state.transaction.unverifiedMultisigScan) {{
-        HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
-    }} else null, foot = {
+    Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = {
+        SubtleCard { Text(sourceLabel, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+        if (state.transaction.unverifiedMultisigScan) {
+            HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
+        }
+    }, foot = {
         SlideToConfirm(
-            label = "向右滑动确认并签名 ➔",
+            label = slideLabel,
             enabled = canConfirm,
             risky = risky,
             description = if (canConfirm) "确认并签名" else "请向下滚动查看完整内容后再确认并签名",

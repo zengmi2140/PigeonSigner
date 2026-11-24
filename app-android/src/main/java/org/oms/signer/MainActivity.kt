@@ -351,7 +351,7 @@ open class MainActivity : ComponentActivity() {
                     if (!runCatching { preferences.getBoolean(PASSWORD_PROMPTED_PREFERENCE, false) }.getOrDefault(false)) {
                         showPasswordProtectionPrompt = true
                     } else {
-                        sessionNotice = "钱包档案已保存。"
+                        sessionNotice = "钱包已保存。"
                     }
                 },
             )

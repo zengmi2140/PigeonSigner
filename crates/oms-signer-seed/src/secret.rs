@@ -67,6 +67,18 @@ impl WordIndices {
         Ok(())
     }
 
+    /// Changes the target word count while keeping entered words unless shrinking past `12`.
+    pub fn resize_target(&mut self, count: usize) -> Result<(), SeedError> {
+        if count != 12 && count != 24 {
+            return Err(SeedError::InvalidWordCount);
+        }
+        if count == 12 && self.len > 12 {
+            self.clear();
+        }
+        self.target = count;
+        Ok(())
+    }
+
     pub fn push(&mut self, index: u16) -> Result<(), SeedError> {
         if index >= WORD_COUNT {
             return Err(SeedError::WordIndexOutOfRange);

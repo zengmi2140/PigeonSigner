@@ -72,17 +72,29 @@ fun checkTypedSession() = runBlocking {
     check(session.state.value.seedDraft.editingWord == null && session.state.value.seedDraft.wordCount == 12 && session.displayedWord(11) == 3)
     session.editWord(4); session.selectWord(0); idle()
     check(session.displayedWord(4) == 0)
-    session.requestWordTarget(24)
-    check(session.state.value.seedDraft.pendingWordTarget == 24 && session.state.value.seedDraft.wordCount == 12)
+    session.requestWordTarget(24); idle()
+    check(session.state.value.seedDraft.pendingWordTarget == null &&
+        session.state.value.seedDraft.targetWords == 24 &&
+        session.state.value.seedDraft.wordCount == 12 &&
+        session.displayedWord(11) == 3) { "12 -> 24 must expand losslessly without clearing" }
+    session.requestWordTarget(12); idle()
+    check(session.state.value.seedDraft.pendingWordTarget == null &&
+        session.state.value.seedDraft.targetWords == 12 &&
+        session.state.value.seedDraft.wordCount == 12 &&
+        session.displayedWord(11) == 3) { "24 -> 12 with <= 12 words must keep all words without confirming" }
+    session.requestWordTarget(24); idle()
+    session.selectWord(7); idle()
+    check(session.state.value.seedDraft.wordCount == 13)
+    session.requestWordTarget(12)
+    check(session.state.value.seedDraft.pendingWordTarget == 12 && session.state.value.seedDraft.wordCount == 13)
     session.confirmWords(); idle()
     check(session.state.value.page == HostPage.WORDS) { "validation ran while a count switch was pending" }
     session.cancelWordTarget()
-    check(session.state.value.seedDraft.pendingWordTarget == null && session.state.value.seedDraft.targetWords == 12 && session.displayedWord(11) == 3)
+    check(session.state.value.seedDraft.pendingWordTarget == null && session.state.value.seedDraft.targetWords == 24 &&
+        session.state.value.seedDraft.wordCount == 13 && session.displayedWord(11) == 3)
     val switchedDisplay = privateBuffer(session, "shownWords")
-    session.requestWordTarget(24); session.confirmWordTarget(); idle()
-    check(session.state.value.seedDraft.targetWords == 24 && session.state.value.seedDraft.wordCount == 0 && switchedDisplay.all { it == 0.toByte() })
-    session.requestWordTarget(12); idle()
-    check(session.state.value.seedDraft.targetWords == 12 && session.state.value.seedDraft.pendingWordTarget == null) { "an empty entry asked to confirm" }
+    session.requestWordTarget(12); session.confirmWordTarget(); idle()
+    check(session.state.value.seedDraft.targetWords == 12 && session.state.value.seedDraft.wordCount == 0 && switchedDisplay.all { it == 0.toByte() })
     for (index in 0 until 11) { session.selectWord(0); idle() }
     session.selectWord(3); idle()
     val acceptedDisplay = privateBuffer(session, "shownWords")

@@ -12,6 +12,7 @@ internal data class WalletEnrollmentResult(
     val account: PublicWalletAccount,
     val binding: WalletSignerBinding,
     val initializedCard: Boolean = false,
+    val walletName: String? = null,
 ) {
     fun validate(network: AppNetwork): Boolean = account.network == network &&
         account.derivationPath.length <= 48 && account.masterFingerprint.length == 8 &&

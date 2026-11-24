@@ -459,7 +459,11 @@ pub(crate) fn map_card_error(error: SatochipError) -> SessionError {
         | SatochipError::UnsupportedProtocol
         | SatochipError::SecureChannelNotRequired => SessionError::CardUnsupportedVersion,
         SatochipError::TwoFactorEnabled => SessionError::CardTwoFactorEnabled,
-        SatochipError::WrongPin => SessionError::CardPinRejected,
+        SatochipError::WrongPin { remaining: Some(0) } => SessionError::CardPinBlocked,
+        SatochipError::WrongPin {
+            remaining: Some(remaining),
+        } => SessionError::CardWrongPin { remaining },
+        SatochipError::WrongPin { remaining: None } => SessionError::CardPinRejected,
         SatochipError::PinBlocked => SessionError::CardPinBlocked,
         SatochipError::AuthorizationRequired => SessionError::CardAuthorizationRequired,
         SatochipError::Channel(

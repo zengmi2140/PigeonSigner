@@ -38,17 +38,19 @@ import org.oms.signer.ui.qrSize
     var paused by remember(bytes) { mutableStateOf(false) }
     var failed by remember(bytes) { mutableStateOf(false) }
     var showQrControls by remember(bytes) { mutableStateOf(false) }
-    Page(spacing = 6.dp, foot = { Primary("完成", onClick = session::finishTransaction) }) {
+    Page(spacing = 6.dp, foot = { Primary("已在观察钱包扫码，返回钱包", onClick = session::finishTransaction) }) {
         val height = qrSize(300.dp * LocalDensity.current.fontScale)
+        org.oms.signer.ui.CardActionTitle("请用观察钱包扫描此二维码", center = true)
         state.transaction.signProgress?.let {
             Tiny("签名已完成（${it.completed} / ${it.total}）", center = true)
         }
         state.transaction.review?.let { review ->
             if (review.multisigThreshold != null) {
-                Tiny("已有 ${review.thresholdMetAfterSigning} / ${review.inputCount} 个输入满足多签门限。", center = true)
-                Tiny("请在观察钱包中合并其他签名并广播。", center = true)
+                Tiny("已有 ${review.thresholdMetAfterSigning} / ${review.inputCount} 个输入满足门限。请用观察钱包扫码合并其他签名后广播。", center = true)
+            } else {
+                Tiny("用电脑或手机上的观察钱包扫码后，即可广播交易。", center = true)
             }
-        }
+        } ?: Tiny("用电脑或手机上的观察钱包扫码后，即可广播交易。", center = true)
         PigeonMessenger("信鸽正在送信")
         if (failed) {
             Sub("二维码生成失败。请尝试调整下方二维码密度，或返回钱包重试。")
@@ -61,7 +63,6 @@ import org.oms.signer.ui.qrSize
                 )
             }
         }
-        Tiny("请用电脑或观察钱包扫描上方二维码，完成广播", center = true)
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = { showQrControls = !showQrControls }) {
                 Text(if (showQrControls) "收起二维码调节 ⌃" else "电脑扫不出？调节二维码密度与速度 ⌄", fontSize = 13.sp, color = Mid)

@@ -83,7 +83,11 @@ internal fun CardPinManageScreen(
                     minDots = range.first.coerceAtMost(6),
                     revision = view.pinRevision,
                     notice = {
-                        view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
+                        view.notice?.let {
+                            val isWrongPinNotice = view.stage == CardPinManageStage.ENTER_OLD_PIN ||
+                                view.stage == CardPinManageStage.VERIFY_NEW_PIN_INPUT
+                            HintCard(it, kind = if (isWrongPinNotice) HintKind.DANGER else HintKind.WARNING)
+                        }
                     },
                     inputPrompt = {
                         CardActionTitle(promptTitle, center = true)

@@ -928,7 +928,7 @@ internal fun pinManageError(failure: Throwable, model: CardModel?): String = whe
     is SessionException.CardWrongPin -> if (failure.remaining == 0.toUByte()) {
         "PIN 码错误，剩余尝试次数已耗尽，卡片 PIN 现已锁定。"
     } else {
-        "PIN 码错误，卡片还剩 ${failure.remaining} 次尝试；临时输入已清除。"
+        "PIN 码错误，还剩 ${failure.remaining} 次尝试机会（耗尽后卡片将锁定）；临时输入已清除。"
     }
     is SessionException.CardWrongPuk -> if (failure.remaining == 0.toUByte()) {
         "PUK 解锁码错误，PUK 剩余次数已耗尽，无法再通过 PUK 解锁。"

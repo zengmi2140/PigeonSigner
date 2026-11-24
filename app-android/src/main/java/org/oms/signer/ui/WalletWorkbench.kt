@@ -290,7 +290,7 @@ internal fun WalletWorkbench(
                             if (permission.blocked) "打开应用设置" else "允许使用相机",
                             onClick = if (permission.blocked) openSettings else requestCamera,
                         )
-                        if (readerError != null) Ghost("重新扫描") {
+                        if (readerError != null || progress > 0) Ghost("重新扫描") {
                             readerError = null
                             progress = 0
                             scanRevision++
@@ -594,7 +594,7 @@ internal fun SaveWalletProfile(
         Quiet("取消保存", enabled = !saving, onClick = onCancel)
     }) {
         if (result.initializedCard) {
-            HintCard("卡片已初始化，账户读回一致。取消保存只会放弃本机钱包档案。")
+            HintCard("卡片已初始化，账户读回一致。取消保存只会放弃将此钱包添加到本机。")
         }
         if (registrationRequired && records == null) {
             HintCard("无法读取卡片记录，请返回后重试。", kind = HintKind.DANGER)
@@ -621,7 +621,7 @@ internal fun SaveWalletProfile(
         )
         if (registrationRequired) {
             CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)
-            Tiny("将同时把该硬件签名卡保存到「我的卡片」并保存钱包档案。")
+            Tiny("将同时把该硬件签名卡保存到「我的卡片」并保存钱包。")
         }
         error?.let { HintCard(it, kind = HintKind.DANGER) }
     }

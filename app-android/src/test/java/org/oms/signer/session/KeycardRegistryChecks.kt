@@ -290,6 +290,7 @@ private class WalletTestMaterial(private val port: WalletTestPort) : CardInitMat
 
 private class WalletTestBackup(private val material: CardInitMaterialPort) : CardInitBackupPort {
     override fun beginWords(count: Int) = Unit
+    override fun resizeWordTarget(count: Int) = Unit
     override fun replaceWord(position: Int, index: Int) = Unit
     override fun wordAt(position: Int) = 0
     override fun pushWord(index: Int) = Unit

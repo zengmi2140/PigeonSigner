@@ -2155,7 +2155,15 @@ fn card_failures_keep_safe_categories_for_the_android_error_matrix() {
             crate::SessionError::CardTwoFactorEnabled,
         ),
         (
-            SatochipError::WrongPin,
+            SatochipError::WrongPin { remaining: Some(3) },
+            crate::SessionError::CardWrongPin { remaining: 3 },
+        ),
+        (
+            SatochipError::WrongPin { remaining: Some(0) },
+            crate::SessionError::CardPinBlocked,
+        ),
+        (
+            SatochipError::WrongPin { remaining: None },
             crate::SessionError::CardPinRejected,
         ),
         (
@@ -3336,7 +3344,8 @@ fn version_and_identity_verdicts_map_to_their_exact_session_errors() {
     for error in [
         SatochipError::ProfileMismatch,
         SatochipError::InvalidAuthentikey,
-        SatochipError::WrongPin,
+        SatochipError::WrongPin { remaining: Some(3) },
+        SatochipError::WrongPin { remaining: None },
         SatochipError::InvalidResponse,
     ] {
         assert_eq!(

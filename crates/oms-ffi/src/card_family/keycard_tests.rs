@@ -549,6 +549,22 @@ fn open_card_profile_stops_before_pin_when_select_or_handshake_fails() {
     assert_eq!(wallet.has_card_session_pin(), Ok(false));
 }
 
+#[test]
+fn keycard_wrong_pin_preserves_remaining_tries() {
+    assert_eq!(
+        super::keycard::map_error(oms_signer_keycard::KeycardError::WrongPin { remaining: 2 }),
+        SessionError::CardWrongPin { remaining: 2 }
+    );
+    assert_eq!(
+        super::keycard::map_error(oms_signer_keycard::KeycardError::WrongPin { remaining: 0 }),
+        SessionError::CardPinBlocked
+    );
+    assert_eq!(
+        super::keycard::map_error(oms_signer_keycard::KeycardError::PinBlocked),
+        SessionError::CardPinBlocked
+    );
+}
+
 struct NoOpObserver;
 
 impl crate::TransactionObserver for NoOpObserver {

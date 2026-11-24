@@ -62,6 +62,13 @@ impl SeedImport {
         Ok(())
     }
 
+    /// Switches target word count while preserving entered words up to 12.
+    pub fn resize_word_target(&mut self, count: usize) -> Result<(), ImportError> {
+        self.require(ImportStage::EnteringWords)?;
+        self.words.resize_target(count)?;
+        Ok(())
+    }
+
     pub fn push_word(&mut self, index: u16) -> Result<(), ImportError> {
         self.require(ImportStage::EnteringWords)?;
         self.words.push(index)?;

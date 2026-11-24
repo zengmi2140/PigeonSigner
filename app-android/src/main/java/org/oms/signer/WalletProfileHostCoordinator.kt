@@ -156,7 +156,7 @@ internal class WalletProfileHostCoordinator(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                profileEditError = "无法更新钱包档案，请检查存储后重试。"
+                profileEditError = "无法更新钱包，请检查存储后重试。"
             } finally {
                 profileEditBusy = false
             }
@@ -168,7 +168,7 @@ internal class WalletProfileHostCoordinator(
             startup.state.value.stage != WalletProfileStage.Open ||
             startup.state.value.profiles.singleOrNull { it.profileId == profile.profileId } != profile
         ) return
-        val selection = WalletEnrollmentResult(profile.account, profile.signerBinding)
+        val selection = WalletEnrollmentResult(profile.account, profile.signerBinding, walletName = profile.name)
         if (!selection.validate(profile.account.network)) return
         val binding = profile.signerBinding as? WalletSignerBinding.BoundCard ?: return
         if (
@@ -232,7 +232,7 @@ internal class WalletProfileHostCoordinator(
                 if (!hadProfilesBefore && !startup.state.value.passwordProtectionEnabled) {
                     onFirstWalletSaved()
                 } else {
-                    onNotice("钱包档案已保存。")
+                    onNotice("钱包已保存。")
                 }
             } catch (cancelled: CancellationException) {
                 pendingEnrollment = null
@@ -240,9 +240,9 @@ internal class WalletProfileHostCoordinator(
                 throw cancelled
             } catch (_: Exception) {
                 enrollmentSaveError = if (registeredNow) {
-                    "卡片已保存，钱包档案尚未保存，请重试。"
+                    "卡片已保存，钱包尚未保存，请重试。"
                 } else {
-                    "无法保存钱包档案，请检查设备存储。"
+                    "无法保存钱包，请检查设备存储。"
                 }
             } finally {
                 enrollmentSaving = false

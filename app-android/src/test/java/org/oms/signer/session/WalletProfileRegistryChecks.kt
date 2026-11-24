@@ -484,7 +484,7 @@ fun main() = runBlocking {
         coordinator.acceptEnrollment(WalletEnrollmentResult(mainnet, card))
         coordinator.saveEnrollment("第二个钱包", null)
         withTimeout(5000) { while (coordinator.enrollmentSaving || coordStartup.state.value.profiles.size < 2) delay(1) }
-        check(firstSavedCalls == 1 && coordNotices.lastOrNull() == "钱包档案已保存。" && coordAuth.requested == 0)
+        check(firstSavedCalls == 1 && coordNotices.lastOrNull() == "钱包已保存。" && coordAuth.requested == 0)
         coordinator.togglePasswordProtection(enabled = true, deviceSecure = false) { requireLockCalls++ }
         check(requireLockCalls == 1 && coordAuth.requested == 0 && !coordStartup.state.value.passwordProtectionEnabled)
         coordinator.togglePasswordProtection(enabled = true, deviceSecure = true) { requireLockCalls++ }
