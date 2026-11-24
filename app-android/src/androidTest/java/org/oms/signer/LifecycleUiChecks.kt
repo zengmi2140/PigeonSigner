@@ -352,7 +352,7 @@ private fun checkEmptyEntryLifecycle(test: Instrumentation) {
     val ui = UiActions(test)
     val host = activity.session
     ui.await { activity.hasWindowFocus() }
-    check(host.state.value.page == HostPage.HOME || host.state.value.page == HostPage.GUIDE)
+    check(host.state.value.page == HostPage.HOME)
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
     ui.await { !host.state.value.foreground }
     test.runOnMainSync { test.targetContext.startActivity(Intent(test.targetContext, MainActivity::class.java)
@@ -383,6 +383,6 @@ fun checkColdProduct(test: Instrumentation): String {
     val ui=UiActions(test);ui.await{activity.hasWindowFocus()}
     val state=activity.session.state.value
     check(state.wallet==null && state.transaction.review==null && state.transaction.signedPsbt==null && state.seedDraft.wordCount==0 && state.seedDraft.prefixLength==0 && state.cardInit==null)
-    check(state.page==HostPage.GUIDE || state.page==HostPage.HOME)
+    check(state.page == HostPage.HOME)
     return "PASS: fresh process has no seed, wallet, review, export, card init or input state"
 }

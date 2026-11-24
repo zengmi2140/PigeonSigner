@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
@@ -53,14 +54,69 @@ internal enum class SettingsPage(val title: String) {
     enabled: Boolean,
     onStrictFeeVerification: (Boolean) -> Unit,
     walletProfileState: WalletProfileStartupState?,
-    onWalletProfileAction: (WalletProfileAction) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onWalletProfileAction: (WalletProfileAction) -> Unit = {},
+    homeNetwork: AppNetwork = AppNetwork.BITCOIN,
+    canSwitchNetwork: Boolean = enabled,
+    onSelectHomeNetwork: (AppNetwork) -> Unit = {},
+    passwordToggleBusy: Boolean = false,
+    passwordToggleError: String? = null,
+    onTogglePasswordProtection: (Boolean) -> Unit = {},
     open: (SettingsPage) -> Unit,
 ) {
     Page(spacing = 12.dp) {
         when (page) {
             SettingsPage.ROOT -> {
-                Label("通用")
+                Label("安全与环境")
                 SubtleCard {
+                    val passwordProtected = walletProfileState?.passwordProtectionEnabled == true
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("密码保护", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                            Tiny("开启后打开应用或返回前台时验证手机锁屏")
+                        }
+                        StrictFeeSwitch(
+                            passwordProtected,
+                            enabled && walletProfileState?.stage == WalletProfileStage.Open && !passwordToggleBusy,
+                            onTogglePasswordProtection,
+                        )
+                    }
+                    passwordToggleError?.let {
+                        Spacer(Modifier.height(4.dp))
+                        HintCard(it, kind = HintKind.DANGER)
+                    }
+                    if (walletProfileState?.authenticationUnavailable == true) {
+                        Spacer(Modifier.height(4.dp))
+                        Tiny("系统认证暂不可用，请重试。")
+                    }
+                    Divider()
+                    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("比特币网络", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                            Tiny("切换后首页钱包列表及扫码导入均使用对应网络")
+                        }
+                        Row(
+                            Modifier.clip(RoundedCornerShape(18.dp)).background(Soft).padding(2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NetworkSegment(
+                                "比特币主网（默认）",
+                                homeNetwork == AppNetwork.BITCOIN,
+                                AirmailBlue,
+                                canSwitchNetwork,
+                            ) { onSelectHomeNetwork(AppNetwork.BITCOIN) }
+                            NetworkSegment(
+                                "Signet 测试网",
+                                homeNetwork == AppNetwork.SIGNET,
+                                SignetOchre,
+                                canSwitchNetwork,
+                            ) { onSelectHomeNetwork(AppNetwork.SIGNET) }
+                        }
+                    }
+                    Divider()
                     Row(
                         Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -73,16 +129,6 @@ internal enum class SettingsPage(val title: String) {
                         StrictFeeSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
                     }
                     Tiny("开启后多输入隔离见证交易必须携带完整前序交易，可能会拒绝 Sparrow、BlueWallet、Nunchuk 导出的精简二维码；关闭时保留兼容并对未核验交易显式提示。单签优先推荐使用 Taproot（P2TR）。")
-                    if (walletProfileState?.stage == WalletProfileStage.Disabled) {
-                        Divider()
-                        ListRow(IconKind.LIST, "启用工作台解锁", "启用后，冷启动时需认证以打开档案库", enabled) {
-                            onWalletProfileAction(WalletProfileAction.Enable)
-                        }
-                        if (walletProfileState.authenticationUnavailable) Tiny("系统认证暂不可用，请重试。")
-                    } else if (walletProfileState?.stage == WalletProfileStage.Open) {
-                        Divider()
-                        KeyValue("工作台解锁", "已启用", mono = false)
-                    }
                     Divider()
                     KeyValue("语言", "简体中文", mono = false)
                 }

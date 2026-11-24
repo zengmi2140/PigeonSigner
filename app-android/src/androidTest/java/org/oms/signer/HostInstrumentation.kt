@@ -54,15 +54,15 @@ open class HostInstrumentation : Instrumentation() {
                 val debuggable = activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
                 check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0) == !debuggable)
                 val startPage = activity.session.state.value.page
-                check(startPage == HostPage.GUIDE || ((mode == "typed" || mode == "matrix") && startPage == HostPage.HOME)) {
+                check(startPage == HostPage.HOME) {
                     "unexpected start page: $startPage"
                 }
                 check(activity.session.state.value.wallet == null)
             }
             if (mode == "navigation") {
-                // Only the public deployment page is drawn; never capture a seed/wallet surface.
+                // Only the public home/workbench page is drawn; never capture a seed/wallet surface.
                 runOnMainSync {
-                    check(activity.session.state.value.page == HostPage.GUIDE)
+                    check(activity.session.state.value.page == HostPage.HOME)
                     val view = activity.window.decorView
                     val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                     view.draw(Canvas(bitmap))
@@ -72,7 +72,6 @@ open class HostInstrumentation : Instrumentation() {
                     bitmap.recycle()
                     result.putString("public_render", file.absolutePath)
                 }
-                click("开始相机检查")
                 val initial = activity
                 val retained = AtomicReference<Any>()
                 runOnMainSync { retained.set(initial.session) }
@@ -84,9 +83,10 @@ open class HostInstrumentation : Instrumentation() {
                 runOnMainSync { check(current.session === retained.get()) }
                 val granted = targetContext.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
                 if (granted) {
-                    await { hasText("相机预览已开启") }
-                    result.putString("camera", "streaming")
+                    result.putString("camera", "granted")
                 } else {
+                    click("＋ 添加钱包")
+                    click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
                     var refusals = 0
                     for (attempt in 0 until 2) {
                         if (hasText("打开应用设置")) break
@@ -105,9 +105,8 @@ open class HostInstrumentation : Instrumentation() {
                     uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
                     await { hasText("打开应用设置") }
                     result.putString("camera", "runtime refusals=" + refusals + "; permanent refusal and settings round trip")
-                    runOnMainSync { current.session.beginImport(); current.session.showCardFirstTap() }
-                    check(current.session.state.value.page == HostPage.CAMERA_CHECK)
-                    result.putString("result", "PASS: permission refusal blocks secret entry; settings return retains empty state")
+                    check(current.session.state.value.page == HostPage.HOME && current.session.state.value.wallet == null)
+                    result.putString("result", "PASS: permission refusal preserves empty state on on-demand scan page; settings return retains empty state")
                     finished.set(true); finish(Activity.RESULT_OK, result); return
                 }
             }

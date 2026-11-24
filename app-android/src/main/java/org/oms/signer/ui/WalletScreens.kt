@@ -578,6 +578,13 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
                 BigMark(Mark.BAD)
                 Text("未在已查范围内找到", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
                 Sub("已检查当前账户（${wallet?.path ?: "当前账户"}）收款与找零地址索引 0–199。该地址可能属于其他账户或更高索引，但在未独立核实前请勿向此地址收款。")
+                org.oms.signer.session.crossNetworkScanMessage(
+                    wallet?.network ?: state.homeNetwork,
+                    lookup.networkHint,
+                )?.let { message ->
+                    Spacer(Modifier.height(10.dp))
+                    HintCard(message, kind = HintKind.WARNING)
+                }
                 Spacer(Modifier.height(12.dp))
                 Label("扫描到的地址")
                 Text(lookup.scanned, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 22.sp, color = Ink)

@@ -192,4 +192,16 @@ fn public_multisig_reviews_a_core_psbt_without_a_signer() {
         }),
         Err(SessionError::InvalidAccount)
     ));
+    assert_eq!(
+        oms_ffi::detect_qr_text_network_hint("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into()),
+        Some(AppNetwork::Signet)
+    );
+    assert_eq!(
+        oms_ffi::detect_qr_text_network_hint("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4".into()),
+        Some(AppNetwork::Bitcoin)
+    );
+    assert_eq!(
+        oms_ffi::detect_psbt_network_hint(case["psbt"].as_str().unwrap().as_bytes().to_vec()),
+        Some(AppNetwork::Signet)
+    );
 }

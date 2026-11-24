@@ -61,16 +61,15 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             WalletProfileStage.Locked -> {
-                Title("解锁钱包工作台")
-                Sub("使用系统锁屏凭据打开本机钱包档案。")
-                Primary("解锁钱包档案") { onAction(WalletProfileAction.Unlock) }
-                Ghost("跳过解锁，仅临时使用") { onAction(WalletProfileAction.Skip) }
+                Title("解锁 Pigeon Signer")
+                Sub("请验证手机指纹或锁屏密码以查看钱包。")
+                Primary("验证指纹或锁屏") { onAction(WalletProfileAction.Unlock) }
             }
             WalletProfileStage.Failed -> {
                 if (confirmRebuild) {
-                    Title("清空并重建钱包档案库？")
-                    Sub("此操作会删除本机保存的全部钱包档案。操作前需要再次通过系统认证。")
-                    Primary("确认清空并重建") {
+                    Title("清空本机钱包列表并重新开始？")
+                    Sub("此操作会删除本机保存的全部钱包档案。")
+                    Primary("确认清空并重新开始") {
                         confirmRebuild = false
                         onAction(WalletProfileAction.Rebuild)
                     }
@@ -79,11 +78,10 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
                     Title("无法读取钱包档案库")
                     Sub("档案库可能已损坏，或系统密钥不可用。")
                     Primary("重试解锁") { onAction(WalletProfileAction.Unlock) }
-                    Ghost("跳过解锁，仅临时使用") { onAction(WalletProfileAction.Skip) }
-                    TextButton(onClick = { confirmRebuild = true }) { Text("清空并重建档案库") }
+                    TextButton(onClick = { confirmRebuild = true }) { Text("清空本机钱包列表并重新开始") }
                 }
             }
-            WalletProfileStage.Temporary, WalletProfileStage.Disabled, WalletProfileStage.Open -> Unit
+            WalletProfileStage.Open -> Unit
         }
         if (state.authenticationUnavailable) {
             Sub("系统认证暂不可用，请检查安全锁屏设置后重试。")
@@ -98,7 +96,6 @@ internal data class WorkbenchChrome(
 )
 
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
-    HostPage.CAMERA_CHECK -> "检查相机"
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
     HostPage.CARD_ACTIONS -> "卡片工具"
     HostPage.KEYCARD_REGISTRY -> "已登记卡片"
@@ -181,7 +178,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
             if (offline) {
                 Row(
                     Modifier.height(48.dp).semantics(mergeDescendants = true) {
-                        contentDescription = "离线与安全锁屏设置符合要求"
+                        contentDescription = "离线设置符合要求"
                     },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -191,7 +188,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                 }
             } else {
                 Text(
-                    if (connectivity.radiosOffline && !connectivity.deviceSecure) "未设锁屏" else "未断网",
+                    "未断网",
                     fontSize = 12.sp,
                     color = AirmailRed,
                 )
@@ -255,32 +252,19 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
 @Composable internal fun OfflineGate(
     connectivity: Connectivity,
     openSystemSettings: () -> Unit,
-    openSecuritySettings: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") openSecuritySettings: () -> Unit = {},
 ) {
     Page(foot = {
-        if (!connectivity.radiosOffline) {
-            Primary("打开系统设置", onClick = openSystemSettings)
-            if (!connectivity.deviceSecure) {
-                Ghost("打开安全／锁屏设置", onClick = openSecuritySettings)
-            }
-        } else {
-            Primary("打开安全／锁屏设置", onClick = openSecuritySettings)
-        }
+        Primary("打开系统设置", onClick = openSystemSettings)
         Tiny("调整完成后，返回本应用将自动检测", center = true)
     }) {
-        Title("开启离线与安全保护")
-        Sub("为确保私钥与本机卡片登记库安全，使用前请先切断无线连接并设置系统安全锁屏。")
+        Title("离线环境检查")
+        Sub("使用前请先切断手机无线连接。")
         RoundIllustration("✈")
         SubtleCard {
             CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "请开启飞行模式", IconKind.AIRPLANE)
             CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭 Wi-Fi" else "已关闭", IconKind.WIFI)
             CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭蓝牙" else "已关闭", IconKind.BLUETOOTH)
-            CheckRow(
-                "系统安全锁屏",
-                connectivity.deviceSecure,
-                if (connectivity.deviceSecure) "已设置（PIN / 图案 / 密码）" else "请设置系统安全锁屏（PIN / 图案 / 密码）",
-                IconKind.LOCK,
-            )
         }
     }
 }
@@ -316,7 +300,6 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
     if (!connectivity.airplane) "飞行模式已关闭" else null,
     if (connectivity.wifi) "Wi-Fi 已开启" else null,
     if (connectivity.bluetooth) "蓝牙已开启" else null,
-    if (!connectivity.deviceSecure) "未设置系统安全锁屏" else null,
 ).joinToString("、")
 
 @Composable internal fun EndedPage(state: HostState) {
@@ -326,7 +309,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             Sub("内部网络状态不一致。会话正在清理。")
         } else if (state.externalConnection) {
             BigMark(Mark.ALERT)
-            Title(if (state.connectivity.radiosOffline && !state.connectivity.deviceSecure) "安全锁屏已移除" else "检测到外部连接")
+            Title("检测到外部连接")
             Sub("${connectionSummary(state.connectivity).ifEmpty { "设备安全条件已失守" }}。正在结束本次会话。")
         } else {
             Title(if (state.timedOut) "会话已到期" else "正在结束会话")

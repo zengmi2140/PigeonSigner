@@ -444,6 +444,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
                 stage = CardInitStage.RESULT, outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)) }
             ui.seek("初始化完成")
             ui.onScreen("返回")
+            ui.seek("测试网模式 (Signet)")
             check(ui.find(test.uiAutomation.rootInActiveWindow,"测试网模式 · Signet")==null)
             UiSnapshots.capture(test,"17-initialized-public-state-fixture")
             test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
@@ -575,7 +576,7 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     val ui = UiActions(test)
     val host = home.session
     ui.seek("我的钱包")
-    val message = "初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页即可贴卡建档。"
+    val message = "初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「添加钱包」即可贴卡建档。"
     test.runOnMainSync { host.returnFromSession(org.oms.signer.bindings.CardModel.SATOCHIP_V0_12,
         initializationFinished = true) }
     // The notice dismisses itself after three seconds, so look for it before anything else.
@@ -590,7 +591,6 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
     test.runOnMainSync { host.backFromCardActions() }
     ui.click("＋ 添加钱包")
-    ui.click("从硬件签名卡添加，可直接贴卡；支持已有钱包和空白卡")
-    ui.seek("选择钱包网络")
+    ui.click("从硬件签名卡添加，贴卡识别已有钱包或初始化空白卡")
     return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh card enrollment entry"
 }

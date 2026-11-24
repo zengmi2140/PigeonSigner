@@ -1063,7 +1063,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     check(file.bytes!![0] == 3.toByte()) { "rewriting a migrated V2 record must upgrade to V3" }
     check(registry.readAll().single().label == "备用 Satochip")
 
-    // DeviceAuthenticator gates: rename, delete, reset, backup recovery, and Keycard setup registration.
+    // In-session card registry operations (rename, delete, reset, backup recovery) skip secondary device-auth prompts.
     val auth = RecordingDeviceAuthenticator(DeviceAuthResult.CANCELLED)
     val controller = SessionController(
         guideComplete = true,
@@ -1076,41 +1076,27 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     controller.showCardTools()
     controller.showKeycardRegistry()
     controller.showKeycardDetail(key2, CardModel.SATOCHIP_V0_16)
-    controller.renameKeycardRecord("非法未认证改名")
-    check(auth.requests.size == 1 && registry.readAll().single().label == "备用 Satochip") {
-        "cancelled device auth must block rename"
+    controller.renameKeycardRecord("已免密改名")
+    check(auth.requests.isEmpty() && registry.readAll().single().label == "已免密改名") {
+        "in-session rename must complete without secondary system lock prompt"
     }
-    check(controller.state.value.cardRegistry.error != null)
-
-    auth.nextResult = DeviceAuthResult.UNAVAILABLE
-    controller.deleteKeycardRecord()
-    check(auth.requests.size == 2 && registry.readAll().size == 1) {
-        "unavailable device auth must block delete"
-    }
-
-    auth.nextResult = DeviceAuthResult.AUTHENTICATED
-    controller.renameKeycardRecord("已认证新名称")
-    check(auth.requests.size == 3 && registry.readAll().single().label == "已认证新名称")
-    check(controller.state.value.cardRegistry.selected?.label == "已认证新名称")
+    check(controller.state.value.cardRegistry.selected?.label == "已免密改名")
 
     controller.deleteKeycardRecord()
-    check(auth.requests.size == 4 && registry.readAll().isEmpty())
+    check(auth.requests.isEmpty() && registry.readAll().isEmpty()) {
+        "in-session delete must complete without secondary system lock prompt"
+    }
     check(controller.state.value.page == HostPage.KEYCARD_REGISTRY)
 
-    // Damaged registry reset also requires device credential authentication.
+    // Damaged registry reset also completes without secondary system lock prompt inside an unlocked session.
     file.bytes = byteArrayOf(3, 0, 1, 9, 9)
     controller.showKeycardRegistry()
     check(controller.state.value.cardRegistry.damaged)
     controller.requestKeycardRegistryReset()
-    auth.nextResult = DeviceAuthResult.CANCELLED
     controller.confirmKeycardRegistryReset()
-    check(auth.requests.size == 5 && runCatching { registry.readAll() }.isFailure) {
-        "cancelled device auth must block registry reset"
+    check(auth.requests.isEmpty() && registry.readAll().isEmpty() && !controller.state.value.cardRegistry.damaged) {
+        "in-session registry reset must complete without secondary system lock prompt"
     }
-    controller.requestKeycardRegistryReset()
-    auth.nextResult = DeviceAuthResult.AUTHENTICATED
-    controller.confirmKeycardRegistryReset()
-    check(auth.requests.size == 6 && registry.readAll().isEmpty() && !controller.state.value.cardRegistry.damaged)
 
     // KeycardSetupFlow registration gate: CANCELLED refuses write; AUTHENTICATED saves custom label.
     val setupJournal = MemorySetupJournal()
@@ -1140,13 +1126,12 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     setupFlow.confirmRegistration("自刷主力卡")
     check(setupHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().single().label == "自刷主力卡")
 
-    // Backup recovery write gate: CANCELLED refuses write after handshake; AUTHENTICATED saves custom label.
+    // Backup recovery write completes after handshake without secondary device credential prompt.
     val recoveryKeyFile = File.createTempFile("oms-recovery-auth-key-", ".der")
     try {
         recoveryKeyFile.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
         val recoveryCard = VectorCard(recoveryKeyFile)
         val recoveryBackup = keycardIdentityBackup(recoveryCard.identity)
-        auth.nextResult = DeviceAuthResult.CANCELLED
         controller.showKeycardRegistry()
         controller.showKeycardBackupScanner()
         controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
@@ -1154,21 +1139,8 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
         controller.confirmKeycardBackupSource("异地备份卡")
         controller.authorizeCardFirstUse(recoveryCard, controller.state.value.cardSession.attemptToken)
         withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(auth.requests.size == 7 && registry.readAll().isEmpty()) {
-            "cancelled device auth must refuse saving a recovered card backup"
-        }
-        check(controller.state.value.cardRegistry.error != null)
-
-        auth.nextResult = DeviceAuthResult.AUTHENTICATED
-        val recoveryCard2 = VectorCard(recoveryKeyFile)
-        controller.showKeycardRegistry()
-        controller.showKeycardBackupScanner()
-        controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
-        controller.confirmKeycardBackupSource("异地备份卡")
-        controller.authorizeCardFirstUse(recoveryCard2, controller.state.value.cardSession.attemptToken)
-        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(auth.requests.size == 8 && registry.readAll().single().label == "异地备份卡") {
-            "authenticated device credential must save recovered card with custom label"
+        check(auth.requests.isEmpty() && registry.readAll().single().label == "异地备份卡") {
+            "recovered card backup must save with custom label without secondary lock prompt"
         }
     } finally {
         recoveryKeyFile.delete()

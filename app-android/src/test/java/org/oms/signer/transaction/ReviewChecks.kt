@@ -57,6 +57,7 @@ fun main()=runBlocking {
     var exits=0
     val host=SessionController(true,dispatcher,{exits++})
     suspend fun idle(target: SessionController = host)=withTimeout(5000){while(target.state.value.busy)delay(1)}
+    host.selectHomeNetwork(AppNetwork.SIGNET)
     val input=DataInputStream(FileInputStream("build/generated/binding-fixtures/review-words.bin"))
     val words=try{List(12){input.readUnsignedShort()}}finally{input.close()}
     host.beginImport();idle()
@@ -118,9 +119,15 @@ fun main()=runBlocking {
     host.discardTransaction();idle()
     host.showAccountSettings();host.changeAccount(1u);idle();scan(bytes)
     check(host.state.value.page==HostPage.REJECTED)
+    val unverifiedPsbt=checkNotNull(multiUnverifiedBytes)
+    host.discardTransaction();idle();host.showAccountSettings();host.changeAccount(0u);idle();scan(unverifiedPsbt)
+    check(host.state.value.page==HostPage.REJECTED &&
+        host.state.value.transaction.rejection?.reason?.contains("比特币主网数据") == true) {
+        "unexpected cross-network signet<-mainnet rejection: ${host.state.value.transaction.rejection}"
+    }
+    host.discardTransaction();idle()
     host.endSession();withTimeout(5000){while(exits==0)delay(1)}
 
-    val unverifiedPsbt=checkNotNull(multiUnverifiedBytes)
     val shieldWords=List(11){0}+3
     // Strict mode freezes at session start: rejects multi-input witness-only SegWit v0.
     var strictExits=0
@@ -156,6 +163,12 @@ fun main()=runBlocking {
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
     check(compatHost.state.value.page==HostPage.REJECTED && compatHost.state.value.transaction.rejection?.code=="repeated_unverified_tx") {
         "unexpected compat repeat state: ${compatHost.state.value.page} / ${compatHost.state.value.transaction.rejection}"
+    }
+    compatHost.discardTransaction();idle(compatHost)
+    compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(bytes));idle(compatHost)
+    check(compatHost.state.value.page==HostPage.REJECTED &&
+        compatHost.state.value.transaction.rejection?.reason?.contains("Signet 测试网数据") == true) {
+        "unexpected cross-network mainnet<-signet rejection: ${compatHost.state.value.transaction.rejection}"
     }
     compatHost.endSession();withTimeout(5000){while(compatExits==0)delay(1)}
 

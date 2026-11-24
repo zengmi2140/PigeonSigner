@@ -17,10 +17,12 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.click("应用设置")
     ui.seek("设置")
     ui.seek("简体中文")
-    ui.click("主网")
-    ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.BITCOIN }
-    ui.click("Signet")
+    ui.click("Signet 测试网")
     ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.SIGNET }
+    ui.seek("测试网模式 (Signet)")
+    ui.click("比特币主网（默认）")
+    ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.BITCOIN }
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 (Signet)") == null)
     ui.click("安全说明")
     ui.click("使用专用离线设备")
     ui.seek("1 · 使用专用离线设备")
@@ -40,7 +42,7 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.click("返回")
     UiSnapshots.capture(test, "settings-root")
     ui.click("返回")
-    ui.seek("选择你的\n签名方式")
+    ui.seek("我的钱包")
     if (settingsOnly) return "PASS: settings root, safety directory, usage, about, license navigation and return"
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE), "refinement-passphrase-blank") {
         ui.seek("输入密码短语")

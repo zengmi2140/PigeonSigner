@@ -1,5 +1,8 @@
 package org.oms.signer.session
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -16,8 +19,10 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 import javax.crypto.KeyGenerator
+import javax.crypto.Mac
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 
@@ -54,22 +59,72 @@ private class ProfileFile : WalletProfileFile {
 private class ProfileCrypto : WalletProfileCrypto {
     var openCalls = 0
     var keyChecks = 0
-    var aes: SecretKey? = null
-    var mac: SecretKey? = null
+    var openAes: SecretKey? = null
+    var openMac: SecretKey? = null
+    var legacyAes: SecretKey? = null
+    var legacyMac: SecretKey? = null
+    var kek: SecretKey? = null
+    var dek: ByteArray? = null
+    var mak: ByteArray? = null
+    var wrappedBlock: ByteArray? = null
+    override fun isProtected(bytes: ByteArray): Boolean = WalletProfileEnvelope.isProtected(bytes)
     override fun hasKeys(): Boolean {
         keyChecks++
-        return aes != null || mac != null
+        return openAes != null || openMac != null || kek != null || legacyAes != null
     }
     override fun open(bytes: ByteArray): ByteArray {
         openCalls++
-        return WalletProfileEnvelope.open(bytes, checkNotNull(aes), checkNotNull(mac))
-    }
-    override fun seal(plaintext: ByteArray, newKeys: Boolean): ByteArray {
-        if (newKeys) {
-            aes = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-            mac = KeyGenerator.getInstance("HmacSHA256").apply { init(256) }.generateKey()
+        return when {
+            WalletProfileEnvelope.isV2Open(bytes) ->
+                WalletProfileEnvelope.openV2Open(bytes, checkNotNull(openAes), checkNotNull(openMac))
+            WalletProfileEnvelope.isV2Protected(bytes) -> {
+                val opened = WalletProfileEnvelope.openV2Protected(bytes, checkNotNull(kek))
+                dek = opened.dek
+                mak = opened.mak
+                wrappedBlock = opened.wrappedBlock
+                opened.plaintext
+            }
+            WalletProfileEnvelope.isLegacyV1(bytes) ->
+                WalletProfileEnvelope.openLegacyV1(bytes, checkNotNull(legacyAes), checkNotNull(legacyMac))
+            else -> error("Unknown wallet profile header")
         }
-        return WalletProfileEnvelope.seal(plaintext, checkNotNull(aes), checkNotNull(mac))
+    }
+    override fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray {
+        return if (protected) {
+            if (newKeys || dek == null || mak == null || wrappedBlock == null) {
+                if (newKeys || kek == null) {
+                    kek = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+                }
+                val newDek = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                val newMak = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+                val sealed = WalletProfileEnvelope.sealV2ProtectedNew(plaintext, checkNotNull(kek), newDek, newMak)
+                dek = newDek
+                mak = newMak
+                wrappedBlock = sealed.wrappedBlock
+                sealed.bytes
+            } else {
+                WalletProfileEnvelope.sealV2ProtectedReuse(plaintext, checkNotNull(dek), checkNotNull(mak), checkNotNull(wrappedBlock))
+            }
+        } else {
+            if (newKeys || openAes == null || openMac == null) {
+                openAes = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+                openMac = KeyGenerator.getInstance("HmacSHA256").apply { init(256) }.generateKey()
+            }
+            WalletProfileEnvelope.sealV2Open(plaintext, checkNotNull(openAes), checkNotNull(openMac))
+        }
+    }
+    fun sealLegacyV1(plaintext: ByteArray): ByteArray {
+        legacyAes = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        legacyMac = KeyGenerator.getInstance("HmacSHA256").apply { init(256) }.generateKey()
+        return WalletProfileEnvelope.sealLegacyV1(plaintext, checkNotNull(legacyAes), checkNotNull(legacyMac))
+    }
+    override fun lock() {
+        dek?.fill(0)
+        dek = null
+        mak?.fill(0)
+        mak = null
+        wrappedBlock?.fill(0)
+        wrappedBlock = null
     }
 }
 
@@ -126,10 +181,18 @@ private fun legacySeedOnDemandProfilePayload(profile: WalletProfile): ByteArray 
 }
 
 fun main() = runBlocking {
+    var preferenceProtected = false
     val file = ProfileFile()
     val crypto = ProfileCrypto()
     val auth = ProfileAuth()
-    val registry = WalletProfileRegistry(file, crypto, auth, { it == card })
+    val registry = WalletProfileRegistry(
+        file,
+        crypto,
+        auth,
+        { it == card },
+        preferenceProtected = { preferenceProtected },
+        setPreferenceProtected = { preferenceProtected = it },
+    )
     val first = profile("日常", signet)
     val original = multisigPolicy("multisig-sparrow.json")
     val alternate = multisigPolicy("multisig-core.json")
@@ -160,59 +223,82 @@ fun main() = runBlocking {
     ))).isEmpty())
     check(inspected.bind(multisig).validate(AppNetwork.SIGNET))
     check(!WalletEnrollmentResult(signet, card, initializedCard = true).validate(AppNetwork.BITCOIN))
+    var enrollmentPref = false
     val enrollmentStorage = ProfileFile()
     val enrollmentCrypto = ProfileCrypto()
     val enrollmentAuth = ProfileAuth()
-    val enrollmentRegistry = WalletProfileStartup(WalletProfileRegistry(enrollmentStorage,
-        enrollmentCrypto, enrollmentAuth, { it == card }))
+    val enrollmentRegistry = WalletProfileStartup(WalletProfileRegistry(
+        enrollmentStorage,
+        enrollmentCrypto,
+        enrollmentAuth,
+        { it == card },
+        preferenceProtected = { enrollmentPref },
+        setPreferenceProtected = { enrollmentPref = it },
+    ))
     enrollmentRegistry.checkPresence()
-    enrollmentRegistry.enable()
+    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Open && !enrollmentRegistry.state.value.passwordProtectionEnabled)
+    check(enrollmentAuth.requested == 0)
     enrollmentRegistry.add(profile("主网", mainnet))
     enrollmentRegistry.add(first)
     enrollmentRegistry.add(multisig)
+    check(enrollmentAuth.requested == 0)
     check(enrollmentRegistry.state.value.profiles.filter { it.signerBinding == card }.map { it.account.network }.toSet() ==
         setOf(AppNetwork.BITCOIN, AppNetwork.SIGNET))
     check(enrollmentRegistry.state.value.profiles.count { it.signerBinding == card } == 3)
-    enrollmentStorage.bytes = enrollmentCrypto.seal(legacySeedOnDemandProfilePayload(first), false)
+    enrollmentRegistry.setPasswordProtection(true)
+    check(enrollmentAuth.requested == 1 && enrollmentPref && enrollmentRegistry.state.value.passwordProtectionEnabled)
+    enrollmentStorage.bytes = enrollmentCrypto.seal(legacySeedOnDemandProfilePayload(first), protected = true, newKeys = false)
     enrollmentRegistry.relock()
     enrollmentRegistry.unlock()
     check(enrollmentRegistry.state.value.stage == WalletProfileStage.Failed)
     enrollmentRegistry.rebuild()
-    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Open && enrollmentRegistry.state.value.profiles.isEmpty())
+    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Open &&
+        enrollmentRegistry.state.value.profiles.isEmpty() &&
+        !enrollmentRegistry.state.value.passwordProtectionEnabled && !enrollmentPref)
 
+    // Unprotected cold start opens without device authentication and edits without secondary prompts.
     val fresh = WalletProfileStartup(registry)
     fresh.checkPresence()
-    check(fresh.state.value.stage == WalletProfileStage.Disabled)
-    check(file.reads == 0 && crypto.openCalls == 0 && auth.requested == 0)
-    fresh.enable()
-    check(fresh.state.value.stage == WalletProfileStage.Open && fresh.state.value.profiles.isEmpty())
+    check(fresh.state.value.stage == WalletProfileStage.Open && !fresh.state.value.passwordProtectionEnabled)
+    check(file.reads == 1 && crypto.openCalls == 0 && auth.requested == 0)
     check(registry.add(first) == listOf(first))
     check(registry.add(multisig) == listOf(first, multisig))
     val renamed = first.copy(name = "常用钱包")
     check(registry.rename(first.profileId, renamed.name) == listOf(renamed, multisig))
     val updated = multisig.copy(account = multisig.account.copy(multisigDescriptor = alternate))
     check(registry.updateMultisigDescriptor(multisig.profileId, alternate) == listOf(renamed, updated))
-    check(registry.unlock() == listOf(renamed, updated))
+    check(auth.requested == 0 && !WalletProfileEnvelope.isProtected(checkNotNull(file.bytes)))
     check(!checkNotNull(file.bytes).decodeToString().contains(first.account.accountXpub))
     expectFailure<Exception> { registry.add(renamed) }
     expectFailure<Exception> { registry.add(profile("其他卡", signet, card.copy(cardModel = CardModel.KEYCARD4))) }
     expectFailure<Exception> { registry.updateMultisigDescriptor(multisig.profileId, "wsh(invalid)") }
-    check(registry.unlock() == listOf(renamed, updated))
 
+    // Unprotected cold restart opens cleanly via openIfUnprotected with zero prompts.
+    val reopened = WalletProfileStartup(registry)
+    reopened.checkPresence()
+    check(reopened.state.value.stage == WalletProfileStage.Open && reopened.state.value.profiles == listOf(renamed, updated))
+    check(!reopened.state.value.passwordProtectionEnabled && auth.requested == 0)
+
+    // Enable password protection -> migrates store to OMSW\x02\x01 and prompts once.
+    reopened.setPasswordProtection(true)
+    check(auth.requested == 1 && preferenceProtected && reopened.state.value.passwordProtectionEnabled)
+    check(WalletProfileEnvelope.isV2Protected(checkNotNull(file.bytes)))
+
+    // Cancelled auth leaves unlock / toggle unchanged and never reads/writes disk.
     auth.result = DeviceAuthResult.CANCELLED
     val readsBeforeDenial = file.reads
     val writesBeforeDenial = file.writes
     for (operation in listOf<suspend () -> Any?>(
-        { registry.unlock() }, { registry.enable() }, { registry.add(first) },
-        { registry.rename(first.profileId, "拒绝") }, { registry.delete(first.profileId) },
-        { registry.updateMultisigDescriptor(multisig.profileId, original) }, { registry.rebuild() },
+        { registry.unlock() },
+        { registry.setPasswordProtection(false) },
     )) {
         expectFailure<WalletProfileAuthException>(operation)
     }
     check(file.writes == writesBeforeDenial && file.reads == readsBeforeDenial)
 
+    // Cancellation during auth prompt drops late callback.
     auth.defer = true
-    val late = launch { registry.delete(first.profileId) }
+    val late = launch { registry.setPasswordProtection(false) }
     yield()
     val callback = checkNotNull(auth.callback)
     late.cancelAndJoin()
@@ -220,30 +306,22 @@ fun main() = runBlocking {
     check(file.writes == writesBeforeDenial && file.reads == readsBeforeDenial)
     auth.defer = false
 
+    // Protected cold start stays Locked until unlocked, then edits without secondary prompts.
+    reopened.relock()
+    check(reopened.state.value.stage == WalletProfileStage.Locked && reopened.state.value.profiles.isEmpty())
+    check(crypto.dek == null && crypto.mak == null)
     val cold = WalletProfileStartup(registry)
-    val readsBeforeSkip = file.reads
-    val cryptoBeforeSkip = crypto.openCalls
-    val keyChecksBeforeSkip = crypto.keyChecks
-    val promptsBeforeSkip = auth.requested
     cold.checkPresence()
-    check(cold.state.value.stage == WalletProfileStage.Locked && cold.state.value.profiles.isEmpty())
-    check(cold.skip() && cold.state.value.stage == WalletProfileStage.Temporary)
-    cold.checkPresence()
-    cold.unlock()
-    check(file.reads == readsBeforeSkip && crypto.openCalls == cryptoBeforeSkip &&
-        crypto.keyChecks == keyChecksBeforeSkip && auth.requested == promptsBeforeSkip)
-
-    cold.returnToUnlock()
-    cold.unlock()
-    check(cold.state.value.stage == WalletProfileStage.Locked)
+    check(cold.state.value.stage == WalletProfileStage.Locked && cold.state.value.passwordProtectionEnabled)
+    val promptsBeforeUnlock = auth.requested
     auth.result = DeviceAuthResult.AUTHENTICATED
     cold.unlock()
+    check(auth.requested == promptsBeforeUnlock + 1)
     check(cold.state.value.stage == WalletProfileStage.Open && cold.state.value.profiles == listOf(renamed, updated))
+    check(crypto.dek != null && crypto.mak != null)
+
+    // Secondary auth is NEVER requested during foreground session edits while protected & unlocked.
     auth.result = DeviceAuthResult.CANCELLED
-    val writesBeforeEdit = file.writes
-    expectFailure<WalletProfileAuthException> { cold.rename(updated.profileId, "拒绝") }
-    check(file.writes == writesBeforeEdit && cold.state.value.profiles == listOf(renamed, updated))
-    auth.result = DeviceAuthResult.AUTHENTICATED
     cold.rename(updated.profileId, "新名称")
     check(cold.state.value.profiles.single { it.profileId == updated.profileId }.name == "新名称")
     cold.rename(updated.profileId, updated.name)
@@ -251,51 +329,168 @@ fun main() = runBlocking {
     check(cold.state.value.profiles.single { it.profileId == updated.profileId }.account.multisigDescriptor == original)
     cold.updateMultisigDescriptor(updated.profileId, alternate)
     cold.relock()
-    check(cold.state.value.stage == WalletProfileStage.Locked && cold.state.value.profiles.isEmpty())
+    check(cold.state.value.stage == WalletProfileStage.Locked && cold.state.value.profiles.isEmpty() && crypto.dek == null)
+    auth.result = DeviceAuthResult.AUTHENTICATED
+    cold.unlock()
     check(registry.delete(renamed.profileId) == listOf(updated))
     check(registry.delete(updated.profileId).isEmpty())
-    check(registry.needsUnlock() && registry.unlock().isEmpty())
+    check(registry.unlock().profiles.isEmpty())
 
+    // Corrupted DB -> Failed; rebuild clears without auth prompt and returns to unprotected Open.
+    cold.relock()
     val untouched = checkNotNull(file.bytes).copyOf()
-    file.bytes = untouched.copyOf().also { it[20] = (it[20].toInt() xor 1).toByte() }
+    file.bytes = untouched.copyOf().also { it[25] = (it[25].toInt() xor 1).toByte() }
     cold.unlock()
     check(cold.state.value.stage == WalletProfileStage.Failed)
-    expectFailure<Exception> { registry.enable() }
     auth.result = DeviceAuthResult.CANCELLED
     cold.rebuild()
-    check(cold.state.value.stage == WalletProfileStage.Failed && !checkNotNull(file.bytes).contentEquals(untouched))
+    check(cold.state.value.stage == WalletProfileStage.Open &&
+        cold.state.value.profiles.isEmpty() &&
+        !cold.state.value.passwordProtectionEnabled && !preferenceProtected)
+    check(registry.openIfUnprotected()?.profiles?.isEmpty() == true)
 
+    // Legacy OMSW\x01 transparent migration to OMSW\x02\x01 on unlock.
     auth.result = DeviceAuthResult.AUTHENTICATED
-    cold.rebuild()
-    check(cold.state.value.stage == WalletProfileStage.Open && cold.state.value.profiles.isEmpty())
-    check(registry.unlock().isEmpty())
-    crypto.aes = null
+    file.failWrite = false
+    registry.add(first)
+    val payloadBytes = WalletProfileEnvelope.openV2Open(checkNotNull(file.bytes), checkNotNull(crypto.openAes), checkNotNull(crypto.openMac))
+    file.bytes = crypto.sealLegacyV1(payloadBytes)
+    preferenceProtected = true
+    check(WalletProfileEnvelope.isLegacyV1(checkNotNull(file.bytes)) && WalletProfileEnvelope.isProtected(checkNotNull(file.bytes)))
+    check(registry.openIfUnprotected() == null)
+    val migrated = registry.unlock()
+    check(migrated.profiles == listOf(first) && migrated.passwordProtectionEnabled)
+    check(WalletProfileEnvelope.isV2Protected(checkNotNull(file.bytes)))
+
+    crypto.kek = null
     expectFailure<Exception> { registry.unlock() }
-    expectFailure<Exception> { registry.add(first) }
-    check(crypto.aes == null)
     registry.rebuild()
 
-    file.bytes = crypto.seal(byteArrayOf(0, 0, 0, 1), false)
+    file.bytes = crypto.seal(byteArrayOf(0, 0, 0, 1), protected = true, newKeys = true)
     expectFailure<Exception> { registry.unlock() }
     file.bytes = null
-    check(registry.needsUnlock())
-    expectFailure<Exception> { registry.enable() }
+    expectFailure<IllegalStateException> { registry.openIfUnprotected() }
+    val freshProtectedOnly = WalletProfileRegistry(
+        ProfileFile(),
+        ProfileCrypto(),
+        auth,
+        { it == card },
+        preferenceProtected = { true },
+    )
+    check(freshProtectedOnly.openIfUnprotected() == null)
     registry.rebuild()
     file.failWrite = true
     expectFailure<IOException> { registry.add(first) }
     check(file.pending)
     expectFailure<Exception> { registry.unlock() }
     file.failWrite = false
-    check(registry.rebuild().isEmpty())
-    check(!file.pending && registry.unlock().isEmpty())
+    check(registry.rebuild().profiles.isEmpty())
+    check(!file.pending && registry.openIfUnprotected()?.profiles?.isEmpty() == true)
 
     val aes = SecretKeySpec(ByteArray(32) { 1 }, "AES")
     val hmac = SecretKeySpec(ByteArray(32) { 2 }, "HmacSHA256")
+    val kek = SecretKeySpec(ByteArray(32) { 9 }, "AES")
     val otherAes = SecretKeySpec(ByteArray(32) { 3 }, "AES")
     val payload = byteArrayOf(4, 5, 6)
-    val firstSeal = WalletProfileEnvelope.seal(payload, aes, hmac)
-    val secondSeal = WalletProfileEnvelope.seal(payload, aes, hmac)
-    check(!firstSeal.contentEquals(secondSeal))
-    check(WalletProfileEnvelope.open(firstSeal, aes, hmac).contentEquals(payload))
-    expectFailure<javax.crypto.AEADBadTagException> { WalletProfileEnvelope.open(firstSeal, otherAes, hmac) }
+    val firstOpen = WalletProfileEnvelope.sealV2Open(payload, aes, hmac)
+    val secondOpen = WalletProfileEnvelope.sealV2Open(payload, aes, hmac)
+    check(WalletProfileEnvelope.isV2Open(firstOpen) && !WalletProfileEnvelope.isProtected(firstOpen))
+    check(!firstOpen.contentEquals(secondOpen))
+    check(WalletProfileEnvelope.openV2Open(firstOpen, aes, hmac).contentEquals(payload))
+    expectFailure<javax.crypto.AEADBadTagException> { WalletProfileEnvelope.openV2Open(firstOpen, otherAes, hmac) }
+    val dek = ByteArray(32) { 11 }
+    val mak = ByteArray(32) { 12 }
+    val protectedSeal = WalletProfileEnvelope.sealV2ProtectedNew(payload, kek, dek, mak)
+    check(WalletProfileEnvelope.isV2Protected(protectedSeal.bytes) && WalletProfileEnvelope.isProtected(protectedSeal.bytes))
+    val openedProtected = WalletProfileEnvelope.openV2Protected(protectedSeal.bytes, kek)
+    check(openedProtected.plaintext.contentEquals(payload))
+    val reusedSeal = WalletProfileEnvelope.sealV2ProtectedReuse(payload, openedProtected.dek, openedProtected.mak, openedProtected.wrappedBlock)
+    check(WalletProfileEnvelope.openV2Protected(reusedSeal, kek).plaintext.contentEquals(payload))
+    expectFailure<javax.crypto.AEADBadTagException> { WalletProfileEnvelope.openV2Protected(protectedSeal.bytes, otherAes) }
+
+    // OMSC\x01 authenticated encryption + legacy V2/V3 MAC fallback upgrade on CardIdentityRegistry
+    val cardPlaintext = byteArrayOf(3, 0, 1, 2, 3) + ByteArray(33) { 0x11 } + byteArrayOf(1)
+    val sealedCard = CardIdentityEnvelope.seal(cardPlaintext, aes, hmac)
+    val sealedCard2 = CardIdentityEnvelope.seal(cardPlaintext, aes, hmac)
+    check(CardIdentityEnvelope.matches(sealedCard) && !sealedCard.contentEquals(sealedCard2))
+    check(CardIdentityEnvelope.open(sealedCard, aes, hmac).contentEquals(cardPlaintext))
+    expectFailure<javax.crypto.AEADBadTagException> { CardIdentityEnvelope.open(sealedCard, otherAes, hmac) }
+    val tamperedCard = sealedCard.copyOf().also { it[it.lastIndex] = (it[it.lastIndex].toInt() xor 1).toByte() }
+    expectFailure<IllegalArgumentException> { CardIdentityEnvelope.open(tamperedCard, aes, hmac) }
+
+    val cardFile = object : RegistryFile {
+        var data: ByteArray? = null
+        override fun read(): ByteArray? = data?.copyOf()
+        override fun write(bytes: ByteArray) { data = bytes.copyOf() }
+        override fun reset(bytes: ByteArray) { data = bytes.copyOf() }
+    }
+    val legacyMac = object : RegistryMacProvider {
+        override fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray =
+            Mac.getInstance("HmacSHA256").apply { init(hmac) }.doFinal(payload)
+        override fun verify(payload: ByteArray, tag: ByteArray): Boolean =
+            MessageDigest.isEqual(sign(payload, false), tag)
+    }
+    val hybridCrypto = object : CardIdentityCrypto {
+        override fun open(bytes: ByteArray): ByteArray =
+            if (CardIdentityEnvelope.matches(bytes)) CardIdentityEnvelope.open(bytes, aes, hmac)
+            else MacOnlyCardIdentityCrypto(legacyMac).open(bytes)
+        override fun seal(plaintext: ByteArray, allowNewKey: Boolean): ByteArray =
+            CardIdentityEnvelope.seal(plaintext, aes, hmac)
+    }
+    val cardKey = card.cardIdentityPublicKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val legacySeeded = CardIdentityRegistry(cardFile, MacOnlyCardIdentityCrypto(legacyMac))
+    legacySeeded.addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey, "旧卡")
+    check(!CardIdentityEnvelope.matches(checkNotNull(cardFile.data)))
+    val migratedCardRegistry = CardIdentityRegistry(cardFile, hybridCrypto)
+    check(migratedCardRegistry.readAll().single().label == "旧卡")
+    migratedCardRegistry.rename(cardKey, CardModel.SATOCHIP_V0_16, "升级卡")
+    check(CardIdentityEnvelope.matches(checkNotNull(cardFile.data)))
+    check(migratedCardRegistry.readAll().single().label == "升级卡")
+
+    // WalletProfileHostCoordinator first-save prompt, device-lock sheet, and zero-auth enrollment save
+    val coordScope = CoroutineScope(SupervisorJob() + checkNotNull(coroutineContext[ContinuationInterceptor]))
+    try {
+        var coordPref = false
+        val coordFile = ProfileFile()
+        val coordCrypto = ProfileCrypto()
+        val coordAuth = ProfileAuth()
+        val coordRegistry = WalletProfileRegistry(
+            coordFile,
+            coordCrypto,
+            coordAuth,
+            { true },
+            preferenceProtected = { coordPref },
+            setPreferenceProtected = { coordPref = it },
+        )
+        val coordStartup = WalletProfileStartup(coordRegistry)
+        coordStartup.checkPresence()
+        var firstSavedCalls = 0
+        val coordNotices = mutableListOf<String>()
+        var requireLockCalls = 0
+        val coordinator = org.oms.signer.WalletProfileHostCoordinator(
+            startup = coordStartup,
+            scope = coordScope,
+            cardRegistry = migratedCardRegistry,
+            canAccessProfiles = { true },
+            isForegroundReady = { true },
+            onLaunchSavedWallet = { _, _, _ -> },
+            onNotice = { coordNotices.add(it) },
+            onFirstWalletSaved = { firstSavedCalls++ },
+        )
+        coordinator.acceptEnrollment(WalletEnrollmentResult(signet, card))
+        coordinator.saveEnrollment("第一个钱包", null)
+        withTimeout(5000) { while (coordinator.enrollmentSaving || coordStartup.state.value.profiles.isEmpty()) delay(1) }
+        check(firstSavedCalls == 1 && coordNotices.isEmpty() && coordAuth.requested == 0)
+        coordinator.acceptEnrollment(WalletEnrollmentResult(mainnet, card))
+        coordinator.saveEnrollment("第二个钱包", null)
+        withTimeout(5000) { while (coordinator.enrollmentSaving || coordStartup.state.value.profiles.size < 2) delay(1) }
+        check(firstSavedCalls == 1 && coordNotices.lastOrNull() == "钱包档案已保存。" && coordAuth.requested == 0)
+        coordinator.togglePasswordProtection(enabled = true, deviceSecure = false) { requireLockCalls++ }
+        check(requireLockCalls == 1 && coordAuth.requested == 0 && !coordStartup.state.value.passwordProtectionEnabled)
+        coordinator.togglePasswordProtection(enabled = true, deviceSecure = true) { requireLockCalls++ }
+        withTimeout(5000) { while (coordinator.passwordToggleBusy || !coordStartup.state.value.passwordProtectionEnabled) delay(1) }
+        check(coordAuth.requested == 1 && coordNotices.lastOrNull() == "已开启密码保护。")
+    } finally {
+        coordScope.cancel()
+    }
 }

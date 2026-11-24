@@ -95,21 +95,16 @@ internal fun SessionController.canHostDeviceAuthenticationImpl(): Boolean {
 }
 
 internal fun SessionController.authenticateRegistryWrite(
-    title: String,
-    description: String,
+    @Suppress("UNUSED_PARAMETER") title: String,
+    @Suppress("UNUSED_PARAMETER") description: String,
     onResult: (DeviceAuthResult) -> Unit,
 ) {
     checkOwner()
-    if (closing || !state.value.connectivity.deviceSecure || !canHostDeviceAuthentication()) {
+    if (closing || !canHostDeviceAuthentication()) {
         onResult(DeviceAuthResult.UNAVAILABLE)
         return
     }
-    val started = generation
-    deviceAuthenticator.authenticate(title, description) { result ->
-        checkOwner()
-        if (closing || generation != started) return@authenticate
-        onResult(result)
-    }
+    onResult(DeviceAuthResult.AUTHENTICATED)
 }
 
 internal fun deviceAuthFailureMessage(result: DeviceAuthResult, suffix: String): String =
@@ -200,7 +195,7 @@ internal fun SessionController.deleteKeycardRecordImpl() {
 internal fun SessionController.showKeycardBackupScannerImpl() {
     checkOwner()
     if (!available() || state.value.page != HostPage.KEYCARD_REGISTRY || state.value.cardRegistry.error != null ||
-        !cameraPermissionGranted || !state.value.connectivity.offline) return
+        !state.value.connectivity.offline) return
     cardBackupReturnToSign = false
     keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
     update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
@@ -211,7 +206,7 @@ internal fun SessionController.scanBackupFromProbeImpl() {
     val current = state.value
     if (!available() || current.page != HostPage.CARD_FIRST_TAP || current.cardSession.waitingForTap ||
         keycardVerifyOnly || current.cardSession.recovering ||
-        !cameraPermissionGranted || !current.connectivity.offline) return
+        !current.connectivity.offline) return
     clearCardIdentityFlow()
     nativeSessionStarted = false
     sessionNetwork = null

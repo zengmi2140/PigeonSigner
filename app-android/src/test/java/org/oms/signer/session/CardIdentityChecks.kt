@@ -238,14 +238,8 @@ fun main() = runBlocking {
     val storedKeycard = SessionController::class.java.getDeclaredField("keycardRegistry")
         .apply { isAccessible = true }.get(keycardRegHost) as CardIdentityRegistry
     keycardRegHost.registerCurrentCardIdentity("客厅保险柜卡")
-    check(authCalls == 1 && keycardRegHost.state.value.cardSession.canRegisterOnFingerprint && !keycardRegHost.state.value.cardSession.registeredNotice) {
-        "cancelled device credential check must refuse card registration"
-    }
-    check(storedKeycard.read().isEmpty()) { "cancelled auth must not write registry" }
-    nextAuthResult = DeviceAuthResult.AUTHENTICATED
-    keycardRegHost.registerCurrentCardIdentity("客厅保险柜卡")
-    check(authCalls == 2 && !keycardRegHost.state.value.cardSession.canRegisterOnFingerprint && keycardRegHost.state.value.cardSession.registeredNotice) {
-        "unregistered Keycard can explicitly register on fingerprint confirmation (FIRST_USE_CONFIRMED)"
+    check(authCalls == 0 && !keycardRegHost.state.value.cardSession.canRegisterOnFingerprint && keycardRegHost.state.value.cardSession.registeredNotice) {
+        "in-session card registration must complete without secondary system lock prompt"
     }
     check(storedKeycard.read().single().let {
         it.model == CardModel.KEYCARD4 &&
@@ -253,6 +247,7 @@ fun main() = runBlocking {
             it.keyHex == keycardSampleKeyHex &&
             it.label == "客厅保险柜卡"
     })
+    check(nextAuthResult == DeviceAuthResult.CANCELLED)
     keycardRegHost.endSession()
     withTimeout(5000) { while (keycardExits != 1) delay(1) }
     println("PASS: Keycard first tap rejects premature PIN, protocol failures and stale discovery")

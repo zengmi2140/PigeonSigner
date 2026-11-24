@@ -23,7 +23,7 @@ internal fun prepare160AuthFixture(test: Instrumentation): String {
         .get(activity) as WalletProfileHostCoordinator
     val ui = UiActions(test)
     ui.await { profiles.startup.state.value.stage != WalletProfileStage.Checking }
-    check(profiles.startup.state.value.stage == WalletProfileStage.Disabled) {
+    check(profiles.startup.state.value.stage == WalletProfileStage.Open) {
         "a wallet registry already exists; refusing to create the fixture"
     }
     val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WPKH, "m/84h/1h/0h", "64D6B690",

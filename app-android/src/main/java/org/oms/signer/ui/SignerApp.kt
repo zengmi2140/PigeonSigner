@@ -65,13 +65,13 @@ import org.oms.signer.ui.transaction.SigningScreen
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
 
 private val entryPages = setOf(
-    HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
+    HostPage.HOME,
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS,
 )
 private val backPages = setOf(
-    HostPage.CAMERA_CHECK, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
+    HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
@@ -115,7 +115,7 @@ internal fun SignerApp(
     openSettings: () -> Unit,
     openSystemSettings: () -> Unit,
     openSecuritySettings: () -> Unit = openSystemSettings,
-    completeGuide: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") completeGuide: () -> Unit = {},
     back: () -> Unit,
     inMultiWindow: Boolean = false,
     startSession: ((SessionAction) -> Unit)? = null,
@@ -141,6 +141,14 @@ internal fun SignerApp(
     sessionNotice: String? = null,
     dismissSessionNotice: () -> Unit = {},
     onStrictFeeVerification: (Boolean) -> Unit = { session.selectStrictFeeVerification(it) },
+    showPasswordProtectionPrompt: Boolean = false,
+    showRequireDeviceLockSheet: Boolean = false,
+    passwordToggleBusy: Boolean = false,
+    passwordToggleError: String? = null,
+    onTogglePasswordProtection: (Boolean) -> Unit = {},
+    onDismissPasswordPrompt: (Boolean) -> Unit = {},
+    onDismissRequireDeviceLock: () -> Unit = {},
+    onSelectHomeNetwork: (AppNetwork) -> Unit = { session.selectHomeNetwork(it) },
 ) {
     val context = LocalContext.current
     LaunchedEffect(sessionNotice) {
@@ -277,13 +285,13 @@ internal fun SignerApp(
     val gated = !state.connectivity.offline && state.page in entryPages
     val workbenchHome = startWorkbenchSession != null && state.page == HostPage.HOME &&
         state.startupRiskAcknowledged && !gated && settingsPage == null &&
-        walletProfileState?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled, WalletProfileStage.Temporary)
+        walletProfileState?.stage == WalletProfileStage.Open
     var workbenchChrome by remember { mutableStateOf(WorkbenchChrome()) }
     LaunchedEffect(workbenchHome, pendingEnrollment) {
         if (!workbenchHome) workbenchChrome = WorkbenchChrome()
     }
     val profileGate = walletProfileState?.takeIf {
-        state.page == HostPage.HOME && it.stage != WalletProfileStage.Disabled && it.stage != WalletProfileStage.Open
+        state.page == HostPage.HOME && it.stage != WalletProfileStage.Open
     }
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
     val hideSavedProfileEnd = state.savedProfile && state.page in setOf(
@@ -300,17 +308,16 @@ internal fun SignerApp(
             LocalReducedMotion provides !ValueAnimator.areAnimatorsEnabled(),
         ) {
             val showStartupRisk = !state.startupRiskAcknowledged && !paused && !gated && state.error == null &&
-                state.page in setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME)
+                state.page == HostPage.HOME
             Box(Modifier.fillMaxSize()) {
                 Column(
                     Modifier.fillMaxSize().background(PaperColor).statusBarsPadding().paperSurface().safeDrawingPadding()
                         .then(if (showStartupRisk || sessionWaiting) Modifier.clearAndSetSemantics { } else Modifier),
                 ) {
                     val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
-                    if (network == AppNetwork.SIGNET && !paused && (inSession || startWorkbenchSession == null) &&
-                        state.page !in setOf(HostPage.HOME, HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.CARD_INIT, HostPage.CARD_RESET, HostPage.ENDED)) {
+                    if (network == AppNetwork.SIGNET && !paused && state.page != HostPage.ENDED) {
                         Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                            Text("测试网模式 · Signet", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
+                            Text("测试网模式 (Signet)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
                         }
                     }
                     val exitCopy = sessionExitCopy(state)
@@ -346,16 +353,6 @@ internal fun SignerApp(
                                 Title("请在前台单窗口使用")
                                 Sub("秘密输入或钱包会话只能在单窗口全屏下使用。")
                             }
-                            state.page == HostPage.HOME && !cameraPermission.granted && !gated -> Page {
-                                Title("先准备相机权限")
-                                Sub("导入前允许相机用于二维码。离开应用或打开系统设置会结束已开始的秘密会话。")
-                                Primary(
-                                    if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
-                                    onClick = {
-                                        if (cameraPermission.blocked) openSettings() else requestCamera()
-                                    },
-                                )
-                            }
                             gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                             workbenchHome && pendingEnrollment != null -> SaveWalletProfile(
@@ -363,14 +360,15 @@ internal fun SignerApp(
                                 onSaveEnrollment, onCancelEnrollment, { workbenchChrome = it },
                             )
                             workbenchHome -> WalletWorkbench(
-                                walletProfileState?.profiles.orEmpty(), cardRecords,
-                                walletProfileState?.stage == WalletProfileStage.Temporary,
+                                walletProfileState.profiles, cardRecords,
+                                false,
                                 nfcState.availability == NfcAvailability.ENABLED,
                                 visible && state.foreground && !sessionWaiting, cameraPermission, session,
-                                requireNotNull(startWorkbenchSession), { onWalletProfileAction(WalletProfileAction.ReturnToUnlock) },
+                                requireNotNull(startWorkbenchSession), {},
                                 requestCamera, openSettings, onConfirmImportedEnrollment,
                                 profileEditBusy, profileEditError, onSignProfile, onRenameProfile, onDeleteProfile, onReplacePolicy,
                                 { workbenchChrome = it },
+                                state.homeNetwork,
                             )
                             profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                                 WalletProfileGate(profileGate, onWalletProfileAction)
@@ -378,16 +376,18 @@ internal fun SignerApp(
                                 requireNotNull(settingsPage),
                                 appVersion,
                                 state.strictFeeVerification,
-                                !state.busy,
+                                !state.busy && !sessionWaiting,
                                 onStrictFeeVerification,
                                 walletProfileState,
                                 onWalletProfileAction,
+                                state.homeNetwork,
+                                !state.busy && !sessionWaiting,
+                                onSelectHomeNetwork,
+                                passwordToggleBusy,
+                                passwordToggleError,
+                                onTogglePasswordProtection,
                             ) { settingsPage = it }
                             else -> when (state.page) {
-                                HostPage.GUIDE -> GuidePage(startCameraCheck = session::showCameraCheck)
-                                HostPage.CAMERA_CHECK -> CameraCheckPage(state, visible, cameraPermission, requestCamera, openSettings) {
-                                    completeGuide()
-                                }
                                 HostPage.HOME -> Page { }
                                 HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
                                 HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
@@ -475,6 +475,25 @@ internal fun SignerApp(
                         onExit = { session.endSession() },
                         onAcknowledge = acknowledgeStartupRisk,
                     )
+                }
+                if (!showStartupRisk && showPasswordProtectionPrompt && !paused && !sessionWaiting) {
+                    Sheet(onDismiss = { onDismissPasswordPrompt(false) }) {
+                        Title("钱包已保存，要开启密码保护吗？")
+                        Sub("开启后，下次打开应用或从后台返回时，需要验证手机锁屏凭据。")
+                        Primary("开启密码保护") { onDismissPasswordPrompt(true) }
+                        Quiet("暂不开启") { onDismissPasswordPrompt(false) }
+                    }
+                }
+                if (!showStartupRisk && showRequireDeviceLockSheet && !paused && !sessionWaiting) {
+                    Sheet(onDismiss = onDismissRequireDeviceLock) {
+                        Title("请先设置手机系统锁屏")
+                        Sub("密码保护依赖手机系统锁屏（PIN、图案、密码或指纹）。设置完成后可再次开启。")
+                        Primary("前往系统设置") {
+                            onDismissRequireDeviceLock()
+                            openSecuritySettings()
+                        }
+                        Quiet("取消", onClick = onDismissRequireDeviceLock)
+                    }
                 }
             }
         }

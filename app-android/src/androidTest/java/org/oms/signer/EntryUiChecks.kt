@@ -28,7 +28,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         check(disabled) { "unsupported option must be disabled: $label" }
     }
     ui.await { activity.hasWindowFocus() }
-    check(host.state.value.page == HostPage.HOME || host.state.value.page == HostPage.GUIDE) {
+    check(host.state.value.page == HostPage.HOME) {
         "unexpected entry page: ${host.state.value.page}"
     }
     ui.seek("用前须知")
@@ -59,12 +59,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
     check(preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) == STARTUP_NOTICE_REVISION)
     if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
-    if (ui.find(test.uiAutomation.rootInActiveWindow, "开始相机检查") != null) {
-        ui.click("开始相机检查")
-        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "画面正常，开始使用") != null }
-        ui.click("画面正常，开始使用")
-        ui.await { host.state.value.page == HostPage.HOME }
-    }
+    ui.await { host.state.value.page == HostPage.HOME }
     if (UiSnapshots.enabled) {
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")
         UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_FIRST_TAP), "10-card-pin-public-state-fixture")
@@ -77,7 +72,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     val temporaryBounds = ui.onScreen("临时使用，助记词或贴卡")
     check(cardToolsBounds.bottom <= temporaryBounds.top && cardToolsBounds.left == temporaryBounds.left &&
         cardToolsBounds.right == temporaryBounds.right) { "home tools must be stacked at equal width" }
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 · Signet") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 (Signet)") == null)
     UiSnapshots.capture(test, "02-home-workbench")
     fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
         if (node == null) return ""
@@ -86,24 +81,20 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
     ui.click("＋ 添加钱包")
-    val addCard = "从硬件签名卡添加，可直接贴卡；支持已有钱包和空白卡"
+    val addCard = "从硬件签名卡添加，贴卡识别已有钱包或初始化空白卡"
     ui.seek(addCard)
     if (!test.targetContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC)) {
         requireDisabled(addCard)
     }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "从助记词或 SeedQR 添加，核对公开账户后清理助记词") == null)
     ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
-    ui.seek("Signet 测试网")
-    ui.seek("主网")
+    ui.seek("扫描多签配置")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "选择钱包网络") == null)
     ui.click("返回")
     ui.click("返回")
     ui.click("临时使用，助记词或贴卡")
     ui.seek("贴卡临时使用，使用卡片已有的钱包")
-    ui.click("导入助记词或 SeedQR，使用内置词表或相机")
-    ui.seek("选择钱包网络")
-    ui.seek("Signet 测试网")
-    ui.seek("主网")
-    ui.click("返回")
+    ui.seek("导入助记词或 SeedQR，使用内置词表或相机")
     ui.click("返回")
     ui.seek("我的钱包")
     ui.click("卡片工具，已登记卡片、初始化、PIN 管理、重置")
@@ -159,7 +150,6 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     ui.await{activity.hasWindowFocus()}
     ui.click("临时使用，助记词或贴卡")
     ui.click("导入助记词或 SeedQR，使用内置词表或相机")
-    ui.click("Signet 测试网")
     ui.click("输入助记词")
     ui.await{host.state.value.page==HostPage.WORDS}
     UiSnapshots.capture(test,"07-word-entry-initial")

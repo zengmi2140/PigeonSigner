@@ -1,6 +1,8 @@
 package org.oms.signer.session
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import org.oms.signer.bindings.CardModel
@@ -11,9 +13,12 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.KeyStore
 import java.security.MessageDigest
+import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
 
 internal interface RegistryFile {
     fun read(): ByteArray?
@@ -24,6 +29,144 @@ internal interface RegistryFile {
 internal interface RegistryMacProvider {
     fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray
     fun verify(payload: ByteArray, tag: ByteArray): Boolean
+}
+
+internal interface CardIdentityCrypto {
+    fun open(bytes: ByteArray): ByteArray
+    fun seal(plaintext: ByteArray, allowNewKey: Boolean): ByteArray
+}
+
+internal class MacOnlyCardIdentityCrypto(private val mac: RegistryMacProvider) : CardIdentityCrypto {
+    override fun open(bytes: ByteArray): ByteArray {
+        require(bytes.size >= 3 + MAC_SIZE)
+        val payloadSize = bytes.size - MAC_SIZE
+        val payload = bytes.copyOf(payloadSize)
+        require(mac.verify(payload, bytes.copyOfRange(payloadSize, bytes.size))) {
+            "Card registry MAC verification failed"
+        }
+        return payload
+    }
+
+    override fun seal(plaintext: ByteArray, allowNewKey: Boolean): ByteArray {
+        val tag = mac.sign(plaintext, allowNewKey)
+        require(tag.size == MAC_SIZE)
+        return plaintext + tag
+    }
+}
+
+internal object CardIdentityEnvelope {
+    private const val IV_SIZE = 12
+    private const val GCM_TAG_BITS = 128
+    val header = byteArrayOf(0x4F, 0x4D, 0x53, 0x43, 1) // "OMSC\x01"
+
+    fun matches(bytes: ByteArray): Boolean =
+        bytes.size >= header.size && bytes.copyOfRange(0, header.size).contentEquals(header)
+
+    fun open(bytes: ByteArray, aesKey: SecretKey, macKey: SecretKey): ByteArray {
+        require(bytes.size in (header.size + IV_SIZE + GCM_TAG_BITS / 8 + MAC_SIZE)..MAX_REGISTRY_BYTES)
+        val body = bytes.copyOfRange(0, bytes.size - MAC_SIZE)
+        val tag = bytes.copyOfRange(body.size, bytes.size)
+        val expectedTag = Mac.getInstance("HmacSHA256").apply { init(macKey) }.doFinal(body)
+        require(MessageDigest.isEqual(tag, expectedTag)) { "Card registry MAC verification failed" }
+        require(body.copyOfRange(0, header.size).contentEquals(header))
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val iv = body.copyOfRange(header.size, header.size + IV_SIZE)
+        cipher.init(Cipher.DECRYPT_MODE, aesKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+        cipher.updateAAD(header)
+        return cipher.doFinal(body, header.size + IV_SIZE, body.size - header.size - IV_SIZE)
+    }
+
+    fun seal(plaintext: ByteArray, aesKey: SecretKey, macKey: SecretKey): ByteArray {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, aesKey)
+        cipher.updateAAD(header)
+        val iv = cipher.iv
+        require(iv.size == IV_SIZE)
+        val body = header + iv + cipher.doFinal(plaintext)
+        val tag = Mac.getInstance("HmacSHA256").apply { init(macKey) }.doFinal(body)
+        require(tag.size == MAC_SIZE)
+        val sealed = body + tag
+        require(sealed.size <= MAX_REGISTRY_BYTES)
+        return sealed
+    }
+}
+
+internal class AndroidCardIdentityCrypto(
+    private val legacyMac: RegistryMacProvider = AndroidKeystoreMacProvider(),
+) : CardIdentityCrypto {
+    override fun open(bytes: ByteArray): ByteArray {
+        if (!CardIdentityEnvelope.matches(bytes)) {
+            return MacOnlyCardIdentityCrypto(legacyMac).open(bytes)
+        }
+        val store = keyStore()
+        val aesKey = existingKey(store, AES_ALIAS) ?: error("Missing card registry AES key")
+        val macKey = existingKey(store, MAC_ALIAS) ?: error("Missing card registry HMAC key")
+        return CardIdentityEnvelope.open(bytes, aesKey, macKey)
+    }
+
+    override fun seal(plaintext: ByteArray, allowNewKey: Boolean): ByteArray {
+        val store = keyStore()
+        val (aesKey, macKey) = if (allowNewKey) {
+            store.deleteEntry(AES_ALIAS)
+            store.deleteEntry(MAC_ALIAS)
+            generateKeys()
+        } else {
+            val existingAes = existingKey(store, AES_ALIAS)
+            val existingMac = existingKey(store, MAC_ALIAS)
+            if (existingAes != null && existingMac != null) {
+                existingAes to existingMac
+            } else {
+                check(!store.containsAlias(AES_ALIAS) && !store.containsAlias(MAC_ALIAS)) {
+                    "Incomplete card registry key pair"
+                }
+                generateKeys()
+            }
+        }
+        return CardIdentityEnvelope.seal(plaintext, aesKey, macKey)
+    }
+
+    private fun keyStore(): KeyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
+
+    @Suppress("DEPRECATION")
+    private fun existingKey(store: KeyStore, alias: String): SecretKey? {
+        val key = store.getKey(alias, null) as? SecretKey ?: return null
+        val info = SecretKeyFactory.getInstance(key.algorithm, PROVIDER)
+            .getKeySpec(key, KeyInfo::class.java) as KeyInfo
+        val hardware = if (Build.VERSION.SDK_INT >= 31) {
+            info.securityLevel in setOf(KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT, KeyProperties.SECURITY_LEVEL_STRONGBOX)
+        } else info.isInsideSecureHardware
+        check(hardware && !info.isUserAuthenticationRequired)
+        return key
+    }
+
+    private fun generateKeys(): Pair<SecretKey, SecretKey> {
+        val aesGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER)
+        aesGen.init(
+            KeyGenParameterSpec.Builder(
+                AES_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            ).setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setUserAuthenticationRequired(false)
+                .build(),
+        )
+        val macGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, PROVIDER)
+        macGen.init(
+            KeyGenParameterSpec.Builder(
+                MAC_ALIAS,
+                KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY,
+            ).setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256)
+                .setUserAuthenticationRequired(false)
+                .build(),
+        )
+        return aesGen.generateKey() to macGen.generateKey()
+    }
+
+    private companion object {
+        const val PROVIDER = "AndroidKeyStore"
+        const val AES_ALIAS = "oms_card_registry_aes_v2"
+        const val MAC_ALIAS = "oms_card_registry_hmac_v2"
+    }
 }
 
 internal class AndroidKeystoreMacProvider(
@@ -136,7 +279,7 @@ private const val RECORD_V2_SIZE = 35
 private const val MAX_LABEL_UTF8_BYTES = 96
 private const val RECORD_V3_MAX_SIZE = RECORD_V2_SIZE + 1 + MAX_LABEL_UTF8_BYTES
 private const val MAC_SIZE = 32
-private const val MAX_REGISTRY_BYTES = 3 + MAX_RECORDS * RECORD_V3_MAX_SIZE + MAC_SIZE
+private const val MAX_REGISTRY_BYTES = 128 + MAX_RECORDS * RECORD_V3_MAX_SIZE + MAC_SIZE
 private const val VERSION_V2: Byte = 2
 private const val VERSION_V3: Byte = 3
 private const val MODEL_KEYCARD4: Byte = 1
@@ -200,11 +343,14 @@ data class CardIdentityRecord(
  */
 class CardIdentityRegistry internal constructor(
     private val file: RegistryFile,
-    private val mac: RegistryMacProvider,
+    private val crypto: CardIdentityCrypto,
     private val journal: KeycardSetupJournal? = null,
 ) {
+    internal constructor(file: RegistryFile, mac: RegistryMacProvider, journal: KeycardSetupJournal? = null) :
+        this(file, MacOnlyCardIdentityCrypto(mac), journal)
+
     internal constructor(file: RegistryFile, journal: KeycardSetupJournal? = null) :
-        this(file, AndroidKeystoreMacProvider(), journal)
+        this(file, AndroidCardIdentityCrypto(), journal)
 
     fun read(): List<CardIdentityRecord> = readFor(CardModel.KEYCARD4)
 
@@ -226,24 +372,22 @@ class CardIdentityRegistry internal constructor(
     }.getOrDefault("${defaultCardPrefix(model)} #1")
 
     private fun readRecords(): List<CardIdentityRecord> {
-        val bytes = file.read() ?: return emptyList()
-        require(bytes.size >= 3 + MAC_SIZE)
-        val version = bytes[0]
+        val raw = file.read() ?: return emptyList()
+        val payload = crypto.open(raw)
+        require(payload.size >= 3)
+        val version = payload[0]
         require(version == VERSION_V2 || version == VERSION_V3)
-        val count = ((bytes[1].toInt() and 0xff) shl 8) or (bytes[2].toInt() and 0xff)
+        val count = ((payload[1].toInt() and 0xff) shl 8) or (payload[2].toInt() and 0xff)
         require(count <= MAX_RECORDS)
-        val payloadSize = bytes.size - MAC_SIZE
-        require(mac.verify(bytes.copyOf(payloadSize), bytes.copyOfRange(payloadSize, bytes.size))) {
-            "Card registry MAC verification failed"
-        }
+        val payloadSize = payload.size
         val records = mutableListOf<CardIdentityRecord>()
         if (version == VERSION_V2) {
             require(payloadSize == 3 + count * RECORD_V2_SIZE)
             for (index in 0 until count) {
                 val offset = 3 + index * RECORD_V2_SIZE
-                val model = decodeModel(bytes[offset])
-                val key = bytes.copyOfRange(offset + 1, offset + 34)
-                val source = decodeSource(bytes[offset + 34])
+                val model = decodeModel(payload[offset])
+                val key = payload.copyOfRange(offset + 1, offset + 34)
+                val source = decodeSource(payload[offset + 34])
                 validatePublicKey(model, key)
                 val migratedLabel = defaultCardLabel(model, records)
                 records += CardIdentityRecord(key, source, model, migratedLabel)
@@ -252,15 +396,15 @@ class CardIdentityRegistry internal constructor(
             var offset = 3
             repeat(count) {
                 require(offset + RECORD_V2_SIZE + 1 <= payloadSize)
-                val model = decodeModel(bytes[offset])
-                val key = bytes.copyOfRange(offset + 1, offset + 34)
-                val source = decodeSource(bytes[offset + 34])
-                val labelLen = bytes[offset + 35].toInt() and 0xff
+                val model = decodeModel(payload[offset])
+                val key = payload.copyOfRange(offset + 1, offset + 34)
+                val source = decodeSource(payload[offset + 34])
+                val labelLen = payload[offset + 35].toInt() and 0xff
                 require(labelLen in 1..MAX_LABEL_UTF8_BYTES)
                 val labelStart = offset + RECORD_V2_SIZE + 1
                 val labelEnd = labelStart + labelLen
                 require(labelEnd <= payloadSize)
-                val rawLabel = bytes.copyOfRange(labelStart, labelEnd).toString(Charsets.UTF_8)
+                val rawLabel = payload.copyOfRange(labelStart, labelEnd).toString(Charsets.UTF_8)
                 val label = normalizeCardLabel(rawLabel) ?: error("Invalid card label")
                 require(label == rawLabel)
                 validatePublicKey(model, key)
@@ -378,32 +522,29 @@ class CardIdentityRegistry internal constructor(
             utf8
         }
         val payloadSize = 3 + records.indices.sumOf { RECORD_V2_SIZE + 1 + encodedLabels[it].size }
-        val bytes = ByteArray(payloadSize + MAC_SIZE)
-        bytes[0] = VERSION_V3
-        bytes[1] = (records.size shr 8).toByte()
-        bytes[2] = records.size.toByte()
+        val payload = ByteArray(payloadSize)
+        payload[0] = VERSION_V3
+        payload[1] = (records.size shr 8).toByte()
+        payload[2] = records.size.toByte()
         var offset = 3
         records.forEachIndexed { index, record ->
-            bytes[offset] = when (record.model) {
+            payload[offset] = when (record.model) {
                 CardModel.KEYCARD4 -> MODEL_KEYCARD4
                 CardModel.SATOCHIP_V0_12 -> MODEL_SATOCHIP_V0_12
                 CardModel.SATOCHIP_V0_16 -> MODEL_SATOCHIP_V0_16
             }
-            record.key.copyInto(bytes, offset + 1)
-            bytes[offset + 34] = when (record.source) {
+            record.key.copyInto(payload, offset + 1)
+            payload[offset + 34] = when (record.source) {
                 CardIdentityRecordSource.BACKUP -> SOURCE_BACKUP
                 CardIdentityRecordSource.NFC_SETUP -> SOURCE_NFC
                 CardIdentityRecordSource.FIRST_USE_CONFIRMED -> SOURCE_FIRST_USE
             }
             val labelBytes = encodedLabels[index]
-            bytes[offset + 35] = labelBytes.size.toByte()
-            labelBytes.copyInto(bytes, offset + 36)
+            payload[offset + 35] = labelBytes.size.toByte()
+            labelBytes.copyInto(payload, offset + 36)
             offset += RECORD_V2_SIZE + 1 + labelBytes.size
         }
         check(offset == payloadSize)
-        val tag = mac.sign(bytes.copyOf(payloadSize), allowNewKey)
-        require(tag.size == MAC_SIZE)
-        tag.copyInto(bytes, payloadSize)
-        return bytes
+        return crypto.seal(payload, allowNewKey)
     }
 }

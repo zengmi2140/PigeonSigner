@@ -12,6 +12,7 @@ use std::str::FromStr;
 use bitcoin::bip32::{ChainCode, ChildNumber as Bip32Child, Fingerprint, Xpub};
 use bitcoin::secp256k1::{PublicKey, Secp256k1};
 use bitcoin::{Address, NetworkKind};
+use miniscript::ForEachKey;
 use miniscript::descriptor::{Descriptor, DescriptorPublicKey};
 use oms_signer_api::{AccountInfo, ChildNumber, DerivationPath, ScriptType, Signer, SignerError};
 
@@ -550,6 +551,101 @@ pub fn detect_address_network(scanned: &str) -> Result<Network, WalletError> {
         Ok(Network::Signet)
     } else {
         Err(WalletError::InvalidAddress)
+    }
+}
+
+/// Best-effort network classification from scanned public QR text (address, BIP21,
+/// base64 PSBT, extended key / descriptor, or multisig configuration), used solely
+/// for cross-network UX hints.
+pub fn detect_qr_text_network_hint(scanned: &str) -> Option<Network> {
+    let trimmed = scanned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with("cHNidP") {
+        return crate::psbt::detect_psbt_network_hint(trimmed.as_bytes());
+    }
+    if trimmed.len() > multisig::MAX_POLICY_BYTES || !trimmed.is_ascii() {
+        return None;
+    }
+    if let Ok(network) = detect_address_network(trimmed) {
+        return Some(network);
+    }
+    if let Ok((network, _)) = multisig::inspect_multisig_any_network(trimmed, &[]) {
+        return Some(network);
+    }
+    if let Ok(descriptor) = Descriptor::<DescriptorPublicKey>::from_str(trimmed) {
+        return descriptor_network_hint(&descriptor);
+    }
+    extended_key_network_hint(trimmed)
+}
+
+fn descriptor_network_hint(descriptor: &Descriptor<DescriptorPublicKey>) -> Option<Network> {
+    let mut saw_main = false;
+    let mut saw_test = false;
+    descriptor.for_each_key(|key| {
+        let net = match key {
+            DescriptorPublicKey::XPub(xpub) => Some(xpub.xkey.network),
+            DescriptorPublicKey::MultiXPub(multi) => Some(multi.xkey.network),
+            DescriptorPublicKey::Single(single) => single.origin.as_ref().and_then(|(_, path)| {
+                let slice = path.as_ref();
+                if slice.len() >= 2
+                    && matches!(
+                        slice[0],
+                        Bip32Child::Hardened {
+                            index: 44 | 48 | 49 | 84 | 86
+                        }
+                    )
+                {
+                    match slice[1] {
+                        Bip32Child::Hardened { index: 0 } => Some(NetworkKind::Main),
+                        Bip32Child::Hardened { index: 1 } => Some(NetworkKind::Test),
+                        _ => None,
+                    }
+                } else {
+                    None
+                }
+            }),
+        };
+        match net {
+            Some(NetworkKind::Main) => saw_main = true,
+            Some(NetworkKind::Test) => saw_test = true,
+            None => {}
+        }
+        true
+    });
+    match (saw_main, saw_test) {
+        (true, false) => Some(Network::Bitcoin),
+        (false, true) => Some(Network::Signet),
+        _ => None,
+    }
+}
+
+fn extended_key_network_hint(text: &str) -> Option<Network> {
+    let without_origin = match text.strip_prefix('[') {
+        Some(rest) => rest.split_once(']')?.1,
+        None => text,
+    };
+    let candidate = without_origin.split('/').next()?.trim();
+    let raw = bitcoin::base58::decode_check(candidate).ok()?;
+    if raw.len() != 78 {
+        return None;
+    }
+    let version: [u8; 4] = raw[..4].try_into().ok()?;
+    match version {
+        // xpub, ypub, zpub, Ypub, Zpub
+        [0x04, 0x88, 0xB2, 0x1E]
+        | [0x04, 0x9D, 0x7C, 0xB2]
+        | [0x04, 0xB2, 0x47, 0x46]
+        | [0x02, 0x95, 0xB4, 0x3F]
+        | [0x02, 0xAA, 0x7E, 0xD3] => Some(Network::Bitcoin),
+        // tpub, upub, vpub, Upub, Vpub
+        [0x04, 0x35, 0x87, 0xCF]
+        | [0x04, 0x4A, 0x52, 0x62]
+        | [0x04, 0x5F, 0x1C, 0xF6]
+        | [0x02, 0x42, 0x89, 0xEF]
+        | [0x02, 0x57, 0x54, 0x83] => Some(Network::Signet),
+        _ => None,
     }
 }
 

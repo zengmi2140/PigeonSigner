@@ -39,7 +39,7 @@ import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.AndroidKeycardPendingReset
 import org.oms.signer.session.AndroidKeycardSetupJournal
-import org.oms.signer.session.AndroidKeystoreMacProvider
+import org.oms.signer.session.AndroidCardIdentityCrypto
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.AndroidWalletProfileCrypto
 import org.oms.signer.session.AndroidWalletProfileFile
@@ -64,6 +64,9 @@ import org.oms.signer.ui.SignerApp
 class SessionActivity : MainActivity()
 
 private const val STRICT_UTXO_PREFERENCE = "strict_fee_verification"
+private const val PREFERRED_NETWORK_PREFERENCE = "preferred_bitcoin_network"
+private const val PASSWORD_PROTECTION_PREFERENCE = "password_protection_enabled"
+private const val PASSWORD_PROMPTED_PREFERENCE = "password_protection_prompted"
 
 open class MainActivity : ComponentActivity() {
     companion object {
@@ -91,6 +94,9 @@ open class MainActivity : ComponentActivity() {
     private var wordList: List<String> = emptyList()
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
+    private var cameraPermissionInFlight = false
+    private var showPasswordProtectionPrompt by mutableStateOf(false)
+    private var showRequireDeviceLockSheet by mutableStateOf(false)
 
     private val authBridge = ActivityDeviceAuthBridge(
         activity = this,
@@ -101,6 +107,7 @@ open class MainActivity : ComponentActivity() {
     )
 
     private val cameraRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraPermissionInFlight = false
         permission = CameraPermission(granted, !granted && !shouldShowRequestPermissionRationale(Manifest.permission.CAMERA))
         session.updateCameraPermission(granted)
     }
@@ -109,8 +116,11 @@ open class MainActivity : ComponentActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             // Tier A ends the secret session on screen off; Tier B wipes card PIN; Tier C preserves context.
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                cameraPermissionInFlight = false
+                showPasswordProtectionPrompt = false
+                showRequireDeviceLockSheet = false
                 authBridge.cancelPendingDeviceAuth()
-                if (!authBridge.hasPendingWalletCredential) revokeWalletAccess(relock = false)
+                revokeWalletAccess(relock = true)
                 contentVisible = false
                 val terminateSession = ::session.isInitialized && sessionActivity &&
                     session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
@@ -180,7 +190,7 @@ open class MainActivity : ComponentActivity() {
         val stage = profiles?.startup?.state?.value?.stage
         val enroll = action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT
         val allowTempCardSave = action in setOf(SessionAction.TEMP_CARD, SessionAction.CARD_SIGN) && policy == null
-        if (enroll && (stage !in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) || profiles?.pendingEnrollment != null)) return
+        if (enroll && (stage != WalletProfileStage.Open || profiles.pendingEnrollment != null)) return
         if (policy != null && (!enroll || policy.length !in 1..org.oms.signer.session.MAX_ENROLLMENT_POLICY)) return
         val cardToolsFlow = isCardToolsAction(action)
         if (sessionActivity || waitingForSession || !resumed || !hasWindowFocus() ||
@@ -202,9 +212,14 @@ open class MainActivity : ComponentActivity() {
             waitingForSession = false
             sessionClosing = false
             val currentProfiles = walletProfiles
+            val validReturn = result != null && !result.interrupted && safeInitializationReturn()
+            if (!validReturn) {
+                revokeWalletAccess(relock = true)
+            }
             val enrollment = result?.enrollment?.takeIf {
-                (enroll || allowTempCardSave) && safeInitializationReturn() &&
-                    currentProfiles?.startup?.state?.value?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) &&
+                validReturn &&
+                    (enroll || allowTempCardSave) &&
+                    currentProfiles?.startup?.state?.value?.stage == WalletProfileStage.Open &&
                     it.validate(network)
             }
             val initializationFinished = result?.initializationFinished == true && !enroll
@@ -287,9 +302,14 @@ open class MainActivity : ComponentActivity() {
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
+        val preferredNetwork = if (runCatching { preferences.getString(PREFERRED_NETWORK_PREFERENCE, null) }.getOrNull() == "SIGNET") {
+            AppNetwork.SIGNET
+        } else {
+            AppNetwork.BITCOIN
+        }
         val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
         cardRegistry = CardIdentityRegistry(
-            AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidKeystoreMacProvider(), setupJournal,
+            AndroidRegistryFile(runCatching { noBackupFilesDir }.getOrNull()), AndroidCardIdentityCrypto(), setupJournal,
         )
         if (!sessionActivity) {
             val startup = WalletProfileStartup(WalletProfileRegistry(
@@ -304,6 +324,12 @@ open class MainActivity : ComponentActivity() {
                         it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
                     }
                 },
+                preferenceProtected = {
+                    runCatching { preferences.getBoolean(PASSWORD_PROTECTION_PREFERENCE, false) }.getOrDefault(false)
+                },
+                setPreferenceProtected = { enabled ->
+                    preferences.edit { putBoolean(PASSWORD_PROTECTION_PREFERENCE, enabled) }
+                },
             ))
             walletProfiles = WalletProfileHostCoordinator(
                 startup = startup,
@@ -311,17 +337,23 @@ open class MainActivity : ComponentActivity() {
                 cardRegistry = cardRegistry,
                 canAccessProfiles = ::canAccessWalletProfiles,
                 isForegroundReady = { resumed && hasWindowFocus() },
-                authenticate = authBridge::authenticateWalletProfile,
                 onLaunchSavedWallet = { action, network, selection ->
                     launchWorkbenchSession(action, network, null, selection)
                 },
                 onNotice = { sessionNotice = it },
+                onFirstWalletSaved = {
+                    if (!runCatching { preferences.getBoolean(PASSWORD_PROMPTED_PREFERENCE, false) }.getOrDefault(false)) {
+                        showPasswordProtectionPrompt = true
+                    } else {
+                        sessionNotice = "钱包档案已保存。"
+                    }
+                },
             )
         }
         session = ViewModelProvider(this, object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 require(modelClass == SessionController::class.java)
-                return modelClass.cast(SessionController(sessionActivity || preferences.getBoolean("deployment_camera_checked", false),
+                return modelClass.cast(SessionController(true,
                     exitProcess = {
                         if (sessionActivity) {
                             finish()
@@ -358,12 +390,15 @@ open class MainActivity : ComponentActivity() {
                     initialStrictFeeVerification = if (sessionActivity) false else runCatching {
                         preferences.getBoolean(STRICT_UTXO_PREFERENCE, false)
                     }.getOrDefault(false),
+                    initialHomeNetwork = if (sessionActivity) AppNetwork.BITCOIN else preferredNetwork,
                     onAccountRestartRequired = {
                         android.widget.Toast.makeText(applicationContext, "账户状态已变化，请重新开始会话。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!
             }
         })[SessionController::class.java]
-        if (savedInstanceState != null) session.resetHomeNetworkAfterRecreation()
+        if (savedInstanceState != null) {
+            session.resetHomeNetworkAfterRecreation(if (sessionActivity) AppNetwork.BITCOIN else preferredNetwork)
+        }
         if (!sessionActivity && sessionProcessRunning()) {
             waitingForSession = true
             awaitOrphanSession()
@@ -396,8 +431,13 @@ open class MainActivity : ComponentActivity() {
             val profileState = profiles?.startup?.state?.collectAsStateWithLifecycle()?.value
             val canCheckProfiles = !sessionActivity && contentVisible && !waitingForSession &&
                 state.page == HostPage.HOME && state.startupRiskAcknowledged && state.connectivity.offline
-            LaunchedEffect(canCheckProfiles, profileState?.stage) {
-                if (canCheckProfiles) profiles?.startup?.checkPresence()
+            LaunchedEffect(canCheckProfiles, profileState?.stage, contentVisible) {
+                if (canCheckProfiles) {
+                    profiles?.startup?.checkPresence()
+                    if (canAccessWalletProfiles() && resumed && hasWindowFocus()) {
+                        profiles?.attemptAutoUnlockIfNeeded()
+                    }
+                }
             }
             LaunchedEffect(state.page, actionStarted) {
                 if (sessionActivity && actionStarted) {
@@ -411,7 +451,7 @@ open class MainActivity : ComponentActivity() {
             var cardRecords by androidx.compose.runtime.remember { mutableStateOf<List<CardIdentityRecord>?>(null) }
             LaunchedEffect(profileState, enrollment, enrollmentSaveError, state.page, waitingForSession, contentVisible) {
                 if (!sessionActivity && contentVisible && !waitingForSession && state.page == HostPage.HOME &&
-                    profileState?.stage in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open)) {
+                    profileState?.stage == WalletProfileStage.Open) {
                     cardRecords = withContext(Dispatchers.IO) { runCatching { cardRegistry.readAll() }.getOrNull() }
                 } else {
                     cardRecords = null
@@ -439,7 +479,7 @@ open class MainActivity : ComponentActivity() {
                     onConfirmImportedEnrollment = { candidate ->
                         if (profiles != null && canAccessWalletProfiles() && resumed && hasWindowFocus() &&
                             profiles.pendingEnrollment == null &&
-                            profiles.startup.state.value.stage in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open) &&
+                            profiles.startup.state.value.stage == WalletProfileStage.Open &&
                             candidate.validate(candidate.account.network)) profiles.acceptEnrollment(candidate)
                     },
                     profileEditBusy = profiles?.profileEditBusy == true,
@@ -457,6 +497,35 @@ open class MainActivity : ComponentActivity() {
                         if (!sessionActivity) {
                             preferences.edit { putBoolean(STRICT_UTXO_PREFERENCE, enabled) }
                             session.selectStrictFeeVerification(enabled)
+                        }
+                    },
+                    showPasswordProtectionPrompt = showPasswordProtectionPrompt,
+                    showRequireDeviceLockSheet = showRequireDeviceLockSheet,
+                    passwordToggleBusy = profiles?.passwordToggleBusy == true,
+                    passwordToggleError = profiles?.passwordToggleError,
+                    onTogglePasswordProtection = { enabled ->
+                        val secure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+                        profiles?.togglePasswordProtection(enabled, secure) {
+                            showRequireDeviceLockSheet = true
+                        }
+                    },
+                    onDismissPasswordPrompt = { enableNow ->
+                        showPasswordProtectionPrompt = false
+                        preferences.edit { putBoolean(PASSWORD_PROMPTED_PREFERENCE, true) }
+                        if (enableNow) {
+                            val secure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+                            profiles?.togglePasswordProtection(true, secure) {
+                                showRequireDeviceLockSheet = true
+                            }
+                        }
+                    },
+                    onDismissRequireDeviceLock = { showRequireDeviceLockSheet = false },
+                    onSelectHomeNetwork = { network ->
+                        if (!sessionActivity && !waitingForSession && !state.busy) {
+                            preferences.edit {
+                                putString(PREFERRED_NETWORK_PREFERENCE, if (network == AppNetwork.SIGNET) "SIGNET" else "BITCOIN")
+                            }
+                            session.selectHomeNetwork(network)
                         }
                     },
                     acknowledgeStartupRisk = {
@@ -478,7 +547,17 @@ open class MainActivity : ComponentActivity() {
                             written
                         }
                     },
-                    requestCamera = { if (session.prepareExternalUi()) cameraRequest.launch(Manifest.permission.CAMERA) },
+                    requestCamera = {
+                        if (session.prepareExternalUi()) {
+                            cameraPermissionInFlight = true
+                            try {
+                                cameraRequest.launch(Manifest.permission.CAMERA)
+                            } catch (failure: Exception) {
+                                cameraPermissionInFlight = false
+                                throw failure
+                            }
+                        }
+                    },
                     openSettings = {
                         if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
                     },
@@ -493,12 +572,6 @@ open class MainActivity : ComponentActivity() {
                         }
                     },
                     back = { onBackPressedDispatcher.onBackPressed() },
-                    completeGuide = {
-                        if (contentVisible && permission.granted && state.connectivity.offline && state.page == HostPage.CAMERA_CHECK) {
-                            session.completeGuide()
-                            preferences.edit { putBoolean("deployment_camera_checked", true) }
-                        }
-                    },
                 )
             }
         }
@@ -510,6 +583,10 @@ open class MainActivity : ComponentActivity() {
         if (::session.isInitialized) refreshForeground()
     }
 
+    private fun canKeepSessionForSystemDialog(): Boolean =
+        (authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication()) ||
+            (cameraPermissionInFlight && session.canHostCameraPermissionDialog())
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (!::session.isInitialized) return
@@ -520,7 +597,7 @@ open class MainActivity : ComponentActivity() {
             contentVisible = false
             nfcReader.onBackground()
             if (!authBridge.hasPendingWalletCredential) revokeWalletAccess()
-            if (authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication()) return
+            if (canKeepSessionForSystemDialog()) return
             val terminateSession = sessionActivity && sessionFocused &&
                 session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
             if (terminateSession) sessionInterrupted = true
@@ -559,7 +636,7 @@ open class MainActivity : ComponentActivity() {
             if (hardViolation || !authBridge.hasPendingWalletCredential) {
                 revokeWalletAccess(relock = hardViolation)
             }
-            if (!hardViolation && unlocked && interactive && authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication()) {
+            if (!hardViolation && unlocked && interactive && canKeepSessionForSystemDialog()) {
                 return
             }
             authBridge.cancelPendingDeviceAuth()
@@ -596,7 +673,7 @@ open class MainActivity : ComponentActivity() {
         if (::session.isInitialized) {
             nfcReader.onBackground()
             if (!authBridge.hasPendingWalletCredential) revokeWalletAccess()
-            if (authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication()) {
+            if (canKeepSessionForSystemDialog()) {
                 super.onPause()
                 return
             }
@@ -610,8 +687,18 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        cameraPermissionInFlight = false
+        if (!sessionActivity && !isChangingConfigurations && !waitingForSession) {
+            showPasswordProtectionPrompt = false
+            showRequireDeviceLockSheet = false
+            revokeWalletAccess(relock = true)
+        }
         if (::session.isInitialized && !(authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication())) {
+            val terminateSession = sessionActivity && sessionFocused &&
+                session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
+            if (terminateSession) sessionInterrupted = true
             session.background()
+            if (terminateSession) session.endSession()
         }
         super.onStop()
     }
@@ -625,6 +712,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cameraPermissionInFlight = false
         authBridge.cancelPendingDeviceAuth()
         revokeWalletAccess()
         if (!::session.isInitialized) {

@@ -87,17 +87,6 @@ private fun WalletSignerBinding.label(records: List<CardIdentityRecord>?): Strin
 }
 
 @Composable
-internal fun NetworkChoice(title: String? = null, onChoose: (AppNetwork) -> Unit, onBack: () -> Unit) {
-    Page {
-        if (title != null) Title(title)
-        Sub("选择此钱包使用的网络。")
-        Primary("Signet 测试网") { onChoose(AppNetwork.SIGNET) }
-        Ghost("主网") { onChoose(AppNetwork.BITCOIN) }
-        Quiet("返回", onClick = onBack)
-    }
-}
-
-@Composable
 internal fun WalletWorkbench(
     profiles: List<WalletProfile>,
     records: List<CardIdentityRecord>?,
@@ -118,12 +107,10 @@ internal fun WalletWorkbench(
     onDeleteProfile: (UUID) -> Unit,
     onReplacePolicy: (UUID, String) -> Unit,
     onChrome: (WorkbenchChrome) -> Unit,
+    homeNetwork: AppNetwork = AppNetwork.BITCOIN,
 ) {
     val landing = if (temporaryOnly) WorkbenchPage.TEMPORARY else WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
-    var networkAction by remember { mutableStateOf<SessionAction?>(null) }
-    var choosePolicyNetwork by remember { mutableStateOf(false) }
-    var policyNetwork by remember { mutableStateOf<AppNetwork?>(null) }
     var policy by remember { mutableStateOf<ImportedMultisigView?>(null) }
     var policyReturnPage by remember { mutableStateOf(WorkbenchPage.POLICY_SCAN) }
     var selected by remember { mutableStateOf<UUID?>(null) }
@@ -137,13 +124,27 @@ internal fun WalletWorkbench(
     var deleteTarget by remember { mutableStateOf<WalletProfile?>(null) }
     var detailChrome by remember { mutableStateOf(WorkbenchChrome("钱包详情", showBack = true)) }
 
+    LaunchedEffect(homeNetwork) {
+        selected = null
+        swipedProfileId = null
+        policy = null
+        readerError = null
+        progress = 0
+        actionProfile = null
+        renameTarget = null
+        deleteTarget = null
+        if (page == WorkbenchPage.WALLET || page == WorkbenchPage.POLICY_SCAN || page == WorkbenchPage.POLICY_REVIEW) {
+            page = landing
+        }
+    }
+
+    val visibleProfiles = profiles.filter { it.account.network == homeNetwork }
+
     val back: () -> Unit = {
         when {
             deleteTarget != null -> deleteTarget = null
             renameTarget != null -> renameTarget = null
             actionProfile != null -> actionProfile = null
-            networkAction != null -> networkAction = null
-            choosePolicyNetwork -> choosePolicyNetwork = false
             page == WorkbenchPage.POLICY_REVIEW -> {
                 policy = null
                 readerError = null
@@ -157,14 +158,12 @@ internal fun WalletWorkbench(
         }
     }
     val currentBack by rememberUpdatedState(back)
-    val inWalletDetail = page == WorkbenchPage.WALLET && networkAction == null && !choosePolicyNetwork
-    LaunchedEffect(page, networkAction, choosePolicyNetwork, temporaryOnly, detailChrome) {
+    val inWalletDetail = page == WorkbenchPage.WALLET
+    LaunchedEffect(page, temporaryOnly, detailChrome) {
         if (inWalletDetail) {
             onChrome(detailChrome)
         } else {
             val title = when {
-                networkAction != null -> "选择钱包网络"
-                choosePolicyNetwork -> "选择多签网络"
                 page == WorkbenchPage.HOME -> null
                 page == WorkbenchPage.ADD -> "添加钱包"
                 page == WorkbenchPage.TEMPORARY -> "临时使用"
@@ -172,7 +171,7 @@ internal fun WalletWorkbench(
                 page == WorkbenchPage.POLICY_REVIEW -> "核对多签配置"
                 else -> null
             }
-            val showBack = networkAction != null || choosePolicyNetwork || page != WorkbenchPage.HOME
+            val showBack = page != WorkbenchPage.HOME
             onChrome(
                 WorkbenchChrome(
                     title = title,
@@ -183,46 +182,31 @@ internal fun WalletWorkbench(
         }
     }
     BackHandler(
-        visible && !inWalletDetail && (page != WorkbenchPage.HOME || networkAction != null || choosePolicyNetwork ||
+        visible && !inWalletDetail && (page != WorkbenchPage.HOME ||
             actionProfile != null || renameTarget != null || deleteTarget != null),
         onBack = currentBack,
     )
 
     Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalPageScroll provides androidx.compose.runtime.key(page, networkAction, choosePolicyNetwork) {
+        CompositionLocalProvider(LocalPageScroll provides androidx.compose.runtime.key(page) {
             rememberScrollState()
         }) {
-            val action = networkAction
-            when {
-                action != null -> NetworkChoice(
-                    onChoose = { chosen ->
-                        networkAction = null
-                        page = landing
-                        start(action, chosen, null)
-                    },
-                    onBack = { currentBack() },
-                )
-                choosePolicyNetwork -> NetworkChoice(
-                    onChoose = { chosen ->
-                        policyNetwork = chosen
-                        choosePolicyNetwork = false
-                        readerError = null
-                        progress = 0
-                        scanRevision++
-                        page = WorkbenchPage.POLICY_SCAN
-                    },
-                    onBack = { currentBack() },
-                )
-                else -> when (page) {
+            when (page) {
                     WorkbenchPage.HOME -> Page {
                         Title("我的钱包")
                         profileEditError?.let { HintCard(it, kind = HintKind.DANGER) }
-                        if (profiles.isEmpty()) {
+                        if (visibleProfiles.isEmpty()) {
                             SubtleCard {
-                                Sub("还没有保存的钱包，点击下方「＋ 添加钱包」开始。")
+                                Sub(
+                                    if (homeNetwork == AppNetwork.SIGNET) {
+                                        "当前处于 Signet 测试网，暂无测试网钱包。（你的主网钱包已安全保留，可在右上角「设置」切回主网查看）"
+                                    } else {
+                                        "还没有保存的钱包。点击下方「＋ 添加钱包」连接硬件签名卡。"
+                                    },
+                                )
                             }
                         }
-                        profiles.forEach { profile ->
+                        visibleProfiles.forEach { profile ->
                             androidx.compose.runtime.key(profile.profileId) {
                                 HomeWalletCard(
                                     profile = profile,
@@ -267,21 +251,27 @@ internal fun WalletWorkbench(
                             "贴卡识别已有钱包或初始化空白卡",
                             enabled = nfcAvailable,
                             appIcon = IconKind.CARD,
-                        ) { networkAction = SessionAction.ADD_CARD }
+                        ) { start(SessionAction.ADD_CARD, homeNetwork, null) }
                         ModeCard(
                             "扫码导入多签配置",
                             "扫描 BSMS、UR 或带校验和的描述符",
                             enabled = true,
                             appIcon = IconKind.QR,
-                        ) { choosePolicyNetwork = true }
+                        ) {
+                            policyReturnPage = WorkbenchPage.ADD
+                            readerError = null
+                            progress = 0
+                            scanRevision++
+                            page = WorkbenchPage.POLICY_SCAN
+                        }
                     }
                     WorkbenchPage.TEMPORARY -> Page {
                         Sub("本次使用的钱包和交易会在离开后清空。")
                         ModeCard("导入助记词或 SeedQR", "使用内置词表或相机", enabled = true, appIcon = IconKind.SEED) {
-                            networkAction = SessionAction.IMPORT
+                            start(SessionAction.IMPORT, homeNetwork, null)
                         }
                         ModeCard("贴卡临时使用", "使用卡片已有的钱包", enabled = nfcAvailable, appIcon = IconKind.CARD) {
-                            networkAction = SessionAction.TEMP_CARD
+                            start(SessionAction.TEMP_CARD, homeNetwork, null)
                         }
                     }
                     WorkbenchPage.POLICY_SCAN -> Page(foot = {
@@ -295,8 +285,7 @@ internal fun WalletWorkbench(
                             scanRevision++
                         }
                     }) {
-                        val network = requireNotNull(policyNetwork)
-                        Tiny(walletNetworkLabel(network))
+                        val network = homeNetwork
                         Sub("请扫描 BSMS 1.0、UR 配置码或带校验和的描述符。")
                         readerError?.let { HintCard(it, kind = HintKind.DANGER) }
                         if (permission.granted && visible && readerError == null) {
@@ -311,8 +300,21 @@ internal fun WalletWorkbench(
                                         is PublicScanResult.Error -> readerError = result.message
                                         is PublicScanResult.PolicyText, is PublicScanResult.PolicyUrOutput, is PublicScanResult.Address -> {
                                             policy = inspectScannedMultisig(network, result)
-                                            if (policy == null) readerError = "配置无效，或与所选网络不一致。"
-                                            else {
+                                            if (policy == null) {
+                                                val scannedHint = when (result) {
+                                                    is PublicScanResult.PolicyUrOutput -> runCatching {
+                                                        org.oms.signer.bindings.inspectMultisigAuto("", result.cbor).network
+                                                    }.getOrNull()
+                                                    is PublicScanResult.PolicyText -> runCatching {
+                                                        org.oms.signer.bindings.detectQrTextNetworkHint(result.text)
+                                                    }.getOrNull()
+                                                    is PublicScanResult.Address -> runCatching {
+                                                        org.oms.signer.bindings.detectQrTextNetworkHint(result.text)
+                                                    }.getOrNull()
+                                                }
+                                                readerError = org.oms.signer.session.crossNetworkScanMessage(network, scannedHint)
+                                                    ?: "配置无效，或与所选网络不一致。"
+                                            } else {
                                                 policyReturnPage = WorkbenchPage.POLICY_SCAN
                                                 page = WorkbenchPage.POLICY_REVIEW
                                             }
@@ -322,13 +324,14 @@ internal fun WalletWorkbench(
                                 },
                                 onFailure = { readerError = it },
                                 onDrain = session::trackCameraDrain,
+                                expectedNetwork = network,
                             )
                         }
                         if (progress > 0) Tiny("已接收 $progress%")
                     }
                     WorkbenchPage.POLICY_REVIEW -> policy?.let { imported ->
-                        val network = requireNotNull(policyNetwork)
-                        val matches = imported.matchProfiles(network, profiles).filter { profile ->
+                        val network = homeNetwork
+                        val matches = imported.matchProfiles(network, visibleProfiles).filter { profile ->
                             val binding = profile.signerBinding as? WalletSignerBinding.BoundCard
                             binding == null || binding.record(records) != null
                         }
@@ -359,9 +362,9 @@ internal fun WalletWorkbench(
                         }
                     }
                     WorkbenchPage.WALLET -> {
-                        val profile = profiles.singleOrNull { it.profileId == selected }
+                        val profile = visibleProfiles.singleOrNull { it.profileId == selected }
                         if (profile == null) {
-                            LaunchedEffect(selected, profiles) { selected = null; page = landing }
+                            LaunchedEffect(selected, visibleProfiles) { selected = null; page = landing }
                         } else WalletDetail(
                             profile = profile,
                             signerLabel = profile.signerBinding.label(records),
@@ -378,7 +381,6 @@ internal fun WalletWorkbench(
                             onChrome = { detailChrome = it },
                         )
                     }
-                }
             }
         }
         actionProfile?.let { profile ->
@@ -526,7 +528,7 @@ private fun HomeWalletCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(profile.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DeepInk else Mid)
                     Text(
-                        "${profile.badge()} · ${accountTypeName(profile.scriptType)} · ${walletNetworkLabel(profile.account.network)} · $signerLabel",
+                        "${profile.badge()} · ${accountTypeName(profile.scriptType)} · $signerLabel",
                         fontSize = 13.sp,
                         lineHeight = 20.sp,
                         color = Mid,
@@ -572,7 +574,7 @@ internal fun SaveWalletProfile(
     BackHandler { if (!saving) onCancel() }
     Page(foot = {
         Primary(
-            if (saving) "正在保存" else "认证并保存",
+            if (saving) "正在保存" else "保存钱包",
             enabled = !saving && validWalletName(name.trim()) &&
                 (!registrationRequired || records != null && normalizeCardLabel(cardLabel) != null),
         ) {
@@ -608,7 +610,7 @@ internal fun SaveWalletProfile(
         )
         if (registrationRequired) {
             CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)
-            Tiny("先认证登记卡片，再认证保存钱包档案。")
+            Tiny("将同时登记该硬件签名卡并保存钱包档案。")
         }
         error?.let { HintCard(it, kind = HintKind.DANGER) }
     }

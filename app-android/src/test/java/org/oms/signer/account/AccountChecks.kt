@@ -26,12 +26,13 @@ import com.sparrowwallet.hummingbird.registry.ScriptExpression
 
 fun main()=runBlocking {
     val permittedSignetLiterals = mapOf(
-        "session/SessionController.kt" to listOf("private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET"),
+        "session/SessionTransactions.kt" to listOf("scannedNetwork == AppNetwork.SIGNET", "activeNetwork == AppNetwork.SIGNET"),
+        "MainActivity.kt" to listOf("AppNetwork.SIGNET"),
+        "ui/SettingsScreen.kt" to listOf("homeNetwork == AppNetwork.SIGNET", "onSelectHomeNetwork(AppNetwork.SIGNET)"),
+        "ui/WalletWorkbench.kt" to listOf("if (homeNetwork == AppNetwork.SIGNET)"),
         "ui/WalletScreens.kt" to listOf("if (network == AppNetwork.SIGNET)"),
         "ui/transaction/ReviewScreen.kt" to listOf("if (review.network == AppNetwork.SIGNET)"),
-        "ui/WalletWorkbench.kt" to listOf("onChoose(AppNetwork.SIGNET)"),
-        "ui/SignerApp.kt" to listOf("state.wallet?.network == AppNetwork.SIGNET", "it.network == AppNetwork.SIGNET",
-            "network == AppNetwork.SIGNET"),
+        "ui/SignerApp.kt" to listOf("if (network == AppNetwork.SIGNET && !paused"),
     )
     val sources=java.io.File("src/main/java/org/oms/signer")
     check(sources.isDirectory)
@@ -287,7 +288,7 @@ fun main()=runBlocking {
             val encoder = UrEncoder("crypto-output", outputCbor, 30)
             var scanned: PublicScanResult = PublicScanResult.NoCode
             var tick = 0L
-            PublicQrScanner.policy { ++tick }.use { scanner ->
+            PublicQrScanner.policy(clock = { ++tick }).use { scanner ->
                 repeat(encoder.partCount * 3 + 5) {
                     if (scanned !is PublicScanResult.PolicyUrOutput) {
                         scanned = scanner.receive(encoder.nextPart().toByteArray())
@@ -331,6 +332,38 @@ fun main()=runBlocking {
         host.showAddressPage(AddressChain.CHANGE, 0)
         idle()
         check(host.state.value.addressBook.rows.first() == changeAddress)
+        // Session-level cross-network address lookup & multisig scan hints (Signet wallet scanning Mainnet data)
+        host.showAddressScanner()
+        host.publicScanResult(PublicScanResult.Address("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"))
+        idle()
+        check(host.state.value.page == HostPage.ADDRESS_RESULT)
+        check(host.state.value.addressBook.lookup?.let { !it.invalid && it.match == null && it.networkHint == AppNetwork.BITCOIN } == true) {
+            "expected BITCOIN networkHint for mainnet address scanned in signet wallet"
+        }
+        host.returnToAddressList(); host.returnToWallet()
+        restartWallet(AppNetwork.BITCOIN)
+        host.showAccountSettings(); host.changeAccount(0u, AccountType.P2SH_MULTISIG); idle()
+        host.showMultisigScanner()
+        host.publicScanResult(PublicScanResult.Address(descriptor))
+        idle()
+        check(host.state.value.page == HostPage.POLICY_SCAN &&
+            host.state.value.scanError?.contains("Signet 测试网数据") == true) {
+            "expected cross-network multisig scan error on mainnet wallet, got ${host.state.value.scanError}"
+        }
+    }
+    // Symmetric cross-network QR text scan hint checks
+    var crossTick = 0L
+    PublicQrScanner(false, clock = { ++crossTick }, expectedNetwork = AppNetwork.BITCOIN).use { scanner ->
+        val err = scanner.receive("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".toByteArray())
+        check(err is PublicScanResult.Error && "Signet 测试网数据" in err.message && "主网模式" in err.message) {
+            "expected cross-network mainnet<-signet hint, got $err"
+        }
+    }
+    PublicQrScanner(false, clock = { ++crossTick }, expectedNetwork = AppNetwork.SIGNET).use { scanner ->
+        val err = scanner.receive("wpkh(xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj)".toByteArray())
+        check(err is PublicScanResult.Error && "比特币主网数据" in err.message && "Signet 测试网模式" in err.message) {
+            "expected cross-network signet<-mainnet hint, got $err"
+        }
     }
     val prior=exits
     host.endSession();withTimeout(5000){while(exits==prior)delay(1)}

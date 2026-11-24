@@ -48,86 +48,148 @@ internal interface WalletProfileFile {
 }
 
 internal interface WalletProfileCrypto {
+    fun isProtected(bytes: ByteArray): Boolean
     fun hasKeys(): Boolean
     fun open(bytes: ByteArray): ByteArray
-    fun seal(plaintext: ByteArray, newKeys: Boolean): ByteArray
+    fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray
+    fun lock()
 }
 
 internal class WalletProfileAuthException(val result: DeviceAuthResult) : Exception()
 
-/** One owner in the public process. A successful prompt authorizes exactly one operation. */
+internal data class WalletProfileOpenResult(
+    val profiles: List<WalletProfile>,
+    val passwordProtectionEnabled: Boolean,
+)
+
+/** One owner in the public process. Cold start unlocks protected stores once per foreground session. */
 internal class WalletProfileRegistry(
     private val file: WalletProfileFile,
     private val crypto: WalletProfileCrypto,
     private val authenticator: DeviceAuthenticator,
     private val isRegistered: (WalletSignerBinding.BoundCard) -> Boolean,
+    private val preferenceProtected: () -> Boolean = { false },
+    private val setPreferenceProtected: (Boolean) -> Unit = {},
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val mutex = Mutex()
 
-    suspend fun needsUnlock(): Boolean = withContext(io) { mutex.withLock { file.present() } }
-
-    suspend fun unlock(): List<WalletProfile> = authenticate("解锁钱包档案") {
-        checkNotNull(load())
+    suspend fun openIfUnprotected(): WalletProfileOpenResult? = withContext(io) {
+        mutex.withLock {
+            val bytes = file.read()
+            if (bytes == null) {
+                check(!file.present() && !crypto.hasKeys())
+                if (preferenceProtected()) return@withContext null
+                WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = false)
+            } else {
+                val protectedOnDisk = crypto.isProtected(bytes)
+                setPreferenceProtected(protectedOnDisk)
+                if (protectedOnDisk) return@withContext null
+                val profiles = decodeProfiles(crypto.open(bytes)).also(::validateProfiles)
+                WalletProfileOpenResult(profiles, passwordProtectionEnabled = false)
+            }
+        }
     }
 
-    suspend fun enable(): List<WalletProfile> = update("启用工作台解锁") { it }
+    suspend fun unlock(): WalletProfileOpenResult = authenticate("解锁 Pigeon Signer") { beforeWrite ->
+        val loaded = load()
+        if (loaded == null) {
+            check(preferenceProtected())
+            save(emptyList(), protected = true, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+            setPreferenceProtected(true)
+            WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = true)
+        } else {
+            val (profiles, bytes) = loaded
+            val protectedOnDisk = crypto.isProtected(bytes)
+            // Transparently migrate legacy OMSW\x01 to OMSW\x02\x01 wrapped session key format.
+            if (WalletProfileEnvelope.isLegacyV1(bytes)) {
+                save(profiles, protected = true, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+            }
+            setPreferenceProtected(protectedOnDisk)
+            WalletProfileOpenResult(profiles, passwordProtectionEnabled = protectedOnDisk)
+        }
+    }
+
+    suspend fun setPasswordProtection(enabled: Boolean): WalletProfileOpenResult =
+        authenticate(if (enabled) "开启密码保护" else "关闭密码保护") { beforeWrite ->
+            val current = load()?.first.orEmpty()
+            save(current, protected = enabled, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+            setPreferenceProtected(enabled)
+            if (!enabled) crypto.lock()
+            WalletProfileOpenResult(current, passwordProtectionEnabled = enabled)
+        }
 
     /** Add only after the user confirms the actual backend account and any multisig policy. */
-    suspend fun add(profile: WalletProfile): List<WalletProfile> = update("保存钱包档案") { profiles ->
+    suspend fun add(profile: WalletProfile): List<WalletProfile> = updateWithoutAuth { profiles ->
         (profile.signerBinding as? WalletSignerBinding.BoundCard)?.let { check(isRegistered(it)) }
         profiles + profile
     }
 
-    suspend fun rename(id: UUID, name: String): List<WalletProfile> = edit(id, "重命名钱包档案") {
+    suspend fun rename(id: UUID, name: String): List<WalletProfile> = editWithoutAuth(id) {
         it.copy(name = name)
     }
 
     /** The host must obtain user confirmation of the new complete policy first. */
     suspend fun updateMultisigDescriptor(id: UUID, descriptor: String): List<WalletProfile> =
-        edit(id, "更新多签配置") {
+        editWithoutAuth(id) {
             check(it.kind == WalletProfileKind.MultiSig)
             it.copy(account = it.account.copy(multisigDescriptor = descriptor))
         }
 
-    suspend fun delete(id: UUID): List<WalletProfile> = update("删除钱包档案") { profiles ->
+    suspend fun delete(id: UUID): List<WalletProfile> = updateWithoutAuth { profiles ->
         check(profiles.any { it.profileId == id })
         profiles.filterNot { it.profileId == id }
     }
 
     /** The host must show a separate destructive confirmation before calling this. */
-    suspend fun rebuild(): List<WalletProfile> = authenticate("清空并重建钱包档案库") {
-        save(emptyList(), newKeys = true, rebuild = true, beforeWrite = it)
-        emptyList()
+    suspend fun rebuild(): WalletProfileOpenResult = withContext(io) {
+        mutex.withLock {
+            val context = currentCoroutineContext()
+            crypto.lock()
+            save(emptyList(), protected = false, newKeys = true, rebuild = true) { context.ensureActive() }
+            setPreferenceProtected(false)
+            WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = false)
+        }
     }
 
-    private suspend fun edit(id: UUID, title: String, change: (WalletProfile) -> WalletProfile): List<WalletProfile> =
-        update(title) { profiles ->
+    fun lock() {
+        crypto.lock()
+    }
+
+    private suspend fun editWithoutAuth(id: UUID, change: (WalletProfile) -> WalletProfile): List<WalletProfile> =
+        updateWithoutAuth { profiles ->
             check(profiles.any { it.profileId == id })
             profiles.map { if (it.profileId == id) change(it) else it }
         }
 
-    private suspend fun update(
-        title: String,
+    private suspend fun updateWithoutAuth(
         change: (List<WalletProfile>) -> List<WalletProfile>,
-    ): List<WalletProfile> = authenticate(title) { beforeWrite ->
-        val previous = load()
-        val next = change(previous.orEmpty())
-        save(next, newKeys = previous == null, rebuild = false, beforeWrite = beforeWrite)
-        next
+    ): List<WalletProfile> = withContext(io) {
+        mutex.withLock {
+            val context = currentCoroutineContext()
+            val loaded = load()
+            val previous = loaded?.first
+            val protected = loaded?.second?.let(crypto::isProtected) ?: preferenceProtected()
+            val next = change(previous.orEmpty())
+            save(next, protected = protected, newKeys = previous == null, rebuild = false) {
+                context.ensureActive()
+            }
+            next
+        }
     }
 
-    private fun load(): List<WalletProfile>? {
+    private fun load(): Pair<List<WalletProfile>, ByteArray>? {
         val bytes = file.read()
         if (bytes == null) {
             check(!file.present() && !crypto.hasKeys())
             return null
         }
-        return decodeProfiles(crypto.open(bytes)).also(::validateProfiles)
+        return decodeProfiles(crypto.open(bytes)).also(::validateProfiles) to bytes
     }
 
     private fun save(
         profiles: List<WalletProfile>,
+        protected: Boolean,
         newKeys: Boolean,
         rebuild: Boolean,
         beforeWrite: () -> Unit,
@@ -138,9 +200,9 @@ internal class WalletProfileRegistry(
             beforeWrite()
             // A key replacement counts as a write even if the file has not changed yet.
             file.beginWrite(rebuild)
-            crypto.seal(plaintext, newKeys = true)
+            crypto.seal(plaintext, protected = protected, newKeys = true)
         } else {
-            val encrypted = crypto.seal(plaintext, newKeys = false)
+            val encrypted = crypto.seal(plaintext, protected = protected, newKeys = false)
             beforeWrite()
             file.beginWrite(rebuild = false)
             encrypted

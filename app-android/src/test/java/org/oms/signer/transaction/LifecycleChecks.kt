@@ -28,6 +28,7 @@ fun main()=runBlocking {
         var now=100L;var exits=0
         val host=SessionController(true,dispatcher,{exits++})
         suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
+        host.selectHomeNetwork(AppNetwork.SIGNET)
         host.beginImport();idle()
         if(phase!="import") {
             val input=DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())

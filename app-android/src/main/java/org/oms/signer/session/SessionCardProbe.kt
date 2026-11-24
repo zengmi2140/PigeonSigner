@@ -23,7 +23,7 @@ internal fun SessionController.showCardFirstTapImpl() {
     val current = state.value
     val selectingCard = current.page == HostPage.ACCOUNT &&
         current.accountSelection?.returnPage == HostPage.CARD_ACTIONS
-    if (!available() || !cameraPermissionGranted || (current.page !in SessionController.cardEntryPages && !selectingCard) ||
+    if (!available() || (current.page !in SessionController.cardEntryPages && !selectingCard) ||
         state.value.wallet != null || !state.value.connectivity.offline || !supportsPinFirstTap(cardModel)) return
     if (!freezeNetwork()) return
     clearCardIdentityFlow()
@@ -51,7 +51,7 @@ internal fun SessionController.beginCardSignImpl(explicitModel: CardModel? = nul
     checkOwner()
     if (selectedProfile != null) return
     val current = state.value
-    if (!available() || !cameraPermissionGranted || !current.connectivity.offline || wallet != null) return
+    if (!available() || !current.connectivity.offline || wallet != null) return
     if (current.page !in setOf(
             HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.CARD_FIRST_TAP,
             HostPage.CARD_VERSION, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY,
@@ -214,7 +214,7 @@ internal fun SessionController.beginSatochipSignImpl() {
     checkOwner()
     val current = state.value
     if (!available() || cardModel == CardModel.KEYCARD4 ||
-        !cameraPermissionGranted || !current.connectivity.offline || wallet != null) return
+        !current.connectivity.offline || wallet != null) return
     if (current.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.CARD_FIRST_TAP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)) return
     // A damaged registry must not degrade into an unregistered card; reuse its recovery page.
     if (runCatching { requireNotNull(keycardRegistry).readSatochip() }.isFailure) { showKeycardRegistry(); return }
@@ -226,7 +226,7 @@ internal fun SessionController.beginKeycardSignImpl() {
     val current = state.value
     if (!available() || current.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.CARD_IDENTIFY) ||
         cardModel != CardModel.KEYCARD4 ||
-        !cameraPermissionGranted || !current.connectivity.offline || wallet != null || !keycardResetResolved()) return
+        !current.connectivity.offline || wallet != null || !keycardResetResolved()) return
     // A damaged registry must not degrade into an unregistered card; reuse its recovery page.
     if (runCatching { requireNotNull(keycardRegistry).read() }.isFailure) { showKeycardRegistry(); return }
     startKeycardTap(expectedIdentity = null, recovery = false, matchRegistry = true)
@@ -236,7 +236,7 @@ internal fun SessionController.beginKeycardVerifyImpl() {
     checkOwner()
     val current = state.value
     if (!available() || current.page !in setOf(HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY) ||
-        !cameraPermissionGranted || !current.connectivity.offline ||
+        !current.connectivity.offline ||
         wallet != null) return
     if (runCatching { requireNotNull(keycardRegistry).readAll() }.isFailure) { showKeycardRegistry(); return }
     startCrossFamilyTap(verifyOnly = true, verifyReturn = current.page)
@@ -257,7 +257,7 @@ private fun SessionController.startCrossFamilyTap(
     verifyOnly: Boolean,
     verifyReturn: HostPage,
 ) {
-    if (!available() || !cameraPermissionGranted || !state.value.connectivity.offline ||
+    if (!available() || !state.value.connectivity.offline ||
         wallet != null || !freezeNetwork()) return
     clearCardIdentityFlow()
     keycardMatchRegistry = true
@@ -302,7 +302,7 @@ internal fun SessionController.startKeycardTap(
     recoveryLabel: String? = null,
 ) {
     if (!available() || cardModel != CardModel.KEYCARD4 ||
-        !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
+        !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
     clearCardIdentityFlow()
     keycardExpectedIdentity = expectedIdentity?.copyOf()
     keycardRecoveryKey = if (recovery) expectedIdentity?.copyOf() else null
@@ -347,7 +347,7 @@ internal fun SessionController.startSatochipTap(
     recoveryLabel: String? = null,
 ) {
     if (!available() || cardModel == CardModel.KEYCARD4 ||
-        !cameraPermissionGranted || !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
+        !state.value.connectivity.offline || wallet != null || !freezeNetwork()) return
     clearCardIdentityFlow()
     satochipExpectedModel = expectedModel
     keycardExpectedIdentity = expectedIdentity?.copyOf()

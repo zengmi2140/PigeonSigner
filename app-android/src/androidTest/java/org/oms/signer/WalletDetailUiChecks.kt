@@ -55,7 +55,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
         activity.setContent {
             val profiles = remember { mutableStateOf(listOf(single, multi)) }
             SignerApp(
-                state = HostState(HostPage.HOME, connectivity = Connectivity(true, false, false, true), startupRiskAcknowledged = true),
+                state = HostState(HostPage.HOME, homeNetwork = AppNetwork.SIGNET, connectivity = Connectivity(true, false, false, true), startupRiskAcknowledged = true),
                 session = activity.session, nfcReader = nfc, visible = true, cameraPermission = CameraPermission(granted = false),
                 wordList = emptyList(), acknowledgeStartupRisk = {}, requestCamera = {}, openSettings = {},
                 openSystemSettings = {}, completeGuide = {}, back = {}, startSession = {},

@@ -10,9 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.resume
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.DeviceAuthResult
 import org.oms.signer.session.CardIdentityRecord
@@ -28,8 +26,8 @@ import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.validWalletName
 
 /**
- * Coordinates main-process wallet profile unlocking, editing, enrollment persistence and saved
- * profile session launches while respecting host foreground and device-lock boundaries.
+ * Coordinates main-process wallet profile unlocking, password-protection toggling, editing,
+ * enrollment persistence and saved profile session launches while respecting foreground boundaries.
  */
 internal class WalletProfileHostCoordinator(
     val startup: WalletProfileStartup,
@@ -37,12 +35,13 @@ internal class WalletProfileHostCoordinator(
     private val cardRegistry: CardIdentityRegistry,
     private val canAccessProfiles: () -> Boolean,
     private val isForegroundReady: () -> Boolean,
-    private val authenticate: (title: String, description: String, onResult: (DeviceAuthResult) -> Unit) -> Unit,
     private val onLaunchSavedWallet: (action: SessionAction, network: AppNetwork, selection: WalletEnrollmentResult) -> Unit,
     private val onNotice: (String) -> Unit,
+    private val onFirstWalletSaved: () -> Unit = {},
 ) {
     private var walletProfileJob: Job? = null
     private var enrollmentId: UUID? = null
+    private var autoUnlockAttempted = false
 
     var pendingEnrollment by mutableStateOf<WalletEnrollmentResult?>(null)
         private set
@@ -54,25 +53,78 @@ internal class WalletProfileHostCoordinator(
         private set
     var profileEditError by mutableStateOf<String?>(null)
         private set
+    var passwordToggleBusy by mutableStateOf(false)
+        private set
+    var passwordToggleError by mutableStateOf<String?>(null)
+        private set
+
+    fun attemptAutoUnlockIfNeeded() {
+        val current = startup.state.value
+        if (current.stage != WalletProfileStage.Locked) {
+            if (current.stage == WalletProfileStage.Open) autoUnlockAttempted = false
+            return
+        }
+        if (autoUnlockAttempted || !canAccessProfiles() || !isForegroundReady() || walletProfileJob?.isActive == true) return
+        autoUnlockAttempted = true
+        performAction(WalletProfileAction.Unlock)
+    }
 
     fun performAction(action: WalletProfileAction) {
         if (!canAccessProfiles() || !isForegroundReady() || walletProfileJob?.isActive == true) return
-        when (action) {
-            WalletProfileAction.Skip -> startup.skip()
-            WalletProfileAction.ReturnToUnlock -> startup.returnToUnlock()
-            else -> walletProfileJob = scope.launch {
-                when (action) {
-                    WalletProfileAction.Unlock -> startup.unlock()
-                    WalletProfileAction.Enable -> startup.enable()
-                    WalletProfileAction.Rebuild -> startup.rebuild()
+        walletProfileJob = scope.launch {
+            when (action) {
+                WalletProfileAction.Unlock -> {
+                    autoUnlockAttempted = true
+                    startup.unlock()
                 }
+                WalletProfileAction.Rebuild -> startup.rebuild()
             }
         }
+    }
+
+    fun togglePasswordProtection(
+        enabled: Boolean,
+        deviceSecure: Boolean,
+        onRequireDeviceLock: () -> Unit,
+    ) {
+        if (!canAccessProfiles() || !isForegroundReady() || walletProfileJob?.isActive == true ||
+            startup.state.value.stage != WalletProfileStage.Open
+        ) return
+        if (enabled && !deviceSecure) {
+            passwordToggleError = null
+            onRequireDeviceLock()
+            return
+        }
+        passwordToggleBusy = true
+        passwordToggleError = null
+        walletProfileJob = scope.launch {
+            try {
+                startup.setPasswordProtection(enabled)
+                onNotice(if (enabled) "已开启密码保护。" else "已关闭密码保护。")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: WalletProfileAuthException) {
+                passwordToggleError = if (failure.result == DeviceAuthResult.CANCELLED) {
+                    "已取消系统验证，密码保护设置未修改。"
+                } else {
+                    "系统认证暂不可用，请检查锁屏设置后重试。"
+                }
+            } catch (_: Exception) {
+                passwordToggleError = "无法切换密码保护，请检查存储后重试。"
+            } finally {
+                passwordToggleBusy = false
+            }
+        }
+    }
+
+    fun dismissPasswordToggleError() {
+        passwordToggleError = null
     }
 
     fun revokeAccess(relock: Boolean) {
         walletProfileJob?.cancel()
         if (relock) {
+            autoUnlockAttempted = false
             startup.relock()
             clearEnrollment()
         }
@@ -97,12 +149,6 @@ internal class WalletProfileHostCoordinator(
                 operation(startup)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (failure: WalletProfileAuthException) {
-                profileEditError = if (failure.result == DeviceAuthResult.CANCELLED) {
-                    "认证已取消，钱包档案未修改。"
-                } else {
-                    "无法完成系统认证，请检查锁屏设置后重试。"
-                }
             } catch (_: Exception) {
                 profileEditError = "无法更新钱包档案，请检查存储后重试。"
             } finally {
@@ -145,12 +191,13 @@ internal class WalletProfileHostCoordinator(
 
     fun saveEnrollment(name: String, cardLabel: String?) {
         if (!canAccessProfiles() || !isForegroundReady() || walletProfileJob?.isActive == true ||
-            startup.state.value.stage !in setOf(WalletProfileStage.Disabled, WalletProfileStage.Open)
+            startup.state.value.stage != WalletProfileStage.Open
         ) return
         val result = pendingEnrollment ?: return
         val id = enrollmentId ?: return
         val normalizedName = name.trim()
         if (!validWalletName(normalizedName)) return
+        val hadProfilesBefore = startup.state.value.profiles.isNotEmpty()
         enrollmentSaving = true
         enrollmentSaveError = null
         walletProfileJob = scope.launch {
@@ -160,13 +207,8 @@ internal class WalletProfileHostCoordinator(
                 if (binding != null) {
                     val registered = withContext(Dispatchers.IO) { readBoundCard(binding) != null }
                     if (!registered) {
-                        val label = normalizeCardLabel(cardLabel.orEmpty()) ?: return@launch
-                        val auth = suspendCancellableCoroutine { continuation ->
-                            authenticate("登记已核对卡片", "验证设备锁屏凭据后保存卡片。") {
-                                if (continuation.isActive) continuation.resume(it)
-                            }
-                        }
-                        if (auth != DeviceAuthResult.AUTHENTICATED) throw WalletProfileAuthException(auth)
+                        val label = normalizeCardLabel(cardLabel.orEmpty())
+                            ?: cardRegistry.nextDefaultLabel(binding.cardModel)
                         registeredNow = withContext(Dispatchers.IO) {
                             ensureActive()
                             if (readBoundCard(binding) == null) {
@@ -180,19 +222,21 @@ internal class WalletProfileHostCoordinator(
                 startup.add(WalletProfile(id, normalizedName, result.account, result.binding, System.currentTimeMillis()))
                 pendingEnrollment = null
                 enrollmentId = null
-                onNotice("钱包档案已保存。")
+                if (!hadProfilesBefore && !startup.state.value.passwordProtectionEnabled) {
+                    onFirstWalletSaved()
+                } else {
+                    onNotice("钱包档案已保存。")
+                }
             } catch (cancelled: CancellationException) {
                 pendingEnrollment = null
                 enrollmentId = null
                 throw cancelled
-            } catch (failure: WalletProfileAuthException) {
-                enrollmentSaveError = when {
-                    registeredNow -> "卡片已登记，钱包档案尚未保存。"
-                    failure.result == DeviceAuthResult.UNAVAILABLE -> "系统认证暂不可用，钱包档案尚未保存。"
-                    else -> "认证已取消，钱包档案尚未保存。"
-                }
             } catch (_: Exception) {
-                enrollmentSaveError = "无法保存钱包档案，请检查设备存储和系统锁屏设置。"
+                enrollmentSaveError = if (registeredNow) {
+                    "卡片已保存，钱包档案尚未保存，请重试。"
+                } else {
+                    "无法保存钱包档案，请检查设备存储。"
+                }
             } finally {
                 enrollmentSaving = false
             }

@@ -53,7 +53,8 @@ pub use keycard_setup::{KeycardIdentitySetup, KeycardSetupStatus, verify_keycard
 pub use keycard_wallet::{KeycardWalletSetup, KeycardWalletStatus, fetch_keycard_card_entropy};
 pub use public_wallet::{
     AutoImportedMultisigView, PsbtMatchKind, PublicWallet, PublicWalletAccount,
-    inspect_multisig_auto, validate_psbt_bytes,
+    detect_psbt_network_hint, detect_qr_text_network_hint, inspect_multisig_auto,
+    validate_psbt_bytes,
 };
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{

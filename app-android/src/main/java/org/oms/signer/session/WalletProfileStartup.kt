@@ -4,15 +4,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal enum class WalletProfileStage { Checking, Disabled, Locked, Working, Open, Failed, Temporary }
+internal enum class WalletProfileStage { Checking, Locked, Working, Open, Failed }
 
 internal data class WalletProfileStartupState(
     val stage: WalletProfileStage = WalletProfileStage.Checking,
     val profiles: List<WalletProfile> = emptyList(),
+    val passwordProtectionEnabled: Boolean = false,
     val authenticationUnavailable: Boolean = false,
 )
 
-internal enum class WalletProfileAction { Unlock, Enable, Rebuild, Skip, ReturnToUnlock }
+internal enum class WalletProfileAction { Unlock, Rebuild }
 
 internal class WalletProfileStartup(private val registry: WalletProfileRegistry) {
     private val mutable = MutableStateFlow(WalletProfileStartupState())
@@ -21,34 +22,67 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
     suspend fun checkPresence() {
         if (state.value.stage != WalletProfileStage.Checking) return
         try {
-            mutable.value = WalletProfileStartupState(
-                if (registry.needsUnlock()) WalletProfileStage.Locked else WalletProfileStage.Disabled,
-            )
+            val opened = registry.openIfUnprotected()
+            mutable.value = if (opened == null) {
+                WalletProfileStartupState(
+                    stage = WalletProfileStage.Locked,
+                    passwordProtectionEnabled = true,
+                )
+            } else {
+                WalletProfileStartupState(
+                    stage = WalletProfileStage.Open,
+                    profiles = opened.profiles,
+                    passwordProtectionEnabled = opened.passwordProtectionEnabled,
+                )
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+            mutable.value = WalletProfileStartupState(stage = WalletProfileStage.Failed)
         }
     }
 
     suspend fun unlock() {
         val stage = state.value.stage
         if (stage == WalletProfileStage.Locked || stage == WalletProfileStage.Failed) {
-            readOrWrite(stage, registry::unlock)
+            readOrWrite(stage, expectedProtected = true, operation = registry::unlock)
         }
     }
-    suspend fun enable() = readOrWrite(WalletProfileStage.Disabled, registry::enable)
-    suspend fun rebuild() = readOrWrite(WalletProfileStage.Failed, registry::rebuild)
+
+    suspend fun setPasswordProtection(enabled: Boolean) {
+        val current = state.value
+        if (current.stage != WalletProfileStage.Open || current.passwordProtectionEnabled == enabled) return
+        try {
+            val updated = registry.setPasswordProtection(enabled)
+            mutable.value = WalletProfileStartupState(
+                stage = WalletProfileStage.Open,
+                profiles = updated.profiles,
+                passwordProtectionEnabled = updated.passwordProtectionEnabled,
+            )
+        } catch (cancelled: CancellationException) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
+            throw cancelled
+        } catch (error: WalletProfileAuthException) {
+            mutable.value = current.copy(authenticationUnavailable = error.result == DeviceAuthResult.UNAVAILABLE)
+            throw error
+        } catch (error: Exception) {
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+            throw error
+        }
+    }
+
+    suspend fun rebuild() = readOrWrite(WalletProfileStage.Failed, expectedProtected = false, operation = registry::rebuild)
 
     suspend fun add(profile: WalletProfile) {
         val stage = state.value.stage
-        check(stage == WalletProfileStage.Disabled || stage == WalletProfileStage.Open)
+        check(stage == WalletProfileStage.Open)
         val previous = state.value
-        // Keep the existing list visible while the independent write prompt is open.
         try {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Open, registry.add(profile))
+            mutable.value = previous.copy(
+                profiles = registry.add(profile),
+                authenticationUnavailable = false,
+            )
         } catch (cancelled: CancellationException) {
-            // The write might have reached its atomic commit. Reload under authentication.
             if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
             throw cancelled
         } catch (error: WalletProfileAuthException) {
@@ -69,7 +103,9 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
         val previous = state.value
         try {
             val result = operation()
-            if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Open, result)
+            if (state.value === previous) {
+                mutable.value = previous.copy(profiles = result, authenticationUnavailable = false)
+            }
         } catch (cancelled: CancellationException) {
             if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
             throw cancelled
@@ -81,39 +117,43 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
         }
     }
 
-    fun skip(): Boolean {
-        if (state.value.stage !in setOf(WalletProfileStage.Locked, WalletProfileStage.Failed, WalletProfileStage.Temporary)) {
-            return false
-        }
-        mutable.value = WalletProfileStartupState(WalletProfileStage.Temporary)
-        return true
-    }
-
-    fun returnToUnlock() {
-        if (state.value.stage == WalletProfileStage.Temporary) {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Locked)
-        }
-    }
-
     fun relock() {
-        if (state.value.stage == WalletProfileStage.Open) {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Locked)
+        registry.lock()
+        val current = state.value
+        if (current.passwordProtectionEnabled && current.stage == WalletProfileStage.Open) {
+            mutable.value = WalletProfileStartupState(
+                stage = WalletProfileStage.Locked,
+                passwordProtectionEnabled = true,
+            )
         }
     }
 
-    private suspend fun readOrWrite(stage: WalletProfileStage, operation: suspend () -> List<WalletProfile>) {
+    private suspend fun readOrWrite(
+        stage: WalletProfileStage,
+        expectedProtected: Boolean,
+        operation: suspend () -> WalletProfileOpenResult,
+    ) {
         if (state.value.stage != stage) return
-        mutable.value = WalletProfileStartupState(WalletProfileStage.Working)
+        val wasProtected = state.value.passwordProtectionEnabled || expectedProtected
+        mutable.value = WalletProfileStartupState(WalletProfileStage.Working, passwordProtectionEnabled = wasProtected)
         try {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Open, operation())
+            val result = operation()
+            mutable.value = WalletProfileStartupState(
+                stage = WalletProfileStage.Open,
+                profiles = result.profiles,
+                passwordProtectionEnabled = result.passwordProtectionEnabled,
+            )
         } catch (cancelled: CancellationException) {
-            // Recheck after a cancelled write, which may already have reached its atomic commit.
-            mutable.value = WalletProfileStartupState(if (stage == WalletProfileStage.Disabled) WalletProfileStage.Checking else stage)
+            mutable.value = WalletProfileStartupState(stage, passwordProtectionEnabled = wasProtected)
             throw cancelled
         } catch (error: WalletProfileAuthException) {
-            mutable.value = WalletProfileStartupState(stage, authenticationUnavailable = error.result == DeviceAuthResult.UNAVAILABLE)
+            mutable.value = WalletProfileStartupState(
+                stage,
+                passwordProtectionEnabled = wasProtected,
+                authenticationUnavailable = error.result == DeviceAuthResult.UNAVAILABLE,
+            )
         } catch (_: Exception) {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed, passwordProtectionEnabled = wasProtected)
         }
     }
 }

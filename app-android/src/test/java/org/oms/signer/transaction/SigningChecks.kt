@@ -21,6 +21,7 @@ fun main()=runBlocking {
         var exits=0
         val host=SessionController(true,dispatcher,{exits++})
         suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
+        host.selectHomeNetwork(AppNetwork.SIGNET)
         host.beginImport();idle()
         val words=DataInputStream(File("build/generated/binding-fixtures/$name-words.bin").inputStream())
         try{repeat(12){host.pushWord(words.readUnsignedShort().toUShort());idle()}}finally{words.close()}
@@ -78,6 +79,7 @@ fun main()=runBlocking {
         var exits=0
         val host=SessionController(true,dispatcher,{exits++})
         suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
+        host.selectHomeNetwork(AppNetwork.SIGNET)
         host.beginImport();idle();host.showSeedScanner()
         val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
         host.acceptScannedSeed(entry);host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle();host.applyAccountSelection(0u,kind);idle()

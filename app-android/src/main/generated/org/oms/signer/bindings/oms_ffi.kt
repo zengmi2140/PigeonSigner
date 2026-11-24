@@ -776,6 +776,10 @@ external fun uniffi_oms_ffi_checksum_func_verify_keycard_setup(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_detect_psbt_network_hint(
+): Int
+external fun uniffi_oms_ffi_checksum_func_detect_qr_text_network_hint(
+): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_multisig(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_multisig_auto(
@@ -1813,6 +1817,10 @@ external fun uniffi_oms_ffi_fn_func_verify_keycard_setup(`channel`: Long,`certif
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(`channel`: Long,`trusted`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
+external fun uniffi_oms_ffi_fn_func_detect_psbt_network_hint(`psbt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_detect_qr_text_network_hint(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_multisig(`network`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`urOutput`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_multisig_auto(`text`: RustBuffer.ByValue,`urOutput`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1979,6 +1987,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_fetch_keycard_card_entropy() != 33157) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_detect_psbt_network_hint() != 29366) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_detect_qr_text_network_hint() != 9270) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_multisig() != 9835) {
@@ -17731,6 +17745,38 @@ public object FfiConverterOptionalTypeKeycardCardState: FfiConverterRustBuffer<K
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeAppNetwork: FfiConverterRustBuffer<AppNetwork?> {
+    override fun read(buf: ByteBuffer): AppNetwork? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAppNetwork.read(buf)
+    }
+
+    override fun allocationSize(value: AppNetwork?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAppNetwork.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AppNetwork?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAppNetwork.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeCardInitCardState: FfiConverterRustBuffer<CardInitCardState?> {
     override fun read(buf: ByteBuffer): CardInitCardState? {
         if (buf.get().toInt() == 0) {
@@ -18276,6 +18322,26 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_fetch_keycard_card_entropy(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`trusted`),_status)
+}
+    )
+    }
+
+ fun `detectPsbtNetworkHint`(`psbt`: kotlin.ByteArray): AppNetwork? {
+            return FfiConverterOptionalTypeAppNetwork.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_detect_psbt_network_hint(
+
+        FfiConverterByteArray.lower(`psbt`),_status)
+}
+    )
+    }
+
+ fun `detectQrTextNetworkHint`(`text`: kotlin.String): AppNetwork? {
+            return FfiConverterOptionalTypeAppNetwork.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_detect_qr_text_network_hint(
+
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

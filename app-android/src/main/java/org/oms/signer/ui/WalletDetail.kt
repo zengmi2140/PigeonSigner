@@ -316,12 +316,30 @@ internal fun WalletDetail(
                                             PublicWallet.restore(profile.account.copy(multisigDescriptor = imported.descriptor)).use { }
                                         }.isSuccess
                                         if (valid) { replacement = imported; page = DetailPage.POLICY_REVIEW }
-                                        else scanError = "配置无效，或与所选钱包账户及网络不一致。"
+                                        else {
+                                            val scannedHint = when (result) {
+                                                is PublicScanResult.PolicyUrOutput -> runCatching {
+                                                    org.oms.signer.bindings.inspectMultisigAuto("", result.cbor).network
+                                                }.getOrNull()
+                                                is PublicScanResult.PolicyText -> runCatching {
+                                                    org.oms.signer.bindings.detectQrTextNetworkHint(result.text)
+                                                }.getOrNull()
+                                                is PublicScanResult.Address -> runCatching {
+                                                    org.oms.signer.bindings.detectQrTextNetworkHint(result.text)
+                                                }.getOrNull()
+                                                else -> null
+                                            }
+                                            scanError = org.oms.signer.session.crossNetworkScanMessage(
+                                                profile.account.network,
+                                                scannedHint,
+                                            ) ?: "配置无效，或与所选钱包账户及网络不一致。"
+                                        }
                                     }
                                 }
                             },
                             onFailure = { scanError = it },
                             onDrain = session::trackCameraDrain,
+                            expectedNetwork = profile.account.network,
                         )
                     }
                     if (scanProgress > 0) Tiny("已接收 $scanProgress%")
@@ -344,6 +362,12 @@ internal fun WalletDetail(
                         result.match == null -> {
                             BigMark(Mark.BAD)
                             Sub("未在当前钱包的收款与找零索引 0–199 中找到。请独立核实后再收款。")
+                            val detected = runCatching {
+                                org.oms.signer.bindings.detectQrTextNetworkHint(result.scanned)
+                            }.getOrNull()
+                            org.oms.signer.session.crossNetworkScanMessage(profile.account.network, detected)?.let { message ->
+                                HintCard(message, kind = HintKind.WARNING)
+                            }
                             KeyValue("扫描内容", result.scanned)
                         }
                         else -> {

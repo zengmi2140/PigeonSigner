@@ -2,10 +2,13 @@ package org.oms.signer.camera
 
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.QrSession
 import org.oms.signer.bindings.QrUpdate
+import org.oms.signer.bindings.detectQrTextNetworkHint
 import org.oms.signer.bindings.qrBudget
 import org.oms.signer.qr.QrCodecBridge
+import org.oms.signer.session.crossNetworkScanMessage
 
 sealed class PublicScanResult {
     data object NoCode:PublicScanResult()
@@ -25,13 +28,24 @@ private enum class PublicScanKind { PSBT, ADDRESS, POLICY, UNIVERSAL }
 class PublicQrScanner private constructor(
     private val kind:PublicScanKind,
     private val clock:()->Long,
+    private val expectedNetwork:AppNetwork? = null,
 ):AutoCloseable {
-    constructor(addressMode:Boolean=false,clock:()->Long=SystemClock::elapsedRealtime):this(
-        if(addressMode) PublicScanKind.ADDRESS else PublicScanKind.PSBT, clock
+    constructor(
+        addressMode:Boolean=false,
+        clock:()->Long=SystemClock::elapsedRealtime,
+        expectedNetwork:AppNetwork? = null,
+    ):this(
+        if(addressMode) PublicScanKind.ADDRESS else PublicScanKind.PSBT, clock, expectedNetwork
     )
     companion object {
-        fun policy(clock:()->Long=SystemClock::elapsedRealtime):PublicQrScanner = PublicQrScanner(PublicScanKind.POLICY,clock)
-        fun universal(clock:()->Long=SystemClock::elapsedRealtime):PublicQrScanner = PublicQrScanner(PublicScanKind.UNIVERSAL,clock)
+        fun policy(
+            clock:()->Long=SystemClock::elapsedRealtime,
+            expectedNetwork:AppNetwork? = null,
+        ):PublicQrScanner = PublicQrScanner(PublicScanKind.POLICY,clock,expectedNetwork)
+        fun universal(
+            clock:()->Long=SystemClock::elapsedRealtime,
+            expectedNetwork:AppNetwork? = null,
+        ):PublicQrScanner = PublicQrScanner(PublicScanKind.UNIVERSAL,clock,expectedNetwork)
     }
     private val native=when(kind) {
         PublicScanKind.POLICY -> QrSession.newPolicy(QrCodecBridge(setOf("bytes","crypto-output")))
@@ -63,7 +77,14 @@ class PublicQrScanner private constructor(
             if(deadline is QrUpdate.Rejected)return event(deadline)
             terminal=true;native.stop();return PublicScanResult.Address(text)
         }
-        return event(native.receive(generation,text,clock().toULong()))
+        val update = native.receive(generation,text,clock().toULong())
+        if(update is QrUpdate.Rejected && expectedNetwork != null) {
+            val hint = runCatching { detectQrTextNetworkHint(text) }.getOrNull()
+            crossNetworkScanMessage(expectedNetwork, hint)?.let { message ->
+                terminal=true;return PublicScanResult.Error(message)
+            }
+        }
+        return event(update)
     }
     fun tick():PublicScanResult=if(terminal) PublicScanResult.NoCode else event(native.tick(generation,clock().toULong()))
     private fun event(value:QrUpdate):PublicScanResult=when(value) {

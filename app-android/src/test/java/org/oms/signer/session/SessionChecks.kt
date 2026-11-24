@@ -23,20 +23,28 @@ fun main() = runBlocking {
         while (controller.state.value.busy) delay(1)
     }
     check(controller.state.value.page == HostPage.HOME)
-    check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
-    controller.selectHomeNetwork(AppNetwork.BITCOIN)
     check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
-    controller.resetHomeNetworkAfterRecreation()
+    controller.selectHomeNetwork(AppNetwork.SIGNET)
     check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
-    controller.selectHomeNetwork(AppNetwork.BITCOIN)
+    controller.resetHomeNetworkAfterRecreation(AppNetwork.SIGNET)
+    check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
+    controller.resetHomeNetworkAfterRecreation()
+    check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     controller.pauseDisplay(); controller.foreground()
     check(controller.state.value.page == HostPage.HOME && exits == 0)
+    // On-demand camera permission: HOME and SEED_SCAN dialog keep session alive when no secret exists yet
     controller.updateCameraPermission(false)
-    controller.beginImport(); controller.showCardFirstTap()
-    check(controller.state.value.page == HostPage.HOME)
+    controller.beginImport(); idle()
+    check(controller.state.value.page == HostPage.IMPORT)
+    controller.showSeedScanner(); idle()
+    check(controller.state.value.page == HostPage.SEED_SCAN)
+    check(controller.canHostCameraPermissionDialog())
+    check(controller.prepareExternalUi())
+    controller.updateCameraPermission(false)
+    check(controller.state.value.page == HostPage.SEED_SCAN && exits == 0)
     controller.updateCameraPermission(true)
-    controller.beginImport()
-    idle()
+    check(!controller.canHostCameraPermissionDialog())
+    controller.leaveScanner()
     check(controller.state.value.page == HostPage.IMPORT)
     controller.selectHomeNetwork(AppNetwork.SIGNET)
     controller.beginImport()
@@ -97,8 +105,8 @@ fun main() = runBlocking {
     delay(10)
     check(exits == 1)
     val fresh = SessionController(false, dispatcher, { exits++ })
-    check(fresh.state.value.page == HostPage.GUIDE)
-    check(fresh.state.value.homeNetwork == AppNetwork.SIGNET)
+    check(fresh.state.value.page == HostPage.HOME)
+    check(fresh.state.value.homeNetwork == AppNetwork.BITCOIN)
     check(fresh.state.value.wallet == null && fresh.state.value.seedDraft.wordCount == 0)
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
@@ -193,9 +201,9 @@ fun main() = runBlocking {
             for (bluetooth in listOf(false, true)) {
                 for (deviceSecure in listOf(false, true)) {
                     val c = Connectivity(airplane = airplane, wifi = wifi, bluetooth = bluetooth, deviceSecure = deviceSecure)
-                    val expected = airplane && !wifi && !bluetooth && deviceSecure
+                    val expected = airplane && !wifi && !bluetooth
                     check(c.offline == expected) {
-                        "four-item gate mismatch for $c: expected $expected"
+                        "three-item offline gate mismatch for $c: expected $expected"
                     }
                 }
             }
@@ -207,31 +215,31 @@ fun main() = runBlocking {
     gated.beginImport(); gated.showCardFirstTap(); delay(10)
     check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) { "online entry must be refused" }
     gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
-    check(gated.state.value.page == HostPage.HOME && !gated.state.value.connectivity.offline && exits == 2) {
-        "missing screen lock must keep entry pages gated"
+    check(gated.state.value.page == HostPage.HOME && gated.state.value.connectivity.offline && exits == 2) {
+        "3-item offline gate passes without requiring device screen lock"
     }
-    gated.beginImport(); gated.showCardFirstTap(); delay(10)
-    check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) {
-        "missing screen lock must block entering seed or card sessions"
-    }
-    gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = true))
     gated.beginImport(); withTimeout(5000) { while (gated.state.value.busy) delay(1) }
     check(gated.state.value.page == HostPage.IMPORT)
     check(!gated.canHostDeviceAuthentication()) { "seed import page must never exempt device-auth focus loss" }
     gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true, deviceSecure = true))
     check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
     withTimeout(5000) { while (exits != 3) delay(1) }
-    val lockRemoved = SessionController(true, dispatcher, { exits++ })
-    lockRemoved.beginImport(); withTimeout(5000) { while (lockRemoved.state.value.busy) delay(1) }
-    check(lockRemoved.state.value.page == HostPage.IMPORT)
-    lockRemoved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
-    check(lockRemoved.state.value.page == HostPage.ENDED && lockRemoved.state.value.externalConnection) {
-        "removing screen lock mid-session must end the session immediately"
+    val lockChanged = SessionController(true, dispatcher, { exits++ })
+    lockChanged.beginImport(); withTimeout(5000) { while (lockChanged.state.value.busy) delay(1) }
+    check(lockChanged.state.value.page == HostPage.IMPORT)
+    lockChanged.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
+    check(lockChanged.state.value.page == HostPage.IMPORT && !lockChanged.state.value.externalConnection) {
+        "changing screen lock status alone must not terminate a session under 3-item offline gate"
+    }
+    lockChanged.updateConnectivity(Connectivity(airplane = false, wifi = false, bluetooth = false, deviceSecure = true))
+    check(lockChanged.state.value.page == HostPage.ENDED && lockChanged.state.value.externalConnection) {
+        "enabling radio mid-session must end the session immediately"
     }
     withTimeout(5000) { while (exits != 4) delay(1) }
     for (event in listOf("focus", "permission", "settings")) {
         var finished = 0
         val partial = SessionController(true, dispatcher, { finished++ })
+        partial.updateCameraPermission(true)
         partial.beginImport()
         withTimeout(5000) { while(partial.state.value.busy) delay(1) }
         partial.pushWord(0u)

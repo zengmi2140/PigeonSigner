@@ -19,7 +19,6 @@ import org.oms.signer.R
 import org.oms.signer.SessionAction
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.camera.CameraCheckPreview
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
@@ -32,56 +31,6 @@ import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardNfcMessage
 import org.oms.signer.session.cardProtocolLabel
 import org.oms.signer.session.cardSessionLabel
-
-@Composable internal fun GuidePage(startCameraCheck: () -> Unit) {
-    Page(foot = { Primary("开始相机检查", onClick = startCameraCheck) }) {
-        Title("准备专用离线手机")
-        Sub("本机负责解析交易、显示收款信息并签名。")
-        Column {
-            KeyValue("专用手机", "未 Root · 已拔 SIM · 有安全更新", mono = false)
-            KeyValue("数据交换", "只用二维码", mono = false)
-            KeyValue("备份", "与手机分开保管", mono = false)
-        }
-    }
-}
-
-@Composable internal fun CameraCheckPage(
-    state: HostState,
-    visible: Boolean,
-    permission: CameraPermission,
-    requestCamera: () -> Unit,
-    openSettings: () -> Unit,
-    completeGuide: () -> Unit,
-) {
-    var running by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    Page(foot = {
-        if (!permission.granted) {
-            Primary(
-                if (permission.blocked) "打开应用设置" else "允许使用相机",
-                onClick = if (permission.blocked) openSettings else requestCamera,
-            )
-        } else if (failed) {
-            Primary("重新开启相机", onClick = { failed = false })
-        } else {
-            Primary("画面正常，开始使用", enabled = running && state.connectivity.offline, onClick = completeGuide)
-        }
-    }) {
-        Sub("确认下方能看到清晰的相机画面。")
-        if (permission.granted) {
-            if (visible && !failed) {
-                CameraCheckPreview(
-                    Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(22.dp)),
-                    onRunning = { running = it },
-                    onFailure = { failed = true; running = false },
-                )
-            }
-            Tiny(if (failed) "无法启动相机。请关闭其他使用相机的应用后重试。" else if (running) "相机预览已开启" else "正在开启相机…")
-        } else {
-            Sub(if (permission.blocked) "相机权限已关闭。请到系统设置中允许本应用使用相机，再返回这里。" else "需要相机权限来读取二维码。相机画面不会保存。")
-        }
-    }
-}
 
 @Composable internal fun CardVersionPage(
     state: HostState,
@@ -180,15 +129,6 @@ import org.oms.signer.session.cardSessionLabel
     startSession: ((SessionAction) -> Unit)?,
     startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)?,
 ) {
-    var chooseNetwork by remember { mutableStateOf(false) }
-    BackHandler(chooseNetwork) { chooseNetwork = false }
-    if (chooseNetwork && startWorkbenchSession != null) {
-        NetworkChoice("选择初始化钱包网络", { network ->
-            chooseNetwork = false
-            startWorkbenchSession(SessionAction.CARD_INIT, network, null)
-        }, { chooseNetwork = false })
-        return
-    }
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
     Page(foot = {
         if (state.cardInitFinished) {
@@ -210,7 +150,7 @@ import org.oms.signer.session.cardSessionLabel
             enabled = enabled,
             icon = "✳",
         ) {
-            if (startWorkbenchSession != null) chooseNetwork = true
+            if (startWorkbenchSession != null) startWorkbenchSession(SessionAction.CARD_INIT, state.homeNetwork, null)
             else if (startSession == null) session.beginAutoCardInit(wordList)
             else startSession(SessionAction.CARD_INIT)
         }
@@ -292,6 +232,7 @@ import org.oms.signer.session.cardSessionLabel
                     session::scanCameraRunning,
                     session::trackCameraDrain,
                     session::registerSecretCleanup,
+                    expectedNetwork = if (seed || identity) null else (state.wallet?.network ?: state.homeNetwork),
                 )
             }
         }

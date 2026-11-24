@@ -54,7 +54,7 @@ data class BlankCardGuide(
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage {
-    GUIDE, CAMERA_CHECK, HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS,
+    HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS,
     KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS,
     CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET,
     IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR,
@@ -75,11 +75,16 @@ data class Connectivity(
     val deviceSecure: Boolean = true,
 ) {
     val radiosOffline: Boolean get() = airplane && !wifi && !bluetooth
-    val offline: Boolean get() = radiosOffline && deviceSecure
+    val offline: Boolean get() = radiosOffline
 }
 
 /** Public scan text plus the core lookup outcome; `invalid` means the text is not an address. */
-data class AddressLookupView(val scanned: String, val match: AddressMatch?, val invalid: Boolean)
+data class AddressLookupView(
+    val scanned: String,
+    val match: AddressMatch?,
+    val invalid: Boolean,
+    val networkHint: AppNetwork? = null,
+)
 
 data class CardWalletReference(
     val path: String,

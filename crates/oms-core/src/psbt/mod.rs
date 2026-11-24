@@ -22,7 +22,7 @@ pub use review::{
     format_btc,
 };
 
-use crate::wallet::CurrentWallet;
+use crate::wallet::{CurrentWallet, Network};
 
 /// Policy flags governing transaction review.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -41,6 +41,64 @@ pub fn decode_psbt_bytes(data: &[u8]) -> Result<(), TransactionRejection> {
         return Err(TransactionRejection::NoOutputs);
     }
     Ok(())
+}
+
+fn path_network_hint(path: &bitcoin::bip32::DerivationPath) -> Option<Network> {
+    let slice = path.as_ref();
+    if slice.len() >= 2
+        && matches!(
+            slice[0],
+            bitcoin::bip32::ChildNumber::Hardened {
+                index: 44 | 48 | 49 | 84 | 86
+            }
+        )
+    {
+        return match slice[1] {
+            bitcoin::bip32::ChildNumber::Hardened { index: 0 } => Some(Network::Bitcoin),
+            bitcoin::bip32::ChildNumber::Hardened { index: 1 } => Some(Network::Signet),
+            _ => None,
+        };
+    }
+    None
+}
+
+/// Best-effort network classification from explicit PSBT global xpub or BIP32
+/// derivation metadata, used solely to provide cross-network UX hints.
+pub fn detect_psbt_network_hint(data: &[u8]) -> Option<Network> {
+    let psbt = decode(data).ok()?;
+    let (mut saw_main, mut saw_test) = (false, false);
+    let mut record = |network: Option<Network>| match network {
+        Some(Network::Bitcoin) => saw_main = true,
+        Some(Network::Signet) => saw_test = true,
+        _ => {}
+    };
+    for xkey in psbt.xpub.keys() {
+        record(match xkey.network {
+            bitcoin::NetworkKind::Main => Some(Network::Bitcoin),
+            bitcoin::NetworkKind::Test => Some(Network::Signet),
+        });
+    }
+    for input in &psbt.inputs {
+        for (_, path) in input.bip32_derivation.values() {
+            record(path_network_hint(path));
+        }
+        for (_, (_, path)) in input.tap_key_origins.values() {
+            record(path_network_hint(path));
+        }
+    }
+    for output in &psbt.outputs {
+        for (_, path) in output.bip32_derivation.values() {
+            record(path_network_hint(path));
+        }
+        for (_, (_, path)) in output.tap_key_origins.values() {
+            record(path_network_hint(path));
+        }
+    }
+    match (saw_main, saw_test) {
+        (true, false) => Some(Network::Bitcoin),
+        (false, true) => Some(Network::Signet),
+        _ => None,
+    }
 }
 
 /// Checks whether a PSBT v0 has any input proven by `wallet`'s descriptor.

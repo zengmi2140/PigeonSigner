@@ -3,6 +3,7 @@ package org.oms.signer.session
 import kotlinx.coroutines.launch
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.MultisigPreview
 import org.oms.signer.bindings.ReviewSnapshot
@@ -14,7 +15,18 @@ import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.Transaction
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.cardModelInfo
+import org.oms.signer.bindings.detectPsbtNetworkHint
+import org.oms.signer.bindings.detectQrTextNetworkHint
+import org.oms.signer.bindings.inspectMultisigAuto
 import org.oms.signer.qr.isMultisig
+
+internal fun crossNetworkScanMessage(activeNetwork: AppNetwork, scannedNetwork: AppNetwork?): String? = when {
+    activeNetwork == AppNetwork.BITCOIN && scannedNetwork == AppNetwork.SIGNET ->
+        "这是 Signet 测试网数据，当前处于比特币主网模式。如需使用测试网，请返回首页点击右上角「设置」切换网络。"
+    activeNetwork == AppNetwork.SIGNET && scannedNetwork == AppNetwork.BITCOIN ->
+        "这是比特币主网数据，当前处于 Signet 测试网模式。如需使用主网，请返回首页点击右上角「设置」切换网络。"
+    else -> null
+}
 
 internal fun SessionController.showSeedScannerImpl() {
     checkOwner()
@@ -154,6 +166,7 @@ internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camer
 internal fun SessionController.importTransaction(bytes: ByteArray) {
     val unverified = state.value.transaction.unverifiedMultisigScan
     val strictUtxo = state.value.strictFeeVerification
+    val activeNetwork = state.value.wallet?.network ?: state.value.homeNetwork
     submit(work = {
         transaction?.close()
         val session = requireNotNull(wallet)
@@ -161,7 +174,12 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
         transaction = current
         try { Pair(current.review(), null) }
         catch (failure: SessionException.ReviewRejected) {
-            Pair<ReviewSnapshot?, RejectionView?>(null, RejectionView(failure.code, failure.reason))
+            val crossMessage = runCatching { detectPsbtNetworkHint(bytes) }.getOrNull()
+                ?.let { crossNetworkScanMessage(activeNetwork, it) }
+            Pair<ReviewSnapshot?, RejectionView?>(
+                null,
+                RejectionView(failure.code, crossMessage ?: failure.reason),
+            )
         }
     }) { result ->
         update {
@@ -512,24 +530,34 @@ internal fun SessionController.showMultisigScannerImpl() {
     }
 }
 
-internal fun SessionController.previewMultisig(text: String) = submitMultisigPreview {
+internal fun SessionController.previewMultisig(text: String) = submitMultisigPreview(
+    crossNetworkHint = { runCatching { detectQrTextNetworkHint(text) }.getOrNull() },
+) {
     requireNotNull(wallet).previewMultisig(text)
 }
 
-private fun SessionController.previewMultisigUrOutput(cbor: ByteArray) = submitMultisigPreview {
+private fun SessionController.previewMultisigUrOutput(cbor: ByteArray) = submitMultisigPreview(
+    crossNetworkHint = { runCatching { inspectMultisigAuto("", cbor).network }.getOrNull() },
+) {
     requireNotNull(wallet).previewMultisigUrOutput(cbor)
 }
 
-private fun SessionController.submitMultisigPreview(load: () -> MultisigPreview) {
+private fun SessionController.submitMultisigPreview(
+    crossNetworkHint: () -> AppNetwork? = { null },
+    load: () -> MultisigPreview,
+) {
+    val activeNetwork = state.value.wallet?.network ?: state.value.homeNetwork
     submit(work = {
         try {
             val requested = enrollmentPolicy?.descriptor
-            load().takeIf { requested == null || requested == it.descriptor }
+            Pair(load().takeIf { requested == null || requested == it.descriptor }, null)
+        } catch (_: SessionException) {
+            val crossMessage = crossNetworkHint()?.let { crossNetworkScanMessage(activeNetwork, it) }
+            Pair(null, crossMessage)
         }
-        catch (_: SessionException) { null }
-    }) { preview ->
+    }) { (preview, crossMessage) ->
         if (preview == null) {
-            update { it.copy(scanError = "配置无效，或与本机账户、脚本类型及网络不一致。", scanPercent = 0) }
+            update { it.copy(scanError = crossMessage ?: "配置无效，或与本机账户、脚本类型及网络不一致。", scanPercent = 0) }
         } else {
             update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null, scanPercent = 0) }
         }
@@ -645,8 +673,11 @@ internal fun SessionController.returnToAddressListImpl() {
 private fun SessionController.lookupScannedAddress(text: String) {
     updateAddressBook(page = HostPage.ADDRESS_RESULT) { it.copy(lookup = null) }
     submit(work = {
-        try { AddressLookupView(text, requireNotNull(wallet).findAddress(text), false) }
-        catch (failure: SessionException) {
+        try {
+            val match = requireNotNull(wallet).findAddress(text)
+            val networkHint = if (match == null) runCatching { detectQrTextNetworkHint(text) }.getOrNull() else null
+            AddressLookupView(text, match, false, networkHint)
+        } catch (failure: SessionException) {
             if (failure !is SessionException.InvalidAddress) throw failure
             AddressLookupView(text, null, true)
         }
@@ -668,7 +699,7 @@ internal fun SessionController.keepAccountImpl() {
 
 internal fun SessionController.showCardAccountSelectionImpl() {
     checkOwner()
-    if (!available() || !cameraPermissionGranted || state.value.page !in SessionController.cardEntryPages ||
+    if (!available() || state.value.page !in SessionController.cardEntryPages ||
         !state.value.connectivity.offline || state.value.wallet != null || !supportsPinFirstTap(cardModel)) return
     // Pre-tap upper bound from Rust; the tapped card's capabilities still decide the account read.
     showAccountSelection(HostPage.CARD_ACTIONS, cardModelInfo(cardModel).accountTypes)

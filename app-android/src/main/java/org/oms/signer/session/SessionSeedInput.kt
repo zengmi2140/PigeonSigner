@@ -11,7 +11,7 @@ import org.oms.signer.input.WordPrefix
 
 internal fun SessionController.beginImportImpl() {
     checkOwner()
-    if (!available() || !cameraPermissionGranted || state.value.page !in SessionController.seedEntryPages ||
+    if (!available() || state.value.page !in SessionController.seedEntryPages ||
         state.value.wallet != null || !state.value.connectivity.offline) return
     if (state.value.page == HostPage.HOME) {
         if (!freezeNetwork()) return

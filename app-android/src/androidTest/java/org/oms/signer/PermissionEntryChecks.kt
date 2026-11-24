@@ -17,11 +17,10 @@ fun checkPermissionEntry(test: Instrumentation) {
     val host = activity.session
     ui.await { activity.hasWindowFocus() }
     check(test.targetContext.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
-    if(host.state.value.page == HostPage.GUIDE)ui.click("开始相机检查")
-    val page = host.state.value.page
-    check(page == HostPage.HOME || page == HostPage.CAMERA_CHECK)
-    test.runOnMainSync { host.beginImport(); host.showCardFirstTap() }
-    check(host.state.value.page == page && host.state.value.wallet == null)
+    check(host.state.value.page == HostPage.HOME)
+    ui.click("＋ 添加钱包")
+    ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
+    check(host.state.value.wallet == null)
     fun deny(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
         if(node == null)return null
         when(node.viewIdResourceName) {
@@ -41,23 +40,21 @@ fun checkPermissionEntry(test: Instrumentation) {
         ui.await { deny(test.uiAutomation.rootInActiveWindow) != null }
         check(deny(test.uiAutomation.rootInActiveWindow)!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
         ui.await { activity.hasWindowFocus() && host.state.value.foreground }
-        check(host.state.value.page == page && host.state.value.wallet == null)
+        check(host.state.value.page == HostPage.HOME && host.state.value.wallet == null)
     }
     ui.click("打开应用设置")
     ui.await { !host.state.value.foreground }
-    // Grant via the OS while no secret exists; returning must refresh the permission gate.
+    // Grant via the OS while no secret exists; returning must refresh permission without leaving home.
     val applicationId = test.targetContext.packageName
     val grant=android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand(
         "pm grant $applicationId android.permission.CAMERA"))
     try { while(grant.read()!=-1) Unit } finally { grant.close() }
     test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }
-    if (host.state.value.page == HostPage.CAMERA_CHECK) {
-        ui.seek("相机预览已开启")
-        ui.click("画面正常，开始使用")
-        ui.await { host.state.value.page == HostPage.HOME }
-    }
-    ui.click("临时使用")
+    ui.click("返回")
+    ui.click("返回")
+    ui.click("临时使用，助记词或贴卡")
+    ui.click("导入助记词或 SeedQR，使用内置词表或相机")
 }
 
 fun checkPermissionSession(test: Instrumentation) {

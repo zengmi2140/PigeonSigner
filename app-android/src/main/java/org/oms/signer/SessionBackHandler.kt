@@ -14,8 +14,7 @@ internal fun handleSessionBackPress(session: SessionController, onFinish: () -> 
         return
     }
     when (state.page) {
-        HostPage.CAMERA_CHECK -> session.showGuide()
-        HostPage.HOME, HostPage.GUIDE -> onFinish()
+        HostPage.HOME -> onFinish()
         HostPage.CARD_IDENTIFY -> session.cancelCardIdentify()
         HostPage.CARD_VERSION -> session.leaveCardVersions()
         HostPage.CARD_ACTIONS -> session.backFromCardActions()

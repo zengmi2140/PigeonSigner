@@ -104,6 +104,24 @@ pub fn validate_psbt_bytes(psbt: Vec<u8>) -> Result<(), SessionError> {
     })
 }
 
+fn hint_network_to_app(network: Option<oms_core::Network>) -> Option<AppNetwork> {
+    match network {
+        Some(oms_core::Network::Bitcoin) => Some(AppNetwork::Bitcoin),
+        Some(oms_core::Network::Signet) => Some(AppNetwork::Signet),
+        Some(oms_core::Network::Regtest) | None => None,
+    }
+}
+
+#[uniffi::export]
+pub fn detect_qr_text_network_hint(text: String) -> Option<AppNetwork> {
+    hint_network_to_app(oms_core::detect_qr_text_network_hint(&text))
+}
+
+#[uniffi::export]
+pub fn detect_psbt_network_hint(psbt: Vec<u8>) -> Option<AppNetwork> {
+    hint_network_to_app(oms_core::detect_psbt_network_hint(&psbt))
+}
+
 #[derive(uniffi::Object)]
 pub struct PublicWallet(CurrentWallet);
 

@@ -550,3 +550,48 @@ fn detects_address_and_multisig_networks_and_rejects_regtest() {
     assert_eq!(inspected, expected);
     assert!(inspected.first_address.starts_with("tb1q"));
 }
+
+#[test]
+fn detects_qr_text_and_psbt_network_hints_without_guessing_ambiguous_inputs() {
+    assert_eq!(
+        oms_core::detect_qr_text_network_hint("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"),
+        Some(Network::Bitcoin)
+    );
+    assert_eq!(
+        oms_core::detect_qr_text_network_hint("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"),
+        Some(Network::Signet)
+    );
+    assert_eq!(
+        oms_core::detect_qr_text_network_hint("bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080"),
+        None
+    );
+    // Mainnet zpub and Signet tpub with origin
+    assert_eq!(
+        oms_core::detect_qr_text_network_hint(
+            "[64d6b690/84h/1h/0h]tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S"
+        ),
+        Some(Network::Signet)
+    );
+    assert_eq!(
+        oms_core::detect_qr_text_network_hint(
+            "xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj"
+        ),
+        Some(Network::Bitcoin)
+    );
+    assert_eq!(
+        oms_core::detect_qr_text_network_hint("not a bitcoin payload"),
+        None
+    );
+
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../test-vectors/psbt/seedsigner.json")).unwrap();
+    let signet_psbt = vectors["cases"][1]["psbt_base64"]
+        .as_str()
+        .unwrap()
+        .as_bytes();
+    assert_eq!(
+        oms_core::detect_psbt_network_hint(signet_psbt),
+        Some(Network::Signet)
+    );
+    assert_eq!(oms_core::detect_psbt_network_hint(b"not a psbt"), None);
+}

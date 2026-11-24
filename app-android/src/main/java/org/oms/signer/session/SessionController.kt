@@ -34,13 +34,13 @@ import org.oms.signer.bindings.Transaction
 import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.PendingCardPin
 
-private val DEFAULT_HOME_NETWORK = AppNetwork.SIGNET
+private val DEFAULT_HOME_NETWORK = AppNetwork.BITCOIN
 
 internal fun defaultHomeNetwork(): AppNetwork = DEFAULT_HOME_NETWORK
 
 /** Main-thread owner. No SavedStateHandle, Activity reference or persistent wallet state. */
 class SessionController(
-    guideComplete: Boolean,
+    @Suppress("UNUSED_PARAMETER") guideComplete: Boolean = true,
     dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val exitProcess: () -> Unit = { Process.killProcess(Process.myPid()) },
     private val onSessionClosed: (Boolean, CardModel?, Boolean) -> Unit = { _, _, _ -> },
@@ -53,6 +53,7 @@ class SessionController(
     internal val deviceAuthenticator: DeviceAuthenticator = AlwaysAllowDeviceAuthenticator,
     internal val secretsAllowed: Boolean = true,
     initialStrictFeeVerification: Boolean = false,
+    initialHomeNetwork: AppNetwork = DEFAULT_HOME_NETWORK,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
@@ -74,7 +75,8 @@ class SessionController(
         activeKeycardCredentials,
         activeCardPinManage,
     )
-    private val mutableState = MutableStateFlow(HostState(if (guideComplete) HostPage.HOME else HostPage.GUIDE,
+    private val mutableState = MutableStateFlow(HostState(HostPage.HOME,
+        homeNetwork = initialHomeNetwork,
         strictFeeVerification = initialStrictFeeVerification,
         startupRiskAcknowledged = startupNoticeConfirmed(startupNoticeRevision)))
     val state = mutableState.asStateFlow()
@@ -124,7 +126,7 @@ class SessionController(
         val profile = selectedProfile ?: return
         val binding = profile.binding as? WalletSignerBinding.BoundCard ?: return
         val current = state.value
-        if (!available() || !cameraPermissionGranted || !current.connectivity.offline ||
+        if (!available() || !current.connectivity.offline ||
             wallet != null || current.page != HostPage.HOME) return
         cardModel = binding.cardModel
         cardVersionResolved = true
@@ -349,10 +351,10 @@ class SessionController(
         }
     }
 
-    fun resetHomeNetworkAfterRecreation() {
+    fun resetHomeNetworkAfterRecreation(preferred: AppNetwork = DEFAULT_HOME_NETWORK) {
         checkOwner()
         if (!closing && !nativeSessionStarted && sessionNetwork == null) {
-            update { it.copy(homeNetwork = DEFAULT_HOME_NETWORK) }
+            update { it.copy(homeNetwork = preferred) }
         }
     }
 
@@ -555,9 +557,6 @@ class SessionController(
     fun submitTypedPassphrase() = submitTypedPassphraseImpl()
     fun resumePassphraseEditing() = resumePassphraseEditingImpl()
     fun confirmTypedPassphrase() = confirmTypedPassphraseImpl()
-    fun showCameraCheck() = navigate(HostPage.CAMERA_CHECK, HostPage.GUIDE)
-    fun completeGuide() = navigate(HostPage.HOME, HostPage.CAMERA_CHECK)
-    fun showGuide() = navigate(HostPage.GUIDE, HostPage.CAMERA_CHECK)
     fun cancelEmptyImport() = cancelEmptyImportImpl()
     fun cancelWords() = cancelWordsImpl()
     fun pushWord(index: UShort) = pushWordImpl(index)
@@ -896,8 +895,9 @@ class SessionController(
 
     fun updateCameraPermission(granted: Boolean) {
         checkOwner()
+        val wasGranted = cameraPermissionGranted
         cameraPermissionGranted = granted
-        if (!granted && nativeSessionStarted) {
+        if (wasGranted && !granted && nativeSessionStarted) {
             when (currentLifecycleTier()) {
                 LifecycleTier.TIER_A_SEED -> endSession()
                 LifecycleTier.TIER_B_CARD_PIN -> wipeCardPinContextOnBackground()
@@ -906,13 +906,29 @@ class SessionController(
         }
     }
 
+    fun canHostCameraPermissionDialog(): Boolean {
+        checkOwner()
+        val current = state.value
+        return !closing &&
+            current.page == HostPage.SEED_SCAN &&
+            !cameraPermissionGranted &&
+            entry != null &&
+            fingerprint == null &&
+            wallet == null &&
+            shownWords == null &&
+            typedPassphrase == null &&
+            current.seedDraft.wordCount == 0
+    }
+
     /** Settings and permission dialogs are never exempted during a secret session. */
     fun prepareExternalUi(): Boolean {
         checkOwner()
         if (closing) return false
         return when (currentLifecycleTier()) {
             LifecycleTier.TIER_A_SEED -> {
-                if (nativeSessionStarted) {
+                if (canHostCameraPermissionDialog()) {
+                    true
+                } else if (nativeSessionStarted) {
                     endSession()
                     false
                 } else {
@@ -1116,7 +1132,7 @@ class SessionController(
         const val ADDRESS_PAGES = 20
         internal val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
         internal val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
-        internal val offlineEntryPages = setOf(HostPage.GUIDE, HostPage.CAMERA_CHECK, HostPage.HOME,
+        internal val offlineEntryPages = setOf(HostPage.HOME,
             HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
             HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)
         internal val cardPages = setOf(

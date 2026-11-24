@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardInitBackupEntry
 import org.oms.signer.bindings.SeedEntry
 import java.util.concurrent.Executors
@@ -37,12 +38,13 @@ fun QrScanPreview(
     onDrain:(java.util.concurrent.CompletableFuture<Unit>)->Boolean,
     registerCleanup: ((() -> Unit) -> (() -> Unit))? = null,
     onInitSeed:(CardInitBackupEntry)->Unit={it.cancel();it.close()},
+    expectedNetwork:AppNetwork? = null,
 ) {
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current
     val view=remember(context) {PreviewView(context).apply {implementationMode=PreviewView.ImplementationMode.COMPATIBLE}}
     AndroidView(factory={view},modifier=modifier)
-    DisposableEffect(view,lifecycle,mode,revision) {
+    DisposableEffect(view,lifecycle,mode,revision,expectedNetwork) {
         val drained=java.util.concurrent.CompletableFuture<Unit>()
         if(!onDrain(drained)) {
             drained.complete(Unit)
@@ -56,10 +58,10 @@ fun QrScanPreview(
         val seed=if(mode==CameraScanMode.SEED) SeedFrameScanner() else null
         val initSeed=if(mode==CameraScanMode.INIT_SEED) CardInitFrameScanner() else null
         val public=when(mode) {
-            CameraScanMode.PSBT -> PublicQrScanner(false)
-            CameraScanMode.ADDRESS -> PublicQrScanner(true)
-            CameraScanMode.POLICY -> PublicQrScanner.policy()
-            CameraScanMode.UNIVERSAL -> PublicQrScanner.universal()
+            CameraScanMode.PSBT -> PublicQrScanner(false, expectedNetwork = expectedNetwork)
+            CameraScanMode.ADDRESS -> PublicQrScanner(true, expectedNetwork = expectedNetwork)
+            CameraScanMode.POLICY -> PublicQrScanner.policy(expectedNetwork = expectedNetwork)
+            CameraScanMode.UNIVERSAL -> PublicQrScanner.universal(expectedNetwork = expectedNetwork)
             CameraScanMode.SEED, CameraScanMode.INIT_SEED -> null
         }
         val preview=Preview.Builder().build()
