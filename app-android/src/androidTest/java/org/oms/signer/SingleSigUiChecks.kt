@@ -74,7 +74,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     UiSnapshots.capture(test,"issue69-$name-receive")
     ui.click("找零地址");ui.await{!host.state.value.busy && host.state.value.addressBook.chain==AddressChain.CHANGE}
     check(host.state.value.addressBook.rows.subList(0,3)==java.util.Arrays.asList(*golden(0).change))
-    ui.click("扫描核验地址");ui.await{host.state.value.page==HostPage.ADDRESS_SCAN}
+    ui.click("扫码核验地址");ui.await{host.state.value.page==HostPage.ADDRESS_SCAN}
     test.runOnMainSync{host.publicScanResult(PublicScanResult.Address(golden(0).change[2]))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.ADDRESS_RESULT}
     val found=checkNotNull(host.state.value.addressBook.lookup?.match)
@@ -127,6 +127,6 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putInt("pid",android.os.Process.myPid());putString("ready","singlesig")
     })
     writeSessionStatus(test, SINGLESIG_STATUS, summary)
-    ui.click("结束会话");ui.click("结束并返回")
+    ui.click("结束会话");ui.click("清空并离开")
     SystemClock.sleep(15000);error("single-sig process survived shutdown")
 }

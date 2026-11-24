@@ -91,6 +91,12 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
     }
 }
 
+internal data class WorkbenchChrome(
+    val title: String? = null,
+    val showBack: Boolean = false,
+    val onBack: (() -> Unit)? = null,
+)
+
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
     HostPage.CAMERA_CHECK -> "检查相机"
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
@@ -114,14 +120,14 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
         if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) "识别卡片"
         else if (state.cardSession.waitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
-    HostPage.ADDRESS -> "钱包地址"
+    HostPage.ADDRESS -> "收款地址"
     HostPage.ADDRESS_SCAN -> "扫描地址二维码"
     HostPage.ADDRESS_RESULT -> "核验结果"
     HostPage.POLICY_SCAN -> "扫描多签配置"
     HostPage.POLICY_REVIEW -> "核对多签钱包"
     HostPage.ACCOUNT_QR -> if (state.wallet?.accountType in setOf(AccountType.P2WSH, AccountType.P2SH_MULTISIG, AccountType.P2SH_P2WSH)) "导出多签公钥" else "导出账户"
     HostPage.ACCOUNT -> if (state.wallet == null) "选择地址类型" else "账户设置"
-    HostPage.WALLET -> "当前钱包"
+    HostPage.WALLET -> if (state.enrollingWallet) "确认添加钱包" else "临时钱包"
     HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> "审核交易"
     HostPage.SIGNING -> "正在签名"
     HostPage.INTERRUPTED -> "签名已暂停"
@@ -331,18 +337,6 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 
 @Composable internal fun ErrorPage(state: HostState, session: SessionController) {
     val error = state.error ?: return
-    if (state.seedOnDemandSigning && error == HostError.WALLET_ACCOUNT_MISMATCH) {
-        Page(foot = {
-            Primary("重新输入密码短语", enabled = !state.busy, onClick = session::retrySeedProfilePassphrase)
-            Ghost("重新输入助记词", enabled = !state.busy, onClick = session::reenterSeedProfileWords)
-            Quiet("返回交易审核", enabled = !state.busy, onClick = session::cancelSeedProfileSigning)
-        }) {
-            BigMark(Mark.ALERT)
-            Title("账户不一致")
-            Sub(hostErrorMessage(error, session.selectedCardModel))
-        }
-        return
-    }
     val cardAction = cardErrorAction(error)
     Page(foot = {
         if (state.savedProfile && error == HostError.CARD_WALLET_MISMATCH) {

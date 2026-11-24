@@ -247,8 +247,7 @@ import org.oms.signer.session.cardSessionLabel
             session.startWords(12, wordList)
         }
         HintCard(
-            if (state.seedOnDemandSigning) "助记词仅用于核对账户并签署当前交易；签完后立即从内存擦除。"
-            else "助记词仅在本次使用时载入内存。切出应用或退出钱包后，将自动清空本次导入的所有数据。",
+            "助记词仅在本次使用时载入内存。切出应用或离开后，将自动清空本次导入的所有数据。",
             kind = HintKind.INFO,
         )
     }

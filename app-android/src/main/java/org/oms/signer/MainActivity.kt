@@ -175,12 +175,11 @@ open class MainActivity : ComponentActivity() {
         network: AppNetwork,
         policy: String?,
         profile: WalletEnrollmentResult? = null,
-        initialPsbt: ByteArray? = null,
-        cardBackupText: String? = null,
     ) {
         val profiles = walletProfiles
         val stage = profiles?.startup?.state?.value?.stage
-        val enroll = action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT
+        val enroll = action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT
+        val allowTempCardSave = action in setOf(SessionAction.TEMP_CARD, SessionAction.CARD_SIGN) && policy == null
         if (enroll && (stage !in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) || profiles?.pendingEnrollment != null)) return
         if (policy != null && (!enroll || policy.length !in 1..org.oms.signer.session.MAX_ENROLLMENT_POLICY)) return
         val cardToolsFlow = isCardToolsAction(action)
@@ -197,8 +196,6 @@ open class MainActivity : ComponentActivity() {
             enrollmentAction = action,
             policy = policy,
             profile = profile,
-            initialPsbt = initialPsbt,
-            cardBackupText = cardBackupText,
             onClosing = { sessionClosing = true },
         ) { result ->
             handoff = null
@@ -206,7 +203,7 @@ open class MainActivity : ComponentActivity() {
             sessionClosing = false
             val currentProfiles = walletProfiles
             val enrollment = result?.enrollment?.takeIf {
-                enroll && safeInitializationReturn() &&
+                (enroll || allowTempCardSave) && safeInitializationReturn() &&
                     currentProfiles?.startup?.state?.value?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) &&
                     it.validate(network)
             }
@@ -217,10 +214,15 @@ open class MainActivity : ComponentActivity() {
                 cardFlow = cardToolsFlow,
             )
             if (enrollment != null) currentProfiles?.acceptEnrollment(enrollment)
-            sessionNotice = if (enrollment != null || (initializationFinished && result?.cleaned == true)) null else if (result?.cleaned == true) {
-                val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
-                reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
-            } else "会话已中断，请重新开始。"
+            sessionNotice = when {
+                enrollment != null || (initializationFinished && result.cleaned) -> null
+                action == SessionAction.PROFILE_CARD && result != null && result.cleaned && !result.interrupted -> null
+                result?.cleaned == true -> {
+                    val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
+                    reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
+                }
+                else -> "会话已中断，请重新开始。"
+            }
         }
         handoff = gateway
         waitingForSession = true
@@ -310,8 +312,8 @@ open class MainActivity : ComponentActivity() {
                 canAccessProfiles = ::canAccessWalletProfiles,
                 isForegroundReady = { resumed && hasWindowFocus() },
                 authenticate = authBridge::authenticateWalletProfile,
-                onLaunchSavedWallet = { action, network, selection, initialPsbt ->
-                    launchWorkbenchSession(action, network, null, selection, initialPsbt = initialPsbt)
+                onLaunchSavedWallet = { action, network, selection ->
+                    launchWorkbenchSession(action, network, null, selection)
                 },
                 onNotice = { sessionNotice = it },
             )
@@ -444,16 +446,6 @@ open class MainActivity : ComponentActivity() {
                     profileEditError = profiles?.profileEditError,
                     keycardRegistry = if (::cardRegistry.isInitialized) cardRegistry else null,
                     onSignProfile = { profile -> profiles?.launchSavedWallet(profile) },
-                    onSignProfileWithPsbt = { profile, psbt -> profiles?.launchSavedWallet(profile, psbt) },
-                    onStartTemporaryPsbt = { action, network, psbt ->
-                        launchWorkbenchSession(action, network, null, null, initialPsbt = psbt)
-                    },
-                    onStartCardBackupRecovery = { text ->
-                        launchWorkbenchSession(SessionAction.CARD_BACKUP_RECOVERY, session.state.value.homeNetwork, null, null, cardBackupText = text)
-                    },
-                    onStartBlankCardInit = { network ->
-                        launchWorkbenchSession(SessionAction.ADD_CARD_INIT, network, null)
-                    },
                     onRenameProfile = { id, name -> profiles?.editProfile(id) { it.rename(id, name) } },
                     onDeleteProfile = { id -> profiles?.editProfile(id) { it.delete(id) } },
                     onReplacePolicy = { id, descriptor -> profiles?.editProfile(id) { it.updateMultisigDescriptor(id, descriptor) } },

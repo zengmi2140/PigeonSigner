@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.InvalidObjectException
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -25,7 +26,6 @@ internal enum class WalletProfileKind { SingleSig, MultiSig }
 
 internal sealed interface WalletSignerBinding {
     data class BoundCard(val cardIdentityPublicKeyHex: String, val cardModel: CardModel) : WalletSignerBinding
-    data object SeedOnDemand : WalletSignerBinding
 }
 
 internal data class WalletProfile(
@@ -196,7 +196,6 @@ private fun encodeProfiles(profiles: List<WalletProfile>): ByteArray {
             out.writeUTF(profile.account.accountXpub)
             out.writeUTF(profile.account.multisigDescriptor.orEmpty())
             when (val binding = profile.signerBinding) {
-                WalletSignerBinding.SeedOnDemand -> out.writeBoolean(false)
                 is WalletSignerBinding.BoundCard -> {
                     out.writeBoolean(true)
                     out.writeUTF(binding.cardIdentityPublicKeyHex)
@@ -224,11 +223,9 @@ private fun decodeProfiles(bytes: ByteArray): List<WalletProfile> =
                 input.readUTF(),
                 input.readUTF().ifEmpty { null },
             )
-            val binding = when (input.readUnsignedByte()) {
-                0 -> WalletSignerBinding.SeedOnDemand
-                1 -> WalletSignerBinding.BoundCard(input.readUTF(), CardModel.valueOf(input.readUTF()))
-                else -> error("Unknown wallet signer binding")
-            }
+            val tag = input.readUnsignedByte()
+            if (tag != 1) throw InvalidObjectException("Unsupported signer binding")
+            val binding = WalletSignerBinding.BoundCard(input.readUTF(), CardModel.valueOf(input.readUTF()))
             WalletProfile(id, name, account, binding, input.readLong())
         }.also { check(input.read() == -1) }
     }

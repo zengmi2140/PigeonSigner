@@ -34,7 +34,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-before")
     ui.seek("尚未导入多签配置，暂无法完整验证找零与归属")
-    ui.seek("导入描述符")
+    ui.seek("导入多签配置")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
     ui.click("导出多签公钥")
@@ -44,7 +44,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("扫描交易")
     ui.seek("尚未导入多签配置")
     UiSnapshots.capture(test, "issue70-risk-confirmation")
-    ui.click("导入描述符")
+    ui.click("导入多签配置")
     check(host.state.value.page == HostPage.POLICY_SCAN)
     test.runOnMainSync { host.leaveScanner() }
     ui.click("扫描交易")
@@ -70,7 +70,7 @@ fun checkMultisigUi(test: Instrumentation) {
             checkNotNull(host.state.value.transaction.signedPsbt), android.util.Base64.NO_WRAP))
     })
     ui.click("完成")
-    ui.click("导入描述符")
+    ui.click("导入多签配置")
     test.runOnMainSync { host.publicScanResult(PublicScanResult.Address(policy)) }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.POLICY_REVIEW }
     UiSnapshots.capture(test, "issue70-descriptor-confirmation")
@@ -79,7 +79,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-verified")
     ui.seek("多签钱包配置已验证")
-    ui.click("显示钱包地址")
+    ui.click("收款地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
     check(host.state.value.addressBook.rows[0].let { it.length >= 4 && it.substring(0, 4) == "tb1q" })
     ui.click("返回")
@@ -103,7 +103,7 @@ fun checkMultisigUi(test: Instrumentation) {
     writeSessionStatus(test, MULTISIG_STATUS, summary)
     ui.click("完成")
     ui.click("结束会话")
-    ui.click("结束并返回")
+    ui.click("清空并离开")
     SystemClock.sleep(15000)
     error("session did not end")
 }

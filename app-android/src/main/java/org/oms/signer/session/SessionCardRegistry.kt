@@ -206,32 +206,6 @@ internal fun SessionController.showKeycardBackupScannerImpl() {
     update { it.copy(page = HostPage.KEYCARD_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
 }
 
-internal fun SessionController.beginCardBackupRecoveryImpl(text: String) {
-    checkOwner()
-    if (!available() || state.value.page != HostPage.HOME || wallet != null || !state.value.connectivity.offline) return
-    val registry = keycardRegistry
-    if (registry == null || runCatching { registry.readAll() }.isFailure) {
-        showKeycardRegistry()
-        return
-    }
-    val record = parseIdentityBackupRecord(text)
-    if (record == null) {
-        update { it.copy(error = HostError.INTERNAL) }
-        return
-    }
-    keycardScanReturnPage = HostPage.HOME
-    cardBackupReturnToSign = false
-    val defaultLabel = nextDefaultCardLabel(record.model)
-    update {
-        it.copy(
-            page = HostPage.KEYCARD_RECOVERY,
-            cardRegistry = it.cardRegistry.copy(selected = record, recoveryLabel = defaultLabel, error = null),
-            scanError = null,
-            error = null,
-        )
-    }
-}
-
 internal fun SessionController.scanBackupFromProbeImpl() {
     checkOwner()
     val current = state.value

@@ -282,7 +282,7 @@ fn confirming_a_multisig_policy_invalidates_previews_and_pending_signing() {
 }
 
 #[test]
-fn saved_multisig_profile_reviews_and_signs_without_rescanning_policy() {
+fn multisig_session_reviews_and_signs_without_rescanning_policy() {
     fn ready_entry() -> Arc<SeedEntry> {
         let entry = SeedEntry::new();
         for index in oms_signer_seed_testing::TEST_WORD_INDICES {
@@ -303,7 +303,7 @@ fn saved_multisig_profile_reviews_and_signs_without_rescanning_policy() {
         .find(|case| case["type"] == "p2wsh")
         .unwrap();
     let entry = ready_entry();
-    let original = entry
+    let wallet = entry
         .confirm_with_type(
             vec![0x73, 0xc5, 0xda, 0x0a],
             AppNetwork::Signet,
@@ -311,15 +311,12 @@ fn saved_multisig_profile_reviews_and_signs_without_rescanning_policy() {
             oms_ffi::AccountType::P2wsh,
         )
         .unwrap();
-    let preview = original
+    let preview = wallet
         .preview_multisig(case["policy"].as_str().unwrap().into())
         .unwrap();
-    original.confirm_multisig(preview).unwrap();
-    let profile = original.confirmed_profile_account().unwrap();
-    original.end_session();
+    wallet.confirm_multisig(preview).unwrap();
 
-    let restored = ready_entry().confirm_profile(profile).unwrap();
-    let tx = restored
+    let tx = wallet
         .clone()
         .import_transaction(case["psbt"].as_str().unwrap().as_bytes().to_vec())
         .unwrap();
@@ -331,7 +328,7 @@ fn saved_multisig_profile_reviews_and_signs_without_rescanning_policy() {
         review.transaction_id,
         Box::new(Observer {
             transaction: tx.clone(),
-            wallet: restored,
+            wallet,
             events: events.clone(),
             cancel: false,
         }),

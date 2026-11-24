@@ -3,34 +3,38 @@ package org.oms.signer.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -47,12 +51,25 @@ import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileKind
-import org.oms.signer.session.validWalletName
-import java.util.UUID
+import java.util.Locale
 
-private enum class DetailPage { WALLET, ADDRESS_SCAN, ADDRESS_RESULT, POLICY_SCAN, POLICY_REVIEW }
-private enum class DetailSheet { RENAME, DELETE, ADDRESS }
-private data class PublicAddressLookup(val scanned: String, val match: AddressMatch?, val invalid: Boolean, val failed: Boolean = false)
+private enum class DetailPage {
+    OVERVIEW,
+    ADDRESS,
+    ADDRESS_SCAN,
+    ADDRESS_RESULT,
+    ACCOUNT_QR,
+    MULTISIG_CONFIG,
+    POLICY_SCAN,
+    POLICY_REVIEW,
+}
+
+private data class PublicAddressLookup(
+    val scanned: String,
+    val match: AddressMatch?,
+    val invalid: Boolean,
+    val failed: Boolean = false,
+)
 
 @Composable
 internal fun WalletDetail(
@@ -67,21 +84,17 @@ internal fun WalletDetail(
     openSettings: () -> Unit,
     onBack: () -> Unit,
     onSign: (WalletProfile) -> Unit,
-    onRename: (UUID, String) -> Unit,
-    onDelete: (UUID) -> Unit,
-    onReplacePolicy: (UUID, String) -> Unit,
+    onReplacePolicy: (java.util.UUID, String) -> Unit,
+    onChrome: (WorkbenchChrome) -> Unit,
 ) {
     val wallet = remember(profile.account) { runCatching { PublicWallet.restore(profile.account) }.getOrNull() }
     DisposableEffect(wallet) { onDispose { wallet?.close() } }
-    var page by remember(profile.profileId) { mutableStateOf(DetailPage.WALLET) }
-    var tab by remember(profile.profileId) { mutableStateOf(0) }
+    var page by remember(profile.profileId) { mutableStateOf(DetailPage.OVERVIEW) }
+    var showAccountDetails by remember(profile.profileId) { mutableStateOf(false) }
     var chain by remember(profile.profileId) { mutableStateOf(AddressChain.RECEIVE) }
     var addressPage by remember(profile.profileId) { mutableStateOf(0) }
     var rows by remember(profile.account) { mutableStateOf<List<String>>(emptyList()) }
-    var sheet by remember(profile.profileId) { mutableStateOf<DetailSheet?>(null) }
     var selectedAddress by remember(profile.profileId) { mutableStateOf<Int?>(null) }
-    var name by remember(profile.profileId) { mutableStateOf(profile.name) }
-    var showMenu by remember(profile.profileId) { mutableStateOf(false) }
     var scanError by remember(profile.profileId) { mutableStateOf<String?>(null) }
     var scanRevision by remember(profile.profileId) { mutableStateOf(0L) }
     var scanProgress by remember(profile.profileId) { mutableStateOf(0) }
@@ -94,6 +107,7 @@ internal fun WalletDetail(
             runCatching { inspectMultisig(profile.account.network, it, byteArrayOf()) }.getOrNull()
         }
     }
+
     fun startScan(target: DetailPage) {
         scanError = null
         scanProgress = 0
@@ -104,16 +118,33 @@ internal fun WalletDetail(
         }
         page = target
     }
+
     val back = {
         when {
-            sheet != null -> sheet = null
-            page == DetailPage.ADDRESS_RESULT -> page = DetailPage.WALLET
+            selectedAddress != null -> selectedAddress = null
+            page == DetailPage.ADDRESS_RESULT -> page = DetailPage.ADDRESS
+            page == DetailPage.ADDRESS_SCAN -> page = DetailPage.ADDRESS
             page == DetailPage.POLICY_REVIEW -> startScan(DetailPage.POLICY_SCAN)
-            page != DetailPage.WALLET -> page = DetailPage.WALLET
+            page == DetailPage.POLICY_SCAN -> page = DetailPage.MULTISIG_CONFIG
+            page != DetailPage.OVERVIEW -> page = DetailPage.OVERVIEW
             else -> onBack()
         }
     }
-    BackHandler(visible, onBack = back)
+    val currentBack by rememberUpdatedState(back)
+    LaunchedEffect(page, profile.kind) {
+        val title = when (page) {
+            DetailPage.OVERVIEW -> "钱包详情"
+            DetailPage.ADDRESS -> "收款地址"
+            DetailPage.ADDRESS_SCAN -> "扫描地址二维码"
+            DetailPage.ADDRESS_RESULT -> "核验结果"
+            DetailPage.ACCOUNT_QR -> if (profile.kind == WalletProfileKind.MultiSig) "导出多签公钥" else "导出账户"
+            DetailPage.MULTISIG_CONFIG -> "多签配置"
+            DetailPage.POLICY_SCAN -> "扫描多签配置"
+            DetailPage.POLICY_REVIEW -> "核对多签配置"
+        }
+        onChrome(WorkbenchChrome(title = title, showBack = true, onBack = { currentBack() }))
+    }
+    BackHandler(visible) { currentBack() }
 
     LaunchedEffect(wallet, chain, addressPage) {
         rows = emptyList()
@@ -131,40 +162,91 @@ internal fun WalletDetail(
         }
     }
 
-    CompositionLocalProvider(LocalPageScroll provides androidx.compose.runtime.key(page, tab) { rememberScrollState() }) {
-    Box(Modifier.fillMaxSize()) {
-        when (page) {
-            DetailPage.WALLET -> Page(foot = {
-                Primary("扫描交易签名", enabled = !editBusy && wallet != null) { onSign(profile) }
-                Quiet("返回我的钱包", enabled = !editBusy, onClick = onBack)
-            }) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(profile.name, Modifier.weight(1f), color = Color.White, fontSize = 21.sp)
-                        Box {
-                            TextButton(onClick = { showMenu = true }, enabled = !editBusy) {
-                                Text("钱包管理 ⋮", color = Color.White, fontSize = 13.sp)
-                            }
-                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                DropdownMenuItem(text = { Text("重命名钱包") }, onClick = {
-                                    showMenu = false; name = profile.name; sheet = DetailSheet.RENAME
-                                })
-                                DropdownMenuItem(text = { Text("删除此钱包档案") }, onClick = {
-                                    showMenu = false; sheet = DetailSheet.DELETE
-                                })
+    CompositionLocalProvider(LocalPageScroll provides androidx.compose.runtime.key(page) { rememberScrollState() }) {
+        Box(Modifier.fillMaxSize()) {
+            when (page) {
+                DetailPage.OVERVIEW -> Page(foot = {
+                    Primary("扫描交易", enabled = !editBusy && wallet != null) { onSign(profile) }
+                }) {
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(profile.name, Modifier.weight(1f), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                            Text(signerLabel, color = Color(0xffb7c2d2), fontSize = 12.sp)
+                        }
+                        val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
+                        Text(
+                            fpUpper.chunked(4).joinToString(" "),
+                            Modifier.fillMaxWidth().padding(top = 2.dp).semantics { contentDescription = fpUpper },
+                            color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 25.sp, letterSpacing = 2.sp,
+                        )
+                        Text(
+                            "${accountTypeName(profile.scriptType)} · ${walletNetworkLabel(profile.account.network)}",
+                            color = Color(0xffc0c9d3), fontSize = 13.sp,
+                        )
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xff253352)))
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                                .clickable { showAccountDetails = !showAccountDetails },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                if (showAccountDetails) "账户详情 ⌃" else "账户详情 ⌄",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = PaperWhite,
+                            )
+                            Text(
+                                profile.account.derivationPath,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                color = Color(0xffc0c9d3),
+                            )
+                        }
+                        if (showAccountDetails) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("派生路径", color = Color(0xff9aa7bc), fontSize = 12.sp)
+                                Text(profile.account.derivationPath, color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp)
+                                Text("账户 xpub", color = Color(0xff9aa7bc), fontSize = 12.sp)
+                                Text(profile.account.accountXpub, color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp)
                             }
                         }
                     }
-                    Text(profile.account.masterFingerprint, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 25.sp)
-                    Text("${walletNetworkLabel(profile.account.network)} · ${accountTypeName(profile.scriptType)}",
-                        color = Color(0xffc0c9d3), fontSize = 13.sp)
-                    Text("${profile.account.derivationPath} · $signerLabel", color = Color(0xffc0c9d3), fontSize = 13.sp)
+                    editError?.let { HintCard(it, kind = HintKind.DANGER) }
+                    if (wallet == null) HintCard("无法加载钱包档案，请返回后重试。", kind = HintKind.DANGER)
+                    SubtleCard {
+                        ListRow(
+                            IconKind.LIST,
+                            "收款地址",
+                            "查看收款与找零地址，或扫码核验属于本钱包",
+                            enabled = wallet != null,
+                        ) { page = DetailPage.ADDRESS }
+                        Divider()
+                        ListRow(
+                            IconKind.QR,
+                            if (profile.kind == WalletProfileKind.MultiSig) "导出多签公钥" else "导出账户",
+                            "出示二维码连接 Sparrow、BlueWallet 等观察钱包",
+                            enabled = export != null,
+                        ) { page = DetailPage.ACCOUNT_QR }
+                        if (profile.kind == WalletProfileKind.MultiSig) {
+                            Divider()
+                            val summary = if (policy != null) {
+                                "${policy.threshold}-of-${policy.cosigners.size} 多签策略 · 查看或替换配置"
+                            } else "查看或替换多签配置"
+                            ListRow(IconKind.SETTINGS, "多签配置", summary) { page = DetailPage.MULTISIG_CONFIG }
+                        }
+                    }
                 }
-                editError?.let { HintCard(it, kind = HintKind.DANGER) }
-                if (wallet == null) HintCard("无法加载钱包档案，请返回后重试。", kind = HintKind.DANGER)
-                Segmented(listOf("收款与找零地址", "导出与配置"), tab) { tab = it }
-                if (tab == 0) {
+                DetailPage.ADDRESS -> Page(spacing = 6.dp) {
+                    Primary("扫码核验地址", enabled = wallet != null) { startScan(DetailPage.ADDRESS_SCAN) }
+                    Spacer(Modifier.height(4.dp))
                     AddressListContent(
                         chain = chain,
                         page = addressPage,
@@ -174,141 +256,143 @@ internal fun WalletDetail(
                         emptyPlaceholder = "正在派生地址…",
                         onChainChange = { chain = it; addressPage = 0 },
                         onPageChange = { addressPage = it },
-                        onShowQr = { selectedAddress = it; sheet = DetailSheet.ADDRESS },
+                        onShowQr = { selectedAddress = it },
                     )
-                    Ghost("扫码核验地址") { startScan(DetailPage.ADDRESS_SCAN) }
-                } else {
-                    if (profile.kind == WalletProfileKind.MultiSig) {
-                        if (policy == null) HintCard("无法读取多签配置。", kind = HintKind.DANGER) else {
-                            Label("多签策略 · ${policy.threshold}-of-${policy.cosigners.size}")
-                            policy.cosigners.forEach { cosigner ->
-                                val local = cosigner.xpub == profile.account.accountXpub &&
-                                    cosigner.path == profile.account.derivationPath &&
-                                    cosigner.fingerprint == profile.account.masterFingerprint
-                                CosignerCard(cosigner, if (local) "本机共同签名者" else "共同签名者")
-                            }
-                            Label("完整多签描述符")
-                            Text(policy.descriptor, Modifier.fillMaxWidth(), fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp, lineHeight = 18.sp, color = Ink)
-                            Ghost("扫描并替换多签配置", enabled = !editBusy) { startScan(DetailPage.POLICY_SCAN) }
-                        }
-                    }
-                    Label(if (profile.kind == WalletProfileKind.MultiSig) "导出本方账户" else "导出账户")
+                }
+                DetailPage.ACCOUNT_QR -> Page(spacing = 6.dp) {
                     if (export != null) AccountExportContent(export, visible)
                     else Tiny("无法生成账户二维码，请返回后重试。")
                 }
-            }
-            DetailPage.ADDRESS_SCAN, DetailPage.POLICY_SCAN -> Page(foot = {
-                if (!permission.granted) Primary(if (permission.blocked) "打开应用设置" else "允许使用相机",
-                    onClick = if (permission.blocked) openSettings else requestCamera)
-                if (scanError != null) Ghost("重新扫描") { startScan(page) }
-                Quiet("返回钱包", onClick = back)
-            }) {
-                Title(if (page == DetailPage.ADDRESS_SCAN) "扫描地址" else "扫描多签配置")
-                Sub(if (page == DetailPage.ADDRESS_SCAN) "扫描比特币地址或 bitcoin: 链接。" else "扫描 BSMS、UR 配置码或带校验和的描述符。")
-                scanError?.let { HintCard(it, kind = HintKind.DANGER) }
-                if (permission.granted && visible && scanError == null) {
-                    val scanPage = page
-                    QrScanPreview(
-                        Modifier.fillMaxWidth().height(220.dp).border(1.dp, Soft, RoundedCornerShape(8.dp)),
-                        if (scanPage == DetailPage.ADDRESS_SCAN) CameraScanMode.ADDRESS else CameraScanMode.POLICY,
-                        scanRevision, onSeed = { it.endImport(); it.close() }, onPublic = { result ->
-                            when (result) {
-                                is PublicScanResult.Progress -> scanProgress = result.percent
-                                is PublicScanResult.Error -> scanError = result.message
-                                else -> if (scanPage == DetailPage.ADDRESS_SCAN && result is PublicScanResult.Address) {
-                                    pendingAddress = result.text
-                                    page = DetailPage.ADDRESS_RESULT
-                                } else if (scanPage == DetailPage.POLICY_SCAN) {
-                                    val imported = inspectScannedMultisig(profile.account.network, result)
-                                    val valid = imported != null && runCatching {
-                                        PublicWallet.restore(profile.account.copy(multisigDescriptor = imported.descriptor)).use { }
-                                    }.isSuccess
-                                    if (valid) { replacement = imported; page = DetailPage.POLICY_REVIEW }
-                                    else scanError = "配置无效，或与所选钱包账户及网络不一致。"
-                                }
-                            }
-                        }, onFailure = { scanError = it }, onDrain = session::trackCameraDrain,
-                    )
-                }
-                if (scanProgress > 0) Tiny("已接收 $scanProgress%")
-            }
-            DetailPage.ADDRESS_RESULT -> Page(foot = {
-                Primary("再扫一个") { startScan(DetailPage.ADDRESS_SCAN) }
-                Quiet("返回地址列表", onClick = back)
-            }) {
-                Title("地址核验")
-                val result = lookup
-                when {
-                    result == null -> Sub("正在查找…")
-                    result.invalid -> Sub("不是有效的比特币地址，请重新扫描。")
-                    result.failed -> Sub("无法完成地址核验，请重新扫描。")
-                    result.match == null -> {
-                        Sub("未在当前钱包的收款与找零索引 0–199 中找到。请独立核实后再收款。")
-                        KeyValue("扫描内容", result.scanned)
-                    }
-                    else -> {
-                        Sub("属于当前钱包")
-                        AddressMatchCard(result.match)
-                    }
-                }
-            }
-            DetailPage.POLICY_REVIEW -> replacement?.let { imported ->
-                val scroll = LocalPageScroll.current
-                val atEnd by remember(scroll) { derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue } }
-                Page(foot = {
-                    Primary("确认并替换配置", enabled = !editBusy && atEnd) {
-                        onReplacePolicy(profile.profileId, imported.descriptor)
-                        page = DetailPage.WALLET
-                    }
-                    if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
-                    Quiet("返回扫码", onClick = back)
+                DetailPage.MULTISIG_CONFIG -> Page(foot = {
+                    Ghost("扫描并替换多签配置", enabled = !editBusy) { startScan(DetailPage.POLICY_SCAN) }
                 }) {
-                    Title("核对新的多签配置")
-                    Sub("请按每位共同签名者独立提供的信息核对完整公钥、路径和门限。")
-                    KeyValue("门限", "${imported.threshold}-of-${imported.cosigners.size}", mono = false)
-                    KeyValue("首个收款地址", imported.firstAddress)
-                    imported.cosigners.forEach { cosigner ->
-                        CosignerCard(cosigner, if (cosigner.xpub == profile.account.accountXpub) "本机共同签名者" else "共同签名者")
+                    if (policy == null) {
+                        HintCard("无法读取多签配置。", kind = HintKind.DANGER)
+                    } else {
+                        Label("多签策略 · ${policy.threshold}-of-${policy.cosigners.size}")
+                        policy.cosigners.forEach { cosigner ->
+                            val local = cosigner.xpub == profile.account.accountXpub &&
+                                cosigner.path == profile.account.derivationPath &&
+                                cosigner.fingerprint == profile.account.masterFingerprint
+                            CosignerCard(cosigner, if (local) "本机共同签名者" else "共同签名者")
+                        }
+                        Label("完整多签描述符")
+                        Text(
+                            policy.descriptor,
+                            Modifier.fillMaxWidth(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = Ink,
+                        )
                     }
-                    Label("完整多签描述符")
-                    Text(imported.descriptor, Modifier.fillMaxWidth(), fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp, lineHeight = 18.sp, color = Ink)
                 }
-            }
-        }
-        when (sheet) {
-            DetailSheet.RENAME -> Sheet(onDismiss = { sheet = null }) {
-                Label("重命名钱包")
-                OutlinedTextField(name, onValueChange = { name = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth(), label = { Text("钱包名称") })
-                Primary("确认", enabled = !editBusy && validWalletName(name)) {
-                    onRename(profile.profileId, name); sheet = null
-                }
-                Quiet("取消") { sheet = null }
-            }
-            DetailSheet.DELETE -> Sheet(onDismiss = { sheet = null }) {
-                Label("删除此钱包档案？")
-                Sub("只删除这台手机上的公开档案，不影响卡片、助记词或资产。")
-                Primary("删除档案", enabled = !editBusy) { onDelete(profile.profileId); sheet = null }
-                Quiet("取消") { sheet = null }
-            }
-            DetailSheet.ADDRESS -> {
-                val index = selectedAddress
-                val address = index?.let { rows.getOrNull(it - addressPage * 10) }
-                if (index != null && address != null) {
-                    AddressQrSheet(
-                        chain = chain,
-                        index = index,
-                        address = address,
-                        derivationPath = profile.account.derivationPath,
-                        visible = visible,
-                        onDismiss = { sheet = null },
+                DetailPage.ADDRESS_SCAN, DetailPage.POLICY_SCAN -> Page(foot = {
+                    if (!permission.granted) Primary(
+                        if (permission.blocked) "打开应用设置" else "允许使用相机",
+                        onClick = if (permission.blocked) openSettings else requestCamera,
                     )
+                    if (scanError != null) Ghost("重新扫描") { startScan(page) }
+                }) {
+                    Sub(if (page == DetailPage.ADDRESS_SCAN) "扫描比特币地址或 bitcoin: 链接。" else "扫描 BSMS、UR 配置码或带校验和的描述符。")
+                    scanError?.let { HintCard(it, kind = HintKind.DANGER) }
+                    if (permission.granted && visible && scanError == null) {
+                        val scanPage = page
+                        QrScanPreview(
+                            Modifier.fillMaxWidth().height(220.dp).border(1.dp, Soft, RoundedCornerShape(8.dp)),
+                            if (scanPage == DetailPage.ADDRESS_SCAN) CameraScanMode.ADDRESS else CameraScanMode.POLICY,
+                            scanRevision,
+                            onSeed = { it.endImport(); it.close() },
+                            onPublic = { result ->
+                                when (result) {
+                                    is PublicScanResult.Progress -> scanProgress = result.percent
+                                    is PublicScanResult.Error -> scanError = result.message
+                                    else -> if (scanPage == DetailPage.ADDRESS_SCAN && result is PublicScanResult.Address) {
+                                        pendingAddress = result.text
+                                        page = DetailPage.ADDRESS_RESULT
+                                    } else if (scanPage == DetailPage.POLICY_SCAN) {
+                                        val imported = inspectScannedMultisig(profile.account.network, result)
+                                        val valid = imported != null && runCatching {
+                                            PublicWallet.restore(profile.account.copy(multisigDescriptor = imported.descriptor)).use { }
+                                        }.isSuccess
+                                        if (valid) { replacement = imported; page = DetailPage.POLICY_REVIEW }
+                                        else scanError = "配置无效，或与所选钱包账户及网络不一致。"
+                                    }
+                                }
+                            },
+                            onFailure = { scanError = it },
+                            onDrain = session::trackCameraDrain,
+                        )
+                    }
+                    if (scanProgress > 0) Tiny("已接收 $scanProgress%")
+                }
+                DetailPage.ADDRESS_RESULT -> Page(foot = {
+                    Primary("再扫一个") { startScan(DetailPage.ADDRESS_SCAN) }
+                    Quiet("返回地址列表", onClick = back)
+                }) {
+                    val result = lookup
+                    when {
+                        result == null -> Sub("正在查找…")
+                        result.invalid -> {
+                            BigMark(Mark.BAD)
+                            Sub("不是有效的比特币地址，请重新扫描。")
+                        }
+                        result.failed -> {
+                            BigMark(Mark.BAD)
+                            Sub("无法完成地址核验，请重新扫描。")
+                        }
+                        result.match == null -> {
+                            BigMark(Mark.BAD)
+                            Sub("未在当前钱包的收款与找零索引 0–199 中找到。请独立核实后再收款。")
+                            KeyValue("扫描内容", result.scanned)
+                        }
+                        else -> {
+                            BigMark(Mark.OK)
+                            Sub("属于当前钱包")
+                            AddressMatchCard(result.match)
+                        }
+                    }
+                }
+                DetailPage.POLICY_REVIEW -> replacement?.let { imported ->
+                    val scroll = LocalPageScroll.current
+                    val atEnd by remember(scroll) { derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue } }
+                    Page(foot = {
+                        Primary("确认并替换配置", enabled = !editBusy && atEnd) {
+                            onReplacePolicy(profile.profileId, imported.descriptor)
+                            page = DetailPage.OVERVIEW
+                        }
+                        if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
+                    }) {
+                        Sub("请按每位共同签名者独立提供的信息核对完整公钥、路径和门限。")
+                        KeyValue("门限", "${imported.threshold}-of-${imported.cosigners.size}", mono = false)
+                        KeyValue("首个收款地址", imported.firstAddress)
+                        imported.cosigners.forEach { cosigner ->
+                            CosignerCard(cosigner, if (cosigner.xpub == profile.account.accountXpub) "本机共同签名者" else "共同签名者")
+                        }
+                        Label("完整多签描述符")
+                        Text(
+                            imported.descriptor,
+                            Modifier.fillMaxWidth(),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = Ink,
+                        )
+                    }
                 }
             }
-            null -> Unit
+            val index = selectedAddress
+            val address = index?.let { rows.getOrNull(it - addressPage * 10) }
+            if (index != null && address != null) {
+                AddressQrSheet(
+                    chain = chain,
+                    index = index,
+                    address = address,
+                    derivationPath = profile.account.derivationPath,
+                    visible = visible,
+                    onDismiss = { selectedAddress = null },
+                )
+            }
         }
-    }
     }
 }

@@ -271,7 +271,8 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val host = activity.session
     ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用于无真实资金") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow,"结束并返回")==null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "退出") == null &&
+        ui.find(test.uiAutomation.rootInActiveWindow, "结束并返回") == null)
     UiSnapshots.capture(test,"12-initialization")
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
     ports.isAccessible = true
@@ -331,7 +332,7 @@ private fun tap(test: Instrumentation, ui: UiActions, host: SessionController, v
     ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
 }
 
-private fun finish(test: Instrumentation, ui: UiActions, host: SessionController, summary: String): Nothing {
+private fun finish(test: Instrumentation, ui: UiActions, host: SessionController, confirmLabel: String, summary: String): Nothing {
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
     test.sendStatus(1, Bundle().apply {
@@ -339,7 +340,7 @@ private fun finish(test: Instrumentation, ui: UiActions, host: SessionController
         putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit")
     })
     writeSessionStatus(test, CARD_INIT_STATUS, summary)
-    ui.click("结束并返回")
+    ui.click(confirmLabel)
     SystemClock.sleep(15000)
     error("card init process survived shutdown")
 }
@@ -482,7 +483,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     val late = StatusOnlyChannel(seeded = 0, setup = 0)
     test.runOnMainSync { host.cardInit.onChannel(late, tokenBefore) }
     check(late.instructions.isEmpty() && late.closes == 1) { "stale tap reached the card" }
-    finish(test, ui, host, "PASS: generated route pages; no mnemonic in display/reentry semantics; double click and duplicate tap single attempt; state change stops safely")
+    finish(test, ui, host, "退出", "PASS: generated route pages; no mnemonic in display/reentry semantics; double click and duplicate tap single attempt; state change stops safely")
 }
 
 private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
@@ -523,7 +524,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { stage(host) == CardInitStage.WRITE && host.state.value.cardInit?.waitingForTap == true }
     ui.click("取消")
     ui.await { host.state.value.cardInit?.waitingForTap == false }
-    finish(test, ui, host, "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel")
+    finish(test, ui, host, "清空并退出", "PASS: backup route pages; A-014 fingerprint 64d6b690; tap cancel")
 }
 
 /** Secret display page under real platform interruption; the host checks process death and a cold restart. */

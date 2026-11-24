@@ -28,11 +28,14 @@ internal fun prepare160AuthFixture(test: Instrumentation): String {
     }
     val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WPKH, "m/84h/1h/0h", "64D6B690",
         "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null)
-    val fixture = WalletEnrollmentResult(account, WalletSignerBinding.SeedOnDemand)
+    val fixture = WalletEnrollmentResult(
+        account,
+        WalletSignerBinding.BoundCard("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
+    )
     check(fixture.validate(AppNetwork.SIGNET))
     test.runOnMainSync {
         profiles.acceptEnrollment(fixture)
-        profiles.saveEnrollment("160-UI-TEST-Signet", null)
+        profiles.saveEnrollment("160-UI-TEST-Signet", "160-UI-TEST")
     }
     test.sendStatus(1, Bundle().apply { putString("auth_fixture", "Waiting for system authentication") })
     val deadline = SystemClock.elapsedRealtime() + 240_000
@@ -138,7 +141,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
     val summary = "PASS: focused 160 $scenario UI"
     test.sendStatus(1, Bundle().apply { putString("focused_ui_checks", summary) })
     writeSessionStatus(test, statusFile, summary)
-    ui.click("清空并退出")
+    ui.click("清空并离开")
     SystemClock.sleep(15_000)
     error("focused UI session survived termination")
 }

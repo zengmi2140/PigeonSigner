@@ -106,114 +106,26 @@ private suspend inline fun <reified T : Throwable> expectFailure(noinline operat
     check(error is T) { "Expected ${T::class.simpleName}, got ${error?.javaClass}" }
 }
 
-private suspend fun seedEnrollmentChecks(
-    dispatcher: CoroutineDispatcher,
-    imported: String,
-    registry: WalletProfileStartup,
-) {
-    var exited = false
-    var clean = false
-    val controller = SessionController(true, dispatcher, { exited = true },
-        onSessionClosed = { cleaned, _, _ -> clean = cleaned })
-    suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-    controller.selectHomeNetwork(AppNetwork.SIGNET)
-    controller.configureEnrollment(enroll = true, temporary = false, policy = imported)
-    controller.beginSeedEnrollment()
-    idle()
-    controller.showSeedScanner()
-    val candidate = SeedEntry()
-    repeat(11) { candidate.pushWord(0u) }
-    candidate.pushWord(3u)
-    candidate.finishWords()
-    controller.acceptScannedSeed(candidate)
-    controller.choosePassphrase(byteArrayOf())
-    idle()
-    check(controller.state.value.page == HostPage.POLICY_REVIEW) { controller.state.value }
-    controller.confirmMultisig()
-    idle()
-    check(controller.state.value.enrollmentAccount?.multisigDescriptor == imported)
-    check(controller.takeEnrollmentResult() == null && !exited)
-    controller.saveWalletEnrollment()
-    withTimeout(5000) { while (!exited) delay(1) }
-    val result = checkNotNull(controller.takeEnrollmentResult())
-    check(clean && result.binding == WalletSignerBinding.SeedOnDemand && result.validate(AppNetwork.SIGNET))
-    check(controller.state.value.page == HostPage.ENDED && controller.state.value.wallet == null)
-    check(controller.takeEnrollmentResult() == null)
-    registry.add(profile("助记词多签", result.account, result.binding))
-    check(registry.state.value.profiles.single().signerBinding == WalletSignerBinding.SeedOnDemand)
-
-    exited = false
-    val temporary = SessionController(true, dispatcher, { exited = true })
-    suspend fun idleTemporary() = withTimeout(5000) { while (temporary.state.value.busy) delay(1) }
-    temporary.selectHomeNetwork(AppNetwork.BITCOIN)
-    temporary.configureEnrollment(enroll = true, temporary = false, policy = null)
-    temporary.beginSeedEnrollment()
-    check(temporary.state.value.page == HostPage.ACCOUNT)
-    temporary.applyAccountSelection(0u, AccountType.P2WPKH)
-    idleTemporary()
-    temporary.showSeedScanner()
-    val temporarySeed = SeedEntry()
-    repeat(11) { temporarySeed.pushWord(0u) }
-    temporarySeed.pushWord(3u)
-    temporarySeed.finishWords()
-    temporary.acceptScannedSeed(temporarySeed)
-    temporary.choosePassphrase(byteArrayOf())
-    idleTemporary()
-    check(temporary.state.value.enrollmentAccount?.network == AppNetwork.BITCOIN)
-    temporary.keepWalletTemporary()
-    temporary.saveWalletEnrollment()
-    check(!exited && temporary.state.value.enrollmentAccount == null && temporary.state.value.page == HostPage.WALLET)
-    temporary.endSession()
-    withTimeout(5000) { while (!exited) delay(1) }
-    check(temporary.takeEnrollmentResult() == null && registry.state.value.profiles.size == 1)
-}
-
-private suspend fun savedSeedProfileChecks(dispatcher: CoroutineDispatcher) {
-    fun seed(): SeedEntry = SeedEntry().also { entry ->
-        repeat(11) { entry.pushWord(0u) }
-        entry.pushWord(3u)
-        entry.finishWords()
+private fun legacySeedOnDemandProfilePayload(profile: WalletProfile): ByteArray {
+    val bytes = java.io.ByteArrayOutputStream()
+    java.io.DataOutputStream(bytes).use { out ->
+        out.writeInt(1)
+        out.writeLong(profile.profileId.mostSignificantBits)
+        out.writeLong(profile.profileId.leastSignificantBits)
+        out.writeUTF(profile.name)
+        out.writeUTF(profile.account.network.name)
+        out.writeUTF(profile.account.accountType.name)
+        out.writeUTF(profile.account.derivationPath)
+        out.writeUTF(profile.account.masterFingerprint)
+        out.writeUTF(profile.account.accountXpub)
+        out.writeUTF(profile.account.multisigDescriptor.orEmpty())
+        out.writeBoolean(false)
+        out.writeLong(profile.createdAt)
     }
-    val source = seed()
-    val fingerprint = source.choosePassphrase(byteArrayOf())
-    val original = source.confirm(fingerprint, AppNetwork.SIGNET, 0u)
-    val selection = WalletEnrollmentResult(original.confirmedProfileAccount(), WalletSignerBinding.SeedOnDemand)
-    original.endSession(); original.close(); source.close()
-    var exited = false
-    val host = SessionController(true, dispatcher, { exited = true })
-    suspend fun idle() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
-    val walletField = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
-    host.selectHomeNetwork(AppNetwork.SIGNET)
-    host.configureSelectedProfile(selection)
-    host.openSavedSeedProfile(); idle()
-    val wallet = checkNotNull(walletField.get(host) as? org.oms.signer.bindings.WalletSession)
-    check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.savedProfile)
-    check(host.state.value.wallet?.path == selection.account.derivationPath)
-    check(!wallet.hasActiveSeed())
-    host.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(
-        File("build/generated/binding-fixtures/single-sig-p2wpkh-3-ALL.psbt").readBytes()))
-    idle()
-    val review = checkNotNull(host.state.value.transaction.review)
-    host.confirmAndSign(review.sessionId, review.transactionId); idle()
-    check(host.state.value.page == HostPage.IMPORT && host.state.value.seedOnDemandSigning)
-    host.showSeedScanner(); host.acceptScannedSeed(seed())
-    host.choosePassphrase("different".encodeToByteArray()); idle()
-    check(host.state.value.error == HostError.WALLET_ACCOUNT_MISMATCH)
-    check(host.state.value.page == HostPage.PASSPHRASE_CHOICE && host.state.value.seedOnDemandSigning)
-    check(!wallet.hasActiveSeed())
-    host.retrySeedProfilePassphrase()
-    host.choosePassphrase(byteArrayOf()); idle()
-    check(host.state.value.page == HostPage.SIGNED_QR && host.state.value.transaction.signProgress?.completed == 3u)
-    check(!wallet.hasActiveSeed() && !host.state.value.seedOnDemandSigning)
-    host.finishTransaction(); idle()
-    host.showAccountSettings()
-    check(host.state.value.page == HostPage.WALLET)
-    host.endSession()
-    withTimeout(5000) { while (!exited) delay(1) }
+    return bytes.toByteArray()
 }
 
 fun main() = runBlocking {
-    savedSeedProfileChecks(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
     val file = ProfileFile()
     val crypto = ProfileCrypto()
     val auth = ProfileAuth()
@@ -249,19 +161,24 @@ fun main() = runBlocking {
     check(inspected.bind(multisig).validate(AppNetwork.SIGNET))
     check(!WalletEnrollmentResult(signet, card, initializedCard = true).validate(AppNetwork.BITCOIN))
     val enrollmentStorage = ProfileFile()
+    val enrollmentCrypto = ProfileCrypto()
     val enrollmentAuth = ProfileAuth()
     val enrollmentRegistry = WalletProfileStartup(WalletProfileRegistry(enrollmentStorage,
-        ProfileCrypto(), enrollmentAuth, { it == card }))
+        enrollmentCrypto, enrollmentAuth, { it == card }))
     enrollmentRegistry.checkPresence()
-    seedEnrollmentChecks(coroutineContext[ContinuationInterceptor] as CoroutineDispatcher,
-        inspected.descriptor, enrollmentRegistry)
-    check(enrollmentAuth.requested == 1)
+    enrollmentRegistry.enable()
     enrollmentRegistry.add(profile("主网", mainnet))
     enrollmentRegistry.add(first)
     enrollmentRegistry.add(multisig)
     check(enrollmentRegistry.state.value.profiles.filter { it.signerBinding == card }.map { it.account.network }.toSet() ==
         setOf(AppNetwork.BITCOIN, AppNetwork.SIGNET))
     check(enrollmentRegistry.state.value.profiles.count { it.signerBinding == card } == 3)
+    enrollmentStorage.bytes = enrollmentCrypto.seal(legacySeedOnDemandProfilePayload(first), false)
+    enrollmentRegistry.relock()
+    enrollmentRegistry.unlock()
+    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Failed)
+    enrollmentRegistry.rebuild()
+    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Open && enrollmentRegistry.state.value.profiles.isEmpty())
 
     val fresh = WalletProfileStartup(registry)
     fresh.checkPresence()

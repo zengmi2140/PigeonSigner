@@ -204,6 +204,13 @@ internal fun SessionController.registerCurrentCardIdentityImpl(label: String? = 
     }
 }
 
+private data class CardAccountChangeResult(
+    val snapshot: org.oms.signer.bindings.WalletSnapshot,
+    val address: String?,
+    val sessionPin: Boolean,
+    val xpub: String?,
+)
+
 internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, attemptToken: Long) {
     checkOwner()
     val cs = state.value.cardSession
@@ -229,18 +236,19 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                 val retained = cardSessionPinRetained(currentWallet)
                 updateCardSession { it.copy(sessionPin = retained) }
             },
-            then = {
-                if (!state.value.enrollingWallet && enrollmentPolicy == null) {
-                    consumePendingInitialPsbt()
-                }
-            },
+            then = {},
             work = {
             installCardTap(currentWallet, channel, pin)
             currentWallet.changeAccountType(target, requireNotNull(targetType))
             val snapshot = currentWallet.snapshot()
-            Triple(snapshot, if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u),
-                cardSessionPinRetained(currentWallet))
-        }) { (snapshot, address, sessionPin) ->
+            CardAccountChangeResult(
+                snapshot = snapshot,
+                address = if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u),
+                sessionPin = cardSessionPinRetained(currentWallet),
+                xpub = runCatching { currentWallet.exportAccount().xpub }.getOrNull(),
+            )
+        }) { result ->
+            val snapshot = result.snapshot
             if (!checkWalletNetwork(snapshot)) return@submitCardFlow
             transaction?.close()
             transaction = null
@@ -251,14 +259,15 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                 it.copy(
                     page = HostPage.WALLET,
                     cardSession = it.cardSession.copy(
-                        sessionPin = sessionPin,
+                        sessionPin = result.sessionPin,
                         targetAccount = null,
                         message = null,
                         waitingForTap = false,
                     ),
                     wallet = snapshot,
-                    receiveAddress = address,
+                    receiveAddress = result.address,
                     fingerprint = fingerprintHex(snapshot.fingerprint),
+                    walletXpub = result.xpub,
                     editingAccount = false,
                     transaction = TransactionUiState(),
                     accountExport = null,

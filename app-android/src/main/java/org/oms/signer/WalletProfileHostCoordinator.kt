@@ -38,7 +38,7 @@ internal class WalletProfileHostCoordinator(
     private val canAccessProfiles: () -> Boolean,
     private val isForegroundReady: () -> Boolean,
     private val authenticate: (title: String, description: String, onResult: (DeviceAuthResult) -> Unit) -> Unit,
-    private val onLaunchSavedWallet: (action: SessionAction, network: AppNetwork, selection: WalletEnrollmentResult, initialPsbt: ByteArray?) -> Unit,
+    private val onLaunchSavedWallet: (action: SessionAction, network: AppNetwork, selection: WalletEnrollmentResult) -> Unit,
     private val onNotice: (String) -> Unit,
 ) {
     private var walletProfileJob: Job? = null
@@ -111,15 +111,15 @@ internal class WalletProfileHostCoordinator(
         }
     }
 
-    fun launchSavedWallet(profile: WalletProfile, initialPsbt: ByteArray? = null) {
+    fun launchSavedWallet(profile: WalletProfile) {
         if (!canAccessProfiles() || profileEditBusy || walletProfileJob?.isActive == true ||
             startup.state.value.stage != WalletProfileStage.Open ||
             startup.state.value.profiles.singleOrNull { it.profileId == profile.profileId } != profile
         ) return
         val selection = WalletEnrollmentResult(profile.account, profile.signerBinding)
         if (!selection.validate(profile.account.network)) return
-        val binding = profile.signerBinding
-        if (binding is WalletSignerBinding.BoundCard &&
+        val binding = profile.signerBinding as? WalletSignerBinding.BoundCard ?: return
+        if (
             runCatching {
                 cardRegistry.readAll().none {
                     it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
@@ -131,10 +131,9 @@ internal class WalletProfileHostCoordinator(
         }
         profileEditError = null
         onLaunchSavedWallet(
-            if (binding is WalletSignerBinding.BoundCard) SessionAction.PROFILE_CARD else SessionAction.PROFILE_SEED,
+            SessionAction.PROFILE_CARD,
             profile.account.network,
             selection,
-            initialPsbt,
         )
     }
 

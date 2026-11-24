@@ -107,32 +107,24 @@ fun main() {
     check(cardEntryMessage(NfcAvailability.DISABLED, null) == "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时使用模式不受影响）。")
     check(cardEntryMessage(NfcAvailability.ENABLED, CardModel.SATOCHIP_V0_16) == null)
 
-    // Exit wording is decoupled by whether a mnemonic/seed is held in memory.
+    // Exit wording is decoupled by whether a mnemonic/seed is held in memory or temporary wallet is active.
     val seedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = false)))
-    check(seedWalletExit.kind == SessionExitKind.SEED_IN_MEMORY && seedWalletExit.topBarLabel == "清空并退出" &&
+    check(seedWalletExit.kind == SessionExitKind.SEED_IN_MEMORY && seedWalletExit.topBarLabel == "清空并离开" &&
+        seedWalletExit.sheetTitle == "清空并离开？" &&
         seedWalletExit.sheetBody.contains("清空内存中的助记词"))
     val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = true)))
-    check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "退出钱包" &&
+    check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "清空并离开" &&
+        cardWalletExit.sheetTitle == "清空并离开？" &&
         !cardWalletExit.sheetTitle.contains("清空内存") && !cardWalletExit.sheetBody.contains("清空内存") &&
-        cardWalletExit.sheetBody.contains("卡片内的钱包不受影响"))
+        cardWalletExit.sheetBody.contains("卡内的钱包与链上资金不受影响"))
+    val cardToolsExit = sessionExitCopy(HostState(page = HostPage.CARD_ACTIONS, cardSession = CardSessionUiState(cardMode = false)))
+    check(cardToolsExit.kind == SessionExitKind.CARD_SESSION && cardToolsExit.topBarLabel == "退出")
     val cardInitSetupExit = sessionExitCopy(HostState(page = HostPage.CARD_INIT, cardInit = CardInitView(stage = CardInitStage.PIN)))
-    check(cardInitSetupExit.kind == SessionExitKind.CARD_SESSION && cardInitSetupExit.topBarLabel == "退出钱包")
+    check(cardInitSetupExit.kind == SessionExitKind.CARD_SESSION && cardInitSetupExit.topBarLabel == "退出")
     val cardInitSeedExit = sessionExitCopy(HostState(page = HostPage.CARD_INIT, cardInit = CardInitView(stage = CardInitStage.BACKUP_WORDS)))
     check(cardInitSeedExit.kind == SessionExitKind.SEED_IN_MEMORY && cardInitSeedExit.topBarLabel == "清空并退出")
     val cardResetExit = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
     check(cardResetExit.kind == SessionExitKind.CARD_RESET && cardResetExit.sheetTitle == "停止重置卡片？")
-
-    // SeedOnDemand profile: public pages show "退出钱包" without claiming seed is in memory;
-    // secret-entry/signing pages show "清空并退出".
-    for (publicPage in listOf(HostPage.WALLET, HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.SIGNED_QR)) {
-        val exit = sessionExitCopy(HostState(page = publicPage, cardSession = CardSessionUiState(cardMode = false), savedProfile = true, seedOnDemandSigning = false))
-        check(exit.kind == SessionExitKind.PUBLIC_PROFILE && exit.topBarLabel == "退出钱包" &&
-            !exit.sheetBody.contains("清空内存") && exit.sheetBody.contains("钱包档案不受影响"))
-    }
-    for (secretPage in listOf(HostPage.IMPORT, HostPage.SEED_SCAN, HostPage.WORDS, HostPage.PASSPHRASE_CHOICE, HostPage.PASSPHRASE, HostPage.SIGNING)) {
-        val exit = sessionExitCopy(HostState(page = secretPage, cardSession = CardSessionUiState(cardMode = false), savedProfile = true, seedOnDemandSigning = true))
-        check(exit.kind == SessionExitKind.SEED_IN_MEMORY && exit.topBarLabel == "清空并退出")
-    }
 
     // Standardized terminology: registered cards & wallet fingerprint.
     check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("已登记卡片"))

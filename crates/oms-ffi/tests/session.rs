@@ -9,44 +9,6 @@ fn entry() -> std::sync::Arc<SeedEntry> {
 }
 
 #[test]
-fn saved_profile_seed_authorization_checks_the_complete_account() {
-    let original = entry();
-    original.finish_words().unwrap();
-    let fingerprint = original.choose_passphrase(vec![]).unwrap();
-    let wallet = original
-        .confirm(fingerprint, AppNetwork::Signet, 0)
-        .unwrap();
-    let account = wallet.confirmed_profile_account().unwrap();
-    wallet.end_session();
-
-    let matching = entry();
-    matching.finish_words().unwrap();
-    matching.choose_passphrase(vec![]).unwrap();
-    let wallet = matching.confirm_profile(account.clone()).unwrap();
-    assert_eq!(wallet.confirmed_profile_account().unwrap(), account);
-    wallet.end_session();
-
-    let other = entry();
-    other.finish_words().unwrap();
-    let fingerprint = other.choose_passphrase(b"other".to_vec()).unwrap();
-    let wallet = other.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
-    let other_xpub = wallet.confirmed_profile_account().unwrap().account_xpub;
-    wallet.end_session();
-    let mismatched = entry();
-    mismatched.finish_words().unwrap();
-    mismatched.choose_passphrase(vec![]).unwrap();
-    let profile = oms_ffi::PublicWalletAccount {
-        account_xpub: other_xpub,
-        ..account
-    };
-    assert!(matches!(
-        mismatched.confirm_profile(profile),
-        Err(SessionError::WalletAccountMismatch)
-    ));
-    assert!(matches!(mismatched.step(), Ok(oms_ffi::ImportStep::Ended)));
-}
-
-#[test]
 fn seed_establishes_the_selected_multisig_account_directly() {
     let seed = entry();
     seed.finish_words().unwrap();

@@ -263,10 +263,6 @@ internal class WordEntryControls(
             session.choosePassphrase(ByteArray(0))
         }
         ModeCard("输入密码短语（高级用户）", "使用已有或自定义的额外密码短语", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
-        if (state.seedOnDemandSigning) {
-            Spacer(Modifier.height(8.dp))
-            Quiet("重新输入助记词", enabled = !state.busy, onClick = session::reenterSeedProfileWords)
-        }
     }
 }
 

@@ -71,7 +71,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         ui.await { host.state.value.page == HostPage.HOME && ui.find(test.uiAutomation.rootInActiveWindow, "我的钱包") != null }
     }
     ui.seek("我的钱包")
-    ui.seek("扫一扫")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "扫一扫") == null)
     ui.seek("＋ 添加钱包")
     val cardToolsBounds = ui.onScreen("卡片工具，已登记卡片、初始化、PIN 管理、重置")
     val temporaryBounds = ui.onScreen("临时使用，助记词或贴卡")
@@ -85,16 +85,13 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    ui.click("扫一扫")
-    ui.seek("支持交易 PSBT、收款地址、多签配置或卡片身份迁移码，不会识别助记词。")
-    ui.click("返回")
     ui.click("＋ 添加钱包")
     val addCard = "从硬件签名卡添加，可直接贴卡；支持已有钱包和空白卡"
     ui.seek(addCard)
     if (!test.targetContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC)) {
         requireDisabled(addCard)
     }
-    ui.seek("从助记词或 SeedQR 添加，核对公开账户后清理助记词")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "从助记词或 SeedQR 添加，核对公开账户后清理助记词") == null)
     ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
     ui.seek("Signet 测试网")
     ui.seek("主网")
@@ -184,9 +181,9 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
     test.sendStatus(1,Bundle().apply{putString("word_layout","PASS: 12/24 grid scroll, stable visible keyboard and candidates, no instructional text; no mnemonic entered")})
     test.runOnMainSync{host.requestEnd()}
-    ui.seek("清空并退出？")
+    ui.seek("清空并离开？")
     UiSnapshots.capture(test,"31-end-session")
-    ui.click("清空并退出")
+    ui.click("清空并离开")
     android.os.SystemClock.sleep(15000)
     error("word layout process survived shutdown")
 }

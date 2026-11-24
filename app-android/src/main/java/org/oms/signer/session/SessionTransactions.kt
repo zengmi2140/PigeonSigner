@@ -55,7 +55,14 @@ internal fun SessionController.leaveScannerImpl() {
     }
     val page = when (state.value.page) {
         HostPage.SEED_SCAN -> HostPage.IMPORT
-        HostPage.PSBT_SCAN, HostPage.POLICY_SCAN -> HostPage.WALLET
+        HostPage.PSBT_SCAN -> {
+            if (state.value.savedProfile) {
+                endSession()
+                return
+            }
+            HostPage.WALLET
+        }
+        HostPage.POLICY_SCAN -> HostPage.WALLET
         HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
         HostPage.KEYCARD_SCAN -> keycardScanReturnPage
         else -> return
@@ -195,17 +202,45 @@ internal fun SessionController.returnToReviewImpl() {
 internal fun SessionController.discardTransactionImpl() {
     checkOwner()
     if (!available() || state.value.page !in listOf(HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR)) return
+    val returnToSavedWallet = state.value.savedProfile
     clearInputBuffers()
     submit(work = {
         entry?.endImport(); entry?.close(); entry = null
         val old = transaction; transaction = null
         try { old?.discardReview() } finally { old?.close() }
     }) {
+        if (returnToSavedWallet) {
+            endSession()
+        } else {
+            update {
+                it.copy(
+                    page = HostPage.WALLET,
+                    transaction = TransactionUiState(),
+                )
+            }
+        }
+    }
+}
+
+internal fun SessionController.abandonInterruptedTransactionImpl() {
+    checkOwner()
+    if (!available() || state.value.page != HostPage.INTERRUPTED) return
+    if (state.value.savedProfile) {
+        endSession()
+        return
+    }
+    submit(work = {
+        val currentWallet = wallet
+        val old = transaction
+        transaction = null
+        runCatching { currentWallet?.forgetCardSessionPin() }
+        try { old?.discardReview() } finally { old?.close() }
+    }) {
         update {
             it.copy(
                 page = HostPage.WALLET,
-                seedOnDemandSigning = false,
                 transaction = TransactionUiState(),
+                cardSession = it.cardSession.copy(sessionPin = false, message = null),
             )
         }
     }
@@ -238,122 +273,13 @@ internal fun SessionController.signTransaction(sessionId: ULong, transactionId: 
         beginCardSigning(shown, resume)
         return
     }
-    if (state.value.savedProfile) {
-        if (!resume) beginSeedProfileSigning(shown)
-        return
-    }
+    if (state.value.savedProfile) return
     val started = generation
     val observer = transactionObserver(shown, started)
     updateTransaction(page = HostPage.SIGNING) { it.copy(signProgress = null, signReason = null, signedPsbt = null) }
     submit(work = {
         runTransactionSigning(current, transactionId, resume, observer)
     }) { result -> applyTransactionSigningResult(result) }
-}
-
-private fun SessionController.beginSeedProfileSigning(review: ReviewSnapshot) {
-    val currentTransaction = transaction ?: return
-    clearInputBuffers()
-    submit(work = {
-        currentTransaction.confirm(review.transactionId)
-        entry?.endImport()
-        entry?.close()
-        entry = SeedEntry()
-    }) {
-        update {
-            it.copy(
-                page = HostPage.IMPORT,
-                seedOnDemandSigning = true,
-                seedDraft = it.seedDraft.copy(
-                    wordCount = 0,
-                    editingWord = null,
-                    pendingWordTarget = null,
-                    wordsRejected = false,
-                    prefixLength = 0,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                    passphraseLength = 0,
-                    passphraseReviewing = false,
-                    unicodeDigits = 0,
-                    passphraseUsed = false,
-                ),
-                transaction = it.transaction.copy(
-                    reviewConfirmed = false,
-                    signProgress = null,
-                    signReason = null,
-                    signedPsbt = null,
-                ),
-                error = null,
-            )
-        }
-    }
-}
-
-internal fun SessionController.retrySeedProfilePassphraseImpl() {
-    checkOwner()
-    if (!available() || !state.value.seedOnDemandSigning || state.value.error != HostError.WALLET_ACCOUNT_MISMATCH) return
-    clearInputBuffers()
-    update {
-        it.copy(
-            page = HostPage.PASSPHRASE_CHOICE,
-            seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0),
-            error = null,
-        )
-    }
-}
-
-internal fun SessionController.reenterSeedProfileWordsImpl() {
-    checkOwner()
-    if (!available() || !state.value.seedOnDemandSigning) return
-    clearInputBuffers()
-    submit(work = {
-        entry?.endImport()
-        entry?.close()
-        entry = SeedEntry()
-    }) {
-        update {
-            it.copy(
-                page = HostPage.IMPORT,
-                seedDraft = it.seedDraft.copy(
-                    wordCount = 0,
-                    editingWord = null,
-                    pendingWordTarget = null,
-                    wordsRejected = false,
-                    prefixLength = 0,
-                    inputRevision = it.seedDraft.inputRevision + 1,
-                    passphraseLength = 0,
-                    passphraseReviewing = false,
-                    unicodeDigits = 0,
-                    passphraseUsed = false,
-                ),
-                error = null,
-            )
-        }
-    }
-}
-
-internal fun SessionController.cancelSeedProfileSigningImpl() {
-    checkOwner()
-    if (!available() || !state.value.seedOnDemandSigning) return
-    val review = state.value.transaction.review
-    val currentTx = transaction
-    clearInputBuffers()
-    submit(work = {
-        entry?.endImport()
-        entry?.close()
-        entry = null
-        if (review != null) {
-            runCatching { currentTx?.cancelAuthorization(review.transactionId) }
-        }
-    }) {
-        update {
-            it.copy(
-                page = HostPage.REVIEW,
-                seedOnDemandSigning = false,
-                seedDraft = SeedDraftUiState(targetWords = it.seedDraft.targetWords, inputRevision = it.seedDraft.inputRevision),
-                transaction = it.transaction.copy(reviewConfirmed = false),
-                error = null,
-            )
-        }
-    }
 }
 
 private fun SessionController.beginCardSigning(review: ReviewSnapshot, resume: Boolean) {
@@ -518,13 +444,15 @@ internal fun SessionController.changeAccountImpl(
         requireNotNull(wallet).changeAccountType(account, accountType)
         val currentWallet = requireNotNull(wallet)
         val snapshot = currentWallet.snapshot()
-        Pair(snapshot, if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u))
+        val xpub = runCatching { currentWallet.exportAccount().xpub }.getOrNull()
+        Triple(snapshot, if (snapshot.descriptor.isEmpty()) null else currentWallet.address(AddressChain.RECEIVE, 0u), xpub)
     }) { result ->
         if (checkWalletNetwork(result.first)) update {
             it.copy(
                 page = HostPage.WALLET,
                 wallet = result.first,
                 receiveAddress = result.second,
+                walletXpub = result.third,
                 editingAccount = false,
                 transaction = TransactionUiState(),
                 accountExport = null,
@@ -552,6 +480,7 @@ internal fun SessionController.finishCardWalletFingerprint(temporary: Boolean) {
             page = HostPage.WALLET,
             wallet = snapshot,
             fingerprint = result.fingerprint,
+            walletXpub = result.reference?.xpub,
             cardSession = it.cardSession.copy(
                 cardMode = true,
                 sessionPin = cardSessionPinRetained(requireNotNull(wallet)),
@@ -572,8 +501,6 @@ internal fun SessionController.finishCardWalletFingerprint(temporary: Boolean) {
         }
     } else if (!temporary) {
         previewImportedEnrollmentPolicy()
-    } else if (enrollmentPolicy == null) {
-        consumePendingInitialPsbt()
     }
 }
 

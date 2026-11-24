@@ -18,7 +18,7 @@ internal data class WalletEnrollmentResult(
         account.accountXpub.length == 111 &&
         (account.multisigDescriptor?.length ?: 0) <= MAX_ENROLLMENT_POLICY &&
         (!initializedCard || binding is WalletSignerBinding.BoundCard && account.accountType == AccountType.P2WPKH) &&
-        (binding !is WalletSignerBinding.BoundCard ||
+        (binding is WalletSignerBinding.BoundCard &&
             binding.cardIdentityPublicKeyHex.matches(Regex("0[23][0-9a-fA-F]{64}"))) &&
         runCatching { PublicWallet.restore(account).use { } }.isSuccess
 }

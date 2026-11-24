@@ -133,10 +133,6 @@ internal fun SignerApp(
     profileEditError: String? = null,
     keycardRegistry: CardIdentityRegistry? = null,
     onSignProfile: (WalletProfile) -> Unit = {},
-    onSignProfileWithPsbt: (WalletProfile, ByteArray) -> Unit = { _, _ -> },
-    onStartTemporaryPsbt: (SessionAction, AppNetwork, ByteArray) -> Unit = { _, _, _ -> },
-    onStartCardBackupRecovery: (String) -> Unit = {},
-    onStartBlankCardInit: (AppNetwork) -> Unit = {},
     onRenameProfile: (UUID, String) -> Unit = { _, _ -> },
     onDeleteProfile: (UUID) -> Unit = {},
     onReplacePolicy: (UUID, String) -> Unit = { _, _ -> },
@@ -282,10 +278,17 @@ internal fun SignerApp(
     val workbenchHome = startWorkbenchSession != null && state.page == HostPage.HOME &&
         state.startupRiskAcknowledged && !gated && settingsPage == null &&
         walletProfileState?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled, WalletProfileStage.Temporary)
+    var workbenchChrome by remember { mutableStateOf(WorkbenchChrome()) }
+    LaunchedEffect(workbenchHome, pendingEnrollment) {
+        if (!workbenchHome) workbenchChrome = WorkbenchChrome()
+    }
     val profileGate = walletProfileState?.takeIf {
         state.page == HostPage.HOME && it.stage != WalletProfileStage.Disabled && it.stage != WalletProfileStage.Open
     }
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
+    val hideSavedProfileEnd = state.savedProfile && state.page in setOf(
+        HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
+    )
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = DeepInk, onPrimary = Color.White,
@@ -311,17 +314,28 @@ internal fun SignerApp(
                         }
                     }
                     val exitCopy = sessionExitCopy(state)
+                    val activeChrome = if (workbenchHome) workbenchChrome else null
                     TopBar(
-                        title = if (paused || gated || state.error != null) null else settingsPage?.title ?: barTitle(state, session.selectedCardModel),
+                        title = if (paused || gated || state.error != null) null else settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state, session.selectedCardModel),
                         showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
-                            (settingsPage != null || state.page in backPages || state.page == HostPage.CARD_INIT && initView?.stage in initBackStages),
+                            (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
+                                state.page in backPages ||
+                                    (state.page == HostPage.WALLET && !state.enrollingWallet) ||
+                                    state.page == HostPage.CARD_INIT && initView?.stage in initBackStages
+                                )),
                         connectivity = state.connectivity,
                         home = profileGate == null && settingsPage == null && state.page == HostPage.HOME &&
-                            !paused && !gated && state.error == null,
-                        showEnd = inSession && !paused,
+                            (activeChrome == null || !activeChrome.showBack) && !paused && !gated && state.error == null,
+                        showEnd = inSession && !paused && !hideSavedProfileEnd,
                         endLabel = exitCopy.topBarLabel,
                         busy = state.busy,
-                        onBack = { if (settingsPage != null) returnFromSettings() else back() },
+                        onBack = {
+                            when {
+                                settingsPage != null -> returnFromSettings()
+                                activeChrome != null -> activeChrome.onBack?.invoke()
+                                else -> back()
+                            }
+                        },
                         onEnd = session::requestEnd,
                         onInfo = { settingsPage = SettingsPage.ROOT },
                     )
@@ -346,17 +360,17 @@ internal fun SignerApp(
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                             workbenchHome && pendingEnrollment != null -> SaveWalletProfile(
                                 pendingEnrollment, cardRecords, enrollmentSaving, enrollmentSaveError,
-                                onSaveEnrollment, onCancelEnrollment,
+                                onSaveEnrollment, onCancelEnrollment, { workbenchChrome = it },
                             )
                             workbenchHome -> WalletWorkbench(
                                 walletProfileState?.profiles.orEmpty(), cardRecords,
                                 walletProfileState?.stage == WalletProfileStage.Temporary,
-                                nfcReader, nfcState.availability == NfcAvailability.ENABLED,
+                                nfcState.availability == NfcAvailability.ENABLED,
                                 visible && state.foreground && !sessionWaiting, cameraPermission, session,
                                 requireNotNull(startWorkbenchSession), { onWalletProfileAction(WalletProfileAction.ReturnToUnlock) },
                                 requestCamera, openSettings, onConfirmImportedEnrollment,
                                 profileEditBusy, profileEditError, onSignProfile, onRenameProfile, onDeleteProfile, onReplacePolicy,
-                                keycardRegistry, onSignProfileWithPsbt, onStartTemporaryPsbt, onStartCardBackupRecovery, onStartBlankCardInit,
+                                { workbenchChrome = it },
                             )
                             profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                                 WalletProfileGate(profileGate, onWalletProfileAction)
@@ -411,10 +425,6 @@ internal fun SignerApp(
                                 HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
                                 HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
                                 HostPage.FINGERPRINT -> FingerprintConfirm(state, session)
-                                HostPage.PROFILE_VERIFY -> Page(centerBody = true) {
-                                    Title("正在核对钱包账户")
-                                    Sub("请稍候。")
-                                }
                                 HostPage.ACCOUNT -> AccountScreen(state, session)
                                 HostPage.POLICY_REVIEW -> MultisigReviewScreen(state, session)
                                 HostPage.WALLET -> WalletScreen(state, session)

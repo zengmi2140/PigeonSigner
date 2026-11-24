@@ -118,18 +118,6 @@ class SessionController(
         update { it.copy(savedProfile = true) }
     }
 
-    internal fun configureInitialPsbt(bytes: ByteArray?) {
-        checkOwner()
-        pendingInitialPsbt = bytes?.takeIf { it.isNotEmpty() }?.copyOf()
-    }
-
-    internal fun consumePendingInitialPsbt(): Boolean {
-        val initial = pendingInitialPsbt ?: return false
-        pendingInitialPsbt = null
-        importTransaction(initial)
-        return true
-    }
-
     /** Opens a previously saved bound-card profile offline (zero card tap, zero PIN) straight to PSBT scan. */
     fun openSavedCardProfile() {
         checkOwner()
@@ -169,15 +157,14 @@ class SessionController(
                 opened.close()
                 throw failure
             }
-        }, then = { consumePendingInitialPsbt() }) { (opened, snapshot, address) ->
+        }, then = {}) { (opened, snapshot, address) ->
             if (!checkWalletNetwork(snapshot)) {
                 opened.close()
                 return@submit
             }
-            val hasInitialPsbt = pendingInitialPsbt != null
             wallet = opened
             update { it.copy(
-                page = if (hasInitialPsbt) HostPage.WALLET else HostPage.PSBT_SCAN,
+                page = HostPage.PSBT_SCAN,
                 wallet = snapshot,
                 fingerprint = fingerprintHex(snapshot.fingerprint),
                 receiveAddress = address,
@@ -198,58 +185,6 @@ class SessionController(
         }
     }
 
-    /** Opens a previously saved SeedOnDemand profile offline (zero mnemonic/seed) straight to PSBT scan. */
-    fun openSavedSeedProfile() {
-        checkOwner()
-        val profile = selectedProfile ?: return
-        if (profile.binding != WalletSignerBinding.SeedOnDemand) return
-        val current = state.value
-        if (!available() || !cameraPermissionGranted || !current.connectivity.offline ||
-            wallet != null || current.page != HostPage.HOME) return
-        if (!freezeNetwork()) return
-        nativeSessionStarted = true
-        submit(work = {
-            val opened = WalletSession.openSeedProfile(profile.account)
-            try {
-                val snapshot = opened.snapshot()
-                val address = if (snapshot.descriptor.isEmpty()) null else opened.address(AddressChain.RECEIVE, 0u)
-                Triple(opened, snapshot, address)
-            } catch (failure: Exception) {
-                opened.close()
-                throw failure
-            }
-        }, then = { consumePendingInitialPsbt() }) { (opened, snapshot, address) ->
-            if (!checkWalletNetwork(snapshot)) {
-                opened.close()
-                return@submit
-            }
-            val hasInitialPsbt = pendingInitialPsbt != null
-            wallet = opened
-            update { it.copy(
-                page = if (hasInitialPsbt) HostPage.WALLET else HostPage.PSBT_SCAN,
-                wallet = snapshot,
-                fingerprint = fingerprintHex(snapshot.fingerprint),
-                receiveAddress = address,
-                savedProfile = true,
-                seedOnDemandSigning = false,
-                cardSession = it.cardSession.copy(cardMode = false, identityKey = null),
-                scanError = null,
-                scanPercent = 0,
-                scanRevision = it.scanRevision + 1,
-                error = null,
-            ) }
-        }
-    }
-
-    internal fun beginSeedEnrollment() {
-        if (enrollmentPolicy != null) {
-            seedEnrollmentSelection = requireNotNull(enrollmentPolicy).accountNumber to AccountType.P2WSH
-            beginImport()
-        } else {
-            showAccountSelection(HostPage.IMPORT, SEED_ACCOUNT_TYPES)
-        }
-    }
-
     internal fun publishEnrollmentAccount(current: WalletSession): org.oms.signer.bindings.PublicWalletAccount? =
         if (state.value.enrollingWallet) {
             val snapshot = current.snapshot()
@@ -260,14 +195,36 @@ class SessionController(
     fun saveWalletEnrollment() {
         checkOwner()
         val current = state.value
-        if (!available() || !current.enrollingWallet || current.page != HostPage.WALLET) return
+        if (!available() || !current.enrollingWallet || !current.cardSession.cardMode || current.page != HostPage.WALLET) return
         val account = current.enrollmentAccount ?: return
-        val binding = if (current.cardSession.cardMode) WalletSignerBinding.BoundCard(
-            current.cardSession.identityKey ?: return, cardModel,
-        ) else WalletSignerBinding.SeedOnDemand
+        val identityKey = current.cardSession.identityKey ?: return
         if (account.network != sessionNetwork) return
-        confirmedEnrollment = WalletEnrollmentResult(account, binding)
+        confirmedEnrollment = WalletEnrollmentResult(
+            account,
+            WalletSignerBinding.BoundCard(identityKey, cardModel),
+        )
         endSession()
+    }
+
+    fun saveTemporaryCardToMyWallets() {
+        checkOwner()
+        val current = state.value
+        val currentWallet = wallet ?: return
+        val snapshot = current.wallet ?: return
+        val identityKey = current.cardSession.identityKey ?: return
+        if (!available() || current.savedProfile || current.enrollingWallet ||
+            !current.cardSession.cardMode || current.page != HostPage.WALLET ||
+            (snapshot.accountType.isMultisig && snapshot.descriptor.isEmpty())
+        ) return
+        submit(work = { currentWallet.confirmedProfileAccount() }) { account ->
+            if (account.network == sessionNetwork) {
+                confirmedEnrollment = WalletEnrollmentResult(
+                    account,
+                    WalletSignerBinding.BoundCard(identityKey, cardModel),
+                )
+                endSession()
+            }
+        }
     }
 
     fun keepWalletTemporary() {
@@ -285,7 +242,6 @@ class SessionController(
     }
 
     internal var sessionNetwork: AppNetwork? = null
-    internal var pendingInitialPsbt: ByteArray? = null
     internal var cameraPermissionGranted = true
     internal var generation = 0L
     internal var closing = false
@@ -472,8 +428,6 @@ class SessionController(
 
     fun showKeycardBackupScanner() = showKeycardBackupScannerImpl()
 
-    fun beginCardBackupRecovery(text: String) = beginCardBackupRecoveryImpl(text)
-
     fun scanBackupFromProbe() = scanBackupFromProbeImpl()
 
     fun confirmKeycardBackupSource(label: String? = null) = confirmKeycardBackupSourceImpl(label)
@@ -569,9 +523,7 @@ class SessionController(
     fun confirmAndSign(sessionId: ULong, transactionId: ULong) = confirmAndSignImpl(sessionId, transactionId)
     fun startSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId, transactionId, false)
     fun resumeSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId, transactionId, true)
-    fun retrySeedProfilePassphrase() = retrySeedProfilePassphraseImpl()
-    fun reenterSeedProfileWords() = reenterSeedProfileWordsImpl()
-    fun cancelSeedProfileSigning() = cancelSeedProfileSigningImpl()
+    fun abandonInterruptedTransaction() = abandonInterruptedTransactionImpl()
     fun finishTransaction() = finishTransactionImpl()
 
     fun showPassphraseEntry() = showPassphraseEntryImpl()
@@ -745,7 +697,6 @@ class SessionController(
             shownWords != null ||
             typedPassphrase != null ||
             prefix != null ||
-            current.seedOnDemandSigning ||
             temporarySeedWallet ||
             current.page in setOf(
                 HostPage.IMPORT,
@@ -754,7 +705,6 @@ class SessionController(
                 HostPage.PASSPHRASE_CHOICE,
                 HostPage.PASSPHRASE,
                 HostPage.FINGERPRINT,
-                HostPage.PROFILE_VERIFY,
                 HostPage.CARD_RESET,
             ) ||
             LifecycleTier.TIER_A_SEED in subflowTiers
@@ -984,7 +934,6 @@ class SessionController(
         val enrollment = confirmedEnrollment
         confirmedEnrollment = null
         enrollmentPolicy = null
-        pendingInitialPsbt = null
         seedEnrollmentSelection = null
         enrollmentCredentialTarget = null
         var preparationCleaned = runCatching(onSessionClosing).isSuccess
@@ -1109,17 +1058,7 @@ class SessionController(
                 if (!closing && generation == started) { success(result); next = then }
             } catch (failure: Exception) {
                 if (!closing && generation == started) {
-                    if (failure is SessionException.WalletAccountMismatch && state.value.seedOnDemandSigning) {
-                        clearInputBuffers()
-                        update { it.copy(page = HostPage.PASSPHRASE_CHOICE,
-                            seedDraft = it.seedDraft.copy(passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0),
-                            error = HostError.WALLET_ACCOUNT_MISMATCH) }
-                    } else if (failure is SessionException.WalletAccountMismatch && selectedProfile != null) {
-                        entry?.endImport(); entry?.close(); entry = SeedEntry()
-                        clearInputBuffers()
-                        update { it.copy(page = HostPage.IMPORT, seedDraft = it.seedDraft.copy(wordCount = 0), fingerprint = null,
-                            error = HostError.WALLET_ACCOUNT_MISMATCH) }
-                    } else update { it.copy(error = errorFor(failure)) }
+                    update { it.copy(error = errorFor(failure)) }
                 }
             } finally {
                 cleanup()

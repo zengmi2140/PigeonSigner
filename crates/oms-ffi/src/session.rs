@@ -106,55 +106,6 @@ impl SeedEntry {
             })),
         }))
     }
-
-    /// Binds the signer to the already confirmed complete public policy.
-    pub fn confirm_profile(
-        &self,
-        account: crate::PublicWalletAccount,
-    ) -> Result<Arc<WalletSession>, SessionError> {
-        let mut entry = self.lock()?;
-        let wallet = match crate::public_wallet::restore_current(&account) {
-            Ok(wallet) => wallet,
-            Err(error) => {
-                entry.close();
-                return Err(error);
-            }
-        };
-        let signer = entry
-            .confirm_fingerprint(wallet.master_fingerprint())
-            .map_err(|error| match error {
-                oms_signer_seed::ImportError::FingerprintMismatch => {
-                    SessionError::WalletAccountMismatch
-                }
-                other => other.into(),
-            })?;
-        if let Err(error) = wallet.verify_backend(&signer) {
-            signer.end_session();
-            return Err(match error {
-                oms_core::WalletError::BackendAccountMismatch
-                | oms_core::WalletError::FingerprintMismatch => SessionError::WalletAccountMismatch,
-                other => other.into(),
-            });
-        }
-        let account_types = account_types(&signer);
-        if !account_types.contains(&account.account_type) {
-            signer.end_session();
-            return Err(SessionError::InvalidAccount);
-        }
-        Ok(Arc::new(WalletSession {
-            id: crate::signing::next_session_id()?,
-            revision: std::sync::atomic::AtomicU64::new(0),
-            state: Mutex::new(Some(WalletState {
-                account_types,
-                backend: SessionBackend::Seed(Arc::new(signer)),
-                wallet,
-                active: None,
-                running: false,
-                profile_locked: false,
-                tx_guard: SessionTxGuard::new(),
-            })),
-        }))
-    }
     pub fn end_import(&self) {
         self.entry.lock().unwrap_or_else(|e| e.into_inner()).close();
     }
@@ -162,13 +113,6 @@ impl SeedEntry {
 impl SeedEntry {
     fn lock(&self) -> Result<MutexGuard<'_, SeedImport>, SessionError> {
         self.entry.lock().map_err(|_| SessionError::Internal)
-    }
-
-    pub(crate) fn build_signer_keeping_words(
-        &self,
-        passphrase: Passphrase,
-    ) -> Result<oms_signer_seed::SeedSigner, SessionError> {
-        Ok(self.lock()?.build_signer_keeping_words(passphrase)?)
     }
 }
 
@@ -234,40 +178,6 @@ impl WalletSession {
             state: Mutex::new(Some(WalletState {
                 account_types,
                 backend: SessionBackend::Card(CardBackend::locked(identity, None)),
-                wallet,
-                active: None,
-                running: false,
-                profile_locked: true,
-                tx_guard: SessionTxGuard::new(),
-            })),
-        }))
-    }
-
-    /// Opens a saved `SeedOnDemand` profile with no mnemonic or seed in memory.
-    /// Signing derives and verifies the account on demand, then wipes the seed immediately.
-    #[uniffi::constructor]
-    pub fn open_seed_profile(
-        account: crate::PublicWalletAccount,
-    ) -> Result<Arc<Self>, SessionError> {
-        let wallet = crate::public_wallet::restore_current(&account)?;
-        let account_types = vec![
-            AccountType::P2pkh,
-            AccountType::P2shP2wpkh,
-            AccountType::P2wpkh,
-            AccountType::P2tr,
-            AccountType::P2wsh,
-        ];
-        if !account_types.contains(&account.account_type) {
-            return Err(SessionError::InvalidAccount);
-        }
-        Ok(Arc::new(Self {
-            id: crate::signing::next_session_id()?,
-            revision: std::sync::atomic::AtomicU64::new(0),
-            state: Mutex::new(Some(WalletState {
-                account_types,
-                backend: SessionBackend::SeedOnDemand {
-                    active_signer: Mutex::new(None),
-                },
                 wallet,
                 active: None,
                 running: false,
@@ -361,7 +271,6 @@ impl WalletSession {
     }
 
     /// Whether a live seed signer is currently held in memory for this session.
-    /// Always `false` for `SeedOnDemand` profiles outside an in-flight signing call.
     pub fn has_active_seed(&self) -> Result<bool, SessionError> {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
@@ -684,8 +593,7 @@ impl WalletSession {
             let guard = self.state.lock().unwrap_or_else(|error| error.into_inner());
             guard.as_ref().and_then(|state| match &state.backend {
                 crate::backend::SessionBackend::Card(backend) => Some(Arc::clone(backend)),
-                crate::backend::SessionBackend::Seed(_)
-                | crate::backend::SessionBackend::SeedOnDemand { .. } => None,
+                crate::backend::SessionBackend::Seed(_) => None,
             })
         };
         if let Some(backend) = backend {

@@ -148,7 +148,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 UI settles the version on the first tap and rejects a later change")
         ui.click("结束会话")
         ui.await { host.state.value.endConfirmation }
-        ui.click("结束并返回")
+        ui.click("退出")
         SystemClock.sleep(15000)
         error("card init process survived shutdown")
     }
@@ -227,7 +227,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 page navigation scenario $scenario with scripted setup")
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
-    ui.click("结束并返回")
+    ui.click("清空并退出")
     SystemClock.sleep(15000)
     error("card init process survived shutdown")
 }
@@ -304,7 +304,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     writeSessionStatus(test, CARD_RESET_STATUS, "PASS: 0.16 single-tap reset navigation with scripted port")
     ui.click("结束会话")
     ui.await { host.state.value.endConfirmation }
-    ui.click("结束并返回")
+    ui.click("停止并返回")
     SystemClock.sleep(15000)
     error("reset process survived shutdown")
 }

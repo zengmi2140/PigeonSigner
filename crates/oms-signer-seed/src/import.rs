@@ -136,16 +136,6 @@ impl SeedImport {
         Ok(fingerprint)
     }
 
-    /// Derives a temporary signer while retaining the entered words so a profile
-    /// mismatch can retry passphrase entry without re-entering all words.
-    pub fn build_signer_keeping_words(
-        &self,
-        passphrase: Passphrase,
-    ) -> Result<SeedSigner, ImportError> {
-        self.require(ImportStage::AwaitingPassphrase)?;
-        Ok(SeedSigner::new(&self.words, passphrase)?)
-    }
-
     /// Consumes the entered backup for card initialization instead of seed signing.
     /// The import ends whether or not derivation succeeds.
     pub fn finish_card_initialization(

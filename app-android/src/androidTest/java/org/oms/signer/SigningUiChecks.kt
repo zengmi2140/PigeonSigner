@@ -131,6 +131,6 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     writeSessionStatus(test, SIGNING_STATUS, summary)
     ui.click("结束会话")
     ui.await{host.state.value.endConfirmation}
-    ui.click("结束并返回")
+    ui.click("清空并离开")
     SystemClock.sleep(15000);error("signing process survived shutdown")
 }

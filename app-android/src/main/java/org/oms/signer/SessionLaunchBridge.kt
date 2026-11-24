@@ -23,7 +23,6 @@ private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.CARD_PIN_MANAGE,
     SessionAction.KEYCARD_REGISTRY,
     SessionAction.KEYCARD_OTHER,
-    SessionAction.CARD_BACKUP_RECOVERY,
 )
 
 private val CARD_TOOLS_ACTIONS = setOf(
@@ -35,7 +34,6 @@ private val CARD_TOOLS_ACTIONS = setOf(
     SessionAction.KEYCARD_OTHER,
     SessionAction.KEYCARD_SETUP,
     SessionAction.KEYCARD_RESET,
-    SessionAction.CARD_BACKUP_RECOVERY,
 )
 
 internal fun isCardToolsAction(action: SessionAction): Boolean = action in CARD_TOOLS_ACTIONS
@@ -63,8 +61,6 @@ internal class PendingSessionLaunch(
     private val strictUtxo: Boolean,
     private var enrollmentPolicy: String?,
     private var selectedProfile: WalletEnrollmentResult?,
-    private var initialPsbt: ByteArray?,
-    private var cardBackupText: String?,
 ) {
     val hasPendingAction: Boolean get() = pendingAction != null
 
@@ -72,14 +68,12 @@ internal class PendingSessionLaunch(
         val action = pendingAction ?: return
         session.selectHomeNetwork(network)
         session.selectStrictFeeVerification(strictUtxo)
-        val backupPayload = cardBackupText
         try {
             session.configureEnrollment(
-                action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT,
+                action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT,
                 action == SessionAction.TEMP_CARD,
                 enrollmentPolicy,
             )
-            session.configureInitialPsbt(initialPsbt)
             selectedProfile?.let(session::configureSelectedProfile)
         } catch (_: Exception) {
             session.endSession(internalError = true)
@@ -87,13 +81,11 @@ internal class PendingSessionLaunch(
         } finally {
             enrollmentPolicy = null
             selectedProfile = null
-            initialPsbt = null
-            cardBackupText = null
         }
         val explicitModel = model
         if (action !in setOf(
-                SessionAction.IMPORT, SessionAction.ADD_SEED, SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT,
-                SessionAction.TEMP_CARD, SessionAction.PROFILE_SEED, SessionAction.PROFILE_CARD, SessionAction.CARD_BACKUP_RECOVERY,
+                SessionAction.IMPORT, SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT,
+                SessionAction.TEMP_CARD, SessionAction.PROFILE_CARD,
             )
         ) {
             session.restoreCardActions(
@@ -105,12 +97,9 @@ internal class PendingSessionLaunch(
         }
         when (action) {
             SessionAction.IMPORT -> session.beginImport()
-            SessionAction.PROFILE_SEED -> session.openSavedSeedProfile()
             SessionAction.PROFILE_CARD -> session.openSavedCardProfile()
-            SessionAction.ADD_SEED -> session.beginSeedEnrollment()
             SessionAction.CARD_SIGN, SessionAction.ADD_CARD, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)
             SessionAction.ADD_CARD_INIT -> session.beginAutoCardInit(wordList)
-            SessionAction.CARD_BACKUP_RECOVERY -> session.beginCardBackupRecovery(requireNotNull(backupPayload))
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
             else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()
@@ -151,7 +140,7 @@ internal fun registerSessionHandoff(
     val modelCode = extras.getInt(HANDOFF_MODEL, -1)
     val model = cardModelFromCode(modelCode)
     val autoCrossFamily = action in AUTO_CROSS_FAMILY_ACTIONS
-    val seedAction = action == SessionAction.IMPORT || action == SessionAction.ADD_SEED || action == SessionAction.PROFILE_SEED
+    val seedAction = action == SessionAction.IMPORT
     if (seedAction && modelCode != -1) return null
     if (!seedAction && !autoCrossFamily && model == null) return null
     if (modelCode != -1 && model == null) return null
@@ -176,7 +165,7 @@ internal fun registerSessionHandoff(
         return null
     }
     var enrollmentPolicy: String? = null
-    if (action == SessionAction.ADD_SEED || action == SessionAction.ADD_CARD) {
+    if (action == SessionAction.ADD_CARD) {
         try {
             enrollmentPolicy = readEnrollmentPolicy(parent)
         } catch (_: Exception) {
@@ -185,30 +174,12 @@ internal fun registerSessionHandoff(
         }
     }
     var selectedProfile: WalletEnrollmentResult? = null
-    if (action == SessionAction.PROFILE_SEED || action == SessionAction.PROFILE_CARD) {
+    if (action == SessionAction.PROFILE_CARD) {
         try {
             selectedProfile = readSelectedProfile(parent).also {
                 check(it.validate(network) && !it.initializedCard)
-                check((it.binding is WalletSignerBinding.BoundCard) == (action == SessionAction.PROFILE_CARD))
+                check(it.binding is WalletSignerBinding.BoundCard)
             }
-        } catch (_: Exception) {
-            runCatching { parent.unlinkToDeath(death, 0) }
-            return null
-        }
-    }
-    var initialPsbt: ByteArray? = null
-    if (action in setOf(SessionAction.PROFILE_SEED, SessionAction.PROFILE_CARD, SessionAction.TEMP_CARD, SessionAction.IMPORT)) {
-        try {
-            initialPsbt = readInitialPsbt(parent)
-        } catch (_: Exception) {
-            runCatching { parent.unlinkToDeath(death, 0) }
-            return null
-        }
-    }
-    var cardBackupText: String? = null
-    if (action == SessionAction.CARD_BACKUP_RECOVERY) {
-        try {
-            cardBackupText = checkNotNull(readCardBackupText(parent))
         } catch (_: Exception) {
             runCatching { parent.unlinkToDeath(death, 0) }
             return null
@@ -225,7 +196,5 @@ internal fun registerSessionHandoff(
         strictUtxo = strictUtxo,
         enrollmentPolicy = enrollmentPolicy,
         selectedProfile = selectedProfile,
-        initialPsbt = initialPsbt,
-        cardBackupText = cardBackupText,
     )
 }

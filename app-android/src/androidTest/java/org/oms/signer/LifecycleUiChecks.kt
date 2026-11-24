@@ -165,7 +165,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         if(operation=="sign-background")test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME)
         else {
             ui.await{host.state.value.endConfirmation}
-            ui.click("结束并返回")
+            ui.click("清空并离开")
         }
     } else if(operation=="kill") {
         if(phase==3) {
@@ -276,7 +276,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         try {
             ui.click("结束会话")
             ui.await{host.state.value.endConfirmation}
-            ui.seek("结束并返回")
+            ui.seek("清空并离开")
         } catch(failure:Exception) {
             test.sendStatus(1,Bundle().apply{putString("end_observation","foreground=${host.state.value.foreground}; page=${host.state.value.page}; endConfirmation=${host.state.value.endConfirmation}; focused=${current.get().hasWindowFocus()}; sameOwner=${current.get().session===host}; paused=${ui.find(test.uiAutomation.rootInActiveWindow,"会话已暂停")!=null}")})
             throw failure
@@ -289,7 +289,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ready()
         ui.click("结束会话")
         ui.await{host.state.value.endConfirmation}
-        ui.click("结束并返回")
+        ui.click("清空并离开")
     }
     SystemClock.sleep(15000)
     error("lifecycle process survived expected shutdown")

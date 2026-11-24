@@ -48,30 +48,36 @@ internal fun checkSessionHandoffBinder(): String {
             org.oms.signer.bindings.AppNetwork.SIGNET, org.oms.signer.bindings.AccountType.P2WPKH,
             "m/84h/1h/0h", "64D6B690",
             "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
-        org.oms.signer.session.WalletSignerBinding.SeedOnDemand,
+        org.oms.signer.session.WalletSignerBinding.BoundCard(
+            "02" + "11".repeat(32),
+            org.oms.signer.bindings.CardModel.SATOCHIP_V0_16,
+        ),
     )
-    val selected = SessionHandoff(handler, enrollmentAction = SessionAction.PROFILE_SEED, profile = profile, onDeath = {})
+    val selected = SessionHandoff(handler, enrollmentAction = SessionAction.PROFILE_CARD, profile = profile, onDeath = {})
     check(registerSession(selected, SessionLifetime(handler) {}))
     check(readSelectedProfile(selected) == profile)
     check(runCatching { readSelectedProfile(selected) }.isFailure)
-    check(readInitialPsbt(selected) == null)
-    check(runCatching { readInitialPsbt(selected) }.isFailure)
     selected.revoke()
 
-    val multiChunkPsbt = ByteArray(150 * 1024) { idx -> (idx % 251).toByte() }
-    val withPsbt = SessionHandoff(handler, enrollmentAction = SessionAction.PROFILE_CARD, profile = profile, initialPsbt = multiChunkPsbt, onDeath = {})
-    check(registerSession(withPsbt, SessionLifetime(handler) {}))
-    check(readSelectedProfile(withPsbt) == profile)
-    check(readInitialPsbt(withPsbt)?.contentEquals(multiChunkPsbt) == true)
-    check(runCatching { readInitialPsbt(withPsbt) }.isFailure)
-    withPsbt.revoke()
-
-    val backupText = "PIGEON-SC1:v1:example"
-    val backupGateway = SessionHandoff(handler, enrollmentAction = SessionAction.CARD_BACKUP_RECOVERY, cardBackupText = backupText, onDeath = {})
-    check(registerSession(backupGateway, SessionLifetime(handler) {}))
-    check(readCardBackupText(backupGateway) == backupText)
-    check(runCatching { readCardBackupText(backupGateway) }.isFailure)
-    backupGateway.revoke()
+    val tempEnroll = org.oms.signer.session.WalletEnrollmentResult(
+        profile.account,
+        profile.binding,
+        initializedCard = false,
+    )
+    val tempCard = SessionHandoff(handler, enrollmentAction = SessionAction.TEMP_CARD, onDeath = {})
+    check(registerSession(tempCard, SessionLifetime(handler) {}))
+    reportSessionResult(
+        tempCard,
+        cleaned = true,
+        model = org.oms.signer.bindings.CardModel.SATOCHIP_V0_16,
+        interrupted = false,
+        initializationFinished = false,
+        enrollment = tempEnroll,
+    )
+    val storedTemp = SessionHandoff::class.java.getDeclaredField("result").apply { isAccessible = true }
+        .get(tempCard) as? SessionResult
+    check(storedTemp?.enrollment == tempEnroll && storedTemp.cardModel == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    tempCard.revoke()
 
     val cardInitEnrollment = org.oms.signer.session.WalletEnrollmentResult(
         org.oms.signer.bindings.PublicWalletAccount(

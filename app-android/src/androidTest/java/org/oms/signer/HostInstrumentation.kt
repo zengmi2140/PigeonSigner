@@ -226,7 +226,7 @@ open class HostInstrumentation : Instrumentation() {
                 })
                 typedClick(current, "结束会话")
                 await { current.session.state.value.endConfirmation }
-                typedClick(current, "结束并返回")
+                typedClick(current, "清空并离开")
                 // The real controller must terminate this process, including instrumentation.
                 SystemClock.sleep(40000)
                 error("session process survived termination deadline")
@@ -238,7 +238,7 @@ open class HostInstrumentation : Instrumentation() {
                 })
                 if (mode == "exit") {
                     runOnMainSync { current.session.requestEnd() }
-                    click("结束并返回")
+                    click("清空并离开")
                 } else {
                     uiAutomation.injectInputEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_HOME), true)
                     uiAutomation.injectInputEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_HOME), true)

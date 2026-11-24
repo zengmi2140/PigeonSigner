@@ -116,7 +116,7 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     UiSnapshots.capture(test,"20B-receive-address")
     click("关闭")
     await {state().addressBook.qrIndex==null}
-    click("扫描核验地址")
+    click("扫码核验地址")
     await {state().page==HostPage.ADDRESS_SCAN}
     UiSnapshots.capture(test,"20A-address-scan")
     test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address("bitcoin:"+expected.change[2]+"?amount=0.01"))}

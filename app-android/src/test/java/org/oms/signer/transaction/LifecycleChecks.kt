@@ -54,11 +54,9 @@ fun main()=runBlocking {
         check(FfiConverterTypeTransactionObserver.handleMap.size==observers){"native signing observer retained after shutdown"}
     }
 
-    // Three-tier A/B/C lifecycle checks for a saved seed profile:
-    // Tier C (public PSBT_SCAN / REVIEW / SIGNED_QR) keeps state across background/foreground,
-    // while Tier A (active seed entry for signing) and broken offline gate end the session immediately.
+    // Verify BoundCard saved-profile Tier C public pages stay alive on background and close cleanly on exit/return.
     var savedExits = 0
-    val savedSeedAccount = run {
+    val savedCardAccount = run {
         val seedEntry = SeedEntry()
         try {
             val input = DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())
@@ -72,13 +70,20 @@ fun main()=runBlocking {
             seedEntry.close()
         }
     }
-    val profileController = SessionController(true, dispatcher, { savedExits++ })
+    val cardKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    val cardKey = cardKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val cardRegistry = org.oms.signer.session.CardIdentityRegistry(
+        org.oms.signer.session.MemoryRegistryFile(),
+        org.oms.signer.session.TestRegistryMacProvider(),
+    ).apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
+    val cardBinding = WalletSignerBinding.BoundCard(cardKeyHex, CardModel.SATOCHIP_V0_16)
+
+    // 1. Saved card profile Tier C PSBT_SCAN & REVIEW survive background, then REVIEW discard exits cleanly.
+    val profileController = SessionController(true, dispatcher, { savedExits++ }, keycardRegistry = cardRegistry)
     suspend fun waitProfile() = withTimeout(10000) { while (profileController.state.value.busy) delay(1) }
     profileController.selectHomeNetwork(AppNetwork.SIGNET)
-    profileController.configureSelectedProfile(
-        WalletEnrollmentResult(savedSeedAccount, WalletSignerBinding.SeedOnDemand),
-    )
-    profileController.openSavedSeedProfile(); waitProfile()
+    profileController.configureSelectedProfile(WalletEnrollmentResult(savedCardAccount, cardBinding))
+    profileController.openSavedCardProfile(); waitProfile()
     check(profileController.state.value.page == HostPage.PSBT_SCAN &&
         profileController.currentLifecycleTier() == LifecycleTier.TIER_C_PUBLIC)
     profileController.background()
@@ -92,13 +97,21 @@ fun main()=runBlocking {
     check(savedExits == 0 && profileController.state.value.page == HostPage.REVIEW &&
         profileController.state.value.transaction.review?.transactionId == savedReview.transactionId)
     profileController.foreground()
-    profileController.confirmAndSign(savedReview.sessionId, savedReview.transactionId); waitProfile()
-    check(profileController.state.value.page == HostPage.IMPORT &&
-        profileController.state.value.seedOnDemandSigning &&
-        profileController.currentLifecycleTier() == LifecycleTier.TIER_A_SEED)
-    profileController.background()
+    profileController.discardTransaction()
     withTimeout(5000) { while (savedExits == 0) delay(1) }
     check(profileController.state.value.page == HostPage.ENDED)
+
+    // 2. Saved card profile leaveScanner from PSBT_SCAN exits cleanly back to caller.
+    var scanLeaveExits = 0
+    val scanLeave = SessionController(true, dispatcher, { scanLeaveExits++ }, keycardRegistry = cardRegistry)
+    scanLeave.selectHomeNetwork(AppNetwork.SIGNET)
+    scanLeave.configureSelectedProfile(WalletEnrollmentResult(savedCardAccount, cardBinding))
+    scanLeave.openSavedCardProfile()
+    withTimeout(10000) { while (scanLeave.state.value.busy) delay(1) }
+    check(scanLeave.state.value.page == HostPage.PSBT_SCAN)
+    scanLeave.leaveScanner()
+    withTimeout(5000) { while (scanLeaveExits == 0) delay(1) }
+    check(scanLeave.state.value.page == HostPage.ENDED)
 
     println("PASS: QR/observer release; import/scan/review/export focus loss irreversibly ends, late approval discarded")
 }

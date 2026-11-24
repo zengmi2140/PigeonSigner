@@ -58,7 +58,7 @@ enum class HostPage {
     KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS,
     CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET,
     IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR,
-    ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED, PROFILE_VERIFY,
+    ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED,
 }
 
 internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
@@ -169,7 +169,6 @@ data class HostState(
     val enrollingWallet: Boolean = false,
     val temporaryCard: Boolean = false,
     val savedProfile: Boolean = false,
-    val seedOnDemandSigning: Boolean = false,
     val enrollmentAccount: PublicWalletAccount? = null,
     val strictFeeVerification: Boolean = false,
     val busy: Boolean = false,
@@ -184,6 +183,7 @@ data class HostState(
     val editingAccount: Boolean = false,
     val accountSelection: AccountSelection? = null,
     val receiveAddress: String? = null,
+    val walletXpub: String? = null,
     val multisigPreview: MultisigPreview? = null,
     val accountExport: AccountExportView? = null,
     /** The reset entry opens the read-only identification with only the reset branch. */

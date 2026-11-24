@@ -368,10 +368,6 @@ internal fun SessionController.clearInputBuffers(): Boolean {
 internal fun SessionController.cancelEmptyImportImpl() {
     checkOwner()
     if (state.value.page != HostPage.IMPORT) return
-    if (state.value.seedOnDemandSigning) {
-        cancelSeedProfileSigning()
-        return
-    }
     if (state.value.seedDraft.wordCount != 0) return
     submit(work = {
         entry?.endImport()
@@ -432,23 +428,17 @@ internal fun SessionController.finishWordsImpl() = submit(work = { requireEntry(
 }
 
 internal fun SessionController.choosePassphraseImpl(bytes: ByteArray) {
-    if (state.value.seedOnDemandSigning) {
-        signSavedSeedTransaction(bytes)
-        return
-    }
     submit(cleanup = { bytes.fill(0) }, work = {
         requireEntry().choosePassphraseClearing(bytes)
     }, then = {
-        val profile = selectedProfile
-        if (profile != null) establishSeedProfile(profile)
-        else seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
+        seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
     }) { publicFingerprint ->
         clearInputBuffers()
         fingerprint = publicFingerprint
         val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
         update {
             it.copy(
-                page = if (selectedProfile == null) HostPage.FINGERPRINT else HostPage.PROFILE_VERIFY,
+                page = HostPage.FINGERPRINT,
                 fingerprint = text,
                 seedDraft = it.seedDraft.copy(
                     passphraseUsed = bytes.isNotEmpty(),
@@ -461,74 +451,19 @@ internal fun SessionController.choosePassphraseImpl(bytes: ByteArray) {
     }
 }
 
-private fun SessionController.signSavedSeedTransaction(bytes: ByteArray) {
-    try { checkOwner() } catch (failure: Exception) { bytes.fill(0); throw failure }
-    val review = state.value.transaction.review
-    val currentTransaction = transaction
-    val currentEntry = entry
-    if (!available() || !state.value.seedOnDemandSigning || review == null ||
-        currentTransaction == null || currentEntry == null) {
-        bytes.fill(0)
-        return
-    }
-    val passphraseUsed = bytes.isNotEmpty()
-    clearInputBuffers()
-    val started = generation
-    val observer = transactionObserver(review, started)
-    update {
-        it.copy(
-            page = HostPage.SIGNING,
-            seedDraft = it.seedDraft.copy(
-                passphraseUsed = passphraseUsed,
-                passphraseLength = 0,
-                passphraseReviewing = false,
-                unicodeDigits = 0,
-            ),
-            transaction = it.transaction.copy(signProgress = null, signReason = null, signedPsbt = null),
-            error = null,
-        )
-    }
-    submit(cleanup = { bytes.fill(0) }, work = {
-        val status = currentTransaction.signWithSeed(review.transactionId, currentEntry, bytes, observer)
-        val signed = if (status.state == SignState.EXPORT) currentTransaction.signedPsbt() else null
-        status to signed
-    }) { result ->
-        entry?.endImport()
-        entry?.close()
-        entry = null
-        update { it.copy(seedOnDemandSigning = false) }
-        applyTransactionSigningResult(result)
-    }
-}
-
-private fun SessionController.establishSeedProfile(profile: WalletEnrollmentResult) {
-    submit(work = {
-        val established = requireEntry().confirmProfile(profile.account)
-        wallet = established
-        entry?.close()
-        entry = null
-        val snapshot = established.snapshot()
-        Pair(snapshot, established.address(AddressChain.RECEIVE, 0u))
-    }, then = ::showPsbtScanner) { (snapshot, address) ->
-        if (checkWalletNetwork(snapshot)) update {
-            it.copy(
-                page = HostPage.WALLET,
-                wallet = snapshot,
-                fingerprint = profile.account.masterFingerprint,
-                receiveAddress = address,
-                seedDraft = it.seedDraft.copy(wordCount = 0),
-                cardSession = it.cardSession.copy(cardMode = false, identityKey = null),
-            )
-        }
-    }
-}
-
 internal fun SessionController.confirmFingerprintImpl() {
     checkOwner()
     if (!available() || state.value.page != HostPage.FINGERPRINT) return
     if (requireSessionNetwork() == null) return
     showAccountSelection(HostPage.FINGERPRINT, SessionController.SEED_ACCOUNT_TYPES)
 }
+
+private data class EstablishedSeedWallet(
+    val snapshot: org.oms.signer.bindings.WalletSnapshot,
+    val receiveAddress: String?,
+    val enrollment: org.oms.signer.bindings.PublicWalletAccount?,
+    val xpub: String?,
+)
 
 internal fun SessionController.establishSeedWallet(account: UInt, type: AccountType) {
     val network = requireSessionNetwork() ?: return
@@ -538,22 +473,26 @@ internal fun SessionController.establishSeedWallet(account: UInt, type: AccountT
         entry?.close()
         entry = null
         val snapshot = established.snapshot()
-        Triple(snapshot, if (snapshot.descriptor.isEmpty()) null else established.address(AddressChain.RECEIVE, 0u),
-            publishEnrollmentAccount(established))
+        EstablishedSeedWallet(
+            snapshot = snapshot,
+            receiveAddress = if (snapshot.descriptor.isEmpty()) null else established.address(AddressChain.RECEIVE, 0u),
+            enrollment = publishEnrollmentAccount(established),
+            xpub = runCatching { established.exportAccount().xpub }.getOrNull(),
+        )
     }, then = {
         previewImportedEnrollmentPolicy()
-        if (enrollmentPolicy == null) consumePendingInitialPsbt()
-    }) { (snapshot, address, enrollment) ->
-        if (checkWalletNetwork(snapshot)) {
+    }) { result ->
+        if (checkWalletNetwork(result.snapshot)) {
             update {
                 it.copy(
                     page = HostPage.WALLET,
                     accountSelection = null,
-                    wallet = snapshot,
-                    receiveAddress = address,
+                    wallet = result.snapshot,
+                    receiveAddress = result.receiveAddress,
+                    walletXpub = result.xpub,
                     seedDraft = it.seedDraft.copy(wordCount = 0),
                     cardSession = it.cardSession.copy(cardMode = false, identityKey = null),
-                    enrollmentAccount = enrollment,
+                    enrollmentAccount = result.enrollment,
                 )
             }
         }

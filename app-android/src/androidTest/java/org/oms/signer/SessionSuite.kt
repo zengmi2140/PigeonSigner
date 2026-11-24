@@ -256,7 +256,7 @@ internal fun finishKeycardSuite(test: Instrumentation, activity: MainActivity, s
     val ui = UiActions(test)
     ui.click("结束会话")
     ui.await { activity.session.state.value.endConfirmation }
-    ui.click("结束并返回")
+    ui.click(org.oms.signer.session.sessionExitCopy(activity.session.state.value).confirmLabel)
     SystemClock.sleep(15000)
     error("$ready session process survived shutdown")
 }

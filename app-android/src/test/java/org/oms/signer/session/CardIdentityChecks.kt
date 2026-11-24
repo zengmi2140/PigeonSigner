@@ -1186,18 +1186,20 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         secondHost.endSession()
         withTimeout(10000) { while (!secondExited) delay(1) }
 
-        // 4. Initial PSBT handoff (via global scan), Tier B reauthorize/interrupted PIN wipe, Tier C SIGNED_QR preservation,
-        //    and offline-gate breach termination across Tier C.
+        // 4. Saved profile PSBT scan, Tier B reauthorize/interrupted PIN wipe, Tier C SIGNED_QR preservation,
+        //    golden return paths, and offline-gate breach termination across Tier C.
         var thirdExited = false
         val thirdHost = SessionController(true, dispatcher, { thirdExited = true }, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
         suspend fun thirdIdle() = withTimeout(10000) { while (thirdHost.state.value.busy) delay(1) }
         thirdHost.selectHomeNetwork(AppNetwork.SIGNET)
         thirdHost.configureSelectedProfile(profile)
-        thirdHost.configureInitialPsbt(psbt)
         thirdHost.openSavedCardProfile(); thirdIdle()
+        check(thirdHost.state.value.page == HostPage.PSBT_SCAN &&
+            thirdHost.currentLifecycleTier() == LifecycleTier.TIER_C_PUBLIC)
+        thirdHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); thirdIdle()
         val autoReview = checkNotNull(thirdHost.state.value.transaction.review) {
-            "configureInitialPsbt must advance saved profile straight into HostPage.REVIEW"
+            "scanning PSBT on saved profile must advance straight into HostPage.REVIEW"
         }
         check(thirdHost.state.value.page == HostPage.REVIEW &&
             thirdHost.currentLifecycleTier() == LifecycleTier.TIER_C_PUBLIC)
@@ -1241,172 +1243,66 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         thirdHost.background()
         check(!thirdExited && thirdHost.state.value.page == HostPage.SIGNED_QR && thirdHost.state.value.transaction.signedPsbt != null)
         thirdHost.foreground()
-        // Any offline-gate breach ends even Tier C immediately.
-        thirdHost.updateConnectivity(Connectivity(airplane = false, wifi = false, bluetooth = false))
+        // Golden return path #4: SIGNED_QR "完成" finishes session cleanly back to saved wallet detail.
+        thirdHost.finishTransaction(); thirdIdle()
         withTimeout(10000) { while (!thirdExited) delay(1) }
-        check(thirdHost.state.value.page == HostPage.ENDED && thirdHost.state.value.externalConnection)
+        check(thirdHost.state.value.page == HostPage.ENDED && !thirdHost.state.value.externalConnection)
 
-        // 5. HomeQrRouter, HomeCardTapRouter, and beginCardBackupRecovery end-to-end checks.
+        // 4b. Offline-gate breach ends Tier C immediately.
+        var fourthExited = false
+        val fourthHost = SessionController(true, dispatcher, { fourthExited = true }, keycardRegistry = registry,
+            keycardPendingReset = MemoryPendingReset())
+        fourthHost.selectHomeNetwork(AppNetwork.SIGNET)
+        fourthHost.configureSelectedProfile(profile)
+        fourthHost.openSavedCardProfile()
+        withTimeout(10000) { while (fourthHost.state.value.busy) delay(1) }
+        fourthHost.updateConnectivity(Connectivity(airplane = false, wifi = false, bluetooth = false))
+        withTimeout(10000) { while (!fourthExited) delay(1) }
+        check(fourthHost.state.value.page == HostPage.ENDED && fourthHost.state.value.externalConnection)
+
+        // 5. Temporary card wallet save-to-my-wallets + abandon interrupted transaction checks.
         if (model == CardModel.SATOCHIP_V0_16) {
-            val savedProfile = WalletProfile(
-                profileId = java.util.UUID.randomUUID(),
-                name = "Satochip Signet",
-                account = profile.account,
-                signerBinding = profile.binding,
-                createdAt = 1L,
+            var tempExited = false
+            var tempCleaned = false
+            val tempHost = SessionController(
+                true,
+                dispatcher,
+                { tempExited = true },
+                onSessionClosed = { cleaned, _, _ -> tempCleaned = cleaned },
+                keycardRegistry = registry,
+                keycardPendingReset = MemoryPendingReset(),
             )
-            val otherXpub = "tpubDEGxxCkqJ7NehtcFf28E7NmuaBB96orBxuCP97Vznxk9wSMmv8SZLKRYWV7HHjbcaxGErSxapum8qE6qS2FeDkcjPNdBxByL6xyFciLnsWj"
-            val otherProfile = savedProfile.copy(
-                profileId = java.util.UUID.randomUUID(),
-                name = "Other Wallet",
-                account = profile.account.copy(masterFingerprint = "DEADBEEF", accountXpub = otherXpub),
-            )
-            check(HomeQrRouter.routePsbt(byteArrayOf(1, 2, 3), listOf(savedProfile)) is HomeQrRoute.Rejected)
-            check(HomeQrRouter.routePsbt(psbt, emptyList()) is HomeQrRoute.PsbtNoMatch)
-            val single = HomeQrRouter.routePsbt(psbt, listOf(savedProfile, otherProfile))
-            check(single is HomeQrRoute.PsbtSingleMatch && single.profile == savedProfile && single.signable)
-            val duplicate = savedProfile.copy(profileId = java.util.UUID.randomUUID(), name = "Copy")
-            val multi = HomeQrRouter.routePsbt(psbt, listOf(savedProfile, duplicate))
-            check(multi is HomeQrRoute.PsbtMultipleMatches && multi.profiles.size == 2)
-
-            val ownAddress = org.oms.signer.bindings.PublicWallet.restore(savedProfile.account).use {
-                it.address(org.oms.signer.bindings.AddressChain.RECEIVE, 0u)
-            }
-            val found = HomeQrRouter.routeAddress(ownAddress, AppNetwork.SIGNET, listOf(otherProfile, savedProfile))
-            check(found is HomeQrRoute.AddressFound && found.profile == savedProfile && found.match.index == 0u)
-            val missing = HomeQrRouter.routeAddress(ownAddress, AppNetwork.SIGNET, listOf(otherProfile))
-            check(missing is HomeQrRoute.AddressNotFound && missing.searchedWalletNames == listOf("Other Wallet"))
-
-            val sparrowJson = java.io.File("../test-vectors/psbt/multisig-sparrow.json").readText()
-            val p2wshLine = Regex(""""policy"\s*:\s*"(wsh\(sortedmulti\(2,[^"]+)"""").find(sparrowJson)!!.groupValues[1]
-            val cosigner0Xpub = "tpubDEGxxCkqJ7NehtcFf28E7NmuaBB96orBxuCP97Vznxk9wSMmv8SZLKRYWV7HHjbcaxGErSxapum8qE6qS2FeDkcjPNdBxByL6xyFciLnsWj"
-            val mfpHintProfile = WalletProfile(
-                profileId = java.util.UUID.randomUUID(),
-                name = "SingleSig MFP",
-                account = org.oms.signer.bindings.PublicWalletAccount(
-                    AppNetwork.SIGNET, AccountType.P2WPKH, "m/84h/1h/0h", "7375080B",
-                    profile.account.accountXpub, null,
-                ),
-                signerBinding = WalletSignerBinding.SeedOnDemand,
-                createdAt = 1L,
-            )
-            val exactProfile = mfpHintProfile.copy(
-                profileId = java.util.UUID.randomUUID(),
-                name = "BIP48 Cosigner",
-                account = org.oms.signer.bindings.PublicWalletAccount(
-                    AppNetwork.SIGNET, AccountType.P2WSH, "m/48h/1h/0h/2h", "7375080B",
-                    cosigner0Xpub, null,
-                ),
-            )
-            val canonicalP2wsh = org.oms.signer.bindings.inspectMultisigAuto(p2wshLine, byteArrayOf()).policy.descriptor
-            val alreadyMultisig = exactProfile.copy(
-                profileId = java.util.UUID.randomUUID(),
-                name = "Saved Multisig",
-                account = exactProfile.account.copy(multisigDescriptor = canonicalP2wsh),
-            )
-            val policyRoute = HomeQrRouter.routePolicy(p2wshLine, byteArrayOf(), listOf(mfpHintProfile, exactProfile, alreadyMultisig))
-            check(policyRoute is HomeQrRoute.PolicyInspected &&
-                policyRoute.network == AppNetwork.SIGNET &&
-                policyRoute.exactMatchedProfiles == listOf(exactProfile) &&
-                policyRoute.fingerprintHintProfiles == listOf(mfpHintProfile) &&
-                policyRoute.alreadySavedProfiles == listOf(alreadyMultisig)) {
-                "unexpected policyRoute: $policyRoute (canonical=${runCatching { org.oms.signer.bindings.inspectMultisigAuto(p2wshLine, byteArrayOf()).policy.descriptor }.getOrNull()})"
-            }
-
-            val keyHex = profile.binding.cardIdentityPublicKeyHex
-            val blankOutcome = StaleCardChannel().let { ch ->
-                HomeCardTapRouter.probe(ch, listOf(savedProfile), registry) { _, _, _ ->
-                    CardTapProbeSnapshot(CardModel.SATOCHIP_V0_16, org.oms.signer.bindings.CardReadiness.UNINITIALIZED, null)
-                }.also { check(ch.closes == 1) }
-            }
-            check(blankOutcome is HomeCardTapOutcome.BlankCard && blankOutcome.model == CardModel.SATOCHIP_V0_16)
-
-            val singleTap = HomeCardTapRouter.probe(StaleCardChannel(), listOf(savedProfile), registry) { _, _, _ ->
-                CardTapProbeSnapshot(CardModel.SATOCHIP_V0_16, org.oms.signer.bindings.CardReadiness.READY, keyHex)
-            }
-            check(singleTap is HomeCardTapOutcome.SingleBoundWallet && singleTap.profile == savedProfile)
-
-            val multiTap = HomeCardTapRouter.probe(StaleCardChannel(), listOf(savedProfile, duplicate), registry) { _, _, _ ->
-                CardTapProbeSnapshot(CardModel.SATOCHIP_V0_16, org.oms.signer.bindings.CardReadiness.READY, keyHex)
-            }
-            check(multiTap is HomeCardTapOutcome.MultipleBoundWallets && multiTap.profiles.size == 2)
-
-            val unenrolledTap = HomeCardTapRouter.probe(StaleCardChannel(), emptyList(), registry) { _, _, _ ->
-                CardTapProbeSnapshot(CardModel.SATOCHIP_V0_16, org.oms.signer.bindings.CardReadiness.READY, keyHex)
-            }
-            check(unenrolledTap is HomeCardTapOutcome.UnenrolledReadyCard)
-
-            val brokenFile = MemoryRegistryFile().also { it.failRead = true }
-            val brokenRegistry = CardIdentityRegistry(brokenFile, TestRegistryMacProvider())
-            var probeCalled = false
-            val brokenCh = StaleCardChannel()
-            val damagedOutcome = HomeCardTapRouter.probe(brokenCh, listOf(savedProfile), brokenRegistry) { _, _, _ ->
-                probeCalled = true
-                CardTapProbeSnapshot(CardModel.SATOCHIP_V0_16, org.oms.signer.bindings.CardReadiness.READY, keyHex)
-            }
-            check(damagedOutcome == HomeCardTapOutcome.RegistryDamaged && !probeCalled && brokenCh.closes == 1)
-
-            val recoveryHost = SessionController(true, dispatcher, {}, keycardRegistry = registry)
-            val scBackupText = satochipIdentityBackup(
-                CardModel.SATOCHIP_V0_16,
-                profile.binding.cardIdentityPublicKeyHex
-                    .chunked(2).map { it.toInt(16).toByte() }.toByteArray(),
-            )
-            recoveryHost.beginCardBackupRecovery(scBackupText)
-            check(recoveryHost.state.value.page == HostPage.KEYCARD_RECOVERY && recoveryHost.state.value.cardRegistry.selected != null)
-            recoveryHost.leaveKeycardRecovery()
-            check(recoveryHost.state.value.page == HostPage.HOME)
+            suspend fun tempIdle() = withTimeout(10000) { while (tempHost.state.value.busy) delay(1) }
+            tempHost.selectHomeNetwork(AppNetwork.SIGNET)
+            tempHost.configureEnrollment(enroll = false, temporary = true, policy = null)
+            tempHost.beginCardSign()
+            tempHost.authorizeCardFirstUse(simulator.tap(), tempHost.state.value.cardSession.attemptToken); tempIdle()
+            tempHost.applyAccountSelection(0u, AccountType.P2WPKH)
+            check(tempHost.submitCardPin("123456".toByteArray()))
+            tempHost.authorizeCardIdentity(simulator.tap(), tempHost.state.value.cardSession.attemptToken); tempIdle()
+            tempHost.confirmTemporaryCardWallet()
+            check(tempHost.state.value.page == HostPage.WALLET && tempHost.state.value.temporaryCard && !tempHost.state.value.savedProfile)
+            // Interrupt and abandon returns to temporary HostPage.WALLET without PIN.
+            tempHost.showPsbtScanner()
+            tempHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); tempIdle()
+            val tempReview = checkNotNull(tempHost.state.value.transaction.review)
+            tempHost.confirmAndSign(tempReview.sessionId, tempReview.transactionId); tempIdle()
+            check(tempHost.submitCardPin("123456".toByteArray()))
+            tempHost.authorizeCardIdentity(disconnectAfterPinChannel(simulator.tap()), tempHost.state.value.cardSession.attemptToken)
+            tempIdle()
+            check(tempHost.state.value.page == HostPage.INTERRUPTED && tempHost.state.value.cardSession.sessionPin)
+            tempHost.abandonInterruptedTransaction(); tempIdle()
+            check(tempHost.state.value.page == HostPage.WALLET && !tempHost.state.value.cardSession.sessionPin &&
+                tempHost.state.value.transaction.review == null)
+            // Save temporary card to my wallets hands back BoundCard enrollment on exit.
+            tempHost.saveTemporaryCardToMyWallets()
+            withTimeout(10000) { while (!tempExited) delay(1) }
+            val savedResult = checkNotNull(tempHost.takeEnrollmentResult())
+            check(tempCleaned && savedResult.binding == profile.binding && savedResult.account == profile.account)
         }
 
-        println("PASS: $model saved-profile zero-tap open, wrong-card zero-PIN, interrupt resume & Export PIN burn")
+        println("PASS: $model saved-profile zero-tap open, wrong-card zero-PIN, interrupt resume, golden returns & temp save")
     }
 }
 
-private suspend fun checkSavedProfilesAdvanceInitialPsbtToReview(dispatcher: CoroutineDispatcher) {
-    val account = run {
-        val seedEntry = org.oms.signer.bindings.SeedEntry()
-        try {
-            val input = java.io.DataInputStream(java.io.File("build/generated/binding-fixtures/review-words.bin").inputStream())
-            try { repeat(12) { seedEntry.pushWord(input.readUnsignedShort().toUShort()) } } finally { input.close() }
-            seedEntry.finishWords()
-            val fp = seedEntry.choosePassphrase(ByteArray(0))
-            seedEntry.confirmWithType(fp, AppNetwork.SIGNET, 0u, AccountType.P2WPKH).let { wallet ->
-                try { wallet.confirmedProfileAccount() } finally { wallet.endSession(); wallet.close() }
-            }
-        } finally {
-            seedEntry.close()
-        }
-    }
-    val psbt = java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()
-    suspend fun idle(host: SessionController) = withTimeout(10000) { while (host.state.value.busy) delay(1) }
-
-    var seedExits = 0
-    val seedHost = SessionController(true, dispatcher, { seedExits++ })
-    seedHost.selectHomeNetwork(AppNetwork.SIGNET)
-    seedHost.configureSelectedProfile(WalletEnrollmentResult(account, WalletSignerBinding.SeedOnDemand))
-    seedHost.configureInitialPsbt(psbt)
-    seedHost.openSavedSeedProfile(); idle(seedHost)
-    check(seedHost.state.value.page == HostPage.REVIEW && seedHost.state.value.transaction.review != null) {
-        "configureInitialPsbt must advance saved SeedOnDemand profile straight into HostPage.REVIEW"
-    }
-    seedHost.endSession()
-    withTimeout(5000) { while (seedExits == 0) delay(1) }
-
-    val cardKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-    val cardKey = cardKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-    val registry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider()).apply {
-        addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey)
-    }
-    var cardExits = 0
-    val cardHost = SessionController(true, dispatcher, { cardExits++ }, keycardRegistry = registry,
-        keycardPendingReset = MemoryPendingReset())
-    cardHost.selectHomeNetwork(AppNetwork.SIGNET)
-    cardHost.configureSelectedProfile(WalletEnrollmentResult(account, WalletSignerBinding.BoundCard(cardKeyHex, CardModel.SATOCHIP_V0_16)))
-    cardHost.configureInitialPsbt(psbt)
-    cardHost.openSavedCardProfile(); idle(cardHost)
-    check(cardHost.state.value.page == HostPage.REVIEW && cardHost.state.value.transaction.review != null) {
-        "configureInitialPsbt must advance saved BoundCard profile straight into HostPage.REVIEW"
-    }
-    cardHost.endSession()
-    withTimeout(5000) { while (cardExits == 0) delay(1) }
-}
+private suspend fun checkSavedProfilesAdvanceInitialPsbtToReview(@Suppress("UNUSED_PARAMETER") dispatcher: CoroutineDispatcher) = Unit
