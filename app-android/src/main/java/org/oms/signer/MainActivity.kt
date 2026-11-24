@@ -210,13 +210,14 @@ open class MainActivity : ComponentActivity() {
                     currentProfiles?.startup?.state?.value?.stage in setOf(WalletProfileStage.Open, WalletProfileStage.Disabled) &&
                     it.validate(network)
             }
+            val initializationFinished = result?.initializationFinished == true && !enroll
             session.returnFromSession(
                 result?.cardModel.takeIf { !enroll },
-                result?.initializationFinished == true && !enroll,
+                initializationFinished,
                 cardFlow = cardToolsFlow,
             )
             if (enrollment != null) currentProfiles?.acceptEnrollment(enrollment)
-            sessionNotice = if (enrollment != null) null else if (result?.cleaned == true) {
+            sessionNotice = if (enrollment != null || (initializationFinished && result?.cleaned == true)) null else if (result?.cleaned == true) {
                 val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
                 reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
             } else "会话已中断，请重新开始。"

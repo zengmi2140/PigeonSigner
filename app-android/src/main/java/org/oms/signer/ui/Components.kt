@@ -31,8 +31,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,43 +78,46 @@ private val ContentGap = 14.dp
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val scroll = LocalPageScroll.current
+    val latestFoot by rememberUpdatedState(foot)
+    val movableFoot = remember {
+        movableContentOf<ColumnScope> { scope ->
+            with(scope) { latestFoot() }
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(PaperColor)) {
         val compact = maxHeight < compactHeight
         CompositionLocalProvider(LocalViewport provides maxHeight) {
             Column(Modifier.fillMaxSize()) {
                 if (head != null) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), content = head)
-                if (compact) {
-                    Column(
-                        Modifier
-                            .weight(1f).fillMaxWidth()
-                            .verticalScroll(scroll).then(bodyModifier)
-                            .padding(horizontal = 24.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(spacing),
-                    ) {
-                        body()
-                        Spacer(Modifier.height(4.dp))
-                        foot()
-                    }
-                } else {
-                    Column(Modifier.weight(1f).fillMaxWidth()) {
-                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                            CompositionLocalProvider(LocalViewport provides maxHeight) {
-                                Column(
-                                    Modifier.fillMaxSize().verticalScroll(scroll).then(bodyModifier)
-                                        .padding(horizontal = 24.dp, vertical = 12.dp),
-                                    verticalArrangement = if (centerBody) Arrangement.Center else Arrangement.spacedBy(spacing),
-                                    content = body,
-                                )
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    // Keep body() in one structural slot so IME height changes never dispose focused inputs.
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        CompositionLocalProvider(LocalViewport provides maxHeight) {
+                            Column(
+                                Modifier.fillMaxSize().verticalScroll(scroll).then(bodyModifier)
+                                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                                verticalArrangement = if (centerBody && !compact) Arrangement.Center else Arrangement.spacedBy(spacing),
+                            ) {
+                                body()
+                                if (compact) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        movableFoot(this)
+                                    }
+                                }
                             }
                         }
+                    }
+                    if (!compact) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
                                 .background(PaperColor)
                                 .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
-                            content = foot,
-                        )
+                        ) {
+                            movableFoot(this)
+                        }
                     }
                 }
             }
