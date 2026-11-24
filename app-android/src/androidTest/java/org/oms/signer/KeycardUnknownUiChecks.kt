@@ -40,8 +40,8 @@ internal fun keycardUnknownSession(test: Instrumentation) {
             canAcceptRisk = true,
         ),
     ), "keycard-unknown-risk") {
-        ui.seek("未保存的卡片")
-        ui.seek("卡片识别码")
+        ui.seek("确认这是你的卡片")
+        ui.seek("查看卡片技术详情 ⌄")
         ui.seek("确认是我的卡，继续")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     }
@@ -71,11 +71,10 @@ internal fun keycardUnknownSession(test: Instrumentation) {
             canRegisterOnFingerprint = true,
         ),
     ), "keycard-unknown-wallet") {
-        ui.seek("继续使用此钱包")
-        ui.seek("确认指纹无误，保存为本机常用卡")
+        ui.seek("进入临时钱包")
         ui.seek("账户 xpub")
         ui.seek("收款地址 0")
-        ui.seek("现在可以移开卡片。若暂无独立备份也可继续，但应用不会将此卡标记为已绑定。")
+        ui.seek("现在可以移开卡片。确认一致后点击下方按钮继续；若不一致，请取消。")
     }
     publishKeycardSuite(test, KEYCARD_UNKNOWN_STATUS, "keycardunknown",
         "PASS: Keycard first tap, risk disclosure and independent wallet reference UI")

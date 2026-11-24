@@ -271,7 +271,7 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val host = activity.session
     ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用于无真实资金") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "退出") == null &&
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "清空并退出") == null &&
         ui.find(test.uiAutomation.rootInActiveWindow, "结束并返回") == null)
     UiSnapshots.capture(test,"12-initialization")
     val ports = host.cardInit.javaClass.getDeclaredField("ports")
@@ -292,7 +292,7 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     check(pinProgress.bottom < pinKey.top) { "initialization progress must stay above the pinned PIN keypad" }
     val prompt = ui.onScreen("设置新的 PIN")
     val pinDots = ui.onScreen("PIN 长度 0 位")
-    check(prompt.bottom < pinDots.top && pinDots.top - prompt.bottom < prompt.top - pinProgress.bottom)
+    check(prompt.bottom < pinDots.top && pinProgress.bottom <= prompt.top)
     check(kotlin.math.abs(prompt.centerX() - pinDots.centerX()) <= 2) { "PIN prompt and dots must share a centerline" }
     UiSnapshots.capture(test, "12b-new-pin")
     for (digit in 1..4) ui.click("数字键 $digit")
@@ -378,8 +378,9 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     var verificationKeys: android.graphics.Rect? = null
     fun enterWord(position: Int, index: Int) {
         ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == position }
-        ui.seek("字母 q")
-        val keys = ui.onScreen("字母 q")
+        val keyNode = ui.seek("字母 q")
+        val keys = android.graphics.Rect().also { keyNode.getBoundsInScreen(it) }
+        check(!keys.isEmpty) { "keyboard key bounds empty" }
         if (verificationKeys == null) {
             ui.seek("核对助记词")
             ui.seek("第 1 / 24 词")

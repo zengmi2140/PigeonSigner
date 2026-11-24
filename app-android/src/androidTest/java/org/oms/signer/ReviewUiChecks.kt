@@ -65,7 +65,7 @@ fun checkReviewUi(test: Instrumentation) {
                             ui.seek(destination.address[destination.address.length-1].toString())
                             ui.click("返回交易审核");ui.await{host.state.value.page==HostPage.REVIEW}
                             test.waitForIdleSync()
-                            ui.await { ui.find(test.uiAutomation.rootInActiveWindow, destination.address) != null }
+                            ui.seek(destination.address)
                             // The same address text also exists in the detail sheet, so compare visibility and the
                             // gate instead of one node's bounds; the review page itself is not re-scrolled.
                             check(host.state.value.transaction.review?.transactionId == review.transactionId) {

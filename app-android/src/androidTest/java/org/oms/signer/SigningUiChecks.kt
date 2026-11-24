@@ -56,7 +56,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
         ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"电脑扫不出？调节二维码密度与速度 ⌄")!=null}
         ui.onScreen("签名交易二维码")
         ui.click("电脑扫不出？调节二维码密度与速度 ⌄")
-        ui.await{ui.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null}
+        ui.seek("暂停播放")
         ui.onScreen("暂停播放");ui.onScreen("快 · 200 ms")
         val progress=checkNotNull(host.state.value.transaction.signProgress)
         check(progress.completed==progress.total && progress.total.toInt()==if(multi)2 else 1)

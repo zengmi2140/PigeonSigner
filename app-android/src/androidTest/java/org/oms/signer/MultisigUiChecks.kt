@@ -44,7 +44,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("扫描交易")
     ui.seek("尚未导入多签配置")
     UiSnapshots.capture(test, "issue70-risk-confirmation")
-    ui.click("导入多签配置")
+    ui.click("导入描述符")
     check(host.state.value.page == HostPage.POLICY_SCAN)
     test.runOnMainSync { host.leaveScanner() }
     ui.click("扫描交易")
