@@ -53,14 +53,14 @@ internal fun SessionController.endAtCardActionsImpl() {
     endSession()
 }
 
-internal fun SessionController.finishCardInitImpl() {
+internal fun SessionController.finishCardInitImpl(saveToWallets: Boolean = true) {
     checkOwner()
     val current = state.value
     if (!available() || current.page != HostPage.CARD_INIT || !current.connectivity.offline) return
     val flow = activeCardInit ?: return
     if (flow.current.stage != CardInitStage.RESULT ||
         flow.current.outcome != org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED) return
-    if (current.enrollingWallet) {
+    if (saveToWallets) {
         val account = flow.current.account ?: return
         val identity = if (cardModel == CardModel.KEYCARD4) cardInitTrusted.takeIf { it.size == 33 }?.let(::authentikeyHex)
             else flow.verifiedSatochipIdentity()
@@ -217,15 +217,44 @@ private fun SessionController.routeManagementIdentification(
             val kcState = info.keycardState
             when (action) {
                 CardEntryAction.SIGN -> beginKeycardSign()
-                CardEntryAction.INIT, CardEntryAction.RESET -> {
+                CardEntryAction.RESET -> {
                     clearInputBuffers()
                     update {
                         it.copy(
                             page = HostPage.KEYCARD_MANAGE, keycardManage = null,
-                            keycardResetIntent = action == CardEntryAction.RESET, error = null,
+                            keycardResetIntent = true, error = null,
                         )
                     }
                     if (kcState != null) keycardManage.startWithState(kcState) else keycardManage.start()
+                }
+                CardEntryAction.INIT -> {
+                    clearInputBuffers()
+                    val pendingReset = kcState != null &&
+                        runCatching { requireNotNull(keycardPendingReset).read()?.contentEquals(kcState.identityPublicKey) == true }
+                            .getOrDefault(false)
+                    when {
+                        kcState == null || pendingReset || kcState.hasWallet -> {
+                            update {
+                                it.copy(
+                                    page = HostPage.KEYCARD_MANAGE, keycardManage = null,
+                                    keycardResetIntent = false, error = null,
+                                )
+                            }
+                            if (kcState != null) keycardManage.startWithState(kcState) else keycardManage.start()
+                        }
+                        !kcState.hasIdentity -> {
+                            update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                            beginKeycardSetup()
+                        }
+                        !kcState.pinSet -> {
+                            update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                            startKeycardCredentials(kcState.identityPublicKey)
+                        }
+                        else -> {
+                            update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                            startKeycardWallet(kcState.identityPublicKey, pendingInitWords)
+                        }
+                    }
                 }
             }
         }

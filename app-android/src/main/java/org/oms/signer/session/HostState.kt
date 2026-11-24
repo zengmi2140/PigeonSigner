@@ -55,7 +55,7 @@ data class BlankCardGuide(
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage {
     HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS,
-    KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_BACKUP, KEYCARD_SCAN, KEYCARD_RECOVERY, KEYCARD_SETUP, KEYCARD_CREDENTIALS,
+    KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_SETUP, KEYCARD_CREDENTIALS,
     CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET,
     IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR,
     ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED,
@@ -153,7 +153,6 @@ data class CardSessionUiState(
     val matchedRecord: CardIdentityRecord? = null,
     val pinAllowed: Boolean = false,
     val canAcceptRisk: Boolean = false,
-    val recovering: Boolean = false,
     /** Identity-management verification: one probe, no confirmation, no PIN. */
     val verifyOnly: Boolean = false,
 )
@@ -161,11 +160,7 @@ data class CardSessionUiState(
 data class CardRegistryUiState(
     val records: List<CardIdentityRecord> = emptyList(),
     val selected: CardIdentityRecord? = null,
-    val recoveryLabel: String = "",
-    val backupText: String? = null,
     val error: String? = null,
-    val damaged: Boolean = false,
-    val resetConfirmation: Boolean = false,
 )
 
 data class HostState(

@@ -24,38 +24,12 @@ pub struct SatochipRegistration {
     pub identity_public_key: Vec<u8>,
 }
 
-/// Decoded Satochip public identity backup.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct SatochipIdentityBackup {
-    pub model: CardModel,
-    pub identity_public_key: Vec<u8>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SatochipIdentityStatus {
     Registered,
     UnregisteredV0_16,
     UnregisteredV0_12,
     Mismatch,
-}
-
-#[uniffi::export]
-pub fn satochip_identity_backup(model: CardModel, key: Vec<u8>) -> Result<String, SessionError> {
-    let profile = backend_profile(model).map_err(|_| SessionError::InvalidCardIdentity)?;
-    oms_signer_satochip::encode_identity_backup(profile, &key)
-        .map_err(|_| SessionError::InvalidCardIdentity)
-}
-
-#[uniffi::export]
-pub fn parse_satochip_identity_backup(
-    text: String,
-) -> Result<SatochipIdentityBackup, SessionError> {
-    let (profile, key) = oms_signer_satochip::parse_identity_backup(&text)
-        .map_err(|_| SessionError::InvalidCardIdentity)?;
-    Ok(SatochipIdentityBackup {
-        model: model_from_profile(profile),
-        identity_public_key: key.to_vec(),
-    })
 }
 
 pub(crate) fn parse_registered_entries(
@@ -143,47 +117,6 @@ impl SatochipIdentityProbe {
             )
             .map_err(map_card_error)?;
             Ok(Arc::new(Self::from_probe_outcome(outcome, false)))
-        })();
-        SignerCardChannel::close(channel.as_ref());
-        result
-    }
-
-    /// Verifies without PIN that the presented card matches an imported
-    /// `PIGEON-SC1:` backup before saving it into the device registry.
-    #[uniffi::constructor]
-    pub fn verify_backup_match(
-        channel: Arc<CardChannelAdapter>,
-        model: CardModel,
-        expected_identity: Vec<u8>,
-    ) -> Result<Arc<Self>, SessionError> {
-        let result = (|| {
-            let profile =
-                backend_profile(model).map_err(|_| SessionError::CardUnsupportedVersion)?;
-            let key = <[u8; 33]>::try_from(expected_identity.as_slice())
-                .map_err(|_| SessionError::InvalidCardIdentity)?;
-            oms_signer_satochip::encode_identity_backup(profile, &key)
-                .map_err(|_| SessionError::InvalidCardIdentity)?;
-            let outcome = oms_signer_satochip::probe_card_identity(
-                channel.as_ref(),
-                Some(profile),
-                &[(profile, key)],
-            )
-            .map_err(map_card_error)?;
-            let status = match outcome {
-                SatochipProbeOutcome::Matched { .. } => SatochipIdentityStatus::Registered,
-                _ => SatochipIdentityStatus::Mismatch,
-            };
-            Ok(Arc::new(Self {
-                model,
-                status,
-                identity_key: match outcome {
-                    SatochipProbeOutcome::UnregisteredV0_16 { authentikey } => Some(authentikey),
-                    SatochipProbeOutcome::Matched { authentikey, .. } => Some(authentikey),
-                    SatochipProbeOutcome::UnregisteredV0_12 => None,
-                },
-                deadline: Instant::now() + PROBE_LIFETIME,
-                state: Mutex::new(ProbeState::Done),
-            }))
         })();
         SignerCardChannel::close(channel.as_ref());
         result

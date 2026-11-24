@@ -2,7 +2,7 @@ package org.oms.signer
 
 import android.app.Instrumentation
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.parseKeycardIdentityBackup
+import org.oms.signer.bindings.validateCardIdentityKey
 import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.HostPage
@@ -11,8 +11,8 @@ import org.oms.signer.session.CardIdentityRecordSource
 import org.oms.signer.session.KeycardSetupStage
 import org.oms.signer.session.KeycardSetupView
 
-private const val SETUP_BACKUP =
-    "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f"
+private const val SETUP_KEY_HEX =
+    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
 /** Public UI and scripted refusal only; never connects to a physical card. */
 fun checkKeycardSetupUi(test: Instrumentation): String {
@@ -20,7 +20,10 @@ fun checkKeycardSetupUi(test: Instrumentation): String {
     val testDirectory = java.io.File.createTempFile("keycard-journal-", "", context.cacheDir)
     check(testDirectory.delete() && testDirectory.mkdir())
     try {
-        val key = parseKeycardIdentityBackup(SETUP_BACKUP)
+        val key = ByteArray(SETUP_KEY_HEX.length / 2) { index ->
+            SETUP_KEY_HEX.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+        validateCardIdentityKey(key)
         val certificate = java.util.Arrays.copyOf(key, key.size + 65)
         val journal = AndroidKeycardSetupJournal(testDirectory)
         val registry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), journal)
@@ -66,7 +69,7 @@ internal fun keycardSetupSession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(
         stage = KeycardSetupStage.REVIEW, oldSettings = true)), "keycard-setup-old-settings") {
         ui.seek("卡片报告已有 PIN 或钱包。新身份已经写入；此步骤没有修改旧设置。请确认这是你的卡，并用独立备份核对钱包。")
-        ui.seek("确认登记身份")
+        ui.seek("确认记住这张卡")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(
         stage = KeycardSetupStage.PENDING)), "keycard-setup-pending") {
@@ -74,11 +77,9 @@ internal fun keycardSetupSession(test: Instrumentation) {
         ui.seek("贴卡只读核对")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(
-        stage = KeycardSetupStage.SUCCESS,
-        backupText = SETUP_BACKUP)),
-        "keycard-setup-backup") {
-        ui.seek("卡片身份备份二维码")
-        ui.seek("结束会话")
+        stage = KeycardSetupStage.SUCCESS)), "keycard-setup-success") {
+        ui.seek("卡片身份已保存到本机「我的卡片」。")
+        ui.seek("完成")
     }
     finishKeycardSuite(test, activity, KEYCARD_SETUP_STATUS, "keycardsetup",
         "PASS: identity risk and one-tap refusal UI; no physical NFC")

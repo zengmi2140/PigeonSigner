@@ -58,7 +58,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         val ui = UiActions(test)
         ui.await { host.state.value.page == HostPage.CARD_PIN_MANAGE && host.state.value.cardPinManage != null }
         ui.seek("贴卡识别卡片与 PIN 状态")
-        ui.seek("自动识别 Satochip 0.12 / 0.16 或 Keycard 4.0，并匹配本机已登记卡片；不会发送任何 PIN 或 PUK。")
+        ui.seek("自动识别 Satochip 0.12 / 0.16 或 Keycard 4.0，并匹配本机「我的卡片」；不会发送任何 PIN 或 PUK。")
         UiSnapshots.capture(test, "160-card-pin-management")
         writeSessionStatus(test, statusFile, "PASS: focused 160 card UI")
         SystemClock.sleep(500)

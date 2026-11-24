@@ -19,8 +19,6 @@ import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.KeycardCredentialStatus
 import org.oms.signer.bindings.KeycardSetupStatus
 import org.oms.signer.bindings.SessionException
-import org.oms.signer.bindings.keycardIdentityBackup
-import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.ui.sourceLabel
 import org.oms.signer.ui.sourceListLabel
 import java.io.File
@@ -626,20 +624,16 @@ fun main() = runBlocking {
     val file = MemoryRegistryFile()
     val mac = TestRegistryMacProvider()
     val registry = CardIdentityRegistry(file, mac)
-    val backup = "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f"
-    val key = org.oms.signer.bindings.parseKeycardIdentityBackup(backup)
+    val key = hex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+    org.oms.signer.bindings.validateCardIdentityKey(key)
     check(registry.read().isEmpty())
     registry.addFromBackup(key)
     check(registry.read().single().key.contentEquals(key))
     check(runCatching { registry.addFromBackup(key) }.isFailure)
 
     // Unified Satochip registration alongside Keycard in the same authenticated store
-    val scKey = org.oms.signer.bindings.parseSatochipIdentityBackup(
-        org.oms.signer.bindings.satochipIdentityBackup(
-            CardModel.SATOCHIP_V0_16,
-            hex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5"),
-        )
-    ).identityPublicKey
+    val scKey = hex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
+    org.oms.signer.bindings.validateCardIdentityKey(scKey)
     check(runCatching {
         registry.addSatochipConfirmed(
             CardModel.SATOCHIP_V0_16,
@@ -652,15 +646,15 @@ fun main() = runBlocking {
     check(registry.read().single().key.contentEquals(key))
     check(registry.readFor(CardModel.SATOCHIP_V0_12).single().source == CardIdentityRecordSource.FIRST_USE_CONFIRMED)
     check(registry.readFor(CardModel.SATOCHIP_V0_16).single().source == CardIdentityRecordSource.NFC_SETUP)
-    check(CardIdentityRecord(key, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceLabel() == "本机 NFC 明文写入")
-    check(CardIdentityRecord(key, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceListLabel() == "本机 NFC 明文写入")
-    check(CardIdentityRecord(scKey, CardIdentityRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16).sourceLabel() == "本机 NFC 初始化")
-    check(CardIdentityRecord(key, CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4).sourceLabel() == "独立可信备份")
-    check(CardIdentityRecord(key, CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4).sourceListLabel() == "来自独立备份")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceLabel() == "本机 NFC 写入")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4).sourceListLabel() == "本机写入")
+    check(CardIdentityRecord(scKey, CardIdentityRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16).sourceLabel() == "本机初始化")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4).sourceLabel() == "历史导入记录")
+    check(CardIdentityRecord(key, CardIdentityRecordSource.BACKUP, CardModel.KEYCARD4).sourceListLabel() == "历史导入")
     check(registry.readSatochip().size == 2)
     registry.addFirstUseConfirmed(CardModel.KEYCARD4, scKey)
     check(registry.read().any { it.key.contentEquals(scKey) && it.source == CardIdentityRecordSource.FIRST_USE_CONFIRMED })
-    check(CardIdentityRecord(scKey, CardIdentityRecordSource.FIRST_USE_CONFIRMED, CardModel.KEYCARD4).sourceLabel() == "首次核对确认")
+    check(CardIdentityRecord(scKey, CardIdentityRecordSource.FIRST_USE_CONFIRMED, CardModel.KEYCARD4).sourceLabel() == "首次核对保存")
     registry.delete(scKey, CardModel.KEYCARD4)
     registry.delete(scKey, CardModel.SATOCHIP_V0_16)
     registry.delete(key, CardModel.SATOCHIP_V0_12)
@@ -766,14 +760,12 @@ fun main() = runBlocking {
         verify = { _, _ -> KeycardSetupStatus(false, false) })
     clearFlow.start()
     clearFlow.confirmWrite()
-    clearFlow.onChannel(SetupTestChannel(), clearHost.view.tapToken)
     setupJournal.failClear = true
-    clearFlow.confirmRegistration()
+    clearFlow.onChannel(SetupTestChannel(), clearHost.view.tapToken)
     check(clearHost.view.stage == KeycardSetupStage.PENDING && setupRegistry.read().isEmpty())
     setupJournal.failClear = false
     clearFlow.checkPending()
     clearFlow.onChannel(SetupTestChannel(), clearHost.view.tapToken)
-    clearFlow.confirmRegistration()
     check(clearHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().size == 1)
     setupRegistry.delete(key)
     val testKey = File.createTempFile("oms-public-test-key-", ".der")
@@ -807,7 +799,7 @@ fun main() = runBlocking {
         preflight.finishStartupRiskSave(true)
         preflight.restoreCardActions(CardModel.KEYCARD4)
         preflight.beginKeycardSetup()
-        check(preflight.state.value.page == HostPage.KEYCARD_REGISTRY && preflight.state.value.cardRegistry.damaged) {
+        check(preflight.state.value.page == HostPage.KEYCARD_REGISTRY && preflight.state.value.cardRegistry.error != null) {
             "a new identity must not be written when the registry cannot be read"
         }
         check(preflight.state.value.keycardSetup == null)
@@ -863,24 +855,35 @@ fun main() = runBlocking {
             withTimeout(5000) { while (!finished) delay(1) }
             check(result == (true to if (verified) CardModel.KEYCARD4 else null))
         }
+        run {
+            val linearHost = SessionController(true, dispatcher = dispatcher, exitProcess = {},
+                keycardRegistry = credentialRegistry, keycardSetupJournal = credentialJournal,
+                keycardPendingReset = MemoryPendingReset())
+            linearHost.finishStartupRiskSave(true)
+            linearHost.restoreCardActions(CardModel.KEYCARD4)
+            linearHost.startKeycardCredentials(key)
+            val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val linearState = stateField.get(linearHost) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+            linearState.value = linearState.value.copy(keycardCredentials = KeycardCredentialView(
+                stage = KeycardCredentialStage.REVIEW,
+                status = KeycardCredentialStatus(true, 3u, 5u, false),
+            ))
+            linearHost.continueKeycardEnrollment(File("src/main/assets/bip39-english.txt").readLines())
+            check(!linearHost.state.value.enrollingWallet &&
+                linearHost.state.value.page == HostPage.CARD_INIT &&
+                linearHost.state.value.cardInit?.stage == CardInitStage.SOURCE) {
+                "Card Tools linear Keycard credential continuation must transition directly to CARD_INIT SOURCE"
+            }
+            linearHost.endSession()
+        }
         val controller = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = registry,
             keycardPendingReset = MemoryPendingReset())
-        controller.showCardTools()
-        controller.showKeycardRegistry()
-        controller.showKeycardBackupScanner()
         val card = VectorCard(testKey)
-        val recoveryBackup = keycardIdentityBackup(card.identity)
-        controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
-        check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && registry.read().isEmpty())
-        controller.confirmCardIdentity()
-        check(!controller.state.value.cardSession.pinAllowed && registry.read().isEmpty())
-        controller.confirmKeycardBackupSource()
-        check(controller.state.value.cardSession.recovering && controller.state.value.cardSession.waitingForTap)
-        val pin = "246810".toByteArray()
-        check(!controller.submitCardPin(pin) && pin.all { it == 0.toByte() })
-        controller.authorizeCardFirstUse(card, controller.state.value.cardSession.attemptToken)
-        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(card.instructions == listOf(0xa4, 0x10) && card.closed)
+        registry.addFirstUseConfirmed(CardModel.KEYCARD4, card.identity)
+        controller.finishStartupRiskSave(true)
+        controller.restoreCardActions(CardModel.KEYCARD4)
+        controller.showKeycardRegistry()
         check(controller.state.value.page == HostPage.KEYCARD_REGISTRY)
         check(registry.read().single().key.contentEquals(card.identity))
         check(controller.state.value.cardRegistry.records.single().key.contentEquals(card.identity))
@@ -908,49 +911,13 @@ fun main() = runBlocking {
         check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
         check(controller.state.value.accountSelection == null && controller.state.value.cardSession.pinAllowed)
         controller.cancelCardIdentityFlow()
-        controller.showKeycardRegistry()
-        controller.showKeycardDetail(card.identity)
-        controller.showKeycardBackup()
-        check(controller.state.value.cardRegistry.backupText == recoveryBackup)
-        controller.showKeycardRegistry()
         registry.delete(card.identity)
-        controller.showKeycardRegistry()
-        controller.showKeycardBackupScanner()
-        controller.publicScanResult(PublicScanResult.Address(backup))
-        controller.confirmKeycardBackupSource()
-        val wrongCard = VectorCard(testKey)
-        controller.authorizeCardFirstUse(wrongCard, controller.state.value.cardSession.attemptToken)
-        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(registry.read().isEmpty() && controller.state.value.cardSession.recovering)
-        check(!controller.state.value.cardSession.pinAllowed && wrongCard.instructions == listOf(0xa4, 0x10))
-        val cancelledAttempt = controller.state.value.cardSession.attemptToken
-        controller.cancelCardIdentityFlow()
-        val late = VectorCard(testKey)
-        controller.authorizeCardFirstUse(late, cancelledAttempt)
-        check(late.instructions.isEmpty() && late.closed && registry.read().isEmpty())
-        controller.showKeycardRegistry()
-        controller.showKeycardBackupScanner()
-        controller.publicScanResult(PublicScanResult.Address(recoveryBackup.dropLast(1) + "x"))
-        check(controller.state.value.scanError != null && registry.read().isEmpty())
-        controller.restartScanner()
-        controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
-        controller.confirmKeycardBackupSource()
-        file.failWrite = true
-        val writeFailureCard = VectorCard(testKey)
-        controller.authorizeCardFirstUse(writeFailureCard, controller.state.value.cardSession.attemptToken)
-        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(controller.state.value.page == HostPage.KEYCARD_REGISTRY && controller.state.value.cardRegistry.error != null)
-        file.failWrite = false
-        check(registry.read().isEmpty())
-        check(writeFailureCard.instructions == listOf(0xa4, 0x10))
         file.bytes = byteArrayOf(1, 2, 3)
         controller.showKeycardRegistry()
-        check(controller.state.value.cardRegistry.damaged)
-        controller.confirmKeycardRegistryReset()
-        check(runCatching { registry.read() }.isFailure)
-        controller.requestKeycardRegistryReset()
-        controller.confirmKeycardRegistryReset()
-        check(registry.read().isEmpty() && !controller.state.value.cardRegistry.damaged)
+        check(controller.state.value.cardRegistry.error != null)
+        registry.reset()
+        controller.showKeycardRegistry()
+        check(controller.state.value.cardRegistry.error == null && registry.read().isEmpty())
 
         controller.backFromKeycardRegistry()
         suspend fun idle() = withTimeout(5000) { while (controller.state.value.busy) delay(1) }
@@ -1088,21 +1055,11 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     }
     check(controller.state.value.page == HostPage.KEYCARD_REGISTRY)
 
-    // Damaged registry reset also completes without secondary system lock prompt inside an unlocked session.
-    file.bytes = byteArrayOf(3, 0, 1, 9, 9)
-    controller.showKeycardRegistry()
-    check(controller.state.value.cardRegistry.damaged)
-    controller.requestKeycardRegistryReset()
-    controller.confirmKeycardRegistryReset()
-    check(auth.requests.isEmpty() && registry.readAll().isEmpty() && !controller.state.value.cardRegistry.damaged) {
-        "in-session registry reset must complete without secondary system lock prompt"
-    }
-
-    // KeycardSetupFlow registration gate: CANCELLED refuses write; AUTHENTICATED saves custom label.
+    // KeycardSetupFlow auto-remembers blank card without oldSettings and routes through REVIEW when oldSettings exist.
     val setupJournal = MemorySetupJournal()
     val setupRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), setupJournal)
     val cert = key1 + ByteArray(65)
-    var setupAuthResult = DeviceAuthResult.CANCELLED
+    var readyCalled = 0
     val setupHost = object : KeycardSetupHost {
         var view = KeycardSetupView()
         override fun checkOwner() = Unit
@@ -1110,39 +1067,27 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
         override fun beginSecretSession() = Unit
         override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
         override fun publish(view: KeycardSetupView) { this.view = view }
-        override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-            onResult(setupAuthResult)
-    }
-    val setupFlow = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { SetupTestPort(cert) })
-    setupFlow.start()
-    setupFlow.confirmWrite()
-    setupFlow.onChannel(SetupTestChannel(), setupHost.view.tapToken)
-    check(setupHost.view.stage == KeycardSetupStage.REVIEW)
-    setupFlow.confirmRegistration("自刷主力卡")
-    check(setupHost.view.stage == KeycardSetupStage.REVIEW && setupRegistry.read().isEmpty()) {
-        "cancelled device auth must block setup registration"
-    }
-    setupAuthResult = DeviceAuthResult.AUTHENTICATED
-    setupFlow.confirmRegistration("自刷主力卡")
-    check(setupHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().single().label == "自刷主力卡")
-
-    // Backup recovery write completes after handshake without secondary device credential prompt.
-    val recoveryKeyFile = File.createTempFile("oms-recovery-auth-key-", ".der")
-    try {
-        recoveryKeyFile.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
-        val recoveryCard = VectorCard(recoveryKeyFile)
-        val recoveryBackup = keycardIdentityBackup(recoveryCard.identity)
-        controller.showKeycardRegistry()
-        controller.showKeycardBackupScanner()
-        controller.publicScanResult(PublicScanResult.Address(recoveryBackup))
-        check(controller.state.value.page == HostPage.KEYCARD_RECOVERY && controller.state.value.cardRegistry.recoveryLabel == "Keycard #1")
-        controller.confirmKeycardBackupSource("异地备份卡")
-        controller.authorizeCardFirstUse(recoveryCard, controller.state.value.cardSession.attemptToken)
-        withTimeout(5000) { while (controller.state.value.busy) delay(1) }
-        check(auth.requests.isEmpty() && registry.readAll().single().label == "异地备份卡") {
-            "recovered card backup must save with custom label without secondary lock prompt"
+        override fun onIdentityReady(identityKey: ByteArray, status: KeycardSetupStatus): Boolean {
+            readyCalled++
+            return false
         }
-    } finally {
-        recoveryKeyFile.delete()
     }
+    val blankFlow = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { SetupTestPort(cert) },
+        verify = { _, _ -> KeycardSetupStatus(false, false) })
+    blankFlow.start()
+    blankFlow.confirmWrite()
+    blankFlow.onChannel(SetupTestChannel(), setupHost.view.tapToken)
+    check(readyCalled == 1 && setupHost.view.stage == KeycardSetupStage.SUCCESS &&
+        setupRegistry.read().single().displayName == "Keycard #1" &&
+        setupRegistry.read().single().source == CardIdentityRecordSource.NFC_SETUP)
+    setupRegistry.delete(key1)
+
+    val oldFlow = KeycardSetupFlow(setupRegistry, setupJournal, setupHost, create = { SetupTestPort(cert).apply { oldSettings = true } },
+        verify = { _, _ -> KeycardSetupStatus(true, false) })
+    oldFlow.start()
+    oldFlow.confirmWrite()
+    oldFlow.onChannel(SetupTestChannel(), setupHost.view.tapToken)
+    check(setupHost.view.stage == KeycardSetupStage.REVIEW && setupRegistry.read().isEmpty())
+    oldFlow.confirmRegistration("自刷主力卡")
+    check(setupHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().single().label == "自刷主力卡")
 }

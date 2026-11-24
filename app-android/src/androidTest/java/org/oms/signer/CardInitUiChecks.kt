@@ -269,7 +269,7 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     val activity = openCardInitPage(test)
     val ui = UiActions(test)
     val host = activity.session
-    ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "仅用于无真实资金") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "退出") == null &&
         ui.find(test.uiAutomation.rootInActiveWindow, "结束并返回") == null)
@@ -287,7 +287,7 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     ui.seek("设置 PIN")
     ui.seek("设置新的 PIN")
     ui.seek("4–16 位数字，遗忘或锁定后无法解锁。")
-    val pinProgress = ui.onScreen("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    val pinProgress = ui.onScreen("初始化进度：第 1 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     val pinKey = ui.onScreen("数字键 1")
     check(pinProgress.bottom < pinKey.top) { "initialization progress must stay above the pinned PIN keypad" }
     val prompt = ui.onScreen("设置新的 PIN")
@@ -312,11 +312,8 @@ private fun openCardInit(test: Instrumentation): MainActivity {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "PUK") == null)
     ui.click("我已了解，贴卡设置")
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
-    ui.await { stage(host) == CardInitStage.SETUP_DONE }
-    ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
-    ui.click("准备备份")
     ui.await { stage(host) == CardInitStage.SOURCE }
-    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     UiSnapshots.capture(test,"13-backup-source")
     return activity
 }
@@ -355,11 +352,11 @@ fun checkCardInitUi(test: Instrumentation, backup: Boolean) {
 }
 
 private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
-    ui.click("创建新备份")
+    ui.click("创建新的助记词")
     ui.await { stage(host) == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == true }
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 1))
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }
-    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     ui.seek("第 1 条：按编号抄在纸上，不要拍照或保存到手机。")
     ui.seek("第 2 条：抄完后需按顺序重新输入全部词进行核对。")
     ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示。")
@@ -488,9 +485,9 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
 }
 
 private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: SessionController, words: List<String>) {
-    ui.click("导入已有备份")
+    ui.click("导入已有助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.BACKUP_ENTRY }
-    ui.seek("导入备份")
+    ui.seek("导入助记词")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"输入 12 词")==null &&
         ui.find(test.uiAutomation.rootInActiveWindow,"输入 24 词")==null) { "backup import still has separate word-count entries" }
     UiSnapshots.capture(test,"backup-import-methods")
@@ -533,7 +530,7 @@ fun checkCardInitLifecycle(test: Instrumentation, operation: String) {
     val activity = openCardInit(test)
     val host = activity.session
     val ui = UiActions(test)
-    ui.click("创建新备份")
+    ui.click("创建新的助记词")
     ui.await { stage(host) == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == true }
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 1))
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.COPY_GUIDE }

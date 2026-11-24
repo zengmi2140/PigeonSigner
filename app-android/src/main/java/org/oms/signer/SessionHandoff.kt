@@ -127,6 +127,8 @@ internal class SessionHandoff(
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
                         SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> decoded.binding is WalletSignerBinding.BoundCard
+                        SessionAction.CARD_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
+                            policy == null && initializationFinished && decoded.binding is WalletSignerBinding.BoundCard
                         SessionAction.TEMP_CARD, SessionAction.CARD_SIGN ->
                             policy == null && !initializationFinished && decoded.binding is WalletSignerBinding.BoundCard
                         else -> false

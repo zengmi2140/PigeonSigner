@@ -7,7 +7,6 @@ import org.oms.signer.bindings.CardInitStep
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.PendingCardPin
-import org.oms.signer.bindings.parseSatochipIdentityBackup
 import org.oms.signer.input.EnteredWords
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.input.WordPrefix
@@ -152,90 +151,6 @@ class CardInitFlow internal constructor(
         else waitForTap()
     }
 
-    fun openIdentityScanner() {
-        if (!ready(CardInitStage.IDENTIFY) || view.setupComplete || view.waitingForTap) return
-        publish(view.copy(stage = CardInitStage.IDENTITY_SCAN, scanError = null, scanRevision = view.scanRevision + 1, notice = null))
-    }
-
-    fun restartIdentityScanner() {
-        if (ready(CardInitStage.IDENTITY_SCAN)) publish(view.copy(scanError = null, scanRevision = view.scanRevision + 1))
-    }
-
-    fun identityScanFailed(message: String) {
-        if (!closed && view.stage == CardInitStage.IDENTITY_SCAN) publish(view.copy(scanError = message))
-    }
-
-    fun acceptIdentityBackupText(text: String) {
-        if (!ready(CardInitStage.IDENTITY_SCAN)) return
-        val parsed = try {
-            parseSatochipIdentityBackup(text)
-        } catch (_: Exception) {
-            publish(view.copy(scanError = "身份备份二维码无效或损坏，请确认是否为 PIGEON-SC1 格式。"))
-            return
-        }
-        if (modelResolved && parsed.model != model) {
-            publish(view.copy(scanError = "备份中的 Satochip 版本与当前已识别卡片不一致。"))
-            return
-        }
-        if (!modelResolved) {
-            model = parsed.model
-            modelResolved = true
-            host.resolveCardModel(model)
-        }
-        expectedIdentity?.fill(0)
-        expectedIdentity = parsed.identityPublicKey.copyOf()
-        publish(view.copy(stage = CardInitStage.IDENTIFY, model = model, scanError = null,
-            scanRevision = view.scanRevision + 1, lockedIdentityHex = initKeyHex(parsed.identityPublicKey), notice = null))
-    }
-
-    fun clearExpectedIdentity() {
-        if (!ready(CardInitStage.IDENTIFY) || view.waitingForTap || view.setupComplete) return
-        expectedIdentity?.fill(0)
-        expectedIdentity = null
-        publish(view.copy(lockedIdentityHex = null, identityStatus = null, notice = null))
-    }
-
-    fun registerCompletedSetupIdentity(label: String? = null) {
-        if (!ready(CardInitStage.SETUP_DONE) || view.setupIdentityRegistered) return
-        val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
-            publish(view.copy(setupIdentityRegisterError = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。"))
-            return
-        }
-        val key = setupCompletedIdentity ?: return
-        val started = epoch
-        host.authenticateDevice(
-            title = "确认登记卡片",
-            description = "验证设备锁屏凭据后保存已登记卡片。",
-        ) { authResult ->
-            host.checkOwner()
-            if (closed || epoch != started || view.stage != CardInitStage.SETUP_DONE || view.setupIdentityRegistered) {
-                return@authenticateDevice
-            }
-            if (authResult != DeviceAuthResult.AUTHENTICATED) {
-                publish(view.copy(setupIdentityRegisterError = if (authResult == DeviceAuthResult.UNAVAILABLE) {
-                    "设备未设置安全锁屏，无法保存卡片登记。"
-                } else {
-                    "未通过设备锁屏凭据认证，尚未保存卡片登记。"
-                }))
-                return@authenticateDevice
-            }
-            val saved = try {
-                ports.registerSatochipSetup(model, key, normalized)
-            } catch (_: Exception) {
-                false
-            }
-            if (saved) {
-                publish(view.copy(setupIdentityRegistered = true, setupIdentityRegisterError = null))
-            } else {
-                publish(view.copy(setupIdentityRegisterError = "无法将这张卡写入本机登记库，请检查设备存储与 Keystore 状态。"))
-            }
-        }
-    }
-
-    fun continueToSeed() {
-        if (ready(CardInitStage.SETUP_DONE)) publish(view.copy(stage = CardInitStage.SOURCE, notice = null))
-    }
-
     // Seed display, verification, backup entry & passphrase forwarders.
     fun startDisplay() = startDisplayImpl()
     fun nextWord() = nextWordImpl()
@@ -302,7 +217,6 @@ class CardInitFlow internal constructor(
         if (closed || inFlight || !host.available()) return true
         when (view.stage) {
             CardInitStage.SOURCE -> host.leave()
-            CardInitStage.SETUP_DONE -> if (setupSession != null) host.leave() else return false
             CardInitStage.CARD_ENTROPY_NOTICE -> {
                 if (view.waitingForTap) stopWaiting() else returnToSource()
             }
@@ -324,8 +238,6 @@ class CardInitFlow internal constructor(
                 }
             }
             CardInitStage.BACKUP_SCAN -> publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, scanError = null,
-                scanRevision = view.scanRevision + 1))
-            CardInitStage.IDENTITY_SCAN -> publish(view.copy(stage = CardInitStage.IDENTIFY, scanError = null,
                 scanRevision = view.scanRevision + 1))
             CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> backFromPassphrase()
             CardInitStage.PASSPHRASE_CHOICE -> if (view.source == CardInitSource.GENERATE) startReentry() else return false

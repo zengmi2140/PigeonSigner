@@ -5,14 +5,14 @@ import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.SatochipIdentityStatus
 
 internal fun keycardIdentityMessage(status: KeycardIdentityStatus): String = when (status) {
-    KeycardIdentityStatus.REGISTERED -> "已确认是已登记卡片，卡片识别码核验通过。"
+    KeycardIdentityStatus.REGISTERED -> "已认出我的卡片，卡片识别码核验通过。"
     KeycardIdentityStatus.TEST_CERTIFICATE -> "检测到测试证书卡片，这台手机尚未保存过此卡。"
     KeycardIdentityStatus.UNKNOWN_ISSUER -> "卡片签发者未经本机验证，这台手机尚未保存过此卡。"
     KeycardIdentityStatus.MISMATCH -> "卡片识别码与本机保存记录不符，未发送 PIN 码。"
 }
 
 internal fun satochipIdentityMessage(status: SatochipIdentityStatus): String = when (status) {
-    SatochipIdentityStatus.REGISTERED -> "已确认是已登记卡片，零 PIN 验证通过。"
+    SatochipIdentityStatus.REGISTERED -> "已认出我的卡片，零 PIN 验证通过。"
     SatochipIdentityStatus.UNREGISTERED_V0_16 -> "这台手机还没有保存过这张 Satochip 0.16 卡片。请确认它是你本人持有或亲手准备的钱包卡片。"
     SatochipIdentityStatus.UNREGISTERED_V0_12 -> "这台手机还没有保存过这张 Satochip 0.12 卡片。请确认它是你本人持有或亲手准备的钱包卡片。"
     SatochipIdentityStatus.MISMATCH -> "卡片识别码与本机保存或预期记录不符，未发送 PIN 码。"
@@ -132,9 +132,6 @@ private val nonSeedCardToolPages = setOf(
     HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY,
     HostPage.KEYCARD_DETAIL,
-    HostPage.KEYCARD_BACKUP,
-    HostPage.KEYCARD_RECOVERY,
-    HostPage.KEYCARD_SCAN,
     HostPage.KEYCARD_MANAGE,
     HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS,

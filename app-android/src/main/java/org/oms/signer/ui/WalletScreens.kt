@@ -283,7 +283,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("✓ 已认出已登记卡片（${matchedCard.displayName}）· 可先移开卡片",
+                Text("✓ 已认出「${matchedCard.displayName}」· 可先移开卡片",
                     fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = OfflineGreen)
             }
         }

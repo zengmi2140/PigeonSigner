@@ -52,7 +52,7 @@ internal fun SessionController.openPsbtScanner(allowUnverified: Boolean) {
 
 internal fun SessionController.restartScannerImpl() {
     checkOwner()
-    if (available() && state.value.page in listOf(HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN, HostPage.KEYCARD_SCAN)) {
+    if (available() && state.value.page in listOf(HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN)) {
         update { it.copy(scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
     }
 }
@@ -60,11 +60,6 @@ internal fun SessionController.restartScannerImpl() {
 internal fun SessionController.leaveScannerImpl() {
     checkOwner()
     if (!available()) return
-    if (state.value.page == HostPage.KEYCARD_SCAN && cardBackupReturnToSign) {
-        cardBackupReturnToSign = false
-        beginCardSign()
-        return
-    }
     val page = when (state.value.page) {
         HostPage.SEED_SCAN -> HostPage.IMPORT
         HostPage.PSBT_SCAN -> {
@@ -76,7 +71,6 @@ internal fun SessionController.leaveScannerImpl() {
         }
         HostPage.POLICY_SCAN -> HostPage.WALLET
         HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
-        HostPage.KEYCARD_SCAN -> keycardScanReturnPage
         else -> return
     }
     update { it.copy(page = page, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
@@ -112,29 +106,6 @@ internal fun SessionController.acceptScannedSeedImpl(candidate: SeedEntry) {
 internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camera.PublicScanResult) {
     checkOwner()
     if (!available()) return
-    if (state.value.page == HostPage.KEYCARD_SCAN) {
-        when (result) {
-            is org.oms.signer.camera.PublicScanResult.Address -> {
-                val record = parseIdentityBackupRecord(result.text)
-                if (record != null) {
-                    val defaultLabel = nextDefaultCardLabel(record.model)
-                    update {
-                        it.copy(
-                            page = HostPage.KEYCARD_RECOVERY,
-                            cardRegistry = it.cardRegistry.copy(selected = record, recoveryLabel = defaultLabel, error = null),
-                            scanError = null,
-                            scanRevision = it.scanRevision + 1,
-                        )
-                    }
-                } else {
-                    scanFailed("备份二维码无效或损坏，请检查后重新扫描。")
-                }
-            }
-            is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-            else -> Unit
-        }
-        return
-    }
     if (state.value.page == HostPage.POLICY_SCAN) {
         when (result) {
             is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent = result.percent) }

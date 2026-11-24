@@ -34,14 +34,14 @@ internal fun keycardWalletSession(test: Instrumentation) {
     tapManageCard(test, ui, host, platform, pinSet = true, hasWallet = false)
     ui.click("生成或导入钱包")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
-    ui.seek("创建新备份")
-    ui.seek("导入已有备份")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。") == null) {
+    ui.seek("创建新的助记词")
+    ui.seek("导入已有助记词")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "初始化进度：第 1 步，共 3 步：设置卡片、写入密钥、写入卡片。") == null) {
         "the Keycard wallet flow must not show the Satochip setup progress"
     }
     UiSnapshots.capture(test, "keycard-wallet-source")
 
-    ui.click("导入已有备份")
+    ui.click("导入已有助记词")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
     ui.click("输入助记词")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS &&
@@ -90,7 +90,7 @@ internal fun keycardWalletSession(test: Instrumentation) {
         stage = CardInitStage.RESULT, model = CardModel.KEYCARD4, setupComplete = true,
         outcome = CardInitOutcome.READBACK_MATCHED)), "keycard-wallet-result") {
         ui.seek("钱包创建成功，与备份核对一致。")
-        ui.seek("返回卡片钱包")
+        ui.seek("保存到我的钱包")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.STOPPED, model = CardModel.KEYCARD4, setupComplete = true,

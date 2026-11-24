@@ -4,7 +4,6 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.KeycardIdentitySetup
 import org.oms.signer.bindings.KeycardSetupStatus
-import org.oms.signer.bindings.keycardIdentityBackup
 import org.oms.signer.bindings.verifyKeycardSetup
 
 internal interface KeycardSetupPort : AutoCloseable {
@@ -31,8 +30,7 @@ internal interface KeycardSetupHost {
     fun beginSecretSession()
     fun <T> run(work: () -> T, done: (Result<T>) -> Unit)
     fun publish(view: KeycardSetupView)
-    fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-        onResult(DeviceAuthResult.AUTHENTICATED)
+    fun onIdentityReady(identityKey: ByteArray, status: KeycardSetupStatus): Boolean = false
 }
 
 enum class KeycardSetupStage { WARNING, PENDING, WAIT_WRITE, WAIT_RECOVERY, REVIEW, SUCCESS, STOPPED }
@@ -42,7 +40,6 @@ data class KeycardSetupView(
     val waitingForTap: Boolean = false,
     val tapToken: Long = 0,
     val oldSettings: Boolean = false,
-    val backupText: String? = null,
     val notice: String? = null,
 )
 
@@ -136,8 +133,28 @@ class KeycardSetupFlow internal constructor(
             result.onSuccess { status ->
                 current?.close()
                 if (setup === current) setup = null
-                publish(view.copy(stage = KeycardSetupStage.REVIEW,
-                    oldSettings = status.initialized || status.hasWallet, notice = null))
+                val hasOldSettings = status.initialized || status.hasWallet
+                if (!hasOldSettings) {
+                    val key = expected.copyOfRange(0, 33)
+                    val saved = runCatching {
+                        if (registry.read().none { it.key.contentEquals(key) }) {
+                            registry.addFromNfc(key, null)
+                        }
+                        journal.clear(expected)
+                        certificate = null
+                    }.isSuccess
+                    if (saved) {
+                        if (!host.onIdentityReady(key, status)) {
+                            publish(view.copy(stage = KeycardSetupStage.SUCCESS, oldSettings = false, notice = null))
+                        }
+                    } else {
+                        publish(view.copy(stage = KeycardSetupStage.PENDING,
+                            notice = "保存卡片记录未完成，请重新贴卡只读核对。"))
+                    }
+                } else {
+                    publish(view.copy(stage = KeycardSetupStage.REVIEW,
+                        oldSettings = true, notice = null))
+                }
             }.onFailure {
                 val attempted = current?.attempted() == true
                 current?.cancel()
@@ -162,32 +179,17 @@ class KeycardSetupFlow internal constructor(
             return
         }
         val expected = certificate ?: return
-        val started = epoch
-        host.authenticateDevice(
-            title = "确认登记卡片",
-            description = "验证设备锁屏凭据后保存已登记卡片。",
-        ) { authResult ->
-            host.checkOwner()
-            if (closed || epoch != started || view.stage != KeycardSetupStage.REVIEW) return@authenticateDevice
-            if (authResult != DeviceAuthResult.AUTHENTICATED) {
-                publish(view.copy(notice = if (authResult == DeviceAuthResult.UNAVAILABLE) {
-                    "设备未设置安全锁屏，无法保存卡片登记。"
-                } else {
-                    "未通过设备锁屏凭据认证，尚未保存卡片登记。"
-                }))
-                return@authenticateDevice
-            }
-            try {
-                val key = expected.copyOfRange(0, 33)
-                val backup = keycardIdentityBackup(key)
+        try {
+            val key = expected.copyOfRange(0, 33)
+            if (registry.read().none { it.key.contentEquals(key) }) {
                 registry.addFromNfc(key, normalized)
-                journal.clear(expected)
-                certificate = null
-                publish(view.copy(stage = KeycardSetupStage.SUCCESS, backupText = backup, notice = null))
-            } catch (_: Exception) {
-                publish(view.copy(stage = KeycardSetupStage.PENDING,
-                    notice = "登记保存未完成，身份尚未显示为可信。请只读核对后重试保存。"))
             }
+            journal.clear(expected)
+            certificate = null
+            publish(view.copy(stage = KeycardSetupStage.SUCCESS, notice = null))
+        } catch (_: Exception) {
+            publish(view.copy(stage = KeycardSetupStage.PENDING,
+                notice = "记录保存未完成，身份尚未显示为可信。请只读核对后重试保存。"))
         }
     }
 

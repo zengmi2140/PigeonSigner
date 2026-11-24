@@ -167,7 +167,7 @@ class CardPinManageFlow internal constructor(
                 CardPinManageView(
                     stage = CardPinManageStage.STOPPED,
                     registryDamaged = true,
-                    notice = "本机已登记卡片清单读取失败或校验受损，无法安全核对卡片身份。请先前往「已登记卡片」检查并恢复后再操作。",
+                    notice = "本机「我的卡片」清单读取失败或校验受损，无法安全核对卡片身份。请先前往「我的卡片」检查后再操作。",
                 ),
             )
             return

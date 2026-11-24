@@ -7,8 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SatochipRegistration
-import org.oms.signer.bindings.keycardIdentityBackup
-import org.oms.signer.bindings.satochipIdentityBackup
+import org.oms.signer.bindings.validateCardIdentityKey
 import java.io.File
 import java.io.FileOutputStream
 import java.security.KeyStore
@@ -450,7 +449,7 @@ class CardIdentityRegistry internal constructor(
     }
 
     fun addFromNfc(key: ByteArray, label: String? = null) {
-        keycardIdentityBackup(key)
+        validateCardIdentityKey(key)
         val pending = journal?.read()
         require(pending != null && pending.copyOfRange(0, 33).contentEquals(key))
         val existing = readRecords().singleOrNull { it.model == CardModel.KEYCARD4 && it.key.contentEquals(key) }
@@ -507,11 +506,8 @@ class CardIdentityRegistry internal constructor(
         file.write(encode(records, allowNewKey = false))
     }
 
-    private fun validatePublicKey(model: CardModel, key: ByteArray) {
-        when (model) {
-            CardModel.KEYCARD4 -> keycardIdentityBackup(key)
-            CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> satochipIdentityBackup(model, key)
-        }
+    private fun validatePublicKey(@Suppress("UNUSED_PARAMETER") model: CardModel, key: ByteArray) {
+        validateCardIdentityKey(key)
     }
 
     private fun encode(records: List<CardIdentityRecord>, allowNewKey: Boolean): ByteArray {

@@ -63,7 +63,7 @@ import kotlinx.coroutines.delay
 }
 
 @Composable internal fun CardWorkflowProgress(active: Int) {
-    StepProgressBar(listOf("设置卡片", "准备备份", "写入卡片"), active, "初始化进度")
+    StepProgressBar(listOf("设置卡片", "写入密钥", "写入卡片"), active, "初始化进度")
 }
 
 @Composable internal fun CardTapStepProgress(active: Int) {
@@ -71,7 +71,7 @@ import kotlinx.coroutines.delay
 }
 
 @Composable internal fun KeycardSetupStepHint(active: Int) {
-    StepProgressBar(listOf("写入身份", "设置 PIN／PUK", "创建钱包"), active, "新卡设置路线")
+    StepProgressBar(listOf("写入身份", "设置 PIN／PUK", "写入密钥"), active, "新卡设置路线")
 }
 
 @Composable internal fun FingerprintBadgeCard(

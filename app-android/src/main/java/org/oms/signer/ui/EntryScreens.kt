@@ -137,8 +137,8 @@ import org.oms.signer.session.cardSessionLabel
     }) {
         cardEntryMessage(nfc, null)?.let { Sub(it) }
         ModeCard(
-            "已登记卡片",
-            "查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡",
+            "我的卡片",
+            "查看、修改名称、从本机移除本机保存的 Satochip / Keycard 记录，或核验其他卡",
             enabled = !state.busy,
             appIcon = IconKind.CARD,
         ) {
@@ -204,7 +204,6 @@ import org.oms.signer.session.cardSessionLabel
     val seed = state.page == HostPage.SEED_SCAN
     val address = state.page == HostPage.ADDRESS_SCAN
     val policy = state.page == HostPage.POLICY_SCAN
-    val identity = state.page == HostPage.KEYCARD_SCAN
     Page(spacing = 6.dp, foot = {
         if (!permission.granted) {
             Primary(
@@ -224,7 +223,7 @@ import org.oms.signer.session.cardSessionLabel
                 QrScanPreview(
                     Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
                         .clip(RoundedCornerShape(8.dp)),
-                    if (seed) CameraScanMode.SEED else if (policy) CameraScanMode.POLICY else if (address || identity) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
+                    if (seed) CameraScanMode.SEED else if (policy) CameraScanMode.POLICY else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
                     state.scanRevision,
                     session::acceptScannedSeed,
                     session::publicScanResult,
@@ -232,7 +231,7 @@ import org.oms.signer.session.cardSessionLabel
                     session::scanCameraRunning,
                     session::trackCameraDrain,
                     session::registerSecretCleanup,
-                    expectedNetwork = if (seed || identity) null else (state.wallet?.network ?: state.homeNetwork),
+                    expectedNetwork = if (seed) null else (state.wallet?.network ?: state.homeNetwork),
                 )
             }
         }
@@ -241,13 +240,12 @@ import org.oms.signer.session.cardSessionLabel
                 seed -> "将二维码放入取景框内。"
                 address -> "将桌面钱包的地址放入取景框内。"
                 policy -> "请扫描描述文件、BSMS 或 UR 动态配置码。"
-                identity -> "扫描从独立可信渠道取得的卡片身份备份。"
                 else -> "将电脑上的二维码放入取景框内。"
             },
             center = true,
         )
         if (seed) Tiny("请只展示一个种子二维码。", center = true)
-        if (!seed && !address && !identity) {
+        if (!seed && !address) {
             if (state.scanPercent > 0) {
                 Spacer(Modifier.height(6.dp))
                 Tiny("已接收 ${state.scanPercent}%", center = true)

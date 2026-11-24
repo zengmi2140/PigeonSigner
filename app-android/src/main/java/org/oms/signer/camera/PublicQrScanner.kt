@@ -18,7 +18,6 @@ sealed class PublicScanResult {
     data class RoutedAddress(val text:String, val network:org.oms.signer.bindings.AppNetwork):PublicScanResult()
     data class PolicyText(val text:String):PublicScanResult()
     data class PolicyUrOutput(val cbor:ByteArray):PublicScanResult()
-    data class CardIdentityBackup(val text:String, val model:org.oms.signer.bindings.CardModel, val identityPublicKey:ByteArray):PublicScanResult()
     data class Error(val message:String):PublicScanResult()
 }
 
@@ -94,7 +93,6 @@ class PublicQrScanner private constructor(
         is QrUpdate.Address -> {terminal=true;PublicScanResult.RoutedAddress(value.text,value.network)}
         is QrUpdate.PolicyText -> {terminal=true;PublicScanResult.PolicyText(value.text)}
         is QrUpdate.PolicyUrOutput -> {terminal=true;PublicScanResult.PolicyUrOutput(value.bytes)}
-        is QrUpdate.CardIdentityBackup -> {terminal=true;PublicScanResult.CardIdentityBackup(value.text,value.model,value.identityPublicKey)}
         is QrUpdate.Rejected -> {terminal=true;PublicScanResult.Error(value.reason)}
     }
     override fun close() {if(!closed) {closed=true;terminal=true;try {native.stop()} finally {native.close()}}}

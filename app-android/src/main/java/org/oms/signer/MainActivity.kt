@@ -216,17 +216,23 @@ open class MainActivity : ComponentActivity() {
             if (!validReturn) {
                 revokeWalletAccess(relock = true)
             }
+            val allowInitSave = action in setOf(
+                SessionAction.CARD_INIT,
+                SessionAction.KEYCARD_SETUP,
+                SessionAction.KEYCARD_MANAGE,
+                SessionAction.CARD_PIN_MANAGE,
+            ) && result?.initializationFinished == true && policy == null
             val enrollment = result?.enrollment?.takeIf {
                 validReturn &&
-                    (enroll || allowTempCardSave) &&
+                    (enroll || allowTempCardSave || allowInitSave) &&
                     currentProfiles?.startup?.state?.value?.stage == WalletProfileStage.Open &&
                     it.validate(network)
             }
-            val initializationFinished = result?.initializationFinished == true && !enroll
+            val initializationFinished = result?.initializationFinished == true && !enroll && enrollment == null
             session.returnFromSession(
-                result?.cardModel.takeIf { !enroll },
+                result?.cardModel.takeIf { !enroll && enrollment == null },
                 initializationFinished,
-                cardFlow = cardToolsFlow,
+                cardFlow = cardToolsFlow && enrollment == null,
             )
             if (enrollment != null) currentProfiles?.acceptEnrollment(enrollment)
             sessionNotice = when {
@@ -528,6 +534,8 @@ open class MainActivity : ComponentActivity() {
                             session.selectHomeNetwork(network)
                         }
                     },
+                    lastSavedProfileId = profiles?.lastSavedProfileId,
+                    onConsumeLastSavedProfile = { profiles?.consumeLastSavedProfileId() },
                     acknowledgeStartupRisk = {
                         session.saveStartupRisk {
                             val previous = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)

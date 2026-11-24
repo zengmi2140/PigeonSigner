@@ -106,11 +106,6 @@ pub enum QrUpdate {
     PolicyUrOutput {
         bytes: Vec<u8>,
     },
-    CardIdentityBackup {
-        text: String,
-        model: crate::CardModel,
-        identity_public_key: Vec<u8>,
-    },
     Rejected {
         reason: String,
     },
@@ -192,30 +187,9 @@ impl Scanner {
                 Ok(oms_core::UniversalScanEvent::PolicyCryptoOutput(bytes)) => {
                     QrUpdate::PolicyUrOutput { bytes }
                 }
-                Ok(oms_core::UniversalScanEvent::OtherText(text)) => {
-                    if let Ok(key) =
-                        crate::card_family::keycard::parse_keycard_identity_backup(text.clone())
-                    {
-                        QrUpdate::CardIdentityBackup {
-                            text,
-                            model: crate::CardModel::Keycard4,
-                            identity_public_key: key,
-                        }
-                    } else if let Ok(backup) =
-                        crate::card_family::satochip::parse_satochip_identity_backup(text.clone())
-                    {
-                        QrUpdate::CardIdentityBackup {
-                            text,
-                            model: backup.model,
-                            identity_public_key: backup.identity_public_key,
-                        }
-                    } else {
-                        QrUpdate::Rejected {
-                            reason: "无法识别此二维码，请扫描交易、地址、多签配置或卡片迁移码"
-                                .into(),
-                        }
-                    }
-                }
+                Ok(oms_core::UniversalScanEvent::OtherText(_)) => QrUpdate::Rejected {
+                    reason: "无法识别此二维码，请扫描交易、地址或多签配置".into(),
+                },
                 Err(e) => QrUpdate::Rejected {
                     reason: e.to_string(),
                 },

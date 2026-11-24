@@ -57,6 +57,12 @@ internal class WalletProfileHostCoordinator(
         private set
     var passwordToggleError by mutableStateOf<String?>(null)
         private set
+    var lastSavedProfileId by mutableStateOf<UUID?>(null)
+        private set
+
+    fun consumeLastSavedProfileId() {
+        lastSavedProfileId = null
+    }
 
     fun attemptAutoUnlockIfNeeded() {
         val current = startup.state.value
@@ -172,7 +178,7 @@ internal class WalletProfileHostCoordinator(
                 }
             }.getOrDefault(true)
         ) {
-            profileEditError = "无法读取绑定的卡片记录，请先检查已登记卡片。"
+            profileEditError = "无法读取绑定的卡片记录，请先检查「我的卡片」。"
             return
         }
         profileEditError = null
@@ -222,6 +228,7 @@ internal class WalletProfileHostCoordinator(
                 startup.add(WalletProfile(id, normalizedName, result.account, result.binding, System.currentTimeMillis()))
                 pendingEnrollment = null
                 enrollmentId = null
+                lastSavedProfileId = id
                 if (!hadProfilesBefore && !startup.state.value.passwordProtectionEnabled) {
                     onFirstWalletSaved()
                 } else {

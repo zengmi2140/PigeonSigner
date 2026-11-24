@@ -98,11 +98,8 @@ internal data class WorkbenchChrome(
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
     HostPage.CARD_ACTIONS -> "卡片工具"
-    HostPage.KEYCARD_REGISTRY -> "已登记卡片"
+    HostPage.KEYCARD_REGISTRY -> "我的卡片"
     HostPage.KEYCARD_DETAIL -> "卡片详情"
-    HostPage.KEYCARD_BACKUP -> "迁移与备份"
-    HostPage.KEYCARD_SCAN -> "扫描卡片备份"
-    HostPage.KEYCARD_RECOVERY -> "恢复卡片记录"
     HostPage.KEYCARD_SETUP -> "写入卡片身份"
     HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
     HostPage.CARD_PIN_MANAGE -> "修改 PIN / PUK 解锁"

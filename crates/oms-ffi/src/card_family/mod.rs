@@ -48,6 +48,16 @@ impl CardIdentity {
     }
 }
 
+/// Validates a 33-byte compressed secp256k1 card identity public key.
+#[uniffi::export]
+pub fn validate_card_identity_key(key: Vec<u8>) -> Result<(), SessionError> {
+    let key =
+        <[u8; 33]>::try_from(key.as_slice()).map_err(|_| SessionError::InvalidCardIdentity)?;
+    oms_signer_keycard::encode_identity_backup(&key)
+        .map(|_| ())
+        .map_err(|_| SessionError::InvalidCardIdentity)
+}
+
 /// PIN format for a named card model.
 pub(crate) fn check_pin_for(model: CardModel, pin: &[u8]) -> Result<(), SessionError> {
     match model {

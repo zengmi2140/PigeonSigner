@@ -7,16 +7,19 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 #[test]
-fn public_identity_backup_ffi_rejects_damage() {
-    let vector: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../test-vectors/keycard/backup-vectors.json"
-    ))
-    .unwrap();
-    let text = vector["backup"].as_str().unwrap().to_owned();
-    let key = super::keycard::parse_keycard_identity_backup(text.clone()).unwrap();
-    assert_eq!(super::keycard::keycard_identity_backup(key).unwrap(), text);
+fn validate_card_identity_key_rejects_malformed() {
+    let valid = vec![
+        0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+        0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16,
+        0xf8, 0x17, 0x98,
+    ];
+    assert_eq!(super::validate_card_identity_key(valid), Ok(()));
     assert_eq!(
-        super::keycard::parse_keycard_identity_backup(format!("{text}x")),
+        super::validate_card_identity_key(vec![0; 33]),
+        Err(SessionError::InvalidCardIdentity)
+    );
+    assert_eq!(
+        super::validate_card_identity_key(vec![2; 32]),
         Err(SessionError::InvalidCardIdentity)
     );
 }

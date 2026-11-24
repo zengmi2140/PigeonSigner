@@ -89,11 +89,11 @@ import org.oms.signer.session.SessionController
                     if (!view.pinVerified && view.pukAvailable) {
                         Primary("验证 PIN（消耗一次尝试）", enabled = enabled, onClick = flow::startVerification)
                     }
-                    if (state.enrollingWallet && view.status?.keysInitialized == false) {
-                        Primary("继续创建钱包", enabled = enabled) { session.continueKeycardEnrollment(words) }
+                    if (view.status?.keysInitialized == false) {
+                        Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
                     }
                     if (view.pukAvailable) Ghost("再次显示 PUK", onClick = flow::showPuk)
-                    Ghost("结束会话", onClick = session::leaveKeycardCredentials)
+                    Ghost("返回", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.WAIT_VERIFY -> {
                     Title("贴卡验证 PIN")
@@ -107,10 +107,10 @@ import org.oms.signer.session.SessionController
                         view.verifyBlocked -> "PIN 已锁定。请用 PUK 解锁，或按备份恢复卡片。"
                         else -> "PIN 不正确，剩余 ${view.verifyRemaining} 次尝试。没有自动重试。"
                     })
-                    if (state.enrollingWallet && view.pinVerified && view.status?.keysInitialized == false) {
-                        Primary("继续创建钱包", enabled = enabled) { session.continueKeycardEnrollment(words) }
-                        Ghost("结束会话", onClick = session::leaveKeycardCredentials)
-                    } else Primary(if (view.pinVerified) "完成" else "结束会话", onClick = session::leaveKeycardCredentials)
+                    if (view.pinVerified && view.status?.keysInitialized == false) {
+                        Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
+                        Ghost("返回", onClick = session::leaveKeycardCredentials)
+                    } else Primary(if (view.pinVerified) "完成" else "返回", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.STOPPED -> Title("本次操作已停止")
             }

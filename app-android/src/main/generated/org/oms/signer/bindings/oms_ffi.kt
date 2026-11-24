@@ -752,15 +752,9 @@ internal object IntegrityCheckingUniffiLib {
     }
     external fun uniffi_oms_ffi_checksum_func_binding_version(
 ): Int
-external fun uniffi_oms_ffi_checksum_func_keycard_identity_backup(
-): Int
-external fun uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup(
+external fun uniffi_oms_ffi_checksum_func_validate_card_identity_key(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_identify_card_for_management(
-): Int
-external fun uniffi_oms_ffi_checksum_func_parse_satochip_identity_backup(
-): Int
-external fun uniffi_oms_ffi_checksum_func_satochip_identity_backup(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_inspect_initialization_card_auto(
 ): Int
@@ -1172,8 +1166,6 @@ external fun uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_verify_oth
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry(
 ): Int
-external fun uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_verify_backup_match(
-): Int
 external fun uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_verify_other_card(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardresetsession_new_auto(
@@ -1348,8 +1340,6 @@ external fun uniffi_oms_ffi_fn_clone_satochipidentityprobe(`handle`: Long,uniffi
 external fun uniffi_oms_ffi_fn_free_satochipidentityprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_satochipidentityprobe_probe_against_registry(`channel`: Long,`expectedModel`: RustBuffer.ByValue,`registered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): Long
-external fun uniffi_oms_ffi_fn_constructor_satochipidentityprobe_verify_backup_match(`channel`: Long,`model`: RustBuffer.ByValue,`expectedIdentity`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_satochipidentityprobe_verify_other_card(`channel`: Long,`expectedModel`: RustBuffer.ByValue,`registered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -1793,15 +1783,9 @@ external fun uniffi_oms_ffi_fn_init_callback_vtable_transactionobserver(`vtable`
 ): Unit
 external fun uniffi_oms_ffi_fn_func_binding_version(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_func_keycard_identity_backup(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_func_validate_card_identity_key(`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_func_identify_card_for_management(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_func_parse_satochip_identity_backup(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_func_satochip_identity_backup(`model`: RustBuffer.ByValue,`key`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_inspect_initialization_card_auto(`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1953,19 +1937,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_func_binding_version() != 13110) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_func_keycard_identity_backup() != 16364) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_func_parse_keycard_identity_backup() != 60231) {
+    if (lib.uniffi_oms_ffi_checksum_func_validate_card_identity_key() != 44036) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_identify_card_for_management() != 63317) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_func_parse_satochip_identity_backup() != 14465) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_func_satochip_identity_backup() != 15566) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_inspect_initialization_card_auto() != 50828) {
@@ -2581,9 +2556,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry() != 38793) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_verify_backup_match() != 39735) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_verify_other_card() != 52556) {
@@ -10769,22 +10741,6 @@ open class SatochipIdentityProbe: Disposable, AutoCloseable, SatochipIdentityPro
 
 
     /**
-     * Verifies without PIN that the presented card matches an imported
-     * `PIGEON-SC1:` backup before saving it into the device registry.
-     */
-    @Throws(SessionException::class) fun `verifyBackupMatch`(`channel`: CardChannelAdapter, `model`: CardModel, `expectedIdentity`: kotlin.ByteArray): SatochipIdentityProbe {
-            return FfiConverterTypeSatochipIdentityProbe.lift(
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_satochipidentityprobe_verify_backup_match(
-
-        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`expectedIdentity`),_status)
-}
-    )
-    }
-
-
-
-    /**
      * Read-only identity probe for "核验其他卡" in identity management.
      * Does not authorize PIN input.
      */
@@ -13757,47 +13713,6 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
 
 
 /**
- * Decoded Satochip public identity backup.
- */
-data class SatochipIdentityBackup (
-    var `model`: CardModel
-    ,
-    var `identityPublicKey`: kotlin.ByteArray
-
-){
-
-
-
-
-
-    companion object
-}
-
-/**
- * @suppress
- */
-public object FfiConverterTypeSatochipIdentityBackup: FfiConverterRustBuffer<SatochipIdentityBackup> {
-    override fun read(buf: ByteBuffer): SatochipIdentityBackup {
-        return SatochipIdentityBackup(
-            FfiConverterTypeCardModel.read(buf),
-            FfiConverterByteArray.read(buf),
-        )
-    }
-
-    override fun allocationSize(value: SatochipIdentityBackup) = (
-            FfiConverterTypeCardModel.allocationSize(value.`model`) +
-            FfiConverterByteArray.allocationSize(value.`identityPublicKey`)
-    )
-
-    override fun write(value: SatochipIdentityBackup, buf: ByteBuffer) {
-            FfiConverterTypeCardModel.write(value.`model`, buf)
-            FfiConverterByteArray.write(value.`identityPublicKey`, buf)
-    }
-}
-
-
-
-/**
  * Initialization inspection paired with a zero-PIN handshake identity probe.
  */
 data class SatochipInitInspection (
@@ -16115,17 +16030,6 @@ sealed class QrUpdate {
         companion object
     }
 
-    data class CardIdentityBackup(
-        val `text`: kotlin.String,
-        val `model`: org.oms.signer.bindings.CardModel,
-        val `identityPublicKey`: kotlin.ByteArray) : QrUpdate()
-
-    {
-
-
-        companion object
-    }
-
     data class Rejected(
         val `reason`: kotlin.String) : QrUpdate()
 
@@ -16168,12 +16072,7 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
             6 -> QrUpdate.PolicyUrOutput(
                 FfiConverterByteArray.read(buf),
                 )
-            7 -> QrUpdate.CardIdentityBackup(
-                FfiConverterString.read(buf),
-                FfiConverterTypeCardModel.read(buf),
-                FfiConverterByteArray.read(buf),
-                )
-            8 -> QrUpdate.Rejected(
+            7 -> QrUpdate.Rejected(
                 FfiConverterString.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -16223,15 +16122,6 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
                 + FfiConverterByteArray.allocationSize(value.`bytes`)
             )
         }
-        is QrUpdate.CardIdentityBackup -> {
-            // Add the size for the Int that specifies the variant plus the size needed for all fields
-            (
-                4UL
-                + FfiConverterString.allocationSize(value.`text`)
-                + FfiConverterTypeCardModel.allocationSize(value.`model`)
-                + FfiConverterByteArray.allocationSize(value.`identityPublicKey`)
-            )
-        }
         is QrUpdate.Rejected -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
@@ -16273,15 +16163,8 @@ public object FfiConverterTypeQrUpdate : FfiConverterRustBuffer<QrUpdate>{
                 FfiConverterByteArray.write(value.`bytes`, buf)
                 Unit
             }
-            is QrUpdate.CardIdentityBackup -> {
-                buf.putInt(7)
-                FfiConverterString.write(value.`text`, buf)
-                FfiConverterTypeCardModel.write(value.`model`, buf)
-                FfiConverterByteArray.write(value.`identityPublicKey`, buf)
-                Unit
-            }
             is QrUpdate.Rejected -> {
-                buf.putInt(8)
+                buf.putInt(7)
                 FfiConverterString.write(value.`reason`, buf)
                 Unit
             }
@@ -18168,31 +18051,16 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
 
 
         /**
-         * Encode a public identity key as a single-frame backup.
+         * Validates a 33-byte compressed secp256k1 card identity public key.
          */
-    @Throws(SessionException::class) fun `keycardIdentityBackup`(`key`: kotlin.ByteArray): kotlin.String {
-            return FfiConverterString.lift(
+    @Throws(SessionException::class) fun `validateCardIdentityKey`(`key`: kotlin.ByteArray)
+        =
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_func_keycard_identity_backup(
+    UniffiLib.uniffi_oms_ffi_fn_func_validate_card_identity_key(
 
         FfiConverterByteArray.lower(`key`),_status)
 }
-    )
-    }
 
-
-        /**
-         * Parse and validate a public identity backup before attempting card discovery.
-         */
-    @Throws(SessionException::class) fun `parseKeycardIdentityBackup`(`text`: kotlin.String): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_func_parse_keycard_identity_backup(
-
-        FfiConverterString.lower(`text`),_status)
-}
-    )
-    }
 
 
         /**
@@ -18206,28 +18074,6 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
     UniffiLib.uniffi_oms_ffi_fn_func_identify_card_for_management(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
-}
-    )
-    }
-
-
-    @Throws(SessionException::class) fun `parseSatochipIdentityBackup`(`text`: kotlin.String): SatochipIdentityBackup {
-            return FfiConverterTypeSatochipIdentityBackup.lift(
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_func_parse_satochip_identity_backup(
-
-        FfiConverterString.lower(`text`),_status)
-}
-    )
-    }
-
-
-    @Throws(SessionException::class) fun `satochipIdentityBackup`(`model`: CardModel, `key`: kotlin.ByteArray): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_func_satochip_identity_backup(
-
-        FfiConverterTypeCardModel.lower(`model`),FfiConverterByteArray.lower(`key`),_status)
 }
     )
     }

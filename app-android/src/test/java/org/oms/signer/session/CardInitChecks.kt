@@ -314,9 +314,7 @@ private fun prepareCard(flow: CardInitFlow, host: FakeHost) {
     check(flow.current.stage == CardInitStage.CONFIRM)
     flow.acceptRisk(); host.drain()
     flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.stage == CardInitStage.SETUP_DONE && flow.current.setupComplete)
-    flow.continueToSeed()
-    check(flow.current.stage == CardInitStage.SOURCE)
+    check(flow.current.stage == CardInitStage.SOURCE && flow.current.setupComplete)
 }
 
 private class Rig(val words: List<String>, prepare: Boolean = true, network: AppNetwork = AppNetwork.SIGNET) {
@@ -887,7 +885,7 @@ private fun finishInitializationChecks(words: List<String>) = runBlocking {
         state.value = state.value.copy(cardInit = result)
         val drain = java.util.concurrent.CompletableFuture<Unit>()
         controller.trackCameraDrain(drain)
-        if (route == "button") controller.finishCardInit() else controller.cancelCardInit()
+        if (route == "button") controller.finishCardInit(saveToWallets = false) else controller.cancelCardInit()
         check(!state.value.cardInitFinished)
         if (route == "background" || route == "cancel-background") controller.background()
         if (route == "cancel-offline") controller.updateConnectivity(Connectivity(false, true, false))
@@ -1001,8 +999,8 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
         check(flow.current.stage == CardInitStage.CONFIRM)
         flow.acceptRisk(); host.drain()
         flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
-        check(flow.current.stage == CardInitStage.SETUP_DONE && flow.current.cardRandom == null)
-        flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.SOURCE && flow.current.cardRandom == null)
+        flow.chooseGenerate(); host.drain()
         check(flow.current.stage == CardInitStage.CARD_ENTROPY && flow.current.waitingForTap)
         flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
@@ -1060,7 +1058,7 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
             flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
             flow.acceptRisk(); host.drain()
             flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
-            flow.continueToSeed(); flow.chooseGenerate()
+            flow.chooseGenerate()
             flow.onChannel(simulator.tap(randomPolicy = if (disabled) 1 else null, loseRandomReply = !disabled && !invalid, invalidRandomReply = invalid), flow.current.tapToken); host.drain()
             check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE && flow.current.setupComplete)
             check(flow.current.cardRandom == if (disabled) CardRandomAvailability.DISABLED else CardRandomAvailability.FAILED)
@@ -1095,9 +1093,8 @@ private fun v16InitializationChecks(words: List<String>) {
         flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
         flow.acceptRisk(); host.drain()
         flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-        check(flow.current.stage == CardInitStage.SETUP_DONE && flow.current.cardRandom == null)
+        check(flow.current.stage == CardInitStage.SOURCE && flow.current.cardRandom == null)
         check(ports.setups.single().fetches == 0)
-        flow.continueToSeed()
         return Triple(flow, ports, host)
     }
     run {
@@ -1348,8 +1345,8 @@ private fun reviewChecks(words: List<String>) {
         flow.submitPin("1234".toByteArray()); flow.submitPin("1234".toByteArray()); host.drain()
         flow.acceptRisk(); host.drain()
         flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-        check(flow.current.stage == CardInitStage.SETUP_DONE)
-        flow.continueToSeed(); flow.chooseGenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.SOURCE)
+        flow.chooseGenerate(); host.drain()
         check(flow.current.stage == CardInitStage.CARD_ENTROPY)
         flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
@@ -1562,21 +1559,9 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
         }
     }
 
-    // 1. Scanning PIGEON-SC1 locks expectedIdentity before any tap; wrong card identity fails before PIN.
+    // 1. Identify reads card identity & locks expectedIdentity; setup silently persists NFC_SETUP and goes straight to SOURCE.
     val flow = CardInitFlow(ports, host, AppNetwork.SIGNET)
     flow.start(words)
-    flow.openIdentityScanner()
-    check(flow.current.stage == CardInitStage.IDENTITY_SCAN)
-    flow.acceptIdentityBackupText("invalid-qr")
-    check(!flow.current.scanError.isNullOrBlank())
-    val backup012 = org.oms.signer.bindings.satochipIdentityBackup(CardModel.SATOCHIP_V0_12, gBytes)
-    flow.acceptIdentityBackupText(backup012)
-    check(flow.current.stage == CardInitStage.IDENTIFY && flow.current.lockedIdentityHex == gHex)
-    reportedKey = g2Bytes.copyOf()
-    flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.notice?.problem == CardInitProblem.IDENTITY_FAILED && flow.current.stage == CardInitStage.IDENTIFY)
-
-    // Matching card proceeds through SETUP and locks expectedIdentity for the unified session.
     reportedKey = gBytes.copyOf()
     flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     check(flow.current.stage == CardInitStage.PIN && flow.current.pinKind == CardInitPinKind.NEW)
@@ -1584,21 +1569,12 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     check(setupExpected?.contentEquals(gBytes) == true)
     flow.acceptRisk(); host.drain()
     flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
-    check(flow.current.stage == CardInitStage.SETUP_DONE && flow.current.setupIdentityKeyHex == gHex && !flow.current.setupIdentityRegistered)
-
-    // Failing registry reports visible error; valid registration persists NFC_SETUP record cleanly.
-    failRegistration = true
-    flow.registerCompletedSetupIdentity()
-    check(!flow.current.setupIdentityRegistered && !flow.current.setupIdentityRegisterError.isNullOrBlank())
-    failRegistration = false
-    flow.registerCompletedSetupIdentity()
-    check(flow.current.setupIdentityRegistered && flow.current.setupIdentityRegisterError == null)
+    check(flow.current.stage == CardInitStage.SOURCE && flow.current.setupIdentityKeyHex == gHex && flow.current.setupIdentityRegistered)
     check(registry.readFor(CardModel.SATOCHIP_V0_12).single().let {
-        it.key.contentEquals(gBytes) && it.source == CardIdentityRecordSource.NFC_SETUP
+        it.key.contentEquals(gBytes) && it.source == CardIdentityRecordSource.NFC_SETUP && it.displayName == "Satochip #1"
     })
 
-    // Continuing to seed fetches card entropy, generates 24 words, and moves directly to CONFIRM via beginWithSetup.
-    flow.continueToSeed()
+    // Seed generation fetches card entropy, generates 24 words, and moves directly to CONFIRM via beginWithSetup.
     flow.chooseGenerate()
     flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)

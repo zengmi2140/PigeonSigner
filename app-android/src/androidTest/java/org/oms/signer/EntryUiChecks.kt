@@ -68,7 +68,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("我的钱包")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫一扫") == null)
     ui.seek("＋ 添加钱包")
-    val cardToolsBounds = ui.onScreen("卡片工具，已登记卡片、初始化、PIN 管理、重置")
+    val cardToolsBounds = ui.onScreen("卡片工具，我的卡片、初始化、PIN 管理、重置")
     val temporaryBounds = ui.onScreen("临时使用，助记词或贴卡")
     check(cardToolsBounds.bottom <= temporaryBounds.top && cardToolsBounds.left == temporaryBounds.left &&
         cardToolsBounds.right == temporaryBounds.right) { "home tools must be stacked at equal width" }
@@ -97,7 +97,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("导入助记词或 SeedQR，使用内置词表或相机")
     ui.click("返回")
     ui.seek("我的钱包")
-    ui.click("卡片工具，已登记卡片、初始化、PIN 管理、重置")
+    ui.click("卡片工具，我的卡片、初始化、PIN 管理、重置")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     fun findDeep(node: android.view.accessibility.AccessibilityNodeInfo?, text: String):
@@ -128,9 +128,9 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
     }
-    settle("已登记卡片，查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡")
+    settle("我的卡片，查看、修改名称、从本机移除本机保存的 Satochip / Keycard 记录，或核验其他卡")
     requireOrder(
-        "已登记卡片，查看、重命名、迁移备份、恢复或删除本机所有 Satochip / Keycard 记录，或核验其他卡",
+        "我的卡片，查看、修改名称、从本机移除本机保存的 Satochip / Keycard 记录，或核验其他卡",
         "初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
         "修改 PIN / PUK 解锁，贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
         "重置卡片，贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",

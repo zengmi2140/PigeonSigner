@@ -25,17 +25,14 @@ pub use card_credentials::{
     CardCredentialAction, CardCredentialOutcomeCheck, CardCredentialProbe, CardCredentialResult,
     CardCredentialSession, CardCredentialStep, CardPinRules, KeycardIssuer,
 };
-pub use card_family::keycard::{
-    KeycardIdentityProbe, KeycardIdentityStatus, keycard_identity_backup,
-    parse_keycard_identity_backup,
-};
+pub use card_family::keycard::{KeycardIdentityProbe, KeycardIdentityStatus};
 pub use card_family::probe::{
     CardManagementIdentification, CardReadiness, CrossFamilyCardProbe, identify_card_for_management,
 };
 pub use card_family::satochip::{
-    SatochipIdentityBackup, SatochipIdentityProbe, SatochipIdentityStatus, SatochipRegistration,
-    parse_satochip_identity_backup, satochip_identity_backup,
+    SatochipIdentityProbe, SatochipIdentityStatus, SatochipRegistration,
 };
+pub use card_family::validate_card_identity_key;
 pub use factory_reset::{
     CardResetError, CardResetOutcome, CardResetProgress, CardResetSession, CardResetStep,
 };

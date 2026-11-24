@@ -126,9 +126,9 @@ fun main() {
     val cardResetExit = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
     check(cardResetExit.kind == SessionExitKind.CARD_RESET && cardResetExit.sheetTitle == "停止重置卡片？")
 
-    // Standardized terminology: registered cards & wallet fingerprint.
-    check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("已登记卡片"))
-    check(satochipIdentityMessage(SatochipIdentityStatus.REGISTERED).contains("已登记卡片"))
+    // Standardized terminology: my cards & wallet fingerprint.
+    check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("我的卡片"))
+    check(satochipIdentityMessage(SatochipIdentityStatus.REGISTERED).contains("我的卡片"))
     check(cardInitNoticeMessage(CardInitNotice(CardInitProblem.INVALID_CHECKSUM)).contains("点击输错的单词即可直接修改"))
 
     println("PASS: card-family copy, exit-wording decoupling and global terminology checks")

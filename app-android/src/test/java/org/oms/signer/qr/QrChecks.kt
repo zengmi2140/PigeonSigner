@@ -227,21 +227,11 @@ fun main() {
         val bsmsDirect = universal.receive(g, bsmsText, 107u)
         check(bsmsDirect is QrUpdate.PolicyText && bsmsDirect.text == bsmsText)
 
-        val generatorHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-        val key33 = ByteArray(33) { index -> generatorHex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
-        val kcBackup = org.oms.signer.bindings.keycardIdentityBackup(key33)
         g = universal.restart(108u)
-        val kcUpdate = universal.receive(g, kcBackup, 109u)
-        check(kcUpdate is QrUpdate.CardIdentityBackup &&
-            kcUpdate.model == org.oms.signer.bindings.CardModel.KEYCARD4 &&
-            kcUpdate.identityPublicKey.contentEquals(key33))
+        check(universal.receive(g, "PIGEON-KC1:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:ece92f9f", 109u) is QrUpdate.Rejected)
 
-        val scBackup = org.oms.signer.bindings.satochipIdentityBackup(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, key33)
         g = universal.restart(110u)
-        val scUpdate = universal.receive(g, scBackup, 111u)
-        check(scUpdate is QrUpdate.CardIdentityBackup &&
-            scUpdate.model == org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 &&
-            scUpdate.identityPublicKey.contentEquals(key33))
+        check(universal.receive(g, "PIGEON-SC1:16:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798:00000000", 111u) is QrUpdate.Rejected)
 
         g = universal.restart(112u)
         check(universal.receive(g, "not-a-bitcoin-payload", 113u) is QrUpdate.Rejected)

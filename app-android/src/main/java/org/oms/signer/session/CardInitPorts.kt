@@ -152,8 +152,6 @@ internal interface CardInitHost {
     fun publish(view: CardInitView)
     /** The first read-only tap settled the Satochip protocol version for this session. */
     fun resolveCardModel(model: CardModel) = Unit
-    fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-        onResult(DeviceAuthResult.AUTHENTICATED)
     fun leave()
     fun end()
 }

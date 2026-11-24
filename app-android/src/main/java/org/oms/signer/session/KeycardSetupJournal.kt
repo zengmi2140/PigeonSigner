@@ -3,7 +3,7 @@ package org.oms.signer.session
 import android.util.AtomicFile
 import android.system.Os
 import android.system.OsConstants
-import org.oms.signer.bindings.keycardIdentityBackup
+import org.oms.signer.bindings.validateCardIdentityKey
 import java.io.File
 import java.security.MessageDigest
 
@@ -40,13 +40,13 @@ internal class AndroidKeycardSetupJournal(private val directory: File?) : Keycar
         }
         val certificate = bytes.copyOfRange(0, 98)
         require(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(certificate), bytes.copyOfRange(98, 130)))
-        keycardIdentityBackup(certificate.copyOfRange(0, 33))
+        validateCardIdentityKey(certificate.copyOfRange(0, 33))
         return certificate
     }
 
     override fun begin(certificate: ByteArray) {
         require(certificate.size == 98 && read() == null)
-        keycardIdentityBackup(certificate.copyOfRange(0, 33))
+        validateCardIdentityKey(certificate.copyOfRange(0, 33))
         val bytes = certificate + MessageDigest.getInstance("SHA-256").digest(certificate)
         val output = atomic.startWrite()
         try {

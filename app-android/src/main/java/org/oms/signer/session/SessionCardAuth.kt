@@ -155,7 +155,7 @@ internal fun SessionController.applyCardTapResult(result: CardTapResult) {
                 identityKey = result.identityKey,
                 fingerprintPreview = result.fingerprint,
                 walletReference = result.reference,
-                canRegisterOnFingerprint = !it.enrollingWallet && !it.temporaryCard && result.reference?.unknownIdentity == true,
+                canRegisterOnFingerprint = false,
                 registeredNotice = false,
                 targetAccount = result.snapshot?.account,
                 waitingForTap = false,
@@ -163,44 +163,6 @@ internal fun SessionController.applyCardTapResult(result: CardTapResult) {
                 pinRevision = it.cardSession.pinRevision + 1,
             ),
         )
-    }
-}
-
-internal fun SessionController.registerCurrentCardIdentityImpl(label: String? = null) {
-    checkOwner()
-    val current = state.value
-    val cs = current.cardSession
-    if (!available() || current.page != HostPage.CARD_FINGERPRINT || cs.cardMode ||
-        !cs.canRegisterOnFingerprint) return
-    val normalized = if (label == null) null else normalizeCardLabel(label) ?: run {
-        updateCardSession { it.copy(message = "卡片名称需为 1–${CARD_LABEL_MAX_LENGTH} 个有效字符。") }
-        return
-    }
-    val keyHex = cs.identityKey ?: return
-    val modelSnapshot = cardModel
-    authenticateRegistryWrite(
-        title = "登记已核对卡片",
-        description = "验证设备锁屏凭据后保存已登记卡片。",
-    ) { authResult ->
-        val latest = state.value
-        val latestCs = latest.cardSession
-        if (latest.page != HostPage.CARD_FINGERPRINT || latestCs.cardMode ||
-            !latestCs.canRegisterOnFingerprint || latestCs.identityKey != keyHex) {
-            return@authenticateRegistryWrite
-        }
-        if (authResult != DeviceAuthResult.AUTHENTICATED) {
-            updateCardSession { it.copy(message = deviceAuthFailureMessage(authResult, "尚未保存卡片登记。")) }
-            return@authenticateRegistryWrite
-        }
-        val bytes = hexToBytesOrNull(keyHex) ?: return@authenticateRegistryWrite
-        try {
-            requireNotNull(keycardRegistry).addFirstUseConfirmed(modelSnapshot, bytes, normalized)
-            updateCardSession { it.copy(canRegisterOnFingerprint = false, registeredNotice = true, message = null) }
-        } catch (_: Exception) {
-            updateCardSession { it.copy(message = "无法保存本机卡片登记记录，请检查存储与 Keystore 状态。") }
-        } finally {
-            bytes.fill(0)
-        }
     }
 }
 
@@ -673,7 +635,6 @@ internal fun SessionController.clearCardIdentityFlow() {
     keycardMatchRegistry = false
     keycardVerifyOnly = false
     keycardVerifyReturn = HostPage.CARD_ACTIONS
-    cardBackupReturnToSign = false
     cardCandidate?.candidate?.close()
     cardCandidate = null
     cardIdentity?.close()
@@ -690,6 +651,4 @@ internal fun SessionController.clearKeycardProbe() {
     satochipProbe = null
     satochipExpectedModel = null
     keycardExpectedIdentity = null
-    keycardRecoveryKey = null
-    keycardRecoveryPendingLabel = null
 }

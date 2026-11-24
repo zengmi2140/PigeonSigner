@@ -288,7 +288,7 @@ private fun CardInitFlow.acceptSetupResult(result: SetupResult, afterRetry: Bool
     }
     val activeKey = result.identityKey ?: setupCompletedIdentity
     publish(view.copy(stage = if (afterRetry && !collected) CardInitStage.CARD_ENTROPY_NOTICE
-        else if (result.availability != null && !collected) CardInitStage.CARD_ENTROPY_NOTICE else CardInitStage.SETUP_DONE,
+        else if (result.availability != null && !collected) CardInitStage.CARD_ENTROPY_NOTICE else CardInitStage.SOURCE,
         setupComplete = true, cardRandom = result.availability,
         cardRandomRetryPinRequired = result.pinRequired, writing = false, waitingForTap = false,
         cardState = CardInitCardState.NEEDS_SEED, pinKind = null, notice = null,
@@ -307,8 +307,10 @@ private fun CardInitFlow.setupCard(channel: CardChannel) {
         check(step == CardInitStep.COMPLETED)
         val key = runCatching { current.identityPublicKey() }.getOrNull()
         val registered = if (key != null) {
-            runCatching { cardPorts.satochipRegistry().any { it.model == model && it.identityPublicKey.contentEquals(key) } }
-                .getOrDefault(false)
+            val existing = runCatching {
+                cardPorts.satochipRegistry().any { it.model == model && it.identityPublicKey.contentEquals(key) }
+            }.getOrDefault(false)
+            if (existing) true else runCatching { cardPorts.registerSatochipSetup(model, key, null) }.getOrDefault(false)
         } else false
         SetupResult(null, false, key, registered)
     }, refused = { channel.close() }) { result ->

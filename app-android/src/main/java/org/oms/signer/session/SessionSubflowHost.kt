@@ -5,6 +5,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.KeycardSetupStatus
 
 internal fun SessionController.buildCardInitHost(): CardInitHost = object : CardInitHost {
     override fun checkOwner() = this@buildCardInitHost.checkOwner()
@@ -16,8 +17,6 @@ internal fun SessionController.buildCardInitHost(): CardInitHost = object : Card
         this@buildCardInitHost.cardModel = model
         this@buildCardInitHost.cardVersionResolved = true
     }
-    override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-        authenticateRegistryWrite(title, description, onResult)
     override fun leave() = endCardInitialization()
     override fun end() = endSession()
 }
@@ -25,7 +24,8 @@ internal fun SessionController.buildCardInitHost(): CardInitHost = object : Card
 internal fun SessionController.cancelCardInitImpl() {
     checkOwner()
     if (state.value.page != HostPage.CARD_INIT) return
-    if (state.value.cardInit?.stage == CardInitStage.RESULT) finishCardInit()
+    val current = state.value
+    if (current.cardInit?.stage == CardInitStage.RESULT) finishCardInit(saveToWallets = current.enrollingWallet)
     else endCardInitialization()
 }
 
@@ -94,7 +94,7 @@ internal fun SessionController.startKeycardCredentialsImpl(trusted: ByteArray) {
             taskRunner.runSubflow(work = work, done = done)
     })
     activeKeycardCredentials = flow
-    if (state.value.enrollingWallet) enrollmentCredentialTarget = trusted.copyOf()
+    enrollmentCredentialTarget = trusted.copyOf()
     update { it.copy(page = HostPage.KEYCARD_CREDENTIALS, keycardCredentials = null) }
     flow.start()
 }
@@ -102,16 +102,8 @@ internal fun SessionController.startKeycardCredentialsImpl(trusted: ByteArray) {
 internal fun SessionController.continueKeycardEnrollmentImpl(words: List<String>) {
     checkOwner()
     val current = state.value
-    if (!available() || !current.enrollingWallet) return
+    if (!available()) return
     when (current.page) {
-        HostPage.KEYCARD_SETUP -> {
-            val view = current.keycardSetup ?: return
-            if (view.stage != KeycardSetupStage.SUCCESS || view.oldSettings) return
-            val key = view.backupText?.let(::parseIdentityBackupRecord)?.key ?: return
-            activeKeycardSetup?.close()?.let { it.cancel(); it.close() }
-            activeKeycardSetup = null
-            startKeycardCredentials(key)
-        }
         HostPage.KEYCARD_CREDENTIALS -> {
             val view = current.keycardCredentials ?: return
             if (view.stage !in setOf(KeycardCredentialStage.REVIEW, KeycardCredentialStage.VERIFIED) ||
@@ -139,6 +131,7 @@ internal fun SessionController.leaveKeycardCredentialsImpl() {
     }
     activeKeycardCredentials?.close()?.let { it.cancel(); it.close() }
     activeKeycardCredentials = null
+    enrollmentCredentialTarget = null
     val returnPage = if (state.value.cardRegistry.selected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
     update { it.copy(page = returnPage, keycardCredentials = null) }
 }
@@ -162,8 +155,17 @@ internal fun SessionController.beginKeycardSetupImpl() {
         override fun available() = this@beginKeycardSetupImpl.available() && state.value.page == HostPage.KEYCARD_SETUP
         override fun beginSecretSession() { nativeSessionStarted = true }
         override fun publish(view: KeycardSetupView) { if (!closing) update { it.copy(keycardSetup = view) } }
-        override fun authenticateDevice(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
-            authenticateRegistryWrite(title, description, onResult)
+        override fun onIdentityReady(identityKey: ByteArray, status: KeycardSetupStatus): Boolean {
+            activeKeycardSetup?.close()?.let { it.cancel(); it.close() }
+            activeKeycardSetup = null
+            if (!status.initialized) {
+                startKeycardCredentials(identityKey)
+            } else {
+                update { it.copy(keycardSetup = null) }
+                startKeycardWallet(identityKey, pendingInitWords)
+            }
+            return true
+        }
         override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
             taskRunner.runSubflow(work = work, done = done)
     })

@@ -164,8 +164,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.click("我已了解，贴卡设置")
     tap(V016StatusChannel())
     run {
-        ui.await { host.state.value.cardInit?.stage == CardInitStage.SETUP_DONE }
-        ui.seek("初始化进度：第 1 步，共 3 步：设置卡片、准备备份、写入卡片。")
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE }
         if (scenario == 6) {
             test.sendStatus(1, Bundle().apply {
                 putString("cardinit_checks", "PASS: 0.16 setup cancellation exits the process")
@@ -177,12 +176,10 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
             SystemClock.sleep(15000)
             error("card init process survived setup cancellation")
         }
-        ui.click("准备备份")
     }
-    ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE }
-    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、准备备份、写入卡片。")
+    ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     check(setup.fetches == 0)
-    ui.click("创建新备份")
+    ui.click("创建新的助记词")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
     ui.seek("获取随机数")
     ui.seek("贴回同一张卡，获取硬件随机数")
@@ -216,7 +213,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         ui.click("返回")
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
         check(host.cardInit.displayedWord(0) == -1)
-        ui.click("创建新备份")
+        ui.click("创建新的助记词")
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
         check(setup.fetches == 1)
         tap(V016StatusChannel())

@@ -108,6 +108,8 @@ internal fun WalletWorkbench(
     onReplacePolicy: (UUID, String) -> Unit,
     onChrome: (WorkbenchChrome) -> Unit,
     homeNetwork: AppNetwork = AppNetwork.BITCOIN,
+    lastSavedProfileId: UUID? = null,
+    onConsumeLastSavedProfile: () -> Unit = {},
 ) {
     val landing = if (temporaryOnly) WorkbenchPage.TEMPORARY else WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
@@ -135,6 +137,15 @@ internal fun WalletWorkbench(
         deleteTarget = null
         if (page == WorkbenchPage.WALLET || page == WorkbenchPage.POLICY_SCAN || page == WorkbenchPage.POLICY_REVIEW) {
             page = landing
+        }
+    }
+
+    LaunchedEffect(lastSavedProfileId, profiles) {
+        val savedId = lastSavedProfileId ?: return@LaunchedEffect
+        if (profiles.any { it.profileId == savedId }) {
+            selected = savedId
+            page = WorkbenchPage.WALLET
+            onConsumeLastSavedProfile()
         }
     }
 
@@ -239,7 +250,7 @@ internal fun WalletWorkbench(
                         }
                         Ghost("＋ 添加钱包") { swipedProfileId = null; page = WorkbenchPage.ADD }
                         Label("更多工具")
-                        ModeCard("卡片工具", "已登记卡片、初始化、PIN 管理、重置", enabled = true, appIcon = IconKind.CARD, onClick = session::showCardTools)
+                        ModeCard("卡片工具", "我的卡片、初始化、PIN 管理、重置", enabled = true, appIcon = IconKind.CARD, onClick = session::showCardTools)
                         ModeCard("临时使用", "助记词或贴卡", enabled = true, appIcon = IconKind.SEED) {
                             swipedProfileId = null
                             page = WorkbenchPage.TEMPORARY
@@ -586,7 +597,7 @@ internal fun SaveWalletProfile(
             HintCard("卡片已初始化，账户读回一致。取消保存只会放弃本机钱包档案。")
         }
         if (registrationRequired && records == null) {
-            HintCard("无法读取卡片登记记录，请返回后重试。", kind = HintKind.DANGER)
+            HintCard("无法读取卡片记录，请返回后重试。", kind = HintKind.DANGER)
         }
         Sub("本机只保存已确认的公开账户与签名介质。")
         SubtleCard {
@@ -610,7 +621,7 @@ internal fun SaveWalletProfile(
         )
         if (registrationRequired) {
             CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)
-            Tiny("将同时登记该硬件签名卡并保存钱包档案。")
+            Tiny("将同时把该硬件签名卡保存到「我的卡片」并保存钱包档案。")
         }
         error?.let { HintCard(it, kind = HintKind.DANGER) }
     }

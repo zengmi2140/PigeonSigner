@@ -256,15 +256,11 @@ class SessionController(
     internal var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     internal val cardAttemptGate = CardAttemptGate()
     internal var keycardExpectedIdentity: ByteArray? = null
-    internal var keycardRecoveryKey: ByteArray? = null
-    internal var keycardRecoveryPendingLabel: String? = null
     internal var keycardProbe: KeycardIdentityProbe? = null
     internal var satochipProbe: SatochipIdentityProbe? = null
     internal var satochipExpectedModel: CardModel? = null
     internal var keycardChannel: CardChannel? = null
     internal var keycardUnknownMode = false
-    internal var keycardScanReturnPage = HostPage.KEYCARD_REGISTRY
-    internal var cardBackupReturnToSign = false
     /** The signing entry matches the probe against the registry; manage uses the just-read key. */
     internal var keycardMatchRegistry = false
     internal var keycardVerifyOnly = false
@@ -333,7 +329,7 @@ class SessionController(
 
     fun endAtCardActions() = endAtCardActionsImpl()
 
-    fun finishCardInit() = finishCardInitImpl()
+    fun finishCardInit(saveToWallets: Boolean = true) = finishCardInitImpl(saveToWallets)
 
     fun dismissCardInitFinished() = dismissCardInitFinishedImpl()
 
@@ -406,35 +402,19 @@ class SessionController(
 
     fun backFromKeycardRegistry() = backFromKeycardRegistryImpl()
 
-    fun requestKeycardRegistryReset() = requestKeycardRegistryResetImpl()
-
-    fun cancelKeycardRegistryReset() = cancelKeycardRegistryResetImpl()
-
-    fun confirmKeycardRegistryReset() = confirmKeycardRegistryResetImpl()
-
     fun nextDefaultCardLabel(model: CardModel): String = nextDefaultCardLabelImpl(model)
 
     /**
-     * Device credential verification may only pause focus checks on registry-management or
-     * registration-confirmation screens that hold no mnemonic or seed material.
+     * Device credential verification may only pause focus checks on registry-management screens
+     * that hold no mnemonic or seed material.
      */
     fun canHostDeviceAuthentication(): Boolean = canHostDeviceAuthenticationImpl()
 
     fun showKeycardDetail(key: ByteArray, model: CardModel? = null) = showKeycardDetailImpl(key, model)
 
-    fun showKeycardBackup() = showKeycardBackupImpl()
-
     fun renameKeycardRecord(newLabel: String) = renameKeycardRecordImpl(newLabel)
 
     fun deleteKeycardRecord() = deleteKeycardRecordImpl()
-
-    fun showKeycardBackupScanner() = showKeycardBackupScannerImpl()
-
-    fun scanBackupFromProbe() = scanBackupFromProbeImpl()
-
-    fun confirmKeycardBackupSource(label: String? = null) = confirmKeycardBackupSourceImpl(label)
-
-    fun leaveKeycardRecovery() = leaveKeycardRecoveryImpl()
 
     val keycardSetup: KeycardSetupFlow get() = requireNotNull(activeKeycardSetup)
 
@@ -629,9 +609,6 @@ class SessionController(
     /** First-tap dispatcher: supports cross-family auto-detection as well as explicit single-family taps. */
     fun authorizeCardFirstUse(channel: CardChannel, attemptToken: Long) =
         authorizeCardFirstUseImpl(channel, attemptToken)
-
-    /** After manual fingerprint/xpub/address check, explicitly register an unregistered Keycard or Satochip. */
-    fun registerCurrentCardIdentity(label: String? = null) = registerCurrentCardIdentityImpl(label)
 
     fun authorizeCardIdentity(channel: CardChannel, attemptToken: Long) =
         authorizeCardIdentityImpl(channel, attemptToken)
@@ -1134,7 +1111,7 @@ class SessionController(
         internal val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
         internal val offlineEntryPages = setOf(HostPage.HOME,
             HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
-            HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY)
+            HostPage.KEYCARD_DETAIL)
         internal val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )

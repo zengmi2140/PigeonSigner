@@ -135,7 +135,7 @@ internal fun CardPinManageScreen(
                     TapWaiting(
                         message = cardNfcMessage(nfc.status),
                         title = "贴卡识别卡片与 PIN 状态",
-                        instruction = "自动识别 Satochip 0.12 / 0.16 或 Keycard 4.0，并匹配本机已登记卡片；不会发送任何 PIN 或 PUK。",
+                        instruction = "自动识别 Satochip 0.12 / 0.16 或 Keycard 4.0，并匹配本机「我的卡片」；不会发送任何 PIN 或 PUK。",
                         animate = state.foreground && !state.endConfirmation,
                     )
                 } else {
@@ -155,8 +155,8 @@ internal fun CardPinManageScreen(
                     flow.confirmFirstUseRisk(false)
                 }
             }) {
-                Title("未登记 Satochip 0.12 安全提示")
-                Sub("这张 Satochip 0.12 卡片尚未在本机「已登记卡片」中保存记录。")
+                Title("未记录 Satochip 0.12 安全提示")
+                Sub("这张 Satochip 0.12 卡片尚未保存在本机「我的卡片」中。")
                 HintCard(
                     "受 0.12 协议限制，首次贴卡必须先验证当前 PIN 后才能读取并绑定卡片 Authentikey；请确认您处在私密安全的环境，且这是您本人持有的卡片。",
                     kind = HintKind.WARNING,
@@ -196,11 +196,11 @@ internal fun CardPinManageScreen(
                 Title("卡片 PIN 状态")
                 Sub(protocolLabel ?: modelLabel)
                 if (label != null) {
-                    HintCard("已匹配本机登记卡片：$label", kind = HintKind.INFO)
+                    HintCard("已认出「我的卡片」：$label", kind = HintKind.INFO)
                 } else if (currentProbe.registered) {
-                    HintCard("已匹配本机已登记卡片，提交时将锁定核对同一张卡。", kind = HintKind.INFO)
+                    HintCard("已匹配本机「我的卡片」，提交时将锁定核对同一张卡。", kind = HintKind.INFO)
                 } else {
-                    HintCard("此卡尚未登记到本机卡片库；修改 PIN 期间仍会锁定本次会话核对的芯片身份。", kind = HintKind.WARNING)
+                    HintCard("此卡尚未保存到本机「我的卡片」；修改 PIN 期间仍会锁定本次会话核对的芯片身份。", kind = HintKind.WARNING)
                 }
                 currentProbe.identityFingerprint?.let { fp ->
                     val issuerSuffix = when (currentProbe.issuer) {

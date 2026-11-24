@@ -3406,15 +3406,10 @@ fn locked_identity_that_cannot_be_rebuilt_sends_nothing() {
 
 #[test]
 fn satochip_identity_probe_verifies_without_pin_and_enforces_registration() {
-    // Backup codec roundtrip + malformed rejection
     let key = PresentedCard::V0_12.authentikey().to_vec();
-    let encoded = crate::satochip_identity_backup(crate::CardModel::SatochipV0_12, key.clone())
-        .expect("encode satochip backup");
-    let decoded = crate::parse_satochip_identity_backup(encoded.clone()).expect("decode");
-    assert_eq!(decoded.model, crate::CardModel::SatochipV0_12);
-    assert_eq!(decoded.identity_public_key, key);
+    assert_eq!(crate::validate_card_identity_key(key.clone()), Ok(()));
     assert_eq!(
-        crate::parse_satochip_identity_backup("not-a-backup".to_owned()),
+        crate::validate_card_identity_key(vec![0; 33]),
         Err(crate::SessionError::InvalidCardIdentity)
     );
 
@@ -3488,15 +3483,21 @@ fn satochip_identity_probe_verifies_without_pin_and_enforces_registration() {
         .expect("confirm unknown 0.16");
     assert!(unreg_016.is_confirmed());
 
-    // 4. verify_backup_match rejects mismatch and accepts matching card
+    // 4. verify_other_card reports UnregisteredV0_12 for foreign registry and Registered for match
     let (_, ch_mismatch) = recording_card(PresentedCard::V0_12);
-    let mismatch = crate::SatochipIdentityProbe::verify_backup_match(
+    let mismatch = crate::SatochipIdentityProbe::verify_other_card(
         ch_mismatch,
-        crate::CardModel::SatochipV0_12,
-        foreign_authentikey().to_vec(),
+        Some(crate::CardModel::SatochipV0_12),
+        vec![crate::SatochipRegistration {
+            model: crate::CardModel::SatochipV0_12,
+            identity_public_key: foreign_authentikey().to_vec(),
+        }],
     )
-    .expect("verify mismatch probe");
-    assert_eq!(mismatch.status(), crate::SatochipIdentityStatus::Mismatch);
+    .expect("verify unregistered probe");
+    assert_eq!(
+        mismatch.status(),
+        crate::SatochipIdentityStatus::UnregisteredV0_12
+    );
 }
 
 #[test]

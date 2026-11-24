@@ -76,7 +76,8 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
         pukAvailable = true)), "keycard-credentials-review") {
         ui.seek("卡片报告已设置 PIN：PIN 剩余 3 次，PUK 剩余 5 次。")
         ui.seek("验证 PIN（消耗一次尝试）")
-        ui.seek("结束会话")
+        ui.seek("继续写入密钥")
+        ui.seek("返回")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(keycardCredentials = KeycardCredentialView(
         stage = KeycardCredentialStage.VERIFIED,

@@ -67,12 +67,12 @@ data class CameraPermission(val granted: Boolean = false, val blocked: Boolean =
 private val entryPages = setOf(
     HostPage.HOME,
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
-    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
+    HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS,
 )
 private val backPages = setOf(
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
-    HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_BACKUP, HostPage.KEYCARD_SCAN, HostPage.KEYCARD_RECOVERY, HostPage.KEYCARD_SETUP,
+    HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
@@ -80,8 +80,8 @@ private val backPages = setOf(
 )
 private val initBackStages = setOf(
     CardInitStage.SOURCE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
-    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.IDENTITY_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
-    CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED, CardInitStage.SETUP_DONE,
+    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
+    CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED,
 )
 
 @Composable
@@ -149,6 +149,8 @@ internal fun SignerApp(
     onDismissPasswordPrompt: (Boolean) -> Unit = {},
     onDismissRequireDeviceLock: () -> Unit = {},
     onSelectHomeNetwork: (AppNetwork) -> Unit = { session.selectHomeNetwork(it) },
+    lastSavedProfileId: UUID? = null,
+    onConsumeLastSavedProfile: () -> Unit = {},
 ) {
     val context = LocalContext.current
     LaunchedEffect(sessionNotice) {
@@ -369,6 +371,8 @@ internal fun SignerApp(
                                 profileEditBusy, profileEditError, onSignProfile, onRenameProfile, onDeleteProfile, onReplacePolicy,
                                 { workbenchChrome = it },
                                 state.homeNetwork,
+                                lastSavedProfileId,
+                                onConsumeLastSavedProfile,
                             )
                             profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                                 WalletProfileGate(profileGate, onWalletProfileAction)
@@ -395,8 +399,6 @@ internal fun SignerApp(
                                 HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability)
                                 HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session)
                                 HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
-                                HostPage.KEYCARD_BACKUP -> CardRegistryBackupScreen(state)
-                                HostPage.KEYCARD_RECOVERY -> CardRegistryRecoveryScreen(state, session, nfcState.availability)
                                 HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)
                                 HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
                                 HostPage.CARD_PIN_MANAGE -> CardPinManageScreen(state, session, nfcState, wordList)
@@ -408,7 +410,7 @@ internal fun SignerApp(
                                 HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                                 HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
                                 HostPage.IMPORT -> ImportPage(state, session, wordList)
-                                HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN, HostPage.KEYCARD_SCAN ->
+                                HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN ->
                                     ScanPage(state, session, visible, cameraPermission, requestCamera, openSettings)
                                 HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> {
                                     Box(Modifier.then(if (state.page == HostPage.ADDRESS_DETAIL) Modifier.clearAndSetSemantics {} else Modifier)) {
