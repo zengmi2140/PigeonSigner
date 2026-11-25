@@ -83,6 +83,13 @@ for nm, ws in (('vector4',v4),('vector1',v1)):
 t = ' '.join(v4)+'\n'
 pos.append({'id':'vector4-mnemonic-text-trailing-newline','format':'mnemonic_text','word_count':12,'payload_hex':t.encode().hex(),'expected_word_indices':[IDX[w] for w in v4],'source':'SeedSigner strips surrounding whitespace (segment.strip())'})
 
+# Public BIP39 cases whose text length overlaps the SeedSigner numeric-code compatibility window.
+for size, words in ((51, ['act'] * 11 + ['abandon']), (96, ['abandon'] * 11 + ['bachelor'])):
+    payload = ' '.join(words).encode()
+    indices = [IDX[word] for word in words]
+    assert len(payload) == size and checksum_ok(indices)[0]
+    pos.append({'id':f'mnemonic-text-{size}-bytes','format':'mnemonic_text','word_count':12,'payload_hex':payload.hex(),'expected_word_indices':indices,'source':'Synthetic BIP39 mnemonic, independently checked against the fixed English word list and SHA-256 checksum'})
+
 # standard SeedQR with 1-3 trailing bytes: SeedSigner uses len(segment) // 4 words and never parses the rest
 d4, d1 = blocks[3][2], blocks[0][2]
 idx4 = [IDX[w] for w in v4]; idx1 = [IDX[w] for w in v1]
@@ -150,6 +157,17 @@ ur = 'UR:CRYPTO-PSBT/1-3/LPADAXCFAXHLCYYNKOYLCWHDCXKKA'
 add('not-seed-ur-psbt', ur.encode().hex(), 'not a seed QR (synthetic UR PSBT frame header)', None, ur)
 add('empty', '', 'empty payload')
 
+# Reserved or placeholder data from recognizable QR formats, at CompactSeedQR lengths.
+for kind, text in (
+        ('http-url', 'http://test.test'),
+        ('https-url', 'https://example.com/seedqr-check'),
+        ('bitcoin-uri', 'BITCOIN:?label=1'),
+        ('bitcoin-address', '111GsChQR2U32pvwJcDNPoYHhGaekCCE'),
+        ('ur-frame', 'UR:CRYPTO-PSBT/x')):
+    payload = text.encode()
+    assert len(payload) in (16, 32)
+    add(f'not-seed-short-{kind}', payload.hex(), 'recognizable non-seed QR content', None, text)
+
 ht = b'hello world 1234'
 pos.append({'id':'compact-ascii-text-16','format':'compact_seedqr','word_count':12,'payload_text':ht.decode(),'payload_hex':ht.hex(),'expected_word_indices':from_entropy(ht),'words':' '.join(WL[i] for i in from_entropy(ht)),'source':'CompactSeedQR is defined only by a 16/32-byte payload; valid UTF-8 compact payloads exist (issue #656), so text-looking payloads cannot be excluded. Matches SeedSigner; the fingerprint confirmation step is the guard. Owner decision.'})
 
@@ -158,12 +176,13 @@ out = {
  'source_commit':SEEDSIGNER_COMMIT,
  'source':'SeedSigner docs/seed_qr/README.md (Test Vectors 1-9 and spec example), src/seedsigner/models/decode_qr.py, tests/test_seedqr.py',
  'license':'MIT; see ../qr/SeedSigner-LICENSE.txt',
- 'scope':'Public spec vectors only; never fund these seeds',
+ 'scope':'Public specification and synthetic regression vectors; never fund these seeds',
  'wordlist':{'source':'BIP39 english.txt (checked via bip39 2.2.2 src/language/english.rs)','sha256_newline_joined':wl_sha},
  'detection_order':[
-   'standard_seedqr: payload byte length // 4 is 12 or 24 (48-51 or 96-99 bytes); the first 48 or 96 bytes are ASCII digits read as 4-digit indices 0..2047; the remaining 0-3 bytes are ignored whatever they are (matches SeedSigner); BIP39 checksum must be valid',
    'mnemonic_text: payload (surrounding whitespace trimmed) is 12 or 24 lowercase BIP39 words separated by single spaces; checksum must be valid',
    'mnemonic_4letter: same, but every word is the unique 4-letter prefix (or the full word if shorter); checksum must be valid',
+   'recognizable non-seed QR content: reject before considering the CompactSeedQR length',
+   'standard_seedqr: payload byte length // 4 is 12 or 24 (48-51 or 96-99 bytes); the first 48 or 96 bytes are ASCII digits read as 4-digit indices 0..2047; the remaining 0-3 bytes are ignored for SeedSigner compatibility; BIP39 checksum must be valid',
    'compact_seedqr: payload is exactly 16 or 32 bytes and matched none of the above; checksum is derived, not checked',
    'anything else: reject; decoded payload never leaves Rust'],
  'positive':pos, 'negative':neg}

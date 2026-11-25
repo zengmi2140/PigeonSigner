@@ -97,6 +97,7 @@ fun QrScanPreview(
                             }
                             SeedFrameResult.MULTIPLE_CODES -> fail("同一画面有多个二维码，请只保留一个")
                             SeedFrameResult.INVALID_FRAME -> fail("相机帧格式无效，请重新开始")
+                            SeedFrameResult.NOT_SEED_QR -> fail("这不是种子备份，请重新扫描备份二维码")
                             else -> fail("不是有效的种子二维码，或助记词校验和有误")
                         }
                     } else deliver(checkNotNull(public).scan(image))

@@ -31,7 +31,7 @@
     },
     {
       "path": "seedqr/seedqr-cases.json",
-      "sha256": "d5a623d6985e339649bf4ecd53fb3db46fa540c84603a759d10bfae72e5fa005",
+      "sha256": "69559e3b846746bd40654158301bec2464db91b39d54c81202ef226b07b1c1ac",
       "source_commit": "e92c4ea60d36dec8a2dec978bac1100e3dbe5892",
       "case_ids": []
     },

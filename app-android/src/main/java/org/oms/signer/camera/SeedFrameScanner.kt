@@ -4,7 +4,7 @@ import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.session.scanFrameClearing
 
-enum class SeedFrameResult { NO_CODE,IMPORTED,INVALID_SEED,MULTIPLE_CODES,INVALID_FRAME,CLOSED }
+enum class SeedFrameResult { NO_CODE,IMPORTED,NOT_SEED_QR,INVALID_SEED,MULTIPLE_CODES,INVALID_FRAME,CLOSED }
 
 /** Owns a candidate seed until the active page explicitly transfers it. */
 class SeedFrameScanner:AutoCloseable {
@@ -20,6 +20,7 @@ class SeedFrameScanner:AutoCloseable {
                 } else SeedFrameResult.NO_CODE
             } catch(failure:SessionException) {
                 when(failure) {
+                    is SessionException.NotSeedQr -> SeedFrameResult.NOT_SEED_QR
                     is SessionException.MultipleCodes -> SeedFrameResult.MULTIPLE_CODES
                     is SessionException.InvalidFrame -> SeedFrameResult.INVALID_FRAME
                     else -> SeedFrameResult.INVALID_SEED

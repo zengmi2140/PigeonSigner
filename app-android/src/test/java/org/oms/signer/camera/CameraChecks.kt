@@ -65,5 +65,25 @@ fun main() {
         check(card.scan(closedCard,1,3)==SeedFrameResult.CLOSED)
         check(closedSeed.all { it==0.toByte() }&&closedCard.all { it==0.toByte() })
     }
+    checkSeedQrRejectionAndRetry()
     println("PASS: strided/cropped/rotated luma; success/error wiping; native seed image import and transfer/close isolation; seed and card-init scanner parity")
+}
+
+private fun checkSeedQrRejectionAndRetry() {
+    val fixtures = Paths.get("../test-vectors/seedqr-images")
+    val url = Files.readAllBytes(fixtures.resolve("not-seed-short-https-url.luma"))
+    val mnemonic = Files.readAllBytes(fixtures.resolve("mnemonic-text-51-bytes.luma"))
+    SeedFrameScanner().use { seed ->
+        CardInitFrameScanner().use { card ->
+            val seedBytes = url.copyOf()
+            val cardBytes = url.copyOf()
+            check(seed.scan(seedBytes, 160, 160) == SeedFrameResult.NOT_SEED_QR)
+            check(card.scan(cardBytes, 160, 160) == SeedFrameResult.NOT_SEED_QR)
+            check(seed.takeImported() == null && card.takeImported() == null)
+            check(seedBytes.all { it == 0.toByte() } && cardBytes.all { it == 0.toByte() })
+
+            check(seed.scan(mnemonic.copyOf(), 160, 160) == SeedFrameResult.IMPORTED)
+            check(card.scan(mnemonic.copyOf(), 160, 160) == SeedFrameResult.IMPORTED)
+        }
+    }
 }

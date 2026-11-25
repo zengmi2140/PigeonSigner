@@ -19,6 +19,7 @@ class CardInitFrameScanner : AutoCloseable {
                 } else SeedFrameResult.NO_CODE
             } catch (failure: CardInitException) {
                 when (failure) {
+                    is CardInitException.NotSeedQr -> SeedFrameResult.NOT_SEED_QR
                     is CardInitException.MultipleCodes -> SeedFrameResult.MULTIPLE_CODES
                     is CardInitException.InvalidFrame -> SeedFrameResult.INVALID_FRAME
                     else -> SeedFrameResult.INVALID_SEED

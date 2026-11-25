@@ -69,23 +69,50 @@ fn decode_image(luma: &[u8], width: u32, height: u32) -> Result<WordIndices, Ima
     if codes.len() != 1 {
         return Err(ImageError::Invalid(SeedError::MultipleCodes));
     }
-    let payload = SecretBytes::new(codes[0].getRawBytes().to_vec());
+    let code = &codes[0];
+    if is_non_seed_qr(code.getText()) {
+        return Err(ImageError::Invalid(SeedError::NotASeedQr));
+    }
+    let payload = SecretBytes::new(code.getRawBytes().to_vec());
     decode_payload(payload.as_slice()).map_err(ImageError::Invalid)
 }
 
 /// Detection order of `test-vectors/seedqr/seedqr-cases.json`.
 pub(crate) fn decode_payload(payload: &[u8]) -> Result<WordIndices, SeedError> {
-    if matches!(payload.len() / 4, 12 | 24) {
-        return parse_standard(payload);
-    }
     let text_result = parse_text(payload);
     if text_result.is_ok() {
         return text_result;
     }
-    if payload.len() == 16 || payload.len() == 32 {
-        return parse_compact(payload);
+    if std::str::from_utf8(payload).is_ok_and(is_non_seed_qr) {
+        return Err(SeedError::NotASeedQr);
     }
-    text_result
+    match payload.len() {
+        48..=51 | 96..=99 => parse_standard(payload),
+        16 | 32 => parse_compact(payload),
+        _ => text_result,
+    }
+}
+
+fn is_non_seed_qr(text: &str) -> bool {
+    let text = text.trim();
+    if let Some((scheme, body)) = text.split_once(':') {
+        if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https") {
+            return body.strip_prefix("//").is_some_and(|host| !host.is_empty());
+        }
+        return ["bitcoin", "lightning", "lnurl", "wifi", "ur"]
+            .iter()
+            .any(|name| scheme.eq_ignore_ascii_case(name));
+    }
+
+    // Only legacy Bitcoin addresses can also have the length of a CompactSeedQR.
+    text.len() == 32
+        && matches!(
+            text.as_bytes().first(),
+            Some(b'1' | b'2' | b'3' | b'm' | b'n')
+        )
+        && text
+            .parse::<bitcoin::Address<bitcoin::address::NetworkUnchecked>>()
+            .is_ok()
 }
 
 fn parse_standard(payload: &[u8]) -> Result<WordIndices, SeedError> {
@@ -185,7 +212,7 @@ mod tests {
     #[test]
     fn approved_positive_payloads_decode_to_expected_indices() {
         let positives = cases("positive");
-        assert_eq!(positives.len(), 31);
+        assert_eq!(positives.len(), 33);
         for case in positives {
             let payload = hex::decode(case["payload_hex"].as_str().expect("hex")).expect("hex");
             let words = decode_payload(&payload)
@@ -197,7 +224,7 @@ mod tests {
     #[test]
     fn approved_negative_payloads_are_rejected() {
         let negatives = cases("negative");
-        assert_eq!(negatives.len(), 22);
+        assert_eq!(negatives.len(), 27);
         for case in negatives {
             let payload = hex::decode(case["payload_hex"].as_str().expect("hex")).expect("hex");
             assert!(decode_payload(&payload).is_err(), "{} accepted", case["id"]);
@@ -218,6 +245,40 @@ mod tests {
                 }
                 other => panic!("{id}: unexpected {other:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn seed_images_with_text_bytes_import_expected_words() {
+        for (luma, id) in [
+            (
+                include_bytes!("../../../test-vectors/seedqr-images/mnemonic-text-51-bytes.luma"),
+                "mnemonic-text-51-bytes",
+            ),
+            (
+                include_bytes!("../../../test-vectors/seedqr-images/compact-ascii-text-16.luma"),
+                "compact-ascii-text-16",
+            ),
+        ] {
+            match scan_seedqr_luma(luma.to_vec(), 160, 160) {
+                Ok(SeedQrScan::Imported(words)) => {
+                    assert_eq!(words.as_slice(), expected_indices(&case(id)), "{id}");
+                }
+                other => panic!("{id}: unexpected {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn recognizable_non_seed_images_are_rejected() {
+        for luma in [
+            include_bytes!("../../../test-vectors/seedqr-images/not-seed-short-https-url.luma"),
+            include_bytes!("../../../test-vectors/seedqr-images/not-seed-short-bitcoin-uri.luma"),
+        ] {
+            assert!(matches!(
+                scan_seedqr_luma(luma.to_vec(), 160, 160),
+                Err(SeedError::NotASeedQr)
+            ));
         }
     }
 

@@ -3,15 +3,16 @@
   "source_commit": "e92c4ea60d36dec8a2dec978bac1100e3dbe5892",
   "source": "SeedSigner docs/seed_qr/README.md (Test Vectors 1-9 and spec example), src/seedsigner/models/decode_qr.py, tests/test_seedqr.py",
   "license": "MIT; see ../qr/SeedSigner-LICENSE.txt",
-  "scope": "Public spec vectors only; never fund these seeds",
+  "scope": "Public specification and synthetic regression vectors; never fund these seeds",
   "wordlist": {
     "source": "BIP39 english.txt (checked via bip39 2.2.2 src/language/english.rs)",
     "sha256_newline_joined": "2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda"
   },
   "detection_order": [
-    "standard_seedqr: payload byte length // 4 is 12 or 24 (48-51 or 96-99 bytes); the first 48 or 96 bytes are ASCII digits read as 4-digit indices 0..2047; the remaining 0-3 bytes are ignored whatever they are (matches SeedSigner); BIP39 checksum must be valid",
     "mnemonic_text: payload (surrounding whitespace trimmed) is 12 or 24 lowercase BIP39 words separated by single spaces; checksum must be valid",
     "mnemonic_4letter: same, but every word is the unique 4-letter prefix (or the full word if shorter); checksum must be valid",
+    "recognizable non-seed QR content: reject before considering the CompactSeedQR length",
+    "standard_seedqr: payload byte length // 4 is 12 or 24 (48-51 or 96-99 bytes); the first 48 or 96 bytes are ASCII digits read as 4-digit indices 0..2047; the remaining 0-3 bytes are ignored for SeedSigner compatibility; BIP39 checksum must be valid",
     "compact_seedqr: payload is exactly 16 or 32 bytes and matched none of the above; checksum is derived, not checked",
     "anything else: reject; decoded payload never leaves Rust"
   ],
@@ -714,6 +715,48 @@
       "source": "SeedSigner strips surrounding whitespace (segment.strip())"
     },
     {
+      "id": "mnemonic-text-51-bytes",
+      "format": "mnemonic_text",
+      "word_count": 12,
+      "payload_hex": "61637420616374206163742061637420616374206163742061637420616374206163742061637420616374206162616e646f6e",
+      "expected_word_indices": [
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        19,
+        0
+      ],
+      "source": "Synthetic BIP39 mnemonic, independently checked against the fixed English word list and SHA-256 checksum"
+    },
+    {
+      "id": "mnemonic-text-96-bytes",
+      "format": "mnemonic_text",
+      "word_count": 12,
+      "payload_hex": "6162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e206162616e646f6e2062616368656c6f72",
+      "expected_word_indices": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        137
+      ],
+      "source": "Synthetic BIP39 mnemonic, independently checked against the fixed English word list and SHA-256 checksum"
+    },
+    {
       "id": "vector4-standard-trailing-2-digits",
       "format": "standard_seedqr",
       "word_count": 12,
@@ -1043,6 +1086,41 @@
       "payload_hex": "",
       "expected": "reject",
       "reason": "empty payload"
+    },
+    {
+      "id": "not-seed-short-http-url",
+      "payload_hex": "687474703a2f2f746573742e74657374",
+      "expected": "reject",
+      "reason": "recognizable non-seed QR content",
+      "payload_text": "http://test.test"
+    },
+    {
+      "id": "not-seed-short-https-url",
+      "payload_hex": "68747470733a2f2f6578616d706c652e636f6d2f7365656471722d636865636b",
+      "expected": "reject",
+      "reason": "recognizable non-seed QR content",
+      "payload_text": "https://example.com/seedqr-check"
+    },
+    {
+      "id": "not-seed-short-bitcoin-uri",
+      "payload_hex": "424954434f494e3a3f6c6162656c3d31",
+      "expected": "reject",
+      "reason": "recognizable non-seed QR content",
+      "payload_text": "BITCOIN:?label=1"
+    },
+    {
+      "id": "not-seed-short-bitcoin-address",
+      "payload_hex": "313131477343685152325533327076774a63444e506f5948684761656b434345",
+      "expected": "reject",
+      "reason": "recognizable non-seed QR content",
+      "payload_text": "111GsChQR2U32pvwJcDNPoYHhGaekCCE"
+    },
+    {
+      "id": "not-seed-short-ur-frame",
+      "payload_hex": "55523a43525950544f2d505342542f78",
+      "expected": "reject",
+      "reason": "recognizable non-seed QR content",
+      "payload_text": "UR:CRYPTO-PSBT/x"
     }
   ]
 }
