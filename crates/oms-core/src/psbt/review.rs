@@ -147,10 +147,9 @@ impl fmt::Display for Warning {
             Self::HighFeeRate => {
                 write!(f, "手续费率不低于 {HIGH_FEE_RATE_SAT_PER_VB} sat/vB")
             }
-            Self::ChangeIndexFar { output, index } => write!(
+            Self::ChangeIndexFar { index, .. } => write!(
                 f,
-                "{}的找零索引 {index} 过远，钱包软件可能找不到这笔找零",
-                Location::Output(*output)
+                "找零地址 #{index} 较靠后，恢复钱包时可能需要扩大扫描范围。"
             ),
         }
     }

@@ -440,7 +440,7 @@ fn review_carries_every_confirmation_field() {
             index: 500
         }
         .to_string(),
-        "第 2 个输出的找零索引 500 过远，钱包软件可能找不到这笔找零"
+        "找零地址 #500 较靠后，恢复钱包时可能需要扩大扫描范围。"
     );
 }
 
