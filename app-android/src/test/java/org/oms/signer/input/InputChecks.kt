@@ -61,18 +61,32 @@ fun main() {
             val revision = input.revision
             check(input.read(0, revision) == point)
             var unreviewed = false
-            try { input.takeBytes() } catch (_: IllegalStateException) { unreviewed = true }
+            try { input.takeReviewed() } catch (_: IllegalStateException) { unreviewed = true }
             check(unreviewed && input.characterCount == 1)
             input.beginReview()
             check(!input.appendScalar(0x41) && !input.deleteLast())
             input.resumeEditing()
             check(input.read(0, revision) == -1 && input.characterCount == 1)
             input.beginReview()
-            val owned = input.takeBytes()
-            try { check(owned.contentEquals(expected)) } finally { owned.fill(0) }
-            check(input.characterCount == 0)
-            input.clear()
-            check(input.appendScalar(point) && input.deleteLast())
+            val (handle, token) = input.takeReviewed()
+            try {
+                // Verify Rust consumes the reviewed handle directly without exporting UTF-8 bytes to JVM.
+                val entry = org.oms.signer.bindings.SeedEntry()
+                try {
+                    repeat(11) { entry.pushWord(0u) }
+                    entry.pushWord(3u)
+                    entry.finishWords()
+                    val fp = entry.choosePassphraseInput(handle, token)
+                    check(fp.size == 4)
+                    check(handle.characterCount() == 0u)
+                } finally {
+                    entry.endImport()
+                    entry.close()
+                }
+            } finally {
+                handle.endInput()
+                handle.destroy()
+            }
             check(input.characterCount == 0)
             input.close()
         }
@@ -86,14 +100,14 @@ fun main() {
     check(input.appendScalar(0x10348))
     check(input.deleteLast() && input.characterCount == 80)
     input.beginReview()
-    val owned = input.takeBytes()
-    try { check(owned.size == 80 && owned.all { it == 65.toByte() }) } finally { owned.fill(0) }
+    val (ownedHandle, ownedToken) = input.takeReviewed()
+    try {
+        check(ownedHandle.characterCount() == 80u && ownedHandle.readScalar(79u, ownedToken) == 0x41u)
+    } finally {
+        ownedHandle.endInput()
+        ownedHandle.destroy()
+    }
     check(input.characterCount == 0)
-    input.clear()
-    check(input.appendScalar(0))
-    val oldRevision = input.revision
-    input.close()
-    check(input.characterCount == 0 && input.read(0, oldRevision) == -1)
     input.close()
     var rejected = false
     try { input.appendScalar(0x41) } catch (_: IllegalStateException) { rejected = true }
@@ -102,8 +116,13 @@ fun main() {
     check(combining.appendScalar(0x65) && combining.appendScalar(0x301))
     check(combining.characterCount == 2 && combining.deleteLast())
     combining.beginReview()
-    val unnormalized = combining.takeBytes()
-    try { check(unnormalized.contentEquals(byteArrayOf(0x65))) } finally { unnormalized.fill(0) }
+    val (unnormHandle, unnormToken) = combining.takeReviewed()
+    try {
+        check(unnormHandle.characterCount() == 1u && unnormHandle.readScalar(0u, unnormToken) == 0x65u)
+    } finally {
+        unnormHandle.endInput()
+        unnormHandle.destroy()
+    }
     combining.close()
     val cleared = SecretPassphrase()
     check(cleared.appendScalar(0x41))
@@ -112,7 +131,7 @@ fun main() {
     cleared.clear()
     check(cleared.characterCount == 0 && !cleared.reviewing && cleared.read(0, frozen) == -1)
     var stale = false
-    try { cleared.takeBytes() } catch (_: IllegalStateException) { stale = true }
+    try { cleared.takeReviewed() } catch (_: IllegalStateException) { stale = true }
     check(stale)
     cleared.close()
     checkTypedSession()

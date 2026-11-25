@@ -83,9 +83,9 @@ fn cancelling_a_dispatched_pin_change_preserves_the_unknown_outcome() {
         with_sw(handshake.clone(), 0x9000),
     ]);
     session.probe_card(probe).unwrap();
-    session
-        .prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec())
-        .unwrap();
+    session.stage_old_pin(b"123456".to_vec()).unwrap();
+    session.stage_new_pin(b"654321".to_vec()).unwrap();
+    session.confirm_new_pin(b"654321".to_vec()).unwrap();
 
     let interrupted = session.clone();
     let (before_write, traffic) = channel_with_callback(
@@ -106,9 +106,9 @@ fn cancelling_a_dispatched_pin_change_preserves_the_unknown_outcome() {
     );
     assert_eq!(traffic.lock().unwrap().commands.len(), 3);
     assert_eq!(session.step(), CardCredentialStep::CardReady);
-    session
-        .prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec())
-        .unwrap();
+    session.stage_old_pin(b"123456".to_vec()).unwrap();
+    session.stage_new_pin(b"654321".to_vec()).unwrap();
+    session.confirm_new_pin(b"654321".to_vec()).unwrap();
 
     let interrupted = session.clone();
     let (submit, traffic) = channel_with_callback(
@@ -261,7 +261,7 @@ fn satochip_unregistered_012_requires_risk_confirmation_and_016_locks_handshake_
     assert_eq!(session_012.step(), CardCredentialStep::ConfirmFirstUseRisk);
 
     assert_eq!(
-        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session_012.stage_old_pin(b"123456".to_vec()),
         Err(SessionError::CardFirstUseRiskNotConfirmed)
     );
     assert_eq!(
@@ -269,33 +269,39 @@ fn satochip_unregistered_012_requires_risk_confirmation_and_016_locks_handshake_
         Ok(CardCredentialStep::CardReady)
     );
 
-    // Same PIN, confirmation mismatch, and too-short PIN are rejected locally.
+    // Too-short PIN, same PIN, and confirmation mismatch are rejected locally via staged entry.
     assert_eq!(
-        session_012.prepare_change_pin(b"123456".to_vec(), b"123456".to_vec(), b"123456".to_vec()),
-        Err(SessionError::CardSamePin)
-    );
-    assert_eq!(
-        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654322".to_vec()),
-        Err(SessionError::CardPinRejected)
-    );
-    assert_eq!(
-        session_012.prepare_change_pin(b"123".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session_012.stage_old_pin(b"123".to_vec()),
         Err(SessionError::InvalidPin)
     );
-
-    // Tier B clear preserves probe state without ending session.
+    assert_eq!(session_012.stage_old_pin(b"123456".to_vec()), Ok(()));
+    assert!(session_012.has_staged_credentials());
     assert_eq!(
-        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session_012.stage_new_pin(b"123456".to_vec()),
+        Err(SessionError::CardSamePin)
+    );
+    assert_eq!(session_012.stage_new_pin(b"654321".to_vec()), Ok(()));
+    assert_eq!(
+        session_012.confirm_new_pin(b"654322".to_vec()),
+        Err(SessionError::CardPinRejected)
+    );
+    // Mismatch clears only new_pin; old_pin remains staged for retry.
+    assert_eq!(session_012.stage_new_pin(b"654321".to_vec()), Ok(()));
+    assert_eq!(
+        session_012.confirm_new_pin(b"654321".to_vec()),
         Ok(CardCredentialStep::ReadyToSubmit)
     );
+
+    // Tier B clear preserves probe state without ending session and wipes staged secrets.
     session_012.clear_pending_credentials();
     assert_eq!(session_012.step(), CardCredentialStep::CardReady);
+    assert!(!session_012.has_staged_credentials());
 
     // Cancel ends permanently.
     session_012.cancel();
     assert_eq!(session_012.step(), CardCredentialStep::Ended);
     assert_eq!(
-        session_012.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session_012.stage_old_pin(b"123456".to_vec()),
         Err(SessionError::SessionEnded)
     );
 
@@ -347,11 +353,7 @@ fn keycard_probe_refuses_untrusted_card_and_prepares_change_or_unblock_validatio
     let blank_probe = blank_session.probe_card(blank_card).unwrap();
     assert!(!blank_probe.initialized);
     assert_eq!(
-        blank_session.prepare_change_pin(
-            b"123456".to_vec(),
-            b"654321".to_vec(),
-            b"654321".to_vec()
-        ),
+        blank_session.stage_old_pin(b"123456".to_vec()),
         Err(SessionError::CardUninitialized)
     );
 }
@@ -379,8 +381,10 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
     assert!(probe.registered);
     assert_eq!(probe.pin_tries_remaining, Some(5));
 
+    session.stage_old_pin(b"123456".to_vec()).unwrap();
+    session.stage_new_pin(b"654321".to_vec()).unwrap();
     assert_eq!(
-        session.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session.confirm_new_pin(b"654321".to_vec()),
         Ok(CardCredentialStep::ReadyToSubmit)
     );
 
@@ -399,8 +403,10 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
     assert_eq!(tap2_foreign_traffic.lock().unwrap().commands.len(), 2);
 
     // Wrong old PIN during VERIFY_PIN marks mutation_rejected and updates remaining tries.
+    session.stage_old_pin(b"123456".to_vec()).unwrap();
+    session.stage_new_pin(b"654321".to_vec()).unwrap();
     assert_eq!(
-        session.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session.confirm_new_pin(b"654321".to_vec()),
         Ok(CardCredentialStep::ReadyToSubmit)
     );
     let (tap2_wrong_old, tap2_wrong_old_traffic) = channel(vec![
@@ -422,8 +428,10 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
     assert_eq!(tap2_wrong_old_traffic.lock().unwrap().commands.len(), 3);
 
     // Tap 2 timeout on the real card after CHANGE_PIN enters UnknownOutcome and forbids re-submit.
+    session.stage_old_pin(b"123456".to_vec()).unwrap();
+    session.stage_new_pin(b"654321".to_vec()).unwrap();
     assert_eq!(
-        session.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        session.confirm_new_pin(b"654321".to_vec()),
         Ok(CardCredentialStep::ReadyToSubmit)
     );
     let (tap2_timeout, tap2_timeout_traffic) = channel(vec![
@@ -438,9 +446,13 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
     );
     assert_eq!(session.step(), CardCredentialStep::UnknownOutcome);
     assert_eq!(tap2_timeout_traffic.lock().unwrap().commands.len(), 4);
+    assert_eq!(
+        session.stage_verify_new_pin(b"654321".to_vec()),
+        Err(SessionError::InvalidState)
+    );
     let (early_verify, traffic) = channel(vec![]);
     assert_eq!(
-        session.verify_new_pin_once(early_verify, b"654321".to_vec()),
+        session.verify_staged_new_pin_once(early_verify),
         Err(SessionError::InvalidState)
     );
     assert!(traffic.lock().unwrap().commands.is_empty());
@@ -465,14 +477,14 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
     assert_eq!(check_traffic.lock().unwrap().commands.len(), 2);
 
     // Single verify attempt works once in UnknownOutcome and transitions to Completed.
+    session.stage_verify_new_pin(b"654321".to_vec()).unwrap();
+    assert!(session.has_staged_credentials());
     let (verify_tap, _) = channel(vec![
         with_sw(satochip_016_seeded_status(), 0x9000),
         with_sw(hs_016, 0x9000),
         with_sw(Vec::new(), 0x9000),
     ]);
-    let verified = session
-        .verify_new_pin_once(verify_tap, b"654321".to_vec())
-        .unwrap();
+    let verified = session.verify_staged_new_pin_once(verify_tap).unwrap();
     assert!(verified.pin_verified);
     assert_eq!(session.step(), CardCredentialStep::Completed);
     let progress = session.clear_pending_credentials();

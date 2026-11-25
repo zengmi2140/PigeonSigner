@@ -33,7 +33,7 @@ fun main()=runBlocking {
         if(phase!="import") {
             val input=DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())
             try{repeat(12){host.pushWord(input.readUnsignedShort().toUShort());idle()}}finally{input.close()}
-            host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
+            host.finishWords();idle();host.chooseEmptyPassphrase();idle();host.confirmFingerprint();idle()
             host.applyAccountSelection(0u, AccountType.P2WPKH);idle();host.showPsbtScanner()
             if(phase!="scan") {
                 host.publicScanResult(PublicScanResult.Psbt(File("build/generated/binding-fixtures/review.psbt").readBytes()));idle()
@@ -63,7 +63,7 @@ fun main()=runBlocking {
             val input = DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())
             try { repeat(12) { seedEntry.pushWord(input.readUnsignedShort().toUShort()) } } finally { input.close() }
             seedEntry.finishWords()
-            val fp = seedEntry.choosePassphrase(ByteArray(0))
+            val fp = seedEntry.chooseEmptyPassphrase()
             seedEntry.confirmWithType(fp, AppNetwork.SIGNET, 0u, AccountType.P2WPKH).let { wallet ->
                 try { wallet.confirmedProfileAccount() } finally { wallet.endSession(); wallet.close() }
             }

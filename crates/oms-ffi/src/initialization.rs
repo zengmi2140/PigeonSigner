@@ -543,14 +543,47 @@ impl CardInitBackupEntry {
         Ok(lock(&self.entry)?.scan_frame(std::mem::take(&mut *luma), width, height)?)
     }
 
-    /// Ends the entry and derives the public account the card must read back.
-    pub fn choose_passphrase(
+    /// Ends the entry without a passphrase and derives the public account the card must read back.
+    pub fn choose_empty_passphrase(
         &self,
-        passphrase: Vec<u8>,
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
-        let passphrase = Passphrase::from_bytes(passphrase);
+        self.choose_passphrase_inner(Passphrase::none(), network, account)
+    }
+
+    /// Consumes a reviewed `PassphraseInput` directly inside Rust without exporting UTF-8 bytes
+    /// to the host VM heap, then derives the public account the card must read back.
+    pub fn choose_passphrase_input(
+        &self,
+        input: Arc<crate::PassphraseInput>,
+        revision: u64,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let mut bytes = input
+            .take_confirmed_zeroizing(revision)
+            .map_err(|err| match err {
+                crate::SessionError::InvalidPassphrase => CardInitError::InvalidPassphrase,
+                crate::SessionError::InvalidState => CardInitError::InvalidState,
+                _ => CardInitError::Internal,
+            })?;
+        let passphrase = Passphrase::from_bytes(std::mem::take(&mut *bytes));
+        self.choose_passphrase_inner(passphrase, network, account)
+    }
+
+    pub fn cancel(&self) {
+        self.entry.lock().unwrap_or_else(|e| e.into_inner()).close();
+    }
+}
+
+impl CardInitBackupEntry {
+    fn choose_passphrase_inner(
+        &self,
+        passphrase: Passphrase,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
         let mut entry = lock(&self.entry)?;
         let path = match account_path(network, account) {
             Ok(path) => path,
@@ -563,10 +596,6 @@ impl CardInitBackupEntry {
         let material =
             entry.finish_card_initialization(passphrase, core_network.to_bitcoin(), &path)?;
         material_handle(material, network, account)
-    }
-
-    pub fn cancel(&self) {
-        self.entry.lock().unwrap_or_else(|e| e.into_inner()).close();
     }
 }
 

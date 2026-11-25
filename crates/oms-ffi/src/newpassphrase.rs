@@ -13,6 +13,40 @@ impl PassphraseInput {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    pub(crate) fn take_confirmed_zeroizing(
+        &self,
+        revision: u64,
+    ) -> Result<Zeroizing<Vec<u8>>, SessionError> {
+        let mut state = self.lock()?;
+        if state.status != PassphraseStatus::Reviewing
+            || state.revision != revision
+            || state.length == 0
+        {
+            return Err(SessionError::InvalidState);
+        }
+
+        let capacity = state
+            .scalars
+            .iter()
+            .take(state.length)
+            .try_fold(0usize, |total, point| {
+                char::from_u32(*point).and_then(|character| total.checked_add(character.len_utf8()))
+            })
+            .ok_or(SessionError::InvalidPassphrase)?;
+        let mut bytes = Zeroizing::new(Vec::with_capacity(capacity));
+        for point in state.scalars.iter().take(state.length).copied() {
+            let character = char::from_u32(point).ok_or(SessionError::InvalidPassphrase)?;
+            let mut encoded = Zeroizing::new([0u8; 4]);
+            bytes.extend_from_slice(character.encode_utf8(&mut (*encoded)[..]).as_bytes());
+        }
+
+        state.scalars.as_mut_slice().zeroize();
+        state.length = 0;
+        state.status = PassphraseStatus::Consumed;
+        state.bump_revision();
+        Ok(bytes)
+    }
 }
 
 #[uniffi::export]
@@ -120,38 +154,6 @@ impl PassphraseInput {
             state.status = PassphraseStatus::Editing;
             state.bump_revision();
         }
-    }
-
-    pub fn take_confirmed(&self, revision: u64) -> Result<Vec<u8>, SessionError> {
-        let mut state = self.lock()?;
-        if state.status != PassphraseStatus::Reviewing
-            || state.revision != revision
-            || state.length == 0
-        {
-            return Err(SessionError::InvalidState);
-        }
-
-        let capacity = state
-            .scalars
-            .iter()
-            .take(state.length)
-            .try_fold(0usize, |total, point| {
-                char::from_u32(*point).and_then(|character| total.checked_add(character.len_utf8()))
-            })
-            .ok_or(SessionError::InvalidPassphrase)?;
-        let mut bytes = Zeroizing::new(Vec::with_capacity(capacity));
-        for point in state.scalars.iter().take(state.length).copied() {
-            let character = char::from_u32(point).ok_or(SessionError::InvalidPassphrase)?;
-            let mut encoded = Zeroizing::new([0u8; 4]);
-            bytes.extend_from_slice(character.encode_utf8(&mut (*encoded)[..]).as_bytes());
-        }
-
-        let result = std::mem::take(&mut *bytes);
-        state.scalars.as_mut_slice().zeroize();
-        state.length = 0;
-        state.status = PassphraseStatus::Consumed;
-        state.bump_revision();
-        Ok(result)
     }
 
     pub fn end_input(&self) {

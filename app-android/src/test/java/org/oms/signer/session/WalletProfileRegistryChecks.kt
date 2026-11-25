@@ -299,7 +299,7 @@ fun main() = runBlocking {
             repeat(11) { seed.pushWord(0u) }
             seed.pushWord(3u)
             seed.finishWords()
-            val fingerprint = seed.choosePassphraseClearing(byteArrayOf())
+            val fingerprint = seed.chooseEmptyPassphrase()
             seed.confirmWithType(fingerprint, AppNetwork.BITCOIN, 0u, AccountType.P2WPKH).use {
                 it.confirmedProfileAccount().accountXpub
             }

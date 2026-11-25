@@ -109,8 +109,9 @@ fn a_mismatched_confirmation_drops_the_pin_and_the_puk() {
         setup.confirm(b"123457".to_vec()),
         Err(SessionError::PinMismatch)
     ));
+    assert!(matches!(setup.puk_len(), Err(SessionError::InvalidState)));
     assert!(matches!(
-        setup.puk_digits(),
+        setup.puk_digit_at(0),
         Err(SessionError::InvalidState)
     ));
     assert!(matches!(
@@ -123,9 +124,15 @@ fn a_mismatched_confirmation_drops_the_pin_and_the_puk() {
 fn a_matching_confirmation_exposes_twelve_puk_digits() {
     let setup = KeycardCredentialSetup::new(b"123456".to_vec(), trusted()).unwrap();
     setup.confirm(b"123456".to_vec()).unwrap();
-    let digits = setup.puk_digits().unwrap();
-    assert_eq!(digits.len(), 12);
-    assert!(digits.iter().all(u8::is_ascii_digit));
+    assert_eq!(setup.puk_len(), Ok(12));
+    let digits: Vec<u8> = (0..12)
+        .map(|i| {
+            let d = setup.puk_digit_at(i).unwrap();
+            assert!(d <= 9);
+            b'0' + d
+        })
+        .collect();
+    assert_eq!(setup.puk_digit_at(12), Err(SessionError::InvalidPosition));
     assert_ne!(&digits[..6], b"123456");
     assert!(matches!(
         setup.confirm(b"123456".to_vec()),
@@ -171,8 +178,9 @@ fn cancellation_discards_the_credentials() {
     let setup = KeycardCredentialSetup::new(b"123456".to_vec(), trusted()).unwrap();
     setup.confirm(b"123456".to_vec()).unwrap();
     setup.cancel();
+    assert!(matches!(setup.puk_len(), Err(SessionError::InvalidState)));
     assert!(matches!(
-        setup.puk_digits(),
+        setup.puk_digit_at(0),
         Err(SessionError::InvalidState)
     ));
     assert!(matches!(

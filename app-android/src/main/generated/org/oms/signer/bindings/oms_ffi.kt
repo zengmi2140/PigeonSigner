@@ -792,19 +792,27 @@ external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_change_pin(
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_new_pin(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_unblock_pin(
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_has_staged_credentials(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_progress(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_new_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_old_pin(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_puk(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_verify_new_pin(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_step(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_submit_on_card(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_verify_new_pin_once(
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_verify_staged_new_pin_once(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardidentityprobe_authorize(
 ): Int
@@ -886,7 +894,9 @@ external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_cancel(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_confirm(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_digits(
+external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_digit_at(
+): Int
+external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_len(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_keycardcredentialsetup_verify_pin(
 ): Int
@@ -944,7 +954,9 @@ external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_begin_words(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_cancel(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase(
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_empty_passphrase(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase_input(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_clear_words(
 ): Int
@@ -968,7 +980,9 @@ external fun uniffi_oms_ffi_checksum_method_cardinitbackupentry_word_count(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_cancel(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish(
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_with_passphrase(
+): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_without_passphrase(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate(
 ): Int
@@ -1064,13 +1078,13 @@ external fun uniffi_oms_ffi_checksum_method_passphraseinput_resume_editing(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_passphraseinput_revision(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_passphraseinput_take_confirmed(
-): Int
 external fun uniffi_oms_ffi_checksum_method_pendingcardpin_cancel(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_begin_words(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase(
+external fun uniffi_oms_ffi_checksum_method_seedentry_choose_empty_passphrase(
+): Int
+external fun uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase_input(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_seedentry_clear_words(
 ): Int
@@ -1279,19 +1293,27 @@ external fun uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_creden
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_first_use_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_change_pin(`ptr`: Long,`oldPin`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_new_pin(`ptr`: Long,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_unblock_pin(`ptr`: Long,`puk`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_has_staged_credentials(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Byte
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_stage_new_pin(`ptr`: Long,`newPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_stage_old_pin(`ptr`: Long,`oldPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_stage_puk(`ptr`: Long,`puk`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_stage_verify_new_pin(`ptr`: Long,`candidatePin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Unit
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_step(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_submit_on_card(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_cardcredentialsession_verify_new_pin_once(`ptr`: Long,`channel`: Long,`candidatePin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_verify_staged_new_pin_once(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_keycardidentityprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -1423,8 +1445,10 @@ external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_cancel(`ptr`: Long,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_confirm(`ptr`: Long,`confirmation`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_digits(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_digit_at(`ptr`: Long,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Int
+external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_len(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Int
 external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_verify_pin(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_keycardcredentialsetup_verify_status(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1519,7 +1543,9 @@ external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_begin_words(`ptr`: Lon
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase(`ptr`: Long,`passphrase`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_empty_passphrase(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase_input(`ptr`: Long,`input`: Long,`revision`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitbackupentry_clear_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1551,7 +1577,9 @@ external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_mixed(`entropy
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish(`ptr`: Long,`passphrase`: RustBuffer.ByValue,`confirmation`: RustBuffer.ByValue,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish_with_passphrase(`ptr`: Long,`passphrase`: Long,`passphraseRevision`: Long,`confirmation`: Long,`confirmationRevision`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish_without_passphrase(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(`ptr`: Long,`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1669,8 +1697,6 @@ external fun uniffi_oms_ffi_fn_method_passphraseinput_resume_editing(`ptr`: Long
 ): Unit
 external fun uniffi_oms_ffi_fn_method_passphraseinput_revision(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_method_passphraseinput_take_confirmed(`ptr`: Long,`revision`: Long,uniffi_out_err: UniffiRustCallStatus,
-): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_clone_pendingcardpin(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_free_pendingcardpin(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -1687,7 +1713,9 @@ external fun uniffi_oms_ffi_fn_constructor_seedentry_new(uniffi_out_err: UniffiR
 ): Long
 external fun uniffi_oms_ffi_fn_method_seedentry_begin_words(`ptr`: Long,`count`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_seedentry_choose_passphrase(`ptr`: Long,`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_method_seedentry_choose_empty_passphrase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_seedentry_choose_passphrase_input(`ptr`: Long,`input`: Long,`revision`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_seedentry_clear_words(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -2009,10 +2037,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk() != 35099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_change_pin() != 61065) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_new_pin() != 19723) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_unblock_pin() != 53840) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_has_staged_credentials() != 24401) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card() != 51799) {
@@ -2021,13 +2049,25 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_progress() != 60684) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_new_pin() != 24588) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_old_pin() != 63452) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_puk() != 30903) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_stage_verify_new_pin() != 64881) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_step() != 50430) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_submit_on_card() != 6969) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_verify_new_pin_once() != 36408) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_verify_staged_new_pin_once() != 6496) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_keycardidentityprobe_authorize() != 1370) {
@@ -2150,7 +2190,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_confirm() != 1073) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_digits() != 55680) {
+    if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_digit_at() != 47288) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_puk_len() != 23165) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_keycardcredentialsetup_verify_pin() != 54440) {
@@ -2237,7 +2280,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_cancel() != 13016) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase() != 22169) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_empty_passphrase() != 19991) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_choose_passphrase_input() != 6805) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitbackupentry_clear_words() != 56779) {
@@ -2273,7 +2319,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_cancel() != 8146) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_finish() != 15455) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_with_passphrase() != 25142) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_without_passphrase() != 30464) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate() != 37229) {
@@ -2417,16 +2466,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_passphraseinput_revision() != 36069) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_passphraseinput_take_confirmed() != 17405) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_oms_ffi_checksum_method_pendingcardpin_cancel() != 42847) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_begin_words() != 36709) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase() != 19284) {
+    if (lib.uniffi_oms_ffi_checksum_method_seedentry_choose_empty_passphrase() != 37847) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_seedentry_choose_passphrase_input() != 53961) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_seedentry_clear_words() != 61524) {
@@ -3406,14 +3455,12 @@ public interface CardCredentialSessionInterface {
     fun `confirmFirstUseRisk`(`accepted`: kotlin.Boolean): CardCredentialStep
 
     /**
-     * Validates and stages `old_pin` + confirmed `new_pin` in Rust `Zeroizing` memory.
+     * Compares `confirm_new_pin` against the staged `new_pin` in constant time and transitions to
+     * `ReadyToSubmit`. On mismatch, wipes only the staged `new_pin` while preserving `old_pin`/`puk`.
      */
-    fun `prepareChangePin`(`oldPin`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep
+    fun `confirmNewPin`(`confirmNewPin`: kotlin.ByteArray): CardCredentialStep
 
-    /**
-     * Validates and stages 12-digit Keycard `puk` + confirmed 6-digit `new_pin` in Rust.
-     */
-    fun `prepareUnblockPin`(`puk`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep
+    fun `hasStagedCredentials`(): kotlin.Boolean
 
     /**
      * Zero-PIN first-tap cross-family probe identifying Satochip (`0.12` / `0.16`)
@@ -3422,6 +3469,26 @@ public interface CardCredentialSessionInterface {
     fun `probeCard`(`channel`: CardChannelAdapter): CardCredentialProbe
 
     fun `progress`(): CardCredentialProgress
+
+    /**
+     * Validates and stages `new_pin` against the already-staged `old_pin` or `puk` in constant time.
+     */
+    fun `stageNewPin`(`newPin`: kotlin.ByteArray)
+
+    /**
+     * Validates and stages `old_pin` in Rust `Zeroizing` memory immediately after keyboard entry.
+     */
+    fun `stageOldPin`(`oldPin`: kotlin.ByteArray)
+
+    /**
+     * Validates and stages 12-digit Keycard `puk` in Rust `Zeroizing` memory immediately after entry.
+     */
+    fun `stagePuk`(`puk`: kotlin.ByteArray)
+
+    /**
+     * Stages the candidate new PIN in Rust `Zeroizing` memory prior to the single verify tap.
+     */
+    fun `stageVerifyNewPin`(`candidatePin`: kotlin.ByteArray)
 
     fun `step`(): CardCredentialStep
 
@@ -3433,10 +3500,10 @@ public interface CardCredentialSessionInterface {
     fun `submitOnCard`(`channel`: CardChannelAdapter): CardCredentialResult
 
     /**
-     * Single-use verification of the new PIN after `UnknownOutcome`. Only one attempt
+     * Single-use verification of the staged new PIN after `UnknownOutcome`. Only one attempt
      * is permitted in `UnknownOutcome` to prevent using this entry as a PIN oracle.
      */
-    fun `verifyNewPinOnce`(`channel`: CardChannelAdapter, `candidatePin`: kotlin.ByteArray): CardCredentialOutcomeCheck
+    fun `verifyStagedNewPinOnce`(`channel`: CardChannelAdapter): CardCredentialOutcomeCheck
 
     companion object
 }
@@ -3616,32 +3683,29 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
 
 
     /**
-     * Validates and stages `old_pin` + confirmed `new_pin` in Rust `Zeroizing` memory.
+     * Compares `confirm_new_pin` against the staged `new_pin` in constant time and transitions to
+     * `ReadyToSubmit`. On mismatch, wipes only the staged `new_pin` while preserving `old_pin`/`puk`.
      */
-    @Throws(SessionException::class)override fun `prepareChangePin`(`oldPin`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep {
+    @Throws(SessionException::class)override fun `confirmNewPin`(`confirmNewPin`: kotlin.ByteArray): CardCredentialStep {
             return FfiConverterTypeCardCredentialStep.lift(
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_change_pin(
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_new_pin(
         it,
-        FfiConverterByteArray.lower(`oldPin`),FfiConverterByteArray.lower(`newPin`),FfiConverterByteArray.lower(`confirmNewPin`),_status)
+        FfiConverterByteArray.lower(`confirmNewPin`),_status)
 }
     }
     )
     }
 
 
-
-    /**
-     * Validates and stages 12-digit Keycard `puk` + confirmed 6-digit `new_pin` in Rust.
-     */
-    @Throws(SessionException::class)override fun `prepareUnblockPin`(`puk`: kotlin.ByteArray, `newPin`: kotlin.ByteArray, `confirmNewPin`: kotlin.ByteArray): CardCredentialStep {
-            return FfiConverterTypeCardCredentialStep.lift(
+    override fun `hasStagedCredentials`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
     callWithHandle {
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_unblock_pin(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_has_staged_credentials(
         it,
-        FfiConverterByteArray.lower(`puk`),FfiConverterByteArray.lower(`newPin`),FfiConverterByteArray.lower(`confirmNewPin`),_status)
+        _status)
 }
     }
     )
@@ -3679,6 +3743,70 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
     }
 
 
+
+    /**
+     * Validates and stages `new_pin` against the already-staged `old_pin` or `puk` in constant time.
+     */
+    @Throws(SessionException::class)override fun `stageNewPin`(`newPin`: kotlin.ByteArray)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_stage_new_pin(
+        it,
+        FfiConverterByteArray.lower(`newPin`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Validates and stages `old_pin` in Rust `Zeroizing` memory immediately after keyboard entry.
+     */
+    @Throws(SessionException::class)override fun `stageOldPin`(`oldPin`: kotlin.ByteArray)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_stage_old_pin(
+        it,
+        FfiConverterByteArray.lower(`oldPin`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Validates and stages 12-digit Keycard `puk` in Rust `Zeroizing` memory immediately after entry.
+     */
+    @Throws(SessionException::class)override fun `stagePuk`(`puk`: kotlin.ByteArray)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_stage_puk(
+        it,
+        FfiConverterByteArray.lower(`puk`),_status)
+}
+    }
+
+
+
+
+    /**
+     * Stages the candidate new PIN in Rust `Zeroizing` memory prior to the single verify tap.
+     */
+    @Throws(SessionException::class)override fun `stageVerifyNewPin`(`candidatePin`: kotlin.ByteArray)
+        =
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_stage_verify_new_pin(
+        it,
+        FfiConverterByteArray.lower(`candidatePin`),_status)
+}
+    }
+
+
+
     override fun `step`(): CardCredentialStep {
             return FfiConverterTypeCardCredentialStep.lift(
     callWithHandle {
@@ -3713,16 +3841,16 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
 
 
     /**
-     * Single-use verification of the new PIN after `UnknownOutcome`. Only one attempt
+     * Single-use verification of the staged new PIN after `UnknownOutcome`. Only one attempt
      * is permitted in `UnknownOutcome` to prevent using this entry as a PIN oracle.
      */
-    @Throws(SessionException::class)override fun `verifyNewPinOnce`(`channel`: CardChannelAdapter, `candidatePin`: kotlin.ByteArray): CardCredentialOutcomeCheck {
+    @Throws(SessionException::class)override fun `verifyStagedNewPinOnce`(`channel`: CardChannelAdapter): CardCredentialOutcomeCheck {
             return FfiConverterTypeCardCredentialOutcomeCheck.lift(
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_verify_new_pin_once(
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_verify_staged_new_pin_once(
         it,
-        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterByteArray.lower(`candidatePin`),_status)
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
 }
     }
     )
@@ -4134,9 +4262,15 @@ public interface CardInitBackupEntryInterface {
     fun `cancel`()
 
     /**
-     * Ends the entry and derives the public account the card must read back.
+     * Ends the entry without a passphrase and derives the public account the card must read back.
      */
-    fun `choosePassphrase`(`passphrase`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
+    fun `chooseEmptyPassphrase`(`network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
+
+    /**
+     * Consumes a reviewed `PassphraseInput` directly inside Rust without exporting UTF-8 bytes
+     * to the host VM heap, then derives the public account the card must read back.
+     */
+    fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
 
     fun `clearWords`()
 
@@ -4295,15 +4429,33 @@ open class CardInitBackupEntry: Disposable, AutoCloseable, CardInitBackupEntryIn
 
 
     /**
-     * Ends the entry and derives the public account the card must read back.
+     * Ends the entry without a passphrase and derives the public account the card must read back.
      */
-    @Throws(CardInitException::class)override fun `choosePassphrase`(`passphrase`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
+    @Throws(CardInitException::class)override fun `chooseEmptyPassphrase`(`network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
             return FfiConverterTypeCardInitMaterial.lift(
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase(
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_empty_passphrase(
         it,
-        FfiConverterByteArray.lower(`passphrase`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+        FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Consumes a reviewed `PassphraseInput` directly inside Rust without exporting UTF-8 bytes
+     * to the host VM heap, then derives the public account the card must read back.
+     */
+    @Throws(CardInitException::class)override fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
+            return FfiConverterTypeCardInitMaterial.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitbackupentry_choose_passphrase_input(
+        it,
+        FfiConverterTypePassphraseInput.lower(`input`),FfiConverterULong.lower(`revision`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
 }
     }
     )
@@ -4585,7 +4737,9 @@ public interface CardInitGenerationInterface {
 
     fun `cancel`()
 
-    fun `finish`(`passphrase`: kotlin.ByteArray, `confirmation`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
+    fun `finishWithPassphrase`(`passphrase`: PassphraseInput, `passphraseRevision`: kotlin.ULong, `confirmation`: PassphraseInput, `confirmationRevision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
+
+    fun `finishWithoutPassphrase`(`network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
 
     fun `regenerate`(`wordCount`: kotlin.UInt)
 
@@ -4725,13 +4879,27 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
-    @Throws(CardInitException::class)override fun `finish`(`passphrase`: kotlin.ByteArray, `confirmation`: kotlin.ByteArray, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
+    @Throws(CardInitException::class)override fun `finishWithPassphrase`(`passphrase`: PassphraseInput, `passphraseRevision`: kotlin.ULong, `confirmation`: PassphraseInput, `confirmationRevision`: kotlin.ULong, `network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
             return FfiConverterTypeCardInitMaterial.lift(
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_finish(
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_finish_with_passphrase(
         it,
-        FfiConverterByteArray.lower(`passphrase`),FfiConverterByteArray.lower(`confirmation`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+        FfiConverterTypePassphraseInput.lower(`passphrase`),FfiConverterULong.lower(`passphraseRevision`),FfiConverterTypePassphraseInput.lower(`confirmation`),FfiConverterULong.lower(`confirmationRevision`),FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(CardInitException::class)override fun `finishWithoutPassphrase`(`network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial {
+            return FfiConverterTypeCardInitMaterial.lift(
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_finish_without_passphrase(
+        it,
+        FfiConverterTypeAppNetwork.lower(`network`),FfiConverterUInt.lower(`account`),_status)
 }
     }
     )
@@ -7677,9 +7845,14 @@ public interface KeycardCredentialSetupInterface {
     fun `confirm`(`confirmation`: kotlin.ByteArray)
 
     /**
-     * The twelve ASCII digits for the controlled display; only after a matching confirmation.
+     * Reads one numeric PUK digit (`0..=9`) for controlled display; the full PUK stays in Rust.
      */
-    fun `pukDigits`(): kotlin.ByteArray
+    fun `pukDigitAt`(`index`: kotlin.UInt): kotlin.UByte
+
+    /**
+     * Length of the generated PUK while credentials remain active; never exposes digits.
+     */
+    fun `pukLen`(): kotlin.UInt
 
     /**
      * Sends the retained PIN once, only after a status check reported a PIN. Never retries.
@@ -7849,13 +8022,30 @@ open class KeycardCredentialSetup: Disposable, AutoCloseable, KeycardCredentialS
 
 
     /**
-     * The twelve ASCII digits for the controlled display; only after a matching confirmation.
+     * Reads one numeric PUK digit (`0..=9`) for controlled display; the full PUK stays in Rust.
      */
-    @Throws(SessionException::class)override fun `pukDigits`(): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
+    @Throws(SessionException::class)override fun `pukDigitAt`(`index`: kotlin.UInt): kotlin.UByte {
+            return FfiConverterUByte.lift(
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_digits(
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_digit_at(
+        it,
+        FfiConverterUInt.lower(`index`),_status)
+}
+    }
+    )
+    }
+
+
+
+    /**
+     * Length of the generated PUK while credentials remain active; never exposes digits.
+     */
+    @Throws(SessionException::class)override fun `pukLen`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_keycardcredentialsetup_puk_len(
         it,
         _status)
 }
@@ -9169,8 +9359,6 @@ public interface PassphraseInputInterface {
 
     fun `revision`(): kotlin.ULong
 
-    fun `takeConfirmed`(`revision`: kotlin.ULong): kotlin.ByteArray
-
     companion object
 }
 
@@ -9393,20 +9581,6 @@ open class PassphraseInput: Disposable, AutoCloseable, PassphraseInputInterface
     UniffiLib.uniffi_oms_ffi_fn_method_passphraseinput_revision(
         it,
         _status)
-}
-    }
-    )
-    }
-
-
-
-    @Throws(SessionException::class)override fun `takeConfirmed`(`revision`: kotlin.ULong): kotlin.ByteArray {
-            return FfiConverterByteArray.lift(
-    callWithHandle {
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_passphraseinput_take_confirmed(
-        it,
-        FfiConverterULong.lower(`revision`),_status)
 }
     }
     )
@@ -10932,7 +11106,9 @@ public interface SeedEntryInterface {
 
     fun `beginWords`(`count`: kotlin.UInt)
 
-    fun `choosePassphrase`(`bytes`: kotlin.ByteArray): kotlin.ByteArray
+    fun `chooseEmptyPassphrase`(): kotlin.ByteArray
+
+    fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong): kotlin.ByteArray
 
     fun `clearWords`()
 
@@ -11081,13 +11257,27 @@ open class SeedEntry: Disposable, AutoCloseable, SeedEntryInterface
 
 
 
-    @Throws(SessionException::class)override fun `choosePassphrase`(`bytes`: kotlin.ByteArray): kotlin.ByteArray {
+    @Throws(SessionException::class)override fun `chooseEmptyPassphrase`(): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithHandle {
     uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_seedentry_choose_passphrase(
+    UniffiLib.uniffi_oms_ffi_fn_method_seedentry_choose_empty_passphrase(
         it,
-        FfiConverterByteArray.lower(`bytes`),_status)
+        _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(SessionException::class)override fun `choosePassphraseInput`(`input`: PassphraseInput, `revision`: kotlin.ULong): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithHandle {
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_seedentry_choose_passphrase_input(
+        it,
+        FfiConverterTypePassphraseInput.lower(`input`),FfiConverterULong.lower(`revision`),_status)
 }
     }
     )

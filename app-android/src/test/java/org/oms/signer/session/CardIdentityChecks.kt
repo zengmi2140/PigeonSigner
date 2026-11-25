@@ -359,7 +359,7 @@ private fun importReviewFixture(simulator: CardInitSimulator) {
     val words = java.io.DataInputStream(java.io.File("build/generated/binding-fixtures/review-words.bin").inputStream())
     try { repeat(12) { entry.pushWord(words.readUnsignedShort().toUShort()) } } finally { words.close() }
     entry.finishWords()
-    val material = entry.choosePassphrase(byteArrayOf(), AppNetwork.SIGNET, 0u)
+    val material = entry.chooseEmptyPassphrase(AppNetwork.SIGNET, 0u)
     val session = material.beginWithSetup(setup)
     var step = session.connect(tap())
     if (step == org.oms.signer.bindings.CardInitStep.AWAITING_IDENTITY) step = session.verifyIdentity()

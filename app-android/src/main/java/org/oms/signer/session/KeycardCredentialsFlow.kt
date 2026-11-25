@@ -8,7 +8,8 @@ import org.oms.signer.bindings.SessionException
 
 internal interface KeycardCredentialPort : AutoCloseable {
     fun confirm(confirmation: ByteArray)
-    fun pukDigits(): ByteArray
+    fun pukLen(): Int
+    fun pukDigitAt(index: Int): Int
     fun attempted(): Boolean
     fun write(channel: CardChannel)
     fun verifyStatus(channel: CardChannel): KeycardCredentialStatus
@@ -19,7 +20,8 @@ internal interface KeycardCredentialPort : AutoCloseable {
 internal class FfiKeycardCredentialPort(pin: ByteArray, trusted: ByteArray) : KeycardCredentialPort {
     private val setup = KeycardCredentialSetup(pin, listOf(trusted))
     override fun confirm(confirmation: ByteArray) = setup.confirm(confirmation)
-    override fun pukDigits() = setup.pukDigits()
+    override fun pukLen(): Int = setup.pukLen().toInt()
+    override fun pukDigitAt(index: Int): Int = setup.pukDigitAt(index.toUInt()).toInt()
     override fun attempted() = setup.attempted()
     override fun write(channel: CardChannel) = CardChannelAdapter(channel).use { setup.write(it) }
     override fun verifyStatus(channel: CardChannel) = CardChannelAdapter(channel).use { setup.verifyStatus(it) }
@@ -59,9 +61,10 @@ data class KeycardCredentialView(
 )
 
 /**
- * Sets PIN and PUK once on one card identity read by the manage flow. The PUK exists only
- * in Rust and in this flow's wipeable buffer; the status check uses a new connection and
- * never proves the PIN, and verifying the PIN is a separate user-started, single-send step.
+ * Sets PIN and PUK once on one card identity read by the manage flow. The PUK lives
+ * exclusively in Rust `Zeroizing` memory and is read digit-by-digit for Canvas drawing;
+ * the status check uses a new connection and never proves the PIN, and verifying the PIN
+ * is a separate user-started, single-send step.
  */
 class KeycardCredentialsFlow internal constructor(
     private val trusted: ByteArray,
@@ -73,7 +76,6 @@ class KeycardCredentialsFlow internal constructor(
     var view = KeycardCredentialView()
         private set
     private var port: KeycardCredentialPort? = null
-    private var puk: ByteArray? = null
     private var activeChannel: CardChannel? = null
     private var epoch = 0L
     private var taps = 0L
@@ -124,8 +126,8 @@ class KeycardCredentialsFlow internal constructor(
                             pinRevision = view.pinRevision + 1, notice = credentialError(failure)))
                         return false
                     }
-                    val digits = try {
-                        current.pukDigits()
+                    val pukLength = try {
+                        current.pukLen()
                     } catch (failure: Exception) {
                         current.cancel()
                         current.close()
@@ -133,11 +135,9 @@ class KeycardCredentialsFlow internal constructor(
                         stopWith(failure)
                         return false
                     }
-                    puk?.fill(0)
-                    puk = digits
                     publish(view.copy(stage = KeycardCredentialStage.PUK,
                         pinRevision = view.pinRevision + 1, pukRevision = view.pukRevision + 1,
-                        pukLength = digits.size, pukAvailable = true, notice = null))
+                        pukLength = pukLength, pukAvailable = pukLength > 0, notice = null))
                 }
                 else -> return false
             }
@@ -147,11 +147,15 @@ class KeycardCredentialsFlow internal constructor(
         return false
     }
 
-    /** Reads one PUK digit for drawing; the full secret never becomes a Kotlin String. */
+    /** Reads one PUK digit (`0..9`) directly from Rust for drawing; the full PUK never enters JVM heap. */
     fun pukDigit(index: Int): Int {
-        val digit = (puk?.getOrNull(index)?.toInt() ?: return -1) and 0xff
-        return if (digit in '0'.code..'9'.code) digit - '0'.code else -1
+        if (closed || index < 0) return -1
+        val digit = port?.let { runCatching { it.pukDigitAt(index) }.getOrNull() } ?: return -1
+        return if (digit in 0..9) digit else -1
     }
+
+    private fun isPukAvailable(): Boolean =
+        !closed && (port?.let { runCatching { it.pukLen() > 0 }.getOrDefault(false) } == true)
 
     fun acknowledgePuk() {
         if (!ready() || view.stage != KeycardCredentialStage.PUK) return
@@ -267,18 +271,18 @@ class KeycardCredentialsFlow internal constructor(
             current?.cancel()
             if (current?.attempted() == true) {
                 publish(view.copy(stage = KeycardCredentialStage.WAIT_CHECK, waitingForTap = false,
-                    pukAvailable = puk != null, notice = "写入结果可能未知。请贴卡只读核对，不会再次发送凭据。"))
+                    pukAvailable = isPukAvailable(), notice = "写入结果可能未知。请贴卡只读核对，不会再次发送凭据。"))
                 wait(KeycardCredentialStage.WAIT_CHECK)
             } else {
                 publish(view.copy(stage = KeycardCredentialStage.STOPPED, waitingForTap = false,
-                    notice = "本次没有发送 PIN 或 PUK。"))
+                    pukAvailable = false, notice = "本次没有发送 PIN 或 PUK。"))
             }
         } else {
             publish(view.copy(waitingForTap = false, notice = "本次贴卡已取消，没有发送凭据。可以重新贴卡继续。"))
         }
     }
 
-    internal fun hasSecretMaterial(): Boolean = port != null || puk != null
+    internal fun hasSecretMaterial(): Boolean = port != null
 
     internal fun clearPendingPinUi() {
         host.checkOwner()
@@ -297,8 +301,6 @@ class KeycardCredentialsFlow internal constructor(
         activeChannel?.close()
         activeChannel = null
         port?.cancel()
-        puk?.fill(0)
-        puk = null
         return port.also { port = null }
     }
 
@@ -318,7 +320,7 @@ class KeycardCredentialsFlow internal constructor(
     private fun wait(stage: KeycardCredentialStage) {
         taps++
         publish(view.copy(stage = stage, waitingForTap = true, tapToken = taps,
-            pukAvailable = puk != null, notice = view.notice))
+            pukAvailable = isPukAvailable(), notice = view.notice))
     }
 
     private fun stopWith(failure: Throwable) {

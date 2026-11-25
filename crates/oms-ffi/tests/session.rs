@@ -12,7 +12,7 @@ fn entry() -> std::sync::Arc<SeedEntry> {
 fn seed_establishes_the_selected_multisig_account_directly() {
     let seed = entry();
     seed.finish_words().unwrap();
-    let fingerprint = seed.choose_passphrase(vec![]).unwrap();
+    let fingerprint = seed.choose_empty_passphrase().unwrap();
     let wallet = seed
         .confirm_with_type(
             fingerprint,
@@ -33,7 +33,7 @@ fn changing_account_preserves_the_session_network() {
     for network in [AppNetwork::Bitcoin, AppNetwork::Signet] {
         let seed = entry();
         seed.finish_words().unwrap();
-        let fingerprint = seed.choose_passphrase(vec![]).unwrap();
+        let fingerprint = seed.choose_empty_passphrase().unwrap();
         let wallet = seed.confirm(fingerprint, network, 0).unwrap();
         wallet.change_account(1).unwrap();
         let snapshot = wallet.snapshot().unwrap();
@@ -55,11 +55,11 @@ fn changing_account_preserves_the_session_network() {
 fn wallet_requires_confirmation_and_matches_bip84() {
     let entry = entry();
     assert_eq!(
-        entry.choose_passphrase(vec![]),
+        entry.choose_empty_passphrase(),
         Err(SessionError::InvalidState)
     );
     entry.finish_words().unwrap();
-    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let fingerprint = entry.choose_empty_passphrase().unwrap();
     assert_eq!(fingerprint, [0x73, 0xc5, 0xda, 0x0a]);
     let session = entry.confirm(fingerprint, AppNetwork::Bitcoin, 0).unwrap();
     let address = session.address(AddressChain::Receive, 0).unwrap();
@@ -88,11 +88,16 @@ fn invalid_inputs_and_mismatch_do_not_leak_or_leave_live_handles() {
     let entry = entry();
     assert_eq!(entry.push_word(2048), Err(SessionError::WordOutOfRange));
     entry.finish_words().unwrap();
+    let bad_input = oms_ffi::PassphraseInput::new();
     assert_eq!(
-        entry.choose_passphrase(vec![255]),
+        bad_input.append_scalar(0xd800),
         Err(SessionError::InvalidPassphrase)
     );
-    entry.choose_passphrase(vec![]).unwrap();
+    assert_eq!(
+        entry.choose_passphrase_input(bad_input, 0),
+        Err(SessionError::InvalidState)
+    );
+    entry.choose_empty_passphrase().unwrap();
     assert!(matches!(
         entry.confirm(vec![0; 4], AppNetwork::Bitcoin, 0),
         Err(SessionError::FingerprintMismatch)
@@ -106,7 +111,7 @@ fn invalid_inputs_and_mismatch_do_not_leak_or_leave_live_handles() {
 fn close_races_with_account_reads_without_resurrecting_the_wallet() {
     let entry = entry();
     entry.finish_words().unwrap();
-    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let fingerprint = entry.choose_empty_passphrase().unwrap();
     let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
     assert_eq!(
         wallet.change_account(1 << 31),
@@ -142,7 +147,7 @@ fn malformed_confirmation_and_invalid_initial_account_end_import() {
     for invalid_account in [false, true] {
         let entry = entry();
         entry.finish_words().unwrap();
-        let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+        let fingerprint = entry.choose_empty_passphrase().unwrap();
         let result = if invalid_account {
             entry.confirm(fingerprint, AppNetwork::Bitcoin, 1 << 31)
         } else {
@@ -165,7 +170,7 @@ fn malformed_confirmation_and_invalid_initial_account_end_import() {
 fn finds_scanned_address_path_in_the_current_account() {
     let entry = entry();
     entry.finish_words().unwrap();
-    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let fingerprint = entry.choose_empty_passphrase().unwrap();
     let session = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
     let change = session.address(AddressChain::Change, 150).unwrap();
     let found = session
@@ -231,7 +236,7 @@ fn seed_entry_supports_word_count_switch_and_positional_edits() {
     entry.finish_words().unwrap();
     assert_eq!(entry.word_at(0), Err(SessionError::InvalidState));
     assert_eq!(
-        entry.choose_passphrase(vec![]).unwrap(),
+        entry.choose_empty_passphrase().unwrap(),
         [0x73, 0xc5, 0xda, 0x0a]
     );
 }

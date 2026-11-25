@@ -15,7 +15,7 @@ fn fixture() -> (Arc<WalletSession>, Vec<u8>) {
             .expect("word");
     }
     entry.finish_words().expect("checksum");
-    let fp = entry.choose_passphrase(vec![]).expect("passphrase");
+    let fp = entry.choose_empty_passphrase().expect("passphrase");
     (
         entry.confirm(fp, AppNetwork::Signet, 0).expect("wallet"),
         v["cases"][1]["psbt_base64"]
@@ -226,7 +226,7 @@ fn confirming_a_multisig_policy_invalidates_previews_and_pending_signing() {
     }
     entry.finish_words().expect("test seed checksum");
     let fingerprint = entry
-        .choose_passphrase(vec![])
+        .choose_empty_passphrase()
         .expect("test seed fingerprint");
     let wallet = entry
         .confirm(fingerprint, AppNetwork::Signet, 0)
@@ -289,7 +289,7 @@ fn multisig_session_reviews_and_signs_without_rescanning_policy() {
             entry.push_word(index).unwrap();
         }
         entry.finish_words().unwrap();
-        entry.choose_passphrase(vec![]).unwrap();
+        entry.choose_empty_passphrase().unwrap();
         entry
     }
     let vectors: serde_json::Value = serde_json::from_str(include_str!(

@@ -554,7 +554,7 @@ class SessionController(
     fun popWord() = popWordImpl()
     fun finishWords() = finishWordsImpl()
     /** Ownership transfers on entry, including rejection/busy/closing paths. */
-    fun choosePassphrase(bytes: ByteArray) = choosePassphraseImpl(bytes)
+    fun chooseEmptyPassphrase() = chooseEmptyPassphraseImpl()
     fun confirmFingerprint() = confirmFingerprintImpl()
     fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) =
         changeAccountImpl(account, accountType)

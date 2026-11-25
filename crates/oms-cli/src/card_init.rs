@@ -296,27 +296,52 @@ fn generate_backup(
     generator
         .verify_backup()
         .map_err(|_| "backup verification failed; no seed was sent".to_owned())?;
-    let mut passphrase = if options.passphrase {
-        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?
-    } else {
-        Zeroizing::new(Vec::new())
-    };
-    let mut confirmation = if options.passphrase {
-        console.hidden(
-            "Repeat BIP39 passphrase (input hidden): ",
-            MAX_PASSPHRASE_BYTES,
-        )?
-    } else {
-        Zeroizing::new(Vec::new())
-    };
+    if !options.passphrase {
+        return generator
+            .finish_without_passphrase(options.network, options.account)
+            .map_err(|error| describe(&error));
+    }
+    let mut passphrase =
+        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?;
+    let mut confirmation = console.hidden(
+        "Repeat BIP39 passphrase (input hidden): ",
+        MAX_PASSPHRASE_BYTES,
+    )?;
+    if passphrase.is_empty() && confirmation.is_empty() {
+        return generator
+            .finish_without_passphrase(options.network, options.account)
+            .map_err(|error| describe(&error));
+    }
+    let (first, first_rev) = to_passphrase_input(&mut passphrase)?;
+    let (second, second_rev) = to_passphrase_input(&mut confirmation)?;
     generator
-        .finish(
-            std::mem::take(&mut *passphrase),
-            std::mem::take(&mut *confirmation),
+        .finish_with_passphrase(
+            first,
+            first_rev,
+            second,
+            second_rev,
             options.network,
             options.account,
         )
         .map_err(|error| describe(&error))
+}
+
+fn to_passphrase_input(
+    bytes: &mut Zeroizing<Vec<u8>>,
+) -> Result<(Arc<oms_ffi::PassphraseInput>, u64), String> {
+    let text = std::str::from_utf8(bytes.as_slice())
+        .map_err(|_| "passphrase is not valid UTF-8".to_owned())?;
+    let input = oms_ffi::PassphraseInput::new();
+    for ch in text.chars() {
+        input
+            .append_scalar(ch as u32)
+            .map_err(|_| "invalid passphrase scalar".to_owned())?;
+    }
+    bytes.clear();
+    let rev = input
+        .begin_review()
+        .map_err(|_| "passphrase must not be empty".to_owned())?;
+    Ok((input, rev))
 }
 
 fn enter_backup(
@@ -346,18 +371,21 @@ fn enter_backup(
     entry
         .finish_words()
         .map_err(|error| format!("backup words rejected: {}", describe(&error)))?;
-    let passphrase = if options.passphrase {
-        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?
-    } else {
-        Zeroizing::new(Vec::new())
-    };
-    let mut passphrase = passphrase;
+    if !options.passphrase {
+        return entry
+            .choose_empty_passphrase(options.network, options.account)
+            .map_err(|error| describe(&error));
+    }
+    let mut passphrase =
+        console.hidden("BIP39 passphrase (input hidden): ", MAX_PASSPHRASE_BYTES)?;
+    if passphrase.is_empty() {
+        return entry
+            .choose_empty_passphrase(options.network, options.account)
+            .map_err(|error| describe(&error));
+    }
+    let (input, rev) = to_passphrase_input(&mut passphrase)?;
     entry
-        .choose_passphrase(
-            std::mem::take(&mut *passphrase),
-            options.network,
-            options.account,
-        )
+        .choose_passphrase_input(input, rev, options.network, options.account)
         .map_err(|error| describe(&error))
 }
 

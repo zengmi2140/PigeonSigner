@@ -76,11 +76,37 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
     override fun verifyBackup() {
         for (position in 0 until count) if (entered[position] != words[position]) throw CardInitException.BackupMismatch(position.toUInt())
     }
-    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
-        passphrases += passphrase
-        passphrases += confirmation
+    override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
+        passphrases += ByteArray(0)
+        passphrases += ByteArray(0)
         check(network == expectedNetwork && account == 0u)
-        if (!passphrase.contentEquals(confirmation)) throw CardInitException.PassphraseMismatch()
+        return FakeMaterial(network).also { material = it; it.accountFailure = materialAccountFailure }
+    }
+    override fun finishWithPassphrase(
+        passphrase: org.oms.signer.bindings.PassphraseInput,
+        passphraseRevision: ULong,
+        confirmation: org.oms.signer.bindings.PassphraseInput,
+        confirmationRevision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort {
+        fun readBytes(input: org.oms.signer.bindings.PassphraseInput, rev: ULong): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            for (i in 0u until input.characterCount()) {
+                val cp = input.readScalar(i, rev) ?: throw CardInitException.InvalidState()
+                out.write(String(Character.toChars(cp.toInt())).toByteArray(Charsets.UTF_8))
+            }
+            return out.toByteArray()
+        }
+        val first = readBytes(passphrase, passphraseRevision)
+        val second = readBytes(confirmation, confirmationRevision)
+        passphrases += first
+        passphrases += second
+        check(network == expectedNetwork && account == 0u)
+        val equal = first.contentEquals(second)
+        first.fill(0)
+        second.fill(0)
+        if (!equal) throw CardInitException.PassphraseMismatch()
         return FakeMaterial(network).also { material = it; it.accountFailure = materialAccountFailure }
     }
     override fun cancel() { cancels++ }
@@ -121,8 +147,25 @@ private class FakeBackup(private val expectedNetwork: AppNetwork = AppNetwork.SI
         if (checksumFails) throw CardInitException.InvalidChecksum()
     }
     override fun wordCount() = words.size
-    override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
-        this.passphrase = passphrase
+    override fun chooseEmptyPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
+        this.passphrase = ByteArray(0)
+        check(network == expectedNetwork && account == 0u)
+        return FakeMaterial(resultNetwork).also { material = it; it.accountFailure = materialAccountFailure }
+    }
+    override fun choosePassphraseInput(
+        input: org.oms.signer.bindings.PassphraseInput,
+        revision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort {
+        val out = java.io.ByteArrayOutputStream()
+        for (i in 0u until input.characterCount()) {
+            val cp = input.readScalar(i, revision) ?: throw CardInitException.InvalidState()
+            out.write(String(Character.toChars(cp.toInt())).toByteArray(Charsets.UTF_8))
+        }
+        val bytes = out.toByteArray()
+        bytes.fill(0)
+        this.passphrase = bytes
         check(network == expectedNetwork && account == 0u)
         return FakeMaterial(resultNetwork).also { material = it; it.accountFailure = materialAccountFailure }
     }
@@ -753,8 +796,24 @@ private fun rustPorts(words: List<String>) {
             generator = {
                 val real = FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
                 object : CardInitGenerationPort by real {
-                    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
-                        val material = real.finish(passphrase, confirmation, network, account)
+                    override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
+                        val material = real.finishWithoutPassphrase(network, account)
+                        return object : CardInitMaterialPort by material {
+                            override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort =
+                                if (setup is FakeSetup) FakeSession() else material.beginWithSetup(setup)
+                        }
+                    }
+                    override fun finishWithPassphrase(
+                        passphrase: org.oms.signer.bindings.PassphraseInput,
+                        passphraseRevision: ULong,
+                        confirmation: org.oms.signer.bindings.PassphraseInput,
+                        confirmationRevision: ULong,
+                        network: AppNetwork,
+                        account: UInt,
+                    ): CardInitMaterialPort {
+                        val material = real.finishWithPassphrase(
+                            passphrase, passphraseRevision, confirmation, confirmationRevision, network, account,
+                        )
                         return object : CardInitMaterialPort by material {
                             override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort =
                                 if (setup is FakeSetup) FakeSession() else material.beginWithSetup(setup)
@@ -967,7 +1026,7 @@ private fun v16SetupOwnershipCheck(classpath: String) {
                 repeat(11) { backup.pushWord(0) }
                 backup.pushWord(3)
                 backup.finishWords()
-                val material = backup.choosePassphrase(byteArrayOf(), AppNetwork.SIGNET, 0u)
+                val material = backup.chooseEmptyPassphrase(AppNetwork.SIGNET, 0u)
                 try {
                     val child = material.beginWithSetup(setup)
                     try {
@@ -1539,8 +1598,26 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
                 override fun generateMnemonic(): CardInitGenerationPort {
                     val base = delegate.generateMnemonic()
                     return object : CardInitGenerationPort by base {
-                        override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort {
-                            val m = base.finish(passphrase, confirmation, network, account)
+                        override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
+                            val m = base.finishWithoutPassphrase(network, account)
+                            return object : CardInitMaterialPort by m {
+                                override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort {
+                                    wroteWithSetup = true
+                                    return m.beginWithSetup(setup)
+                                }
+                            }
+                        }
+                        override fun finishWithPassphrase(
+                            passphrase: org.oms.signer.bindings.PassphraseInput,
+                            passphraseRevision: ULong,
+                            confirmation: org.oms.signer.bindings.PassphraseInput,
+                            confirmationRevision: ULong,
+                            network: AppNetwork,
+                            account: UInt,
+                        ): CardInitMaterialPort {
+                            val m = base.finishWithPassphrase(
+                                passphrase, passphraseRevision, confirmation, confirmationRevision, network, account,
+                            )
                             return object : CardInitMaterialPort by m {
                                 override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort {
                                     wroteWithSetup = true

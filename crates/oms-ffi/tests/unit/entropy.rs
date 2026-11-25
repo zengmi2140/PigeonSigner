@@ -201,7 +201,7 @@ fn generation_failure_and_finish_clean_secrets_with_multiple_live_arcs() {
     generator.verify_backup().unwrap();
     let alias = generator.clone();
     let material = generator
-        .finish(vec![], vec![], AppNetwork::Signet, 0)
+        .finish_without_passphrase(AppNetwork::Signet, 0)
         .unwrap();
     assert_cleared(&alias);
     assert!(matches!(

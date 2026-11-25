@@ -67,12 +67,22 @@ private class SetupTestPort(private val test: Instrumentation) : CardSetupPort {
             if (UiSnapshots.enabled) PublicUiGeneration(test, 24)
             else org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
         return object : org.oms.signer.session.CardInitGenerationPort by inner {
-            override fun finish(
-                passphrase: ByteArray,
-                confirmation: ByteArray,
+            override fun finishWithoutPassphrase(
                 network: org.oms.signer.bindings.AppNetwork,
                 account: UInt,
-            ) = wrapTestMaterial(inner.finish(passphrase, confirmation, network, account))
+            ) = wrapTestMaterial(inner.finishWithoutPassphrase(network, account))
+            override fun finishWithPassphrase(
+                passphrase: org.oms.signer.bindings.PassphraseInput,
+                passphraseRevision: ULong,
+                confirmation: org.oms.signer.bindings.PassphraseInput,
+                confirmationRevision: ULong,
+                network: org.oms.signer.bindings.AppNetwork,
+                account: UInt,
+            ) = wrapTestMaterial(
+                inner.finishWithPassphrase(
+                    passphrase, passphraseRevision, confirmation, confirmationRevision, network, account,
+                ),
+            )
         }
     }
     override fun discardGeneration() = Unit
@@ -86,11 +96,16 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
     override fun backupEntry(): org.oms.signer.session.CardInitBackupPort {
         val inner = FfiCardInitPorts().backupEntry()
         return object : org.oms.signer.session.CardInitBackupPort by inner {
-            override fun choosePassphrase(
-                passphrase: ByteArray,
+            override fun chooseEmptyPassphrase(
                 network: org.oms.signer.bindings.AppNetwork,
                 account: UInt,
-            ) = wrapTestMaterial(inner.choosePassphrase(passphrase, network, account))
+            ) = wrapTestMaterial(inner.chooseEmptyPassphrase(network, account))
+            override fun choosePassphraseInput(
+                input: org.oms.signer.bindings.PassphraseInput,
+                revision: ULong,
+                network: org.oms.signer.bindings.AppNetwork,
+                account: UInt,
+            ) = wrapTestMaterial(inner.choosePassphraseInput(input, revision, network, account))
         }
     }
     override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
@@ -133,14 +148,37 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
             throw org.oms.signer.bindings.CardInitException.BackupMismatch(position.toUInt())
         }
     }
-    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: org.oms.signer.bindings.AppNetwork, account: UInt): org.oms.signer.session.CardInitMaterialPort {
-        check(passphrase.contentEquals(confirmation))
+    override fun finishWithoutPassphrase(
+        network: org.oms.signer.bindings.AppNetwork,
+        account: UInt,
+    ): org.oms.signer.session.CardInitMaterialPort {
         val entry = FfiCardInitPorts().backupEntry()
         try {
             entry.beginWords(count)
             for (index in checkNotNull(fixtures[count])) entry.pushWord(index)
             entry.finishWords()
-            return entry.choosePassphrase(passphrase, network, account)
+            return entry.chooseEmptyPassphrase(network, account)
+        } finally { entry.close() }
+    }
+    override fun finishWithPassphrase(
+        passphrase: org.oms.signer.bindings.PassphraseInput,
+        passphraseRevision: ULong,
+        confirmation: org.oms.signer.bindings.PassphraseInput,
+        confirmationRevision: ULong,
+        network: org.oms.signer.bindings.AppNetwork,
+        account: UInt,
+    ): org.oms.signer.session.CardInitMaterialPort {
+        val len = passphrase.characterCount()
+        check(len == confirmation.characterCount())
+        for (i in 0u until len) {
+            check(passphrase.readScalar(i, passphraseRevision) == confirmation.readScalar(i, confirmationRevision))
+        }
+        val entry = FfiCardInitPorts().backupEntry()
+        try {
+            entry.beginWords(count)
+            for (index in checkNotNull(fixtures[count])) entry.pushWord(index)
+            entry.finishWords()
+            return entry.choosePassphraseInput(passphrase, passphraseRevision, network, account)
         } finally { entry.close() }
     }
     override fun cancel() = Unit

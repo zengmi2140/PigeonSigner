@@ -55,13 +55,7 @@ fun main() = runBlocking {
     check(controller.state.value.seedDraft.wordCount == 12)
     controller.finishWords(); idle()
     check(controller.state.value.page == HostPage.PASSPHRASE_CHOICE)
-    val invalid = byteArrayOf(-1)
-    controller.choosePassphrase(invalid); idle()
-    check(invalid.all { it == 0.toByte() })
-    check(controller.state.value.error == HostError.INVALID_PASSPHRASE)
-    controller.dismissError()
-    val empty = ByteArray(0)
-    controller.choosePassphrase(empty)
+    controller.chooseEmptyPassphrase()
     controller.requestEnd()
     idle()
     check(controller.state.value.endConfirmation)
@@ -98,9 +92,7 @@ fun main() = runBlocking {
     check(exits == 1)
     check(controller.state.value.page == HostPage.ENDED)
     check(controller.state.value.wallet == null && controller.state.value.fingerprint == null)
-    val afterEnd = byteArrayOf(84, 82, 69, 90, 79, 82)
-    controller.choosePassphrase(afterEnd)
-    check(afterEnd.all { it == 0.toByte() })
+    controller.chooseEmptyPassphrase()
     controller.endSession()
     delay(10)
     check(exits == 1)
@@ -154,10 +146,8 @@ fun main() = runBlocking {
         withTimeout(5000) { while (!finished) delay(1) }
         check(completed == false) { "buffer cleanup failure was reported as complete" }
     }
-    var pending = ByteArray(0)
     var pendingExited = false
     val interrupted = SessionController(true, dispatcher, {
-        check(pending.all { it == 0.toByte() })
         pendingExited = true
     })
     suspend fun waitInterrupted() = withTimeout(5000) {
@@ -167,25 +157,20 @@ fun main() = runBlocking {
     for (index in 0 until 11) { interrupted.pushWord(0u); waitInterrupted() }
     interrupted.pushWord(3u); waitInterrupted()
     interrupted.finishWords(); waitInterrupted()
-    pending = byteArrayOf(84, 82, 69, 90, 79, 82)
-    interrupted.choosePassphrase(pending)
-    val rejected = byteArrayOf(65, 66)
-    interrupted.choosePassphrase(rejected)
-    check(rejected.all { it == 0.toByte() })
+    interrupted.chooseEmptyPassphrase()
+    interrupted.chooseEmptyPassphrase()
     interrupted.endSession()
     withTimeout(5000) { while (!pendingExited) delay(1) }
     check(interrupted.state.value.page == HostPage.ENDED)
     check(interrupted.state.value.fingerprint == null && interrupted.state.value.wallet == null)
-    val wrongThreadBytes = byteArrayOf(65)
     val wrongThread = Thread {
         try {
-            interrupted.choosePassphrase(wrongThreadBytes)
+            interrupted.chooseEmptyPassphrase()
             error("wrong-thread action accepted")
         } catch (_: IllegalStateException) { }
     }
     wrongThread.start()
     wrongThread.join()
-    check(wrongThreadBytes.all { it == 0.toByte() })
     val wrongThreadPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     val wrongThreadPinAction = Thread {
         try {
@@ -286,7 +271,7 @@ fun main() = runBlocking {
         host.beginImport(); waitHost()
         repeat(11) { host.pushWord(0u); waitHost() }
         host.pushWord(3u); waitHost(); host.finishWords(); waitHost()
-        host.choosePassphrase(byteArrayOf()); waitHost()
+        host.chooseEmptyPassphrase(); waitHost()
         val network = SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }
         if (missing) {
             network.set(host, null)

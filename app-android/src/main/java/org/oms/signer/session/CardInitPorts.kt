@@ -19,6 +19,7 @@ import org.oms.signer.bindings.CardRandomAvailability
 import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.KeycardWalletSetup
 import org.oms.signer.bindings.KeycardWalletStatus
+import org.oms.signer.bindings.PassphraseInput
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.SatochipIdentityStatus
 import org.oms.signer.bindings.SatochipRegistration
@@ -87,7 +88,15 @@ internal interface CardInitGenerationPort : AutoCloseable {
     fun wordAt(position: Int): Int
     fun setVerificationWord(position: Int, index: Int)
     fun verifyBackup()
-    fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun finishWithPassphrase(
+        passphrase: PassphraseInput,
+        passphraseRevision: ULong,
+        confirmation: PassphraseInput,
+        confirmationRevision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort
     fun cancel()
 }
 
@@ -101,7 +110,13 @@ internal interface CardInitBackupPort : AutoCloseable {
     fun clearWords()
     fun finishWords()
     fun wordCount(): Int
-    fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun chooseEmptyPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort
+    fun choosePassphraseInput(
+        input: PassphraseInput,
+        revision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort
     fun cancel()
 }
 
@@ -236,8 +251,19 @@ internal class FfiGeneration(private val inner: CardInitGeneration, private val 
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun setVerificationWord(position: Int, index: Int) = inner.setVerificationWord(position.toUInt(), index.toUShort())
     override fun verifyBackup() = inner.verifyBackup()
-    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort =
-        FfiMaterial(inner.finish(passphrase, confirmation, network, account), trusted)
+    override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort =
+        FfiMaterial(inner.finishWithoutPassphrase(network, account), trusted)
+    override fun finishWithPassphrase(
+        passphrase: PassphraseInput,
+        passphraseRevision: ULong,
+        confirmation: PassphraseInput,
+        confirmationRevision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort = FfiMaterial(
+        inner.finishWithPassphrase(passphrase, passphraseRevision, confirmation, confirmationRevision, network, account),
+        trusted,
+    )
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }
@@ -253,8 +279,14 @@ internal class FfiBackupEntry(private val inner: CardInitBackupEntry, private va
     override fun clearWords() = inner.clearWords()
     override fun finishWords() = inner.finishWords()
     override fun wordCount(): Int = inner.wordCount().toInt()
-    override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort =
-        FfiMaterial(inner.choosePassphrase(passphrase, network, account), trusted)
+    override fun chooseEmptyPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort =
+        FfiMaterial(inner.chooseEmptyPassphrase(network, account), trusted)
+    override fun choosePassphraseInput(
+        input: PassphraseInput,
+        revision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort = FfiMaterial(inner.choosePassphraseInput(input, revision, network, account), trusted)
     override fun cancel() = inner.cancel()
     override fun close() = inner.close()
 }

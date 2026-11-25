@@ -64,7 +64,7 @@ fun main()=runBlocking {
         host.beginImport();idle();host.showSeedScanner()
         val candidate=SeedEntry()
         repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
-        host.acceptScannedSeed(candidate);host.choosePassphrase(byteArrayOf());idle()
+        host.acceptScannedSeed(candidate);host.chooseEmptyPassphrase();idle()
         check(host.state.value.fingerprint==fingerprint)
         host.confirmFingerprint();idle();host.applyAccountSelection(0u, AccountType.P2WPKH);idle()
         check(host.state.value.wallet?.network==network)

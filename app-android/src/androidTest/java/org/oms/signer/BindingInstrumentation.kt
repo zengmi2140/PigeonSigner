@@ -12,7 +12,6 @@ import org.oms.signer.bindings.SignProgress
 import org.oms.signer.bindings.SignState
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.SessionException
-import org.oms.signer.session.choosePassphraseClearing
 import org.oms.signer.session.scanFrameClearing
 
 class BindingInstrumentation : HostInstrumentation() {
@@ -325,15 +324,17 @@ class BindingInstrumentation : HostInstrumentation() {
             for (index in 0 until 11) entry.pushWord(0u)
             entry.pushWord(3u)
             entry.finishWords()
-            val invalid = byteArrayOf(-1)
+            val badPass = org.oms.signer.bindings.PassphraseInput()
             try {
-                entry.choosePassphraseClearing(invalid)
-                error("invalid UTF-8 accepted")
-            } catch (_: SessionException.InvalidPassphrase) {
-                check(invalid.all { it == 0.toByte() })
+                try {
+                    badPass.appendScalar(0xd800u)
+                    error("invalid codepoint accepted")
+                } catch (_: SessionException.InvalidPassphrase) { }
+            } finally {
+                badPass.endInput()
+                badPass.destroy()
             }
-            val empty = ByteArray(0)
-            val fingerprint = entry.choosePassphraseClearing(empty)
+            val fingerprint = entry.chooseEmptyPassphrase()
             check(java.util.Arrays.equals(fingerprint, byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
             disposing(entry.confirm(fingerprint, AppNetwork.BITCOIN, 0u)) { wallet ->
                 check(wallet.address(AddressChain.RECEIVE, 0u) == "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
@@ -352,9 +353,15 @@ class BindingInstrumentation : HostInstrumentation() {
             for (index in 0 until 11) entry.pushWord(0u)
             entry.pushWord(3u)
             entry.finishWords()
-            val passphrase = byteArrayOf(84, 82, 69, 90, 79, 82)
-            val fingerprint = entry.choosePassphraseClearing(passphrase)
-            check(passphrase.all { it == 0.toByte() })
+            val passphrase = org.oms.signer.bindings.PassphraseInput()
+            val fingerprint = try {
+                for (code in intArrayOf(84, 82, 69, 90, 79, 82)) passphrase.appendScalar(code.toUInt())
+                val rev = passphrase.beginReview()
+                entry.choosePassphraseInput(passphrase, rev)
+            } finally {
+                passphrase.endInput()
+                passphrase.destroy()
+            }
             check(fingerprint.size == 4)
             entry.endImport()
         }
@@ -402,7 +409,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 java.util.Arrays.fill(words, 0.toByte())
             }
             entry.finishWords()
-            val fingerprint = entry.choosePassphraseClearing(ByteArray(0))
+            val fingerprint = entry.chooseEmptyPassphrase()
             disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
                 disposing(wallet.importTransaction(fixture("review.psbt"))) { transaction ->
                     val review = transaction.review()
@@ -435,7 +442,7 @@ class BindingInstrumentation : HostInstrumentation() {
             }
             check(words.all { it == 0.toByte() })
             entry.finishWords()
-            val fingerprint = entry.choosePassphraseClearing(ByteArray(0))
+            val fingerprint = entry.chooseEmptyPassphrase()
             disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
                 disposing(wallet.importTransaction(fixture(name + ".psbt"))) { transaction ->
                     val review = transaction.review()

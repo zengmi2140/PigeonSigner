@@ -31,7 +31,7 @@ fn imported_material() -> Arc<CardInitMaterial> {
     }
     entry.finish_words().unwrap();
     entry
-        .choose_passphrase(Vec::new(), AppNetwork::Bitcoin, 0)
+        .choose_empty_passphrase(AppNetwork::Bitcoin, 0)
         .expect("BIP84 backup material")
 }
 
@@ -198,7 +198,7 @@ fn a_generated_mnemonic_and_its_reimport_derive_the_same_account() {
     }
     entry.finish_words().unwrap();
     let imported = entry
-        .choose_passphrase(Vec::new(), AppNetwork::Bitcoin, 0)
+        .choose_empty_passphrase(AppNetwork::Bitcoin, 0)
         .unwrap();
     for position in 0..12 {
         generated
@@ -207,7 +207,7 @@ fn a_generated_mnemonic_and_its_reimport_derive_the_same_account() {
     }
     generated.verify_backup().unwrap();
     let generated = generated
-        .finish(Vec::new(), Vec::new(), AppNetwork::Bitcoin, 0)
+        .finish_without_passphrase(AppNetwork::Bitcoin, 0)
         .unwrap();
     assert_eq!(generated.account(), imported.account());
 }

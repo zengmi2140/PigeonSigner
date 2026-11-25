@@ -180,20 +180,40 @@ impl CardInitGeneration {
         self.with_mnemonic(GeneratedMnemonic::verify_backup)
     }
 
-    pub fn finish(
+    pub fn finish_without_passphrase(
         &self,
-        passphrase: Vec<u8>,
-        confirmation: Vec<u8>,
         network: AppNetwork,
         account: u32,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
-        let passphrase = Passphrase::from_bytes(passphrase);
-        let confirmation = Passphrase::from_bytes(confirmation);
-        let path = account_path(network, account)?;
-        let core_network: oms_core::Network = network.into();
-        self.finish_using(network, account, |mnemonic| {
-            mnemonic.finish(passphrase, confirmation, core_network.to_bitcoin(), &path)
-        })
+        self.finish_passphrases(Passphrase::none(), Passphrase::none(), network, account)
+    }
+
+    pub fn finish_with_passphrase(
+        &self,
+        passphrase: Arc<crate::PassphraseInput>,
+        passphrase_revision: u64,
+        confirmation: Arc<crate::PassphraseInput>,
+        confirmation_revision: u64,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let map_err = |err: crate::SessionError| match err {
+            crate::SessionError::InvalidPassphrase => CardInitError::InvalidPassphrase,
+            crate::SessionError::InvalidState => CardInitError::InvalidState,
+            _ => CardInitError::Internal,
+        };
+        let mut first = passphrase
+            .take_confirmed_zeroizing(passphrase_revision)
+            .map_err(map_err)?;
+        let mut second = confirmation
+            .take_confirmed_zeroizing(confirmation_revision)
+            .map_err(map_err)?;
+        self.finish_passphrases(
+            Passphrase::from_bytes(std::mem::take(&mut *first)),
+            Passphrase::from_bytes(std::mem::take(&mut *second)),
+            network,
+            account,
+        )
     }
 
     pub fn cancel(&self) {
@@ -206,6 +226,19 @@ impl CardInitGeneration {
 }
 
 impl CardInitGeneration {
+    fn finish_passphrases(
+        &self,
+        passphrase: Passphrase,
+        confirmation: Passphrase,
+        network: AppNetwork,
+        account: u32,
+    ) -> Result<Arc<CardInitMaterial>, CardInitError> {
+        let path = account_path(network, account)?;
+        let core_network: oms_core::Network = network.into();
+        self.finish_using(network, account, |mnemonic| {
+            mnemonic.finish(passphrase, confirmation, core_network.to_bitcoin(), &path)
+        })
+    }
     pub(crate) fn finish_using(
         &self,
         network: AppNetwork,

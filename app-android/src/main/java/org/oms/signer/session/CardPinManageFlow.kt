@@ -1,6 +1,5 @@
 package org.oms.signer.session
 
-import java.util.concurrent.atomic.AtomicReference
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardCredentialAction
@@ -13,18 +12,21 @@ import org.oms.signer.bindings.CardCredentialStep
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SatochipRegistration
 import org.oms.signer.bindings.SessionException
-import java.security.MessageDigest
 
 internal interface CardPinManagePort : AutoCloseable {
     fun step(): CardCredentialStep
     fun progress(): CardCredentialProgress
+    fun hasStagedCredentials(): Boolean
     fun probeCard(channel: CardChannel): CardCredentialProbe
     fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep
-    fun prepareChangePin(oldPin: ByteArray, newPin: ByteArray, confirmNewPin: ByteArray): CardCredentialStep
-    fun prepareUnblockPin(puk: ByteArray, newPin: ByteArray, confirmNewPin: ByteArray): CardCredentialStep
+    fun stageOldPin(oldPin: ByteArray)
+    fun stagePuk(puk: ByteArray)
+    fun stageNewPin(newPin: ByteArray)
+    fun confirmNewPin(confirmNewPin: ByteArray): CardCredentialStep
     fun submitOnCard(channel: CardChannel): CardCredentialResult
     fun checkUnknownOutcomeStatus(channel: CardChannel): CardCredentialOutcomeCheck
-    fun verifyNewPinOnce(channel: CardChannel, candidatePin: ByteArray): CardCredentialOutcomeCheck
+    fun stageVerifyNewPin(candidatePin: ByteArray)
+    fun verifyStagedNewPinOnce(channel: CardChannel): CardCredentialOutcomeCheck
     fun clearPendingCredentials(): CardCredentialProgress
     fun cancel()
 }
@@ -38,6 +40,7 @@ internal class FfiCardPinManagePort(
 
     override fun step(): CardCredentialStep = session.step()
     override fun progress(): CardCredentialProgress = session.progress()
+    override fun hasStagedCredentials(): Boolean = session.hasStagedCredentials()
 
     override fun probeCard(channel: CardChannel): CardCredentialProbe =
         CardChannelAdapter(channel).use { session.probeCard(it) }
@@ -45,17 +48,11 @@ internal class FfiCardPinManagePort(
     override fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep =
         session.confirmFirstUseRisk(accepted)
 
-    override fun prepareChangePin(
-        oldPin: ByteArray,
-        newPin: ByteArray,
-        confirmNewPin: ByteArray,
-    ): CardCredentialStep = session.prepareChangePin(oldPin, newPin, confirmNewPin)
-
-    override fun prepareUnblockPin(
-        puk: ByteArray,
-        newPin: ByteArray,
-        confirmNewPin: ByteArray,
-    ): CardCredentialStep = session.prepareUnblockPin(puk, newPin, confirmNewPin)
+    override fun stageOldPin(oldPin: ByteArray) = session.stageOldPin(oldPin)
+    override fun stagePuk(puk: ByteArray) = session.stagePuk(puk)
+    override fun stageNewPin(newPin: ByteArray) = session.stageNewPin(newPin)
+    override fun confirmNewPin(confirmNewPin: ByteArray): CardCredentialStep =
+        session.confirmNewPin(confirmNewPin)
 
     override fun submitOnCard(channel: CardChannel): CardCredentialResult =
         CardChannelAdapter(channel).use { session.submitOnCard(it) }
@@ -63,8 +60,10 @@ internal class FfiCardPinManagePort(
     override fun checkUnknownOutcomeStatus(channel: CardChannel): CardCredentialOutcomeCheck =
         CardChannelAdapter(channel).use { session.checkUnknownOutcomeStatus(it) }
 
-    override fun verifyNewPinOnce(channel: CardChannel, candidatePin: ByteArray): CardCredentialOutcomeCheck =
-        CardChannelAdapter(channel).use { session.verifyNewPinOnce(it, candidatePin) }
+    override fun stageVerifyNewPin(candidatePin: ByteArray) = session.stageVerifyNewPin(candidatePin)
+
+    override fun verifyStagedNewPinOnce(channel: CardChannel): CardCredentialOutcomeCheck =
+        CardChannelAdapter(channel).use { session.verifyStagedNewPinOnce(it) }
 
     override fun clearPendingCredentials() = session.clearPendingCredentials()
     override fun cancel() = session.cancel()
@@ -133,9 +132,9 @@ data class CardPinManageView(
 
 /**
  * Coordinates cross-family PIN change and Keycard PUK unblock in `:session`.
- * Never places PIN or PUK bytes in Compose/view state or `String` values; all
- * transient buffers live only as wipeable `ByteArray`s zeroed in `try/finally`
- * when handed to Rust or wiped on Tier B background/focus-loss events.
+ * Never places PIN or PUK bytes in Compose/view state, `String` values, or long-lived
+ * Kotlin fields; each keyboard submission is staged directly into Rust `Zeroizing`
+ * memory and zeroed in `try/finally`.
  */
 class CardPinManageFlow internal constructor(
     private val readRegistry: () -> CardPinRegistrySnapshot,
@@ -150,10 +149,6 @@ class CardPinManageFlow internal constructor(
     private var port: CardPinManagePort? = null
     private var registry: CardPinRegistrySnapshot? = null
     private var activeChannel: CardChannel? = null
-    private var pendingOldPin: ByteArray? = null
-    private var pendingPuk: ByteArray? = null
-    private var pendingNewPin: ByteArray? = null
-    private val pendingVerifyPin = AtomicReference<ByteArray?>()
     private var pendingUnknownTapMode: PendingUnknownTapMode? = null
     private var firstUseRiskAccepted = false
     private var epoch = 0L
@@ -214,7 +209,7 @@ class CardPinManageFlow internal constructor(
                 ),
             )
         } else {
-            clearStagingBuffers()
+            port?.clearPendingCredentials()
             publish(
                 view.copy(
                     stage = CardPinManageStage.ENTER_OLD_PIN,
@@ -234,7 +229,6 @@ class CardPinManageFlow internal constructor(
             val nextStep = current.confirmFirstUseRisk(accepted)
             if (accepted && nextStep == CardCredentialStep.CARD_READY) {
                 firstUseRiskAccepted = true
-                clearStagingBuffers()
                 publish(
                     view.copy(
                         stage = CardPinManageStage.ENTER_OLD_PIN,
@@ -244,7 +238,6 @@ class CardPinManageFlow internal constructor(
                     ),
                 )
             } else {
-                clearStagingBuffers()
                 publish(
                     view.copy(
                         stage = CardPinManageStage.STOPPED,
@@ -254,7 +247,6 @@ class CardPinManageFlow internal constructor(
                 )
             }
         } catch (failure: Exception) {
-            clearStagingBuffers()
             publish(
                 view.copy(
                     stage = CardPinManageStage.STOPPED,
@@ -270,7 +262,7 @@ class CardPinManageFlow internal constructor(
         val probe = view.probe ?: return
         if (probe.model != CardModel.KEYCARD4 || !probe.initialized || !probe.pinBlocked) return
         if (probe.pukTriesRemaining == 0.toUByte()) return
-        clearStagingBuffers()
+        port?.clearPendingCredentials()
         publish(
             view.copy(
                 stage = CardPinManageStage.ENTER_PUK,
@@ -283,67 +275,95 @@ class CardPinManageFlow internal constructor(
     }
 
     fun submitOldPin(bytes: ByteArray): Boolean {
-        if (!ready() || view.stage != CardPinManageStage.ENTER_OLD_PIN) {
-            bytes.fill(0)
+        try {
+            if (!ready() || view.stage != CardPinManageStage.ENTER_OLD_PIN) return false
+            val current = port ?: return false
+            val probe = view.probe
+            if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "当前 PIN 长度不符合卡片规则，请重新输入。"))
+                return false
+            }
+            try {
+                current.stageOldPin(bytes)
+            } catch (_: SessionException.InvalidPin) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "当前 PIN 长度不符合卡片规则，请重新输入。"))
+                return false
+            } catch (failure: Exception) {
+                publish(
+                    view.copy(
+                        stage = CardPinManageStage.CARD_OVERVIEW,
+                        waitingForTap = false,
+                        pinRevision = view.pinRevision + 1,
+                        notice = pinManageError(failure, probe.model),
+                    ),
+                )
+                return false
+            }
+            publish(
+                view.copy(
+                    stage = CardPinManageStage.ENTER_NEW_PIN,
+                    pinRevision = view.pinRevision + 1,
+                    notice = null,
+                ),
+            )
             return false
-        }
-        val probe = view.probe
-        if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
+        } finally {
             bytes.fill(0)
-            publish(view.copy(pinRevision = view.pinRevision + 1, notice = "当前 PIN 长度不符合卡片规则，请重新输入。"))
-            return false
         }
-        wipeArray(pendingOldPin)
-        pendingOldPin = bytes.copyOf()
-        bytes.fill(0)
-        publish(
-            view.copy(
-                stage = CardPinManageStage.ENTER_NEW_PIN,
-                pinRevision = view.pinRevision + 1,
-                notice = null,
-            ),
-        )
-        return false
     }
 
     fun submitPuk(bytes: ByteArray): Boolean {
-        if (!ready() || view.stage != CardPinManageStage.ENTER_PUK) {
-            bytes.fill(0)
+        try {
+            if (!ready() || view.stage != CardPinManageStage.ENTER_PUK) return false
+            val current = port ?: return false
+            if (bytes.size != 12) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "请输入完整的 12 位数字 PUK。"))
+                return false
+            }
+            try {
+                current.stagePuk(bytes)
+            } catch (_: SessionException.CardInvalidPuk) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "请输入完整的 12 位数字 PUK。"))
+                return false
+            } catch (failure: Exception) {
+                publish(
+                    view.copy(
+                        stage = CardPinManageStage.CARD_OVERVIEW,
+                        waitingForTap = false,
+                        pinRevision = view.pinRevision + 1,
+                        notice = pinManageError(failure, view.probe?.model),
+                    ),
+                )
+                return false
+            }
+            publish(
+                view.copy(
+                    stage = CardPinManageStage.ENTER_NEW_PIN,
+                    pinRevision = view.pinRevision + 1,
+                    notice = null,
+                ),
+            )
             return false
-        }
-        if (bytes.size != 12) {
+        } finally {
             bytes.fill(0)
-            publish(view.copy(pinRevision = view.pinRevision + 1, notice = "请输入完整的 12 位数字 PUK。"))
-            return false
         }
-        wipeArray(pendingPuk)
-        pendingPuk = bytes.copyOf()
-        bytes.fill(0)
-        publish(
-            view.copy(
-                stage = CardPinManageStage.ENTER_NEW_PIN,
-                pinRevision = view.pinRevision + 1,
-                notice = null,
-            ),
-        )
-        return false
     }
 
     fun submitNewPin(bytes: ByteArray): Boolean {
-        if (!ready() || view.stage != CardPinManageStage.ENTER_NEW_PIN) {
-            bytes.fill(0)
-            return false
-        }
-        val probe = view.probe
-        if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
-            bytes.fill(0)
-            publish(view.copy(pinRevision = view.pinRevision + 1, notice = "新 PIN 长度不符合卡片规则，请重新输入。"))
-            return false
-        }
-        if (view.selectedAction == CardCredentialAction.CHANGE_PIN) {
-            val old = pendingOldPin
-            if (old != null && MessageDigest.isEqual(old, bytes)) {
-                bytes.fill(0)
+        try {
+            if (!ready() || view.stage != CardPinManageStage.ENTER_NEW_PIN) return false
+            val current = port ?: return false
+            val probe = view.probe
+            if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "新 PIN 长度不符合卡片规则，请重新输入。"))
+                return false
+            }
+            try {
+                current.stageNewPin(bytes)
+            } catch (_: SessionException.InvalidPin) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "新 PIN 长度不符合卡片规则，请重新输入。"))
+                return false
+            } catch (_: SessionException.CardSamePin) {
                 publish(
                     view.copy(
                         pinRevision = view.pinRevision + 1,
@@ -351,75 +371,65 @@ class CardPinManageFlow internal constructor(
                     ),
                 )
                 return false
+            } catch (_: SessionException.CardPinMatchesDuressDefault) {
+                publish(
+                    view.copy(
+                        pinRevision = view.pinRevision + 1,
+                        notice = "新 PIN 不能与当前 12 位 PUK 的前 6 位相同，请更换其他 6 位数字。",
+                    ),
+                )
+                return false
+            } catch (failure: Exception) {
+                publish(
+                    view.copy(
+                        stage = CardPinManageStage.CARD_OVERVIEW,
+                        waitingForTap = false,
+                        pinRevision = view.pinRevision + 1,
+                        notice = pinManageError(failure, probe.model),
+                    ),
+                )
+                return false
             }
+            publish(
+                view.copy(
+                    stage = CardPinManageStage.CONFIRM_NEW_PIN,
+                    pinRevision = view.pinRevision + 1,
+                    notice = null,
+                ),
+            )
+            return false
+        } finally {
+            bytes.fill(0)
         }
-        if (view.selectedAction == CardCredentialAction.UNBLOCK_PIN) {
-            val puk = pendingPuk
-            if (puk != null && puk.size >= 6) {
-                val prefix = puk.copyOf(6)
-                val collides = try {
-                    MessageDigest.isEqual(prefix, bytes)
-                } finally {
-                    prefix.fill(0)
-                }
-                if (collides) {
-                    bytes.fill(0)
-                    publish(
-                        view.copy(
-                            pinRevision = view.pinRevision + 1,
-                            notice = "新 PIN 不能与当前 12 位 PUK 的前 6 位相同，请更换其他 6 位数字。",
-                        ),
-                    )
-                    return false
-                }
-            }
-        }
-        wipeArray(pendingNewPin)
-        pendingNewPin = bytes.copyOf()
-        bytes.fill(0)
-        publish(
-            view.copy(
-                stage = CardPinManageStage.CONFIRM_NEW_PIN,
-                pinRevision = view.pinRevision + 1,
-                notice = null,
-            ),
-        )
-        return false
     }
 
     fun submitConfirmNewPin(bytes: ByteArray): Boolean {
-        if (!ready() || view.stage != CardPinManageStage.CONFIRM_NEW_PIN) {
-            bytes.fill(0)
-            return false
-        }
-        val current = port ?: run {
-            bytes.fill(0)
-            clearStagingBuffers()
-            return false
-        }
-        val action = view.selectedAction
-        val old = pendingOldPin
-        val puk = pendingPuk
-        val candidate = pendingNewPin
-        var preserveFirstFactor = false
-        return try {
-            when {
-                action == CardCredentialAction.CHANGE_PIN && old != null && candidate != null -> {
-                    current.prepareChangePin(old, candidate, bytes)
-                }
-                action == CardCredentialAction.UNBLOCK_PIN && puk != null && candidate != null -> {
-                    current.prepareUnblockPin(puk, candidate, bytes)
-                }
-                else -> {
-                    publish(
-                        view.copy(
-                            stage = CardPinManageStage.CARD_OVERVIEW,
-                            pinRevision = view.pinRevision + 1,
-                            notice = "凭据状态已重置，请重新开始输入。",
-                        ),
-                    )
-                    return false
-                }
+        try {
+            if (!ready() || view.stage != CardPinManageStage.CONFIRM_NEW_PIN) return false
+            val current = port ?: return false
+            try {
+                current.confirmNewPin(bytes)
+            } catch (_: SessionException.CardPinRejected) {
+                publish(
+                    view.copy(
+                        stage = CardPinManageStage.ENTER_NEW_PIN,
+                        waitingForTap = false,
+                        pinRevision = view.pinRevision + 1,
+                        notice = "两次输入的新 PIN 不一致，已清零重填；请重新输入新 PIN。",
+                    ),
+                )
+                return false
+            } catch (failure: Exception) {
+                current.clearPendingCredentials()
+                publish(
+                    view.copy(
+                        stage = CardPinManageStage.CARD_OVERVIEW,
+                        waitingForTap = false,
+                        pinRevision = view.pinRevision + 1,
+                        notice = pinManageError(failure, view.probe?.model),
+                    ),
+                )
+                return false
             }
             taps++
             publish(
@@ -431,35 +441,9 @@ class CardPinManageFlow internal constructor(
                     notice = null,
                 ),
             )
-            true
-        } catch (failure: SessionException.CardPinRejected) {
-            preserveFirstFactor = true
-            wipeArray(pendingNewPin)
-            pendingNewPin = null
-            publish(
-                view.copy(
-                    stage = CardPinManageStage.ENTER_NEW_PIN,
-                    waitingForTap = false,
-                    pinRevision = view.pinRevision + 1,
-                    notice = "两次输入的新 PIN 不一致，已清零重填；请重新输入新 PIN。",
-                ),
-            )
-            false
-        } catch (failure: Exception) {
-            publish(
-                view.copy(
-                    stage = CardPinManageStage.CARD_OVERVIEW,
-                    waitingForTap = false,
-                    pinRevision = view.pinRevision + 1,
-                    notice = pinManageError(failure, view.probe?.model),
-                ),
-            )
-            false
+            return true
         } finally {
             bytes.fill(0)
-            if (!preserveFirstFactor) {
-                clearStagingBuffers()
-            }
         }
     }
 
@@ -475,7 +459,6 @@ class CardPinManageFlow internal constructor(
         if (!view.canVerifyNewPin()) return
         val probe = view.probe ?: return
         if (probe.identityPublicKey == null) return
-        pendingVerifyPin.getAndSet(null)?.fill(0)
         publish(
             view.copy(
                 stage = CardPinManageStage.VERIFY_NEW_PIN_INPUT,
@@ -487,30 +470,45 @@ class CardPinManageFlow internal constructor(
     }
 
     fun submitVerifyNewPin(bytes: ByteArray): Boolean {
-        if (!ready() || view.stage != CardPinManageStage.VERIFY_NEW_PIN_INPUT) {
+        try {
+            if (!ready() || view.stage != CardPinManageStage.VERIFY_NEW_PIN_INPUT) return false
+            val current = port ?: return false
+            val probe = view.probe
+            if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "PIN 长度不符合卡片规则，请重新输入。"))
+                return false
+            }
+            try {
+                current.stageVerifyNewPin(bytes)
+            } catch (_: SessionException.InvalidPin) {
+                publish(view.copy(pinRevision = view.pinRevision + 1, notice = "PIN 长度不符合卡片规则，请重新输入。"))
+                return false
+            } catch (failure: Exception) {
+                publish(
+                    view.copy(
+                        stage = CardPinManageStage.UNKNOWN_OUTCOME,
+                        waitingForTap = false,
+                        pinRevision = view.pinRevision + 1,
+                        notice = pinManageError(failure, probe.model),
+                    ),
+                )
+                return false
+            }
+            pendingUnknownTapMode = PendingUnknownTapMode.VERIFY_NEW_PIN
+            taps++
+            publish(
+                view.copy(
+                    stage = CardPinManageStage.TAP_VERIFY_NEW_PIN,
+                    waitingForTap = true,
+                    tapToken = taps,
+                    pinRevision = view.pinRevision + 1,
+                    notice = null,
+                ),
+            )
+            return true
+        } finally {
             bytes.fill(0)
-            return false
         }
-        val probe = view.probe
-        if (probe == null || bytes.size !in probe.pinRules.minLen.toInt()..probe.pinRules.maxLen.toInt()) {
-            bytes.fill(0)
-            publish(view.copy(pinRevision = view.pinRevision + 1, notice = "PIN 长度不符合卡片规则，请重新输入。"))
-            return false
-        }
-        pendingVerifyPin.getAndSet(bytes.copyOf())?.fill(0)
-        bytes.fill(0)
-        pendingUnknownTapMode = PendingUnknownTapMode.VERIFY_NEW_PIN
-        taps++
-        publish(
-            view.copy(
-                stage = CardPinManageStage.TAP_VERIFY_NEW_PIN,
-                waitingForTap = true,
-                tapToken = taps,
-                pinRevision = view.pinRevision + 1,
-                notice = null,
-            ),
-        )
-        return true
     }
 
     fun onChannel(channel: CardChannel, tapToken: Long) {
@@ -543,12 +541,7 @@ class CardPinManageFlow internal constructor(
                             TapOutcome.Checked(current.checkUnknownOutcomeStatus(channel))
                         }
                         CardPinManageStage.TAP_VERIFY_NEW_PIN -> {
-                            val verifyPin = checkNotNull(pendingVerifyPin.getAndSet(null))
-                            try {
-                                TapOutcome.Verified(current.verifyNewPinOnce(channel, verifyPin))
-                            } finally {
-                                verifyPin.fill(0)
-                            }
+                            TapOutcome.Verified(current.verifyStagedNewPinOnce(channel))
                         }
                         else -> throw IllegalStateException("unexpected stage for tap: $stageAtTap")
                     }
@@ -685,7 +678,6 @@ class CardPinManageFlow internal constructor(
             onTapCancelled()
             return true
         }
-        clearStagingBuffers()
         port?.clearPendingCredentials()
         pendingUnknownTapMode = null
         return when (view.stage) {
@@ -747,7 +739,6 @@ class CardPinManageFlow internal constructor(
         epoch++
         activeChannel?.close()
         activeChannel = null
-        clearStagingBuffers()
         val progress = port?.clearPendingCredentials()
         pendingUnknownTapMode = null
         taps++
@@ -811,11 +802,7 @@ class CardPinManageFlow internal constructor(
     }
 
     internal fun hasPendingCredentials(): Boolean =
-        pendingOldPin != null ||
-            pendingPuk != null ||
-            pendingNewPin != null ||
-            pendingVerifyPin.get() != null ||
-            runCatching { port?.step() == CardCredentialStep.READY_TO_SUBMIT }.getOrDefault(false)
+        runCatching { port?.hasStagedCredentials() == true }.getOrDefault(false)
 
     internal fun close(): CardPinManagePort? {
         host.checkOwner()
@@ -823,7 +810,6 @@ class CardPinManageFlow internal constructor(
         epoch++
         activeChannel?.close()
         activeChannel = null
-        clearStagingBuffers()
         port?.cancel()
         return port.also { port = null }
     }
@@ -841,16 +827,6 @@ class CardPinManageFlow internal constructor(
 
     override fun detachForTeardown(): SubflowTeardown? =
         close()?.let { handle -> simpleSubflowTeardown({ handle.cancel() }, { handle.close() }) }
-
-    private fun clearStagingBuffers() {
-        wipeArray(pendingOldPin)
-        pendingOldPin = null
-        wipeArray(pendingPuk)
-        pendingPuk = null
-        wipeArray(pendingNewPin)
-        pendingNewPin = null
-        pendingVerifyPin.getAndSet(null)?.fill(0)
-    }
 
     private fun applyFailureToProbe(existing: CardCredentialProbe?, failure: Throwable): CardCredentialProbe? {
         existing ?: return null
@@ -891,10 +867,6 @@ class CardPinManageFlow internal constructor(
         data class Checked(val check: CardCredentialOutcomeCheck) : TapOutcome
         data class Verified(val check: CardCredentialOutcomeCheck) : TapOutcome
     }
-}
-
-private fun wipeArray(bytes: ByteArray?) {
-    bytes?.fill(0)
 }
 
 internal fun pinManageError(failure: Throwable, model: CardModel?): String = when (failure) {

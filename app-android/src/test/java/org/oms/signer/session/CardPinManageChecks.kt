@@ -48,10 +48,18 @@ private class ScriptPinManagePort(
     var failPrepareWith: SessionException? = null
     private var currentProbe: CardCredentialProbe? = null
     private var completed: CardCredentialResult? = null
+    private var stagedOldPin: ByteArray? = null
+    private var stagedPuk: ByteArray? = null
+    private var stagedNewPin: ByteArray? = null
+    private var stagedVerifyPin: ByteArray? = null
 
     override fun step(): CardCredentialStep = currentStep
 
     override fun progress() = CardCredentialProgress(currentStep, currentProbe, completed, false, verifyCount > 0)
+
+    override fun hasStagedCredentials(): Boolean =
+        stagedOldPin != null || stagedPuk != null || stagedNewPin != null || stagedVerifyPin != null ||
+            currentStep == CardCredentialStep.READY_TO_SUBMIT
 
     override fun probeCard(channel: CardChannel): CardCredentialProbe {
         val probe = onProbe()
@@ -69,20 +77,39 @@ private class ScriptPinManagePort(
         return currentStep
     }
 
-    override fun prepareChangePin(oldPin: ByteArray, newPin: ByteArray, confirmNewPin: ByteArray): CardCredentialStep {
+    override fun stageOldPin(oldPin: ByteArray) {
         failPrepareWith?.let { throw it }
-        if (!newPin.contentEquals(confirmNewPin)) throw SessionException.CardPinRejected()
-        if (oldPin.contentEquals(newPin)) throw SessionException.CardSamePin()
+        stagedOldPin = oldPin.copyOf()
+        stagedPuk = null
+        stagedNewPin = null
         stagedAction = CardCredentialAction.CHANGE_PIN
-        currentStep = CardCredentialStep.READY_TO_SUBMIT
-        return currentStep
     }
 
-    override fun prepareUnblockPin(puk: ByteArray, newPin: ByteArray, confirmNewPin: ByteArray): CardCredentialStep {
+    override fun stagePuk(puk: ByteArray) {
         failPrepareWith?.let { throw it }
-        if (!newPin.contentEquals(confirmNewPin)) throw SessionException.CardPinRejected()
-        if (puk.copyOf(6).contentEquals(newPin)) throw SessionException.CardPinMatchesDuressDefault()
+        stagedPuk = puk.copyOf()
+        stagedOldPin = null
+        stagedNewPin = null
         stagedAction = CardCredentialAction.UNBLOCK_PIN
+    }
+
+    override fun stageNewPin(newPin: ByteArray) {
+        failPrepareWith?.let { throw it }
+        if (stagedAction == CardCredentialAction.CHANGE_PIN && stagedOldPin?.contentEquals(newPin) == true) {
+            throw SessionException.CardSamePin()
+        }
+        if (stagedAction == CardCredentialAction.UNBLOCK_PIN && stagedPuk?.copyOf(6)?.contentEquals(newPin) == true) {
+            throw SessionException.CardPinMatchesDuressDefault()
+        }
+        stagedNewPin = newPin.copyOf()
+    }
+
+    override fun confirmNewPin(confirmNewPin: ByteArray): CardCredentialStep {
+        failPrepareWith?.let { throw it }
+        if (stagedNewPin?.contentEquals(confirmNewPin) != true) {
+            stagedNewPin = null
+            throw SessionException.CardPinRejected()
+        }
         currentStep = CardCredentialStep.READY_TO_SUBMIT
         return currentStep
     }
@@ -107,9 +134,15 @@ private class ScriptPinManagePort(
     override fun checkUnknownOutcomeStatus(channel: CardChannel): CardCredentialOutcomeCheck =
         onCheckUnknown()
 
-    override fun verifyNewPinOnce(channel: CardChannel, candidatePin: ByteArray): CardCredentialOutcomeCheck {
+    override fun stageVerifyNewPin(candidatePin: ByteArray) {
+        stagedVerifyPin = candidatePin.copyOf()
+    }
+
+    override fun verifyStagedNewPinOnce(channel: CardChannel): CardCredentialOutcomeCheck {
         verifyCount++
         if (verifyCount > 1) throw SessionException.InvalidState()
+        val candidatePin = checkNotNull(stagedVerifyPin) { "verify pin not staged" }
+        stagedVerifyPin = null
         val res = onVerifyOnce(candidatePin)
         val probe = checkNotNull(currentProbe)
         completed = CardCredentialResult(
@@ -122,6 +155,10 @@ private class ScriptPinManagePort(
 
     override fun clearPendingCredentials(): CardCredentialProgress {
         clearedCount++
+        stagedOldPin = null
+        stagedPuk = null
+        stagedNewPin = null
+        stagedVerifyPin = null
         if (currentStep == CardCredentialStep.READY_TO_SUBMIT) {
             stagedAction = null
             currentStep = CardCredentialStep.CARD_READY

@@ -51,7 +51,7 @@ fun checkTypedSession() = runBlocking {
     session.confirmWords(); idle()
     check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && twelveDisplay.all { it == 0.toByte() })
     check(session.displayedWord(0) == -1)
-    session.choosePassphrase(byteArrayOf()); idle()
+    session.chooseEmptyPassphrase(); idle()
     check(session.state.value.page == HostPage.FINGERPRINT && session.state.value.fingerprint == "73c5da0a")
 
     // E: positional corrections show what Rust holds; switching the count asks first and clears everything.
@@ -103,7 +103,7 @@ fun checkTypedSession() = runBlocking {
     check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && acceptedDisplay.all { it == 0.toByte() })
     check(session.displayedWord(11) == -1)
     checkPublicStateHoldsNoWords()
-    session.choosePassphrase(byteArrayOf()); idle()
+    session.chooseEmptyPassphrase(); idle()
     check(session.state.value.fingerprint == "73c5da0a") { "corrected entry does not match the external BIP84 fingerprint" }
     // C: corrections mid-entry, a typed passphrase, an invalid codepoint, then restart from the fingerprint page.
     session.beginImport(); idle()
@@ -186,7 +186,7 @@ fun checkTypedSession() = runBlocking {
     session.backToPassphraseChoice()
     check(abandoned.characterCount == 0)
     check(session.state.value.page == HostPage.PASSPHRASE_CHOICE && session.state.value.seedDraft.passphraseLength == 0)
-    session.choosePassphrase(byteArrayOf()); idle()
+    session.chooseEmptyPassphrase(); idle()
     check(session.state.value.fingerprint == "73c5da0a" && !session.state.value.seedDraft.passphraseUsed)
     // All expected values come from pinned external implementations, not this JNI library.
     val vectors = java.io.DataInputStream(File("../test-vectors/input/seed-ui.bin").inputStream())
@@ -204,7 +204,7 @@ fun checkTypedSession() = runBlocking {
         val id = vectors.readUTF()
         val fingerprint = vectors.readUTF()
         val address = vectors.readUTF()
-        if (points.isEmpty()) session.choosePassphrase(byteArrayOf()) else {
+        if (points.isEmpty()) session.chooseEmptyPassphrase() else {
             session.showPassphraseEntry()
             for (point in points) session.typeScalar(point)
             val buffer = privatePassphrase(session)

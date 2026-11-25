@@ -35,11 +35,13 @@ internal class SecretPassphrase : AutoCloseable {
         input.resumeEditing()
         reviewToken = null
     }
-    /** One reviewed revision transfers ownership. The caller must fill(0) in finally. */
-    fun takeBytes(): ByteArray {
+    /** Transfers the reviewed Rust handle and token directly to a Rust consumer; no UTF-8 bytes enter JVM heap. */
+    internal fun takeReviewed(): Pair<PassphraseInput, ULong> {
         check(!closed) { "Input is closed" }
         val token = checkNotNull(reviewToken) { "Input must be reviewed" }
-        return try { input.takeConfirmed(token) } finally { reviewToken = null }
+        reviewToken = null
+        closed = true
+        return input to token
     }
     fun clear() {
         if (closed) return

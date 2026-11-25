@@ -141,23 +141,23 @@ fn simulator_v012_change_pin_and_sign_lifecycle() {
         oms_ffi::CardCredentialStep::ConfirmFirstUseRisk
     );
     assert_eq!(
-        first_use.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        first_use.stage_old_pin(b"123456".to_vec()),
         Err(oms_ffi::SessionError::CardFirstUseRiskNotConfirmed)
     );
     first_use.confirm_first_use_risk(true).unwrap();
 
     // Wrong old PIN fails once cleanly with remaining tries and does not change PIN.
-    first_use
-        .prepare_change_pin(b"000000".to_vec(), b"654321".to_vec(), b"654321".to_vec())
-        .unwrap();
+    first_use.stage_old_pin(b"000000".to_vec()).unwrap();
+    first_use.stage_new_pin(b"654321".to_vec()).unwrap();
+    first_use.confirm_new_pin(b"654321".to_vec()).unwrap();
     assert!(matches!(
         first_use.submit_on_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap()))),
         Err(oms_ffi::SessionError::CardWrongPin { remaining: 4 })
     ));
 
-    first_use
-        .prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec())
-        .unwrap();
+    first_use.stage_old_pin(b"123456".to_vec()).unwrap();
+    first_use.stage_new_pin(b"654321".to_vec()).unwrap();
+    first_use.confirm_new_pin(b"654321".to_vec()).unwrap();
     let res1 = first_use
         .submit_on_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .expect("v0.12 first-use change PIN succeeds");
@@ -183,7 +183,13 @@ fn simulator_v012_change_pin_and_sign_lifecycle() {
     assert!(probe2.registered);
     assert!(!probe2.requires_first_use_risk_confirmation);
     registered_session
-        .prepare_change_pin(b"654321".to_vec(), b"246810".to_vec(), b"246810".to_vec())
+        .stage_old_pin(b"654321".to_vec())
+        .unwrap();
+    registered_session
+        .stage_new_pin(b"246810".to_vec())
+        .unwrap();
+    registered_session
+        .confirm_new_pin(b"246810".to_vec())
         .unwrap();
     registered_session
         .submit_on_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
@@ -222,17 +228,17 @@ fn simulator_v016_change_pin_and_sign_lifecycle() {
         .try_into()
         .unwrap();
 
-    unreg
-        .prepare_change_pin(b"000000".to_vec(), b"654321".to_vec(), b"654321".to_vec())
-        .unwrap();
+    unreg.stage_old_pin(b"000000".to_vec()).unwrap();
+    unreg.stage_new_pin(b"654321".to_vec()).unwrap();
+    unreg.confirm_new_pin(b"654321".to_vec()).unwrap();
     assert!(matches!(
         unreg.submit_on_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap()))),
         Err(oms_ffi::SessionError::CardWrongPin { .. })
     ));
 
-    unreg
-        .prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec())
-        .unwrap();
+    unreg.stage_old_pin(b"123456".to_vec()).unwrap();
+    unreg.stage_new_pin(b"654321".to_vec()).unwrap();
+    unreg.confirm_new_pin(b"654321".to_vec()).unwrap();
     unreg
         .submit_on_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .expect("unregistered v0.16 change PIN succeeds");
@@ -251,8 +257,9 @@ fn simulator_v016_change_pin_and_sign_lifecycle() {
         .probe_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .unwrap();
     assert!(probe2.registered);
-    reg.prepare_change_pin(b"654321".to_vec(), b"246810".to_vec(), b"246810".to_vec())
-        .unwrap();
+    reg.stage_old_pin(b"654321".to_vec()).unwrap();
+    reg.stage_new_pin(b"246810".to_vec()).unwrap();
+    reg.confirm_new_pin(b"246810".to_vec()).unwrap();
     reg.submit_on_card(CardChannelAdapter::new(Box::new(simulator.tap().unwrap())))
         .expect("registered v0.16 change PIN succeeds");
 

@@ -232,17 +232,14 @@ impl CardCredentialSession {
         Ok(inner.step)
     }
 
-    /// Validates and stages `old_pin` + confirmed `new_pin` in Rust `Zeroizing` memory.
-    pub fn prepare_change_pin(
-        &self,
-        old_pin: Vec<u8>,
-        new_pin: Vec<u8>,
-        confirm_new_pin: Vec<u8>,
-    ) -> Result<CardCredentialStep, SessionError> {
-        let old_pin = Zeroizing::new(old_pin);
-        let new_pin = Zeroizing::new(new_pin);
-        let confirm_new_pin = Zeroizing::new(confirm_new_pin);
+    pub fn has_staged_credentials(&self) -> bool {
+        let inner = self.lock_inner();
+        inner.secrets.has_staged() || inner.step == CardCredentialStep::ReadyToSubmit
+    }
 
+    /// Validates and stages `old_pin` in Rust `Zeroizing` memory immediately after keyboard entry.
+    pub fn stage_old_pin(&self, old_pin: Vec<u8>) -> Result<(), SessionError> {
+        let old_pin = Zeroizing::new(old_pin);
         let mut inner = self.lock_inner();
         if inner.in_flight.is_some() {
             return Err(SessionError::InvalidState);
@@ -267,77 +264,127 @@ impl CardCredentialSession {
         if probe.requires_first_use_risk_confirmation && !inner.first_use_risk_confirmed {
             return Err(SessionError::CardFirstUseRiskNotConfirmed);
         }
-
-        validate_change_inputs(
-            probe.model,
-            old_pin.as_slice(),
-            new_pin.as_slice(),
-            confirm_new_pin.as_slice(),
-        )?;
-
-        inner.secrets.set_change_pin(old_pin, new_pin);
-        inner.mutation_rejected = false;
+        validate_pin_format(probe.model, old_pin.as_slice())?;
+        inner.secrets.clear();
+        inner.secrets.old_pin = Some(old_pin);
         inner.action = Some(CardCredentialAction::ChangePin);
-        inner.step = CardCredentialStep::ReadyToSubmit;
-        Ok(inner.step)
+        Ok(())
     }
 
-    /// Validates and stages 12-digit Keycard `puk` + confirmed 6-digit `new_pin` in Rust.
-    pub fn prepare_unblock_pin(
-        &self,
-        puk: Vec<u8>,
-        new_pin: Vec<u8>,
-        confirm_new_pin: Vec<u8>,
-    ) -> Result<CardCredentialStep, SessionError> {
+    /// Validates and stages 12-digit Keycard `puk` in Rust `Zeroizing` memory immediately after entry.
+    pub fn stage_puk(&self, puk: Vec<u8>) -> Result<(), SessionError> {
         let puk = Zeroizing::new(puk);
-        let new_pin = Zeroizing::new(new_pin);
-        let confirm_new_pin = Zeroizing::new(confirm_new_pin);
-
         let mut inner = self.lock_inner();
         if inner.in_flight.is_some() {
             return Err(SessionError::InvalidState);
         }
-        let (model, init, pin_blocked, puk_tries) = {
-            let Some(probe) = inner.probe.as_ref() else {
-                return Err(SessionError::InvalidState);
-            };
-            (
-                probe.model,
-                probe.initialized,
-                probe.pin_blocked,
-                probe.puk_tries_remaining,
-            )
+        let Some(probe) = inner.probe.as_ref() else {
+            return Err(SessionError::InvalidState);
         };
         match inner.step {
             CardCredentialStep::CardReady => {}
             CardCredentialStep::Ended => return Err(SessionError::SessionEnded),
             _ => return Err(SessionError::InvalidState),
         }
-        if model != CardModel::Keycard4 {
+        if probe.model != CardModel::Keycard4 {
             return Err(SessionError::CardUnsupportedVersion);
         }
-        if !init {
+        if !probe.initialized {
             return Err(SessionError::CardUninitialized);
         }
-        if !pin_blocked {
+        if !probe.pin_blocked {
             return Err(SessionError::CardPinNotBlocked);
         }
-        if puk_tries == Some(0) {
+        if probe.puk_tries_remaining == Some(0) {
             return Err(SessionError::CardPukBlocked);
         }
+        let _ = CardPuk::new(puk.as_slice()).map_err(|_| SessionError::CardInvalidPuk)?;
+        inner.secrets.clear();
+        inner.secrets.puk = Some(puk);
+        inner.action = Some(CardCredentialAction::UnblockPin);
+        Ok(())
+    }
 
-        let parsed_puk = CardPuk::new(puk.as_slice()).map_err(|_| SessionError::CardInvalidPuk)?;
-        let parsed_new = CardPin::new(new_pin.as_slice()).map_err(|_| SessionError::InvalidPin)?;
-        if !parsed_new.matches(confirm_new_pin.as_slice()) {
+    /// Validates and stages `new_pin` against the already-staged `old_pin` or `puk` in constant time.
+    pub fn stage_new_pin(&self, new_pin: Vec<u8>) -> Result<(), SessionError> {
+        let new_pin = Zeroizing::new(new_pin);
+        let mut inner = self.lock_inner();
+        if inner.in_flight.is_some() {
+            return Err(SessionError::InvalidState);
+        }
+        let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
+            return Err(SessionError::InvalidState);
+        };
+        match inner.step {
+            CardCredentialStep::CardReady => {}
+            CardCredentialStep::Ended => return Err(SessionError::SessionEnded),
+            _ => return Err(SessionError::InvalidState),
+        }
+        validate_pin_format(model, new_pin.as_slice())?;
+        match inner.action {
+            Some(CardCredentialAction::ChangePin) => {
+                let Some(old_pin) = inner.secrets.old_pin.as_ref() else {
+                    return Err(SessionError::InvalidState);
+                };
+                if ct_eq(old_pin.as_slice(), new_pin.as_slice()) {
+                    return Err(SessionError::CardSamePin);
+                }
+            }
+            Some(CardCredentialAction::UnblockPin) => {
+                let Some(puk) = inner.secrets.puk.as_ref() else {
+                    return Err(SessionError::InvalidState);
+                };
+                let parsed_puk =
+                    CardPuk::new(puk.as_slice()).map_err(|_| SessionError::CardInvalidPuk)?;
+                let parsed_new =
+                    CardPin::new(new_pin.as_slice()).map_err(|_| SessionError::InvalidPin)?;
+                if parsed_puk.matches_duress_prefix(&parsed_new) {
+                    return Err(SessionError::CardPinMatchesDuressDefault);
+                }
+            }
+            None => return Err(SessionError::InvalidState),
+        }
+        inner.secrets.clear_new_pin();
+        inner.secrets.new_pin = Some(new_pin);
+        Ok(())
+    }
+
+    /// Compares `confirm_new_pin` against the staged `new_pin` in constant time and transitions to
+    /// `ReadyToSubmit`. On mismatch, wipes only the staged `new_pin` while preserving `old_pin`/`puk`.
+    pub fn confirm_new_pin(
+        &self,
+        confirm_new_pin: Vec<u8>,
+    ) -> Result<CardCredentialStep, SessionError> {
+        let confirm_new_pin = Zeroizing::new(confirm_new_pin);
+        let mut inner = self.lock_inner();
+        if inner.in_flight.is_some() {
+            return Err(SessionError::InvalidState);
+        }
+        let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
+            return Err(SessionError::InvalidState);
+        };
+        match inner.step {
+            CardCredentialStep::CardReady => {}
+            CardCredentialStep::Ended => return Err(SessionError::SessionEnded),
+            _ => return Err(SessionError::InvalidState),
+        }
+        let has_first_factor = match inner.action {
+            Some(CardCredentialAction::ChangePin) => inner.secrets.old_pin.is_some(),
+            Some(CardCredentialAction::UnblockPin) => inner.secrets.puk.is_some(),
+            None => false,
+        };
+        if !has_first_factor {
+            return Err(SessionError::InvalidState);
+        }
+        let Some(staged_new) = inner.secrets.new_pin.as_ref() else {
+            return Err(SessionError::InvalidState);
+        };
+        validate_pin_format(model, confirm_new_pin.as_slice())?;
+        if !ct_eq(staged_new.as_slice(), confirm_new_pin.as_slice()) {
+            inner.secrets.clear_new_pin();
             return Err(SessionError::CardPinRejected);
         }
-        if parsed_puk.matches_duress_prefix(&parsed_new) {
-            return Err(SessionError::CardPinMatchesDuressDefault);
-        }
-
-        inner.secrets.set_unblock_pin(puk, new_pin);
         inner.mutation_rejected = false;
-        inner.action = Some(CardCredentialAction::UnblockPin);
         inner.step = CardCredentialStep::ReadyToSubmit;
         Ok(inner.step)
     }
@@ -474,15 +521,35 @@ impl CardCredentialSession {
         Ok(check)
     }
 
-    /// Single-use verification of the new PIN after `UnknownOutcome`. Only one attempt
+    /// Stages the candidate new PIN in Rust `Zeroizing` memory prior to the single verify tap.
+    pub fn stage_verify_new_pin(&self, candidate_pin: Vec<u8>) -> Result<(), SessionError> {
+        let candidate_pin = Zeroizing::new(candidate_pin);
+        let mut inner = self.lock_inner();
+        if inner.step != CardCredentialStep::UnknownOutcome
+            || inner.in_flight.is_some()
+            || !inner.unknown_check_passed
+            || inner.unknown_verify_used
+        {
+            return Err(SessionError::InvalidState);
+        }
+        let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
+            return Err(SessionError::InvalidState);
+        };
+        if inner.locked_identity.is_none() || inner.mutation_action.is_none() {
+            return Err(SessionError::InvalidState);
+        }
+        validate_pin_format(model, candidate_pin.as_slice())?;
+        inner.secrets.verify_pin = Some(candidate_pin);
+        Ok(())
+    }
+
+    /// Single-use verification of the staged new PIN after `UnknownOutcome`. Only one attempt
     /// is permitted in `UnknownOutcome` to prevent using this entry as a PIN oracle.
-    pub fn verify_new_pin_once(
+    pub fn verify_staged_new_pin_once(
         &self,
         channel: Arc<CardChannelAdapter>,
-        candidate_pin: Vec<u8>,
     ) -> Result<CardCredentialOutcomeCheck, SessionError> {
-        let candidate_pin = Zeroizing::new(candidate_pin);
-        let (op_seq, model, locked_identity, action) = {
+        let (op_seq, model, locked_identity, action, candidate_pin) = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::UnknownOutcome
                 || inner.in_flight.is_some()
@@ -495,9 +562,11 @@ impl CardCredentialSession {
                     SessionError::InvalidState,
                 ));
             }
-            let (Some(model), Some(action)) =
-                (inner.probe.as_ref().map(|p| p.model), inner.mutation_action)
-            else {
+            let (Some(model), Some(action), Some(candidate_pin)) = (
+                inner.probe.as_ref().map(|p| p.model),
+                inner.mutation_action,
+                inner.secrets.verify_pin.take(),
+            ) else {
                 return Err(reject_with_channel(
                     inner,
                     channel.as_ref(),
@@ -507,7 +576,13 @@ impl CardCredentialSession {
             inner.unknown_verify_used = true;
             inner.operation_seq += 1;
             inner.in_flight = Some(channel.clone());
-            (inner.operation_seq, model, inner.locked_identity, action)
+            (
+                inner.operation_seq,
+                model,
+                inner.locked_identity,
+                action,
+                candidate_pin,
+            )
         };
 
         let result =
@@ -1019,39 +1094,27 @@ fn probe_from_satochip(status: PinCardStatus) -> (CardCredentialProbe, Option<[u
     )
 }
 
-fn validate_change_inputs(
-    model: CardModel,
-    old_pin: &[u8],
-    new_pin: &[u8],
-    confirm_new_pin: &[u8],
-) -> Result<(), SessionError> {
+fn validate_pin_format(model: CardModel, pin: &[u8]) -> Result<(), SessionError> {
     match model {
         CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
-            let old = SecretPin::new(old_pin.to_vec()).map_err(|_| SessionError::InvalidPin)?;
-            let new = SecretPin::new(new_pin.to_vec()).map_err(|_| SessionError::InvalidPin)?;
-            let confirm =
-                SecretPin::new(confirm_new_pin.to_vec()).map_err(|_| SessionError::InvalidPin)?;
-            if new_pin != confirm_new_pin {
-                drop((old, new, confirm));
-                return Err(SessionError::CardPinRejected);
-            }
-            if old_pin == new_pin {
-                drop((old, new, confirm));
-                return Err(SessionError::CardSamePin);
-            }
+            let _ = SecretPin::new(pin.to_vec()).map_err(|_| SessionError::InvalidPin)?;
         }
         CardModel::Keycard4 => {
-            let old = CardPin::new(old_pin).map_err(|_| SessionError::InvalidPin)?;
-            let new = CardPin::new(new_pin).map_err(|_| SessionError::InvalidPin)?;
-            if !new.matches(confirm_new_pin) {
-                return Err(SessionError::CardPinRejected);
-            }
-            if old.matches(new_pin) {
-                return Err(SessionError::CardSamePin);
-            }
+            let _ = CardPin::new(pin).map_err(|_| SessionError::InvalidPin)?;
         }
     }
     Ok(())
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn map_issuer(issuer: CardIssuer) -> KeycardIssuer {

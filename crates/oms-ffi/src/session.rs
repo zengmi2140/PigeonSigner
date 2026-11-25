@@ -63,8 +63,17 @@ impl SeedEntry {
             .lock()?
             .scan_frame(std::mem::take(&mut *luma), width, height)?)
     }
-    pub fn choose_passphrase(&self, bytes: Vec<u8>) -> Result<Vec<u8>, SessionError> {
-        let passphrase = Passphrase::from_bytes(bytes);
+    pub fn choose_empty_passphrase(&self) -> Result<Vec<u8>, SessionError> {
+        Ok(self.lock()?.choose_passphrase(Passphrase::none())?.to_vec())
+    }
+
+    pub fn choose_passphrase_input(
+        &self,
+        input: Arc<crate::PassphraseInput>,
+        revision: u64,
+    ) -> Result<Vec<u8>, SessionError> {
+        let mut bytes = input.take_confirmed_zeroizing(revision)?;
+        let passphrase = Passphrase::from_bytes(std::mem::take(&mut *bytes));
         Ok(self.lock()?.choose_passphrase(passphrase)?.to_vec())
     }
     pub fn confirm(

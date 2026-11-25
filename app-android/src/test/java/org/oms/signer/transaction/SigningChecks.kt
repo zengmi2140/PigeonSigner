@@ -25,7 +25,7 @@ fun main()=runBlocking {
         host.beginImport();idle()
         val words=DataInputStream(File("build/generated/binding-fixtures/$name-words.bin").inputStream())
         try{repeat(12){host.pushWord(words.readUnsignedShort().toUShort());idle()}}finally{words.close()}
-        host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
+        host.finishWords();idle();host.chooseEmptyPassphrase();idle();host.confirmFingerprint();idle()
         host.applyAccountSelection(0u, AccountType.P2WPKH);idle()
         val bytes=File("build/generated/binding-fixtures/$name.psbt").readBytes()
         suspend fun scan() {
@@ -82,7 +82,7 @@ fun main()=runBlocking {
         host.selectHomeNetwork(AppNetwork.SIGNET)
         host.beginImport();idle();host.showSeedScanner()
         val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
-        host.acceptScannedSeed(entry);host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle();host.applyAccountSelection(0u,kind);idle()
+        host.acceptScannedSeed(entry);host.chooseEmptyPassphrase();idle();host.confirmFingerprint();idle();host.applyAccountSelection(0u,kind);idle()
         check(host.state.value.wallet?.accountType==kind)
         val bytes=File("build/generated/binding-fixtures/single-sig-$label-3-$sighash.psbt").readBytes()
         host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()

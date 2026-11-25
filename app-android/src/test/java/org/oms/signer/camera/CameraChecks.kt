@@ -4,7 +4,6 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Paths
 import org.oms.signer.bindings.AppNetwork
-import org.oms.signer.session.choosePassphraseClearing
 
 fun main() {
     val source=ByteBuffer.wrap(byteArrayOf(9,1,8,2,8,3,8,9,4,8,5,8,6,8,9))
@@ -37,7 +36,7 @@ fun main() {
             scanner.close()
             try {
                 check(entry.wordCount()==24u)
-                val fp=entry.choosePassphraseClearing(byteArrayOf())
+                val fp=entry.chooseEmptyPassphrase()
                 val wallet=entry.confirm(fp,AppNetwork.BITCOIN,0u)
                 try { check(wallet.snapshot().fingerprint.contentEquals(fp)) } finally {wallet.endSession();wallet.close()}
             } finally {entry.endImport();entry.close()}

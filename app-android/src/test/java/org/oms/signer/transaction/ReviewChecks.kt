@@ -20,7 +20,7 @@ fun main()=runBlocking {
         val name=matrix.readUTF();val network=if(matrix.readUTF()=="signet")AppNetwork.SIGNET else AppNetwork.BITCOIN
         val entry=SeedEntry()
         repeat(matrix.readInt()){entry.pushWord(matrix.readUnsignedShort().toUShort())}
-        entry.finishWords();val fp=entry.choosePassphrase(byteArrayOf())
+        entry.finishWords();val fp=entry.chooseEmptyPassphrase()
         val wallet=entry.confirm(fp,network,0u);entry.close()
         val payload=ByteArray(matrix.readInt());matrix.readFully(payload)
         if(name=="NORMAL-4_multi_input") multiUnverifiedBytes=payload
@@ -76,7 +76,7 @@ fun main()=runBlocking {
     val words=try{List(12){input.readUnsignedShort()}}finally{input.close()}
     host.beginImport();idle()
     for(word in words){host.pushWord(word.toUShort());idle()}
-    host.finishWords();idle();host.choosePassphrase(byteArrayOf());idle();host.confirmFingerprint();idle()
+    host.finishWords();idle();host.chooseEmptyPassphrase();idle();host.confirmFingerprint();idle()
     host.applyAccountSelection(0u, AccountType.P2WPKH);idle()
     val bytes=java.io.File("build/generated/binding-fixtures/review.psbt").readBytes()
     suspend fun scan(payload:ByteArray) {
@@ -159,7 +159,7 @@ fun main()=runBlocking {
     strictHost.selectStrictFeeVerification(true)
     strictHost.beginImport();idle(strictHost)
     for(word in shieldWords){strictHost.pushWord(word.toUShort());idle(strictHost)}
-    strictHost.finishWords();idle(strictHost);strictHost.choosePassphrase(byteArrayOf());idle(strictHost);strictHost.confirmFingerprint();idle(strictHost)
+    strictHost.finishWords();idle(strictHost);strictHost.chooseEmptyPassphrase();idle(strictHost);strictHost.confirmFingerprint();idle(strictHost)
     strictHost.applyAccountSelection(0u, AccountType.P2WPKH);idle(strictHost)
     strictHost.showPsbtScanner();strictHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(strictHost)
     check(strictHost.state.value.page==HostPage.REJECTED && strictHost.state.value.transaction.rejection?.code=="missing_full_prevtx") {
@@ -173,7 +173,7 @@ fun main()=runBlocking {
     compatHost.selectHomeNetwork(AppNetwork.BITCOIN)
     compatHost.beginImport();idle(compatHost)
     for(word in shieldWords){compatHost.pushWord(word.toUShort());idle(compatHost)}
-    compatHost.finishWords();idle(compatHost);compatHost.choosePassphrase(byteArrayOf());idle(compatHost);compatHost.confirmFingerprint();idle(compatHost)
+    compatHost.finishWords();idle(compatHost);compatHost.chooseEmptyPassphrase();idle(compatHost);compatHost.confirmFingerprint();idle(compatHost)
     compatHost.applyAccountSelection(0u, AccountType.P2WPKH);idle(compatHost)
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
     val unverifiedReview=checkNotNull(compatHost.state.value.transaction.review)

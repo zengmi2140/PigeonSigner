@@ -29,7 +29,7 @@ fn ffi_resume_retains_verified_prefix_and_reauthorizes_with_live_wallet() {
         entry.push_word(*index).unwrap();
     }
     entry.finish_words().unwrap();
-    let fp = entry.choose_passphrase(vec![]).unwrap();
+    let fp = entry.choose_empty_passphrase().unwrap();
     let wallet = entry.confirm(fp, AppNetwork::Signet, 0).unwrap();
     let tx = wallet
         .import_transaction(case["psbt_base64"].as_str().unwrap().as_bytes().to_vec())
@@ -73,7 +73,7 @@ fn account_type_switch_invalidates_old_review_and_export() {
         entry.push_word(index).unwrap();
     }
     entry.finish_words().unwrap();
-    let fp = entry.choose_passphrase(vec![]).unwrap();
+    let fp = entry.choose_empty_passphrase().unwrap();
     let wallet = entry.confirm(fp, AppNetwork::Signet, 0).unwrap();
     let cases: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../test-vectors/psbt/single-sig-core.json"
@@ -142,7 +142,7 @@ fn ffi_unverified_fee_degrades_strict_rejects_and_same_session_blocks_reimport()
             entry.push_word(index).unwrap();
         }
         entry.finish_words().unwrap();
-        let fp = entry.choose_passphrase(vec![]).unwrap();
+        let fp = entry.choose_empty_passphrase().unwrap();
         entry.confirm(fp, AppNetwork::Bitcoin, 0).unwrap()
     };
 

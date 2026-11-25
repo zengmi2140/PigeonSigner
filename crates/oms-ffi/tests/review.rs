@@ -15,7 +15,7 @@ fn reviewed_transaction_is_frozen_and_bound_to_the_current_wallet() {
             .expect("external word index");
     }
     entry.finish_words().unwrap();
-    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let fingerprint = entry.choose_empty_passphrase().unwrap();
     let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
     let transaction = wallet
         .clone()
@@ -93,9 +93,17 @@ fn external_review_fields_survive_the_bridge() {
                 .expect("external word index");
         }
         entry.finish_words().unwrap();
-        let fingerprint = entry
-            .choose_passphrase(source["passphrase"].as_str().unwrap().as_bytes().to_vec())
-            .unwrap();
+        let raw_passphrase = source["passphrase"].as_str().unwrap();
+        let fingerprint = if raw_passphrase.is_empty() {
+            entry.choose_empty_passphrase().unwrap()
+        } else {
+            let input = oms_ffi::PassphraseInput::new();
+            for ch in raw_passphrase.chars() {
+                input.append_scalar(ch as u32).unwrap();
+            }
+            let rev = input.begin_review().unwrap();
+            entry.choose_passphrase_input(input, rev).unwrap()
+        };
         let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
         let transaction = wallet
             .clone()
@@ -236,7 +244,7 @@ fn unverified_multi_input_review_snapshot_omits_total_spend_and_fee_percent() {
     }
     entry.push_word(3).unwrap();
     entry.finish_words().unwrap();
-    let fingerprint = entry.choose_passphrase(vec![]).unwrap();
+    let fingerprint = entry.choose_empty_passphrase().unwrap();
     let wallet = entry.confirm(fingerprint, AppNetwork::Bitcoin, 0).unwrap();
     let tx = wallet
         .clone()

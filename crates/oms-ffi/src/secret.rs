@@ -415,7 +415,7 @@ mod tests {
         }
         entry.finish_words().expect("BIP84 checksum");
         let fingerprint = entry
-            .choose_passphrase(vec![])
+            .choose_empty_passphrase()
             .expect("explicit no passphrase");
         let wallet = entry
             .confirm(fingerprint, crate::AppNetwork::Bitcoin, 0)
@@ -435,6 +435,7 @@ pub(crate) struct CardCredentialSecrets {
     pub(crate) old_pin: Option<Zeroizing<Vec<u8>>>,
     pub(crate) puk: Option<Zeroizing<Vec<u8>>>,
     pub(crate) new_pin: Option<Zeroizing<Vec<u8>>>,
+    pub(crate) verify_pin: Option<Zeroizing<Vec<u8>>>,
 }
 
 impl CardCredentialSecrets {
@@ -448,24 +449,29 @@ impl CardCredentialSecrets {
         if let Some(mut new_pin) = self.new_pin.take() {
             new_pin.zeroize();
         }
+        if let Some(mut verify_pin) = self.verify_pin.take() {
+            verify_pin.zeroize();
+        }
         #[cfg(test)]
-        assert!(self.old_pin.is_none() && self.puk.is_none() && self.new_pin.is_none());
+        assert!(
+            self.old_pin.is_none()
+                && self.puk.is_none()
+                && self.new_pin.is_none()
+                && self.verify_pin.is_none()
+        );
     }
 
-    pub(crate) fn set_change_pin(
-        &mut self,
-        old_pin: Zeroizing<Vec<u8>>,
-        new_pin: Zeroizing<Vec<u8>>,
-    ) {
-        self.clear();
-        self.old_pin = Some(old_pin);
-        self.new_pin = Some(new_pin);
+    pub(crate) fn clear_new_pin(&mut self) {
+        if let Some(mut new_pin) = self.new_pin.take() {
+            new_pin.zeroize();
+        }
     }
 
-    pub(crate) fn set_unblock_pin(&mut self, puk: Zeroizing<Vec<u8>>, new_pin: Zeroizing<Vec<u8>>) {
-        self.clear();
-        self.puk = Some(puk);
-        self.new_pin = Some(new_pin);
+    pub(crate) fn has_staged(&self) -> bool {
+        self.old_pin.is_some()
+            || self.puk.is_some()
+            || self.new_pin.is_some()
+            || self.verify_pin.is_some()
     }
 }
 
@@ -488,18 +494,18 @@ mod card_credential_secret_tests {
     #[test]
     fn card_credential_secrets_redact_and_clear_on_drop() {
         let mut secrets = CardCredentialSecrets::default();
-        secrets.set_change_pin(
-            Zeroizing::new(b"123456".to_vec()),
-            Zeroizing::new(b"654321".to_vec()),
-        );
+        secrets.old_pin = Some(Zeroizing::new(b"123456".to_vec()));
+        secrets.new_pin = Some(Zeroizing::new(b"654321".to_vec()));
+        assert!(secrets.has_staged());
         assert_eq!(format!("{secrets:?}"), "<redacted>");
-        secrets.clear();
-        assert!(secrets.old_pin.is_none());
+        secrets.clear_new_pin();
+        assert!(secrets.old_pin.is_some());
         assert!(secrets.new_pin.is_none());
-        secrets.set_unblock_pin(
-            Zeroizing::new(b"987654321098".to_vec()),
-            Zeroizing::new(b"654321".to_vec()),
-        );
+        secrets.clear();
+        assert!(!secrets.has_staged());
+        secrets.puk = Some(Zeroizing::new(b"987654321098".to_vec()));
+        secrets.verify_pin = Some(Zeroizing::new(b"654321".to_vec()));
+        assert!(secrets.has_staged());
         assert_eq!(format!("{secrets:?}"), "<redacted>");
         drop(secrets);
     }

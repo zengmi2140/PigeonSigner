@@ -434,10 +434,10 @@ internal fun SessionController.resumePassphraseEditingImpl() {
 internal fun SessionController.confirmTypedPassphraseImpl() {
     checkOwner()
     if (!available() || state.value.page != HostPage.PASSPHRASE || !state.value.seedDraft.passphraseReviewing) return
-    val bytes = requireNotNull(typedPassphrase).takeBytes()
-    typedPassphrase?.close(); typedPassphrase = null
+    val (input, token) = requireNotNull(typedPassphrase).takeReviewed()
+    typedPassphrase = null
     updateSeedDraft { it.copy(passphraseLength = 0, passphraseReviewing = false, passphraseRevision = 0uL) }
-    choosePassphrase(bytes)
+    choosePassphraseInputImpl(input, token)
 }
 
 internal fun SessionController.resetUnicode() { unicodeScalar = 0; unicodeLength = 0 }
@@ -519,27 +519,47 @@ internal fun SessionController.finishWordsImpl() = submit(work = { requireEntry(
     update { it.copy(page = HostPage.PASSPHRASE_CHOICE) }
 }
 
-internal fun SessionController.choosePassphraseImpl(bytes: ByteArray) {
-    submit(cleanup = { bytes.fill(0) }, work = {
-        requireEntry().choosePassphraseClearing(bytes)
+internal fun SessionController.chooseEmptyPassphraseImpl() {
+    submit(work = {
+        requireEntry().chooseEmptyPassphrase()
     }, then = {
         seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
     }) { publicFingerprint ->
-        clearInputBuffers()
-        fingerprint = publicFingerprint
-        val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
-        update {
-            it.copy(
-                page = HostPage.FINGERPRINT,
-                fingerprint = text,
-                seedDraft = it.seedDraft.copy(
-                    passphraseUsed = bytes.isNotEmpty(),
-                    passphraseLength = 0,
-                    passphraseReviewing = false,
-                    unicodeDigits = 0,
-                ),
-            )
-        }
+        publishFingerprint(publicFingerprint, passphraseUsed = false)
+    }
+}
+
+private fun SessionController.choosePassphraseInputImpl(
+    input: org.oms.signer.bindings.PassphraseInput,
+    token: ULong,
+) {
+    submit(cleanup = {
+        input.endInput()
+        input.destroy()
+    }, work = {
+        requireEntry().choosePassphraseInput(input, token)
+    }, then = {
+        seedEnrollmentSelection?.let { (account, type) -> establishSeedWallet(account, type) }
+    }) { publicFingerprint ->
+        publishFingerprint(publicFingerprint, passphraseUsed = true)
+    }
+}
+
+private fun SessionController.publishFingerprint(publicFingerprint: ByteArray, passphraseUsed: Boolean) {
+    clearInputBuffers()
+    fingerprint = publicFingerprint
+    val text = publicFingerprint.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) }
+    update {
+        it.copy(
+            page = HostPage.FINGERPRINT,
+            fingerprint = text,
+            seedDraft = it.seedDraft.copy(
+                passphraseUsed = passphraseUsed,
+                passphraseLength = 0,
+                passphraseReviewing = false,
+                unicodeDigits = 0,
+            ),
+        )
     }
 }
 

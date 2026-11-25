@@ -111,12 +111,33 @@ impl KeycardCredentialSetup {
         result
     }
 
-    /// The twelve ASCII digits for the controlled display; only after a matching confirmation.
-    pub fn puk_digits(&self) -> Result<Vec<u8>, SessionError> {
+    /// Length of the generated PUK while credentials remain active; never exposes digits.
+    pub fn puk_len(&self) -> Result<u32, SessionError> {
         let inner = self.lock();
         match &inner.credentials {
             Some(credentials) if inner.phase != Phase::Done => {
-                Ok(credentials.puk().digits().to_vec())
+                Ok(credentials.puk().digits().len() as u32)
+            }
+            _ => Err(SessionError::InvalidState),
+        }
+    }
+
+    /// Reads one numeric PUK digit (`0..=9`) for controlled display; the full PUK stays in Rust.
+    pub fn puk_digit_at(&self, index: u32) -> Result<u8, SessionError> {
+        let inner = self.lock();
+        match &inner.credentials {
+            Some(credentials) if inner.phase != Phase::Done => {
+                let digit = credentials
+                    .puk()
+                    .digits()
+                    .get(index as usize)
+                    .copied()
+                    .ok_or(SessionError::InvalidPosition)?;
+                if digit.is_ascii_digit() {
+                    Ok(digit - b'0')
+                } else {
+                    Err(SessionError::Internal)
+                }
             }
             _ => Err(SessionError::InvalidState),
         }

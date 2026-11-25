@@ -238,7 +238,7 @@ fn backup_material() -> Arc<CardInitMaterial> {
     entry.finish_words().expect("checksum");
     assert!(matches!(entry.step(), Ok(ImportStep::Passphrase)));
     let material = entry
-        .choose_passphrase(Vec::new(), AppNetwork::Signet, 0)
+        .choose_empty_passphrase(AppNetwork::Signet, 0)
         .expect("material");
     assert!(matches!(entry.step(), Ok(ImportStep::Ended)));
     assert_eq!(entry.push_word(0), Err(CardInitError::InvalidState));
@@ -257,7 +257,7 @@ fn mainnet_backup_account_matches_independent_coleman_readback_vector() {
     }
     entry.finish_words().unwrap();
     let material = entry
-        .choose_passphrase(Vec::new(), AppNetwork::Bitcoin, 0)
+        .choose_empty_passphrase(AppNetwork::Bitcoin, 0)
         .unwrap();
     let account = material.account();
     assert_eq!(account.network, AppNetwork::Bitcoin);
@@ -337,7 +337,7 @@ fn generated_entry_requires_full_reentry_and_a_confirmed_new_pin() {
     assert_eq!(generation.word_count(), Ok(12));
     assert_eq!(
         generation
-            .finish(Vec::new(), Vec::new(), AppNetwork::Signet, 0)
+            .finish_without_passphrase(AppNetwork::Signet, 0)
             .err(),
         Some(CardInitError::BackupNotVerified)
     );
@@ -368,14 +368,20 @@ fn generated_entry_requires_full_reentry_and_a_confirmed_new_pin() {
             .expect("reentry");
     }
     generation.verify_backup().expect("verified");
+    let first = crate::PassphraseInput::new();
+    first.append_scalar('a' as u32).unwrap();
+    let first_rev = first.begin_review().unwrap();
+    let second = crate::PassphraseInput::new();
+    second.append_scalar('b' as u32).unwrap();
+    let second_rev = second.begin_review().unwrap();
     assert_eq!(
         generation
-            .finish(b"a".to_vec(), b"b".to_vec(), AppNetwork::Signet, 0)
+            .finish_with_passphrase(first, first_rev, second, second_rev, AppNetwork::Signet, 0)
             .err(),
         Some(CardInitError::PassphraseMismatch)
     );
     let material = generation
-        .finish(Vec::new(), Vec::new(), AppNetwork::Signet, 0)
+        .finish_without_passphrase(AppNetwork::Signet, 0)
         .expect("material");
     assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
     assert_eq!(material.account().path, "m/84h/1h/0h");
@@ -818,7 +824,7 @@ fn entries_reject_invalid_counts_accounts_and_checksums() {
     entry.finish_words().expect("checksum");
     assert_eq!(
         entry
-            .choose_passphrase(Vec::new(), AppNetwork::Signet, 1 << 31)
+            .choose_empty_passphrase(AppNetwork::Signet, 1 << 31)
             .err(),
         Some(CardInitError::InvalidAccount)
     );

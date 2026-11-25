@@ -297,7 +297,7 @@ internal class WordEntryControls(
         Sub("密码短语相当于在助记词之外加一把隐藏锁，会生成完全不同的钱包。")
         HintCard("注意：它不是日常解锁 PIN！大多数人不需要设置密码短语。", kind = HintKind.WARNING)
         ModeCard("不使用（推荐）", "大多数人选这项，日常只需助记词", enabled = !state.busy, accented = true, appIcon = IconKind.CIRCLE) {
-            session.choosePassphrase(ByteArray(0))
+            session.chooseEmptyPassphrase()
         }
         ModeCard("使用密码短语", "高级功能，忘记密码短语将无法恢复资金", enabled = !state.busy, appIcon = IconKind.KEYBOARD, onClick = session::showPassphraseEntry)
     }

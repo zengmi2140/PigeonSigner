@@ -196,7 +196,12 @@ private class CredentialTestPort(
     override fun confirm(confirmation: ByteArray) {
         if (!confirmation.contentEquals("123456".toByteArray())) throw SessionException.PinMismatch()
     }
-    override fun pukDigits() = "987654321098".toByteArray()
+    override fun pukLen() = 12
+    override fun pukDigitAt(index: Int): Int {
+        val puk = "987654321098"
+        if (index !in puk.indices) throw SessionException.InvalidPosition()
+        return puk[index] - '0'
+    }
     override fun attempted() = didAttempt
     override fun write(channel: CardChannel) {
         writes++
@@ -298,7 +303,13 @@ private class WalletTestBackup(private val material: CardInitMaterialPort) : Car
     override fun clearWords() = Unit
     override fun finishWords() = Unit
     override fun wordCount() = 12
-    override fun choosePassphrase(passphrase: ByteArray, network: AppNetwork, account: UInt) = material
+    override fun chooseEmptyPassphrase(network: AppNetwork, account: UInt) = material
+    override fun choosePassphraseInput(
+        input: org.oms.signer.bindings.PassphraseInput,
+        revision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ) = material
     override fun cancel() {}
     override fun close() {}
 }
@@ -335,7 +346,15 @@ private class EntropyTestGeneration : CardInitGenerationPort {
     override fun wordAt(position: Int) = position
     override fun setVerificationWord(position: Int, index: Int) = Unit
     override fun verifyBackup() = Unit
-    override fun finish(passphrase: ByteArray, confirmation: ByteArray, network: AppNetwork, account: UInt): CardInitMaterialPort = error("not used")
+    override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort = error("not used")
+    override fun finishWithPassphrase(
+        passphrase: org.oms.signer.bindings.PassphraseInput,
+        passphraseRevision: ULong,
+        confirmation: org.oms.signer.bindings.PassphraseInput,
+        confirmationRevision: ULong,
+        network: AppNetwork,
+        account: UInt,
+    ): CardInitMaterialPort = error("not used")
     override fun cancel() {}
     override fun close() { closed = true }
 }

@@ -25,7 +25,7 @@ fn unicode_utf8_preserves_spaces_case_and_scalar_boundaries() {
     let review = input.begin_review().unwrap();
     assert_eq!(review, revision);
     assert_eq!(
-        input.take_confirmed(review),
+        input.take_confirmed_zeroizing(review).map(|z| z.to_vec()),
         Ok(vec![
             0x20, 0x41, 0x7a, 0x20, 0xc3, 0xa9, 0xe4, 0xb8, 0xad, 0xf0, 0x9f, 0x99, 0x82
         ])
@@ -84,11 +84,15 @@ fn review_freezes_editing_and_resume_invalidates_old_token() {
 
     let second_review = input.begin_review().unwrap();
     assert_eq!(
-        input.take_confirmed(second_review),
+        input
+            .take_confirmed_zeroizing(second_review)
+            .map(|z| z.to_vec()),
         Ok(vec![0x41, 0x20, 0x7a, 0x42])
     );
     assert_eq!(
-        input.take_confirmed(second_review),
+        input
+            .take_confirmed_zeroizing(second_review)
+            .map(|z| z.to_vec()),
         Err(SessionError::InvalidState)
     );
     assert_eq!(input.read_scalar(0, second_review), None);
@@ -104,7 +108,7 @@ fn clear_invalidates_a_locked_review_but_does_not_need_resume() {
     assert_eq!(input.character_count(), 0);
     assert_eq!(input.read_scalar(0, review), None);
     assert_eq!(
-        input.take_confirmed(review),
+        input.take_confirmed_zeroizing(review).map(|z| z.to_vec()),
         Err(SessionError::InvalidState)
     );
     input.resume_editing();
@@ -126,7 +130,10 @@ fn empty_review_close_and_debug_are_redacted() {
     assert_eq!(input.delete_last(), Err(SessionError::InvalidState));
     assert_eq!(input.begin_review(), Err(SessionError::InvalidState));
     assert_eq!(input.read_scalar(0, 0), None);
-    assert_eq!(input.take_confirmed(0), Err(SessionError::InvalidState));
+    assert_eq!(
+        input.take_confirmed_zeroizing(0).map(|z| z.to_vec()),
+        Err(SessionError::InvalidState)
+    );
     input.clear();
     input.resume_editing();
 }
@@ -165,7 +172,7 @@ fn owned_storage_is_wiped_on_delete_clear_consume_and_close() {
     );
     input.append_scalar(0x42).unwrap();
     let token = input.begin_review().unwrap();
-    input.take_confirmed(token).unwrap();
+    input.take_confirmed_zeroizing(token).unwrap();
     assert!(
         input
             .state
