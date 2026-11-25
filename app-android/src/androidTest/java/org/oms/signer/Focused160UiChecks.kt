@@ -105,7 +105,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         }
         entry.finishWords()
         test.runOnMainSync { host.acceptScannedSeed(entry) }
-        ui.click("不使用密码短语（推荐大多数用户）")
+        ui.click("不使用（推荐）")
         ui.await { host.state.value.page == HostPage.FINGERPRINT && !host.state.value.busy }
         ui.click("指纹一致，继续")
         ui.await { host.state.value.page == HostPage.ACCOUNT && !host.state.value.busy }

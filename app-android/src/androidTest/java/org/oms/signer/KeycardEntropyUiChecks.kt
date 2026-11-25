@@ -35,7 +35,7 @@ internal fun keycardEntropySession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = entropy.copy(notice = CardInitNotice(CardInitProblem.CHANNEL_LOST))), "keycard-entropy-failed") {
         ui.seek("重新贴卡获取")
-        ui.seek("卡片连接中断。请重新贴同一张卡继续；会先核对卡片识别码。")
+        ui.seek("卡片连接中断。请重新贴同一张卡继续；会先核对卡片身份信息。")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "确认仅用手机随机数") == null) {
             "the Keycard entropy page must not offer a phone-only fallback"
         }

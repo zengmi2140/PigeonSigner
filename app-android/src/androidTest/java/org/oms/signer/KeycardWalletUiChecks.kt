@@ -56,7 +56,7 @@ internal fun keycardWalletSession(test: Instrumentation) {
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
     ui.click("确认并校验")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
-    ui.click("不使用密码短语（推荐大多数用户）")
+    ui.click("不使用（推荐）")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.FINGERPRINT }
     ui.seek("核对钱包指纹")
     UiSnapshots.capture(test, "keycard-wallet-fingerprint")
@@ -89,7 +89,7 @@ internal fun keycardWalletSession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.RESULT, model = CardModel.KEYCARD4, setupComplete = true,
         outcome = CardInitOutcome.READBACK_MATCHED)), "keycard-wallet-result") {
-        ui.seek("钱包创建成功，与备份核对一致。")
+        ui.seek("钱包已写入")
         ui.seek("保存到我的钱包")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(

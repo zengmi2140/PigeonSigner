@@ -119,7 +119,8 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "停止并返回") == null &&
         ui.find(test.uiAutomation.rootInActiveWindow, "结束并返回") == null)
     UiSnapshots.capture(test,"15-reset-confirm")
-    ui.click("我已备份，开始重置")
+    ui.click("我确认已拿好助记词备份，了解重置后无法撤销")
+    ui.click("开始重置卡片")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == CardResetStage.ROUNDS }
     if (scenario == 2) {
         readyReset(test, "PASS: reset session prepared; background must terminate it")

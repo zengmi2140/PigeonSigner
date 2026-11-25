@@ -53,11 +53,11 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     val cardTitle = CardIdentityRecord(key).displayName
     ui.click(cardTitle)
     ui.await { host.state.value.page == HostPage.KEYCARD_DETAIL }
-    ui.seek("查看卡片公钥")
+    ui.seek("查看卡片身份信息")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "迁移与备份（导出二维码）") == null)
     ui.click("从本机移除")
     ui.seek("移除只影响这台手机，不会修改卡片。确认前须验证设备锁屏凭据。")
-    ui.click("验证设备锁屏并移除")
+    ui.click("从本机移除")
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY && registry.read().none { it.key.contentEquals(key) } }
     check(nfc.discover == null)
     finishKeycardSuite(test, activity, KEYCARD_REGISTRY_STATUS, "keycardregistry",

@@ -22,7 +22,7 @@ fun checkReviewUi(test: Instrumentation) {
     test.runOnMainSync{host.showSeedScanner()}
     val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(candidate)}
-    ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("不使用（推荐）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
     ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val wanted=java.util.HashSet<String>()

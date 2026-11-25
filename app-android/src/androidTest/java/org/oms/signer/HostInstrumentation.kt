@@ -177,7 +177,7 @@ open class HostInstrumentation : Instrumentation() {
                 await { val s = current.session.state.value; !s.busy && s.seedDraft.wordCount == 12 }
                 typedClick(current, "确认并校验")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "输入密码短语（高级用户）")
+                typedClick(current, "使用密码短语")
                 await { current.session.state.value.page == HostPage.PASSPHRASE }
                 typedClick(current, "键 a")
                 await { current.session.state.value.seedDraft.passphraseLength == 1 }
@@ -203,7 +203,7 @@ open class HostInstrumentation : Instrumentation() {
                 await { current.session.state.value.seedDraft.passphraseLength == 0 }
                 typedClick(current, "返回选择")
                 await { current.session.state.value.page == HostPage.PASSPHRASE_CHOICE }
-                typedClick(current, "不使用密码短语（推荐大多数用户）")
+                typedClick(current, "不使用（推荐）")
                 await { val s = current.session.state.value; !s.busy && s.page == HostPage.FINGERPRINT }
                 runOnMainSync { check(current.session.state.value.fingerprint == "73c5da0a" && !current.session.state.value.seedDraft.passphraseUsed) }
                 await { hasText("73c5da0a") }

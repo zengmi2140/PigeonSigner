@@ -45,7 +45,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     test.runOnMainSync{host.showSeedScanner()}
     val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
     test.runOnMainSync{host.acceptScannedSeed(entry)}
-    ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("不使用（推荐）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
     ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     if(purpose!=84)ui.click(typeLabel)
     UiSnapshots.capture(test,"issue69-$name-settings")

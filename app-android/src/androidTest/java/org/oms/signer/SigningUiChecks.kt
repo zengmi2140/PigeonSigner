@@ -37,7 +37,7 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("$name-words.bin"))
     try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
     entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
-    ui.click("不使用密码短语（推荐大多数用户）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
+    ui.click("不使用（推荐）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
     ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
     ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val source=test.context.assets.open("$name.psbt")

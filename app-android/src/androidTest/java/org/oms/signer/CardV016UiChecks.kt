@@ -116,7 +116,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     val setup = V016Setup(scenario)
     val ports = host.cardInit.javaClass.getDeclaredField("ports").apply { isAccessible = true }
     ports.set(host.cardInit, V016Ports(setup))
-    ui.click("开始识别")
+    ui.click("贴卡识别")
     fun tap(channel: CardChannel) {
         ui.await { host.state.value.cardInit?.waitingForTap == true }
         val token = checkNotNull(host.state.value.cardInit).tapToken
@@ -133,7 +133,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
         check(legacy.instructions == java.util.Arrays.asList(0xa4, 0x3c, 0x81) && legacy.closed)
         // A later tap must keep the settled version; a 0.16 applet is then a version mismatch.
         test.runOnMainSync { host.cardInit.identifyAgain() }
-        ui.click("开始识别")
+        ui.click("贴卡识别")
         val changed = V016StatusChannel()
         tap(changed)
         ui.await { !host.state.value.busy && host.state.value.cardInit?.notice?.problem == CardInitProblem.VERSION_MISMATCH }
@@ -291,7 +291,8 @@ fun checkCardV016ResetUi(test: Instrumentation) {
             "channelCommands=${inspectionChannel.instructions.size}, channelClosed=${inspectionChannel.closed}"
     }
     ui.seek("重置会清除卡内钱包、PIN 和标签，无法撤销。")
-    ui.click("我已备份，开始重置")
+    ui.click("我确认已拿好助记词备份，了解重置后无法撤销")
+    ui.click("开始重置卡片")
     ui.await { !host.state.value.busy && host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.ROUNDS }
     ui.click("贴卡重置"); tap()
     ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.RESULT }

@@ -41,7 +41,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
         ),
     ), "keycard-unknown-risk") {
         ui.seek("确认这是你的卡片")
-        ui.seek("查看卡片技术详情 ⌄")
+        ui.seek("查看卡片身份信息 ⌄")
         ui.seek("确认是我的卡，继续")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     }

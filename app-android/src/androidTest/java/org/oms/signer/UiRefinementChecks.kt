@@ -69,8 +69,8 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
         check(ui.find(test.uiAutomation.rootInActiveWindow, "卡片身份") == null)
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE_CHOICE), "refinement-passphrase-choice") {
-        ui.seek("不使用密码短语（推荐大多数用户）")
-        ui.seek("输入密码短语（高级用户）")
+        ui.seek("不使用（推荐）")
+        ui.seek("使用密码短语")
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE, seedDraft = original.seedDraft.copy(passphraseLength = 3, passphraseReviewing = true)), "refinement-passphrase-review") {
         ui.seek("确认并继续")

@@ -23,7 +23,7 @@ fun checkMultisigUi(test: Instrumentation) {
     entry.pushWord(3u)
     entry.finishWords()
     test.runOnMainSync { host.acceptScannedSeed(entry) }
-    ui.click("不使用密码短语（推荐大多数用户）")
+    ui.click("不使用（推荐）")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.FINGERPRINT }
     ui.click("指纹一致，继续")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ACCOUNT }
@@ -44,7 +44,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.click("扫描交易")
     ui.seek("尚未导入多签配置")
     UiSnapshots.capture(test, "issue70-risk-confirmation")
-    ui.click("导入描述符")
+    ui.click("导入多签配置")
     check(host.state.value.page == HostPage.POLICY_SCAN)
     test.runOnMainSync { host.leaveScanner() }
     ui.click("扫描交易")

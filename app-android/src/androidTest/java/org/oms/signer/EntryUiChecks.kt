@@ -41,7 +41,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(windowBounds)
     check(kotlin.math.abs(titleBounds.centerX() - windowBounds.centerX()) <= 3)
     check(kotlin.math.abs(exitBounds.centerY() - continueBounds.centerY()) <= 3)
-    if (ui.find(test.uiAutomation.rootInActiveWindow, "请向下滑动，阅读完整内容") != null) {
+    if (ui.find(test.uiAutomation.rootInActiveWindow, "请继续向下滑动阅读 ↓") != null) {
         requireDisabled("我已了解，继续使用")
         ui.seek("1 · 使用专用离线手机")
     }

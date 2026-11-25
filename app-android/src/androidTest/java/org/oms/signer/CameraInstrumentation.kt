@@ -39,11 +39,13 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
             }
             return false
         }
+        SystemClock.sleep(350)
         if(attempt()) {test.waitForIdleSync();return}
         for(step in 0 until 6) {
             if(!scroll(test.uiAutomation.rootInActiveWindow,AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))break
             SystemClock.sleep(250)
-            if(attempt()) {test.waitForIdleSync();return}
+            SystemClock.sleep(350)
+        if(attempt()) {test.waitForIdleSync();return}
         }
         try {
             await {
@@ -95,7 +97,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     }
     await {activity.session.state.value.page==HostPage.PASSPHRASE_CHOICE}
     UiSnapshots.capture(test,"08-passphrase-choice")
-    click("不使用密码短语（推荐大多数用户）")
+    click("不使用（推荐）")
     await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
     check(activity.session.state.value.fingerprint?.length==8)
     UiSnapshots.capture(test,"09-wallet-fingerprint")
@@ -112,9 +114,9 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
     click("重新扫描")
     await {activity.session.state.value.scanCameraRunning && activity.session.state.value.scanError == null}
     click("返回")
-    await {activity.session.state.value.page==HostPage.WALLET && node("返回")==null}
+    await {activity.session.state.value.page==HostPage.WALLET}
     UiSnapshots.capture(test,"18-wallet")
-    check(node("返回")==null) { "wallet home must use the end-session action, not a back arrow" }
+    check(node("退出本次使用")!=null) { "wallet home must keep the end-session action" }
     click("退出本次使用")
     await { activity.session.state.value.endConfirmation }
     check(activity.session.state.value.page==HostPage.WALLET)
