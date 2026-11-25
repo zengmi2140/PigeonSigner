@@ -121,15 +121,29 @@ impl fmt::Debug for PendingCredentials {
 }
 
 fn generate_puk(pin: &CardPin, random: &mut impl RandomSource) -> Result<CardPuk, KeycardError> {
+    const REJECTION_LIMIT: u8 = 250; // 250 = 25 * 10, eliminating modulo bias on u8 -> 0..=9.
+    const MAX_REJECTIONS_PER_ATTEMPT: usize = CARD_PUK_LEN * 8;
     let mut digits = Zeroizing::new([0u8; CARD_PUK_LEN]);
+    let mut byte = Zeroizing::new([0u8; 1]);
     for _ in 0..MAX_PUK_ATTEMPTS {
         random
             .fill_bytes(digits.as_mut())
             .map_err(|_| KeycardError::RandomUnavailable)?;
-        for digit in digits.iter_mut() {
-            *digit = b'0' + (*digit % 10);
+        let mut rejections = 0;
+        for slot in digits.iter_mut() {
+            while *slot >= REJECTION_LIMIT {
+                if rejections >= MAX_REJECTIONS_PER_ATTEMPT {
+                    return Err(KeycardError::RandomUnavailable);
+                }
+                random
+                    .fill_bytes(byte.as_mut())
+                    .map_err(|_| KeycardError::RandomUnavailable)?;
+                rejections += 1;
+                *slot = byte[0];
+            }
+            *slot = b'0' + (*slot % 10);
         }
-        if digits[..CARD_PIN_LEN] != *pin.as_bytes() {
+        if !pin.matches(&digits[..CARD_PIN_LEN]) {
             return CardPuk::new(digits.as_ref());
         }
     }
@@ -415,5 +429,42 @@ mod mutation_response_tests {
             !CredentialMutationError::from_mutation_send(KeycardError::WrongPuk { remaining: 4 })
                 .uncertain_outcome
         );
+    }
+
+    #[test]
+    fn generate_puk_rejects_biased_bytes_and_duress_prefix() {
+        struct SeqRandom {
+            bytes: Vec<u8>,
+            pos: usize,
+        }
+        impl RandomSource for SeqRandom {
+            fn fill_bytes(&mut self, out: &mut [u8]) -> Result<(), crate::random::RandomError> {
+                for slot in out {
+                    *slot = *self.bytes.get(self.pos).ok_or(crate::random::RandomError)?;
+                    self.pos += 1;
+                }
+                Ok(())
+            }
+        }
+
+        let pin = CardPin::new(b"123456").unwrap();
+        // Bytes >= 250 (250..=255) must be discarded rather than wrapped into 0..=5.
+        let mut seq = vec![250, 251, 252, 253, 254, 255];
+        // Remaining 12 unbiased bytes: 6..=9 twice + 0..=5, avoiding pin "123456".
+        seq.extend_from_slice(&[6, 7, 8, 9, 0, 1, 2, 3, 4, 5, 8, 9]);
+        let mut rng = SeqRandom { bytes: seq, pos: 0 };
+        let puk = generate_puk(&pin, &mut rng).unwrap();
+        assert_eq!(puk.digits(), b"234589678901");
+        assert_eq!(rng.pos, 18);
+
+        // Pathological RNG stuck in 250..=255 fails closed instead of looping forever.
+        let mut stuck = SeqRandom {
+            bytes: vec![255; 256],
+            pos: 0,
+        };
+        assert!(matches!(
+            generate_puk(&pin, &mut stuck),
+            Err(KeycardError::RandomUnavailable)
+        ));
     }
 }

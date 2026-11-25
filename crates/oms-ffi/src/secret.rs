@@ -52,7 +52,16 @@ impl SessionPin {
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
-        self.0.as_slice() == other.0.as_slice()
+        let a = self.0.as_slice();
+        let b = other.0.as_slice();
+        if a.len() != b.len() {
+            return false;
+        }
+        let mut diff = 0u8;
+        for (&x, &y) in a.iter().zip(b.iter()) {
+            diff |= x ^ y;
+        }
+        diff == 0
     }
 }
 
@@ -396,6 +405,12 @@ mod tests {
     #[test]
     fn one_use_pin_copy_is_separate_and_wipes_without_touching_the_session_pin() {
         let pin = SessionPin::new(Zeroizing::new(b"123456".to_vec()));
+        let same = SessionPin::new(Zeroizing::new(b"123456".to_vec()));
+        let diff_last = SessionPin::new(Zeroizing::new(b"123457".to_vec()));
+        let diff_len = SessionPin::new(Zeroizing::new(b"12345".to_vec()));
+        assert!(pin.matches(&same));
+        assert!(!pin.matches(&diff_last));
+        assert!(!pin.matches(&diff_len));
         let mut copy: Zeroizing<Vec<u8>> = pin.one_use_copy();
         assert_eq!(copy.as_slice(), b"123456");
         assert_ne!(copy.as_ptr(), pin.0.as_ptr());
