@@ -46,11 +46,22 @@ import org.oms.signer.session.normalizeCardLabel
     openNfcSettings: () -> Unit = {},
 ) {
     var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
+    var rebuilding by remember { mutableStateOf(false) }
     Page {
         Sub("这里保存着本机记住的硬件卡片记录。")
         if (state.cardRegistry.error != null) {
             HintCard(state.cardRegistry.error, kind = HintKind.DANGER)
-            Primary("重试读取", onClick = session::showKeycardRegistry)
+            if (rebuilding) {
+                HintCard("重建会清除手机上的卡片登记。之后可重新核对并登记实体卡。", kind = HintKind.WARNING)
+                DangerPrimary("确认重建", enabled = !state.busy) {
+                    rebuilding = false
+                    session.rebuildCardRegistry()
+                }
+                Ghost("取消重建") { rebuilding = false }
+            } else {
+                Primary("重试读取", onClick = session::showKeycardRegistry)
+                DangerGhost("重建卡片清单") { rebuilding = true }
+            }
         } else {
             if (state.cardRegistry.records.isEmpty()) Sub("这台手机还没有记住任何硬件卡片。在初始化新卡或添加钱包时会自动记录。")
             state.cardRegistry.records.forEach { record ->

@@ -75,7 +75,7 @@ fun main()=runBlocking {
     val cardKey = cardKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val cardRegistry = org.oms.signer.session.CardIdentityRegistry(
         org.oms.signer.session.MemoryRegistryFile(),
-        org.oms.signer.session.TestRegistryMacProvider(),
+        org.oms.signer.session.TestCardIdentityCrypto(),
     ).apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
     val cardBinding = WalletSignerBinding.BoundCard(cardKeyHex, CardModel.SATOCHIP_V0_16)
 

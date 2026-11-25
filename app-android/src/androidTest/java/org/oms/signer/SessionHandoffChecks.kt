@@ -4,10 +4,12 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
+import org.oms.signer.session.CardIdentityStorage
 
 /** Binder contract is checked here; real process death is checked from the host script. */
 internal fun checkSessionHandoffBinder(): String {
     val handler = Handler(Looper.getMainLooper())
+    checkCardStorageHandoff(handler)
     val gateway = SessionHandoff(handler, onClosing = {}, onDeath = {})
     val child = SessionLifetime(handler) {}
     check(registerSession(gateway, child))
@@ -107,4 +109,43 @@ internal fun checkSessionHandoffBinder(): String {
     check(!abandoned.revokeIfUnregistered())
     check(!registerSession(abandoned, SessionLifetime(handler) {}))
     return "PASS: one-use session registration, invalid result rejection and revoked launch"
+}
+
+private fun checkCardStorageHandoff(handler: Handler) {
+    var bytes: ByteArray? = null
+    var foreground = true
+    var authenticated = false
+    val publicStore = object : CardIdentityStorage {
+        override fun read() = bytes
+        override fun write(payload: ByteArray) { bytes = payload }
+        override fun reset(payload: ByteArray) { bytes = payload }
+    }
+    val gateway = SessionHandoff(
+        handler, cardStorage = publicStore, canUseCardStorage = { foreground },
+        resetCardStorage = { bytes = null },
+        lockCardStorage = { authenticated = false },
+        unlockCardStorage = { check(authenticated) },
+        onDeath = {},
+    )
+    val client = SessionCardStorage(gateway)
+    check(runCatching { client.read() }.isFailure)
+    check(registerSession(gateway, SessionLifetime(handler) {}))
+    check(client.read() == null)
+    val record = byteArrayOf(3, 0, 0)
+    client.write(record)
+    check(checkNotNull(client.read()).contentEquals(record))
+    foreground = false
+    check(runCatching { client.write(record) }.isFailure)
+    client.lock()
+    foreground = true
+    check(runCatching { client.read() }.isFailure)
+    check(runCatching { client.reset(record) }.isFailure)
+    check(runCatching { client.unlock() }.isFailure)
+    authenticated = true
+    client.unlock()
+    check(checkNotNull(client.read()).contentEquals(record))
+    client.reset(record)
+    check(client.read() == null)
+    gateway.revoke()
+    check(runCatching { client.read() }.isFailure)
 }

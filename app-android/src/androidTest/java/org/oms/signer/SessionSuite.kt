@@ -80,32 +80,19 @@ internal fun startEntryHome(test: Instrumentation): MainActivity {
 /** Entry side: hands the session its one-use credential, as the home does for a card action. */
 internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?,
     network: AppNetwork = AppNetwork.SIGNET) {
-    val handoff = object : android.os.Binder() {
-        private var registered = false
-        private var initialPsbtRead = false
-        override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean =
-            when (code) {
-                android.os.IBinder.FIRST_CALL_TRANSACTION -> {
-                    val child = data.readStrongBinder()
-                    if (!registered && child != null) {
-                        registered = true
-                        reply?.writeNoException()
-                        true
-                    } else false
-                }
-                android.os.IBinder.FIRST_CALL_TRANSACTION + 1,
-                android.os.IBinder.FIRST_CALL_TRANSACTION + 2 -> true
-                android.os.IBinder.FIRST_CALL_TRANSACTION + 6 -> {
-                    if (!registered || initialPsbtRead || reply == null) false else {
-                        initialPsbtRead = true
-                        reply.writeNoException()
-                        reply.writeInt(-1)
-                        true
-                    }
-                }
-                else -> super.onTransact(code, data, reply, flags)
-            }
-    }
+    val file = org.oms.signer.session.AndroidRegistryFile(home.noBackupFilesDir)
+    val storage = org.oms.signer.session.EncryptedCardIdentityStorage(file, org.oms.signer.session.AndroidCardIdentityCrypto())
+    val registry = org.oms.signer.session.CardIdentityRegistry(
+        storage, org.oms.signer.session.AndroidKeycardSetupJournal(home.noBackupFilesDir),
+    )
+    val handoff = SessionHandoff(
+        Handler(Looper.getMainLooper()),
+        enrollmentAction = action,
+        cardStorage = storage,
+        canUseCardStorage = { home.safeInitializationReturn() },
+        resetCardStorage = registry::reset,
+        onDeath = {},
+    )
     entryHandoff = handoff
     val extras = Bundle().apply {
         putBinder(HANDOFF_BINDER, handoff)

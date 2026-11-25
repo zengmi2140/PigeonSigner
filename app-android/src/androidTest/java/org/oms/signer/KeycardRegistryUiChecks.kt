@@ -5,7 +5,6 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.validateCardIdentityKey
 import org.oms.signer.session.AndroidRegistryFile
 import org.oms.signer.session.HostPage
-import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.CardIdentityRegistry
 
 private const val REGISTRY_KEY_HEX =
@@ -22,7 +21,7 @@ fun checkKeycardRegistryUi(test: Instrumentation): String {
     val key = decodeRegistryKey()
     val registry = CardIdentityRegistry(AndroidRegistryFile(context.noBackupFilesDir))
     check(registry.read().none { it.key.contentEquals(key) })
-    registry.addFromNfc(key)
+    registry.addFirstUseConfirmed(org.oms.signer.bindings.CardModel.KEYCARD4, key)
     val pending = java.io.File(context.noBackupFilesDir, "card-identities.pending")
     check(pending.createNewFile())
     try { check(try { registry.read(); false } catch (_: Throwable) { true }) } finally { check(pending.delete()) }
@@ -50,13 +49,13 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "接受风险并选择账户") == null)
     ui.click("返回")
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY }
-    val cardTitle = CardIdentityRecord(key).displayName
+    val cardTitle = registry.read().single { it.key.contentEquals(key) }.displayName
     ui.click(cardTitle)
     ui.await { host.state.value.page == HostPage.KEYCARD_DETAIL }
     ui.seek("查看卡片身份信息")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "迁移与备份（导出二维码）") == null)
     ui.click("从本机移除")
-    ui.seek("移除只影响这台手机，不会修改卡片。确认前须验证设备锁屏凭据。")
+    ui.seek("移除只影响这台手机，不会修改卡片。")
     ui.click("从本机移除")
     ui.await { host.state.value.page == HostPage.KEYCARD_REGISTRY && registry.read().none { it.key.contentEquals(key) } }
     check(nfc.discover == null)

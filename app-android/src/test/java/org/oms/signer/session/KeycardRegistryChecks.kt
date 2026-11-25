@@ -597,33 +597,38 @@ private fun checkCredentialFlow() {
     cancel.close()
 }
 
-internal class TestRegistryMacProvider : RegistryMacProvider {
-    var keyBytes: ByteArray = ByteArray(32) { (it + 1).toByte() }
-    var keyMissing: Boolean = false
-    var failVerify: Boolean = false
+internal class TestCardIdentityCrypto : CardIdentityCrypto {
+    private val random = java.security.SecureRandom()
+    private var aes = newKey("AES")
+    private var mac = newKey("HmacSHA256")
+    private var initialized = false
+    var keyMissing = false
 
-    override fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray {
+    override fun hasKeys(): Boolean = initialized
+
+    override fun open(bytes: ByteArray): ByteArray {
+        check(!keyMissing)
+        return CardIdentityEnvelope.open(bytes, aes, mac)
+    }
+
+    override fun seal(plaintext: ByteArray, allowNewKey: Boolean): ByteArray {
         if (allowNewKey) {
+            aes = newKey("AES")
+            mac = newKey("HmacSHA256")
             keyMissing = false
-            keyBytes = ByteArray(32) { (it + 7).toByte() }
         }
-        check(!keyMissing) { "Keystore key missing" }
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))
-        return mac.doFinal(payload)
+        check(!keyMissing)
+        initialized = true
+        return CardIdentityEnvelope.seal(plaintext, aes, mac)
     }
 
-    override fun verify(payload: ByteArray, tag: ByteArray): Boolean {
-        if (failVerify || keyMissing || tag.size != 32) return false
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-        mac.init(javax.crypto.spec.SecretKeySpec(keyBytes, "HmacSHA256"))
-        return java.security.MessageDigest.isEqual(mac.doFinal(payload), tag)
-    }
+    private fun newKey(algorithm: String) =
+        javax.crypto.spec.SecretKeySpec(ByteArray(32).also(random::nextBytes), algorithm)
 }
 
 fun main() = runBlocking {
     val file = MemoryRegistryFile()
-    val mac = TestRegistryMacProvider()
+    val mac = TestCardIdentityCrypto()
     val registry = CardIdentityRegistry(file, mac)
     val key = hex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
     org.oms.signer.bindings.validateCardIdentityKey(key)
@@ -781,7 +786,7 @@ fun main() = runBlocking {
         testKey.writeBytes(hex("302e0201010420" + "00".repeat(31) + "05" + "a00706052b8104000a"))
         val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
         val lifecycleJournal = MemorySetupJournal()
-        val lifecycleRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), lifecycleJournal)
+        val lifecycleRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), lifecycleJournal)
         var exited = false
         val lifecycle = SessionController(true, dispatcher = dispatcher, exitProcess = { exited = true },
             keycardRegistry = lifecycleRegistry, keycardSetupJournal = lifecycleJournal)
@@ -794,7 +799,7 @@ fun main() = runBlocking {
         withTimeout(5000) { while (!exited) delay(1) }
         check(lifecycleJournal.read() == null && lifecycleRegistry.read().isEmpty())
         val preflightFile = MemoryRegistryFile().also { it.failRead = true }
-        val preflightRegistry = CardIdentityRegistry(preflightFile, TestRegistryMacProvider(), MemorySetupJournal())
+        val preflightRegistry = CardIdentityRegistry(preflightFile, TestCardIdentityCrypto(), MemorySetupJournal())
         val preflight = SessionController(true, dispatcher = dispatcher, exitProcess = {},
             keycardRegistry = preflightRegistry, keycardSetupJournal = MemorySetupJournal())
         preflight.finishStartupRiskSave(true)
@@ -809,7 +814,7 @@ fun main() = runBlocking {
         preflight.beginKeycardSetup()
         check(preflight.state.value.page == HostPage.KEYCARD_SETUP && preflight.state.value.keycardSetup != null)
         val credentialJournal = MemorySetupJournal()
-        val credentialRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), credentialJournal)
+        val credentialRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), credentialJournal)
         credentialRegistry.addFromBackup(key)
         var credentialExited = false
         val credentialLifecycle = SessionController(true, dispatcher = dispatcher,
@@ -986,7 +991,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     val key1 = hex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
     val key2 = hex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
     val file = MemoryRegistryFile()
-    val mac = TestRegistryMacProvider()
+    val mac = TestCardIdentityCrypto()
     val registry = CardIdentityRegistry(file, mac)
 
     // Default numbering per family, custom labels, rename, and validation.
@@ -1015,21 +1020,11 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     check(runCatching { registry.readAll() }.isFailure) { "tampered label byte must fail HMAC verification" }
     file.bytes = validV3
 
-    // Legacy V2 file compatibility: reads with generated default labels, rewrites as V3.
-    val v2Payload = ByteArray(3 + 35)
-    v2Payload[0] = 2 // VERSION_V2
-    v2Payload[1] = 0
-    v2Payload[2] = 1
-    v2Payload[3] = 3 // MODEL_SATOCHIP_V0_16
-    key2.copyInto(v2Payload, 4)
-    v2Payload[37] = 1 // SOURCE_BACKUP
-    val v2Tag = mac.sign(v2Payload, allowNewKey = false)
-    file.bytes = v2Payload + v2Tag
-    val migrated = registry.readAll().single()
-    check(migrated.model == CardModel.SATOCHIP_V0_16 && migrated.label == "Satochip #1")
-    registry.rename(key2, CardModel.SATOCHIP_V0_16, "备用 Satochip")
-    check(file.bytes!![0] == 3.toByte()) { "rewriting a migrated V2 record must upgrade to V3" }
-    check(registry.readAll().single().label == "备用 Satochip")
+    file.bytes = null
+    check(runCatching { registry.readAll() }.isFailure) { "disappearing registry must not appear empty" }
+    check(runCatching { registry.addFromBackup(key1, CardModel.KEYCARD4) }.isFailure)
+    file.bytes = validV3
+    registry.delete(key1, CardModel.KEYCARD4)
 
     // In-session card registry operations (rename, delete, reset, backup recovery) skip secondary device-auth prompts.
     val auth = RecordingDeviceAuthenticator(DeviceAuthResult.CANCELLED)
@@ -1058,7 +1053,7 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
 
     // KeycardSetupFlow auto-remembers blank card without oldSettings and routes through REVIEW when oldSettings exist.
     val setupJournal = MemorySetupJournal()
-    val setupRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider(), setupJournal)
+    val setupRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), setupJournal)
     val cert = key1 + ByteArray(65)
     var readyCalled = 0
     val setupHost = object : KeycardSetupHost {

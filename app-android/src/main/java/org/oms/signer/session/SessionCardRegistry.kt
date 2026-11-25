@@ -27,12 +27,41 @@ internal fun SessionController.showKeycardRegistryImpl() {
 
 internal fun SessionController.backFromKeycardRegistryImpl() = navigate(HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY)
 
+internal fun SessionController.clearCardRegistryForLock() {
+    checkOwner()
+    val page = HostPage.KEYCARD_REGISTRY.takeIf { state.value.page == HostPage.KEYCARD_DETAIL }
+    updateCardRegistry(page) { CardRegistryUiState() }
+}
+
+internal fun SessionController.rebuildCardRegistryImpl() {
+    checkOwner()
+    val current = state.value
+    if (!available() || current.busy || current.page != HostPage.KEYCARD_REGISTRY ||
+        current.cardRegistry.error == null) return
+    val rebuild: (DeviceAuthResult) -> Unit = { result ->
+        if (result == DeviceAuthResult.AUTHENTICATED &&
+            state.value.page == HostPage.KEYCARD_REGISTRY && state.value.cardRegistry.error != null) {
+            try {
+                requireNotNull(keycardRegistry).reset()
+                showKeycardRegistry()
+            } catch (_: Exception) {
+                updateCardRegistry { it.copy(error = "无法重建卡片清单，请检查设备存储后重试。") }
+            }
+        }
+    }
+    if (cardRegistryProtected) deviceAuthenticator.authenticate(
+        "重建卡片清单", "请验证锁屏凭据后重建这台手机的卡片记录。", rebuild,
+    ) else rebuild(DeviceAuthResult.AUTHENTICATED)
+}
+
 internal fun SessionController.nextDefaultCardLabelImpl(model: CardModel): String =
     keycardRegistry?.nextDefaultLabel(model) ?: "${defaultCardPrefix(model)} #1"
 
 internal fun SessionController.canHostDeviceAuthenticationImpl(): Boolean {
     if (closing) return false
-    return state.value.page == HostPage.KEYCARD_DETAIL
+    val current = state.value
+    return current.page == HostPage.KEYCARD_DETAIL ||
+        (current.page == HostPage.KEYCARD_REGISTRY && current.cardRegistry.error != null)
 }
 
 internal fun SessionController.authenticateRegistryWrite(

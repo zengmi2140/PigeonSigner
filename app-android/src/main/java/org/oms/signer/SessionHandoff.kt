@@ -20,6 +20,8 @@ import org.oms.signer.session.MAX_ENROLLMENT_POLICY
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.CardIdentityStorage
+import org.oms.signer.session.MAX_CARD_REGISTRY_BYTES
 
 /** The session action contains no secrets; selected public profiles travel only through the binder. */
 internal enum class SessionAction { IMPORT, IMPORT_WORDS, IMPORT_SCAN, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, TEMP_CARD, PROFILE_CARD }
@@ -39,12 +41,18 @@ internal const val HANDOFF_ACTION = "action"
 internal const val HANDOFF_MODEL = "model"
 internal const val HANDOFF_NETWORK = "network"
 internal const val HANDOFF_STRICT_UTXO = "strict_utxo"
+internal const val HANDOFF_PASSWORD_PROTECTED = "password_protected"
 private const val REGISTER = IBinder.FIRST_CALL_TRANSACTION
 private const val COMPLETE = IBinder.FIRST_CALL_TRANSACTION + 1
 private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2
 private const val CLOSING = IBinder.FIRST_CALL_TRANSACTION + 3
 private const val ENROLLMENT_POLICY = IBinder.FIRST_CALL_TRANSACTION + 4
 private const val SELECTED_PROFILE = IBinder.FIRST_CALL_TRANSACTION + 5
+private const val CARD_REGISTRY_READ = IBinder.FIRST_CALL_TRANSACTION + 6
+private const val CARD_REGISTRY_WRITE = IBinder.FIRST_CALL_TRANSACTION + 7
+private const val CARD_REGISTRY_RESET = IBinder.FIRST_CALL_TRANSACTION + 8
+private const val CARD_REGISTRY_LOCK = IBinder.FIRST_CALL_TRANSACTION + 9
+private const val CARD_REGISTRY_UNLOCK = IBinder.FIRST_CALL_TRANSACTION + 10
 private const val MAX_RESULT_PARCEL = 8192
 
 internal fun Context.sessionProcessRunning(): Boolean {
@@ -73,6 +81,11 @@ internal class SessionHandoff(
     private val policy: String? = null,
     private val profile: WalletEnrollmentResult? = null,
     private val onClosing: () -> Unit = {},
+    private val cardStorage: CardIdentityStorage? = null,
+    private val canUseCardStorage: () -> Boolean = { false },
+    private val resetCardStorage: () -> Unit = {},
+    private val lockCardStorage: () -> Unit = {},
+    private val unlockCardStorage: () -> Unit = {},
     private val onDeath: (SessionResult?) -> Unit,
 ) : Binder() {
     private val lock = Any()
@@ -83,6 +96,9 @@ internal class SessionHandoff(
     private var result: SessionResult? = null
     private var policyDelivered = false
     private var profileDelivered = false
+    private var childPid = 0
+    private var cardAccessLocked = false
+    private var closing = false
 
     private val death = IBinder.DeathRecipient {
         synchronized(lock) {
@@ -111,6 +127,7 @@ internal class SessionHandoff(
                     try { child.linkToDeath(death, 0) } catch (_: RemoteException) { return false }
                     registered = true
                     remote = child
+                    childPid = Binder.getCallingPid()
                 }
                 reply?.writeNoException()
                 true
@@ -167,8 +184,50 @@ internal class SessionHandoff(
                 true
             }
             CLOSING -> {
-                synchronized(lock) { if (!registered || revoked || dead) return false }
+                synchronized(lock) {
+                    if (!registered || revoked || dead) return false
+                    closing = true
+                }
                 handler.post(onClosing)
+                true
+            }
+            in CARD_REGISTRY_READ..CARD_REGISTRY_UNLOCK -> synchronized(lock) {
+                val storage = cardStorage ?: return false
+                if (!registered || revoked || dead || closing || result != null ||
+                    childPid != Binder.getCallingPid() || reply == null) return false
+                val payload = if (code == CARD_REGISTRY_WRITE) {
+                    if (data.dataAvail() !in 4..(MAX_CARD_REGISTRY_BYTES + 7)) return false
+                    data.createByteArray()?.takeIf { it.size in 3..MAX_CARD_REGISTRY_BYTES } ?: return false
+                } else null
+                if (data.dataAvail() != 0) return false
+                val operation = runCatching {
+                    if (code != CARD_REGISTRY_LOCK) check(canUseCardStorage())
+                    when (code) {
+                        CARD_REGISTRY_LOCK -> {
+                            cardAccessLocked = true
+                            lockCardStorage()
+                            null
+                        }
+                        CARD_REGISTRY_UNLOCK -> {
+                            check(cardAccessLocked)
+                            unlockCardStorage()
+                            check(canUseCardStorage())
+                            cardAccessLocked = false
+                            null
+                        }
+                        else -> {
+                            check(!cardAccessLocked)
+                            when (code) {
+                                CARD_REGISTRY_READ -> storage.read()
+                                CARD_REGISTRY_WRITE -> { storage.write(checkNotNull(payload)); null }
+                                CARD_REGISTRY_RESET -> { resetCardStorage(); null }
+                                else -> error("Unsupported card registry operation")
+                            }
+                        }
+                    }
+                }
+                reply.writeInt(if (operation.isSuccess) 1 else 0)
+                if (operation.isSuccess && code == CARD_REGISTRY_READ) reply.writeByteArray(operation.getOrNull())
                 true
             }
             else -> super.onTransact(code, data, reply, flags)
@@ -189,6 +248,31 @@ internal class SessionHandoff(
         if (registered || revoked) false else {
             revoked = true
             true
+        }
+    }
+
+    fun hasUnlockedCardAccess(): Boolean = synchronized(lock) {
+        registered && !revoked && !dead && !closing && !cardAccessLocked
+    }
+}
+
+internal class SessionCardStorage(private val parent: IBinder) : CardIdentityStorage {
+    override fun read(): ByteArray? = call(CARD_REGISTRY_READ) { it.createByteArray() }
+    override fun write(payload: ByteArray) = call(CARD_REGISTRY_WRITE, payload) { }
+    override fun reset(payload: ByteArray) = call(CARD_REGISTRY_RESET) { }
+    fun lock() = call(CARD_REGISTRY_LOCK) { }
+    fun unlock() = call(CARD_REGISTRY_UNLOCK) { }
+
+    private fun <T> call(code: Int, payload: ByteArray? = null, read: (Parcel) -> T): T {
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            if (payload != null) data.writeByteArray(payload)
+            check(parent.transact(code, data, reply, 0) && reply.readInt() == 1) { "Card registry unavailable" }
+            return read(reply)
+        } finally {
+            data.recycle()
+            reply.recycle()
         }
     }
 }

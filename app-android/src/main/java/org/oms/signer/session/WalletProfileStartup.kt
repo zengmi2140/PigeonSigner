@@ -66,7 +66,7 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
             mutable.value = current.copy(authenticationUnavailable = error.result == DeviceAuthResult.UNAVAILABLE)
             throw error
         } catch (error: Exception) {
-            mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
+            mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
             throw error
         }
     }
@@ -126,6 +126,11 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
                 passwordProtectionEnabled = true,
             )
         }
+    }
+
+    fun acceptSessionUnlock(opened: WalletProfileOpenResult) {
+        check(opened.passwordProtectionEnabled)
+        mutable.value = WalletProfileStartupState(WalletProfileStage.Open, opened.profiles, passwordProtectionEnabled = true)
     }
 
     private suspend fun readOrWrite(

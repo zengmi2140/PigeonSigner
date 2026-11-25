@@ -45,6 +45,11 @@ internal interface WalletProfileFile {
     fun beginWrite(rebuild: Boolean)
     fun replaceAndReadBack(bytes: ByteArray): ByteArray
     fun commit()
+    fun replaceProtection(bytes: ByteArray, verify: (ByteArray) -> Unit) {
+        beginWrite(rebuild = false)
+        verify(replaceAndReadBack(bytes))
+        commit()
+    }
 }
 
 internal interface WalletProfileCrypto {
@@ -53,6 +58,9 @@ internal interface WalletProfileCrypto {
     fun open(bytes: ByteArray): ByteArray
     fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray
     fun lock()
+    fun sealProtection(plaintext: ByteArray, protected: Boolean): ByteArray =
+        seal(plaintext, protected, newKeys = true)
+    fun retireInactive(protected: Boolean) = Unit
 }
 
 internal class WalletProfileAuthException(val result: DeviceAuthResult) : Exception()
@@ -71,6 +79,7 @@ internal class WalletProfileRegistry(
     private val preferenceProtected: () -> Boolean = { false },
     private val setPreferenceProtected: (Boolean) -> Unit = {},
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val cardProtection: CardRegistryProtection? = null,
 ) {
     private val mutex = Mutex()
 
@@ -80,12 +89,17 @@ internal class WalletProfileRegistry(
             if (bytes == null) {
                 check(!file.present() && !crypto.hasKeys())
                 if (preferenceProtected()) return@withContext null
+                cardProtection?.activate(false)
                 WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = false)
             } else {
                 val protectedOnDisk = crypto.isProtected(bytes)
-                setPreferenceProtected(protectedOnDisk)
-                if (protectedOnDisk) return@withContext null
+                if (protectedOnDisk) {
+                    setPreferenceProtected(true)
+                    return@withContext null
+                }
                 val profiles = decodeProfiles(crypto.open(bytes)).also(::validateProfiles)
+                activateProtection(false)
+                setPreferenceProtected(false)
                 WalletProfileOpenResult(profiles, passwordProtectionEnabled = false)
             }
         }
@@ -96,6 +110,7 @@ internal class WalletProfileRegistry(
         if (loaded == null) {
             check(preferenceProtected())
             save(emptyList(), protected = true, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+            activateProtection(true)
             setPreferenceProtected(true)
             WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = true)
         } else {
@@ -105,6 +120,7 @@ internal class WalletProfileRegistry(
             if (WalletProfileEnvelope.isLegacyV1(bytes)) {
                 save(profiles, protected = true, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
             }
+            activateProtection(protectedOnDisk)
             setPreferenceProtected(protectedOnDisk)
             WalletProfileOpenResult(profiles, passwordProtectionEnabled = protectedOnDisk)
         }
@@ -112,8 +128,29 @@ internal class WalletProfileRegistry(
 
     suspend fun setPasswordProtection(enabled: Boolean): WalletProfileOpenResult =
         authenticate(if (enabled) "开启密码保护" else "关闭密码保护") { beforeWrite ->
-            val current = load()?.first.orEmpty()
-            save(current, protected = enabled, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+            val loaded = load()
+            val current = loaded?.first.orEmpty()
+            if (cardProtection == null) {
+                save(current, protected = enabled, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+            } else {
+                // The committed wallet envelope selects the matching card store.
+                if (loaded == null) save(current, protected = false, newKeys = true, rebuild = false, beforeWrite = beforeWrite)
+                try {
+                    beforeWrite()
+                    cardProtection.stage(enabled)
+                    val bytes = crypto.sealProtection(encodeProfiles(current), enabled)
+                    beforeWrite()
+                    file.replaceProtection(bytes) { readBack ->
+                        check(bytes.contentEquals(readBack))
+                        check(decodeProfiles(crypto.open(readBack)) == current)
+                    }
+                    activateProtection(enabled)
+                    cardProtection.verifyActive()
+                } catch (error: Exception) {
+                    lock()
+                    throw error
+                }
+            }
             setPreferenceProtected(enabled)
             if (!enabled) crypto.lock()
             WalletProfileOpenResult(current, passwordProtectionEnabled = enabled)
@@ -142,18 +179,48 @@ internal class WalletProfileRegistry(
     }
 
     /** The host must show a separate destructive confirmation before calling this. */
-    suspend fun rebuild(): WalletProfileOpenResult = withContext(io) {
-        mutex.withLock {
-            val context = currentCoroutineContext()
-            crypto.lock()
-            save(emptyList(), protected = false, newKeys = true, rebuild = true) { context.ensureActive() }
-            setPreferenceProtected(false)
-            WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = false)
+    suspend fun rebuild(): WalletProfileOpenResult {
+        if (cardProtection != null && (preferenceProtected() || withContext(io) { cardProtection.hasProtectedData() })) {
+            return authenticate("重建钱包档案") { rebuildProfiles(true, it) }
         }
+        return withContext(io) {
+            mutex.withLock {
+                val context = currentCoroutineContext()
+                rebuildProfiles(false) { context.ensureActive() }
+            }
+        }
+    }
+
+    private fun rebuildProfiles(protected: Boolean, beforeWrite: () -> Unit): WalletProfileOpenResult {
+        crypto.lock()
+        save(emptyList(), protected = protected, newKeys = true, rebuild = true, beforeWrite = beforeWrite)
+        activateProtection(protected)
+        setPreferenceProtected(protected)
+        return WalletProfileOpenResult(emptyList(), passwordProtectionEnabled = protected)
     }
 
     fun lock() {
         crypto.lock()
+        cardProtection?.lock()
+    }
+
+    fun resumeProtectedSession(): WalletProfileOpenResult {
+        try {
+            val (profiles, bytes) = checkNotNull(load())
+            check(crypto.isProtected(bytes))
+            activateProtection(true)
+            return WalletProfileOpenResult(profiles, passwordProtectionEnabled = true)
+        } catch (error: Exception) {
+            lock()
+            throw error
+        }
+    }
+
+    private fun activateProtection(protected: Boolean) {
+        if (cardProtection != null) {
+            cardProtection.activate(protected)
+            crypto.retireInactive(protected)
+        }
     }
 
     private suspend fun editWithoutAuth(id: UUID, change: (WalletProfile) -> WalletProfile): List<WalletProfile> =
@@ -223,7 +290,13 @@ internal class WalletProfileRegistry(
         if (result != DeviceAuthResult.AUTHENTICATED) throw WalletProfileAuthException(result)
         withContext(io) {
             val context = currentCoroutineContext()
-            action { context.ensureActive() }
+            try {
+                context.ensureActive()
+                action { context.ensureActive() }.also { context.ensureActive() }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                lock()
+                throw cancelled
+            }
         }
     }
 }

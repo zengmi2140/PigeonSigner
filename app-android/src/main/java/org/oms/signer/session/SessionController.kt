@@ -48,6 +48,7 @@ class SessionController(
     startupNoticeRevision: Int = 0,
     internal val onAccountRestartRequired: () -> Unit = {},
     internal val keycardRegistry: CardIdentityRegistry? = null,
+    internal val cardRegistryProtected: Boolean = false,
     internal val keycardSetupJournal: KeycardSetupJournal? = null,
     internal val keycardPendingReset: KeycardPendingResetStore? = null,
     internal val deviceAuthenticator: DeviceAuthenticator = AlwaysAllowDeviceAuthenticator,
@@ -405,6 +406,8 @@ class SessionController(
     fun consumePendingSessionLaunch(): CardEntryAction? = consumePendingSessionLaunchImpl()
 
     fun showKeycardRegistry() = showKeycardRegistryImpl()
+
+    fun rebuildCardRegistry() = rebuildCardRegistryImpl()
 
     fun backFromKeycardRegistry() = backFromKeycardRegistryImpl()
 

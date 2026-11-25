@@ -64,7 +64,7 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
             }
             WalletProfileStage.Locked -> {
                 Text("解锁 Pigeon Signer", style = AppText.H1.copy(fontFamily = FontFamily.Serif), color = DeepInk)
-                Sub("请验证手机指纹或锁屏密码以查看钱包。")
+                Sub("请验证手机指纹或锁屏密码以访问钱包和卡片记录。")
                 Primary("验证指纹或锁屏") { onAction(WalletProfileAction.Unlock) }
             }
             WalletProfileStage.Failed -> {

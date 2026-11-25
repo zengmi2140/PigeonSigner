@@ -935,7 +935,7 @@ private fun initializationReturnNotice() = runBlocking {
     controller.returnFromSession(null, cardFlow = true)
     check(controller.state.value.page == HostPage.CARD_ACTIONS && !controller.state.value.cardInitFinished)
     // Under SEC-02, returning to CARD_ACTIONS starts signing with the zero-PIN probe (passing a valid registry).
-    val reg = CardIdentityRegistry(MemoryRegistryFile(), TestRegistryMacProvider())
+    val reg = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
     val unresolved = SessionController(true, dispatcher = dispatcher, exitProcess = {}, keycardRegistry = reg)
     unresolved.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
     unresolved.foreground()
@@ -1496,7 +1496,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     val gBytes = hexBytes(gHex)
     val g2Bytes = hexBytes(g2Hex)
     val regFile = MemoryRegistryFile()
-    val registry = CardIdentityRegistry(regFile, TestRegistryMacProvider())
+    val registry = CardIdentityRegistry(regFile, TestCardIdentityCrypto())
     var setupExpected: ByteArray? = null
     var wroteWithSetup = false
     var reportedKey: ByteArray? = gBytes.copyOf()

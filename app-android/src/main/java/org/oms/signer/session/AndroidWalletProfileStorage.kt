@@ -6,8 +6,10 @@ import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -70,6 +72,25 @@ internal class AndroidWalletProfileFile(private val noBackupDirectory: () -> Fil
         check(pending.delete())
     }
 
+    override fun replaceProtection(bytes: ByteArray, verify: (ByteArray) -> Unit) {
+        val path = base
+        val staged = File(path.path + ".protection")
+        check(path.existsStrictly() && !pending.existsStrictly())
+        try {
+            Files.deleteIfExists(staged.toPath())
+            check(staged.createNewFile())
+            FileOutputStream(staged).use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            verify(readBounded(staged))
+            Files.move(staged.toPath(), path.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            syncStorageDirectory(path)
+        } finally {
+            Files.deleteIfExists(staged.toPath())
+        }
+    }
+
     private fun readBounded(path: File): ByteArray = path.inputStream().use { input ->
         val bytes = ByteArray(MAX_FILE_BYTES + 1)
         var size = 0
@@ -91,17 +112,30 @@ internal class AndroidWalletProfileFile(private val noBackupDirectory: () -> Fil
     }
 }
 
-internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
+internal fun syncStorageDirectory(path: File) {
+    val directory = android.system.Os.open(checkNotNull(path.parent), android.system.OsConstants.O_RDONLY, 0)
+    try { android.system.Os.fsync(directory) } finally { android.system.Os.close(directory) }
+}
+
+internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = false) : WalletProfileCrypto {
     private val keyLock = Any()
     private val random = SecureRandom()
     private var unlockedDek: ByteArray? = null
     private var unlockedMak: ByteArray? = null
     private var unlockedWrap: ByteArray? = null
+    private val authAlias get() = if (cardRecords) "oms_card_registry_auth_kek_v1" else AUTH_KEK_ALIAS
 
-    override fun isProtected(bytes: ByteArray): Boolean = WalletProfileEnvelope.isProtected(bytes)
+    override fun isProtected(bytes: ByteArray): Boolean {
+        if (cardRecords) {
+            require(WalletProfileEnvelope.isV2Protected(bytes))
+            return true
+        }
+        return WalletProfileEnvelope.isProtected(bytes)
+    }
 
     override fun hasKeys(): Boolean {
         val store = keyStore()
+        if (cardRecords) return store.containsAlias(authAlias)
         return store.containsAlias(OPEN_AES_ALIAS) || store.containsAlias(OPEN_MAC_ALIAS) ||
             store.containsAlias(AUTH_KEK_ALIAS) || store.containsAlias(LEGACY_AES_ALIAS) ||
             store.containsAlias(LEGACY_MAC_ALIAS)
@@ -118,8 +152,11 @@ internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
         }
     }
 
-    override fun open(bytes: ByteArray): ByteArray = when {
+    override fun open(bytes: ByteArray): ByteArray = synchronized(keyLock) { openLocked(bytes) }
+
+    private fun openLocked(bytes: ByteArray): ByteArray = when {
         WalletProfileEnvelope.isV2Open(bytes) -> {
+            check(!cardRecords)
             val store = keyStore()
             WalletProfileEnvelope.openV2Open(
                 bytes,
@@ -128,18 +165,20 @@ internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
             )
         }
         WalletProfileEnvelope.isV2Protected(bytes) -> {
-            val store = keyStore()
-            val kek = existingKey(store, AUTH_KEK_ALIAS, requireAuth = true)
-            val opened = WalletProfileEnvelope.openV2Protected(bytes, kek)
-            synchronized(keyLock) {
-                lock()
+            val wrap = unlockedWrap
+            if (wrap != null) {
+                WalletProfileEnvelope.openV2ProtectedReuse(bytes, checkNotNull(unlockedDek), checkNotNull(unlockedMak), wrap)
+            } else {
+                val kek = existingKey(keyStore(), authAlias, requireAuth = true)
+                val opened = WalletProfileEnvelope.openV2Protected(bytes, kek)
                 unlockedDek = opened.dek
                 unlockedMak = opened.mak
                 unlockedWrap = opened.wrappedBlock
+                opened.plaintext
             }
-            opened.plaintext
         }
         else -> {
+            check(!cardRecords && WalletProfileEnvelope.isLegacyV1(bytes))
             val store = keyStore()
             val plaintext = WalletProfileEnvelope.openLegacyV1(
                 bytes,
@@ -151,12 +190,22 @@ internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
         }
     }
 
-    override fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray {
+    override fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray =
+        seal(plaintext, protected, newKeys, preservePrevious = false)
+
+    override fun sealProtection(plaintext: ByteArray, protected: Boolean): ByteArray =
+        seal(plaintext, protected, newKeys = true, preservePrevious = true)
+
+    private fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean, preservePrevious: Boolean): ByteArray {
+        check(protected || !cardRecords)
         val store = keyStore()
         if (!protected) {
             lock()
             if (newKeys) {
-                deleteAllAliases(store)
+                if (preservePrevious) {
+                    store.deleteEntry(OPEN_AES_ALIAS)
+                    store.deleteEntry(OPEN_MAC_ALIAS)
+                } else deleteAllAliases(store)
                 generateOpenKeys()
             } else {
                 check(store.containsAlias(OPEN_AES_ALIAS) && store.containsAlias(OPEN_MAC_ALIAS))
@@ -170,7 +219,7 @@ internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
         synchronized(keyLock) {
             if (newKeys) {
                 lock()
-                deleteAllAliases(store)
+                if (preservePrevious) store.deleteEntry(authAlias) else deleteAllAliases(store)
                 val kek = generateAuthKek()
                 val dek = ByteArray(32).also { random.nextBytes(it) }
                 val mak = ByteArray(32).also { random.nextBytes(it) }
@@ -208,9 +257,26 @@ internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
     }
 
     private fun deleteAllAliases(store: KeyStore) {
-        for (alias in listOf(OPEN_AES_ALIAS, OPEN_MAC_ALIAS, AUTH_KEK_ALIAS, LEGACY_AES_ALIAS, LEGACY_MAC_ALIAS)) {
+        for (alias in if (cardRecords) listOf(authAlias) else listOf(OPEN_AES_ALIAS, OPEN_MAC_ALIAS, authAlias, LEGACY_AES_ALIAS, LEGACY_MAC_ALIAS)) {
             if (store.containsAlias(alias)) store.deleteEntry(alias)
         }
+    }
+
+    override fun retireInactive(protected: Boolean) {
+        val store = keyStore()
+        check(!cardRecords)
+        if (protected) {
+            store.deleteEntry(OPEN_AES_ALIAS)
+            store.deleteEntry(OPEN_MAC_ALIAS)
+        } else store.deleteEntry(authAlias)
+        store.deleteEntry(LEGACY_AES_ALIAS)
+        store.deleteEntry(LEGACY_MAC_ALIAS)
+    }
+
+    fun retireCardKey() {
+        check(cardRecords)
+        lock()
+        keyStore().deleteEntry(authAlias)
     }
 
     private fun generateOpenKeys() {
@@ -236,7 +302,7 @@ internal class AndroidWalletProfileCrypto : WalletProfileCrypto {
     @Suppress("DEPRECATION")
     private fun generateAuthKek(): SecretKey {
         val builder = KeyGenParameterSpec.Builder(
-            AUTH_KEK_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            authAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         ).setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setUserAuthenticationRequired(true)
@@ -357,16 +423,7 @@ internal object WalletProfileEnvelope {
         val mak = keyMaterial.copyOfRange(32, 64)
         Arrays.fill(keyMaterial, 0)
         return try {
-            val dekSpec = SecretKeySpec(dek, "AES")
-            val makSpec = SecretKeySpec(mak, "HmacSHA256")
-            val body = bytes.copyOfRange(0, bytes.size - MAC_SIZE)
-            val tag = bytes.copyOfRange(body.size, bytes.size)
-            check(MessageDigest.isEqual(tag, mac(body, makSpec)))
-            val iv = body.copyOfRange(wrapEnd, wrapEnd + IV_SIZE)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, dekSpec, GCMParameterSpec(GCM_TAG_BITS, iv))
-            cipher.updateAAD(body.copyOfRange(0, wrapEnd))
-            val plaintext = cipher.doFinal(body, wrapEnd + IV_SIZE, body.size - wrapEnd - IV_SIZE)
+            val plaintext = openV2ProtectedReuse(bytes, dek, mak, wrappedBlock)
             OpenedProtected(plaintext, dek, mak, wrappedBlock)
         } catch (error: Exception) {
             Arrays.fill(dek, 0)
@@ -374,6 +431,13 @@ internal object WalletProfileEnvelope {
             Arrays.fill(wrappedBlock, 0)
             throw error
         }
+    }
+
+    fun openV2ProtectedReuse(bytes: ByteArray, dek: ByteArray, mak: ByteArray, wrappedBlock: ByteArray): ByteArray {
+        val aad = headerV2Protected + wrappedBlock
+        check(bytes.size in (aad.size + IV_SIZE + GCM_TAG_BYTES + MAC_SIZE)..MAX_FILE_BYTES)
+        check(bytes.copyOfRange(0, aad.size).contentEquals(aad))
+        return openAuthenticated(bytes, aad, SecretKeySpec(dek, "AES"), SecretKeySpec(mak, "HmacSHA256"))
     }
 
     private fun openAuthenticated(bytes: ByteArray, header: ByteArray, aesKey: SecretKey, macKey: SecretKey): ByteArray {

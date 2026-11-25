@@ -404,10 +404,7 @@ fun main() {
                     override fun write(bytes: ByteArray) { data = bytes }
                     override fun reset(bytes: ByteArray) { data = bytes }
                 },
-                mac = object : RegistryMacProvider {
-                    override fun sign(payload: ByteArray, allowNewKey: Boolean): ByteArray = ByteArray(32)
-                    override fun verify(payload: ByteArray, tag: ByteArray): Boolean = true
-                },
+                crypto = TestCardIdentityCrypto(),
             )
             var exits = 0
             val controller = SessionController(
