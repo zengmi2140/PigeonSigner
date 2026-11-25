@@ -12,18 +12,32 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
-from android_device_config import (application_ids, instrumentation_component,
-                                  instrumentation_info, package_id_from_apk)
+from android_device_config import (RELEASE_TEST_VERSION_SUFFIX, android_sdk_paths, application_ids,
+                                  instrumentation_component, instrumentation_info, package_id_from_apk)
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def payload(path):
+def release_payload(path):
     with zipfile.ZipFile(path) as bundle:
-        return {name: hashlib.sha256(bundle.read(name)).hexdigest() for name in bundle.namelist()
-                if not (name == "META-INF/MANIFEST.MF" or (name.startswith("META-INF/") and name.endswith((".RSA", ".DSA", ".EC", ".SF"))))}
+        names = bundle.namelist()
+        assert len(names) == len(set(names)), "Duplicate entries in " + str(path)
+        assert any(re.fullmatch(r"classes\d*\.dex", name) for name in names), "Missing DEX in " + str(path)
+        return {name: hashlib.sha256(bundle.read(name)).hexdigest() for name in names
+                if name not in ("AndroidManifest.xml", "assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm")
+                and not re.fullmatch(r"classes\d*\.dex|META-INF/(?:MANIFEST\.MF|[^/]+\.(?:RSA|DSA|EC|SF))", name)}
+
+
+def release_manifest(path, *, test_build=False):
+    aapt = android_sdk_paths()["aapt"]
+    manifest = subprocess.check_output([str(aapt), "dump", "xmltree", str(path), "AndroidManifest.xml"], text=True)
+    if test_build:
+        version = re.search(r'^\s*A: android:versionName\([^\r\n]+$', manifest, re.M)
+        assert version and (RELEASE_TEST_VERSION_SUFFIX + '"') in version[0], "Missing internal Release test version suffix"
+        manifest = manifest[:version.start()] + version[0].replace(RELEASE_TEST_VERSION_SUFFIX + '"', '"') + manifest[version.end():]
+    return manifest
 
 
 def git_evidence():
@@ -85,7 +99,9 @@ def main():
     report["application_before"] = installed_package_snapshot(adb, application_id)
     unsigned = ROOT / "app-android/build/outputs/apk/release/PigeonSigner-release-unsigned.apk"
     assert unsigned.is_file(), "Run check-android.sh first to produce the unsigned candidate"
-    candidate_payload = payload(unsigned)
+    if args.variant != "debug":
+        candidate_payload = release_payload(unsigned)
+        candidate_manifest = release_manifest(unsigned)
     report["unsigned_apk_sha256"] = sha(unsigned)
 
     def run(command, name, timeout=600, env=None):
@@ -109,7 +125,8 @@ def main():
             assert instrumentation_info(test_apk) == ("org.oms.signer.BindingInstrumentation", application_id), \
                 "Instrumentation runner must target the configured product APK"
             if variant == "release":
-                assert payload(apk) == candidate_payload, "Signed device release differs from unsigned candidate payload"
+                assert release_payload(apk) == candidate_payload, "Internal Release differs outside signing and R8 outputs"
+                assert release_manifest(apk, test_build=True) == candidate_manifest, "Internal Release manifest differs outside version suffix"
             run(adb + ["install", "-r", str(apk)], variant + "-install")
             run(adb + ["install", "-r", str(test_apk)], variant + "-install-test")
             run(adb + ["shell", "pm", "grant", application_id, "android.permission.CAMERA"],

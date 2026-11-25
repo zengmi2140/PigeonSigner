@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Inject real APK/graph violations into temporary copies and require precise failures."""
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,43 @@ guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
 
+def release_signature_checks(apk, work, apksigner):
+    def sign(name, common_name):
+        keystore = work / (name + ".p12")
+        signed = work / (name + ".apk")
+        subprocess.run(["keytool", "-genkeypair", "-keystore", str(keystore), "-storetype", "PKCS12",
+                        "-storepass", "testonly", "-alias", "test", "-keyalg", "RSA", "-keysize", "2048",
+                        "-dname", "CN=" + common_name, "-validity", "1"], check=True, capture_output=True)
+        cert = subprocess.check_output(["keytool", "-exportcert", "-keystore", str(keystore),
+                                        "-storepass", "testonly", "-alias", "test"])
+        subprocess.run([str(apksigner), "sign", "--ks", str(keystore), "--ks-pass", "pass:testonly",
+                        "--out", str(signed), str(apk)], check=True)
+        return signed, hashlib.sha256(cert).hexdigest()
+
+    signed, fingerprint = sign("signed-release-fixture", "Pigeon Signer Release Fixture")
+    debug, debug_fingerprint = sign("signed-debug-fixture", "Android Debug")
+    assert guard.check(signed, release_cert_sha256=fingerprint.upper())["signer_cert_sha256"] == fingerprint
+    print("PASS release signature: valid APK with the explicitly approved certificate")
+    tampered = work / "tampered.apk"
+    shutil.copyfile(signed, tampered)
+    with zipfile.ZipFile(tampered, "a") as bundle:
+        bundle.writestr("assets/modified-after-signing", b"public test data")
+    for candidate, expected_fingerprint, message in [
+        (signed, "00" * 32, "does not match the approved certificate"),
+        (signed, "invalid", "must be 64 hexadecimal characters"),
+        (debug, debug_fingerprint, "Debug signing certificate"),
+        (apk, fingerprint, "APK signature verification failed"),
+        (tampered, fingerprint, "APK signature verification failed"),
+    ]:
+        try:
+            guard.check(candidate, release_cert_sha256=expected_fingerprint)
+        except ValueError as error:
+            assert message in str(error), str(error)
+            print("PASS negative release signature: " + candidate.name + " -> " + str(error))
+        else:
+            raise AssertionError("Invalid release APK accepted: " + candidate.name)
+
+
 def main():
     apk = Path(sys.argv[1]).resolve()
     guard.check(apk)
@@ -31,10 +69,12 @@ def main():
         assert sdk_paths == {
             "aapt": sdk / "build-tools" / toolchain["build_tools"] / "aapt",
             "aapt2": sdk / "build-tools" / toolchain["build_tools"] / "aapt2",
+            "apksigner": sdk / "build-tools" / toolchain["build_tools"] / "apksigner",
             "zipalign": sdk / "build-tools" / toolchain["build_tools"] / "zipalign",
             "android_jar": sdk / "platforms" / ("android-" + toolchain["compile_sdk"]) / "android.jar",
         }
         print("PASS config: Android SDK paths follow toolchain.json")
+        release_signature_checks(apk, work, sdk_paths["apksigner"])
         invalid_config = work / "invalid-config"
         (invalid_config / "ci").mkdir(parents=True)
         (invalid_config / "ci/android-package-id.txt").write_text("org.oms.signer-")
@@ -101,6 +141,13 @@ def main():
         with zipfile.ZipFile(acceptance) as bundle:
             reject("keycard-acceptance", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
                    "Keycard BIP86 acceptance build cannot be a release candidate")
+        acceptance_manifest.write_text(acceptance_manifest.read_text().replace("0.1.0-keycard-bip86-acceptance", "0.1.0-release-test"))
+        subprocess.run([str(sdk_paths["aapt2"]), "link", "-I", str(sdk_paths["android_jar"]),
+                        "--manifest", str(acceptance_manifest), "-o", str(acceptance),
+                        "--min-sdk-version", "26", "--target-sdk-version", "36"], check=True)
+        with zipfile.ZipFile(acceptance) as bundle:
+            reject("internal-release-test", {"AndroidManifest.xml": bundle.read("AndroidManifest.xml")},
+                   "Internal Release test build cannot be a release candidate")
         reject("fixture", {"assets/reviews.bin": b"public test fixture"}, "Unapproved asset/fixture")
         reject("fixture-in-license-folder", {"assets/licenses/reviews.bin": b"public test fixture"}, "Unapproved license asset")
         library = "lib/arm64-v8a/liboms_ffi.so"

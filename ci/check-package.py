@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect the actual unsigned/R8 release APK and its normal Rust dependency graph."""
+"""Inspect a release APK and verify the approved signer for public distribution."""
 import argparse
 import hashlib
 import json
@@ -12,7 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "ci"))
-from android_device_config import android_sdk_paths, application_ids
+from android_device_config import RELEASE_TEST_VERSION_SUFFIX, android_sdk_paths, application_ids
 
 ABIS = {"arm64-v8a": 183, "x86_64": 62}
 LIBRARIES = {"liboms_ffi.so", "libjnidispatch.so", "libzxingcpp_android.so",
@@ -28,7 +28,25 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def check(apk):
+def check_release_signature(apk, apksigner, expected_fingerprint):
+    require(re.fullmatch(r"[0-9a-fA-F]{64}", expected_fingerprint),
+            "Approved release certificate SHA-256 must be 64 hexadecimal characters")
+    result = subprocess.run([str(apksigner), "verify", "--verbose", "--print-certs", str(apk)],
+                            capture_output=True, text=True)
+    require(result.returncode == 0, "APK signature verification failed: " + result.stderr.strip())
+    require(re.search(r"(?m)^Verified using v(?:2|3(?:\.1)?) scheme .*: true$", result.stdout),
+            "Release APK must have a verified v2 or v3 signature")
+    fingerprints = re.findall(r"(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$", result.stdout)
+    identities = re.findall(r"(?m)^Signer #\d+ certificate DN: (.+)$", result.stdout)
+    require(len(fingerprints) == len(identities) == 1, "Release APK must have exactly one signing certificate")
+    require(not re.search(r"(?:^|,\s*)CN=Android Debug(?:,|$)", identities[0], re.IGNORECASE),
+            "Debug signing certificate cannot be used for release")
+    fingerprint = fingerprints[0].lower()
+    require(fingerprint == expected_fingerprint.lower(), "Release APK signer does not match the approved certificate")
+    return fingerprint
+
+
+def check(apk, release_cert_sha256=None):
     sdk_paths = android_sdk_paths()
     aapt = sdk_paths["aapt"]
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(apk)], text=True)
@@ -38,6 +56,10 @@ def check(apk):
     require(package_name is not None and package_name.group(1) == application_id,
             "Unexpected release application ID: " + (package_name.group(1) if package_name else "missing"))
     require("keycard-bip86-acceptance" not in badging, "Keycard BIP86 acceptance build cannot be a release candidate")
+    require(RELEASE_TEST_VERSION_SUFFIX not in badging, "Internal Release test build cannot be a release candidate")
+    signature = {}
+    if release_cert_sha256 is not None:
+        signature["signer_cert_sha256"] = check_release_signature(apk, sdk_paths["apksigner"], release_cert_sha256)
     permissions = re.findall(r"uses-permission(?:-sdk-\d+)?: name='([^']+)'", badging)
     expected_permissions = {
         "android.permission.CAMERA",
@@ -123,23 +145,25 @@ def check(apk):
     return {"apk_sha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "permissions": permissions,
             "entries": dict(sorted(entries.items())), "native": {k: sorted(v) for k, v in native.items()},
             "rust_license_count": len(index["rust"]), "maven_license_count": len(index["maven"]),
-            "rust_normal_count": len(normal_crates), "maven_runtime_count": len(runtime)}
+            "rust_normal_count": len(normal_crates), "maven_runtime_count": len(runtime), **signature}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--release-cert-sha256", help="Verify the final APK against the approved release certificate")
     args = parser.parse_args()
     try:
-        result = check(args.apk.resolve())
+        result = check(args.apk.resolve(), release_cert_sha256=args.release_cert_sha256)
     except (ValueError, KeyError, OSError, struct.error, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         print("FAIL: " + str(error), file=sys.stderr)
         return 1
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=2) + "\n")
-    print("Package checks passed: " + result["apk_sha256"])
+    checks = "Release signature and package" if args.release_cert_sha256 is not None else "Package content"
+    print(checks + " checks passed: " + result["apk_sha256"])
     return 0
 
 

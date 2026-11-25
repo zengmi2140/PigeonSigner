@@ -7,6 +7,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTRUMENTATION_RUNNER = "org.oms.signer.BindingInstrumentation"
+RELEASE_TEST_VERSION_SUFFIX = "-release-test"
 
 
 def android_sdk_paths():
@@ -14,7 +15,7 @@ def android_sdk_paths():
     sdk = Path(os.environ["ANDROID_HOME"])
     build_tools = sdk / "build-tools" / toolchain["build_tools"]
     platform = sdk / "platforms" / ("android-" + toolchain["compile_sdk"])
-    return {"aapt": build_tools / "aapt", "aapt2": build_tools / "aapt2",
+    return {"aapt": build_tools / "aapt", "aapt2": build_tools / "aapt2", "apksigner": build_tools / "apksigner",
             "zipalign": build_tools / "zipalign", "android_jar": platform / "android.jar"}
 
 

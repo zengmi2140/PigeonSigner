@@ -28,6 +28,7 @@ if (keycardBip86Acceptance) {
         }
     }
 }
+val releaseTest = providers.gradleProperty("oms.releaseTest").orNull == "true"
 val omsApplicationId = rootDir.parentFile.resolve("ci/android-package-id.txt").readText().trim()
 require(omsApplicationId.isNotBlank()) {
     "The Android application ID must be configured"
@@ -86,12 +87,14 @@ android {
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (providers.gradleProperty("oms.releaseTest").isPresent) {
+            if (releaseTest) {
+                versionNameSuffix = "-release-test"
+                proguardFiles("proguard-release-test.pro")
                 signingConfig = signingConfigs.getByName("debug")
             }
         }
     }
-    testBuildType = if (providers.gradleProperty("oms.releaseTest").isPresent) "release" else "debug"
+    testBuildType = if (releaseTest) "release" else "debug"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
