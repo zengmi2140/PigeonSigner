@@ -342,7 +342,7 @@ internal fun WalletDetail(
                         scanError = scanError,
                         scanPercent = scanProgress,
                         prompt = if (scanPage == DetailPage.ADDRESS_SCAN) "扫描比特币地址或 bitcoin: 链接。"
-                        else "扫描 BSMS、UR 配置码或带校验和的描述符。",
+                        else "扫描 BSMS、UR 配置码或带校验和的多签配置。",
                         showProgress = scanPage == DetailPage.POLICY_SCAN,
                     ) {
                         QrScanPreview(

@@ -52,7 +52,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                             Primary("确认恢复出厂", enabled = enabled, onClick = session::manageKeycardReset)
                         }
                     }
-                    Ghost("返回卡片操作", enabled = enabled && !view.waitingForTap, onClick = session::leaveKeycardManage)
+                    Ghost("返回卡片工具", enabled = enabled && !view.waitingForTap, onClick = session::leaveKeycardManage)
                     return@Page
                 }
                 if (card?.hasIdentity == false) {
@@ -73,9 +73,9 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                         }
                     }
                 }
-                Ghost("返回卡片操作", enabled = enabled && !view.waitingForTap, onClick = session::leaveKeycardManage)
+                Ghost("返回卡片工具", enabled = enabled && !view.waitingForTap, onClick = session::leaveKeycardManage)
             }
-            KeycardManageStage.STOPPED -> Primary("返回卡片操作", enabled = enabled,
+            KeycardManageStage.STOPPED -> Primary("返回卡片工具", enabled = enabled,
                 onClick = session::leaveKeycardManage)
         }
     }) {
@@ -118,7 +118,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                         BigMark(Mark.OK)
                         CardInstruction("已识别的卡片", center = true)
                         Tiny("卡片身份信息 ${identityHint(card.identityPublicKey)}，仅用于辨认实体卡", center = true)
-                        Tiny("PIN 码：${if (card.pinSet) "已设置" else "未设置"}　钱包：${if (card.hasWallet) "已有" else "未创建"}", center = true)
+                        Tiny("PIN：${if (card.pinSet) "已设置" else "未设置"}　钱包：${if (card.hasWallet) "已有" else "未创建"}", center = true)
                         Tiny("恢复出厂：${if (card.factoryReset) "支持" else "卡片声明不支持"}", center = true)
                         if (view.pendingReset) {
                             HintCard("上次恢复出厂的结果未知。请先贴同一张卡只读核查，再决定是否使用这张卡。",

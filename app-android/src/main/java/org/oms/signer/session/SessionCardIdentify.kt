@@ -358,7 +358,7 @@ private fun SessionController.dispatchCardAction(action: CardEntryAction, words:
 
 internal fun SessionController.identifyFailureMessage(failure: Throwable): String = when (failure) {
     is SessionException.CardAppletUnavailable ->
-        "没有检测到兼容的 Satochip 或 Keycard 芯片应用。连接已关闭，尚未发送 PIN 码。"
+        "没有检测到兼容的 Satochip 或 Keycard 芯片应用。连接已关闭，尚未发送 PIN。"
     is Exception -> hostErrorMessage(hostErrorFor(failure, cardContext = true), cardModel)
     else -> hostErrorMessage(HostError.INTERNAL, cardModel)
 }

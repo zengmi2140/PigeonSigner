@@ -50,6 +50,8 @@ import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
 import org.oms.signer.session.cardErrorAction
 import org.oms.signer.session.hostErrorMessage
+import org.oms.signer.session.hostErrorTechnicalCode
+import org.oms.signer.session.hostErrorTitle
 
 @Composable
 internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (WalletProfileAction) -> Unit) {
@@ -205,7 +207,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
             if (showEnd) {
                 TextButton(
                     onClick = onEnd,
-                    modifier = Modifier.height(48.dp).semantics { contentDescription = "结束会话" },
+                    modifier = Modifier.height(48.dp).semantics { contentDescription = "退出本次使用" },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
                     Text(endLabel, style = AppText.Secondary, color = TextSecondary, maxLines = 1)
@@ -256,12 +258,12 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
         Tiny("调整完成后，返回本应用将自动检测", center = true)
     }) {
         Title("离线环境检查")
-        Sub("使用前请先切断手机无线连接。")
+        Sub("签名时手机必须保持断网，防止密钥或交易信息被远程窃取。")
         RoundIllustration("✈")
         SubtleCard {
-            CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "请开启飞行模式", IconKind.AIRPLANE)
-            CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭 Wi-Fi" else "已关闭", IconKind.WIFI)
-            CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭蓝牙" else "已关闭", IconKind.BLUETOOTH)
+            CheckRow("飞行模式", connectivity.airplane, if (connectivity.airplane) "已开启" else "请开启", IconKind.AIRPLANE)
+            CheckRow("Wi-Fi", !connectivity.wifi, if (connectivity.wifi) "请关闭" else "已关闭", IconKind.WIFI)
+            CheckRow("蓝牙", !connectivity.bluetooth, if (connectivity.bluetooth) "请关闭" else "已关闭", IconKind.BLUETOOTH)
         }
     }
 }
@@ -280,12 +282,9 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
             ) {
                 Icon(icon, color = Color(0xff2a5a9c), size = 24.dp)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, style = AppText.BodyStrong, color = DeepInk)
-                Text(status, style = AppText.Caption, color = if (pass) SuccessFg else DangerFg)
-            }
+            Text(name, style = AppText.BodyStrong, color = DeepInk, modifier = Modifier.weight(1f))
             StatusBadge(
-                if (pass) "已就绪" else "待调整",
+                status,
                 color = if (pass) SuccessFg else WarningFg,
                 backgroundColor = if (pass) SuccessBg else WarningBg,
                 icon = if (pass) IconKind.CHECK else null,
@@ -303,15 +302,15 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 @Composable internal fun EndedPage(state: HostState) {
     Page(centerBody = state.externalConnection) {
         if (state.error == HostError.INTERNAL) {
-            Title("会话已结束")
-            Sub("内部网络状态不一致。会话正在清理。")
+            Title("本次使用已结束")
+            Sub("状态已重置，正在清理本次使用的数据。")
         } else if (state.externalConnection) {
             BigMark(Mark.ALERT)
             Title("检测到外部连接", center = true)
-            Sub("${connectionSummary(state.connectivity).ifEmpty { "设备安全条件已失守" }}。正在结束本次会话。", center = true)
+            Sub("${connectionSummary(state.connectivity).ifEmpty { "离线环境条件已变化" }}。正在清空本次数据并退出。", center = true)
         } else {
-            Title(if (state.timedOut) "会话已到期" else "正在结束会话")
-            Sub("正在释放当前会话。重新使用时请再次导入种子或贴卡。")
+            Title(if (state.timedOut) "已超时退出" else "正在退出")
+            Sub("正在清理本次使用的数据，重新使用时可再次导入助记词或贴卡。")
         }
     }
 }
@@ -319,26 +318,30 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 @Composable internal fun ErrorPage(state: HostState, session: SessionController) {
     val error = state.error ?: return
     val cardAction = cardErrorAction(error)
+    val techCode = hostErrorTechnicalCode(error)
     Page(centerBody = true, foot = {
         if (state.savedProfile && error == HostError.CARD_WALLET_MISMATCH) {
             Primary("返回重试", enabled = !state.busy) { session.endSession() }
         } else if (cardAction == null) {
             Primary("返回重试", enabled = !state.busy, onClick = session::dismissError)
-            Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
+            Quiet("退出并返回", enabled = !state.busy) { session.endSession() }
         } else when (cardAction.kind) {
             CardErrorActionKind.RETURN_TO_FLOW -> {
                 Primary(cardAction.label, enabled = !state.busy, onClick = session::dismissError)
-                Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
+                Quiet("退出并返回", enabled = !state.busy) { session.endSession() }
             }
             CardErrorActionKind.CLOSE_FLOW -> {
                 Primary(cardAction.label, enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
-                Quiet("结束并返回", enabled = !state.busy) { session.endSession() }
+                Quiet("退出并返回", enabled = !state.busy) { session.endSession() }
             }
             CardErrorActionKind.END_SESSION -> Primary(cardAction.label, enabled = !state.busy) { session.endSession() }
         }
     }) {
         BigMark(Mark.ALERT)
-        Title("无法继续", center = true)
+        Title(hostErrorTitle(error), center = true)
         Sub(hostErrorMessage(error, session.selectedCardModel), center = true)
+        if (techCode != null) {
+            Disclosure("查看技术标识", listOf("错误标识：$techCode"), dropdown = true)
+        }
     }
 }

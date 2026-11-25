@@ -55,7 +55,7 @@ for _ in range(40):
  if old:break
  time.sleep(.25)
 else:raise Exception('session process missing')
-click('结束会话')
+click('退出本次使用')
 click('结束并返回')
 for _ in range(40):
  if not pid(application_id+':session'):break

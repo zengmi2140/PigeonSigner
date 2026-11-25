@@ -536,7 +536,7 @@ private fun SessionController.submitMultisigPreview(
         }
     }) { (preview, crossMessage) ->
         if (preview == null) {
-            update { it.copy(scanError = crossMessage ?: "配置无效，或与本机账户、脚本类型及网络不一致。", scanPercent = 0) }
+            update { it.copy(scanError = crossMessage ?: "配置无效，或与本机账户、地址类型及网络不一致。", scanPercent = 0) }
         } else {
             update { it.copy(page = HostPage.POLICY_REVIEW, multisigPreview = preview, scanError = null, scanPercent = 0) }
         }

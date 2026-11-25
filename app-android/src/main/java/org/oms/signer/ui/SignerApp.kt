@@ -408,7 +408,7 @@ internal fun SignerApp(
                         when {
                             inMultiWindow && state.page != HostPage.ENDED -> Page {
                                 Title("请在前台单窗口使用")
-                                Sub("秘密输入或钱包会话只能在单窗口全屏下使用。")
+                                Sub("秘密输入或钱包操作只能在单窗口全屏下使用。")
                             }
                             gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)

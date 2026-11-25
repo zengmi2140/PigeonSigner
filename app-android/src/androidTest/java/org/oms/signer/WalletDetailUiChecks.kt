@@ -74,7 +74,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.click("日常钱包")
     ui.seek("日常钱包")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "钱包管理 ⋮") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "结束会话") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "退出本次使用") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "返回我的钱包") == null)
     ui.seek("Satochip #1")
     ui.seek("账户详情 ⌄")

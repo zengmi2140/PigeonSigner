@@ -274,7 +274,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.sendStatus(1,Bundle().apply{putString("lifecycle_checks","PASS: phase=$phase; portrait rotation retained; internal navigation and camera plateau where applicable")})
         if(phase==1)cameras.unregisterAvailabilityCallback(availability)
         try {
-            ui.click("结束会话")
+            ui.click("退出本次使用")
             ui.await{host.state.value.endConfirmation}
             ui.seek("清空并离开")
         } catch(failure:Exception) {
@@ -287,7 +287,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ui.await { !host.state.value.endConfirmation }
         check(host.state.value.page != HostPage.ENDED && host.state.value.foreground)
         ready()
-        ui.click("结束会话")
+        ui.click("退出本次使用")
         ui.await{host.state.value.endConfirmation}
         ui.click("清空并离开")
     }

@@ -148,7 +148,7 @@ class CardResetFlow internal constructor(
             inFlight = false
             val outcome = session?.cancel() ?: view.outcome
             publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
-                notice = "未能可靠确认卡片已移开，本次操作已停止。请移开卡片后结束会话；不会自动重发。"))
+                notice = "未能可靠确认卡片已移开，本次操作已停止。请移开卡片后退出；不会自动重发。"))
         }
     }
 
@@ -159,7 +159,7 @@ class CardResetFlow internal constructor(
         inFlight = false
         val outcome = session?.cancel() ?: view.outcome
         publish(view.copy(stage = CardResetStage.STOPPED, waitingForTap = false, outcome = outcome,
-            notice = "NFC 等待或连接已停止。请移开卡片并结束会话，不会自动继续重置。"))
+            notice = "NFC 等待或连接已停止。请移开卡片并退出，不会自动继续重置。"))
     }
 
     /** Revocation is separate from destruction so it can interrupt a blocked native call. */
@@ -233,7 +233,7 @@ internal fun resetErrorMessage(failure: Throwable): String = when (failure) {
     is CardResetException.TwoFactorEnabled -> "此卡开启了 2FA，当前恢复出厂功能不支持。"
     is CardResetException.InvalidResponse -> "卡片响应或重置计数不符合预期，本次操作已停止；不会自动重发。"
     is CardResetException.ChannelFailed -> "卡片连接中断或超时，操作结果可能未知；请先检查卡片状态，不要重复擦卡。"
-    else -> "本次操作未成功，已停止。请检查卡片状态或结束会话。"
+    else -> "本次操作未成功，已停止。请检查卡片状态或退出。"
 }
 
 internal fun cardResetOutcomeMessage(outcome: CardResetOutcome): String = when (outcome) {

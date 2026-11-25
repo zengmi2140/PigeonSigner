@@ -199,7 +199,7 @@ import org.oms.signer.session.satochipIdentityMessage
     if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO)
 }
 
-private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
+private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "Signet 测试网"
 
 @Composable internal fun KeycardIdentityScreen(
     state: HostState,
@@ -217,12 +217,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     blankGuide.keycardPendingReset -> "存在上次恢复出厂的待核查记录，请先贴卡只读核查。"
                     kc == null || !kc.hasIdentity -> "尚未写入卡片身份，需依次完成身份写入、PIN／PUK 与钱包设置。"
                     !kc.pinSet -> "已具备卡片身份，尚未设置 PIN／PUK 与钱包。"
-                    else -> "已设置 PIN 码，尚未创建或导入钱包。"
+                    else -> "已设置 PIN，尚未创建或导入钱包。"
                 }
             }
             blankGuide.satochipState == org.oms.signer.bindings.CardInitCardState.NEEDS_SEED ->
-                "已设置 PIN 码，尚未写入钱包助记词。"
-            else -> "尚未设置 PIN 码与钱包助记词。"
+                "已设置 PIN，尚未写入钱包助记词。"
+            else -> "尚未设置 PIN 与钱包助记词。"
         }
         val canInitialize = !state.temporaryCard && state.accountSelection?.fixedAccount == null &&
             !session.hasImportedEnrollmentPolicy()
@@ -249,7 +249,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             if (blankGuide.keycardPendingReset) {
                 HintCard("上次恢复出厂的结果未知，继续使用前须先贴同一张卡只读核查。", kind = HintKind.DANGER)
             } else {
-                Tiny("本次只做了只读识别，未发送 PIN 码，也未修改卡片。", center = true)
+                Tiny("本次只做了只读识别，未发送 PIN，也未修改卡片。", center = true)
             }
         }
         return
@@ -404,10 +404,10 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                         Tiny("卡片名称仅用于区分实体卡，不同于下一步核对的 8 位钱包指纹。")
                     }
                     if (canConfirm) {
-                        Tiny("请先移开卡片，点击下方按钮选择账户后，再输入 PIN 码并贴回同一张卡。")
+                        Tiny("请先移开卡片，点击下方按钮选择账户后，再输入 PIN 并贴回同一张卡。")
                     }
                     if (keycard && (keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE || keycardStatus == KeycardIdentityStatus.UNKNOWN_ISSUER)) {
-                        Tiny("卡片须已设置 PIN 码并创建过钱包，才能在本次使用。")
+                        Tiny("卡片须已设置 PIN 并创建过钱包，才能在本次使用。")
                     }
                 }
             }
@@ -447,7 +447,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }) {
             BigMark(Mark.BAD)
             CardActionTitle("这不是「$cardLabel」", center = true)
-            CardInstruction("刚才贴上的卡片与「$walletLabel」不匹配（未发送 PIN 码，已审核的交易保留）。", center = true)
+            CardInstruction("刚才贴上的卡片与「$walletLabel」不匹配（未发送 PIN，已审核的交易保留）。", center = true)
         }
         return
     }
@@ -476,12 +476,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             Page(centerBody = true, foot = {
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
                 HintCard(summary,
-                    details = details + "当前中断交易已验证过 PIN 码，仅本次续签可免重输：手机会先核对是否为同一张卡，确认无误后自动验证；签完或失败后立即清除。",
+                    details = details + "当前中断交易已验证过 PIN，仅本次续签可免重输：手机会先核对是否为同一张卡，确认无误后自动验证；签完或失败后立即清除。",
                     kind = HintKind.INFO)
             }) {
                 TapWaiting("", title = if (boundCardName != null) "请贴入「$boundCardName」" else "重新贴卡", placement = CardTapPlacement.READY,
                     instruction = if (boundCardName != null) "贴回「$boundCardName」即可继续签名。" else "贴回已核对的同一张卡即可继续签名。")
-                Tiny("本次继续签名无需重新输入 PIN 码（签完即清除）。", center = true)
+                Tiny("本次继续签名无需重新输入 PIN（签完即清除）。", center = true)
                 Context()
             }
         }

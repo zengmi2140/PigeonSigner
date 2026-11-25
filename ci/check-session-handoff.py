@@ -79,7 +79,7 @@ try:
     wait_for(lambda: find("Pigeon Signer"), "prepare the app home and camera permission before this check")
     main_pid = wait_for(lambda: pid(args.package), "home process missing")
     child = start_session()
-    click("结束会话")
+    click("退出本次使用")
     click("结束并返回")
     home = return_home(main_pid, child)
     assert any(node.get("text") == "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。" for node in home), "cleanup notice missing"
@@ -100,7 +100,7 @@ try:
     if args.freeze_seconds:
         frozen = start_session()
         time.sleep(args.freeze_seconds)
-        click("结束会话")
+        click("退出本次使用")
         click("结束并返回")
         home = return_home(main_pid, frozen)
         assert any(node.get("text") == "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。" for node in home), "cleanup notice missing after cached session"
@@ -115,7 +115,7 @@ try:
         reopened = start_session(type_prefix=False)
         click("扫描种子二维码，SeedQR、CompactSeedQR 或助记词文本")
         wait_for(lambda: find("请只展示一个种子二维码。"), "seed scanner did not reopen")
-        click("结束会话")
+        click("退出本次使用")
         click("结束并返回")
         return_home(main_pid, reopened)
 

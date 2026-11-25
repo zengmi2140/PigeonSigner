@@ -82,9 +82,9 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     if (state.enrollingWallet) {
         Page(foot = {
             if (state.enrollmentAccount != null) {
-                Primary("保存为常用钱包", enabled = !state.busy, onClick = session::saveWalletEnrollment)
+                Primary("保存到我的钱包", enabled = !state.busy, onClick = session::saveWalletEnrollment)
             }
-            Ghost("仅本次临时使用（不保存）", enabled = !state.busy, onClick = session::keepWalletTemporary)
+            Ghost("仅本次临时使用", enabled = !state.busy, onClick = session::keepWalletTemporary)
         }) {
             Title(if (policyRequired) "建立多签钱包" else "核对钱包账户")
             SubtleCard {
@@ -230,7 +230,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
         Sheet(onDismiss = { showRisk = false }) {
             Title("尚未导入多签配置")
             Sub("当前尚未导入多签钱包配置文件。本机可以验证你的密钥签名，但无法确认其他共同签名者及找零地址是否属于原始钱包。直接签名可能存在资金风险。")
-            Primary("导入描述符") {
+            Primary("导入多签配置") {
                 showRisk = false
                 session.showMultisigScanner()
             }
@@ -372,7 +372,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
         }
         if (state.cardSession.cardMode && !firstSelection) {
             Spacer(Modifier.height(6.dp))
-            Tiny("卡片钱包更改账户需要重新贴卡；本次已验证过 PIN 码时无需重输。")
+            Tiny("卡片钱包更改账户需要重新贴卡；本次已验证过 PIN 时无需重输。")
         }
     }
 }
@@ -451,7 +451,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             MultisigPolicyReviewContent(
                 imported = imported,
                 network = wallet.network,
-                sessionOnlyNote = "校验和用于检错。确认后的配置仅用于当前会话。",
+                sessionOnlyNote = "校验和用于检错。确认后的配置仅用于本次使用。",
                 isLocal = { cosigner ->
                     isLocalCosigner(
                         cosigner = cosigner,
@@ -468,7 +468,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 KeyValue("脚本", accountTypeName(wallet.accountType), mono = false)
             }
             CollapsibleRawMultisigDescriptor(preview.descriptor)
-            Tiny("校验和用于检错。确认后的配置仅用于当前会话。")
+            Tiny("校验和用于检错。确认后的配置仅用于本次使用。")
         }
     }
 }

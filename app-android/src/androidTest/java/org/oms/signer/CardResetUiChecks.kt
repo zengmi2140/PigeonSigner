@@ -101,7 +101,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val host = activity.session
     UiSnapshots.capture(test,"15-reset-entry")
     ui.seek("贴卡示意：将卡片靠近手机背面")
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     ui.seek("本次没有发送重置命令。")
     ui.click("继续使用")

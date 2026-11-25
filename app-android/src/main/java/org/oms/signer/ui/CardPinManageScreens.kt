@@ -330,7 +330,7 @@ internal fun CardPinManageScreen(
                     HintCard("请先执行「只读检查卡片状态」确认卡片是否锁定；若尚未锁定，可用刚设置的新 PIN 执行一次单次验证。", kind = HintKind.WARNING)
                     view.notice?.let { HintCard(it, kind = HintKind.INFO) }
                     if (view.verifyAttempted) {
-                        HintCard("已执行过单次新 PIN 验证，本会话不允许继续在此页反复猜解。", kind = HintKind.INFO)
+                        HintCard("已执行过单次新 PIN 验证，本次操作不允许继续在此页反复猜解。", kind = HintKind.INFO)
                     }
                 }
             }
@@ -362,7 +362,7 @@ internal fun CardPinManageScreen(
                 Title(if (isUnblock) "PIN 已解锁并重设" else "卡片 PIN 修改完成")
                 Sub(res?.let { cardSessionLabel(it.model) } ?: "")
                 HintCard(
-                    "新 PIN 已写入并通过验证。卡内助记词 / 私钥、衍生地址、钱包账户以及您原有的纸质与多签备份均保持不变。",
+                    "新 PIN 已写入并通过验证。卡内助记词 / 私钥、衍生地址、钱包账户以及你原有的纸质与多签备份均保持不变。",
                     kind = HintKind.INFO,
                 )
                 res?.identityFingerprint?.let { fp ->

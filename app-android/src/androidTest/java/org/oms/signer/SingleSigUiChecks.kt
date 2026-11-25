@@ -128,6 +128,6 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putInt("pid",android.os.Process.myPid());putString("ready","singlesig")
     })
     writeSessionStatus(test, SINGLESIG_STATUS, summary)
-    ui.click("结束会话");ui.click("清空并离开")
+    ui.click("退出本次使用");ui.click("清空并离开")
     SystemClock.sleep(15000);error("single-sig process survived shutdown")
 }

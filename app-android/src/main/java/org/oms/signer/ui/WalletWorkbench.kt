@@ -429,7 +429,7 @@ internal fun WalletWorkbench(
                         foreground = visible,
                         scanError = readerError,
                         scanPercent = progress,
-                        prompt = "请扫描 BSMS 1.0、UR 配置码或带校验和的描述符。",
+                        prompt = "请扫描 BSMS 1.0、UR 配置码或带校验和的多签配置。",
                         showProgress = true,
                     ) {
                         QrScanPreview(
@@ -488,7 +488,7 @@ internal fun WalletWorkbench(
                     }
                     Page(foot = {
                         if (matches.isEmpty()) {
-                            Primary("刷硬件签名卡核对账户", enabled = nfcAvailable && atEnd) {
+                            Primary("贴硬件卡片核对账户", enabled = nfcAvailable && atEnd) {
                                 start(SessionAction.ADD_CARD, network, imported.descriptor)
                                 page = landing
                             }
@@ -820,7 +820,7 @@ internal fun SaveWalletProfile(
     var name by remember(result, defaultName) { mutableStateOf(defaultName) }
     val currentCancel by rememberUpdatedState(onCancel)
     LaunchedEffect(saving) {
-        onChrome(WorkbenchChrome(title = "保存为常用钱包", showBack = !saving, onBack = { if (!saving) currentCancel() }))
+        onChrome(WorkbenchChrome(title = "保存到我的钱包", showBack = !saving, onBack = { if (!saving) currentCancel() }))
     }
     BackHandler { if (!saving) onCancel() }
     Page(foot = {

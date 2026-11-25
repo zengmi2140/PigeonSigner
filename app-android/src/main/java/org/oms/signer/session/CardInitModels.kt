@@ -108,7 +108,7 @@ internal fun noticeFor(failure: Throwable): CardInitNotice = when (failure) {
 }
 
 internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (notice.problem) {
-    CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请结束会话后重试。"
+    CardInitProblem.RANDOM_UNAVAILABLE -> "系统随机数不可用，没有生成助记词。请退出后重试。"
     CardInitProblem.BACKUP_MISMATCH -> "输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。"
     CardInitProblem.INVALID_CHECKSUM -> "助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。"
     CardInitProblem.INVALID_WORD -> "所选词与输入的字母不符，请重新选择。"
@@ -143,7 +143,7 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = Ca
     CardInitProblem.SECURITY_FAILURE -> "卡片响应或安全通道校验失败，通道已关闭。"
     CardInitProblem.RISK_DECLINED -> "没有确认风险提示，没有写入种子。"
     CardInitProblem.SETUP_RESULT_UNKNOWN -> "卡片设置命令已发送，结果未知，卡片可能已被修改。请停止操作并使用外部工具诊断；没有发送种子。"
-    CardInitProblem.INTERNAL -> "当前操作未成功。请结束会话后重新开始。"
+    CardInitProblem.INTERNAL -> "当前操作未成功。请退出后重新开始。"
 }
 
 internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?, model: CardModel = CardModel.SATOCHIP_V0_12): String = when (outcome) {
@@ -158,4 +158,4 @@ internal fun cardInitOutcomeMessage(outcome: CardInitOutcome?, model: CardModel 
 }
 
 /** Shown wherever the user can cancel: ending the phone session never undoes card commands. */
-internal const val CARD_INIT_CANCEL_NOTE = "取消或结束只结束手机上的会话，不会撤销卡片上已经执行的命令。如种子写入命令已发出但尚未完成读回，结果未知，必须保留备份；重新打开后若卡片已有种子，请从卡片模式导出账户并与备份核对。"
+internal const val CARD_INIT_CANCEL_NOTE = "取消或退出只停止手机上的当前流程，不会撤销卡片上已经执行的命令。如种子写入命令已发出但尚未完成读回，结果未知，必须保留备份；重新打开后若卡片已有种子，请从卡片模式导出账户并与备份核对。"

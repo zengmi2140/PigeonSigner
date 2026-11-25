@@ -330,7 +330,7 @@ private fun tap(test: Instrumentation, ui: UiActions, host: SessionController, v
 }
 
 private fun finish(test: Instrumentation, ui: UiActions, host: SessionController, confirmLabel: String, summary: String): Nothing {
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     test.sendStatus(1, Bundle().apply {
         putString("cardinit_checks", summary)
@@ -420,7 +420,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     secret.clear()
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.PASSPHRASE_CHOICE }
     check(host.cardInit.displayedWord(0) == -1)
-    ui.seek("注意：密码短语不是日常解锁 PIN 码！它会与助记词共同生成一个独立钱包，写入后日常贴卡只需要输入 PIN 码。若遗忘密码短语，仅凭助记词也无法恢复资产。")
+    ui.seek("注意：密码短语不是日常解锁 PIN！它会与助记词共同生成一个独立钱包，写入后日常贴卡只需要输入 PIN。若遗忘密码短语，仅凭助记词也无法恢复资产。")
     ui.click("输入密码短语（高级用户）")
     ui.await { stage(host) == CardInitStage.PASSPHRASE }
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "0 个字符") != null }

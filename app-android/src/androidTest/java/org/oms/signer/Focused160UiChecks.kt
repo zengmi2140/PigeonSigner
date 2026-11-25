@@ -136,7 +136,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         UiSnapshots.capture(test, "160-review-after-confirmation")
     }
 
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     val summary = "PASS: focused 160 $scenario UI"
     test.sendStatus(1, Bundle().apply { putString("focused_ui_checks", summary) })

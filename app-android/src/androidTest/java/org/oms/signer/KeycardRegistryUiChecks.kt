@@ -44,7 +44,7 @@ internal fun keycardRegistrySession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     UiSnapshots.capture(test, "keycard-registry-list")
-    ui.click("核验其他卡")
+    ui.click("贴卡检查是否已记住")
     ui.seek("贴卡核验")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "接受风险并选择账户") == null)

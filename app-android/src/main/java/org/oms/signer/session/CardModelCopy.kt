@@ -85,8 +85,8 @@ internal fun cardSessionLabel(model: CardModel): String = when (model) {
 
 internal fun cardAppletUnavailableMessage(model: CardModel): String = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 ->
-        "没有检测到兼容的 Satochip 芯片应用。连接已关闭，尚未发送 PIN 码；请确认卡片型号。"
-    CardModel.KEYCARD4 -> "没有检测到兼容的 Keycard 4.0 芯片应用。连接已关闭，尚未发送 PIN 码。"
+        "没有检测到兼容的 Satochip 芯片应用。连接已关闭，尚未发送 PIN；请确认卡片型号。"
+    CardModel.KEYCARD4 -> "没有检测到兼容的 Keycard 4.0 芯片应用。连接已关闭，尚未发送 PIN。"
 }
 
 /** [model] is null on pages that run before a card type is chosen, so no family is named there. */
@@ -182,7 +182,7 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
             kind = SessionExitKind.CARD_SESSION,
             topBarLabel = "退出",
             sheetTitle = "退出当前流程？",
-            sheetBody = "将清除本次会话状态并返回首页，卡片内的钱包不受影响。",
+            sheetBody = "将清除本次使用状态并返回首页，卡片内的钱包不受影响。",
             confirmLabel = "退出",
         )
     }

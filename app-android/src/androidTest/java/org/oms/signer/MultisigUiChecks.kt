@@ -103,7 +103,7 @@ fun checkMultisigUi(test: Instrumentation) {
     writeSessionStatus(test, MULTISIG_STATUS, summary)
     ui.seek("请用观察钱包扫描此二维码")
     ui.click("已扫码，返回钱包")
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.click("清空并离开")
     SystemClock.sleep(15000)
     error("session did not end")

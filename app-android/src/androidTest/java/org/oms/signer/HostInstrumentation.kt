@@ -223,7 +223,7 @@ open class HostInstrumentation : Instrumentation() {
                     putString("ready", mode)
                     putInt("pid", android.os.Process.myPid())
                 })
-                typedClick(current, "结束会话")
+                typedClick(current, "退出本次使用")
                 await { current.session.state.value.endConfirmation }
                 typedClick(current, "清空并离开")
                 // The real controller must terminate this process, including instrumentation.

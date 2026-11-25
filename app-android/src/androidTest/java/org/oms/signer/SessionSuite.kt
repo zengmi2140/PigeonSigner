@@ -254,7 +254,7 @@ internal fun finishKeycardSuite(test: Instrumentation, activity: MainActivity, s
     ready: String, summary: String) {
     publishKeycardSuite(test, statusFile, ready, summary)
     val ui = UiActions(test)
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { activity.session.state.value.endConfirmation }
     ui.click(org.oms.signer.session.sessionExitCopy(activity.session.state.value).confirmLabel)
     SystemClock.sleep(15000)

@@ -179,7 +179,7 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     UiSnapshots.capture(test, "20-keycard-reset-confirm")
 
     // The end confirmation cancels once, so the suite still ends on the page it asserted.
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     ui.click("继续使用")
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }

@@ -128,12 +128,12 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
     }
-    settle("我的卡片，查看、修改名称、从本机移除本机保存的 Satochip / Keycard 记录，或核验其他卡")
+    settle("我的卡片，查看、修改名称或移除本机保存的 Satochip / Keycard 记录")
     requireOrder(
-        "我的卡片，查看、修改名称、从本机移除本机保存的 Satochip / Keycard 记录，或核验其他卡",
-        "初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
+        "我的卡片，查看、修改名称或移除本机保存的 Satochip / Keycard 记录",
+        "初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包",
         "修改 PIN / PUK 解锁，贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
-        "重置卡片，贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
+        "重置卡片，贴卡自动识别卡片型号，清空卡内钱包与 PIN，恢复出厂设置（需已备好助记词）",
     )
     UiSnapshots.capture(test, "04-card-tools")
     test.runOnMainSync { host.backFromCardActions() }

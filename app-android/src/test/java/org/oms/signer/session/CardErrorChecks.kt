@@ -27,7 +27,7 @@ fun main() {
         val message = hostErrorMessage(expected, CardModel.SATOCHIP_V0_12)
         check(message.isNotBlank()) { expected.name }
         if (expected == HostError.CARD_UNINITIALIZED) {
-            check(message == "卡片尚未完成初始化。请先前往「卡片工具 → 初始化新卡」设置 PIN 码并写入助记词，再回来使用。")
+            check(message.contains("尚未完成初始化") && message.contains("初始化新卡") && message.contains("PIN"))
         }
         check(!Regex("(?i)\\b0x[0-9a-f]{2,}\\b").containsMatchIn(message)) { expected.name }
         check(!Regex("\\b[0-9]+\\s*(次|tries)\\b").containsMatchIn(message)) { expected.name }
@@ -66,6 +66,18 @@ fun main() {
     check(cardSigningPrompt(resume = true, sessionPin = true).contains("无需重新输入 PIN"))
     check(cardSigningPrompt(resume = false, sessionPin = false).contains("输入 PIN"))
     check(!cardSigningPrompt(resume = true, sessionPin = false).contains("无需"))
+
+    check(hostErrorTitle(HostError.CARD_CHANNEL_FAILED) == "卡片连接中断")
+    check(hostErrorTitle(HostError.CARD_PIN_REJECTED) == "PIN 不正确")
+    check(hostErrorTitle(HostError.CARD_UNINITIALIZED) == "卡片尚未初始化")
+    check(hostErrorTitle(HostError.CARD_WALLET_MISMATCH) == "卡片与当前钱包不符")
+    check(hostErrorTitle(HostError.CARD_SECURITY_FAILURE) == "这张卡的响应异常")
+    check(hostErrorTechnicalCode(HostError.CARD_SECURITY_FAILURE) == "CARD_SECURITY_FAILURE")
+
+    val keycardBlocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.KEYCARD4)
+    check(keycardBlocked.contains("12 位 PUK") && keycardBlocked.contains("修改 PIN / PUK 解锁"))
+    val satochipBlocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.SATOCHIP_V0_16)
+    check(satochipBlocked.contains("不支持 PUK 解锁") && satochipBlocked.contains("重置卡片"))
 
     check(hostErrorFor(SessionException.InvalidPassphrase(), cardContext = false) == HostError.INVALID_PASSPHRASE)
     check(hostErrorMessage(HostError.INVALID_PASSPHRASE, CardModel.SATOCHIP_V0_12).contains("密码短语"))

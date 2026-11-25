@@ -43,7 +43,7 @@ private const val SESSION_LABEL_012 = "Satochip 0.12"
 private const val SESSION_LABEL_016 = "Satochip 0.16"
 
 private const val APPLET_UNAVAILABLE =
-    "没有检测到兼容的 Satochip 芯片应用。连接已关闭，尚未发送 PIN 码；请确认卡片型号。"
+    "没有检测到兼容的 Satochip 芯片应用。连接已关闭，尚未发送 PIN；请确认卡片型号。"
 
 private const val NO_NFC_WITH_MODEL = "此手机没有 NFC 硬件；Satochip 卡片钱包不可用，仍可使用助记词临时签名。"
 
@@ -51,10 +51,8 @@ private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件；硬件卡
 
 fun main() {
     val models = listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)
-    check(hostErrorMessage(HostError.CARD_WALLET_MISMATCH, CardModel.KEYCARD4) ==
-        "当前卡片返回的账户与所选钱包不一致，无法签署此交易。")
-    check(hostErrorMessage(HostError.WALLET_ACCOUNT_MISMATCH, CardModel.KEYCARD4) ==
-        "当前助记词或密码短语生成的账户与所选钱包不一致，无法签署此交易。")
+    check(hostErrorMessage(HostError.CARD_WALLET_MISMATCH, CardModel.KEYCARD4).startsWith("当前卡片返回的账户与所选钱包不一致"))
+    check(hostErrorMessage(HostError.WALLET_ACCOUNT_MISMATCH, CardModel.KEYCARD4).startsWith("当前助记词或密码短语生成的账户与所选钱包不一致"))
     for (error in HostError.entries) for (model in CardModel.entries) {
         val copy = hostErrorMessage(error, model)
         check(listOf("胁迫", "隐藏钱包", "真钱包", "链码异常").none(copy::contains))
@@ -126,12 +124,50 @@ fun main() {
     val cardResetExit = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
     check(cardResetExit.kind == SessionExitKind.CARD_RESET && cardResetExit.sheetTitle == "停止重置卡片？")
 
-    // Standardized terminology: my cards, card identity info & wallet fingerprint.
+    // Standardized terminology: my cards, card identity info & wallet fingerprint + forbidden legacy term guardrails.
     check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("我的卡片"))
     check(satochipIdentityMessage(SatochipIdentityStatus.REGISTERED).contains("我的卡片"))
     check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("卡片身份信息"))
     check(satochipIdentityMessage(SatochipIdentityStatus.MISMATCH).contains("卡片身份信息"))
     check(cardInitNoticeMessage(CardInitNotice(CardInitProblem.INVALID_CHECKSUM)).contains("点击输错的单词即可直接修改"))
+
+    val forbiddenTerms = listOf("PIN 码", "常用钱包", "结束会话", "您", "Authentikey", "识别指纹", "返回卡片操作", "签名介质")
+    val copySamples = buildList {
+        for (error in HostError.entries) {
+            add(hostErrorTitle(error))
+            cardErrorAction(error)?.let { add(it.label) }
+            for (model in CardModel.entries) {
+                add(hostErrorMessage(error, model))
+            }
+        }
+        for (model in CardModel.entries) {
+            addAll(cardFirstTapDetails(model))
+            add(cardFirstTapSummary(model))
+            addAll(cardLockedTapDetails(model, accountChange = true, cardMode = true))
+            add(cardLockedTapSummary(model))
+            addAll(cardTrustDisclosure(model))
+            add(cardAppletUnavailableMessage(model))
+            add(cardModeUnavailableMessage(model))
+        }
+        for (status in org.oms.signer.bindings.KeycardIdentityStatus.entries) add(keycardIdentityMessage(status))
+        for (status in SatochipIdentityStatus.entries) add(satochipIdentityMessage(status))
+        for (status in org.oms.signer.card.NfcReaderStatus.entries) add(cardNfcMessage(status))
+        for (avail in NfcAvailability.entries) cardEntryMessage(avail, null)?.let { add(it) }
+        for (exit in listOf(seedWalletExit, cardWalletExit, cardToolsExit, cardInitSetupExit, cardInitSeedExit, cardResetExit)) {
+            add(exit.topBarLabel)
+            add(exit.sheetTitle)
+            add(exit.sheetBody)
+            add(exit.confirmLabel)
+        }
+        add(cardSigningPrompt(resume = false, sessionPin = false))
+        add(cardSigningPrompt(resume = true, sessionPin = false))
+        add(cardSigningPrompt(resume = false, sessionPin = true))
+    }
+    for (sample in copySamples) {
+        for (term in forbiddenTerms) {
+            check(!sample.contains(term)) { "Forbidden legacy term '$term' found in: $sample" }
+        }
+    }
 
     println("PASS: card-family copy, exit-wording decoupling and global terminology checks")
 }

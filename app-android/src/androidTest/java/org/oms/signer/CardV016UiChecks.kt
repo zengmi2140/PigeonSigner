@@ -146,7 +146,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
             putString("ready", "cardinit")
         })
         writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 UI settles the version on the first tap and rejects a later change")
-        ui.click("结束会话")
+        ui.click("退出本次使用")
         ui.await { host.state.value.endConfirmation }
         ui.click("退出")
         SystemClock.sleep(15000)
@@ -222,7 +222,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     }
     test.sendStatus(1, Bundle().apply { putString("cardinit_checks", "PASS: 0.16 page navigation scenario $scenario with scripted setup"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardinit") })
     writeSessionStatus(test, CARD_INIT_STATUS, "PASS: 0.16 page navigation scenario $scenario with scripted setup")
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     ui.click("清空并退出")
     SystemClock.sleep(15000)
@@ -299,7 +299,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     check(port.writes == 1 && port.verifications == 0)
     test.sendStatus(1, Bundle().apply { putString("cardreset_checks", "PASS: 0.16 single-tap reset navigation with scripted port"); putInt("pid", android.os.Process.myPid()); putString("ready", "cardreset") })
     writeSessionStatus(test, CARD_RESET_STATUS, "PASS: 0.16 single-tap reset navigation with scripted port")
-    ui.click("结束会话")
+    ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     ui.click("停止并返回")
     SystemClock.sleep(15000)
