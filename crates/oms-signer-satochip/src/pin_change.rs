@@ -192,9 +192,17 @@ pub fn change_pin_locked(
     identity: &ConfirmedCardIdentity,
     old_pin: SecretPin,
     new_pin: SecretPin,
+    before_send: impl FnOnce([u8; 33]) -> bool,
 ) -> Result<(), PinChangeAttemptError> {
     let mut random = SystemRandom;
-    change_pin_locked_with_random(channel, identity, old_pin, new_pin, &mut random)
+    change_pin_locked_with_random(
+        channel,
+        identity,
+        old_pin,
+        new_pin,
+        &mut random,
+        before_send,
+    )
 }
 
 pub(crate) fn change_pin_locked_with_random(
@@ -203,6 +211,7 @@ pub(crate) fn change_pin_locked_with_random(
     old_pin: SecretPin,
     new_pin: SecretPin,
     random: &mut dyn RandomSource,
+    before_send: impl FnOnce([u8; 33]) -> bool,
 ) -> Result<(), PinChangeAttemptError> {
     let authentikey_bytes = identity.authentikey();
     if old_pin.matches_bytes(new_pin.as_slice()) {
@@ -266,6 +275,14 @@ pub(crate) fn change_pin_locked_with_random(
         ));
     }
 
+    if let Err(error) = verify_pin_in_channel(channel, &mut secure_channel, random, &old_pin) {
+        secure_channel.close(channel);
+        return Err(PinChangeAttemptError::definite(
+            error,
+            Some(authentikey_bytes),
+        ));
+    }
+
     let payload = match encode_change_pin_data(&old_pin, &new_pin) {
         Ok(payload) => payload,
         Err(error) => {
@@ -287,6 +304,7 @@ pub(crate) fn change_pin_locked_with_random(
         random,
         payload,
         authentikey_bytes,
+        before_send,
     );
     secure_channel.close(channel);
     result
@@ -300,6 +318,7 @@ pub fn change_pin_first_use_v012(
     old_pin: SecretPin,
     new_pin: SecretPin,
     confirmed_first_use_risk: bool,
+    before_send: impl FnOnce([u8; 33]) -> bool,
 ) -> Result<[u8; 33], PinChangeAttemptError> {
     let mut random = SystemRandom;
     change_pin_first_use_v012_with_random(
@@ -308,6 +327,7 @@ pub fn change_pin_first_use_v012(
         new_pin,
         confirmed_first_use_risk,
         &mut random,
+        before_send,
     )
 }
 
@@ -317,6 +337,7 @@ pub(crate) fn change_pin_first_use_v012_with_random(
     new_pin: SecretPin,
     confirmed_first_use_risk: bool,
     random: &mut dyn RandomSource,
+    before_send: impl FnOnce([u8; 33]) -> bool,
 ) -> Result<[u8; 33], PinChangeAttemptError> {
     if !confirmed_first_use_risk {
         drop(old_pin);
@@ -380,32 +401,9 @@ pub(crate) fn change_pin_first_use_v012_with_random(
 
     // Step 1: verify old PIN before exporting or trusting the card's Authentikey, and
     // before constructing the `CHANGE_PIN` APDU that carries the new PIN.
-    let verify_cmd = CommandApdu::new(
-        apdu::CLA_SATOCHIP,
-        apdu::INS_VERIFY_PIN,
-        0,
-        0,
-        old_pin.as_slice(),
-    );
-    match secure_channel.transact_with_random(channel, random, &verify_cmd) {
-        Ok(response) if response.as_slice().is_empty() => {}
-        Ok(_) => {
-            secure_channel.close(channel);
-            drop(old_pin);
-            drop(new_pin);
-            return Err(PinChangeAttemptError::definite(
-                PinChangeError::Satochip(SatochipError::InvalidResponse),
-                None,
-            ));
-        }
-        Err(error) => {
-            drop(old_pin);
-            drop(new_pin);
-            return Err(PinChangeAttemptError::definite(
-                map_pin_protocol_error(error),
-                None,
-            ));
-        }
+    if let Err(error) = verify_pin_in_channel(channel, &mut secure_channel, random, &old_pin) {
+        secure_channel.close(channel);
+        return Err(PinChangeAttemptError::definite(error, None));
     }
 
     // Step 2: export Authentikey via INS 0xAD (works on both seeded and unseeded v0.12)
@@ -463,6 +461,7 @@ pub(crate) fn change_pin_first_use_v012_with_random(
         random,
         payload,
         authentikey_bytes,
+        before_send,
     );
     secure_channel.close(channel);
     result.map(|()| authentikey_bytes)
@@ -519,6 +518,18 @@ pub(crate) fn verify_pin_once_with_random(
         return Err(PinChangeError::PinBlocked);
     }
 
+    let result = verify_pin_in_channel(channel, &mut secure_channel, random, &pin);
+    drop(pin);
+    secure_channel.close(channel);
+    result
+}
+
+fn verify_pin_in_channel(
+    channel: &dyn CardChannel,
+    secure_channel: &mut SecureChannel,
+    random: &mut dyn RandomSource,
+    pin: &SecretPin,
+) -> Result<(), PinChangeError> {
     let verify_cmd = CommandApdu::new(
         apdu::CLA_SATOCHIP,
         apdu::INS_VERIFY_PIN,
@@ -526,10 +537,7 @@ pub(crate) fn verify_pin_once_with_random(
         0,
         pin.as_slice(),
     );
-    let result = secure_channel.transact_with_random(channel, random, &verify_cmd);
-    drop(pin);
-    secure_channel.close(channel);
-    match result {
+    match secure_channel.transact_with_random(channel, random, &verify_cmd) {
         Ok(response) if response.as_slice().is_empty() => Ok(()),
         Ok(_) => Err(PinChangeError::Satochip(SatochipError::InvalidResponse)),
         Err(error) => Err(map_pin_protocol_error(error)),
@@ -542,6 +550,7 @@ fn send_change_pin_once(
     random: &mut dyn RandomSource,
     payload: SecretBuffer,
     authentikey_bytes: [u8; 33],
+    before_send: impl FnOnce([u8; 33]) -> bool,
 ) -> Result<(), PinChangeAttemptError> {
     let command = CommandApdu::new(
         apdu::CLA_SATOCHIP,
@@ -550,6 +559,12 @@ fn send_change_pin_once(
         0,
         payload.as_slice(),
     );
+    if !before_send(authentikey_bytes) {
+        return Err(PinChangeAttemptError::definite(
+            SatochipError::SessionEnded.into(),
+            Some(authentikey_bytes),
+        ));
+    }
     let response = secure_channel.transact_with_random(channel, random, &command);
     drop(payload);
     match response {
@@ -558,12 +573,9 @@ fn send_change_pin_once(
             PinChangeError::Satochip(SatochipError::InvalidResponse),
             authentikey_bytes,
         )),
-        Err(error) if is_uncertain_change_pin_error(error) => Err(
-            PinChangeAttemptError::uncertain(map_pin_protocol_error(error), authentikey_bytes),
-        ),
-        Err(error) => Err(PinChangeAttemptError::definite(
+        Err(error) => Err(PinChangeAttemptError::uncertain(
             map_pin_protocol_error(error),
-            Some(authentikey_bytes),
+            authentikey_bytes,
         )),
     }
 }
@@ -598,18 +610,6 @@ fn classify_pin_card_state(status: &CardStatus) -> Result<InitializationCardStat
         (true, true) => Ok(InitializationCardState::Seeded),
         (false, true) => Err(PinChangeError::Satochip(SatochipError::InvalidResponse)),
     }
-}
-
-fn is_uncertain_change_pin_error(error: ProtocolError) -> bool {
-    matches!(
-        error,
-        ProtocolError::Channel(_)
-            | ProtocolError::InvalidResponse
-            | ProtocolError::InvalidEnvelope
-            | ProtocolError::Counter
-            | ProtocolError::Decryption
-            | ProtocolError::Closed
-    )
 }
 
 fn map_pin_protocol_error(error: ProtocolError) -> PinChangeError {

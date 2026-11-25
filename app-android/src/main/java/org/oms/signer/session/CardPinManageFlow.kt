@@ -1,10 +1,12 @@
 package org.oms.signer.session
 
+import java.util.concurrent.atomic.AtomicReference
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardCredentialAction
 import org.oms.signer.bindings.CardCredentialOutcomeCheck
 import org.oms.signer.bindings.CardCredentialProbe
+import org.oms.signer.bindings.CardCredentialProgress
 import org.oms.signer.bindings.CardCredentialResult
 import org.oms.signer.bindings.CardCredentialSession
 import org.oms.signer.bindings.CardCredentialStep
@@ -15,6 +17,7 @@ import java.security.MessageDigest
 
 internal interface CardPinManagePort : AutoCloseable {
     fun step(): CardCredentialStep
+    fun progress(): CardCredentialProgress
     fun probeCard(channel: CardChannel): CardCredentialProbe
     fun confirmFirstUseRisk(accepted: Boolean): CardCredentialStep
     fun prepareChangePin(oldPin: ByteArray, newPin: ByteArray, confirmNewPin: ByteArray): CardCredentialStep
@@ -22,7 +25,7 @@ internal interface CardPinManagePort : AutoCloseable {
     fun submitOnCard(channel: CardChannel): CardCredentialResult
     fun checkUnknownOutcomeStatus(channel: CardChannel): CardCredentialOutcomeCheck
     fun verifyNewPinOnce(channel: CardChannel, candidatePin: ByteArray): CardCredentialOutcomeCheck
-    fun clearPendingCredentials()
+    fun clearPendingCredentials(): CardCredentialProgress
     fun cancel()
 }
 
@@ -34,6 +37,7 @@ internal class FfiCardPinManagePort(
     private val session = CardCredentialSession(satochipRegistered, keycardRegistered, useTestCa)
 
     override fun step(): CardCredentialStep = session.step()
+    override fun progress(): CardCredentialProgress = session.progress()
 
     override fun probeCard(channel: CardChannel): CardCredentialProbe =
         CardChannelAdapter(channel).use { session.probeCard(it) }
@@ -122,7 +126,10 @@ data class CardPinManageView(
     val unknownCheck: CardCredentialOutcomeCheck? = null,
     val verifyAttempted: Boolean = false,
     val result: CardCredentialResult? = null,
-)
+) {
+    internal fun canVerifyNewPin(): Boolean = !verifyAttempted && probe?.identityPublicKey != null &&
+        unknownCheck?.let { !it.pinBlocked && (it.pinTriesRemaining ?: 0u) > 0u } == true
+}
 
 /**
  * Coordinates cross-family PIN change and Keycard PUK unblock in `:session`.
@@ -146,7 +153,7 @@ class CardPinManageFlow internal constructor(
     private var pendingOldPin: ByteArray? = null
     private var pendingPuk: ByteArray? = null
     private var pendingNewPin: ByteArray? = null
-    private var pendingVerifyPin: ByteArray? = null
+    private val pendingVerifyPin = AtomicReference<ByteArray?>()
     private var pendingUnknownTapMode: PendingUnknownTapMode? = null
     private var firstUseRiskAccepted = false
     private var epoch = 0L
@@ -465,11 +472,10 @@ class CardPinManageFlow internal constructor(
 
     fun startVerifyNewPinEntry() {
         if (!ready() || view.stage != CardPinManageStage.UNKNOWN_OUTCOME) return
-        if (view.verifyAttempted) return
+        if (!view.canVerifyNewPin()) return
         val probe = view.probe ?: return
         if (probe.identityPublicKey == null) return
-        wipeArray(pendingVerifyPin)
-        pendingVerifyPin = null
+        pendingVerifyPin.getAndSet(null)?.fill(0)
         publish(
             view.copy(
                 stage = CardPinManageStage.VERIFY_NEW_PIN_INPUT,
@@ -491,8 +497,7 @@ class CardPinManageFlow internal constructor(
             publish(view.copy(pinRevision = view.pinRevision + 1, notice = "PIN 长度不符合卡片规则，请重新输入。"))
             return false
         }
-        wipeArray(pendingVerifyPin)
-        pendingVerifyPin = bytes.copyOf()
+        pendingVerifyPin.getAndSet(bytes.copyOf())?.fill(0)
         bytes.fill(0)
         pendingUnknownTapMode = PendingUnknownTapMode.VERIFY_NEW_PIN
         taps++
@@ -538,12 +543,11 @@ class CardPinManageFlow internal constructor(
                             TapOutcome.Checked(current.checkUnknownOutcomeStatus(channel))
                         }
                         CardPinManageStage.TAP_VERIFY_NEW_PIN -> {
-                            val candidate = checkNotNull(pendingVerifyPin) { "verify pin missing" }
+                            val verifyPin = checkNotNull(pendingVerifyPin.getAndSet(null))
                             try {
-                                TapOutcome.Verified(current.verifyNewPinOnce(channel, candidate))
+                                TapOutcome.Verified(current.verifyNewPinOnce(channel, verifyPin))
                             } finally {
-                                candidate.fill(0)
-                                pendingVerifyPin = null
+                                verifyPin.fill(0)
                             }
                         }
                         else -> throw IllegalStateException("unexpected stage for tap: $stageAtTap")
@@ -585,26 +589,7 @@ class CardPinManageFlow internal constructor(
                         ),
                     )
                 }
-                is TapOutcome.Submit -> {
-                    val existing = view.probe
-                    val updatedProbe = existing?.copy(
-                        pinBlocked = false,
-                        supportsPukUnblock = false,
-                        pinTriesRemaining = value.result.pinTriesRemaining ?: existing.pinTriesRemaining,
-                        pukTriesRemaining = value.result.pukTriesRemaining ?: existing.pukTriesRemaining,
-                        identityPublicKey = value.result.identityPublicKey ?: existing.identityPublicKey,
-                        identityFingerprint = value.result.identityFingerprint ?: existing.identityFingerprint,
-                    )
-                    publish(
-                        view.copy(
-                            stage = CardPinManageStage.SUCCESS,
-                            waitingForTap = false,
-                            probe = updatedProbe,
-                            result = value.result,
-                            notice = null,
-                        ),
-                    )
-                }
+                is TapOutcome.Submit -> publishCompleted(value.result)
                 is TapOutcome.Checked -> {
                     pendingUnknownTapMode = null
                     val existing = view.probe
@@ -619,7 +604,7 @@ class CardPinManageFlow internal constructor(
                         append(if (value.check.pinBlocked) "已锁定" else "未锁定")
                         value.check.pinTriesRemaining?.let { append("，PIN 剩余 $it 次") }
                         value.check.pukTriesRemaining?.let { append("，PUK 剩余 $it 次") }
-                        append("。如无法确定刚提交的新 PIN 是否生效，可执行一次单次验证。")
+                        append("。此检查无法确认新 PIN 是否生效。")
                     }
                     publish(
                         view.copy(
@@ -633,55 +618,31 @@ class CardPinManageFlow internal constructor(
                 }
                 is TapOutcome.Verified -> {
                     pendingUnknownTapMode = null
-                    val existing = view.probe
-                    val act = view.selectedAction ?: CardCredentialAction.CHANGE_PIN
-                    val res = CardCredentialResult(
-                        model = existing?.model ?: CardModel.SATOCHIP_V0_12,
-                        action = act,
-                        identityPublicKey = existing?.identityPublicKey,
-                        identityFingerprint = existing?.identityFingerprint,
-                        pinTriesRemaining = value.check.pinTriesRemaining,
-                        pukTriesRemaining = value.check.pukTriesRemaining,
-                    )
-                    publish(
-                        view.copy(
-                            stage = CardPinManageStage.SUCCESS,
-                            waitingForTap = false,
-                            verifyAttempted = true,
-                            unknownCheck = value.check,
-                            result = res,
-                            notice = null,
-                        ),
-                    )
+                    val result = checkNotNull(port?.progress()?.result)
+                    publishCompleted(result, value.check)
                 }
             }
         }.onFailure { failure ->
-            val currentPort = port
-            val rustStep = runCatching { currentPort?.step() }.getOrNull()
-            if (stageAtTap == CardPinManageStage.TAP_SUBMIT &&
-                (failure is SessionException.CardPinChangeOutcomeUnknown || rustStep == CardCredentialStep.UNKNOWN_OUTCOME)
+            val progress = runCatching { port?.progress() }.getOrNull()
+            if (progress?.step == CardCredentialStep.UNKNOWN_OUTCOME ||
+                failure is SessionException.CardPinChangeOutcomeUnknown ||
+                stageAtTap == CardPinManageStage.UNKNOWN_OUTCOME ||
+                stageAtTap == CardPinManageStage.TAP_VERIFY_NEW_PIN
             ) {
                 pendingUnknownTapMode = null
                 publish(
                     view.copy(
                         stage = CardPinManageStage.UNKNOWN_OUTCOME,
                         waitingForTap = false,
-                        notice = pinManageError(SessionException.CardPinChangeOutcomeUnknown(), view.probe?.model),
-                    ),
-                )
-                return@onFailure
-            }
-            if (stageAtTap == CardPinManageStage.TAP_VERIFY_NEW_PIN) {
-                pendingUnknownTapMode = null
-                val existing = view.probe
-                val updated = applyFailureToProbe(existing, failure)
-                publish(
-                    view.copy(
-                        stage = CardPinManageStage.UNKNOWN_OUTCOME,
-                        waitingForTap = false,
-                        verifyAttempted = true,
-                        probe = updated,
-                        notice = pinManageError(failure, existing?.model),
+                        verifyAttempted = progress?.verifyAttempted ?: view.verifyAttempted,
+                        unknownCheck = if (stageAtTap == CardPinManageStage.UNKNOWN_OUTCOME) null else view.unknownCheck,
+                        probe = progress?.probe ?: view.probe,
+                        notice = when (stageAtTap) {
+                            CardPinManageStage.TAP_SUBMIT -> null
+                            CardPinManageStage.UNKNOWN_OUTCOME ->
+                                "未能核对卡片状态。请贴回刚才那张卡再检查。"
+                            else -> pinManageError(failure, view.probe?.model)
+                        },
                     ),
                 )
                 return@onFailure
@@ -713,41 +674,17 @@ class CardPinManageFlow internal constructor(
     fun onTapCancelled() {
         host.checkOwner()
         if (closed || (!view.waitingForTap && !inFlight)) return
-        epoch++
-        activeChannel?.close()
-        activeChannel = null
-        clearStagingBuffers()
-        port?.clearPendingCredentials()
-        pendingUnknownTapMode = null
-        taps++
-        val rustStep = runCatching { port?.step() }.getOrNull()
-        val nextStage = when {
-            rustStep == CardCredentialStep.UNKNOWN_OUTCOME ||
-                view.stage == CardPinManageStage.UNKNOWN_OUTCOME ||
-                view.stage == CardPinManageStage.TAP_VERIFY_NEW_PIN -> CardPinManageStage.UNKNOWN_OUTCOME
-            view.stage == CardPinManageStage.TAP_IDENTIFY -> CardPinManageStage.TAP_IDENTIFY
-            else -> CardPinManageStage.CARD_OVERVIEW
-        }
-        val msg = if (nextStage == CardPinManageStage.UNKNOWN_OUTCOME) {
-            "贴卡已取消，结果未知或尚待验证，不会自动重发。请只读检查或进行单次验证。"
-        } else {
-            "贴卡已取消，暂存凭据已安全清零。"
-        }
-        publish(
-            view.copy(
-                stage = nextStage,
-                waitingForTap = false,
-                tapToken = taps,
-                pinRevision = view.pinRevision + 1,
-                notice = msg,
-            ),
-        )
+        interruptPendingCredentials()
     }
 
     /** Returns true if handled locally (stepped back safely), false if caller should exit the flow. */
     fun back(): Boolean {
         host.checkOwner()
-        if (closed || inFlight) return false
+        if (closed) return false
+        if (inFlight || (view.stage == CardPinManageStage.UNKNOWN_OUTCOME && view.waitingForTap)) {
+            onTapCancelled()
+            return true
+        }
         clearStagingBuffers()
         port?.clearPendingCredentials()
         pendingUnknownTapMode = null
@@ -784,9 +721,12 @@ class CardPinManageFlow internal constructor(
                 )
                 true
             }
+            CardPinManageStage.UNKNOWN_OUTCOME -> {
+                publish(view.copy(notice = "请记住这次设置的新 PIN，再选择「退出核对」。"))
+                true
+            }
             CardPinManageStage.TAP_IDENTIFY,
             CardPinManageStage.CARD_OVERVIEW,
-            CardPinManageStage.UNKNOWN_OUTCOME,
             CardPinManageStage.SUCCESS,
             CardPinManageStage.STOPPED -> false
         }
@@ -800,29 +740,39 @@ class CardPinManageFlow internal constructor(
     internal fun clearPendingCredentialsOnBackground() {
         host.checkOwner()
         if (closed) return
+        interruptPendingCredentials()
+    }
+
+    private fun interruptPendingCredentials() {
         epoch++
         activeChannel?.close()
         activeChannel = null
         clearStagingBuffers()
-        port?.clearPendingCredentials()
+        val progress = port?.clearPendingCredentials()
         pendingUnknownTapMode = null
         taps++
-        val nextStage = when (view.stage) {
-            CardPinManageStage.ENTER_OLD_PIN,
-            CardPinManageStage.ENTER_PUK,
-            CardPinManageStage.ENTER_NEW_PIN,
-            CardPinManageStage.CONFIRM_NEW_PIN,
-            CardPinManageStage.TAP_SUBMIT -> CardPinManageStage.CARD_OVERVIEW
-            CardPinManageStage.VERIFY_NEW_PIN_INPUT,
-            CardPinManageStage.TAP_VERIFY_NEW_PIN -> CardPinManageStage.UNKNOWN_OUTCOME
-            else -> view.stage
+        progress?.result?.let {
+            publishCompleted(it)
+            return
         }
-        val clearedInput = nextStage != view.stage || view.waitingForTap
+        val nextStage = when {
+            progress?.step == CardCredentialStep.UNKNOWN_OUTCOME -> CardPinManageStage.UNKNOWN_OUTCOME
+            view.stage == CardPinManageStage.VERIFY_NEW_PIN_INPUT ||
+                view.stage == CardPinManageStage.TAP_VERIFY_NEW_PIN -> CardPinManageStage.UNKNOWN_OUTCOME
+            else -> when (view.stage) {
+                CardPinManageStage.ENTER_OLD_PIN,
+                CardPinManageStage.ENTER_PUK,
+                CardPinManageStage.ENTER_NEW_PIN,
+                CardPinManageStage.CONFIRM_NEW_PIN,
+                CardPinManageStage.TAP_SUBMIT -> CardPinManageStage.CARD_OVERVIEW
+                else -> view.stage
+            }
+        }
         val noticeText = when {
-            nextStage == CardPinManageStage.UNKNOWN_OUTCOME && view.stage != CardPinManageStage.UNKNOWN_OUTCOME ->
-                "应用进入后台或失去焦点，已清除待验证输入，请重新核对状态。"
-            nextStage == CardPinManageStage.CARD_OVERVIEW && view.stage != CardPinManageStage.CARD_OVERVIEW ->
-                "应用进入后台或失去焦点，已清除刚才输入的 PIN / PUK（卡片未被修改）。请重新输入后再提交。"
+            nextStage == view.stage && !view.waitingForTap -> view.notice
+            nextStage == CardPinManageStage.UNKNOWN_OUTCOME -> null
+            progress?.mutationRejected == true -> "卡片拒绝了这次操作。请先查看剩余尝试次数。"
+            nextStage == CardPinManageStage.CARD_OVERVIEW -> "本次未提交 PIN 变更。已清除本次输入。"
             else -> view.notice
         }
         publish(
@@ -831,16 +781,40 @@ class CardPinManageFlow internal constructor(
                 waitingForTap = false,
                 tapToken = taps,
                 pinRevision = view.pinRevision + 1,
-                notice = if (clearedInput) noticeText else view.notice,
+                probe = progress?.probe ?: view.probe,
+                verifyAttempted = progress?.verifyAttempted ?: view.verifyAttempted,
+                unknownCheck = if (view.stage == CardPinManageStage.UNKNOWN_OUTCOME && view.waitingForTap) null else view.unknownCheck,
+                notice = noticeText,
             ),
         )
+    }
+
+    private fun publishCompleted(result: CardCredentialResult, check: CardCredentialOutcomeCheck? = null) {
+        val probe = view.probe?.copy(
+            pinBlocked = false,
+            supportsPukUnblock = false,
+            pinTriesRemaining = result.pinTriesRemaining,
+            pukTriesRemaining = result.pukTriesRemaining,
+            identityPublicKey = result.identityPublicKey,
+            identityFingerprint = result.identityFingerprint,
+        )
+        publish(view.copy(
+            stage = CardPinManageStage.SUCCESS,
+            waitingForTap = false,
+            tapToken = taps,
+            probe = probe,
+            unknownCheck = check ?: view.unknownCheck,
+            verifyAttempted = check != null || view.verifyAttempted,
+            result = result,
+            notice = null,
+        ))
     }
 
     internal fun hasPendingCredentials(): Boolean =
         pendingOldPin != null ||
             pendingPuk != null ||
             pendingNewPin != null ||
-            pendingVerifyPin != null ||
+            pendingVerifyPin.get() != null ||
             runCatching { port?.step() == CardCredentialStep.READY_TO_SUBMIT }.getOrDefault(false)
 
     internal fun close(): CardPinManagePort? {
@@ -875,8 +849,7 @@ class CardPinManageFlow internal constructor(
         pendingPuk = null
         wipeArray(pendingNewPin)
         pendingNewPin = null
-        wipeArray(pendingVerifyPin)
-        pendingVerifyPin = null
+        pendingVerifyPin.getAndSet(null)?.fill(0)
     }
 
     private fun applyFailureToProbe(existing: CardCredentialProbe?, failure: Throwable): CardCredentialProbe? {

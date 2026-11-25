@@ -798,6 +798,8 @@ external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_prepare_unbloc
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_progress(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_step(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardcredentialsession_submit_on_card(
@@ -1274,7 +1276,7 @@ external fun uniffi_oms_ffi_fn_method_cardcredentialsession_cancel(`ptr`: Long,u
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_check_unknown_outcome_status(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_credentials(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Unit
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_confirm_first_use_risk(`ptr`: Long,`accepted`: Byte,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_change_pin(`ptr`: Long,`oldPin`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -1282,6 +1284,8 @@ external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_change_pin(`
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_prepare_unblock_pin(`ptr`: Long,`puk`: RustBuffer.ByValue,`newPin`: RustBuffer.ByValue,`confirmNewPin`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(`ptr`: Long,`channel`: Long,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
+external fun uniffi_oms_ffi_fn_method_cardcredentialsession_progress(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_cardcredentialsession_step(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
@@ -1999,7 +2003,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_check_unknown_outcome_status() != 35463) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_credentials() != 3618) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_clear_pending_credentials() != 33784) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_confirm_first_use_risk() != 35099) {
@@ -2012,6 +2016,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_probe_card() != 51799) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_progress() != 60684) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardcredentialsession_step() != 50430) {
@@ -3389,11 +3396,9 @@ public interface CardCredentialSessionInterface {
     fun `checkUnknownOutcomeStatus`(`channel`: CardChannelAdapter): CardCredentialOutcomeCheck
 
     /**
-     * Tier B background/focus-loss wipe: clears staged credential buffers and cancels
-     * any active NFC tap, returning from `ReadyToSubmit` to `CardReady` while preserving
-     * non-secret session state without ending `:session`.
+     * Clears credentials without discarding the result of a possible card write.
      */
-    fun `clearPendingCredentials`()
+    fun `clearPendingCredentials`(): CardCredentialProgress
 
     /**
      * Confirms or rejects first-use PIN exposure risk on unregistered Satochip v0.12.
@@ -3415,6 +3420,8 @@ public interface CardCredentialSessionInterface {
      * or Keycard (`4.0`), reading remaining credential tries when initialized.
      */
     fun `probeCard`(`channel`: CardChannelAdapter): CardCredentialProbe
+
+    fun `progress`(): CardCredentialProgress
 
     fun `step`(): CardCredentialStep
 
@@ -3576,11 +3583,9 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
 
 
     /**
-     * Tier B background/focus-loss wipe: clears staged credential buffers and cancels
-     * any active NFC tap, returning from `ReadyToSubmit` to `CardReady` while preserving
-     * non-secret session state without ending `:session`.
-     */override fun `clearPendingCredentials`()
-        =
+     * Clears credentials without discarding the result of a possible card write.
+     */override fun `clearPendingCredentials`(): CardCredentialProgress {
+            return FfiConverterTypeCardCredentialProgress.lift(
     callWithHandle {
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_clear_pending_credentials(
@@ -3588,7 +3593,8 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
         _status)
 }
     }
-
+    )
+    }
 
 
 
@@ -3654,6 +3660,19 @@ open class CardCredentialSession: Disposable, AutoCloseable, CardCredentialSessi
     UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_probe_card(
         it,
         FfiConverterTypeCardChannelAdapter.lower(`channel`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `progress`(): CardCredentialProgress {
+            return FfiConverterTypeCardCredentialProgress.lift(
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardcredentialsession_progress(
+        it,
+        _status)
 }
     }
     )
@@ -12659,6 +12678,59 @@ public object FfiConverterTypeCardCredentialProbe: FfiConverterRustBuffer<CardCr
 
 
 
+data class CardCredentialProgress (
+    var `step`: CardCredentialStep
+    ,
+    var `probe`: CardCredentialProbe?
+    ,
+    var `result`: CardCredentialResult?
+    ,
+    var `mutationRejected`: kotlin.Boolean
+    ,
+    var `verifyAttempted`: kotlin.Boolean
+
+){
+
+
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardCredentialProgress: FfiConverterRustBuffer<CardCredentialProgress> {
+    override fun read(buf: ByteBuffer): CardCredentialProgress {
+        return CardCredentialProgress(
+            FfiConverterTypeCardCredentialStep.read(buf),
+            FfiConverterOptionalTypeCardCredentialProbe.read(buf),
+            FfiConverterOptionalTypeCardCredentialResult.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CardCredentialProgress) = (
+            FfiConverterTypeCardCredentialStep.allocationSize(value.`step`) +
+            FfiConverterOptionalTypeCardCredentialProbe.allocationSize(value.`probe`) +
+            FfiConverterOptionalTypeCardCredentialResult.allocationSize(value.`result`) +
+            FfiConverterBoolean.allocationSize(value.`mutationRejected`) +
+            FfiConverterBoolean.allocationSize(value.`verifyAttempted`)
+    )
+
+    override fun write(value: CardCredentialProgress, buf: ByteBuffer) {
+            FfiConverterTypeCardCredentialStep.write(value.`step`, buf)
+            FfiConverterOptionalTypeCardCredentialProbe.write(value.`probe`, buf)
+            FfiConverterOptionalTypeCardCredentialResult.write(value.`result`, buf)
+            FfiConverterBoolean.write(value.`mutationRejected`, buf)
+            FfiConverterBoolean.write(value.`verifyAttempted`, buf)
+    }
+}
+
+
+
 data class CardCredentialResult (
     var `model`: CardModel
     ,
@@ -17712,6 +17784,70 @@ public object FfiConverterOptionalTypeAddressMatch: FfiConverterRustBuffer<Addre
         } else {
             buf.put(1)
             FfiConverterTypeAddressMatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCardCredentialProbe: FfiConverterRustBuffer<CardCredentialProbe?> {
+    override fun read(buf: ByteBuffer): CardCredentialProbe? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardCredentialProbe.read(buf)
+    }
+
+    override fun allocationSize(value: CardCredentialProbe?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardCredentialProbe.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardCredentialProbe?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardCredentialProbe.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeCardCredentialResult: FfiConverterRustBuffer<CardCredentialResult?> {
+    override fun read(buf: ByteBuffer): CardCredentialResult? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCardCredentialResult.read(buf)
+    }
+
+    override fun allocationSize(value: CardCredentialResult?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCardCredentialResult.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CardCredentialResult?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCardCredentialResult.write(value, buf)
         }
     }
 }

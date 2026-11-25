@@ -738,7 +738,9 @@ fn psbt_prevout_conflicts() {
     assert!(p2tr_review.fee_verified());
     assert!(p2tr_review.warnings().is_empty());
 
-    // 3. Two-input P2WPKH: input 0 (owned, no non_witness_utxo) + input 1 (real non_witness_utxo).
+    // 3a. Two owned P2WPKH inputs: alternating missing non_witness_utxo on input 0 or input 1
+    // MUST NOT be treated as proven (regression for OMS-01: owned.len() >= 2 yields a valid
+    // on-chain signature on the non_witness_utxo input even if the witness_utxo-only input lies).
     let prev_tx_1 = Transaction {
         version: Version::TWO,
         lock_time: LockTime::ZERO,
@@ -787,23 +789,81 @@ fn psbt_prevout_conflicts() {
             script_pubkey: ScriptBuf::new_p2wpkh(&WPubkeyHash::hash(b"recipient")),
         }],
     };
-    let mut psbt_one_full = Psbt::from_unsigned_tx(two_tx.clone()).unwrap();
-    psbt_one_full.inputs[0] = Input {
+    let mut psbt_pass_1 = Psbt::from_unsigned_tx(two_tx.clone()).unwrap();
+    psbt_pass_1.inputs[0] = Input {
         witness_utxo: Some(prev_tx_0.output[0].clone()),
         bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(0), 0),
         ..Input::default()
     };
-    psbt_one_full.inputs[1] = Input {
+    psbt_pass_1.inputs[1] = Input {
         non_witness_utxo: Some(prev_tx_1.clone()),
         witness_utxo: Some(prev_tx_1.output[0].clone()),
         bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(1), 1),
         ..Input::default()
     };
-    psbt_one_full.outputs = vec![Output::default()];
-    let sole_missing_review =
-        review_psbt_with_policy(&wpkh_wallet, &psbt_one_full.serialize(), strict)
-            .expect("sole missing owned input is proven");
-    assert!(sole_missing_review.fee_verified());
+    psbt_pass_1.outputs = vec![Output::default()];
+    let pass_1_compat = review_psbt_with_policy(
+        &wpkh_wallet,
+        &psbt_pass_1.serialize(),
+        ReviewPolicy::default(),
+    )
+    .expect("compatible mode allows with unverified warning");
+    assert!(!pass_1_compat.fee_verified());
+    assert_eq!(pass_1_compat.total_spend_sat(), None);
+    assert_eq!(pass_1_compat.fee_percent(), None);
+    assert_eq!(pass_1_compat.warnings(), [Warning::UnverifiedInputAmounts]);
+    assert_eq!(
+        review_psbt_with_policy(&wpkh_wallet, &psbt_pass_1.serialize(), strict)
+            .expect_err("strict rejects two-owned-input tx missing input 0 prevtx"),
+        TransactionRejection::MissingFullPreviousTx { input: 0 }
+    );
+
+    let mut psbt_pass_2 = Psbt::from_unsigned_tx(two_tx.clone()).unwrap();
+    psbt_pass_2.inputs[0] = Input {
+        non_witness_utxo: Some(prev_tx_0.clone()),
+        witness_utxo: Some(prev_tx_0.output[0].clone()),
+        bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(0), 0),
+        ..Input::default()
+    };
+    psbt_pass_2.inputs[1] = Input {
+        witness_utxo: Some(prev_tx_1.output[0].clone()),
+        bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(1), 1),
+        ..Input::default()
+    };
+    psbt_pass_2.outputs = vec![Output::default()];
+    let pass_2_compat = review_psbt_with_policy(
+        &wpkh_wallet,
+        &psbt_pass_2.serialize(),
+        ReviewPolicy::default(),
+    )
+    .expect("compatible mode allows pass 2 with unverified warning");
+    assert!(!pass_2_compat.fee_verified());
+    assert_eq!(pass_2_compat.warnings(), [Warning::UnverifiedInputAmounts]);
+    assert_eq!(
+        review_psbt_with_policy(&wpkh_wallet, &psbt_pass_2.serialize(), strict)
+            .expect_err("strict rejects two-owned-input tx missing input 1 prevtx"),
+        TransactionRejection::MissingFullPreviousTx { input: 1 }
+    );
+
+    // 3b. Positive case: ONLY 1 input is owned (input 0, witness_utxo only) while foreign input 1
+    // carries a real non_witness_utxo -> cryptographically proven (owned.len() == 1 && sole == 0).
+    let mut psbt_single_owned_missing = Psbt::from_unsigned_tx(two_tx.clone()).unwrap();
+    psbt_single_owned_missing.inputs[0] = Input {
+        witness_utxo: Some(prev_tx_0.output[0].clone()),
+        bip32_derivation: common::claim(&wpkh_wallet, common::chain_of(0), 0),
+        ..Input::default()
+    };
+    psbt_single_owned_missing.inputs[1] = Input {
+        non_witness_utxo: Some(prev_tx_1.clone()),
+        witness_utxo: Some(prev_tx_1.output[0].clone()),
+        ..Input::default()
+    };
+    psbt_single_owned_missing.outputs = vec![Output::default()];
+    let sole_owned_review =
+        review_psbt_with_policy(&wpkh_wallet, &psbt_single_owned_missing.serialize(), strict)
+            .expect("single owned input with all foreign inputs carrying prevtx is proven");
+    assert!(sole_owned_review.fee_verified());
+    assert_eq!(sole_owned_review.warnings(), [Warning::ForeignInputs(1)]);
 
     // 4. If the sole missing non_witness_utxo input is FOREIGN (not signed by us), it is unverified.
     let mut psbt_foreign_missing = Psbt::from_unsigned_tx(two_tx).unwrap();
@@ -836,7 +896,7 @@ fn psbt_prevout_conflicts() {
     );
 
     // 5. Verified multi-input tx allows identical re-import in SessionTxGuard, but rejects amount mismatch.
-    let mut psbt_both_full = psbt_one_full;
+    let mut psbt_both_full = psbt_pass_1;
     psbt_both_full.inputs[0].non_witness_utxo = Some(prev_tx_0);
     let verified_bytes = psbt_both_full.serialize();
     let mut guard = SessionTxGuard::new();

@@ -7,6 +7,7 @@ import org.oms.signer.bindings.CardChannelException
 import org.oms.signer.bindings.CardCredentialAction
 import org.oms.signer.bindings.CardCredentialOutcomeCheck
 import org.oms.signer.bindings.CardCredentialProbe
+import org.oms.signer.bindings.CardCredentialProgress
 import org.oms.signer.bindings.CardCredentialResult
 import org.oms.signer.bindings.CardCredentialStep
 import org.oms.signer.bindings.CardModel
@@ -45,11 +46,16 @@ private class ScriptPinManagePort(
     var submitCount = 0
     var verifyCount = 0
     var failPrepareWith: SessionException? = null
+    private var currentProbe: CardCredentialProbe? = null
+    private var completed: CardCredentialResult? = null
 
     override fun step(): CardCredentialStep = currentStep
 
+    override fun progress() = CardCredentialProgress(currentStep, currentProbe, completed, false, verifyCount > 0)
+
     override fun probeCard(channel: CardChannel): CardCredentialProbe {
         val probe = onProbe()
+        currentProbe = probe
         currentStep = if (probe.initialized && !probe.pinBlocked && probe.requiresFirstUseRiskConfirmation) {
             CardCredentialStep.CONFIRM_FIRST_USE_RISK
         } else {
@@ -86,6 +92,7 @@ private class ScriptPinManagePort(
         val action = stagedAction ?: CardCredentialAction.CHANGE_PIN
         return try {
             val res = onSubmit(action)
+            completed = res
             currentStep = CardCredentialStep.COMPLETED
             res
         } catch (err: SessionException.CardPinChangeOutcomeUnknown) {
@@ -104,16 +111,22 @@ private class ScriptPinManagePort(
         verifyCount++
         if (verifyCount > 1) throw SessionException.InvalidState()
         val res = onVerifyOnce(candidatePin)
+        val probe = checkNotNull(currentProbe)
+        completed = CardCredentialResult(
+            probe.model, checkNotNull(stagedAction), probe.identityPublicKey, probe.identityFingerprint,
+            res.pinTriesRemaining, res.pukTriesRemaining,
+        )
         currentStep = CardCredentialStep.COMPLETED
         return res
     }
 
-    override fun clearPendingCredentials() {
+    override fun clearPendingCredentials(): CardCredentialProgress {
         clearedCount++
-        stagedAction = null
         if (currentStep == CardCredentialStep.READY_TO_SUBMIT) {
+            stagedAction = null
             currentStep = CardCredentialStep.CARD_READY
         }
+        return progress()
     }
 
     override fun cancel() {
@@ -124,13 +137,15 @@ private class ScriptPinManagePort(
     override fun close() = Unit
 }
 
-private fun testHost(publish: (CardPinManageView) -> Unit = {}): CardPinManageHost = object : CardPinManageHost {
+private fun testHost(beforeDone: () -> Unit = {}): CardPinManageHost = object : CardPinManageHost {
     override fun checkOwner() = Unit
     override fun available(): Boolean = true
     override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
-        done(runCatching(work))
+        val result = runCatching(work)
+        beforeDone()
+        done(result)
     }
-    override fun publish(view: CardPinManageView) = publish(view)
+    override fun publish(view: CardPinManageView) = Unit
 }
 
 private fun satochipRules() = CardPinRules(4u, 16u, digitsOnly = false, pukLen = null)
@@ -236,7 +251,10 @@ fun main() {
     // 4. Keycard PIN blocked: PUK unblock rejects new_pin == puk[..6], enters UnknownOutcome on loss,
     //    never retries automatically, allows read-only check & one single verify.
     run {
-        val port = ScriptPinManagePort(
+        lateinit var flow: CardPinManageFlow
+        lateinit var port: ScriptPinManagePort
+        var failCheck = true
+        port = ScriptPinManagePort(
             onProbe = {
                 CardCredentialProbe(
                     model = CardModel.KEYCARD4,
@@ -254,9 +272,18 @@ fun main() {
                     pinRules = keycardRules(),
                 )
             },
-            onSubmit = { throw SessionException.CardPinChangeOutcomeUnknown() },
+            onSubmit = {
+                port.currentStep = CardCredentialStep.UNKNOWN_OUTCOME
+                flow.clearPendingCredentialsOnBackground()
+                check(flow.view.stage == CardPinManageStage.UNKNOWN_OUTCOME)
+                throw SessionException.CardPinChangeOutcomeUnknown()
+            },
+            onCheckUnknown = {
+                if (failCheck) throw SessionException.InvalidCardIdentity()
+                CardCredentialOutcomeCheck(false, 3u, 5u, false)
+            },
         )
-        val flow = CardPinManageFlow(
+        flow = CardPinManageFlow(
             readRegistry = {
                 CardPinRegistrySnapshot(
                     listOf(CardIdentityRecord(ByteArray(33) { 2 }, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4, "我的主卡")),
@@ -281,6 +308,13 @@ fun main() {
         flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
         check(flow.view.stage == CardPinManageStage.UNKNOWN_OUTCOME)
         check(!flow.view.waitingForTap)
+        flow.startVerifyNewPinEntry()
+        check(flow.view.stage == CardPinManageStage.UNKNOWN_OUTCOME)
+
+        flow.startUnknownCheckTap()
+        flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
+        check(flow.view.stage == CardPinManageStage.UNKNOWN_OUTCOME && flow.view.unknownCheck == null)
+        failCheck = false
 
         // Read-only check
         flow.startUnknownCheckTap()
@@ -301,6 +335,8 @@ fun main() {
 
     // 5. Tier B background wipe in CardPinManageFlow clears pending Kotlin & Rust state and returns to CARD_OVERVIEW.
     run {
+        lateinit var flow: CardPinManageFlow
+        var interruptBeforeCallback = false
         val port = ScriptPinManagePort(
             onProbe = {
                 CardCredentialProbe(
@@ -320,9 +356,14 @@ fun main() {
                 )
             },
         )
-        val flow = CardPinManageFlow(
+        flow = CardPinManageFlow(
             readRegistry = { CardPinRegistrySnapshot(emptyList()) },
-            host = testHost(),
+            host = testHost {
+                if (interruptBeforeCallback) {
+                    flow.onTapCancelled()
+                    check(flow.view.stage == CardPinManageStage.SUCCESS)
+                }
+            },
             create = { _, _ -> port },
         )
         flow.start()
@@ -339,6 +380,16 @@ fun main() {
         check(flow.view.stage == CardPinManageStage.CARD_OVERVIEW)
         check(!flow.view.waitingForTap)
         check(flow.view.pinRevision > revBefore)
+        check(flow.view.notice?.contains("本次未提交") == true)
+
+        flow.startChangePin()
+        flow.submitOldPin("123456".toByteArray())
+        flow.submitNewPin("654321".toByteArray())
+        check(flow.submitConfirmNewPin("654321".toByteArray()))
+        interruptBeforeCallback = true
+        flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
+        check(flow.view.stage == CardPinManageStage.SUCCESS)
+        check(port.submitCount == 1)
         flow.close()
     }
 

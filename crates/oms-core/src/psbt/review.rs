@@ -749,7 +749,7 @@ pub(crate) fn review(
     let unverified_amounts = !taproot_committed
         && match missing_prevtx.as_slice() {
             [] => false,
-            [sole] => !owned.iter().any(|item| item.input == *sole),
+            [sole] => !(owned.len() == 1 && owned[0].input == *sole),
             _ => true,
         };
     if unverified_amounts && policy.require_non_witness_utxo {

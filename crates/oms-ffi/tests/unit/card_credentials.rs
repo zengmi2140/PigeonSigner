@@ -14,11 +14,17 @@ struct Traffic {
 struct ScriptedChannel {
     traffic: Arc<Mutex<Traffic>>,
     replies: Mutex<VecDeque<Result<Vec<u8>, CardChannelError>>>,
+    on_command: Box<dyn Fn(usize) + Send + Sync>,
 }
 
 impl CardChannel for ScriptedChannel {
     fn transmit(&self, apdu: Vec<u8>) -> Result<Vec<u8>, CardChannelError> {
-        self.traffic.lock().unwrap().commands.push(apdu);
+        let count = {
+            let mut traffic = self.traffic.lock().unwrap();
+            traffic.commands.push(apdu);
+            traffic.commands.len()
+        };
+        (self.on_command)(count);
         self.replies
             .lock()
             .unwrap()
@@ -42,14 +48,88 @@ impl CardChannel for ScriptedChannel {
 fn channel(
     replies: Vec<Result<Vec<u8>, CardChannelError>>,
 ) -> (Arc<CardChannelAdapter>, Arc<Mutex<Traffic>>) {
+    channel_with_callback(replies, |_| {})
+}
+
+fn channel_with_callback(
+    replies: Vec<Result<Vec<u8>, CardChannelError>>,
+    on_command: impl Fn(usize) + Send + Sync + 'static,
+) -> (Arc<CardChannelAdapter>, Arc<Mutex<Traffic>>) {
     let traffic = Arc::new(Mutex::new(Traffic::default()));
     (
         CardChannelAdapter::new(Box::new(ScriptedChannel {
             traffic: traffic.clone(),
             replies: Mutex::new(replies.into()),
+            on_command: Box::new(on_command),
         })),
         traffic,
     )
+}
+
+#[test]
+fn cancelling_a_dispatched_pin_change_preserves_the_unknown_outcome() {
+    let (handshake, identity) = satochip_016_handshake();
+    let session = CardCredentialSession::new(
+        vec![SatochipRegistration {
+            model: CardModel::SatochipV0_16,
+            identity_public_key: identity,
+        }],
+        vec![],
+        false,
+    )
+    .unwrap();
+    let (probe, _) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(handshake.clone(), 0x9000),
+    ]);
+    session.probe_card(probe).unwrap();
+    session
+        .prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec())
+        .unwrap();
+
+    let interrupted = session.clone();
+    let (before_write, traffic) = channel_with_callback(
+        vec![
+            with_sw(satochip_016_seeded_status(), 0x9000),
+            with_sw(handshake.clone(), 0x9000),
+            with_sw(Vec::new(), 0x9000),
+        ],
+        move |count| {
+            if count == 3 {
+                interrupted.clear_pending_credentials();
+            }
+        },
+    );
+    assert_eq!(
+        session.submit_on_card(before_write),
+        Err(SessionError::SessionEnded)
+    );
+    assert_eq!(traffic.lock().unwrap().commands.len(), 3);
+    assert_eq!(session.step(), CardCredentialStep::CardReady);
+    session
+        .prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec())
+        .unwrap();
+
+    let interrupted = session.clone();
+    let (submit, traffic) = channel_with_callback(
+        vec![
+            with_sw(satochip_016_seeded_status(), 0x9000),
+            with_sw(handshake, 0x9000),
+            with_sw(Vec::new(), 0x9000),
+            with_sw(Vec::new(), 0x9000),
+        ],
+        move |count| {
+            if count == 4 {
+                interrupted.clear_pending_credentials();
+            }
+        },
+    );
+    assert_eq!(
+        session.submit_on_card(submit),
+        Err(SessionError::SessionEnded)
+    );
+    assert_eq!(traffic.lock().unwrap().commands.len(), 4);
+    assert_eq!(session.step(), CardCredentialStep::UnknownOutcome);
 }
 
 fn unhex(value: &str) -> Vec<u8> {
@@ -315,7 +395,31 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
         Err(SessionError::InvalidCardIdentity)
     );
     assert_eq!(session.step(), CardCredentialStep::CardReady);
+    assert!(!session.progress().mutation_rejected);
     assert_eq!(tap2_foreign_traffic.lock().unwrap().commands.len(), 2);
+
+    // Wrong old PIN during VERIFY_PIN marks mutation_rejected and updates remaining tries.
+    assert_eq!(
+        session.prepare_change_pin(b"123456".to_vec(), b"654321".to_vec(), b"654321".to_vec()),
+        Ok(CardCredentialStep::ReadyToSubmit)
+    );
+    let (tap2_wrong_old, tap2_wrong_old_traffic) = channel(vec![
+        with_sw(satochip_016_seeded_status(), 0x9000),
+        with_sw(hs_016.clone(), 0x9000),
+        with_sw(Vec::new(), 0x63C4),
+    ]);
+    assert_eq!(
+        session.submit_on_card(tap2_wrong_old),
+        Err(SessionError::CardWrongPin { remaining: 4 })
+    );
+    let wrong_old_progress = session.progress();
+    assert_eq!(wrong_old_progress.step, CardCredentialStep::CardReady);
+    assert!(wrong_old_progress.mutation_rejected);
+    assert_eq!(
+        wrong_old_progress.probe.unwrap().pin_tries_remaining,
+        Some(4)
+    );
+    assert_eq!(tap2_wrong_old_traffic.lock().unwrap().commands.len(), 3);
 
     // Tap 2 timeout on the real card after CHANGE_PIN enters UnknownOutcome and forbids re-submit.
     assert_eq!(
@@ -325,6 +429,7 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
     let (tap2_timeout, tap2_timeout_traffic) = channel(vec![
         with_sw(satochip_016_seeded_status(), 0x9000),
         with_sw(hs_016.clone(), 0x9000),
+        with_sw(Vec::new(), 0x9000),
         Err(CardChannelError::Timeout),
     ]);
     assert_eq!(
@@ -332,7 +437,13 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
         Err(SessionError::CardPinChangeOutcomeUnknown)
     );
     assert_eq!(session.step(), CardCredentialStep::UnknownOutcome);
-    assert_eq!(tap2_timeout_traffic.lock().unwrap().commands.len(), 3);
+    assert_eq!(tap2_timeout_traffic.lock().unwrap().commands.len(), 4);
+    let (early_verify, traffic) = channel(vec![]);
+    assert_eq!(
+        session.verify_new_pin_once(early_verify, b"654321".to_vec()),
+        Err(SessionError::InvalidState)
+    );
+    assert!(traffic.lock().unwrap().commands.is_empty());
 
     // Re-submit is refused without touching NFC.
     let (resubmit_tap, resubmit_traffic) = channel(vec![]);
@@ -364,6 +475,12 @@ fn satochip_unknown_outcome_blocks_resubmit_and_allows_check_and_single_verify()
         .unwrap();
     assert!(verified.pin_verified);
     assert_eq!(session.step(), CardCredentialStep::Completed);
+    let progress = session.clear_pending_credentials();
+    assert_eq!(progress.step, CardCredentialStep::Completed);
+    assert_eq!(
+        progress.result.unwrap().action,
+        CardCredentialAction::ChangePin
+    );
 }
 
 #[test]

@@ -2,8 +2,8 @@
 use bitcoin::Psbt;
 use miniscript::descriptor::checksum::desc_checksum;
 use oms_core::{
-    AccountType, Chain, CurrentWallet, Flow, FlowState, Network, Rejection, TransactionRejection,
-    WalletError, read_master_fingerprint,
+    AccountType, Chain, CurrentWallet, Flow, FlowState, Network, Rejection, ReviewPolicy,
+    TransactionRejection, WalletError, Warning, read_master_fingerprint, review_psbt_with_policy,
 };
 use oms_signer_api::CancellationToken;
 use oms_signer_seed_testing::TestSeedSigner;
@@ -680,6 +680,59 @@ fn accepts_and_validates_ur_crypto_output_multisig_policies() {
             assert_eq!(
                 wallet.address(Chain::Receive, 0).expect("addr").to_string(),
                 case["receive"][0].as_str().expect("addr")
+            );
+        }
+    }
+}
+
+#[test]
+fn multisig_two_owned_inputs_with_single_missing_prevtx_never_claim_verified_fee() {
+    let signer = TestSeedSigner::new();
+    let strict = ReviewPolicy {
+        allow_unverified_multisig: false,
+        require_non_witness_utxo: true,
+    };
+    for case in cases() {
+        let kind = text(&case, "type");
+        if !matches!(kind, "p2wsh" | "p2sh-p2wsh") {
+            continue;
+        }
+        let mut wallet = local_account(&case, &signer, Network::Regtest);
+        let preview = wallet.preview_multisig(text(&case, "policy")).unwrap();
+        wallet.confirm_multisig(&preview).unwrap();
+
+        let base: Psbt = text(&case, "psbt").parse().unwrap();
+        assert!(base.inputs.len() >= 2);
+
+        // Ensure all inputs start with witness_utxo + non_witness_utxo so removing one leaves a
+        // valid SegWit v0 input missing only non_witness_utxo.
+        let mut full = base.clone();
+        for (i, inp) in full.inputs.iter_mut().enumerate() {
+            if inp.witness_utxo.is_none() {
+                let prev = inp.non_witness_utxo.as_ref().expect("core fixture prevtx");
+                let vout = full.unsigned_tx.input[i].previous_output.vout as usize;
+                inp.witness_utxo = Some(prev.output[vout].clone());
+            }
+        }
+        let full_review =
+            review_psbt_with_policy(&wallet, &full.serialize(), strict).expect("all full ok");
+        assert_eq!(full_review.signed_inputs(), [0, 1]);
+        assert!(full_review.fee_verified());
+
+        for missing_idx in 0..full.inputs.len() {
+            let mut partial = full.clone();
+            partial.inputs[missing_idx].non_witness_utxo = None;
+            let compat =
+                review_psbt_with_policy(&wallet, &partial.serialize(), ReviewPolicy::default())
+                    .expect("compatible allows with unverified warning");
+            assert!(!compat.fee_verified());
+            assert!(compat.warnings().contains(&Warning::UnverifiedInputAmounts));
+            assert_eq!(
+                review_psbt_with_policy(&wallet, &partial.serialize(), strict)
+                    .expect_err("strict rejects single missing prevtx on multi-owned multisig"),
+                TransactionRejection::MissingFullPreviousTx {
+                    input: missing_idx as u32
+                }
             );
         }
     }

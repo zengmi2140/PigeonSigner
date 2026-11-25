@@ -300,9 +300,7 @@ internal fun CardPinManageScreen(
         }
 
         CardPinManageStage.UNKNOWN_OUTCOME -> {
-            val check = view.unknownCheck
-            val blockedConfirmed = check?.pinBlocked == true || probe?.pinBlocked == true
-            val canVerify = !view.verifyAttempted && !blockedConfirmed && probe?.identityPublicKey != null
+            val canVerify = view.canVerifyNewPin()
             Page(
                 centerBody = view.waitingForTap,
                 foot = {
@@ -313,7 +311,7 @@ internal fun CardPinManageScreen(
                         if (canVerify) {
                             Ghost("用新 PIN 单次验证", enabled = enabled, onClick = flow::startVerifyNewPinEntry)
                         }
-                        Quiet("退出", enabled = !state.busy, onClick = session::leaveCardPinManage)
+                        Quiet("退出核对", enabled = !state.busy, onClick = session::leaveCardPinManage)
                     }
                 },
             ) {
@@ -325,9 +323,12 @@ internal fun CardPinManageScreen(
                         animate = state.foreground && !state.endConfirmation,
                     )
                 } else {
-                    Title("写入结果未知")
-                    Sub("提交指令发出后连接中断，系统已禁止自动重发，避免误耗卡片尝试次数。")
-                    HintCard("请先执行「只读检查卡片状态」确认卡片是否锁定；若尚未锁定，可用刚设置的新 PIN 执行一次单次验证。", kind = HintKind.WARNING)
+                    Title("卡片结果待核对")
+                    Sub("新 PIN 可能已经生效。请记住这次设置的新 PIN，贴回同一张卡检查。")
+                    HintCard("只读检查不消耗尝试次数。请勿反复尝试旧 PIN。", kind = HintKind.WARNING)
+                    if (canVerify) {
+                        Sub("如需确认新 PIN 是否生效，可以手动验证一次。输错可能消耗一次尝试机会。")
+                    }
                     view.notice?.let { HintCard(it, kind = HintKind.INFO) }
                     if (view.verifyAttempted) {
                         HintCard("已执行过单次新 PIN 验证，本次操作不允许继续在此页反复猜解。", kind = HintKind.INFO)

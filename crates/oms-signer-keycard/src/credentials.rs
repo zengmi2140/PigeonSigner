@@ -261,12 +261,12 @@ impl CredentialMutationError {
     }
 
     fn from_mutation_send(error: KeycardError) -> Self {
-        let uncertain_outcome = matches!(
+        let uncertain_outcome = !matches!(
             error,
-            KeycardError::Channel(_)
-                | KeycardError::InvalidResponse
-                | KeycardError::SecureChannelClosed
-                | KeycardError::SessionEnded
+            KeycardError::PinBlocked
+                | KeycardError::PinNotBlocked
+                | KeycardError::WrongPuk { .. }
+                | KeycardError::PukBlocked
         );
         Self {
             error,
@@ -321,14 +321,14 @@ pub(crate) fn change_pin_once_with_random(
     if status.pin_tries() == 0 {
         return Err(CredentialMutationError::definite(KeycardError::PinBlocked));
     }
+    session
+        .verify_pin(old_pin)
+        .map_err(CredentialMutationError::definite)?;
     if !before_send() {
         return Err(CredentialMutationError::definite(
             KeycardError::SessionEnded,
         ));
     }
-    session
-        .verify_pin(old_pin)
-        .map_err(CredentialMutationError::definite)?;
     session
         .change_user_pin(new_pin)
         .map_err(CredentialMutationError::from_mutation_send)
@@ -395,4 +395,25 @@ pub(crate) fn unblock_pin_once_with_random(
     session
         .unblock_pin(puk, new_pin)
         .map_err(CredentialMutationError::from_mutation_send)
+}
+
+#[cfg(test)]
+mod mutation_response_tests {
+    use super::*;
+
+    #[test]
+    fn only_documented_authenticated_rejections_are_definitive_after_submission() {
+        assert!(
+            CredentialMutationError::from_mutation_send(KeycardError::AuthenticationFailed)
+                .uncertain_outcome
+        );
+        assert!(
+            CredentialMutationError::from_mutation_send(KeycardError::OuterStatus(0x6F00))
+                .uncertain_outcome
+        );
+        assert!(
+            !CredentialMutationError::from_mutation_send(KeycardError::WrongPuk { remaining: 4 })
+                .uncertain_outcome
+        );
+    }
 }

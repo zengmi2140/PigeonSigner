@@ -94,6 +94,15 @@ pub struct CardCredentialResult {
     pub puk_tries_remaining: Option<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CardCredentialProgress {
+    pub step: CardCredentialStep,
+    pub probe: Option<CardCredentialProbe>,
+    pub result: Option<CardCredentialResult>,
+    pub mutation_rejected: bool,
+    pub verify_attempted: bool,
+}
+
 struct SessionInner {
     step: CardCredentialStep,
     probe: Option<CardCredentialProbe>,
@@ -103,7 +112,10 @@ struct SessionInner {
     secrets: CardCredentialSecrets,
     in_flight: Option<Arc<CardChannelAdapter>>,
     operation_seq: u64,
-    unknown_action: Option<CardCredentialAction>,
+    mutation_action: Option<CardCredentialAction>,
+    result: Option<CardCredentialResult>,
+    mutation_rejected: bool,
+    unknown_check_passed: bool,
     unknown_verify_used: bool,
 }
 
@@ -141,7 +153,10 @@ impl CardCredentialSession {
                 secrets: CardCredentialSecrets::default(),
                 in_flight: None,
                 operation_seq: 0,
-                unknown_action: None,
+                mutation_action: None,
+                result: None,
+                mutation_rejected: false,
+                unknown_check_passed: false,
                 unknown_verify_used: false,
             }),
         }))
@@ -149,6 +164,10 @@ impl CardCredentialSession {
 
     pub fn step(&self) -> CardCredentialStep {
         self.lock_inner().step
+    }
+
+    pub fn progress(&self) -> CardCredentialProgress {
+        self.lock_inner().progress()
     }
 
     /// Zero-PIN first-tap cross-family probe identifying Satochip (`0.12` / `0.16`)
@@ -187,7 +206,7 @@ impl CardCredentialSession {
         inner.locked_identity = locked_identity;
         inner.first_use_risk_confirmed = false;
         inner.action = None;
-        inner.unknown_action = None;
+        inner.mutation_action = None;
         inner.unknown_verify_used = false;
         inner.step = next_step;
         Ok(probe)
@@ -257,6 +276,7 @@ impl CardCredentialSession {
         )?;
 
         inner.secrets.set_change_pin(old_pin, new_pin);
+        inner.mutation_rejected = false;
         inner.action = Some(CardCredentialAction::ChangePin);
         inner.step = CardCredentialStep::ReadyToSubmit;
         Ok(inner.step)
@@ -316,6 +336,7 @@ impl CardCredentialSession {
         }
 
         inner.secrets.set_unblock_pin(puk, new_pin);
+        inner.mutation_rejected = false;
         inner.action = Some(CardCredentialAction::UnblockPin);
         inner.step = CardCredentialStep::ReadyToSubmit;
         Ok(inner.step)
@@ -392,38 +413,14 @@ impl CardCredentialSession {
         let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         match outcome {
-            Ok(bound_key) => {
-                if let Some(key) = bound_key {
-                    bind_identity_to_inner(&mut inner, key);
-                }
-                if let Some(probe) = inner.probe.as_mut() {
-                    apply_completed_probe_state(
-                        probe,
-                        model,
-                        action == CardCredentialAction::UnblockPin,
-                    );
-                }
-                inner.step = CardCredentialStep::Completed;
-                let probe = inner.probe.as_ref().expect("probe present");
-                Ok(CardCredentialResult {
-                    model: probe.model,
-                    action,
-                    identity_public_key: probe.identity_public_key.clone(),
-                    identity_fingerprint: probe.identity_fingerprint.clone(),
-                    pin_tries_remaining: probe.pin_tries_remaining,
-                    puk_tries_remaining: probe.puk_tries_remaining,
-                })
-            }
-            Err(SubmitFailure::Uncertain { newly_bound_key }) => {
-                if let Some(key) = newly_bound_key {
-                    bind_identity_to_inner(&mut inner, key);
-                }
-                inner.unknown_action = Some(action);
-                inner.unknown_verify_used = false;
+            Ok(()) => Ok(inner.complete(action)),
+            Err(SubmitFailure::Uncertain) => {
                 inner.step = CardCredentialStep::UnknownOutcome;
                 Err(SessionError::CardPinChangeOutcomeUnknown)
             }
             Err(SubmitFailure::Definite(error)) => {
+                inner.mutation_rejected =
+                    inner.mutation_action.take().is_some() || is_card_credential_rejection(&error);
                 apply_definite_error_to_probe(inner.probe.as_mut(), &error);
                 inner.step = CardCredentialStep::CardReady;
                 Err(error)
@@ -445,22 +442,27 @@ impl CardCredentialSession {
                     SessionError::InvalidState,
                 ));
             }
-            let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
+            let (Some(model), Some(locked_identity)) =
+                (inner.probe.as_ref().map(|p| p.model), inner.locked_identity)
+            else {
                 return Err(reject_with_channel(
                     inner,
                     channel.as_ref(),
                     SessionError::InvalidState,
                 ));
             };
+            inner.unknown_check_passed = false;
             inner.operation_seq += 1;
             inner.in_flight = Some(channel.clone());
-            (inner.operation_seq, model, inner.locked_identity)
+            (inner.operation_seq, model, locked_identity)
         };
 
         let result = self.read_status_on_channel(&channel, model, locked_identity);
         let mut inner = self.finish_channel_op(op_seq, &channel)?;
 
         let check = result?;
+        inner.unknown_check_passed =
+            !check.pin_blocked && check.pin_tries_remaining.is_some_and(|tries| tries > 0);
         if let Some(probe) = inner.probe.as_mut() {
             probe.pin_blocked = check.pin_blocked;
             probe.pin_tries_remaining = check.pin_tries_remaining;
@@ -480,10 +482,11 @@ impl CardCredentialSession {
         candidate_pin: Vec<u8>,
     ) -> Result<CardCredentialOutcomeCheck, SessionError> {
         let candidate_pin = Zeroizing::new(candidate_pin);
-        let (op_seq, model, locked_identity) = {
+        let (op_seq, model, locked_identity, action) = {
             let mut inner = self.lock_inner();
             if inner.step != CardCredentialStep::UnknownOutcome
                 || inner.in_flight.is_some()
+                || !inner.unknown_check_passed
                 || inner.unknown_verify_used
             {
                 return Err(reject_with_channel(
@@ -492,7 +495,9 @@ impl CardCredentialSession {
                     SessionError::InvalidState,
                 ));
             }
-            let Some(model) = inner.probe.as_ref().map(|p| p.model) else {
+            let (Some(model), Some(action)) =
+                (inner.probe.as_ref().map(|p| p.model), inner.mutation_action)
+            else {
                 return Err(reject_with_channel(
                     inner,
                     channel.as_ref(),
@@ -502,7 +507,7 @@ impl CardCredentialSession {
             inner.unknown_verify_used = true;
             inner.operation_seq += 1;
             inner.in_flight = Some(channel.clone());
-            (inner.operation_seq, model, inner.locked_identity)
+            (inner.operation_seq, model, inner.locked_identity, action)
         };
 
         let result =
@@ -511,19 +516,13 @@ impl CardCredentialSession {
 
         match result {
             Ok(()) => {
-                let was_unblock = inner.unknown_action == Some(CardCredentialAction::UnblockPin);
-                if let Some(probe) = inner.probe.as_mut() {
-                    apply_completed_probe_state(probe, model, was_unblock);
-                }
-                let probe = inner.probe.as_ref().expect("probe present");
-                let check = CardCredentialOutcomeCheck {
+                let result = inner.complete(action);
+                Ok(CardCredentialOutcomeCheck {
                     pin_blocked: false,
-                    pin_tries_remaining: probe.pin_tries_remaining,
-                    puk_tries_remaining: probe.puk_tries_remaining,
+                    pin_tries_remaining: result.pin_tries_remaining,
+                    puk_tries_remaining: result.puk_tries_remaining,
                     pin_verified: true,
-                };
-                inner.step = CardCredentialStep::Completed;
-                Ok(check)
+                })
             }
             Err(error) => {
                 apply_definite_error_to_probe(inner.probe.as_mut(), &error);
@@ -532,23 +531,26 @@ impl CardCredentialSession {
         }
     }
 
-    /// Tier B background/focus-loss wipe: clears staged credential buffers and cancels
-    /// any active NFC tap, returning from `ReadyToSubmit` to `CardReady` while preserving
-    /// non-secret session state without ending `:session`.
-    pub fn clear_pending_credentials(&self) {
-        let active = {
+    /// Clears credentials without discarding the result of a possible card write.
+    pub fn clear_pending_credentials(&self) -> CardCredentialProgress {
+        let (active, progress) = {
             let mut inner = self.lock_inner();
             inner.secrets.clear();
             inner.action = None;
             if inner.step == CardCredentialStep::ReadyToSubmit {
-                inner.step = CardCredentialStep::CardReady;
+                inner.step = if inner.mutation_action.is_some() {
+                    CardCredentialStep::UnknownOutcome
+                } else {
+                    CardCredentialStep::CardReady
+                };
             }
             inner.operation_seq += 1;
-            inner.in_flight.take()
+            (inner.in_flight.take(), inner.progress())
         };
         if let Some(channel) = active {
             CardChannel::close(channel.as_ref());
         }
+        progress
     }
 
     /// Ends the session permanently, wiping secrets and closing any open channel.
@@ -557,6 +559,8 @@ impl CardCredentialSession {
             let mut inner = self.lock_inner();
             inner.secrets.clear();
             inner.action = None;
+            inner.mutation_action = None;
+            inner.result = None;
             inner.step = CardCredentialStep::Ended;
             inner.operation_seq += 1;
             inner.in_flight.take()
@@ -579,8 +583,41 @@ impl Drop for CardCredentialSession {
 }
 
 enum SubmitFailure {
-    Uncertain { newly_bound_key: Option<[u8; 33]> },
+    Uncertain,
     Definite(SessionError),
+}
+
+impl SessionInner {
+    fn progress(&self) -> CardCredentialProgress {
+        CardCredentialProgress {
+            step: self.step,
+            probe: self.probe.clone(),
+            result: self.result.clone(),
+            mutation_rejected: self.mutation_rejected,
+            verify_attempted: self.unknown_verify_used,
+        }
+    }
+
+    fn complete(&mut self, action: CardCredentialAction) -> CardCredentialResult {
+        let probe = self.probe.as_mut().expect("probe present");
+        apply_completed_probe_state(
+            probe,
+            probe.model,
+            action == CardCredentialAction::UnblockPin,
+        );
+        let result = CardCredentialResult {
+            model: probe.model,
+            action,
+            identity_public_key: probe.identity_public_key.clone(),
+            identity_fingerprint: probe.identity_fingerprint.clone(),
+            pin_tries_remaining: probe.pin_tries_remaining,
+            puk_tries_remaining: probe.puk_tries_remaining,
+        };
+        self.step = CardCredentialStep::Completed;
+        self.mutation_action = None;
+        self.result = Some(result.clone());
+        result
+    }
 }
 
 impl CardCredentialSession {
@@ -617,14 +654,27 @@ impl CardCredentialSession {
         }
     }
 
-    fn is_live_operation(&self, op_seq: u64, channel: &Arc<CardChannelAdapter>) -> bool {
-        let inner = self.lock_inner();
-        inner.step != CardCredentialStep::Ended
-            && inner.operation_seq == op_seq
-            && inner
+    fn mark_mutation(
+        &self,
+        op_seq: u64,
+        channel: &Arc<CardChannelAdapter>,
+        action: CardCredentialAction,
+        verified_key: [u8; 33],
+    ) -> bool {
+        let mut inner = self.lock_inner();
+        if inner.step != CardCredentialStep::ReadyToSubmit
+            || inner.mutation_action.is_some()
+            || inner.operation_seq != op_seq
+            || !inner
                 .in_flight
                 .as_ref()
                 .is_some_and(|active| Arc::ptr_eq(active, channel))
+        {
+            return false;
+        }
+        bind_identity_to_inner(&mut inner, verified_key);
+        inner.mutation_action = Some(action);
+        true
     }
 
     fn probe_on_channel(
@@ -723,7 +773,7 @@ impl CardCredentialSession {
         old_pin: Option<Zeroizing<Vec<u8>>>,
         puk: Option<Zeroizing<Vec<u8>>>,
         new_pin: Option<Zeroizing<Vec<u8>>>,
-    ) -> Result<Option<[u8; 33]>, SubmitFailure> {
+    ) -> Result<(), SubmitFailure> {
         let Some(new_pin) = new_pin else {
             return Err(SubmitFailure::Definite(SessionError::InvalidState));
         };
@@ -745,23 +795,19 @@ impl CardCredentialSession {
                     let identity =
                         ConfirmedCardIdentity::from_trusted_authentikey_for_profile(&key, profile)
                             .map_err(|e| SubmitFailure::Definite(satochip::map_card_error(e)))?;
-                    if !self.is_live_operation(op_seq, channel) {
-                        return Err(SubmitFailure::Definite(SessionError::SessionEnded));
-                    }
-                    change_pin_locked(channel.as_ref(), &identity, old_secret, new_secret)
-                        .map(|()| None)
-                        .map_err(map_satochip_attempt_error)
+                    change_pin_locked(channel.as_ref(), &identity, old_secret, new_secret, |key| {
+                        self.mark_mutation(op_seq, channel, action, key)
+                    })
+                    .map_err(map_satochip_attempt_error)
                 } else if model == CardModel::SatochipV0_12 {
-                    if !self.is_live_operation(op_seq, channel) {
-                        return Err(SubmitFailure::Definite(SessionError::SessionEnded));
-                    }
                     change_pin_first_use_v012(
                         channel.as_ref(),
                         old_secret,
                         new_secret,
                         first_use_risk_confirmed,
+                        |key| self.mark_mutation(op_seq, channel, action, key),
                     )
-                    .map(Some)
+                    .map(|_| ())
                     .map_err(map_satochip_attempt_error)
                 } else {
                     Err(SubmitFailure::Definite(SessionError::InvalidCardIdentity))
@@ -786,9 +832,8 @@ impl CardCredentialSession {
                     Some(&expected_key),
                     &old_card_pin,
                     &new_card_pin,
-                    || self.is_live_operation(op_seq, channel),
+                    || self.mark_mutation(op_seq, channel, action, expected_key),
                 )
-                .map(|()| None)
                 .map_err(map_keycard_mutation_error)
             }
             (CardModel::Keycard4, CardCredentialAction::UnblockPin) => {
@@ -810,9 +855,8 @@ impl CardCredentialSession {
                     Some(&expected_key),
                     &parsed_puk,
                     &new_card_pin,
-                    || self.is_live_operation(op_seq, channel),
+                    || self.mark_mutation(op_seq, channel, action, expected_key),
                 )
-                .map(|()| None)
                 .map_err(map_keycard_mutation_error)
             }
             _ => Err(SubmitFailure::Definite(
@@ -825,12 +869,12 @@ impl CardCredentialSession {
         &self,
         channel: &Arc<CardChannelAdapter>,
         model: CardModel,
-        locked_identity: Option<[u8; 33]>,
+        locked_identity: [u8; 33],
     ) -> Result<CardCredentialOutcomeCheck, SessionError> {
         match model {
             CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
                 let profile = satochip::backend_profile(model).map_err(satochip::map_card_error)?;
-                let status = check_pin_status(channel.as_ref(), profile, locked_identity.as_ref())
+                let status = check_pin_status(channel.as_ref(), profile, Some(&locked_identity))
                     .map_err(map_satochip_pin_error)?;
                 Ok(CardCredentialOutcomeCheck {
                     pin_blocked: status.pin_blocked,
@@ -840,13 +884,10 @@ impl CardCredentialSession {
                 })
             }
             CardModel::Keycard4 => {
-                let Some(expected_key) = locked_identity else {
-                    return Err(SessionError::InvalidCardIdentity);
-                };
                 let anchors = self.keycard_anchors();
                 let trust = CardTrust::new(&anchors, &self.registered_keycard);
                 let status =
-                    verify_credential_setup_locked(channel.clone(), &trust, Some(&expected_key))
+                    verify_credential_setup_locked(channel.clone(), &trust, Some(&locked_identity))
                         .map_err(map_keycard_error)?;
                 Ok(CardCredentialOutcomeCheck {
                     pin_blocked: status.initialized && status.pin_tries == 0,
@@ -1033,6 +1074,17 @@ fn format_identity_fingerprint(key: &[u8; 33]) -> String {
     out
 }
 
+fn is_card_credential_rejection(error: &SessionError) -> bool {
+    matches!(
+        error,
+        SessionError::CardWrongPin { .. }
+            | SessionError::CardPinBlocked
+            | SessionError::CardPinRejected
+            | SessionError::CardWrongPuk { .. }
+            | SessionError::CardPukBlocked
+    )
+}
+
 fn apply_definite_error_to_probe(probe: Option<&mut CardCredentialProbe>, error: &SessionError) {
     let Some(probe) = probe else {
         return;
@@ -1083,9 +1135,7 @@ fn map_satochip_pin_error(error: PinChangeError) -> SessionError {
 
 fn map_satochip_attempt_error(error: PinChangeAttemptError) -> SubmitFailure {
     if error.uncertain_outcome {
-        SubmitFailure::Uncertain {
-            newly_bound_key: error.verified_authentikey,
-        }
+        SubmitFailure::Uncertain
     } else {
         SubmitFailure::Definite(map_satochip_pin_error(error.error))
     }
@@ -1107,9 +1157,7 @@ fn map_keycard_error(error: KeycardError) -> SessionError {
 
 fn map_keycard_mutation_error(error: CredentialMutationError) -> SubmitFailure {
     if error.uncertain_outcome {
-        SubmitFailure::Uncertain {
-            newly_bound_key: None,
-        }
+        SubmitFailure::Uncertain
     } else {
         SubmitFailure::Definite(map_keycard_error(error.error))
     }

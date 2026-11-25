@@ -198,6 +198,7 @@ fn locked_v012_change_pin_verifies_identity_before_sending_and_accepts_empty_ok(
             0x9000,
         )),
         Ok(vec![0x90, 0x00]),
+        Ok(vec![0x90, 0x00]),
     ]));
     let old_pin = SecretPin::new(b"123456".to_vec()).unwrap();
     let new_pin = SecretPin::new(b"654321".to_vec()).unwrap();
@@ -206,13 +207,18 @@ fn locked_v012_change_pin_verifies_identity_before_sending_and_accepts_empty_ok(
         &identity,
         old_pin,
         new_pin,
-        &mut v012_random(1),
+        &mut v012_random(2),
+        |key| key == authentikey,
     )
     .expect("locked v0.12 CHANGE_PIN succeeds");
 
     let commands = channel.commands();
-    assert_eq!(commands.len(), 4);
-    let decrypted = decrypt_v012_pin_tap(&commands[3]);
+    assert_eq!(commands.len(), 5);
+    assert_eq!(
+        decrypt_v012_pin_tap(&commands[3])[1],
+        crate::apdu::INS_VERIFY_PIN
+    );
+    let decrypted = decrypt_v012_pin_tap(&commands[4]);
     assert_eq!(to_hex(&decrypted), "b04400000e0631323334353606363534333231");
     assert!(!channel.is_connected());
 }
@@ -245,17 +251,19 @@ fn locked_v016_change_pin_verifies_identity_and_handles_wrong_and_unexpected_bod
             0x9000,
         )),
         Ok(vec![0x90, 0x00]),
+        Ok(vec![0x90, 0x00]),
     ]);
     change_pin_locked_with_random(
         &channel_ok,
         &identity,
         SecretPin::new(b"123456".to_vec()).unwrap(),
         SecretPin::new(b"654321".to_vec()).unwrap(),
-        &mut v016_random("second-tap", 1),
+        &mut v016_random("second-tap", 2),
+        |key| key == authentikey,
     )
     .expect("locked v0.16 CHANGE_PIN succeeds");
     assert_eq!(
-        to_hex(&decrypt_v016_second_tap(&channel_ok.commands()[2])),
+        to_hex(&decrypt_v016_second_tap(&channel_ok.commands()[3])),
         "b04400000e0631323334353606363534333231"
     );
 
@@ -273,6 +281,7 @@ fn locked_v016_change_pin_verifies_identity_and_handles_wrong_and_unexpected_bod
             v016_bytes(&["channels", "second_tap", "response_hex"]),
             0x9000,
         )),
+        Ok(vec![0x90, 0x00]),
         Ok(vec![0x01, 0x90, 0x00]),
     ]);
     let err = change_pin_locked_with_random(
@@ -280,7 +289,8 @@ fn locked_v016_change_pin_verifies_identity_and_handles_wrong_and_unexpected_bod
         &identity,
         SecretPin::new(b"123456".to_vec()).unwrap(),
         SecretPin::new(b"654321".to_vec()).unwrap(),
-        &mut v016_random("second-tap", 1),
+        &mut v016_random("second-tap", 2),
+        |_| true,
     )
     .unwrap_err();
     assert!(err.uncertain_outcome);
@@ -289,6 +299,28 @@ fn locked_v016_change_pin_verifies_identity_and_handles_wrong_and_unexpected_bod
         PinChangeError::Satochip(SatochipError::InvalidResponse)
     );
     assert_eq!(err.verified_authentikey, Some(authentikey));
+
+    // A status at the write stage is handled differently from an old-PIN rejection.
+    let channel_unconfirmed = FakeChannel::new(vec![
+        Ok(with_status(v016_bytes(&["status_supported"]), 0x9000)),
+        Ok(with_status(
+            v016_bytes(&["channels", "second_tap", "response_hex"]),
+            0x9000,
+        )),
+        Ok(vec![0x90, 0x00]),
+        Ok(with_status(Vec::new(), 0x6F00)),
+    ]);
+    let err_unconfirmed = change_pin_locked_with_random(
+        &channel_unconfirmed,
+        &identity,
+        SecretPin::new(b"123456".to_vec()).unwrap(),
+        SecretPin::new(b"654321".to_vec()).unwrap(),
+        &mut v016_random("second-tap", 2),
+        |_| true,
+    )
+    .unwrap_err();
+    assert!(err_unconfirmed.uncertain_outcome);
+    assert_eq!(channel_unconfirmed.commands().len(), 4);
 
     // Case 3: wrong old PIN returns definite WrongPin with remaining tries, no retry
     let channel_wrong = FakeChannel::new(vec![
@@ -305,6 +337,7 @@ fn locked_v016_change_pin_verifies_identity_and_handles_wrong_and_unexpected_bod
         SecretPin::new(b"123456".to_vec()).unwrap(),
         SecretPin::new(b"654321".to_vec()).unwrap(),
         &mut v016_random("second-tap", 1),
+        |_| panic!("old PIN was rejected before the write"),
     )
     .unwrap_err();
     assert!(!err_wrong.uncertain_outcome);
@@ -340,6 +373,7 @@ fn locked_change_pin_rejects_mismatched_identity_before_sending_pin_bytes() {
         SecretPin::new(b"123456".to_vec()).unwrap(),
         SecretPin::new(b"654321".to_vec()).unwrap(),
         &mut v012_random(0),
+        |_| panic!("wrong card must not reach the write"),
     )
     .unwrap_err();
     assert!(!err.uncertain_outcome);
@@ -364,6 +398,7 @@ fn first_use_v012_requires_risk_confirmation_then_verifies_binds_0xad_and_change
         SecretPin::new(b"654321".to_vec()).unwrap(),
         false,
         &mut v012_random(0),
+        |_| panic!("risk confirmation is required before the write"),
     )
     .unwrap_err();
     assert_eq!(
@@ -396,6 +431,7 @@ fn first_use_v012_requires_risk_confirmation_then_verifies_binds_0xad_and_change
         SecretPin::new(b"654321".to_vec()).unwrap(),
         true,
         &mut v012_random(3),
+        |key| key.to_vec() == v012_signer(&["identity", "authentikey_public_key_compressed"]),
     )
     .expect("first-use v0.12 PIN change succeeds");
     assert_eq!(
@@ -441,6 +477,7 @@ fn first_use_v012_timeout_during_change_pin_marks_uncertain_with_bound_authentik
         SecretPin::new(b"654321".to_vec()).unwrap(),
         true,
         &mut v012_random(3),
+        |_| true,
     )
     .unwrap_err();
     assert!(err.uncertain_outcome);

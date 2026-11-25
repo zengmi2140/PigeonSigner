@@ -22,8 +22,8 @@ mod session;
 mod types;
 pub use card::{CardChannel, CardChannelAdapter, CardChannelError};
 pub use card_credentials::{
-    CardCredentialAction, CardCredentialOutcomeCheck, CardCredentialProbe, CardCredentialResult,
-    CardCredentialSession, CardCredentialStep, CardPinRules, KeycardIssuer,
+    CardCredentialAction, CardCredentialOutcomeCheck, CardCredentialProbe, CardCredentialProgress,
+    CardCredentialResult, CardCredentialSession, CardCredentialStep, CardPinRules, KeycardIssuer,
 };
 pub use card_family::keycard::{KeycardIdentityProbe, KeycardIdentityStatus};
 pub use card_family::probe::{
