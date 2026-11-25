@@ -76,18 +76,18 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                         instruction = "只贴一张卡。这一步仅读取状态。")
                 }
                 if (nfc.availability != NfcAvailability.ENABLED) cardEntryMessage(nfc.availability, view.model)?.let {
-                    HintCard(it, fontSize = 16.sp)
+                    HintCard(it, kind = HintKind.WARNING)
                 }
             }
             CardResetStage.CONFIRM -> {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (keycard) {
-                        HintCard("重置会清除卡内钱包密钥与 PIN／PUK，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
+                        HintCard("重置会清除卡内钱包密钥与 PIN／PUK，无法撤销。", kind = HintKind.DANGER)
                         CardInstruction("没有可靠备份时，原钱包可能无法恢复。")
                         CardInstruction("卡片识别码按设计会被保留，具体结果以随后的只读核对为准。")
                         CardInstruction("该型号卡片的重置命令不要求输入 PIN；此确认用于防止误操作。")
                     } else {
-                        HintCard("重置会清除卡内钱包、PIN 和标签，无法撤销。", kind = HintKind.DANGER, fontSize = 16.sp)
+                        HintCard("重置会清除卡内钱包、PIN 和标签，无法撤销。", kind = HintKind.DANGER)
                         CardInstruction("恢复原钱包需要助记词和原密码短语（如使用）。")
                     }
                     CardInstruction("请使用刚才识别的同一张卡。")
@@ -133,7 +133,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                         instruction = "贴回同一张卡，仅检查状态。")
                 }
                 if (view.outcome == CardResetOutcome.RESULT_UNKNOWN) {
-                    HintCard("重置结果未知，请保留备份。", kind = HintKind.DANGER, fontSize = 16.sp)
+                    HintCard("重置结果未知，请保留备份。", kind = HintKind.DANGER)
                 }
             }
             CardResetStage.RESULT -> {
@@ -146,14 +146,14 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                     } else {
                         Tiny("可以重新设置 PIN，再创建或导入备份。", center = true)
                     }
-                    Text("只核对卡片返回状态，不代表硬件已物理擦除。", fontSize = 16.sp, lineHeight = 24.sp, color = Mid)
+                    Tiny("只核对卡片返回状态，不代表硬件已物理擦除。", center = true)
                 }
             }
             CardResetStage.STOPPED -> {
                 BigMark(Mark.ALERT)
-                HintCard(cardResetOutcomeMessage(view.outcome), fontSize = 16.sp)
+                HintCard(cardResetOutcomeMessage(view.outcome), kind = HintKind.WARNING)
             }
         }
-        view.notice?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 16.sp) }
+        view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
     }
 }

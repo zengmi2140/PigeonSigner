@@ -200,7 +200,7 @@ internal class WordEntryControls(
 @Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
     // Only the length of the private prefix is shown, never its letters.
     Text("●".repeat(keys.prefixLength), Modifier.fillMaxWidth().height(28.dp),
-        fontFamily = FontFamily.Monospace, fontSize = 22.sp, color = Ink)
+        fontFamily = FontFamily.Monospace, style = AppText.H1, color = TextPrimary)
     Divider()
     // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
     key(keys.inputRevision) {
@@ -259,10 +259,10 @@ internal class WordEntryControls(
     Page {
         Sub("密码短语相当于在助记词之外加一把隐藏锁，会生成完全不同的钱包。")
         HintCard("注意：它不是日常解锁 PIN 码！绝大多数用户不需要设置密码短语；一旦遗忘，即使拥有完整助记词也无法找回资产。", kind = HintKind.WARNING)
-        ModeCard("不使用密码短语（推荐大多数用户）", "仅凭 12 或 24 个助记词即可管理钱包", enabled = !state.busy, accented = true, icon = "○") {
+        ModeCard("不使用密码短语（推荐大多数用户）", "仅凭 12 或 24 个助记词即可管理钱包", enabled = !state.busy, accented = true, appIcon = IconKind.CIRCLE) {
             session.choosePassphrase(ByteArray(0))
         }
-        ModeCard("输入密码短语（高级用户）", "使用已有或自定义的额外密码短语", enabled = !state.busy, icon = "⌨", onClick = session::showPassphraseEntry)
+        ModeCard("输入密码短语（高级用户）", "使用已有或自定义的额外密码短语", enabled = !state.busy, appIcon = IconKind.KEYBOARD, onClick = session::showPassphraseEntry)
     }
 }
 
@@ -393,12 +393,18 @@ internal class PassphraseKeys(
 
 @Composable internal fun Key(modifier: Modifier = Modifier, label: String, description: String, enabled: Boolean,
     small: Boolean = false, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled,
+    val haptics = rememberAppHaptics()
+    Button(
+        onClick = {
+            haptics.tap()
+            onClick()
+        },
+        enabled = enabled,
         modifier = modifier.heightIn(min = 46.dp).semantics { contentDescription = description },
         shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Soft, contentColor = Ink,
+        colors = ButtonDefaults.buttonColors(containerColor = Soft, contentColor = TextPrimary,
             disabledContainerColor = Soft.copy(alpha = 0.5f), disabledContentColor = Line),
         contentPadding = PaddingValues(horizontal = 1.dp, vertical = 4.dp)) {
-        Text(label, fontSize = if (small) 12.sp else 16.sp, maxLines = 1)
+        Text(label, style = if (small) AppText.Caption else AppText.Body, maxLines = 1)
     }
 }

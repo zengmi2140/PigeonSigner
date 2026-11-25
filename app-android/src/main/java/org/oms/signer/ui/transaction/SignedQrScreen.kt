@@ -2,6 +2,7 @@ package org.oms.signer.ui.transaction
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -15,18 +16,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.oms.signer.qr.QrPlayer
 import org.oms.signer.qr.cborBytes
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.ui.AirmailFrame
-import org.oms.signer.ui.Mid
+import org.oms.signer.ui.AppText
+import org.oms.signer.ui.Icon
+import org.oms.signer.ui.IconKind
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PigeonMessenger
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.QrControls
 import org.oms.signer.ui.Sub
+import org.oms.signer.ui.TextSecondary
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.qrSize
 
@@ -65,7 +68,17 @@ import org.oms.signer.ui.qrSize
         }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TextButton(onClick = { showQrControls = !showQrControls }) {
-                Text(if (showQrControls) "收起二维码调节 ⌃" else "电脑扫不出？调节二维码密度与速度 ⌄", fontSize = 13.sp, color = Mid)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        if (showQrControls) "收起二维码调节" else "电脑扫不出？调节二维码密度与速度",
+                        style = AppText.Secondary,
+                        color = TextSecondary,
+                    )
+                    Icon(if (showQrControls) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, TextSecondary, size = 14.dp)
+                }
             }
             if (showQrControls) {
                 QrControls(

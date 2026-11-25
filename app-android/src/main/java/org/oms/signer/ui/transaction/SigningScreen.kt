@@ -21,9 +21,11 @@ import androidx.compose.ui.unit.sp
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.ui.AppText
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.Ghost
 import org.oms.signer.ui.HintCard
+import org.oms.signer.ui.HintKind
 import org.oms.signer.ui.Ink
 import org.oms.signer.ui.Mark
 import org.oms.signer.ui.Mid
@@ -56,12 +58,12 @@ import org.oms.signer.ui.Title
             if (!interrupted) RoundIllustration("▣")
             if (interrupted) SubtleCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("已签名进度", fontSize = 13.sp, color = Mid)
-                    Text(if (progress == null) "等待核对" else "${progress.completed} / ${progress.total}", fontSize = 14.sp, color = Ink)
+                    Text("已签名进度", style = AppText.Secondary, color = Mid)
+                    Text(if (progress == null) "等待核对" else "${progress.completed} / ${progress.total}", style = AppText.Body, color = Ink)
                 }
             } else {
                 Text(if (progress != null) "已完成 ${progress.completed} / ${progress.total} 条签名" else "正在核对钱包账户并安全生成签名…",
-                    Modifier.fillMaxWidth(), fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    Modifier.fillMaxWidth(), style = AppText.BodyStrong,
                     color = Ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Tiny("请稍候，完成后将出示已签交易二维码。", center = true)
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -74,7 +76,7 @@ import org.oms.signer.ui.Title
             if (interrupted) {
                 state.transaction.signReason?.let {
                     Spacer(Modifier.height(8.dp))
-                    HintCard(it)
+                    HintCard(it, kind = HintKind.WARNING)
                 }
                 Spacer(Modifier.height(4.dp))
                 Tiny("点击下方按钮重新贴卡，只会继续签署未完成的条目。", center = true)

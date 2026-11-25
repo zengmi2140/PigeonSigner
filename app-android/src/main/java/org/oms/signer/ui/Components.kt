@@ -44,6 +44,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -51,11 +54,13 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -128,31 +133,33 @@ private val ContentGap = 14.dp
 @Composable internal fun qrSize(reservedHeight: Dp = 40.dp): Dp =
     minOf(280.dp, LocalViewport.current - reservedHeight).coerceAtLeast(120.dp)
 
-@Composable internal fun Title(text: String, modifier: Modifier = Modifier) {
+@Composable internal fun Title(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
     Text(
         text = text,
-        modifier = modifier,
-        fontSize = 27.sp,
-        lineHeight = 36.sp,
-        fontWeight = FontWeight.SemiBold,
-        fontFamily = FontFamily.SansSerif,
+        modifier = if (center) modifier.fillMaxWidth() else modifier,
+        style = AppText.H1,
         color = DeepInk,
+        textAlign = if (center) TextAlign.Center else null,
     )
 }
 
-@Composable internal fun Sub(text: String, modifier: Modifier = Modifier) {
-    Text(text = text, modifier = modifier, fontSize = 14.sp, lineHeight = 21.sp, color = Mid)
+@Composable internal fun Sub(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    Text(
+        text = text,
+        modifier = if (center) modifier.fillMaxWidth() else modifier,
+        style = AppText.Body,
+        color = TextSecondary,
+        textAlign = if (center) TextAlign.Center else null,
+    )
 }
 
 @Composable internal fun Tiny(text: String, modifier: Modifier = Modifier, center: Boolean = false, mono: Boolean = false) {
     Text(
         text = text,
         modifier = if (center) modifier.fillMaxWidth() else modifier,
-        fontSize = 13.sp,
-        lineHeight = 20.sp,
-        color = Mid,
+        style = if (mono) AppText.Secondary.copy(fontFamily = FontFamily.Monospace) else AppText.Secondary,
+        color = TextSecondary,
         textAlign = if (center) TextAlign.Center else null,
-        fontFamily = if (mono) FontFamily.Monospace else null,
     )
 }
 
@@ -160,29 +167,45 @@ private val ContentGap = 14.dp
     Text(
         text = text,
         modifier = modifier.padding(top = 6.dp),
-        fontSize = 13.sp,
-        fontFamily = FontFamily.SansSerif,
-        letterSpacing = 0.sp,
-        color = Faint,
-        fontWeight = FontWeight.SemiBold,
+        style = AppText.H2,
+        color = DeepInk,
     )
 }
 
-@Composable internal fun Mono(text: String, size: TextUnit = 13.5.sp, bold: Boolean = false, color: Color = Ink) {
+@Composable internal fun Mono(text: String, size: TextUnit = 13.sp, bold: Boolean = false, color: Color = TextPrimary) {
     Text(
         text = text,
         fontFamily = FontFamily.Monospace,
         fontSize = size,
+        lineHeight = size * 1.5f,
         fontWeight = if (bold) FontWeight.Bold else null,
         color = color,
     )
 }
 
 private val actionShape = RoundedCornerShape(12.dp)
+private const val ACTION_COOLDOWN_NS = 300_000_000L
+
+@Composable
+private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
+    val latestOnClick by rememberUpdatedState(onClick)
+    val mountedAtNs = remember { System.nanoTime() }
+    val lastClickNs = remember { longArrayOf(0L) }
+    return remember {
+        {
+            val now = System.nanoTime()
+            if (now - mountedAtNs >= ACTION_COOLDOWN_NS && now - lastClickNs[0] >= ACTION_COOLDOWN_NS) {
+                lastClickNs[0] = now
+                latestOnClick()
+            }
+        }
+    }
+}
 
 @Composable internal fun Primary(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
+    val guardedClick = rememberThrottledAction(onClick)
     Button(
-        onClick = onClick,
+        onClick = guardedClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
@@ -193,7 +216,25 @@ private val actionShape = RoundedCornerShape(12.dp)
             disabledContentColor = DisabledText,
         ),
     ) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, style = AppText.BodyStrong)
+    }
+}
+
+@Composable internal fun DangerPrimary(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
+    val guardedClick = rememberThrottledAction(onClick)
+    Button(
+        onClick = guardedClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
+        enabled = enabled,
+        shape = actionShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = DangerFg,
+            contentColor = Color.White,
+            disabledContainerColor = Disabled,
+            disabledContentColor = DisabledText,
+        ),
+    ) {
+        Text(text, style = AppText.BodyStrong)
     }
 }
 
@@ -204,9 +245,22 @@ private val actionShape = RoundedCornerShape(12.dp)
         enabled = enabled,
         shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) Color(0xffa9b0b6) else Hair),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (enabled) Ink else Line),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (enabled) TextPrimary else Line),
     ) {
-        Text(text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, style = AppText.BodyStrong)
+    }
+}
+
+@Composable internal fun DangerGhost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
+        enabled = enabled,
+        shape = actionShape,
+        border = BorderStroke(1.dp, if (enabled) DangerFg.copy(alpha = 0.5f) else Hair),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (enabled) DangerFg else Line),
+    ) {
+        Text(text, style = AppText.BodyStrong)
     }
 }
 
@@ -216,7 +270,7 @@ private val actionShape = RoundedCornerShape(12.dp)
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
     ) {
-        Text(text, fontSize = 13.5.sp, color = if (enabled) Mid else Line)
+        Text(text, style = AppText.Secondary, color = if (enabled) TextSecondary else Line)
     }
 }
 
@@ -236,7 +290,7 @@ private val actionShape = RoundedCornerShape(12.dp)
         shape = RoundedCornerShape(9.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) DeepInk else Color.Transparent,
-            contentColor = if (selected) Color.White else Ink,
+            contentColor = if (selected) Color.White else TextPrimary,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = Line,
         ),
@@ -245,8 +299,7 @@ private val actionShape = RoundedCornerShape(12.dp)
     ) {
         Text(
             text,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            style = if (selected) AppText.Caption.copy(fontWeight = FontWeight.SemiBold) else AppText.Caption,
             maxLines = 2,
             textAlign = TextAlign.Center,
         )
@@ -281,26 +334,37 @@ private fun Modifier.describe(description: String?): Modifier =
     }
 }
 
+internal fun formatGroupedAddress(address: String): AnnotatedString = buildAnnotatedString {
+    var groupIndex = 0
+    var pos = 0
+    while (pos < address.length) {
+        if (pos > 0) append(' ')
+        val end = minOf(pos + 4, address.length)
+        val groupColor = if (groupIndex % 2 == 0) TextPrimary else TextSecondary
+        withStyle(SpanStyle(color = groupColor)) {
+            append(address.substring(pos, end))
+        }
+        groupIndex++
+        pos = end
+    }
+}
+
+internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boolean =
+    scanPercent > 0 || scanError != null
+
 /**
  * Address in space-separated 4-character groups counted from the start, with
- * no first/last emphasis; semantics expose the exact address without the display spaces.
+ * subtle odd/even color alternation (no bolding on first/last characters);
+ * semantics expose the exact address without the display spaces.
  */
-@Composable internal fun GroupedAddress(address: String, modifier: Modifier = Modifier, size: TextUnit = 13.5.sp, center: Boolean = false) {
-    val text = remember(address) {
-        buildAnnotatedString {
-            address.forEachIndexed { index, char ->
-                if (index > 0 && index % 4 == 0) append(' ')
-                append(char)
-            }
-        }
-    }
+@Composable internal fun GroupedAddress(address: String, modifier: Modifier = Modifier, size: TextUnit = 13.sp, center: Boolean = false) {
+    val text = remember(address) { formatGroupedAddress(address) }
     Text(
         text,
         modifier.clearAndSetSemantics { this.text = AnnotatedString(address) },
         fontFamily = FontFamily.Monospace,
         fontSize = size,
         lineHeight = size * 1.8f,
-        color = Ink,
         textAlign = if (center) TextAlign.Center else null,
     )
 }
@@ -308,15 +372,91 @@ private fun Modifier.describe(description: String?): Modifier =
 @Composable internal fun KeyValue(label: String, value: String, mono: Boolean = true) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(label, fontSize = 14.sp, color = Mid)
+            Text(label, style = AppText.Body, color = TextSecondary)
             Text(
                 value,
                 Modifier.weight(1f),
-                fontSize = 13.5.sp,
+                style = if (mono) AppText.Secondary.copy(fontFamily = FontFamily.Monospace) else AppText.Secondary,
                 color = DeepInk,
                 textAlign = TextAlign.End,
-                fontFamily = if (mono) FontFamily.Monospace else null,
             )
+        }
+    }
+}
+
+@Composable internal fun StackedMonoValue(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = AppText.Secondary, color = TextSecondary)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Soft)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Text(
+                value,
+                style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace),
+                color = TextPrimary,
+            )
+        }
+    }
+}
+
+@Composable internal fun PaperTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    maxLength: Int = 24,
+    placeholder: String = "",
+    enabled: Boolean = true,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val clamped = if (value.length > maxLength) value.take(maxLength) else value
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = AppText.Secondary, color = TextSecondary)
+            Text("${clamped.length}/$maxLength", style = AppText.Caption, color = TextTertiary)
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(PaperWhite)
+                .border(if (focused) 1.5.dp else 1.dp, if (focused) DeepInk else Line, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (clamped.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(placeholder, style = AppText.Body, color = TextTertiary)
+                }
+                BasicTextField(
+                    value = clamped,
+                    onValueChange = { next -> onValueChange(next.take(maxLength)) },
+                    enabled = enabled,
+                    singleLine = true,
+                    textStyle = AppText.Body.copy(color = TextPrimary),
+                    cursorBrush = SolidColor(DeepInk),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused },
+                )
+            }
+            if (clamped.isNotEmpty() && enabled) {
+                Text(
+                    "清空",
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(role = Role.Button) { onValueChange("") }
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    style = AppText.Caption,
+                    color = TextSecondary,
+                )
+            }
         }
     }
 }
@@ -344,11 +484,14 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (dropdown) TextButton(onClick = { open = !open }) {
-            Text("$summary ${if (open) "⌃" else "⌄"}", fontSize = 12.5.sp, color = Mid)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(summary, style = AppText.Caption, color = TextSecondary)
+                Icon(if (open) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, TextSecondary, size = 14.dp)
+            }
         } else Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(summary, Modifier.weight(1f, fill = false), fontSize = 12.5.sp, lineHeight = 19.sp, color = Mid, textAlign = TextAlign.Center)
+            Text(summary, Modifier.weight(1f, fill = false), style = AppText.Caption, color = TextSecondary, textAlign = TextAlign.Center)
             TextButton(onClick = { open = !open }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text(if (open) "收起" else "详情", fontSize = 12.5.sp, color = DeepInk, textDecoration = TextDecoration.Underline)
+                Text(if (open) "收起" else "详情", style = AppText.Caption, color = DeepInk, textDecoration = TextDecoration.Underline)
             }
         }
         if (open) Column(
@@ -360,7 +503,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            for (line in details) Text(line, fontSize = 12.sp, lineHeight = 18.sp, color = Mid)
+            for (line in details) Text(line, style = AppText.Caption, color = TextSecondary)
         }
     }
 }
@@ -373,13 +516,13 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(Modifier.size(35.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, if (enabled) AirmailBlue else Mid, size = 22.dp)
+            Icon(icon, if (enabled) AirmailBlue else TextSecondary, size = 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DeepInk else Mid)
-            subtitle?.let { Text(it, fontSize = 13.sp, lineHeight = 20.sp, color = Mid) }
+            Text(title, style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
+            subtitle?.let { Text(it, style = AppText.Secondary, color = TextSecondary) }
         }
-        Icon(IconKind.CHEVRON, Mid, size = 18.dp)
+        Icon(IconKind.CHEVRON, TextSecondary, size = 18.dp)
     }
 }
 
@@ -388,18 +531,18 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         repeat(total) { index ->
             Box(
                 Modifier.size(width = 27.dp, height = 3.dp).clip(RoundedCornerShape(3.dp))
-                    .background(if (index < active) Color(0xffb84e43) else Line),
+                    .background(if (index < active) SuccessFg else Line),
             )
         }
     }
 }
 
 @Composable internal fun RoundIllustration(symbol: String, success: Boolean = false, danger: Boolean = false) {
-    val color = if (success) OfflineGreen else if (danger) Color(0xff97463d) else AirmailBlue
+    val color = if (success) SuccessFg else if (danger) DangerFg else AirmailBlue
     Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(80.dp).clip(RoundedCornerShape(18.dp))
-                .background(if (danger) Color(0xfff9e6e0) else Soft),
+                .background(if (danger) DangerBg else Soft),
             contentAlignment = Alignment.Center,
         ) {
             ModeIconSymbol(symbol, color, 34.dp)
@@ -420,10 +563,12 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         "○" -> IconKind.CIRCLE
         "✉" -> IconKind.MAIL
         "⌨" -> IconKind.KEYBOARD
+        "🔑" -> IconKind.KEY
+        "▦" -> IconKind.QR
         else -> null
     }
     if (kind != null) Icon(kind, color, size)
-    else Text(symbol, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = color)
+    else Text(symbol, style = AppText.Body.copy(fontWeight = FontWeight.Medium), color = color)
 }
 
 @Composable internal fun ModeCard(
@@ -479,26 +624,23 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                 Text(
                     title,
                     Modifier.weight(1f, fill = false),
-                    fontSize = 17.sp,
-                    lineHeight = 23.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (enabled) DeepInk else Mid,
+                    style = AppText.H2,
+                    color = if (enabled) DeepInk else TextSecondary,
                 )
                 badge?.let {
                     Text(
                         it,
                         Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (enabled) OfflineBg else Color(0xffe7e9eb))
+                            .background(if (enabled) SuccessBg else Color(0xffe7e9eb))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (enabled) OfflineGreen else Mid,
+                        style = AppText.Caption,
+                        color = if (enabled) SuccessFg else TextSecondary,
                     )
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(detail, fontSize = 13.sp, lineHeight = 20.sp, color = Mid)
+            Text(detail, style = AppText.Secondary, color = TextSecondary)
         }
         if (enabled) Icon(IconKind.CHEVRON, Mid, size = 18.dp)
     }
@@ -557,7 +699,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     )
 }
 
-enum class HintKind { WARNING, DANGER, INFO }
+enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
 
 /**
  * Non-intrusive disclosure/hint card. Important summaries are always shown;
@@ -566,34 +708,51 @@ enum class HintKind { WARNING, DANGER, INFO }
 @Composable internal fun HintCard(
     message: String,
     modifier: Modifier = Modifier,
+    title: String? = null,
     details: List<String> = emptyList(),
-    kind: HintKind = HintKind.WARNING,
-    fontSize: TextUnit = 13.sp,
+    kind: HintKind = HintKind.INFO,
 ) {
-    val (bg, border, textCol) = when (kind) {
-        HintKind.WARNING -> Triple(Color(0xfff4e6cc), Color(0xffead8bb), Color(0xff765833))
-        HintKind.DANGER -> Triple(Color(0xfff9e6e0), Color(0xffefd0c8), Color(0xff97463d))
-        HintKind.INFO -> Triple(Color(0xffe9eef3), Color(0xffd3dfe9), Color(0xff405b74))
+    val (fg, bg, border, icon) = when (kind) {
+        HintKind.INFO -> listOf(InfoFg, InfoBg, InfoBorder, IconKind.INFO)
+        HintKind.SUCCESS -> listOf(SuccessFg, SuccessBg, SuccessBorder, IconKind.CHECK)
+        HintKind.WARNING -> listOf(WarningFg, WarningBg, WarningBorder, IconKind.WARNING)
+        HintKind.DANGER -> listOf(DangerFg, DangerBg, DangerBorder, IconKind.FORBIDDEN)
     }
+    val textCol = fg as Color
+    val bgCol = bg as Color
+    val borderCol = border as Color
+    val iconKind = icon as IconKind
     var expanded by remember { mutableStateOf(false) }
 
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(12.dp))
+            .background(bgCol)
+            .border(1.dp, borderCol, RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(message, fontSize = fontSize, lineHeight = fontSize * 1.5f, color = textCol)
-        if (details.isNotEmpty()) {
-            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                Text(if (expanded) "收起详情" else "查看详情", fontSize = 13.sp, color = textCol)
-            }
+        Box(Modifier.padding(top = 2.dp)) {
+            Icon(iconKind, textCol, size = 18.dp)
         }
-        if (expanded) for (line in details) {
-            Text(line, fontSize = fontSize, lineHeight = fontSize * 1.5f, color = textCol)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!title.isNullOrBlank()) {
+                Text(title, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = textCol)
+            }
+            Text(message, style = AppText.Secondary, color = textCol)
+            if (details.isNotEmpty()) {
+                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (expanded) "收起详情" else "了解详情", style = AppText.Caption, color = textCol)
+                        Icon(if (expanded) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, textCol, size = 14.dp)
+                    }
+                }
+            }
+            if (expanded) for (line in details) {
+                Text(line, style = AppText.Secondary, color = textCol)
+            }
         }
     }
 }
@@ -602,20 +761,69 @@ enum class HintKind { WARNING, DANGER, INFO }
 @Composable internal fun StatusBadge(
     text: String,
     modifier: Modifier = Modifier,
-    color: Color = OfflineGreen,
-    backgroundColor: Color = OfflineBg,
+    color: Color = SuccessFg,
+    backgroundColor: Color = SuccessBg,
     borderColor: Color? = null,
+    icon: IconKind? = null,
 ) {
-    Text(
-        text = text,
+    Row(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .background(backgroundColor)
             .then(if (borderColor != null) Modifier.border(1.dp, borderColor, RoundedCornerShape(20.dp)) else Modifier)
             .padding(horizontal = 8.dp, vertical = 3.dp),
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = color,
-        maxLines = 1,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) Icon(icon, color, size = 12.dp)
+        Text(
+            text = text,
+            style = AppText.Caption,
+            color = color,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Unified QR scanner viewport used across seed, public QR, and card-init backup scans. */
+@Composable internal fun ScannerViewport(
+    permissionGranted: Boolean,
+    permissionBlocked: Boolean,
+    visible: Boolean,
+    foreground: Boolean,
+    scanError: String?,
+    scanPercent: Int,
+    prompt: String,
+    secondaryHints: List<String> = emptyList(),
+    showProgress: Boolean = false,
+    messengerText: String = "信鸽正在收信",
+    preview: @Composable () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PigeonMessenger(messengerText)
+        if (!permissionGranted) {
+            Sub(
+                if (permissionBlocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。",
+                center = true,
+            )
+        } else if (scanError != null) {
+            HintCard(scanError, kind = HintKind.DANGER)
+        } else if (visible && foreground) {
+            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                preview()
+            }
+        }
+        Tiny(prompt, center = true)
+        if (showProgress && scanPercent > 0) {
+            Progress(scanPercent / 100f)
+            Tiny("已接收 $scanPercent%", center = true)
+        }
+        for (hint in secondaryHints) {
+            Tiny(hint, center = true)
+        }
+    }
 }

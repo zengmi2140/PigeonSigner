@@ -58,10 +58,10 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
         when (state.stage) {
             WalletProfileStage.Checking, WalletProfileStage.Working -> {
                 Title(if (state.stage == WalletProfileStage.Checking) "正在检查本机钱包" else "正在验证本机钱包")
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = DeepInk, trackColor = Soft)
             }
             WalletProfileStage.Locked -> {
-                Title("解锁 Pigeon Signer")
+                Text("解锁 Pigeon Signer", style = AppText.H1.copy(fontFamily = FontFamily.Serif), color = DeepInk)
                 Sub("请验证手机指纹或锁屏密码以查看钱包。")
                 Primary("验证指纹或锁屏") { onAction(WalletProfileAction.Unlock) }
             }
@@ -69,7 +69,7 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
                 if (confirmRebuild) {
                     Title("清空本机钱包列表并重新开始？")
                     Sub("此操作会删除本机保存的全部钱包。")
-                    Primary("确认清空并重新开始") {
+                    DangerPrimary("确认清空并重新开始") {
                         confirmRebuild = false
                         onAction(WalletProfileAction.Rebuild)
                     }
@@ -78,7 +78,7 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
                     Title("无法读取本机钱包")
                     Sub("本机钱包存储可能已损坏，或系统密钥不可用。")
                     Primary("重试解锁") { onAction(WalletProfileAction.Unlock) }
-                    TextButton(onClick = { confirmRebuild = true }) { Text("清空本机钱包列表并重新开始") }
+                    DangerGhost("清空本机钱包列表并重新开始") { confirmRebuild = true }
                 }
             }
             WalletProfileStage.Open -> Unit
@@ -96,7 +96,8 @@ internal data class WorkbenchChrome(
 )
 
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
-    HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION -> null
+    HostPage.CARD_IDENTIFY -> "识别卡片"
+    HostPage.CARD_VERSION -> "选择卡片型号"
     HostPage.CARD_ACTIONS -> "卡片工具"
     HostPage.KEYCARD_REGISTRY -> "我的卡片"
     HostPage.KEYCARD_DETAIL -> "卡片详情"
@@ -166,8 +167,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                 Text(
                     "Pigeon Signer",
                     Modifier.padding(start = 12.dp),
-                    fontSize = 17.sp,
-                    fontFamily = FontFamily.Serif,
+                    style = AppText.H2.copy(fontFamily = FontFamily.Serif),
                     color = DeepInk,
                 )
             } else {
@@ -182,14 +182,14 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(IconKind.AIRPLANE, OfflineGreen, size = 18.dp)
-                    if (home) Text("离线", fontSize = 12.sp, color = OfflineGreen)
+                    Icon(IconKind.AIRPLANE, SuccessFg, size = 18.dp)
+                    if (home) Text("离线", style = AppText.Caption, color = SuccessFg)
                 }
             } else {
                 Text(
                     "未断网",
-                    fontSize = 12.sp,
-                    color = AirmailRed,
+                    style = AppText.Caption,
+                    color = DangerFg,
                 )
             }
             if (home) {
@@ -208,7 +208,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                     modifier = Modifier.height(48.dp).semantics { contentDescription = "结束会话" },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
-                    Text(endLabel, fontSize = 13.sp, color = Mid, maxLines = 1)
+                    Text(endLabel, style = AppText.Secondary, color = TextSecondary, maxLines = 1)
                 }
             } else if (!home) {
                 Spacer(Modifier.size(12.dp))
@@ -222,9 +222,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                 Text(
                     title,
                     Modifier.fillMaxWidth(),
-                    fontSize = 18.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AppText.H2,
                     color = DeepInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -244,7 +242,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (active) PaperWhite else Mid)
+        Text(label, style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = if (active) PaperWhite else TextSecondary)
     }
 }
 
@@ -283,13 +281,14 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                 Icon(icon, color = Color(0xff2a5a9c), size = 24.dp)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Text(status, fontSize = 12.sp, color = if (pass) OfflineGreen else AirmailRed)
+                Text(name, style = AppText.BodyStrong, color = DeepInk)
+                Text(status, style = AppText.Caption, color = if (pass) SuccessFg else DangerFg)
             }
             StatusBadge(
-                if (pass) "✓ 已就绪" else "待调整",
-                color = if (pass) OfflineGreen else SignetOchre,
-                backgroundColor = if (pass) OfflineBg else SignetBg,
+                if (pass) "已就绪" else "待调整",
+                color = if (pass) SuccessFg else WarningFg,
+                backgroundColor = if (pass) SuccessBg else WarningBg,
+                icon = if (pass) IconKind.CHECK else null,
             )
         }
     }
@@ -302,14 +301,14 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 ).joinToString("、")
 
 @Composable internal fun EndedPage(state: HostState) {
-    Page {
+    Page(centerBody = state.externalConnection) {
         if (state.error == HostError.INTERNAL) {
             Title("会话已结束")
             Sub("内部网络状态不一致。会话正在清理。")
         } else if (state.externalConnection) {
             BigMark(Mark.ALERT)
-            Title("检测到外部连接")
-            Sub("${connectionSummary(state.connectivity).ifEmpty { "设备安全条件已失守" }}。正在结束本次会话。")
+            Title("检测到外部连接", center = true)
+            Sub("${connectionSummary(state.connectivity).ifEmpty { "设备安全条件已失守" }}。正在结束本次会话。", center = true)
         } else {
             Title(if (state.timedOut) "会话已到期" else "正在结束会话")
             Sub("正在释放当前会话。重新使用时请再次导入种子或贴卡。")
@@ -320,7 +319,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
 @Composable internal fun ErrorPage(state: HostState, session: SessionController) {
     val error = state.error ?: return
     val cardAction = cardErrorAction(error)
-    Page(foot = {
+    Page(centerBody = true, foot = {
         if (state.savedProfile && error == HostError.CARD_WALLET_MISMATCH) {
             Primary("返回重试", enabled = !state.busy) { session.endSession() }
         } else if (cardAction == null) {
@@ -339,7 +338,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
         }
     }) {
         BigMark(Mark.ALERT)
-        Title("无法继续")
-        Sub(hostErrorMessage(error, session.selectedCardModel))
+        Title("无法继续", center = true)
+        Sub(hostErrorMessage(error, session.selectedCardModel), center = true)
     }
 }

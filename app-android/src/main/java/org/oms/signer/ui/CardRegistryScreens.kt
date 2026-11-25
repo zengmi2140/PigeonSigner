@@ -1,14 +1,10 @@
 package org.oms.signer.ui
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.session.CARD_LABEL_MAX_LENGTH
@@ -27,7 +23,7 @@ import org.oms.signer.session.normalizeCardLabel
     label: String = "卡片名称",
     placeholder: String = "例如：Satochip #1",
 ) {
-    OutlinedTextField(
+    PaperTextField(
         value = value,
         onValueChange = { candidate ->
             val sanitized = candidate.replace("\n", "").replace("\r", "")
@@ -35,21 +31,19 @@ import org.oms.signer.session.normalizeCardLabel
                 onValueChange(sanitized)
             }
         },
+        label = label,
+        maxLength = CARD_LABEL_MAX_LENGTH,
+        placeholder = placeholder,
         enabled = enabled,
-        singleLine = true,
-        label = { Text(label) },
-        placeholder = { Text(placeholder) },
-        supportingText = { Text("公开名称（1–${CARD_LABEL_MAX_LENGTH} 字符），仅用于区分实体卡，不含密钥信息。") },
-        modifier = Modifier.fillMaxWidth(),
     )
+    Tiny("公开名称（1–${CARD_LABEL_MAX_LENGTH} 字符），仅用于区分实体卡，不含密钥信息。")
 }
 
 @Composable internal fun CardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
     Page {
-        Title("我的卡片")
         Sub("这里保存着本机记住的硬件卡片记录（受系统硬件密钥保护）。修改名称或从本机移除前须通过设备锁屏凭据认证。")
         if (state.cardRegistry.error != null) {
-            HintCard(state.cardRegistry.error)
+            HintCard(state.cardRegistry.error, kind = HintKind.DANGER)
             Primary("重试读取", onClick = session::showKeycardRegistry)
         } else {
             if (state.cardRegistry.records.isEmpty()) Sub("这台手机还没有记住任何硬件卡片。在初始化新卡或添加钱包时会自动记录。")
@@ -94,7 +88,7 @@ import org.oms.signer.session.normalizeCardLabel
             record.source == CardIdentityRecordSource.BACKUP ->
                 Tiny("仅保存独立备份中的公开身份公钥；卡片所持证书的签发类别在每次贴卡核验时实时判定。")
         }
-        state.cardRegistry.error?.let { HintCard(it) }
+        state.cardRegistry.error?.let { HintCard(it, kind = HintKind.DANGER) }
         if (renaming) {
             CardLabelField(
                 value = draftLabel,
@@ -112,15 +106,15 @@ import org.oms.signer.session.normalizeCardLabel
                 renaming = false
             }
         } else if (deleting) {
-            HintCard("移除只影响这台手机，不会修改卡片。确认前须验证设备锁屏凭据。")
-            Primary("验证设备锁屏并移除", onClick = session::deleteKeycardRecord)
+            HintCard("移除只影响这台手机，不会修改卡片。确认前须验证设备锁屏凭据。", kind = HintKind.WARNING)
+            DangerPrimary("验证设备锁屏并移除", onClick = session::deleteKeycardRecord)
             Ghost("取消移除") { deleting = false }
         } else {
             Ghost("修改卡片名称") {
                 draftLabel = record.displayName
                 renaming = true
             }
-            Ghost("从本机移除") { deleting = true }
+            DangerGhost("从本机移除") { deleting = true }
             Tiny("设置 PIN、创建或导入钱包请走「卡片工具 → 初始化新卡」。")
         }
     }

@@ -54,10 +54,12 @@ import org.oms.signer.R
         "○" -> IconKind.CIRCLE
         "✉" -> IconKind.MAIL
         "⌨" -> IconKind.KEYBOARD
+        "🔑" -> IconKind.KEY
+        "▦" -> IconKind.QR
         else -> null
     }
     if (kind != null) Icon(kind, color, size)
-    else Text(symbol, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = color)
+    else Text(symbol, style = AppText.Body.copy(fontWeight = FontWeight.Medium), color = color)
 }
 
 @Composable internal fun PigeonArt(modifier: Modifier = Modifier, flying: Boolean = false) {
@@ -89,13 +91,14 @@ import org.oms.signer.R
     ) {
         PigeonArt(Modifier.size(width = if (large) 76.dp else 46.dp, height = if (large) 56.dp else 34.dp), flying = true)
         Spacer(Modifier.width(5.dp))
-        Text(text, fontSize = 12.sp, color = Color(0xff795a50))
+        Text(text, style = AppText.Caption, color = Color(0xff795a50))
     }
 }
 
 enum class IconKind {
     SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, LOCK, CARD, SEED, SIGN, RESET,
-    CHEVRON, BACK, CHECK, WARNING, PAUSE, CIRCLE, MAIL, KEYBOARD,
+    CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, FORBIDDEN, PAUSE, CIRCLE, MAIL, KEYBOARD,
+    WALLET, MULTISIG, KEY, EDIT, TRASH, INFO, MORE, ARROW_RIGHT,
 }
 
 @Composable internal fun Icon(kind: IconKind, color: Color = Ink, size: Dp = 20.dp) {
@@ -224,6 +227,76 @@ enum class IconKind {
                 gear.close()
                 drawPath(gear, color, style = stroke)
                 drawCircle(color, 2.8f * u, Offset(10 * u, 10 * u), style = stroke)
+            }
+            IconKind.CHEVRON_UP -> {
+                drawLine(color, Offset(5 * u, 12.5f * u), Offset(10 * u, 7.5f * u), 1.7f * u, StrokeCap.Round)
+                drawLine(color, Offset(10 * u, 7.5f * u), Offset(15 * u, 12.5f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.CHEVRON_DOWN -> {
+                drawLine(color, Offset(5 * u, 7.5f * u), Offset(10 * u, 12.5f * u), 1.7f * u, StrokeCap.Round)
+                drawLine(color, Offset(10 * u, 12.5f * u), Offset(15 * u, 7.5f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.FORBIDDEN -> {
+                drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
+                drawLine(color, Offset(4.7f * u, 15.3f * u), Offset(15.3f * u, 4.7f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.INFO -> {
+                drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
+                drawCircle(color, 0.9f * u, Offset(10 * u, 6.6f * u))
+                drawLine(color, Offset(10 * u, 9.4f * u), Offset(10 * u, 14.2f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.WALLET -> {
+                drawRoundRect(color, Offset(2.5f * u, 4.5f * u), Size(15 * u, 11.5f * u), CornerRadius(2.2f * u), style = stroke)
+                drawRoundRect(color, Offset(12 * u, 8.5f * u), Size(5.5f * u, 3.8f * u), CornerRadius(1.2f * u), style = stroke)
+                drawCircle(color, 0.9f * u, Offset(14.2f * u, 10.4f * u))
+            }
+            IconKind.MULTISIG -> {
+                drawCircle(color, 2.3f * u, Offset(7 * u, 6.5f * u), style = stroke)
+                drawCircle(color, 2.1f * u, Offset(13.5f * u, 7 * u), style = stroke)
+                val leftArc = Path().apply {
+                    moveTo(2.8f * u, 15.5f * u)
+                    cubicTo(2.8f * u, 12.2f * u, 11.2f * u, 12.2f * u, 11.2f * u, 15.5f * u)
+                }
+                val rightArc = Path().apply {
+                    moveTo(11.5f * u, 15.5f * u)
+                    cubicTo(11.5f * u, 12.6f * u, 17.2f * u, 12.6f * u, 17.2f * u, 15.5f * u)
+                }
+                drawPath(leftArc, color, style = Stroke(1.7f * u, cap = StrokeCap.Round))
+                drawPath(rightArc, color, style = Stroke(1.7f * u, cap = StrokeCap.Round))
+            }
+            IconKind.KEY -> {
+                drawCircle(color, 3.5f * u, Offset(6.5f * u, 10 * u), style = stroke)
+                drawLine(color, Offset(10 * u, 10 * u), Offset(17.5f * u, 10 * u), 1.7f * u, StrokeCap.Round)
+                drawLine(color, Offset(14.5f * u, 10 * u), Offset(14.5f * u, 13 * u), 1.7f * u, StrokeCap.Round)
+                drawLine(color, Offset(17.5f * u, 10 * u), Offset(17.5f * u, 13 * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.EDIT -> {
+                val pencil = Path().apply {
+                    moveTo(3.2f * u, 16.8f * u)
+                    lineTo(4.2f * u, 12.8f * u)
+                    lineTo(13.8f * u, 3.2f * u)
+                    lineTo(16.8f * u, 6.2f * u)
+                    lineTo(7.2f * u, 15.8f * u)
+                    close()
+                }
+                drawPath(pencil, color, style = Stroke(1.7f * u, join = StrokeJoin.Round))
+            }
+            IconKind.TRASH -> {
+                drawLine(color, Offset(3.5f * u, 5.5f * u), Offset(16.5f * u, 5.5f * u), 1.7f * u, StrokeCap.Round)
+                drawLine(color, Offset(7.5f * u, 3.5f * u), Offset(12.5f * u, 3.5f * u), 1.7f * u, StrokeCap.Round)
+                drawRoundRect(color, Offset(5 * u, 5.5f * u), Size(10 * u, 11.5f * u), CornerRadius(1.5f * u), style = stroke)
+                drawLine(color, Offset(8.3f * u, 8.8f * u), Offset(8.3f * u, 13.8f * u), 1.5f * u, StrokeCap.Round)
+                drawLine(color, Offset(11.7f * u, 8.8f * u), Offset(11.7f * u, 13.8f * u), 1.5f * u, StrokeCap.Round)
+            }
+            IconKind.MORE -> {
+                for (x in listOf(5f, 10f, 15f)) {
+                    drawCircle(color, 1.3f * u, Offset(x * u, 10 * u))
+                }
+            }
+            IconKind.ARROW_RIGHT -> {
+                drawLine(color, Offset(3.5f * u, 10 * u), Offset(16 * u, 10 * u), 1.8f * u, StrokeCap.Round)
+                drawLine(color, Offset(11.5f * u, 5.5f * u), Offset(16 * u, 10 * u), 1.8f * u, StrokeCap.Round)
+                drawLine(color, Offset(11.5f * u, 14.5f * u), Offset(16 * u, 10 * u), 1.8f * u, StrokeCap.Round)
             }
         }
     }

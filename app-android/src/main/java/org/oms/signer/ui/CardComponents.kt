@@ -50,12 +50,12 @@ import kotlinx.coroutines.delay
                 Text(
                     "${index + 1} $name",
                     Modifier.fillMaxWidth(),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    style = AppText.Secondary.copy(
+                        fontWeight = if (index == clamped - 1) FontWeight.SemiBold else FontWeight.Normal,
+                    ),
                     maxLines = 2,
                     textAlign = TextAlign.Center,
-                    fontWeight = if (index == clamped - 1) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (index <= clamped - 1) Ink else Faint,
+                    color = if (index <= clamped - 1) TextPrimary else TextTertiary,
                 )
             }
         }
@@ -93,9 +93,9 @@ import kotlinx.coroutines.delay
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(caption, color = Color(0xffb7c2d2), fontSize = 12.sp)
+            Text(caption, color = Color(0xffb7c2d2), style = AppText.Caption)
             if (sourceLabel != null) {
-                Text(sourceLabel, color = Color(0xffb7c2d2), fontSize = 12.sp)
+                Text(sourceLabel, color = Color(0xffb7c2d2), style = AppText.Caption)
             }
         }
         Text(
@@ -104,11 +104,11 @@ import kotlinx.coroutines.delay
                 .fillMaxWidth()
                 .padding(vertical = 8.dp)
                 .semantics { contentDescription = fingerprint },
-            fontFamily = FontFamily.Monospace,
-            fontSize = 32.sp,
-            lineHeight = 40.sp,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 2.sp,
+            style = AppText.Display.copy(
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 2.sp,
+            ),
             textAlign = TextAlign.Center,
             color = PaperWhite,
         )
@@ -159,7 +159,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
             Modifier.size(width = 84.dp, height = 144.dp).border(2.dp, Line, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Text("NFC", color = Mid, fontSize = 12.sp)
+            Text("NFC", color = TextSecondary, style = AppText.Caption)
         }
         Box(
             Modifier.size(width = 88.dp, height = 56.dp)
@@ -176,9 +176,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     Text(
         text,
         modifier = if (center) modifier.fillMaxWidth() else modifier,
-        fontSize = 22.sp,
-        lineHeight = 29.sp,
-        fontWeight = FontWeight.SemiBold,
+        style = AppText.H1,
         color = DeepInk,
         textAlign = if (center) TextAlign.Center else null,
     )
@@ -188,9 +186,8 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     Text(
         text,
         modifier = if (center) modifier.fillMaxWidth() else modifier,
-        fontSize = 17.sp,
-        lineHeight = 26.sp,
-        color = Ink,
+        style = AppText.Body,
+        color = TextPrimary,
         textAlign = if (center) TextAlign.Center else null,
     )
 }
@@ -206,7 +203,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(Modifier.size(28.dp).clip(CircleShape).background(Soft), contentAlignment = Alignment.Center) {
-                    Text((index + 1).toString(), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = DeepInk)
+                    Text((index + 1).toString(), style = AppText.BodyStrong, color = DeepInk)
                 }
                 CardInstruction(item, Modifier.weight(1f))
             }
@@ -214,7 +211,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     }
 }
 
-@Composable internal fun CardResultLine(text: String, kind: IconKind, color: Color = OfflineGreen) {
+@Composable internal fun CardResultLine(text: String, kind: IconKind, color: Color = SuccessFg) {
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = text },
         verticalAlignment = Alignment.CenterVertically,

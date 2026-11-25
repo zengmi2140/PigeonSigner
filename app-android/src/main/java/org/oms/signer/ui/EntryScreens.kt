@@ -39,9 +39,7 @@ import org.oms.signer.session.cardSessionLabel
     wordList: List<String>,
 ) {
     Page {
-        Spacer(Modifier.height(12.dp))
-        Title("手动选择卡片型号")
-        Sub(cardEntryMessage(nfc, null) ?: "自动识别没有成功。手动选择卡型后，贴卡时仍会按对应协议严格复检。")
+        Sub(cardEntryMessage(nfc, null) ?: "自动识别没有成功。请手动选择卡片型号，贴卡时仍会按对应协议严格复检。")
         ModeCard(
             "Satochip 0.12",
             "Applet 0.5 · 三种 ECDSA 单签与 P2WSH 多签",
@@ -103,12 +101,10 @@ import org.oms.signer.session.cardSessionLabel
                 animate = state.foreground && !state.endConfirmation,
             )
         } else if (identified == null) {
-            Title("识别卡片")
             Sub(cardEntryMessage(nfc, null) ?: "将卡片贴近手机背面，自动识别 Satochip 或 Keycard。不会发送 PIN，也不会写卡。")
             view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
         } else {
-            Title("已识别卡片")
-            Sub("已识别 ${cardProtocolLabel(identified) ?: cardSessionLabel(identified)}")
+            Title(cardProtocolLabel(identified) ?: cardSessionLabel(identified))
             HintCard(
                 when (view.action) {
                     CardEntryAction.SIGN -> "只读识别完成，没有发送 PIN。继续进入签名流程。"
@@ -148,7 +144,7 @@ import org.oms.signer.session.cardSessionLabel
             "初始化新卡",
             "贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
             enabled = enabled,
-            icon = "✳",
+            appIcon = IconKind.SEED,
         ) {
             if (startWorkbenchSession != null) startWorkbenchSession(SessionAction.CARD_INIT, state.homeNetwork, null)
             else if (startSession == null) session.beginAutoCardInit(wordList)
@@ -158,7 +154,7 @@ import org.oms.signer.session.cardSessionLabel
             "修改 PIN / PUK 解锁",
             "贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
             enabled = enabled,
-            icon = "🔑",
+            appIcon = IconKind.KEY,
         ) {
             if (startSession == null) session.beginCardPinManage() else startSession(SessionAction.CARD_PIN_MANAGE)
         }
@@ -166,7 +162,7 @@ import org.oms.signer.session.cardSessionLabel
             "重置卡片",
             "贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
             enabled = enabled,
-            icon = "↺",
+            appIcon = IconKind.RESET,
         ) {
             if (startSession == null) session.beginAutoCardReset() else startSession(SessionAction.CARD_RESET)
         }
@@ -215,46 +211,43 @@ import org.oms.signer.session.cardSessionLabel
             Ghost("重新扫描", onClick = session::restartScanner)
         }
     }) {
-        PigeonMessenger("信鸽正在收信")
-        if (!permission.granted) {
-            Sub(if (permission.blocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。")
-        } else if (state.scanError != null) {
-            Sub(state.scanError)
-        } else if (visible && state.foreground) {
-            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                QrScanPreview(
-                    Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
-                        .clip(RoundedCornerShape(8.dp)),
-                    if (seed) CameraScanMode.SEED else if (policy) CameraScanMode.POLICY else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
-                    state.scanRevision,
-                    session::acceptScannedSeed,
-                    session::publicScanResult,
-                    session::scanFailed,
-                    session::scanCameraRunning,
-                    session::trackCameraDrain,
-                    session::registerSecretCleanup,
-                    expectedNetwork = if (seed) null else (state.wallet?.network ?: state.homeNetwork),
-                )
+        val prompt = when {
+            seed -> "将二维码放入取景框内。"
+            address -> "将桌面钱包的地址放入取景框内。"
+            policy -> "请扫描描述文件、BSMS 或 UR 动态配置码。"
+            else -> "将电脑上的二维码放入取景框内。"
+        }
+        val secondaryHints = buildList {
+            if (seed) add("请只展示一个种子二维码。")
+            if (!seed && !address) {
+                add("更换交易时，请先重新开始扫描。")
+                add("部分格式无法检测所有混帧，请确保仅扫描同一笔交易。")
             }
         }
-        Tiny(
-            when {
-                seed -> "将二维码放入取景框内。"
-                address -> "将桌面钱包的地址放入取景框内。"
-                policy -> "请扫描描述文件、BSMS 或 UR 动态配置码。"
-                else -> "将电脑上的二维码放入取景框内。"
-            },
-            center = true,
-        )
-        if (seed) Tiny("请只展示一个种子二维码。", center = true)
-        if (!seed && !address) {
-            if (state.scanPercent > 0) {
-                Spacer(Modifier.height(6.dp))
-                Tiny("已接收 ${state.scanPercent}%", center = true)
-            }
-            Spacer(Modifier.height(6.dp))
-            Tiny("更换交易时，请先重新开始扫描。", center = true)
-            Tiny("部分格式无法检测所有混帧，请确保仅扫描同一笔交易。", center = true)
+        ScannerViewport(
+            permissionGranted = permission.granted,
+            permissionBlocked = permission.blocked,
+            visible = visible,
+            foreground = state.foreground,
+            scanError = state.scanError,
+            scanPercent = state.scanPercent,
+            prompt = prompt,
+            secondaryHints = secondaryHints,
+            showProgress = !seed && !address,
+        ) {
+            QrScanPreview(
+                Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
+                    .clip(RoundedCornerShape(8.dp)),
+                if (seed) CameraScanMode.SEED else if (policy) CameraScanMode.POLICY else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
+                state.scanRevision,
+                session::acceptScannedSeed,
+                session::publicScanResult,
+                session::scanFailed,
+                session::scanCameraRunning,
+                session::trackCameraDrain,
+                session::registerSecretCleanup,
+                expectedNetwork = if (seed) null else (state.wallet?.network ?: state.homeNetwork),
+            )
         }
     }
 }

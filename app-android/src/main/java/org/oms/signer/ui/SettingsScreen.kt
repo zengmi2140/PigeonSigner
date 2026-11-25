@@ -179,7 +179,7 @@ internal enum class SettingsPage(val title: String) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         PigeonArt(Modifier.size(84.dp))
-                        Text("Pigeon Signer", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                        Text("Pigeon Signer", style = AppText.H1.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif), color = DeepInk)
                         Sub("与联网观察钱包配合使用，在联网设备与离线签名设备之间，用二维码安全传递账户与交易。")
                     }
                     Divider()
@@ -253,7 +253,7 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         cardBrandNotices.forEach { (owner, notice) -> sections.add(LicenseSection(owner + " 品牌标志", notice)) }
         LicenseRead(sections, incomplete)
     }
-    if (read.incomplete) HintCard("部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。")
+    if (read.incomplete) HintCard("部分许可声明未能读取。请使用相同源码版本的 THIRD_PARTY_NOTICES.md 核对，不要将缺失视作已提供完整声明。", kind = HintKind.WARNING)
     Sub("点选组件查看随应用提供的完整许可与声明。")
     var expanded by remember { mutableStateOf<Int?>(null) }
     read.sections.forEachIndexed { index, section ->

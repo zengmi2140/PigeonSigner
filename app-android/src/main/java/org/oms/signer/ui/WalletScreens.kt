@@ -97,8 +97,8 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 KeyValue("地址类型", accountTypeName(wallet.accountType), mono = false)
                 KeyValue("钱包指纹", state.fingerprint.orEmpty().uppercase(java.util.Locale.ROOT))
                 KeyValue("派生路径", wallet.path)
-                state.enrollmentAccount?.let { KeyValue("账户 xpub", it.accountXpub) }
-                state.receiveAddress?.let { KeyValue("收款地址 0", it) }
+                state.enrollmentAccount?.let { StackedMonoValue("账户 xpub", it.accountXpub) }
+                state.receiveAddress?.let { StackedMonoValue("收款地址 0", it) }
             }
             if (policyRequired) {
                 ListRow(IconKind.QR, "显示本方公钥二维码", onClick = session::showAccountQr)
@@ -178,13 +178,16 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(if (showAccountDetails) "账户详情 ⌃" else "账户详情 ⌄", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Text(wallet.path, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Mid)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("账户详情", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
+                    Icon(if (showAccountDetails) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, DeepInk, size = 14.dp)
+                }
+                Text(wallet.path, fontFamily = FontFamily.Monospace, style = AppText.Caption, color = TextSecondary)
             }
             if (showAccountDetails) {
                 KeyValue("派生路径", wallet.path)
                 val xpub = state.walletXpub ?: state.accountExport?.xpub
-                if (xpub != null) KeyValue("账户 xpub", xpub)
+                if (xpub != null) StackedMonoValue("账户 xpub", xpub)
             }
         }
         SubtleCard {
@@ -283,8 +286,9 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("✓ 已认出「${matchedCard.displayName}」· 可先移开卡片",
-                    fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = OfflineGreen)
+                Icon(IconKind.CHECK, SuccessFg, size = 14.dp)
+                Text("已认出「${matchedCard.displayName}」· 可先移开卡片",
+                    style = AppText.Caption.copy(fontWeight = FontWeight.Medium), color = SuccessFg)
             }
         }
         if (firstSelection && fixed == null) {
@@ -325,7 +329,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                     RadioButton(selected = selected, onClick = null, enabled = !state.busy,
                         colors = RadioButtonDefaults.colors(selectedColor = Ink))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(accountTypeName(option), color = Ink, fontSize = 15.5.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(accountTypeName(option), color = TextPrimary, style = if (selected) AppText.BodyStrong else AppText.Body)
                         Tiny(accountTypeHint(option, network))
                     }
                 }
@@ -343,10 +347,13 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("账户编号：#$account", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                        Text("账户编号：#$account", style = AppText.BodyStrong, color = DeepInk)
                         Tiny(if (account == 0u) "默认账户 #0（绝大多数钱包使用此项）" else "需与电脑观察钱包中的账户编号一致")
                     }
-                    Text(if (showAccountIndex) "收起 ⌃" else "修改 ⌄", fontSize = 13.sp, color = AirmailBlue, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (showAccountIndex) "收起" else "修改", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = AirmailBlue)
+                        Icon(if (showAccountIndex) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, AirmailBlue, size = 14.dp)
+                    }
                 }
                 if (showAccountIndex) {
                     Divider()
@@ -474,7 +481,10 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
         if (mode != AccountExportMode.TEXT) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 androidx.compose.material3.TextButton(onClick = { showQrControls = !showQrControls }) {
-                    Text(if (showQrControls) "收起二维码调节 ⌃" else "电脑扫不出？调节二维码密度与速度 ⌄", fontSize = 13.sp, color = Mid)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (showQrControls) "收起二维码调节" else "电脑扫不出？调节二维码密度与速度", style = AppText.Secondary, color = TextSecondary)
+                        Icon(if (showQrControls) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, TextSecondary, size = 14.dp)
+                    }
                 }
                 if (showQrControls) {
                     QrControls(density, paused, interval, onDensity = { density = it },

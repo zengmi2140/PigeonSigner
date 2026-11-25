@@ -398,12 +398,12 @@ internal fun WalletWorkbench(
             Sheet(onDismiss = { actionProfile = null }) {
                 Title(profile.name)
                 Sub("${profile.badge()} · ${profile.signerBinding.label(records)}")
-                ListRow(IconKind.SETTINGS, "重命名", "修改这台手机上的钱包名称") {
+                ListRow(IconKind.EDIT, "重命名", "修改这台手机上的钱包名称") {
                     actionProfile = null
                     renameTarget = profile
                     renameInput = profile.name
                 }
-                ListRow(IconKind.RESET, "移除", "从这台手机移除公开资料，不影响卡内钱包") {
+                ListRow(IconKind.TRASH, "移除", "从这台手机移除公开资料，不影响卡内钱包") {
                     actionProfile = null
                     deleteTarget = profile
                 }
@@ -412,15 +412,15 @@ internal fun WalletWorkbench(
         }
         renameTarget?.let { profile ->
             Sheet(onDismiss = { renameTarget = null }) {
-                Title("重命名钱包")
-                OutlinedTextField(
-                    renameInput,
+                Text("重命名钱包", style = AppText.H2, color = DeepInk)
+                PaperTextField(
+                    value = renameInput,
                     onValueChange = { value ->
                         if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) renameInput = value
                     },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("钱包名称") },
+                    label = "钱包名称",
+                    maxLength = 32,
+                    placeholder = "输入钱包名称",
                 )
                 Primary("确认", enabled = !profileEditBusy && validWalletName(renameInput.trim())) {
                     onRenameProfile(profile.profileId, renameInput)
@@ -431,9 +431,9 @@ internal fun WalletWorkbench(
         }
         deleteTarget?.let { profile ->
             Sheet(onDismiss = { deleteTarget = null }) {
-                Title("移除「${profile.name}」？")
+                Text("移除「${profile.name}」？", style = AppText.H2, color = DeepInk)
                 Sub("将从这台手机移除「${profile.name}」的公开资料。卡内的钱包与链上资金不会受到任何影响，随时可重新贴卡添加。")
-                Primary("移除钱包", enabled = !profileEditBusy) {
+                DangerPrimary("移除钱包", enabled = !profileEditBusy) {
                     onDeleteProfile(profile.profileId)
                     deleteTarget = null
                 }
@@ -491,18 +491,18 @@ private fun HomeWalletCard(
                     .clickable(enabled = enabled && actionsVisible, role = Role.Button, onClick = onRename),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("重命名", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                Text("重命名", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
             }
             Box(
                 Modifier
                     .width(66.dp)
                     .fillMaxHeight(0.84f)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(AirmailRed)
+                    .background(DangerFg)
                     .clickable(enabled = enabled && actionsVisible, role = Role.Button, onClick = onRemove),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("移除", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text("移除", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
             }
         }
         Row(
@@ -534,15 +534,14 @@ private fun HomeWalletCard(
                 horizontalArrangement = Arrangement.spacedBy(13.dp),
             ) {
                 Box(Modifier.size(35.dp), contentAlignment = Alignment.Center) {
-                    Icon(IconKind.LIST, if (enabled) AirmailBlue else Mid, size = 22.dp)
+                    Icon(IconKind.WALLET, if (enabled) AirmailBlue else TextSecondary, size = 22.dp)
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(profile.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (enabled) DeepInk else Mid)
+                    Text(profile.name, style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
                     Text(
                         "${profile.badge()} · ${accountTypeName(profile.scriptType)} · $signerLabel",
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        color = Mid,
+                        style = AppText.Secondary,
+                        color = TextSecondary,
                     )
                 }
             }
@@ -555,7 +554,7 @@ private fun HomeWalletCard(
                     .semantics { contentDescription = "管理钱包 ${profile.name}" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("⋯", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Mid)
+                Icon(IconKind.MORE, TextSecondary, size = 20.dp)
             }
         }
     }
@@ -594,7 +593,7 @@ internal fun SaveWalletProfile(
         Quiet("取消保存", enabled = !saving, onClick = onCancel)
     }) {
         if (result.initializedCard) {
-            HintCard("卡片已初始化，账户读回一致。取消保存只会放弃将此钱包添加到本机。")
+            HintCard("卡片已初始化，账户读回一致。取消保存只会放弃将此钱包添加到本机。", kind = HintKind.SUCCESS)
         }
         if (registrationRequired && records == null) {
             HintCard("无法读取卡片记录，请返回后重试。", kind = HintKind.DANGER)
@@ -606,18 +605,18 @@ internal fun SaveWalletProfile(
             if (result.initializedCard) {
                 KeyValue("钱包指纹", result.account.masterFingerprint)
                 KeyValue("派生路径", result.account.derivationPath)
-                KeyValue("账户 xpub", result.account.accountXpub)
+                StackedMonoValue("账户 xpub", result.account.accountXpub)
             }
         }
-        OutlinedTextField(
-            name,
-            { value ->
+        PaperTextField(
+            value = name,
+            onValueChange = { value ->
                 if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) name = value
             },
-            Modifier.fillMaxWidth(),
+            label = "钱包名称",
+            maxLength = 32,
+            placeholder = "例如：我的常用钱包",
             enabled = !saving,
-            singleLine = true,
-            label = { Text("钱包名称") },
         )
         if (registrationRequired) {
             CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)

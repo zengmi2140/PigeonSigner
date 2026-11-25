@@ -57,10 +57,14 @@ import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.ui.AirmailRed
+import org.oms.signer.ui.AppText
 import org.oms.signer.ui.DeepInk
 import org.oms.signer.ui.Disabled
 import org.oms.signer.ui.DisabledText
 import org.oms.signer.ui.HintCard
+import org.oms.signer.ui.HintKind
+import org.oms.signer.ui.Icon
+import org.oms.signer.ui.IconKind
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.Ghost
 import org.oms.signer.ui.GroupedAddress
@@ -73,6 +77,9 @@ import org.oms.signer.ui.Mid
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PaperWhite
 import org.oms.signer.ui.Primary
+import org.oms.signer.ui.SuccessFg
+import org.oms.signer.ui.TextPrimary
+import org.oms.signer.ui.rememberAppHaptics
 import org.oms.signer.ui.Quiet
 import org.oms.signer.ui.Soft
 import org.oms.signer.ui.Sub
@@ -172,7 +179,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     Page(bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true }, head = {
         SubtleCard { Text(sourceLabel, color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
         if (state.transaction.unverifiedMultisigScan) {
-            HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
+            HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。", kind = HintKind.WARNING)
         }
     }, foot = {
         SlideToConfirm(
@@ -193,15 +200,23 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 Tiny("输入 ${index + 1u} · 钱包归属未验证")
             }
         } else if (review.multisigThreshold != null) {
-            SubtleCard { Text("✓ 多签钱包策略已验证", color = Ink, fontSize = 13.sp) }
+            SubtleCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(IconKind.CHECK, SuccessFg, size = 14.dp)
+                    Text("多签钱包策略已验证", color = TextPrimary, style = AppText.Secondary)
+                }
+            }
         }
         review.multisigThreshold?.let { threshold ->
             Tiny("本机将签署 ${review.signedInputs.size} 个输入，每笔需要 $threshold 个有效签名。")
         }
         for (warning in review.warnings) {
-            HintCard(if (state.transaction.unverifiedMultisigScan && warning.code == "foreign_inputs")
-                "部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
-            else warning.message)
+            HintCard(
+                if (state.transaction.unverifiedMultisigScan && warning.code == "foreign_inputs")
+                    "部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
+                else warning.message,
+                kind = HintKind.WARNING,
+            )
         }
         for ((number, payment) in review.payments.withIndex()) {
             OutputCard(isChange = false) {
@@ -228,7 +243,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         }
         for ((number, change) in review.change.withIndex()) {
             OutputCard(isChange = true) {
-                OutputHeading("退回本钱包的找零 ${number + 1} ✓", "输出 ${change.output} · 索引 ${change.index}")
+                OutputHeading("退回本钱包的找零 ${number + 1}", "输出 ${change.output} · 索引 ${change.index}")
                 Tiny("已验证属于你的当前钱包，可放心保留")
                 Amount(change.amountBtc, large = false)
                 GroupedAddress(change.address, size = 14.sp)
@@ -344,6 +359,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             color = labelColor,
             maxLines = 1,
         )
+        val haptics = rememberAppHaptics()
         Box(
             modifier = Modifier
                 .padding(trackPadding)
@@ -357,6 +373,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                     enabled = enabled && !tracker.confirmed,
                     onDragStopped = {
                         if (tracker.onRelease(enabled)) {
+                            haptics.confirm()
                             scope.launch { progress.snapTo(1f) }
                             onConfirm()
                         } else {
@@ -369,7 +386,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("➔", color = PaperWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Icon(IconKind.ARROW_RIGHT, PaperWhite, size = 18.dp)
         }
     }
 }

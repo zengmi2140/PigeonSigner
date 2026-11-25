@@ -91,7 +91,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                 }
                 if (nfc.availability != NfcAvailability.ENABLED) {
                     org.oms.signer.session.cardEntryMessage(nfc.availability, null)?.let {
-                        HintCard(it, fontSize = 16.sp)
+                        HintCard(it, kind = HintKind.WARNING)
                     }
                 }
             }
@@ -113,7 +113,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                         CardInstruction("这张卡片还没有写入卡片识别码，暂时无法判断 PIN 和钱包状态。", center = true)
                         HintCard("请先点击下方「初始化身份」，为卡片生成专属卡片识别码，随后再设置 PIN 码和钱包。",
                             details = listOf("仅当这是一张全新的空白卡片、尚未写入过卡片识别信息时，才可以写入一次。"),
-                            fontSize = 15.sp)
+                            kind = HintKind.INFO)
                     } else {
                         BigMark(Mark.OK)
                         CardInstruction("已识别的卡片", center = true)
@@ -122,7 +122,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                         Tiny("恢复出厂：${if (card.factoryReset) "支持" else "卡片声明不支持"}", center = true)
                         if (view.pendingReset) {
                             HintCard("上次恢复出厂的结果未知。请先贴同一张卡只读核查，再决定是否使用这张卡。",
-                                kind = HintKind.DANGER, fontSize = 15.sp)
+                                kind = HintKind.DANGER)
                         }
                     }
                 }
@@ -132,7 +132,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                 CardInstruction("本次识别已停止。", center = true)
             }
         }
-        view.notice?.let { HintCard(it, kind = HintKind.DANGER, fontSize = 16.sp) }
+        view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
     }
 }
 

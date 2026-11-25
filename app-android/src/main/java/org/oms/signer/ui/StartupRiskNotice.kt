@@ -85,7 +85,7 @@ import androidx.compose.ui.unit.sp
                     "请向下滑动，阅读完整内容", Modifier.fillMaxWidth(),
                     color = Mid, fontSize = 12.sp, textAlign = TextAlign.Center
                 )
-                if (saveFailed) Text("未能保存确认记录，请重试。", color = AirmailRed, fontSize = 13.sp)
+                if (saveFailed) Text("未能保存确认记录，请重试。", color = DangerFg, style = AppText.Secondary)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onExit, enabled = !saving) { Text("退出", color = Mid) }
                     Box(Modifier.weight(1f)) {

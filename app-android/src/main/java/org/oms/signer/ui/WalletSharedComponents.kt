@@ -143,7 +143,7 @@ import org.oms.signer.qr.QrPlayer
         roleLabel?.let { Label(it) }
         KeyValue("钱包指纹", cosigner.fingerprint)
         KeyValue("派生路径", cosigner.path)
-        KeyValue("账户 xpub", cosigner.xpub)
+        StackedMonoValue("账户 xpub", cosigner.xpub)
     }
 }
 

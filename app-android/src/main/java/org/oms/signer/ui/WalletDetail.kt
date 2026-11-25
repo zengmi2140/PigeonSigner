@@ -177,18 +177,19 @@ internal fun WalletDetail(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(profile.name, Modifier.weight(1f), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                            Text(signerLabel, color = Color(0xffb7c2d2), fontSize = 12.sp)
+                            Text(profile.name, Modifier.weight(1f), color = Color.White, style = AppText.H1)
+                            Text(signerLabel, color = Color(0xffb7c2d2), style = AppText.Caption)
                         }
                         val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
                         Text(
                             fpUpper.chunked(4).joinToString(" "),
                             Modifier.fillMaxWidth().padding(top = 2.dp).semantics { contentDescription = fpUpper },
-                            color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 25.sp, letterSpacing = 2.sp,
+                            color = PaperWhite,
+                            style = AppText.Display.copy(fontFamily = FontFamily.Monospace, letterSpacing = 2.sp),
                         )
                         Text(
                             "${accountTypeName(profile.scriptType)} · ${walletNetworkLabel(profile.account.network)}",
-                            color = Color(0xffc0c9d3), fontSize = 13.sp,
+                            color = Color(0xffc0c9d3), style = AppText.Secondary,
                         )
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xff253352)))
                         Row(
@@ -197,12 +198,14 @@ internal fun WalletDetail(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(
-                                if (showAccountDetails) "账户详情 ⌃" else "账户详情 ⌄",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = PaperWhite,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "账户详情",
+                                    style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
+                                    color = PaperWhite,
+                                )
+                                Icon(if (showAccountDetails) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, PaperWhite, size = 14.dp)
+                            }
                             Text(
                                 profile.account.derivationPath,
                                 fontFamily = FontFamily.Monospace,
@@ -212,10 +215,10 @@ internal fun WalletDetail(
                         }
                         if (showAccountDetails) {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("派生路径", color = Color(0xff9aa7bc), fontSize = 12.sp)
-                                Text(profile.account.derivationPath, color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 12.5.sp)
-                                Text("账户 xpub", color = Color(0xff9aa7bc), fontSize = 12.sp)
-                                Text(profile.account.accountXpub, color = PaperWhite, fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp)
+                                Text("派生路径", color = Color(0xff9aa7bc), style = AppText.Caption)
+                                Text(profile.account.derivationPath, color = PaperWhite, style = AppText.Caption.copy(fontFamily = FontFamily.Monospace))
+                                Text("账户 xpub", color = Color(0xff9aa7bc), style = AppText.Caption)
+                                Text(profile.account.accountXpub, color = PaperWhite, style = AppText.Caption.copy(fontFamily = FontFamily.Monospace))
                             }
                         }
                     }

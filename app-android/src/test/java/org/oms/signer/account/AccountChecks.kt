@@ -365,6 +365,15 @@ fun main()=runBlocking {
             "expected cross-network signet<-mainnet hint, got $err"
         }
     }
+    val grouped = org.oms.signer.ui.formatGroupedAddress("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+    check(grouped.text.replace(" ", "") == "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+    check(grouped.spanStyles.size >= 4)
+    check(grouped.spanStyles.all { it.item.fontWeight == null }) { "GroupedAddress must never bold any characters" }
+    check(grouped.spanStyles[0].item.color == org.oms.signer.ui.TextPrimary)
+    check(grouped.spanStyles[1].item.color == org.oms.signer.ui.TextSecondary)
+    check(!org.oms.signer.ui.shouldShowScannerRestart(0, null))
+    check(org.oms.signer.ui.shouldShowScannerRestart(10, null))
+    check(org.oms.signer.ui.shouldShowScannerRestart(0, "err"))
     val prior=exits
     host.endSession();withTimeout(5000){while(exits==prior)delay(1)}
     check(host.state.value.accountExport==null)

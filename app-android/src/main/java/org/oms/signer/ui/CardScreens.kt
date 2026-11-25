@@ -169,13 +169,19 @@ import org.oms.signer.session.satochipIdentityMessage
 
 @Composable private fun PinKey(modifier: Modifier, label: String, description: String, enabled: Boolean,
     function: Boolean = false, onClick: () -> Unit) {
-    Button(onClick = onClick, enabled = enabled,
+    val haptics = rememberAppHaptics()
+    Button(
+        onClick = {
+            haptics.tap()
+            onClick()
+        },
+        enabled = enabled,
         modifier = modifier.heightIn(min = 56.dp).semantics { contentDescription = description },
         shape = RoundedCornerShape(13.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, Line),
-        colors = ButtonDefaults.buttonColors(containerColor = PaperWhite, contentColor = if (function) Mid else Ink,
+        colors = ButtonDefaults.buttonColors(containerColor = PaperWhite, contentColor = if (function) TextSecondary else TextPrimary,
             disabledContainerColor = PaperWhite, disabledContentColor = Line)) {
-        Text(label, fontSize = if (function) 14.sp else 22.sp)
+        Text(label, style = if (function) AppText.Secondary else AppText.H1)
     }
 }
 
@@ -190,7 +196,7 @@ import org.oms.signer.session.satochipIdentityMessage
     if (title.isNotEmpty()) CardActionTitle(title, center = true)
     CardTapScene(placement, animate)
     if (instruction.isNotEmpty()) CardInstruction(instruction, center = true)
-    if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO, fontSize = 16.sp)
+    if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO)
 }
 
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "signet"
@@ -471,7 +477,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 Primary("贴卡继续", enabled = !state.busy && nfcReady, onClick = session::waitForCardWithSessionPin)
                 HintCard(summary,
                     details = details + "当前中断交易已验证过 PIN 码，仅本次续签可免重输：手机会先核对是否为同一张卡，确认无误后自动验证；签完或失败后立即清除。",
-                    fontSize = 15.sp)
+                    kind = HintKind.INFO)
             }) {
                 TapWaiting("", title = if (boundCardName != null) "请贴入「$boundCardName」" else "重新贴卡", placement = CardTapPlacement.READY,
                     instruction = if (boundCardName != null) "贴回「$boundCardName」即可继续签名。" else "贴回已核对的同一张卡即可继续签名。")
@@ -495,7 +501,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 if (!firstUse && !state.cardSession.cardMode && model != CardModel.KEYCARD4)
                     Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
                 HintCard(summary, details = details,
-                    kind = if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.cardSession.satochipFirstUseFallback) HintKind.DANGER else HintKind.INFO, fontSize = 15.sp)
+                    kind = if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.cardSession.satochipFirstUseFallback) HintKind.DANGER else HintKind.INFO)
             },
             waiting = {
                 TapWaiting(tapMessage,
@@ -540,9 +546,9 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             KeyValue("账户", "#${state.cardSession.targetAccount ?: 0u}", mono = false)
             reference?.let {
                 KeyValue("派生路径", it.path)
-                KeyValue("账户 xpub", it.xpub)
+                StackedMonoValue("账户 xpub", it.xpub)
                 if (unknown || state.enrollingWallet) {
-                    it.firstReceiveAddress?.let { address -> KeyValue("收款地址 0", address) }
+                    it.firstReceiveAddress?.let { address -> StackedMonoValue("收款地址 0", address) }
                 }
             }
         }
