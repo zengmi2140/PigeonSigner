@@ -8,6 +8,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use oms_signer_api::{CardChannel, ChannelError};
+use zeroize::Zeroizing;
 
 /// Errors reported while locating and opening a PC/SC reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -206,8 +207,8 @@ struct PcscCardTransport {
 impl CardTransport for PcscCardTransport {
     fn transmit(&mut self, apdu: &[u8]) -> Result<Vec<u8>, pcsc::Error> {
         let card = self.card.as_ref().ok_or(pcsc::Error::InvalidHandle)?;
-        let mut response = [0u8; pcsc::MAX_BUFFER_SIZE];
-        card.transmit2(apdu, &mut response)
+        let mut response = Zeroizing::new([0u8; pcsc::MAX_BUFFER_SIZE]);
+        card.transmit2(apdu, response.as_mut_slice())
             .map(|response| response.to_vec())
             .map_err(|(error, _)| error)
     }

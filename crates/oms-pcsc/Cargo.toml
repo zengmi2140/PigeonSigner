@@ -12,3 +12,4 @@ workspace = true
 oms-signer-api.workspace = true
 pcsc.workspace = true
 thiserror.workspace = true
+zeroize.workspace = true

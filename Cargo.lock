@@ -894,6 +894,7 @@ dependencies = [
  "oms-signer-api",
  "pcsc",
  "thiserror",
+ "zeroize",
 ]
 
 [[package]]
