@@ -1,7 +1,15 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIssuer
 import org.oms.signer.card.NfcAvailability
@@ -83,6 +91,12 @@ internal fun CardPinManageScreen(
                     minDots = range.first.coerceAtMost(6),
                     revision = view.pinRevision,
                     notice = {
+                        val pinLeft = probe?.pinTriesRemaining
+                        val pinLow = view.stage == CardPinManageStage.ENTER_OLD_PIN &&
+                            pinLeft != null && pinLeft <= 2.toUByte() && pinLeft > 0.toUByte()
+                        if (pinLow && view.notice == null) {
+                            HintCard("注意：卡片 PIN 仅剩 $pinLeft 次尝试机会，耗尽后卡片将锁定。", kind = HintKind.WARNING)
+                        }
                         view.notice?.let {
                             val isWrongPinNotice = view.stage == CardPinManageStage.ENTER_OLD_PIN ||
                                 view.stage == CardPinManageStage.VERIFY_NEW_PIN_INPUT
@@ -115,7 +129,13 @@ internal fun CardPinManageScreen(
                 minDots = 12,
                 revision = view.pinRevision,
                 notice = {
-                    HintCard("请输入初始化时抄写的 12 位数字 PUK 解锁码（仅在本地内存短暂校验并清零）。", kind = HintKind.INFO)
+                    val pukLeft = probe?.pukTriesRemaining
+                    val pukLow = pukLeft != null && pukLeft <= 2.toUByte() && pukLeft > 0.toUByte()
+                    if (pukLow && view.notice == null) {
+                        HintCard("注意：PUK 仅剩 $pukLeft 次尝试机会，耗尽后卡片将永久锁定。", kind = HintKind.WARNING)
+                    } else {
+                        HintCard("请输入初始化时抄写的 12 位数字 PUK 解锁码。", kind = HintKind.INFO)
+                    }
                     view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
                 },
                 inputPrompt = {
@@ -138,13 +158,13 @@ internal fun CardPinManageScreen(
                 if (view.waitingForTap) {
                     TapWaiting(
                         message = cardNfcMessage(nfc.status),
-                        title = "贴卡识别卡片与 PIN 状态",
-                        instruction = "自动识别 Satochip 0.12 / 0.16 或 Keycard 4.0，并匹配本机「我的卡片」；不会发送任何 PIN 或 PUK。",
+                        title = "贴卡识别",
+                        instruction = "贴卡查看 PIN 状态，这一步不需要输入 PIN。把卡片贴在手机背面感应区，震动或跳转前不要移开。",
                         animate = state.foreground && !state.endConfirmation,
                     )
                 } else {
                     Title("识别卡片")
-                    Sub("将硬件签名卡贴在手机背面，先零 PIN 核对型号与尝试次数。")
+                    Sub("贴卡查看 PIN 状态，这一步不需要输入 PIN。")
                     view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
                 }
             }
@@ -152,18 +172,23 @@ internal fun CardPinManageScreen(
 
         CardPinManageStage.FIRST_USE_RISK -> {
             Page(foot = {
-                Primary("我已了解风险，继续修改 PIN", enabled = enabled) {
+                Primary("我已了解，继续修改 PIN", enabled = enabled) {
                     flow.confirmFirstUseRisk(true)
                 }
                 Ghost("取消并退出", enabled = !state.busy) {
                     flow.confirmFirstUseRisk(false)
                 }
             }) {
-                Title("未记录 Satochip 0.12 安全提示")
-                Sub("这张 Satochip 0.12 卡片尚未保存在本机「我的卡片」中。")
+                Title("首次使用此卡片")
+                Sub("这台手机还没有记住这张 Satochip 0.12 卡片。")
                 HintCard(
-                    "受 0.12 协议限制，首次贴卡必须先验证当前 PIN 后才能读取并绑定卡片 Authentikey；请确认您处在私密安全的环境，且这是您本人持有的卡片。",
+                    "该型号需先验证当前 PIN 才能确认卡片身份。请确认你在私密安全的环境中使用本人持有的卡片。",
                     kind = HintKind.WARNING,
+                )
+                Disclosure(
+                    "了解详情",
+                    listOf("受 0.12 协议限制，首次贴卡必须先验证当前 PIN 后才能读取并绑定卡片身份信息；请在私密安全的环境操作，防范附近假卡或中继设备套取 PIN。"),
+                    dropdown = true,
                 )
                 view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
             }
@@ -173,7 +198,10 @@ internal fun CardPinManageScreen(
             val currentProbe = probe ?: return
             val label = view.matchedCardLabel
             val modelLabel = cardSessionLabel(currentProbe.model)
-            val protocolLabel = cardProtocolLabel(currentProbe.model)
+            val pinTries = currentProbe.pinTriesRemaining
+            val pukTries = currentProbe.pukTriesRemaining
+            val pinLow = pinTries != null && pinTries <= 2.toUByte()
+            val pukLow = pukTries != null && pukTries <= 2.toUByte()
             Page(foot = {
                 when {
                     !currentProbe.initialized -> {
@@ -197,24 +225,31 @@ internal fun CardPinManageScreen(
                 }
                 Ghost("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
             }) {
-                Title("卡片 PIN 状态")
-                Sub(protocolLabel ?: modelLabel)
-                if (label != null) {
-                    HintCard("已认出「我的卡片」：$label", kind = HintKind.INFO)
-                } else if (currentProbe.registered) {
-                    HintCard("已匹配本机「我的卡片」，提交时将锁定核对同一张卡。", kind = HintKind.INFO)
-                } else {
-                    HintCard("此卡尚未保存到本机「我的卡片」；修改 PIN 期间仍会锁定本次会话核对的芯片身份。", kind = HintKind.WARNING)
-                }
-                currentProbe.identityFingerprint?.let { fp ->
-                    val issuerSuffix = when (currentProbe.issuer) {
-                        KeycardIssuer.PRODUCTION -> " · 正式证书"
-                        KeycardIssuer.TEST -> " · 测试证书"
-                        KeycardIssuer.OTHER -> " · 未知签发者"
-                        null -> ""
+                Title(label ?: modelLabel)
+                Sub(if (label != null) "$modelLabel · 已保存到我的卡片" else if (currentProbe.registered) "$modelLabel · 已匹配我的卡片" else "$modelLabel · 尚未保存到我的卡片")
+                SubtleCard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Tiny("PIN 剩余尝试次数")
+                            Text(
+                                currentProbe.pinTriesRemaining?.let { "$it 次" } ?: "可用",
+                                style = AppText.H2,
+                                color = if (currentProbe.pinBlocked || pinLow) WarningFg else DeepInk,
+                            )
+                        }
+                        if (currentProbe.pukTriesRemaining != null) {
+                            Column(Modifier.weight(1f)) {
+                                Tiny("PUK 剩余尝试次数")
+                                Text(
+                                    "${currentProbe.pukTriesRemaining} 次",
+                                    style = AppText.H2,
+                                    color = if (pukLow) WarningFg else DeepInk,
+                                )
+                            }
+                        }
                     }
-                    HintCard("芯片识别指纹：$fp$issuerSuffix", kind = HintKind.INFO)
                 }
+                Tiny("修改 PIN 不会影响卡里的钱包和助记词备份。")
                 if (!currentProbe.initialized) {
                     HintCard("这张卡尚未完成初始化（尚未设置 PIN），请先前往「初始化新卡」。", kind = HintKind.WARNING)
                 } else if (currentProbe.pinBlocked) {
@@ -228,13 +263,21 @@ internal fun CardPinManageScreen(
                     } else {
                         HintCard("此 Satochip 卡片 PIN 已锁定（剩余 0 次），本协议不支持在线 PUK 解锁；如已备好助记词，可前往「重置卡片」恢复出厂设置。", kind = HintKind.DANGER)
                     }
-                } else {
-                    val pinLeft = currentProbe.pinTriesRemaining?.toString() ?: "可用"
-                    val pukNote = currentProbe.pukTriesRemaining?.let { " · PUK 剩余 $it 次" } ?: ""
-                    HintCard("当前 PIN 可用（剩余尝试：$pinLeft 次$pukNote）。修改 PIN 不会改动卡内助记词、钱包地址与既有备份。", kind = HintKind.INFO)
-                    if (currentProbe.model == CardModel.KEYCARD4) {
-                        Tiny("提示：若连续 3 次输错 PIN 导致卡片锁定，再次贴卡后可在本页使用 12 位 PUK 解锁并重设 PIN。")
+                } else if (pinLow || pukLow) {
+                    HintCard("剩余尝试次数较低，请仔细确认后再输入，避免卡片锁定。", kind = HintKind.WARNING)
+                }
+                currentProbe.identityFingerprint?.let { fp ->
+                    val issuerSuffix = when (currentProbe.issuer) {
+                        KeycardIssuer.PRODUCTION -> "正式证书"
+                        KeycardIssuer.TEST -> "测试证书"
+                        KeycardIssuer.OTHER -> "未知签发者"
+                        null -> null
                     }
+                    Disclosure(
+                        "查看卡片身份信息",
+                        listOfNotNull("卡片身份信息：$fp", issuerSuffix?.let { "证书状态：$it" }),
+                        dropdown = true,
+                    )
                 }
                 view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
             }
@@ -323,7 +366,7 @@ internal fun CardPinManageScreen(
                     kind = HintKind.INFO,
                 )
                 res?.identityFingerprint?.let { fp ->
-                    HintCard("卡片识别指纹：$fp", kind = HintKind.INFO)
+                    HintCard("卡片身份信息：$fp", kind = HintKind.INFO)
                 }
                 res?.pinTriesRemaining?.let { pinLeft ->
                     val pukNote = res.pukTriesRemaining?.let { " · PUK 剩余 $it 次" } ?: ""

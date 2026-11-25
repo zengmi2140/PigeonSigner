@@ -110,14 +110,14 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                         CardInstruction("没有读到卡片状态。", center = true)
                     } else if (!card.hasIdentity) {
                         BigMark(Mark.ALERT)
-                        CardInstruction("这张卡片还没有写入卡片识别码，暂时无法判断 PIN 和钱包状态。", center = true)
-                        HintCard("请先点击下方「初始化身份」，为卡片生成专属卡片识别码，随后再设置 PIN 码和钱包。",
-                            details = listOf("仅当这是一张全新的空白卡片、尚未写入过卡片识别信息时，才可以写入一次。"),
+                        CardInstruction("这张卡片还没有写入卡片身份信息，暂时无法判断 PIN 和钱包状态。", center = true)
+                        HintCard("请先点击下方「初始化身份」，为卡片生成专属卡片身份信息，随后再设置 PIN 和钱包。",
+                            details = listOf("仅当这是一张全新的空白卡片、尚未写入过卡片身份信息时，才可以写入一次。"),
                             kind = HintKind.INFO)
                     } else {
                         BigMark(Mark.OK)
                         CardInstruction("已识别的卡片", center = true)
-                        Tiny("卡片识别码 ${identityHint(card.identityPublicKey)}，仅用于辨认实体卡", center = true)
+                        Tiny("卡片身份信息 ${identityHint(card.identityPublicKey)}，仅用于辨认实体卡", center = true)
                         Tiny("PIN 码：${if (card.pinSet) "已设置" else "未设置"}　钱包：${if (card.hasWallet) "已有" else "未创建"}", center = true)
                         Tiny("恢复出厂：${if (card.factoryReset) "支持" else "卡片声明不支持"}", center = true)
                         if (view.pendingReset) {

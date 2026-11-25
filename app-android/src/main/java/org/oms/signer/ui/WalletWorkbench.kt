@@ -61,6 +61,7 @@ import org.oms.signer.bindings.ImportedMultisigView
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.camera.QrScanPreview
+import org.oms.signer.card.NfcAvailability
 import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
@@ -149,6 +150,8 @@ internal fun WalletWorkbench(
     lastSavedProfileId: UUID? = null,
     onConsumeLastSavedProfile: () -> Unit = {},
     onOpenUsageGuide: () -> Unit = {},
+    nfcAvailability: NfcAvailability = if (nfcAvailable) NfcAvailability.ENABLED else NfcAvailability.NO_HARDWARE,
+    onOpenNfcSettings: () -> Unit = {},
 ) {
     val landing = if (temporaryOnly) WorkbenchPage.TEMPORARY else WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
@@ -165,6 +168,7 @@ internal fun WalletWorkbench(
     var renameInput by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<WalletProfile?>(null) }
     var detailChrome by remember { mutableStateOf(WorkbenchChrome("钱包详情", showBack = true)) }
+    var nfcGuideTarget by remember { mutableStateOf<NfcAvailability?>(null) }
 
     LaunchedEffect(homeNetwork) {
         selected = null
@@ -348,10 +352,18 @@ internal fun WalletWorkbench(
                     Sub("添加到本机的钱包仅保存公开账户信息，日常扫码审单无需贴卡。")
                     ModeCard(
                         "从硬件签名卡添加",
-                        "贴卡识别已有钱包或初始化空白卡",
-                        enabled = nfcAvailable,
+                        if (nfcAvailability == NfcAvailability.ENABLED) "贴卡识别已有钱包或初始化空白卡"
+                        else if (nfcAvailability == NfcAvailability.DISABLED) "需要开启手机 NFC 后贴卡识别"
+                        else "当前手机没有 NFC 硬件",
+                        enabled = true,
                         appIcon = IconKind.CARD,
-                    ) { start(SessionAction.ADD_CARD, homeNetwork, null) }
+                    ) {
+                        if (nfcAvailability != NfcAvailability.ENABLED) {
+                            nfcGuideTarget = nfcAvailability
+                        } else {
+                            start(SessionAction.ADD_CARD, homeNetwork, null)
+                        }
+                    }
                     ModeCard(
                         "扫码导入多签配置",
                         "已在观察钱包组好包含本卡的多签后，扫码完成建档",
@@ -366,12 +378,36 @@ internal fun WalletWorkbench(
                     }
                 }
                 WorkbenchPage.TEMPORARY -> Page {
-                    Sub("本次使用的钱包和交易会在离开后清空。")
-                    ModeCard("导入助记词或 SeedQR", "使用内置词表或相机", enabled = true, appIcon = IconKind.SEED) {
-                        start(SessionAction.IMPORT, homeNetwork, null)
+                    Sub("以下方式均不保存钱包，离开或锁屏后自动清空。")
+                    ModeCard(
+                        "输入助记词",
+                        "使用应用内安全键盘输入，不保存、离开即清空",
+                        enabled = true,
+                        appIcon = IconKind.LIST,
+                    ) {
+                        start(SessionAction.IMPORT_WORDS, homeNetwork, null)
                     }
-                    ModeCard("贴卡临时使用", "使用卡片已有的钱包", enabled = nfcAvailable, appIcon = IconKind.CARD) {
-                        start(SessionAction.TEMP_CARD, homeNetwork, null)
+                    ModeCard(
+                        "扫描种子二维码",
+                        "支持 SeedQR 与 CompactSeedQR，不保存、离开即清空",
+                        enabled = true,
+                        appIcon = IconKind.SCAN,
+                    ) {
+                        start(SessionAction.IMPORT_SCAN, homeNetwork, null)
+                    }
+                    ModeCard(
+                        "贴硬件卡片",
+                        if (nfcAvailability == NfcAvailability.ENABLED) "使用卡片已有的钱包，不保存、离开即清空"
+                        else if (nfcAvailability == NfcAvailability.DISABLED) "需要开启手机 NFC，使用卡片已有的钱包（不保存）"
+                        else "当前手机没有 NFC 硬件",
+                        enabled = true,
+                        appIcon = IconKind.CARD,
+                    ) {
+                        if (nfcAvailability != NfcAvailability.ENABLED) {
+                            nfcGuideTarget = nfcAvailability
+                        } else {
+                            start(SessionAction.TEMP_CARD, homeNetwork, null)
+                        }
                     }
                 }
                 WorkbenchPage.POLICY_SCAN -> Page(spacing = 8.dp, foot = {
@@ -557,6 +593,9 @@ internal fun WalletWorkbench(
                 }
                 Quiet("取消") { deleteTarget = null }
             }
+        }
+        nfcGuideTarget?.let { availability ->
+            NfcGuideSheet(availability, onOpenNfcSettings) { nfcGuideTarget = null }
         }
     }
 }

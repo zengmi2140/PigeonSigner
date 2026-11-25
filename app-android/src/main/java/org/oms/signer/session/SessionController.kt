@@ -91,6 +91,7 @@ class SessionController(
             field = value
         }
     internal var enrollmentPolicy: org.oms.signer.bindings.ImportedMultisigView? = null
+    internal var directTemporaryImport = false
     @Volatile internal var selectedProfile: WalletEnrollmentResult? = null
     internal var selectedAccountNumber: UInt = 0u
     internal var seedEnrollmentSelection: Pair<UInt, AccountType>? = null
@@ -484,6 +485,8 @@ class SessionController(
     }
 
     fun beginImport() = beginImportImpl()
+    fun beginWordsImport(words: List<String>) = beginWordsImportImpl(words)
+    fun beginSeedScanImport() = beginSeedScanImportImpl()
 
     /** Only a completion handle is retained; camera/lifecycle owners stay in the UI. */
     fun trackCameraDrain(drain:java.util.concurrent.CompletableFuture<Unit>):Boolean {

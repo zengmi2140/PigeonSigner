@@ -570,6 +570,15 @@ open class MainActivity : ComponentActivity() {
                         if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
                     },
                     openSystemSettings = { if (session.prepareExternalUi()) startActivity(Intent(Settings.ACTION_SETTINGS)) },
+                    openNfcSettings = {
+                        if (session.prepareExternalUi()) {
+                            try {
+                                startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
+                            } catch (_: Exception) {
+                                startActivity(Intent(Settings.ACTION_SETTINGS))
+                            }
+                        }
+                    },
                     openSecuritySettings = {
                         if (session.prepareExternalUi()) {
                             try {

@@ -61,7 +61,13 @@ internal fun SessionController.leaveScannerImpl() {
     checkOwner()
     if (!available()) return
     val page = when (state.value.page) {
-        HostPage.SEED_SCAN -> HostPage.IMPORT
+        HostPage.SEED_SCAN -> {
+            if (directTemporaryImport) {
+                endSession()
+                return
+            }
+            HostPage.IMPORT
+        }
         HostPage.PSBT_SCAN -> {
             if (state.value.savedProfile) {
                 endSession()

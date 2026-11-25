@@ -56,7 +56,7 @@ fun main() {
     check(disclosure[0].contains("审核交易"))
     check(disclosure[1].contains("响应没有 MAC"))
     check(disclosure[1].contains("不能据此声称双向认证"))
-    check(disclosure[1].contains("第一次贴卡时卡片识别信息未经认证"))
+    check(disclosure[1].contains("第一次贴卡时卡片身份信息未经认证"))
     check(disclosure.none { it.contains("已认证") || it.contains("独立保管") })
     check(cardErrorAction(HostError.INVALID_CARD_IDENTITY)?.kind == CardErrorActionKind.END_SESSION)
     check(hostErrorMessage(HostError.INVALID_CARD_IDENTITY, CardModel.SATOCHIP_V0_12).contains("不会接受新的卡片身份"))

@@ -39,9 +39,15 @@ import org.oms.signer.session.normalizeCardLabel
     Tiny("公开名称（1–${CARD_LABEL_MAX_LENGTH} 字符），仅用于区分实体卡，不含密钥信息。")
 }
 
-@Composable internal fun CardRegistryScreen(state: HostState, session: SessionController, nfc: NfcAvailability) {
+@Composable internal fun CardRegistryScreen(
+    state: HostState,
+    session: SessionController,
+    nfc: NfcAvailability,
+    openNfcSettings: () -> Unit = {},
+) {
+    var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
     Page {
-        Sub("这里保存着本机记住的硬件卡片记录（受系统硬件密钥保护）。修改名称或从本机移除前须通过设备锁屏凭据认证。")
+        Sub("这里保存着本机记住的硬件卡片记录。")
         if (state.cardRegistry.error != null) {
             HintCard(state.cardRegistry.error, kind = HintKind.DANGER)
             Primary("重试读取", onClick = session::showKeycardRegistry)
@@ -53,8 +59,13 @@ import org.oms.signer.session.normalizeCardLabel
                     session.showKeycardDetail(record.key, record.model)
                 }
             }
-            Ghost("核验其他卡", enabled = nfc == NfcAvailability.ENABLED, onClick = session::beginKeycardVerify)
+            Ghost("贴卡检查是否已记住", enabled = !state.busy) {
+                if (nfc != NfcAvailability.ENABLED) nfcGuide = nfc else session.beginKeycardVerify()
+            }
         }
+    }
+    nfcGuide?.let { availability ->
+        NfcGuideSheet(availability, openNfcSettings) { nfcGuide = null }
     }
 }
 
@@ -64,9 +75,9 @@ import org.oms.signer.session.normalizeCardLabel
         KeyValue("保存来源", record.sourceLabel(), mono = false)
     }
     Disclosure(
-        "查看卡片公钥",
+        "查看卡片身份信息",
         listOf(
-            "完整公开身份公钥（仅用于核对实体卡身份，不同于 8 位钱包指纹）：",
+            "卡片身份信息（仅用于核对实体卡身份，不同于 8 位钱包指纹）：",
             record.keyHex.chunked(22).joinToString("\n"),
         ),
         dropdown = true,
@@ -97,7 +108,7 @@ import org.oms.signer.session.normalizeCardLabel
                 label = "修改卡片名称",
                 placeholder = record.displayName,
             )
-            Primary("验证设备锁屏并保存名称", enabled = !state.busy && normalizeCardLabel(draftLabel) != null) {
+            Primary("保存", enabled = !state.busy && normalizeCardLabel(draftLabel) != null) {
                 session.renameKeycardRecord(draftLabel)
                 renaming = false
             }
@@ -106,8 +117,8 @@ import org.oms.signer.session.normalizeCardLabel
                 renaming = false
             }
         } else if (deleting) {
-            HintCard("移除只影响这台手机，不会修改卡片。确认前须验证设备锁屏凭据。", kind = HintKind.WARNING)
-            DangerPrimary("验证设备锁屏并移除", onClick = session::deleteKeycardRecord)
+            HintCard("移除只影响这台手机，不会修改卡片。", kind = HintKind.WARNING)
+            DangerPrimary("从本机移除", onClick = session::deleteKeycardRecord)
             Ghost("取消移除") { deleting = false }
         } else {
             Ghost("修改卡片名称") {

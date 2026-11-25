@@ -189,7 +189,7 @@ import org.oms.signer.session.satochipIdentityMessage
 @Composable internal fun ColumnScope.TapWaiting(
     message: String,
     title: String = "贴卡",
-    instruction: String = "将卡片贴近手机背面，保持不动。",
+    instruction: String = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。",
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
@@ -305,10 +305,10 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
     }) {
         if (state.cardSession.waitingForTap) {
-            val prompt = "自动识别 Satochip 或 Keycard 型号与身份，绝不发送 PIN 码。"
+            val prompt = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。"
             TapWaiting(
                 message = "",
-                title = if (wizard) "将卡片贴近手机背面，保持不动" else "贴卡核验",
+                title = if (wizard) "贴卡识别" else "贴卡核验",
                 instruction = prompt,
                 animate = state.foreground && !state.endConfirmation,
             )
@@ -331,7 +331,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                         add("证书状态：无出厂硬件证书链")
                     }
                     state.cardSession.verifiedKey?.let { key ->
-                        add("完整卡片公钥：\n${key.chunked(22).joinToString("\n")}")
+                        add("卡片身份信息：\n${key.chunked(22).joinToString("\n")}")
                     }
                 }
                 if (registered) {
@@ -345,8 +345,8 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     Title("本机未记录的卡片")
                     HintCard("这台手机还没有保存过这张卡片。", kind = HintKind.WARNING)
                 }
-                Disclosure("查看卡片技术详情", techDetails, dropdown = true)
-                Tiny("只读核验：不会读取或发送 PIN 码，也不会修改卡片。")
+                Disclosure("查看卡片身份信息", techDetails, dropdown = true)
+                Tiny("只读核验：这一步不需要输入 PIN，也不会修改卡片。")
             } else {
                 Title(
                     when {
@@ -359,13 +359,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                     Sub("这是不是你本人准备并信任的 $modelLabel 卡片？")
                     val riskText = when {
                         keycard && keycardStatus == KeycardIdentityStatus.TEST_CERTIFICATE ->
-                            "此卡使用测试证书且本机尚未记录。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包指纹并保存钱包后，本机会记住此卡。"
+                            "此卡使用测试证书且本机尚未记录。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN；核对钱包指纹并保存钱包后，本机会记住此卡。"
                         keycard ->
-                            "此卡签发者未经本机验证（本应用不内置出厂 CA 自动放行）且本机尚未记录。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包指纹并保存钱包后，本机会记住此卡。"
+                            "此卡签发者未经本机验证（本应用不内置出厂 CA 自动放行）且本机尚未记录。请确认这是你本人准备的卡片，切勿对来路不明的卡片输入 PIN；核对钱包指纹并保存钱包后，本机会记住此卡。"
                         satochip012Unregistered ->
-                            "Satochip 0.12 受限于早期协议，必须先核对 PIN 码后才能读取芯片身份——因此首次 PIN 码会在确认卡片身份前发送。请确认这是你本人准备的卡片、且周围没有可疑读卡设备；核对钱包指纹并保存钱包后，本机会记住此卡。"
+                            "Satochip 0.12 受限于早期协议，必须先核对 PIN 后才能读取卡片身份信息——因此首次 PIN 会在确认卡片身份前发送。请确认这是你本人准备的卡片、且周围没有可疑读卡设备；核对钱包指纹并保存钱包后，本机会记住此卡。"
                         else ->
-                            "这台手机尚未记录这张 $modelLabel 卡片（无出厂硬件证书链）。请确认这是你本人持有或亲手准备的卡片，切勿对来路不明的卡片输入 PIN 码；核对钱包指纹并保存钱包后，本机会记住此卡。"
+                            "这台手机尚未记录这张 $modelLabel 卡片（无出厂硬件证书链）。请确认这是你本人持有或亲手准备的卡片，切勿对来路不明的卡片输入 PIN；核对钱包指纹并保存钱包后，本机会记住此卡。"
                     }
                     HintCard(riskText, kind = if (satochip012Unregistered) HintKind.DANGER else HintKind.WARNING)
                     val techDetails = buildList {
@@ -382,12 +382,12 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                             add("证书状态：无出厂硬件证书链")
                         }
                         state.cardSession.verifiedKey?.let { key ->
-                            add("完整卡片公钥：\n${key.chunked(22).joinToString("\n")}")
+                            add("卡片身份信息：\n${key.chunked(22).joinToString("\n")}")
                         } ?: if (satochip012Unregistered) {
-                            add("完整卡片公钥：Satochip 0.12 需验证 PIN 后才可读取")
+                            add("卡片身份信息：Satochip 0.12 需验证 PIN 后才可读取")
                         } else Unit
                     }
-                    Disclosure("查看卡片技术详情", techDetails, dropdown = true)
+                    Disclosure("查看卡片身份信息", techDetails, dropdown = true)
                 } else {
                     if (keycard) {
                         Sub(state.cardSession.message ?: keycardStatus?.let(::keycardIdentityMessage)
@@ -453,9 +453,9 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
     @Composable fun ColumnScope.Context() {
         state.cardSession.remainingPinTries?.let { rem ->
-            val warning = if (rem > 0) "PIN 码错误，还剩 $rem 次尝试机会（耗尽后卡片将锁定）"
-            else "PIN 码错误，卡片已拒绝本次请求（耗尽后卡片将锁定）"
-            HintCard(warning, kind = HintKind.DANGER)
+            val warning = if (rem > 0) "PIN 不正确，还剩 $rem 次尝试机会（耗尽后卡片将锁定）"
+            else "PIN 不正确，卡片已拒绝本次请求（耗尽后卡片将锁定）"
+            HintCard(warning, kind = if (rem in 1..2) HintKind.WARNING else HintKind.DANGER)
         }
         if (accountChange) Sub("切换到 ${networkName(state.homeNetwork)} · 账户 ${state.cardSession.targetAccount}，需要重新贴卡。")
         else if (!firstUse && state.savedProfile && boundCardName != null) {

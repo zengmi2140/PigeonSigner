@@ -5,51 +5,51 @@ import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.SatochipIdentityStatus
 
 internal fun keycardIdentityMessage(status: KeycardIdentityStatus): String = when (status) {
-    KeycardIdentityStatus.REGISTERED -> "已认出我的卡片，卡片识别码核验通过。"
+    KeycardIdentityStatus.REGISTERED -> "已认出我的卡片，卡片身份信息核验通过。"
     KeycardIdentityStatus.TEST_CERTIFICATE -> "检测到测试证书卡片，这台手机尚未保存过此卡。"
     KeycardIdentityStatus.UNKNOWN_ISSUER -> "卡片签发者未经本机验证，这台手机尚未保存过此卡。"
-    KeycardIdentityStatus.MISMATCH -> "卡片识别码与本机保存记录不符，未发送 PIN 码。"
+    KeycardIdentityStatus.MISMATCH -> "卡片身份信息与本机保存记录不符，未发送 PIN。"
 }
 
 internal fun satochipIdentityMessage(status: SatochipIdentityStatus): String = when (status) {
-    SatochipIdentityStatus.REGISTERED -> "已认出我的卡片，零 PIN 验证通过。"
+    SatochipIdentityStatus.REGISTERED -> "已认出我的卡片，这一步不需要输入 PIN。"
     SatochipIdentityStatus.UNREGISTERED_V0_16 -> "这台手机还没有保存过这张 Satochip 0.16 卡片。请确认它是你本人持有或亲手准备的钱包卡片。"
     SatochipIdentityStatus.UNREGISTERED_V0_12 -> "这台手机还没有保存过这张 Satochip 0.12 卡片。请确认它是你本人持有或亲手准备的钱包卡片。"
-    SatochipIdentityStatus.MISMATCH -> "卡片识别码与本机保存或预期记录不符，未发送 PIN 码。"
+    SatochipIdentityStatus.MISMATCH -> "卡片身份信息与本机保存或预期记录不符，未发送 PIN。"
 }
 
 internal fun cardFirstTapDetails(model: CardModel): List<String> = when (model) {
     CardModel.SATOCHIP_V0_12 -> listOf(
-        "本会话首次贴卡时，该型号卡片需要先验证 PIN 码才能读取卡片识别码，因此首次 PIN 码会在尚未确认对端身份的通道中发送。",
-        "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN 码。",
-        "PIN 码验证通过后，手机会锁定这张卡并读取钱包指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
+        "本会话首次贴卡时，该型号卡片需要先验证 PIN 才能读取卡片身份信息，因此首次 PIN 会在尚未确认对端身份的通道中发送。",
+        "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN。",
+        "PIN 验证通过后，手机会锁定这张卡并读取钱包指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
     ) + cardTrustDisclosure(model)
     CardModel.SATOCHIP_V0_16 -> listOf(
-        "第 1 步已在不发送 PIN 码的情况下核对了卡片识别码；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN 码。",
+        "第 1 步已在不发送 PIN 的情况下核对了卡片身份信息；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN。",
     ) + cardTrustDisclosure(model)
     CardModel.KEYCARD4 -> listOf(
-        "第 1 步已核验卡片识别码；第 3 步贴卡时会再次确认为同一张卡，确认无误后才发送 PIN 码。",
+        "第 1 步已核验卡片身份信息；第 3 步贴卡时会再次确认为同一张卡，确认无误后才发送 PIN。",
         "卡片保管私钥，手机负责展示交易明细并在签名前后独立核验。",
     )
 }
 
 internal fun cardFirstTapSummary(model: CardModel): String = when (model) {
     CardModel.SATOCHIP_V0_12 ->
-        "首次输入 PIN 前卡片识别码尚未验证，请在安全私密环境中操作。"
+        "首次输入 PIN 前卡片身份信息尚未验证，请在安全私密环境中操作。"
     CardModel.SATOCHIP_V0_16 -> "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
     CardModel.KEYCARD4 -> "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
 }
 
 internal fun cardLockedTapDetails(model: CardModel, accountChange: Boolean, cardMode: Boolean): List<String> = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> listOfNotNull(
-        "每次贴卡发送 PIN 码前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN 码。",
+        "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN。",
         "认出同一张实体卡，不代表已核对里面的钱包账户；进入钱包或签名前仍会核对钱包指纹与账户信息。",
         if (accountChange) "切换账户会清空上一笔未完成的交易缓存；重新贴卡确认新账户无误后才会切换。"
         else if (cardMode) "签名前手机会再次确认卡片里的钱包账户与刚才审核的交易一致。若贴卡中途移开，重新贴回同一张卡即可继续签完剩余部分。" else null,
     )
     CardModel.KEYCARD4 -> listOf(
-        "每次贴卡发送 PIN 码前，手机都会先核对是不是刚才锁定的同一张 Keycard；若换卡或核验失败，绝不发送 PIN 码。",
-        "卡片识别码与钱包指纹会分别核对，确保实体卡与钱包账户都一致。",
+        "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张 Keycard；若换卡或核验失败，绝不发送 PIN。",
+        "卡片身份信息与钱包指纹会分别核对，确保实体卡与钱包账户都一致。",
     )
 }
 
@@ -61,13 +61,13 @@ internal fun cardLockedTapSummary(model: CardModel): String = when (model) {
 internal fun cardTrustDisclosure(model: CardModel): List<String> = when (model) {
     CardModel.SATOCHIP_V0_12 -> listOf(
         "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-        "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片识别信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。",
+        "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片身份信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。",
     )
     CardModel.SATOCHIP_V0_16 -> listOf(
         "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
         "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），当前也不验证出厂 CA 证书；请结合本机保存记录或钱包指纹核对卡片，每次签名均由手机独立验签把关。",
     )
-    CardModel.KEYCARD4 -> listOf("先核验卡片识别码，再发送 PIN 码；手机仍负责审核交易并独立验签。")
+    CardModel.KEYCARD4 -> listOf("先核验卡片身份信息，再发送 PIN；手机仍负责审核交易并独立验签。")
 }
 
 /** Protocol and Applet versions as read from the card; null for a card type without a version pair. */

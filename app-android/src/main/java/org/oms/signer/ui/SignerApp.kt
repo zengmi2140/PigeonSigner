@@ -114,6 +114,7 @@ internal fun SignerApp(
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
     openSystemSettings: () -> Unit,
+    openNfcSettings: () -> Unit = openSystemSettings,
     openSecuritySettings: () -> Unit = openSystemSettings,
     @Suppress("UNUSED_PARAMETER") completeGuide: () -> Unit = {},
     back: () -> Unit,
@@ -164,9 +165,8 @@ internal fun SignerApp(
     val pageScroll = rememberScrollState()
     var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
     var settingsDirectReturnHome by remember { mutableStateOf(false) }
-    LaunchedEffect(state.cardInitFinished) {
-        if (state.cardInitFinished) {
-            delay(3000)
+    LaunchedEffect(state.page) {
+        if (state.page != HostPage.CARD_ACTIONS && state.cardInitFinished) {
             session.dismissCardInitFinished()
         }
     }
@@ -199,6 +199,45 @@ internal fun SignerApp(
     }
 
     val nfcState by nfcReader.state.collectAsStateWithLifecycle()
+    val haptics = rememberAppHaptics()
+    var previousNfcStatus by remember { mutableStateOf(nfcState.status) }
+    LaunchedEffect(nfcState.status) {
+        val status = nfcState.status
+        if (status != previousNfcStatus) {
+            previousNfcStatus = status
+            when (status) {
+                org.oms.signer.card.NfcReaderStatus.CONNECTING -> haptics.tap()
+                org.oms.signer.card.NfcReaderStatus.CONNECTION_FAILED,
+                org.oms.signer.card.NfcReaderStatus.UNSUPPORTED_TAG -> haptics.reject()
+                else -> Unit
+            }
+        }
+    }
+    var previousSuccessSignal by remember { mutableStateOf<Any?>(null) }
+    val successSignal: Any? = when {
+        state.page == HostPage.SIGNED_QR -> HostPage.SIGNED_QR
+        state.page == HostPage.CARD_FINGERPRINT -> HostPage.CARD_FINGERPRINT
+        state.cardIdentify?.identified != null -> state.cardIdentify.identified
+        state.cardInit?.stage == CardInitStage.RESULT -> CardInitStage.RESULT
+        state.cardPinManage?.stage == org.oms.signer.session.CardPinManageStage.SUCCESS -> "pin_manage_success"
+        state.cardReset?.stage == org.oms.signer.session.CardResetStage.RESULT -> "card_reset_result"
+        state.keycardSetup?.stage == org.oms.signer.session.KeycardSetupStage.SUCCESS -> "keycard_setup_success"
+        else -> null
+    }
+    LaunchedEffect(successSignal) {
+        if (successSignal != null && successSignal != previousSuccessSignal) {
+            haptics.success()
+        }
+        previousSuccessSignal = successSignal
+    }
+    val rejectSignal = state.error != null || state.cardSession.wrongCardRetry
+    var previousRejectSignal by remember { mutableStateOf(false) }
+    LaunchedEffect(rejectSignal) {
+        if (rejectSignal && !previousRejectSignal) {
+            haptics.reject()
+        }
+        previousRejectSignal = rejectSignal
+    }
     val readCard = visible && state.foreground && state.cardSession.waitingForTap &&
         state.page in listOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
     val tapPage = state.page
@@ -393,6 +432,8 @@ internal fun SignerApp(
                                     settingsDirectReturnHome = true
                                     settingsPage = SettingsPage.USAGE
                                 },
+                                nfcAvailability = nfcState.availability,
+                                onOpenNfcSettings = openNfcSettings,
                             )
                             profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                                 WalletProfileGate(profileGate, onWalletProfileAction)
@@ -415,8 +456,8 @@ internal fun SignerApp(
                                 HostPage.HOME -> Page { }
                                 HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
                                 HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
-                                HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession)
-                                HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability)
+                                HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession, openNfcSettings)
+                                HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability, openNfcSettings)
                                 HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session)
                                 HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
                                 HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)

@@ -96,12 +96,12 @@ import org.oms.signer.session.cardSessionLabel
         if (identified == null && view.waitingForTap) {
             TapWaiting(
                 message = cardNfcMessage(status),
-                title = "将卡片贴近手机背面，保持不动",
-                instruction = "自动识别 Satochip 或 Keycard 型号与状态；不发送 PIN，也不写卡。",
+                title = "贴卡识别",
+                instruction = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。",
                 animate = state.foreground && !state.endConfirmation,
             )
         } else if (identified == null) {
-            Sub(cardEntryMessage(nfc, null) ?: "将卡片贴近手机背面，自动识别 Satochip 或 Keycard。不会发送 PIN，也不会写卡。")
+            Sub(cardEntryMessage(nfc, null) ?: "把卡片贴在手机背面感应区，自动识别 Satochip 或 Keycard。这一步不需要输入 PIN。")
             view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
         } else {
             Title(cardProtocolLabel(identified) ?: cardSessionLabel(identified))
@@ -124,8 +124,9 @@ import org.oms.signer.session.cardSessionLabel
     wordList: List<String>,
     startSession: ((SessionAction) -> Unit)?,
     startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)?,
+    openNfcSettings: () -> Unit = {},
 ) {
-    val enabled = !state.busy && nfc == NfcAvailability.ENABLED
+    var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
     Page(foot = {
         if (state.cardInitFinished) {
             HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「添加钱包」即可贴卡建档。", kind = HintKind.INFO)
@@ -134,7 +135,7 @@ import org.oms.signer.session.cardSessionLabel
         cardEntryMessage(nfc, null)?.let { Sub(it) }
         ModeCard(
             "我的卡片",
-            "查看、修改名称、从本机移除本机保存的 Satochip / Keycard 记录，或核验其他卡",
+            "查看、修改名称或移除本机保存的 Satochip / Keycard 记录",
             enabled = !state.busy,
             appIcon = IconKind.CARD,
         ) {
@@ -142,30 +143,51 @@ import org.oms.signer.session.cardSessionLabel
         }
         ModeCard(
             "初始化新卡",
-            "贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 码并创建或导入钱包",
-            enabled = enabled,
+            "贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包",
+            enabled = !state.busy,
             appIcon = IconKind.SEED,
         ) {
-            if (startWorkbenchSession != null) startWorkbenchSession(SessionAction.CARD_INIT, state.homeNetwork, null)
-            else if (startSession == null) session.beginAutoCardInit(wordList)
-            else startSession(SessionAction.CARD_INIT)
+            if (nfc != NfcAvailability.ENABLED) {
+                nfcGuide = nfc
+            } else if (startWorkbenchSession != null) {
+                startWorkbenchSession(SessionAction.CARD_INIT, state.homeNetwork, null)
+            } else if (startSession == null) {
+                session.beginAutoCardInit(wordList)
+            } else {
+                startSession(SessionAction.CARD_INIT)
+            }
         }
         ModeCard(
             "修改 PIN / PUK 解锁",
             "贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
-            enabled = enabled,
+            enabled = !state.busy,
             appIcon = IconKind.KEY,
         ) {
-            if (startSession == null) session.beginCardPinManage() else startSession(SessionAction.CARD_PIN_MANAGE)
+            if (nfc != NfcAvailability.ENABLED) {
+                nfcGuide = nfc
+            } else if (startSession == null) {
+                session.beginCardPinManage()
+            } else {
+                startSession(SessionAction.CARD_PIN_MANAGE)
+            }
         }
         ModeCard(
             "重置卡片",
-            "贴卡自动识别卡片型号，清空卡内钱包与 PIN 码，恢复出厂设置（需已备好助记词）",
-            enabled = enabled,
+            "贴卡自动识别卡片型号，清空卡内钱包与 PIN，恢复出厂设置（需已备好助记词）",
+            enabled = !state.busy,
             appIcon = IconKind.RESET,
         ) {
-            if (startSession == null) session.beginAutoCardReset() else startSession(SessionAction.CARD_RESET)
+            if (nfc != NfcAvailability.ENABLED) {
+                nfcGuide = nfc
+            } else if (startSession == null) {
+                session.beginAutoCardReset()
+            } else {
+                startSession(SessionAction.CARD_RESET)
+            }
         }
+    }
+    nfcGuide?.let { availability ->
+        NfcGuideSheet(availability, openNfcSettings) { nfcGuide = null }
     }
 }
 

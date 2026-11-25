@@ -109,7 +109,6 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
         Primary("扫描交易", enabled = !state.busy) {
             if (policyRequired) showRisk = true else session.showPsbtScanner()
         }
-        Ghost("清空并离开", enabled = !state.busy, onClick = session::requestEnd)
     }) {
         Column(
             Modifier
@@ -135,7 +134,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 StatusBadge(
-                    "临时钱包 · 仅本次使用 · 离开即清空",
+                    "临时 · 离开即清空",
                     color = SignetOchre,
                     backgroundColor = SignetBg,
                     borderColor = Color(0xffe5c896),

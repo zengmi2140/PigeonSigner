@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -179,6 +180,13 @@ internal class WordEntryControls(
 
 /** K3: dictionary candidates come from the public wordlist; prefix bytes are wipeable; entered indices are read back from Rust only for drawing. */
 @Composable internal fun WordKeyboard(state: HostState, session: SessionController, words: List<String>) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val hasEnteredWords = state.seedDraft.wordCount > 0 &&
+        state.seedDraft.editingWord == null &&
+        state.seedDraft.pendingWordTarget == null
+    BackHandler(enabled = hasEnteredWords && !confirmDiscard) {
+        confirmDiscard = true
+    }
     val controls = WordEntryControls(state.seedDraft.targetWords, state.seedDraft.wordCount, state.seedDraft.editingWord, state.seedDraft.pendingWordTarget,
         !state.busy, session::requestWordTarget, session::confirmWordTarget,
         session::cancelWordTarget, session::cancelWordEdit)
@@ -196,6 +204,17 @@ internal class WordEntryControls(
             }
             Quiet("重新输入全部", enabled = !state.busy && state.seedDraft.wordCount > 0 && state.seedDraft.pendingWordTarget == null, onClick = session::resetWords)
         })
+    if (confirmDiscard) {
+        Sheet(onDismiss = { confirmDiscard = false }) {
+            Title("放弃已输入的助记词？")
+            Sub("返回后，当前已输入的 ${state.seedDraft.wordCount} 个单词将被全部清空。")
+            DangerPrimary("确认返回并清空") {
+                confirmDiscard = false
+                session.cancelWords()
+            }
+            Ghost("继续输入") { confirmDiscard = false }
+        }
+    }
 }
 @Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
     // Only the length of the private prefix is shown, never its letters.
@@ -204,16 +223,34 @@ internal class WordEntryControls(
     Divider()
     // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
     key(keys.inputRevision) {
-        Column(Modifier.fillMaxWidth().height(100.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (keys.prefixLength >= 2) {
-                val candidates = words.filter { keys.matches(it) }
-                for (row in candidates.take(6).withIndex().chunked(3)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
-                            "选择候选 ${ordinal + 1} · 第 ${keys.position + 1} 词 · ${keys.prefixLength} 个字母", keys.enabled) {
-                            keys.select(words.indexOf(word), keys.inputRevision)
+        Column(Modifier.fillMaxWidth().height(100.dp), verticalArrangement = Arrangement.Center) {
+            when (keys.prefixLength) {
+                0 -> Text(
+                    "输入单词前 2 个字母，点选上方匹配词",
+                    Modifier.fillMaxWidth(),
+                    style = AppText.Secondary,
+                    color = TextTertiary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                1 -> Text(
+                    "再输入 1 个字母显示候选词…",
+                    Modifier.fillMaxWidth(),
+                    style = AppText.Secondary,
+                    color = TextTertiary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                else -> {
+                    val candidates = words.filter { keys.matches(it) }
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (row in candidates.take(6).withIndex().chunked(3)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for ((ordinal, word) in row) Candidate(word, Modifier.weight(1f),
+                                    "选择候选 ${ordinal + 1} · 第 ${keys.position + 1} 词 · ${keys.prefixLength} 个字母", keys.enabled) {
+                                    keys.select(words.indexOf(word), keys.inputRevision)
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -258,11 +295,11 @@ internal class WordEntryControls(
 @Composable internal fun PassphraseChoice(state: HostState, session: SessionController) {
     Page {
         Sub("密码短语相当于在助记词之外加一把隐藏锁，会生成完全不同的钱包。")
-        HintCard("注意：它不是日常解锁 PIN 码！绝大多数用户不需要设置密码短语；一旦遗忘，即使拥有完整助记词也无法找回资产。", kind = HintKind.WARNING)
-        ModeCard("不使用密码短语（推荐大多数用户）", "仅凭 12 或 24 个助记词即可管理钱包", enabled = !state.busy, accented = true, appIcon = IconKind.CIRCLE) {
+        HintCard("注意：它不是日常解锁 PIN！大多数人不需要设置密码短语。", kind = HintKind.WARNING)
+        ModeCard("不使用（推荐）", "大多数人选这项，日常只需助记词", enabled = !state.busy, accented = true, appIcon = IconKind.CIRCLE) {
             session.choosePassphrase(ByteArray(0))
         }
-        ModeCard("输入密码短语（高级用户）", "使用已有或自定义的额外密码短语", enabled = !state.busy, appIcon = IconKind.KEYBOARD, onClick = session::showPassphraseEntry)
+        ModeCard("使用密码短语", "高级功能，忘记密码短语将无法恢复资金", enabled = !state.busy, appIcon = IconKind.KEYBOARD, onClick = session::showPassphraseEntry)
     }
 }
 
@@ -285,6 +322,10 @@ internal class PassphraseKeys(
 
 /** Input is owned by Rust; the panel confirms the frozen revision before derivation. */
 @Composable internal fun PassphraseKeyboard(state: HostState, session: SessionController) {
+    var confirmDiscard by remember { mutableStateOf(false) }
+    BackHandler(enabled = state.seedDraft.passphraseLength > 0 && !state.seedDraft.passphraseReviewing && !confirmDiscard) {
+        confirmDiscard = true
+    }
     Page(compactHeight = 660.dp * LocalDensity.current.fontScale, foot = {
         PassphraseKeypad(PassphraseKeys(state.seedDraft.passphraseLength, state.seedDraft.unicodeDigits, !state.busy && !state.seedDraft.passphraseReviewing,
             session::typeScalar, session::deleteScalar, session::typeUnicodeDigit, session::deleteUnicodeDigit,
@@ -293,10 +334,21 @@ internal class PassphraseKeys(
         Primary("核对密码短语", enabled = !state.busy && !state.seedDraft.passphraseReviewing && state.seedDraft.passphraseLength > 0 && state.seedDraft.unicodeDigits == 0,
             onClick = session::submitTypedPassphrase)
     }) {
-        Sub("密码短语不保存到本机，仅用于本次会话。")
+        Sub("密码短语不保存到本机，仅用于本次使用。")
     }
     if (state.seedDraft.passphraseReviewing && state.foreground) PassphraseReviewPanel(state.seedDraft.passphraseLength, state.seedDraft.passphraseRevision,
         session::readPassphrase, !state.busy, session::resumePassphraseEditing, session::confirmTypedPassphrase)
+    if (confirmDiscard) {
+        Sheet(onDismiss = { confirmDiscard = false }) {
+            Title("放弃已输入的密码短语？")
+            Sub("返回后，当前已输入的密码短语内容将被清空。")
+            DangerPrimary("确认返回并清空") {
+                confirmDiscard = false
+                session.backToPassphraseChoice()
+            }
+            Ghost("继续输入") { confirmDiscard = false }
+        }
+    }
 }
 
 @Composable internal fun PassphraseReviewPanel(length: Int, revision: ULong, read: (Int, ULong) -> Int,

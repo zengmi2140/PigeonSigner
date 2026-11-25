@@ -124,8 +124,8 @@ internal fun cardInitNoticeMessage(notice: CardInitNotice, model: CardModel = Ca
     CardInitProblem.CARD_STATE_CHANGED -> if (model == CardModel.KEYCARD4)
         "卡片状态与预期不符：可能尚未设置 PIN，或已有钱包。本次没有发送 PIN 或助记词。"
         else "卡片状态与识别时不同，没有写入种子，已输入的 PIN 不会用于另一种情况。请重新贴卡识别。"
-    CardInitProblem.CHANNEL_LOST -> if (model == CardModel.KEYCARD4) "卡片连接中断。请重新贴同一张卡继续；会先核对卡片识别码。"
-        else "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片识别码。"
+    CardInitProblem.CHANNEL_LOST -> if (model == CardModel.KEYCARD4) "卡片连接中断。请重新贴同一张卡继续；会先核对卡片身份信息。"
+        else "卡片连接中断。请重新贴同一张卡继续；会先核对本会话锁定的卡片身份信息。"
     CardInitProblem.ALREADY_SEEDED -> if (model == CardModel.KEYCARD4) "卡片已有钱包，拒绝写入，也不会覆盖。"
         else "卡片已有种子，拒绝写入。"
     CardInitProblem.PARTIAL_SETUP -> "SETUP 结果不明且卡片仍显示未设置，已停止。不会重发 SETUP，也不会轮试 PIN；请用外部工具诊断这张卡。"

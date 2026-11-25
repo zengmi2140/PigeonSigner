@@ -16,6 +16,7 @@ internal fun SessionController.beginImportImpl() {
     if (state.value.page == HostPage.HOME) {
         if (!freezeNetwork()) return
     } else if (requireSessionNetwork() == null) return
+    directTemporaryImport = false
     clearInputBuffers()
     fingerprint = null
     nativeSessionStarted = true
@@ -28,6 +29,90 @@ internal fun SessionController.beginImportImpl() {
             it.copy(
                 page = HostPage.IMPORT,
                 fingerprint = null,
+                seedDraft = it.seedDraft.copy(
+                    wordCount = 0,
+                    prefixLength = 0,
+                    inputRevision = it.seedDraft.inputRevision + 1,
+                    passphraseLength = 0,
+                    passphraseReviewing = false,
+                    unicodeDigits = 0,
+                    passphraseUsed = false,
+                ),
+                error = null,
+            )
+        }
+    }
+}
+
+internal fun SessionController.beginWordsImportImpl(words: List<String>) {
+    checkOwner()
+    if (!available() || state.value.page !in SessionController.seedEntryPages ||
+        state.value.wallet != null || !state.value.connectivity.offline) return
+    if (state.value.page == HostPage.HOME) {
+        if (!freezeNetwork()) return
+    } else if (requireSessionNetwork() == null) return
+    directTemporaryImport = true
+    clearInputBuffers()
+    fingerprint = null
+    nativeSessionStarted = true
+    submit(work = {
+        entry?.endImport()
+        entry?.close()
+        SeedEntry().also {
+            it.beginWords(12u)
+            entry = it
+        }
+    }) {
+        prefix?.close()
+        prefix = WordPrefix(words)
+        closeShownWords()
+        shownWords = EnteredWords()
+        update {
+            it.copy(
+                page = HostPage.WORDS,
+                fingerprint = null,
+                seedDraft = it.seedDraft.copy(
+                    targetWords = 12,
+                    wordCount = 0,
+                    editingWord = null,
+                    pendingWordTarget = null,
+                    wordsRejected = false,
+                    prefixLength = 0,
+                    inputRevision = it.seedDraft.inputRevision + 1,
+                    passphraseLength = 0,
+                    passphraseReviewing = false,
+                    unicodeDigits = 0,
+                    passphraseUsed = false,
+                ),
+                error = null,
+            )
+        }
+    }
+}
+
+internal fun SessionController.beginSeedScanImportImpl() {
+    checkOwner()
+    if (!available() || state.value.page !in SessionController.seedEntryPages ||
+        state.value.wallet != null || !state.value.connectivity.offline) return
+    if (state.value.page == HostPage.HOME) {
+        if (!freezeNetwork()) return
+    } else if (requireSessionNetwork() == null) return
+    directTemporaryImport = true
+    clearInputBuffers()
+    fingerprint = null
+    nativeSessionStarted = true
+    submit(work = {
+        entry?.endImport()
+        entry?.close()
+        entry = SeedEntry()
+    }) {
+        update {
+            it.copy(
+                page = HostPage.SEED_SCAN,
+                fingerprint = null,
+                scanError = null,
+                scanPercent = 0,
+                scanRevision = it.scanRevision + 1,
                 seedDraft = it.seedDraft.copy(
                     wordCount = 0,
                     prefixLength = 0,
@@ -388,6 +473,10 @@ internal fun SessionController.cancelWordsImpl() {
     if (!available() || state.value.page != HostPage.WORDS) return
     closeShownWords()
     prefix?.close(); prefix = null
+    if (directTemporaryImport) {
+        endSession()
+        return
+    }
     submit(work = {
         entry?.endImport()
         entry?.close()

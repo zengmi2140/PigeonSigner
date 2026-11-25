@@ -10,24 +10,24 @@ import org.oms.signer.card.NfcAvailability
  */
 
 private val FIRST_TAP_DETAILS_012 = listOf(
-    "本会话首次贴卡时，该型号卡片需要先验证 PIN 码才能读取卡片识别码，因此首次 PIN 码会在尚未确认对端身份的通道中发送。",
-    "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN 码。",
-    "PIN 码验证通过后，手机会锁定这张卡并读取钱包指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
+    "本会话首次贴卡时，该型号卡片需要先验证 PIN 才能读取卡片身份信息，因此首次 PIN 会在尚未确认对端身份的通道中发送。",
+    "请在私密、安全的环境中使用自己的卡片，防范附近假卡或中继设备套取 PIN。",
+    "PIN 验证通过后，手机会锁定这张卡并读取钱包指纹；之后本次使用期间只接受这同一张卡，换卡需退出钱包重新开始。",
     "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
-    "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片识别信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。",
+    "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），且不验证出厂硬件证书。每个会话第一次贴卡时卡片身份信息未经认证，之后本会话只接受同一张卡；每次签名均由手机独立验签把关。",
 )
 
 private val FIRST_TAP_DETAILS_016 = listOf(
-    "第 1 步已在不发送 PIN 码的情况下核对了卡片识别码；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN 码。",
+    "第 1 步已在不发送 PIN 的情况下核对了卡片身份信息；第 3 步贴卡时会再次确认为同一张卡，通过后才发送 PIN。",
     "已初始化的 Satochip 在卡内保管私钥，手机负责解析并审核交易，再请求卡片签名。",
     "技术边界说明：该协议卡片响应没有 MAC（不能据此声称双向认证或响应完整性保护），当前也不验证出厂 CA 证书；请结合本机保存记录或钱包指纹核对卡片，每次签名均由手机独立验签把关。",
 )
 
-private const val FIRST_TAP_SUMMARY_012 = "首次输入 PIN 前卡片识别码尚未验证，请在安全私密环境中操作。"
+private const val FIRST_TAP_SUMMARY_012 = "首次输入 PIN 前卡片身份信息尚未验证，请在安全私密环境中操作。"
 private const val FIRST_TAP_SUMMARY_016 = "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
 
 private val LOCKED_TAP_DETAILS = listOf(
-    "每次贴卡发送 PIN 码前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN 码。",
+    "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN。",
     "认出同一张实体卡，不代表已核对里面的钱包账户；进入钱包或签名前仍会核对钱包指纹与账户信息。",
 )
 
@@ -126,9 +126,11 @@ fun main() {
     val cardResetExit = sessionExitCopy(HostState(page = HostPage.CARD_RESET))
     check(cardResetExit.kind == SessionExitKind.CARD_RESET && cardResetExit.sheetTitle == "停止重置卡片？")
 
-    // Standardized terminology: my cards & wallet fingerprint.
+    // Standardized terminology: my cards, card identity info & wallet fingerprint.
     check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("我的卡片"))
     check(satochipIdentityMessage(SatochipIdentityStatus.REGISTERED).contains("我的卡片"))
+    check(keycardIdentityMessage(org.oms.signer.bindings.KeycardIdentityStatus.REGISTERED).contains("卡片身份信息"))
+    check(satochipIdentityMessage(SatochipIdentityStatus.MISMATCH).contains("卡片身份信息"))
     check(cardInitNoticeMessage(CardInitNotice(CardInitProblem.INVALID_CHECKSUM)).contains("点击输错的单词即可直接修改"))
 
     println("PASS: card-family copy, exit-wording decoupling and global terminology checks")

@@ -827,3 +827,64 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
         }
     }
 }
+
+/** Standard ≥48dp touch-target checkbox row for high-stakes confirmation gates. */
+@Composable internal fun CheckRow(
+    checked: Boolean,
+    label: String,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (checked) WarningBg else PaperWhite)
+            .border(1.dp, if (checked) WarningFg else Line, RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, role = Role.Checkbox) { onCheckedChange(!checked) }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        androidx.compose.material3.Checkbox(
+            checked = checked,
+            onCheckedChange = null,
+            enabled = enabled,
+            colors = androidx.compose.material3.CheckboxDefaults.colors(
+                checkedColor = DangerFg,
+                uncheckedColor = TextSecondary,
+                checkmarkColor = Color.White,
+            ),
+        )
+        Text(
+            text = label,
+            style = AppText.BodyStrong,
+            color = if (enabled) TextPrimary else TextSecondary,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** Bottom guidance sheet when a hardware-card entry is tapped while NFC is off or missing. */
+@Composable internal fun NfcGuideSheet(
+    availability: org.oms.signer.card.NfcAvailability,
+    onOpenNfcSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Sheet(onDismiss = onDismiss) {
+        if (availability == org.oms.signer.card.NfcAvailability.DISABLED) {
+            Title("需要开启 NFC")
+            Sub("贴卡识别、初始化或签名需要开启手机的 NFC 功能。开启后返回应用即可继续。")
+            Primary("前往系统设置") {
+                onDismiss()
+                onOpenNfcSettings()
+            }
+            Ghost("取消", onClick = onDismiss)
+        } else {
+            Title("此手机不支持 NFC")
+            Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。你仍可通过「临时使用」输入助记词或扫描 SeedQR 进行离线签名。")
+            Primary("我知道了", onClick = onDismiss)
+        }
+    }
+}

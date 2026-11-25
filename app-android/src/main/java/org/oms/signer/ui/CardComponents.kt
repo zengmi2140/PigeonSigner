@@ -2,6 +2,10 @@ package org.oms.signer.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,6 +134,24 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
     }
     val movement = remember { Animatable(if (placement == CardTapPlacement.APPROACH) 38f else target) }
     val reducedMotion = LocalReducedMotion.current || !animate
+    val listening = animate && placement in setOf(CardTapPlacement.APPROACH, CardTapPlacement.ATTACHED)
+    val pulseAlpha = if (listening && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "nfcPulse")
+        val alpha by transition.animateFloat(
+            initialValue = 0.25f,
+            targetValue = 0.85f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "nfcPulseAlpha",
+        )
+        alpha
+    } else if (listening) {
+        0.7f
+    } else {
+        0.18f
+    }
     LaunchedEffect(placement, reducedMotion) {
         if (reducedMotion) {
             movement.snapTo(target)
@@ -144,11 +167,12 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
         }
     }
     val description = when (placement) {
-        CardTapPlacement.APPROACH -> "贴卡示意：将卡片靠近手机背面"
+        CardTapPlacement.APPROACH -> "贴卡示意：正在监听 NFC，请将卡片靠近手机背面"
         CardTapPlacement.ATTACHED -> "贴卡示意：保持卡片贴合"
         CardTapPlacement.AWAY -> "贴卡示意：请移开卡片"
-        CardTapPlacement.READY -> "贴卡示意：准备贴回同一张卡"
+        CardTapPlacement.READY -> "贴卡示意：准备就绪，点击下方按钮开始贴卡"
     }
+    val passiveReady = placement == CardTapPlacement.READY && !animate
     Box(
         Modifier.fillMaxWidth().height(190.dp).semantics(mergeDescendants = true) {
             contentDescription = description
@@ -156,15 +180,30 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.size(width = 84.dp, height = 144.dp).border(2.dp, Line, RoundedCornerShape(14.dp)),
+            Modifier.size(width = 84.dp, height = 144.dp)
+                .border(
+                    width = if (listening) 2.5.dp else 1.5.dp,
+                    color = if (listening) AirmailBlue.copy(alpha = pulseAlpha) else Line,
+                    shape = RoundedCornerShape(14.dp),
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Text("NFC", color = TextSecondary, style = AppText.Caption)
+            Text(
+                if (listening) "NFC 感应区" else "NFC",
+                color = if (listening) AirmailBlue else TextTertiary,
+                style = AppText.Caption,
+            )
         }
         Box(
             Modifier.size(width = 88.dp, height = 56.dp)
-                .graphicsLayer { translationX = movement.value * density; rotationZ = -12f }
-                .clip(RoundedCornerShape(8.dp)).background(DeepInk).border(1.dp, AirmailBlue, RoundedCornerShape(8.dp)),
+                .graphicsLayer {
+                    translationX = movement.value * density
+                    rotationZ = -12f
+                    alpha = if (passiveReady) 0.58f else 1f
+                }
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (passiveReady) DeepInk.copy(alpha = 0.72f) else DeepInk)
+                .border(1.dp, if (listening) AirmailBlue else Line, RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(IconKind.CARD, color = PaperWhite, size = 24.dp)

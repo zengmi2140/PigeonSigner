@@ -51,11 +51,17 @@ import org.oms.signer.session.SessionController
             when (view.stage) {
                 KeycardCredentialStage.WARNING -> {
                     Title("设置卡片 PIN／PUK")
-                    Sub("为这张已识别身份的 Keycard 设置 6 位日常解锁 PIN 码。")
-                    HintCard("凭据只在本次已核验身份的加密连接中发送；身份不符的卡片收不到任何凭据。")
-                    HintCard("卡片已有 PIN 时不会发送凭据，也不会覆盖。")
-                    HintCard("PUK 解锁码由本机生成并只显示一次，应用不会保存 PIN 或 PUK。")
-                    Primary("我已了解，输入 PIN", enabled = enabled, onClick = flow::confirmRisk)
+                    Sub("为这张已核验的 Keycard 设置 6 位日常解锁 PIN。")
+                    HintCard("PUK 解锁码由本机生成并只显示一次，应用不会保存 PIN 或 PUK。", kind = HintKind.INFO)
+                    Disclosure(
+                        "了解详情",
+                        listOf(
+                            "凭据只在本次已核验卡片身份的加密连接中发送；身份不符的卡片收不到任何凭据。",
+                            "卡片已有 PIN 时不会发送凭据，也不会覆盖。",
+                        ),
+                        dropdown = true,
+                    )
+                    Primary("我已了解，设置 PIN", enabled = enabled, onClick = flow::confirmRisk)
                 }
                 KeycardCredentialStage.PUK, KeycardCredentialStage.SHOW_PUK -> {
                     val first = view.stage == KeycardCredentialStage.PUK

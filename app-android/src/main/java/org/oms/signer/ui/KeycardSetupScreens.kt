@@ -15,11 +15,18 @@ import org.oms.signer.session.SessionController
         }
         when (view.stage) {
             KeycardSetupStage.WARNING -> {
-                Title("设置卡片识别码")
-                Sub("适用于尚未写入识别信息的自刷 Keycard。写入后不可更改。")
-                HintCard("请在私密、无人旁观的离线环境贴卡一次写入。身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
-                HintCard("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片物理来源与刷写环境可信。")
-                Primary("我已了解风险，继续", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
+                Title("写入卡片身份")
+                Sub("适用于尚未写入身份信息的空白 Keycard，写入后不可更改。")
+                HintCard("请在私密、无人旁观的离线环境贴卡一次写入。写入前无法确定卡里是否已有 PIN 或钱包，请确认卡片来源可信。", kind = HintKind.WARNING)
+                Disclosure(
+                    "了解详情",
+                    listOf(
+                        "身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。",
+                        "请确认卡片物理来源与刷写环境可信。",
+                    ),
+                    dropdown = true,
+                )
+                Primary("我已了解，贴卡写入", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
             }
             KeycardSetupStage.WAIT_WRITE -> {
                 Title("贴卡写入身份")
