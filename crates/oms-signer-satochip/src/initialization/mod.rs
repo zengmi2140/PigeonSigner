@@ -228,6 +228,17 @@ impl InitializationSession {
         Self::new_for_profile_with_expected_identity(seed, pin, pin_kind, expected, profile, None)
     }
 
+    /// Creates an initialization session that optionally binds the card's
+    /// expected authentikey before any PIN is sent.
+    ///
+    /// Protocol constraint by profile for unseeded (`NeedsSeed`) cards:
+    /// - **Satochip 0.16**: supports reading the authentikey unauthenticated
+    ///   before PIN verification; callers with a pre-identified card should
+    ///   pass `Some(authentikey)` so `connect()` rejects a swapped card before
+    ///   sending `INS_VERIFY_PIN`.
+    /// - **Satochip 0.12**: firmware requires `INS_VERIFY_PIN` before the
+    ///   authentikey can be read, so an unrecorded card on its first tap passes
+    ///   `None` here and verifies the identity explicitly after the first tap.
     pub fn new_for_profile_with_expected_identity(
         seed: Zeroizing<[u8; 64]>,
         pin: SecretPin,
