@@ -302,5 +302,64 @@ fun main() = runBlocking {
         check(host.state.value.page == HostPage.ENDED && host.state.value.error == HostError.INTERNAL)
         check(host.state.value.wallet == null)
     }
+    // Merged multisig cosigner local detection, address result classification, and auto-prefilled default wallet names.
+    val localCosigner = org.oms.signer.bindings.PolicyCosignerView(
+        path = "m/48h/0h/0h/2h",
+        fingerprint = "73c5da0a",
+        xpub = "xpub_local",
+    )
+    val peerCosigner = org.oms.signer.bindings.PolicyCosignerView(
+        path = "m/48h/0h/0h/2h",
+        fingerprint = "deadbeef",
+        xpub = "xpub_peer",
+    )
+    check(org.oms.signer.ui.isLocalCosigner(localCosigner, "73C5DA0A", "m/48h/0h/0h/2h", "xpub_local"))
+    check(!org.oms.signer.ui.isLocalCosigner(peerCosigner, "73C5DA0A", "m/48h/0h/0h/2h", "xpub_local"))
+    check(org.oms.signer.ui.classifyAddressResult(loading = true, invalid = false, failed = false, match = null) == org.oms.signer.ui.AddressResultStatus.LOADING)
+    check(org.oms.signer.ui.classifyAddressResult(loading = false, invalid = true, failed = false, match = null) == org.oms.signer.ui.AddressResultStatus.INVALID)
+    check(org.oms.signer.ui.classifyAddressResult(loading = false, invalid = false, failed = true, match = null) == org.oms.signer.ui.AddressResultStatus.FAILED)
+    check(org.oms.signer.ui.classifyAddressResult(loading = false, invalid = false, failed = false, match = null) == org.oms.signer.ui.AddressResultStatus.NOT_FOUND)
+    val sampleMatch = org.oms.signer.bindings.AddressMatch(
+        chain = org.oms.signer.bindings.AddressChain.RECEIVE,
+        index = 0u,
+        path = "m/84h/0h/0h/0/0",
+        address = "bc1qexample",
+    )
+    check(org.oms.signer.ui.classifyAddressResult(loading = false, invalid = false, failed = false, match = sampleMatch) == org.oms.signer.ui.AddressResultStatus.MATCHED)
+    val sampleKeyBytes = byteArrayOf(0x02) + ByteArray(32) { 0x11 }
+    val sampleKeyHex = "02" + "11".repeat(32)
+    val cardRecord = CardIdentityRecord(
+        key = sampleKeyBytes,
+        source = CardIdentityRecordSource.BACKUP,
+        model = org.oms.signer.bindings.CardModel.SATOCHIP_V0_16,
+        label = "Satochip #1",
+    )
+    val singleSigAccount = org.oms.signer.bindings.PublicWalletAccount(
+        network = AppNetwork.BITCOIN,
+        accountType = AccountType.P2WPKH,
+        derivationPath = "m/84h/0h/0h",
+        masterFingerprint = "73C5DA0A",
+        accountXpub = "xpub_dummy",
+        multisigDescriptor = null,
+    )
+    val cardBinding = WalletSignerBinding.BoundCard(sampleKeyHex, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    val singleEnroll = WalletEnrollmentResult(singleSigAccount, cardBinding, initializedCard = false)
+    check(org.oms.signer.ui.defaultWalletProfileName(singleEnroll, listOf(cardRecord), emptyList()) == "Satochip #1 钱包")
+    val existingSingle = WalletProfile(
+        profileId = java.util.UUID.randomUUID(),
+        name = "Satochip #1 钱包",
+        account = singleSigAccount,
+        signerBinding = cardBinding,
+        createdAt = 1L,
+    )
+    check(org.oms.signer.ui.defaultWalletProfileName(singleEnroll, listOf(cardRecord), listOf(existingSingle)) == "Satochip #1 钱包 #2")
+    val multisigEnroll = WalletEnrollmentResult(
+        singleSigAccount.copy(accountType = AccountType.P2WSH, multisigDescriptor = "wsh(sortedmulti(2,a,b))#00000000"),
+        cardBinding,
+        initializedCard = false,
+    )
+    check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), emptyList()) == "多签钱包 #1")
+    val existingMultisig = existingSingle.copy(profileId = java.util.UUID.randomUUID(), name = "多签钱包 #1")
+    check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), listOf(existingMultisig)) == "多签钱包 #2")
     println("PASS: native host session, explicit passphrase, input wiping, immediate focus-loss invalidation, no revival, idempotent shutdown fresh state, busy rejection and shutdown during JNI, offline gate and mid-session connection end")
 }

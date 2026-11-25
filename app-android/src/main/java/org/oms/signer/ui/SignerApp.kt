@@ -163,16 +163,29 @@ internal fun SignerApp(
     val appVersion = remember(context) { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     val pageScroll = rememberScrollState()
     var settingsPage by remember { mutableStateOf<SettingsPage?>(null) }
+    var settingsDirectReturnHome by remember { mutableStateOf(false) }
     LaunchedEffect(state.cardInitFinished) {
         if (state.cardInitFinished) {
             delay(3000)
             session.dismissCardInitFinished()
         }
     }
-    val returnFromSettings = { settingsPage = settingsPage?.parent() }
+    val returnFromSettings = {
+        if (settingsDirectReturnHome && settingsPage == SettingsPage.USAGE) {
+            settingsDirectReturnHome = false
+            settingsPage = null
+        } else {
+            settingsPage = settingsPage?.parent()
+        }
+    }
     BackHandler(enabled = settingsPage != null) { returnFromSettings() }
     LaunchedEffect(settingsPage) { pageScroll.scrollTo(0) }
-    LaunchedEffect(state.page) { if (state.page != HostPage.HOME) settingsPage = null }
+    LaunchedEffect(state.page) {
+        if (state.page != HostPage.HOME) {
+            settingsPage = null
+            settingsDirectReturnHome = false
+        }
+    }
     var lastReviewTxId by remember { mutableStateOf<ULong?>(null) }
     var lastReviewScroll by remember { mutableStateOf(0) }
     var previousPage by remember { mutableStateOf<HostPage?>(null) }
@@ -346,7 +359,10 @@ internal fun SignerApp(
                             }
                         },
                         onEnd = session::requestEnd,
-                        onInfo = { settingsPage = SettingsPage.ROOT },
+                        onInfo = {
+                            settingsDirectReturnHome = false
+                            settingsPage = SettingsPage.ROOT
+                        },
                     )
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
                     Box(Modifier.weight(1f)) {
@@ -358,7 +374,7 @@ internal fun SignerApp(
                             gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                             workbenchHome && pendingEnrollment != null -> SaveWalletProfile(
-                                pendingEnrollment, cardRecords, enrollmentSaving, enrollmentSaveError,
+                                pendingEnrollment, cardRecords, walletProfileState.profiles, enrollmentSaving, enrollmentSaveError,
                                 onSaveEnrollment, onCancelEnrollment, { workbenchChrome = it },
                             )
                             workbenchHome -> WalletWorkbench(
@@ -373,6 +389,10 @@ internal fun SignerApp(
                                 state.homeNetwork,
                                 lastSavedProfileId,
                                 onConsumeLastSavedProfile,
+                                onOpenUsageGuide = {
+                                    settingsDirectReturnHome = true
+                                    settingsPage = SettingsPage.USAGE
+                                },
                             )
                             profileGate != null && state.startupRiskAcknowledged && !sessionWaiting ->
                                 WalletProfileGate(profileGate, onWalletProfileAction)

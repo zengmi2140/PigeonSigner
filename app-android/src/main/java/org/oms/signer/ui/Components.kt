@@ -646,9 +646,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     }
 }
 
-@Composable internal fun Progress(fraction: Float) {
+@Composable internal fun Progress(fraction: Float, color: Color = DeepInk) {
     Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Soft)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(DeepInk))
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
     }
 }
 

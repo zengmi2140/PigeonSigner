@@ -35,7 +35,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,12 +44,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AccountType
-import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.qr.isMultisig
-import org.oms.signer.qr.QrPlayer
-import org.oms.signer.qr.accountCbor
-import org.oms.signer.qr.hdkeyCbor
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
@@ -155,26 +150,25 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             Text(
                 (state.fingerprint ?: "").uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
                 Modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = state.fingerprint ?: "" },
-                color = DeepInk, fontFamily = FontFamily.Monospace, fontSize = 26.sp, letterSpacing = 2.sp,
+                color = DeepInk, style = AppText.Display.copy(fontFamily = FontFamily.Monospace, letterSpacing = 2.sp),
             )
             Text(
                 "${accountTypeName(wallet.accountType)} · ${networkName(wallet.network)}",
                 Modifier.fillMaxWidth(),
                 color = Mid,
-                fontSize = 13.sp,
+                style = AppText.Secondary,
             )
             if (wallet.accountType.isMultisig) {
                 Text(
                     if (policyRequired) "尚未导入多签配置，暂无法完整验证找零与归属" else "多签钱包配置已验证",
                     color = if (policyRequired) SignetOchre else OfflineGreen,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                    style = AppText.Secondary,
                 )
             }
             Divider()
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                    .clickable { showAccountDetails = !showAccountDetails },
+                    .clickable(role = Role.Button) { showAccountDetails = !showAccountDetails },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -185,7 +179,6 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 Text(wallet.path, fontFamily = FontFamily.Monospace, style = AppText.Caption, color = TextSecondary)
             }
             if (showAccountDetails) {
-                KeyValue("派生路径", wallet.path)
                 val xpub = state.walletXpub ?: state.accountExport?.xpub
                 if (xpub != null) StackedMonoValue("账户 xpub", xpub)
             }
@@ -432,87 +425,52 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     }
 }
 
-private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
-
 @Composable internal fun AccountExportScreen(state: HostState, session: SessionController, visible: Boolean) {
     val data = state.accountExport ?: return
-    Page(spacing = 6.dp, foot = { Ghost("完成", onClick = session::returnToWallet) }) {
-        AccountExportContent(data, visible && state.foreground)
-    }
-}
-
-@Composable internal fun AccountExportContent(data: org.oms.signer.bindings.AccountExportView, visible: Boolean) {
-    var mode by remember(data) { mutableStateOf(AccountExportMode.UR_ACCOUNT) }
-    var density by remember(data) { mutableStateOf(30) }
-    var interval by remember(data) { mutableStateOf(200L) }
-    var paused by remember(data) { mutableStateOf(false) }
-    var failed by remember(data) { mutableStateOf(false) }
-    var showQrControls by remember(data) { mutableStateOf(false) }
-    val cbor = remember(data, mode) {
-        when (mode) {
-            AccountExportMode.UR_ACCOUNT -> accountCbor(data)
-            AccountExportMode.UR_HDKEY -> hdkeyCbor(data)
-            AccountExportMode.TEXT -> null
-        }
-    }
-    val urType = if (mode == AccountExportMode.UR_HDKEY) "crypto-hdkey" else "crypto-account"
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val height = qrSize(320.dp * LocalDensity.current.fontScale)
-        Segmented(listOf("通用动态码", "纯公钥码", "单张文本码"), mode.ordinal) {
-            mode = AccountExportMode.entries[it]; paused = false
-        }
-        PigeonMessenger("信鸽正在送信")
-        if (failed) Sub("二维码生成失败，请返回钱包后重试。")
-        else if (visible) {
-            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                QrPlayer(urType, cbor, if (mode == AccountExportMode.TEXT) data.text else null,
-                    density, paused, interval, onFrame = {}, onFailure = { failed = true }, height = height)
-            }
-        }
-        Tiny(when (mode) {
-            AccountExportMode.UR_ACCOUNT -> "适用于 Sparrow、BlueWallet 等主流观察钱包"
-            AccountExportMode.UR_HDKEY -> "适用于需要纯公钥 (HDKey) 格式的观察钱包"
-            AccountExportMode.TEXT -> "单张静态二维码，适合摄像头对焦较慢的设备"
-        }, center = true)
-        Tiny("${accountTypeName(data.accountType)} · ${data.origin}", center = true, mono = true)
-        if (data.accountType.isMultisig) {
-            Tiny("此二维码只包含本机共同签名者公钥。", center = true)
-        }
-        if (mode != AccountExportMode.TEXT) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                androidx.compose.material3.TextButton(onClick = { showQrControls = !showQrControls }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (showQrControls) "收起二维码调节" else "电脑扫不出？调节二维码密度与速度", style = AppText.Secondary, color = TextSecondary)
-                        Icon(if (showQrControls) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, TextSecondary, size = 14.dp)
-                    }
-                }
-                if (showQrControls) {
-                    QrControls(density, paused, interval, onDensity = { density = it },
-                        onPause = { paused = !paused }, onInterval = { interval = if (interval == 200L) 500L else 200L })
-                }
-            }
-        }
-    }
+    AccountExportPage(data, visible && state.foreground, onDone = session::returnToWallet)
 }
 
 @Composable internal fun MultisigReviewScreen(state: HostState, session: SessionController) {
     val preview = state.multisigPreview ?: return
     val wallet = state.wallet ?: return
+    val imported = remember(preview.descriptor, wallet.network) {
+        runCatching {
+            org.oms.signer.bindings.inspectMultisig(wallet.network, preview.descriptor, byteArrayOf())
+        }.getOrNull()
+    }
+    val localXpub = state.walletXpub ?: state.accountExport?.xpub
     val scroll = LocalPageScroll.current
     val atEnd by remember(scroll) { derivedStateOf {
-        scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue
+        scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10
     } }
     Page(foot = {
         Primary("确认多签钱包", enabled = !state.busy && atEnd, onClick = session::confirmMultisig)
         if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
         Ghost("返回钱包", onClick = session::returnToWallet)
     }) {
-        Sub("请按每位共同签名者独立提供的信息核对门限、完整 origin 与 xpub。")
-        KeyValue("网络", networkName(wallet.network), mono = false)
-        KeyValue("脚本", accountTypeName(wallet.accountType), mono = false)
-        KeyValue("描述符校验和", preview.descriptor.substringAfterLast('#'))
-        Text(preview.descriptor.replace(",", ",\n"), fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-        Tiny("校验和用于检错。确认后的配置仅用于当前会话。")
+        if (imported != null) {
+            MultisigPolicyReviewContent(
+                imported = imported,
+                network = wallet.network,
+                sessionOnlyNote = "校验和用于检错。确认后的配置仅用于当前会话。",
+                isLocal = { cosigner ->
+                    isLocalCosigner(
+                        cosigner = cosigner,
+                        localFingerprint = state.fingerprint,
+                        localPath = wallet.path,
+                        localXpub = localXpub,
+                    )
+                },
+            )
+        } else {
+            Sub("请按每位共同签名者独立提供的信息核对门限、完整路径与账户 xpub。")
+            SubtleCard {
+                KeyValue("网络", networkName(wallet.network), mono = false)
+                KeyValue("脚本", accountTypeName(wallet.accountType), mono = false)
+            }
+            CollapsibleRawMultisigDescriptor(preview.descriptor)
+            Tiny("校验和用于检错。确认后的配置仅用于当前会话。")
+        }
     }
 }
 
@@ -521,7 +479,7 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
     val first = state.addressBook.page * SessionController.ADDRESS_PAGE_SIZE
     Box(Modifier.fillMaxSize()) {
         Page(spacing = 6.dp) {
-            Primary("扫码核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
+            Ghost("扫码核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
             Spacer(Modifier.height(4.dp))
             AddressListContent(
                 chain = state.addressBook.chain,
@@ -557,48 +515,15 @@ private enum class AccountExportMode { UR_ACCOUNT, UR_HDKEY, TEXT }
         Primary("再扫一个", enabled = !state.busy, onClick = session::showAddressScanner)
         Quiet("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
     }) {
-        val match = lookup?.match
-        when {
-            lookup == null -> {
-                Text("地址核验", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Sub(if (state.busy) "正在查找…" else "未能完成查找，请重新扫描。")
-            }
-            lookup.invalid -> {
-                BigMark(Mark.BAD)
-                Text("不是有效的地址", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Sub("请扫描比特币地址或 bitcoin: URI。")
-                if (lookup.scanned.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Label("扫描到的内容")
-                    Text(lookup.scanned, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 22.sp, color = Ink)
-                }
-            }
-            match != null -> {
-                BigMark(Mark.OK)
-                Text("属于当前钱包", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Sub("已匹配当前账户派生地址。")
-                Spacer(Modifier.height(8.dp))
-                AddressMatchCard(
-                    match = match,
-                    networkLabel = wallet?.network?.let(::networkName),
-                    networkTitle = "当前网络",
-                )
-            }
-            else -> {
-                BigMark(Mark.BAD)
-                Text("未在已查范围内找到", fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Sub("已检查当前账户（${wallet?.path ?: "当前账户"}）收款与找零地址索引 0–199。该地址可能属于其他账户或更高索引，但在未独立核实前请勿向此地址收款。")
-                org.oms.signer.session.crossNetworkScanMessage(
-                    wallet?.network ?: state.homeNetwork,
-                    lookup.networkHint,
-                )?.let { message ->
-                    Spacer(Modifier.height(10.dp))
-                    HintCard(message, kind = HintKind.WARNING)
-                }
-                Spacer(Modifier.height(12.dp))
-                Label("扫描到的地址")
-                Text(lookup.scanned, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 22.sp, color = Ink)
-            }
-        }
+        AddressVerificationResultContent(
+            loading = lookup == null && state.busy,
+            invalid = lookup?.invalid == true,
+            failed = lookup == null && !state.busy,
+            scanned = lookup?.scanned.orEmpty(),
+            match = lookup?.match,
+            expectedNetwork = wallet?.network ?: state.homeNetwork,
+            detectedNetworkHint = lookup?.networkHint,
+            accountPath = wallet?.path,
+        )
     }
 }

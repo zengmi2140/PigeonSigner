@@ -15,6 +15,7 @@ pub struct PaymentView {
     pub kind: String,
     pub amount_sat: u64,
     pub amount_btc: String,
+    pub amount_sat_formatted: String,
     pub own_receive_index: Option<u32>,
     pub suspected_change: bool,
 }
@@ -25,6 +26,7 @@ pub struct ChangeView {
     pub address: String,
     pub amount_sat: u64,
     pub amount_btc: String,
+    pub amount_sat_formatted: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct WarningView {
@@ -41,6 +43,14 @@ pub struct ReviewSnapshot {
     pub lock_time: u32,
     pub input_sat: u64,
     pub fee_sat: u64,
+    pub fee_sat_formatted: String,
+    pub total_payment_sat: u64,
+    pub total_payment_btc: String,
+    pub total_payment_sat_formatted: String,
+    pub total_spend_sat: Option<u64>,
+    pub total_spend_btc: Option<String>,
+    pub total_spend_sat_formatted: Option<String>,
+    pub fee_percent: Option<String>,
     pub vsize: u64,
     pub fee_rate_tenths: u64,
     pub fee_rate: String,
@@ -72,6 +82,14 @@ pub(crate) fn snapshot(
         lock_time: review.lock_time(),
         input_sat: review.input_sat(),
         fee_sat: review.fee_sat(),
+        fee_sat_formatted: review.fee_sat_formatted(),
+        total_payment_sat: review.total_payment_sat(),
+        total_payment_btc: review.total_payment_btc(),
+        total_payment_sat_formatted: review.total_payment_sat_formatted(),
+        total_spend_sat: review.total_spend_sat(),
+        total_spend_btc: review.total_spend_btc(),
+        total_spend_sat_formatted: review.total_spend_sat_formatted(),
+        fee_percent: review.fee_percent(),
         vsize: review.vsize(),
         fee_rate_tenths: review.fee_rate_tenths(),
         fee_rate: review.fee_rate(),
@@ -95,6 +113,7 @@ pub(crate) fn snapshot(
                 kind: p.kind.label().into(),
                 amount_sat: p.amount_sat,
                 amount_btc: oms_core::format_btc(p.amount_sat),
+                amount_sat_formatted: oms_core::format_sats(p.amount_sat),
                 own_receive_index: p.own_receive_index,
                 suspected_change: p.suspected_change,
             })
@@ -108,6 +127,7 @@ pub(crate) fn snapshot(
                 address: c.address.clone(),
                 amount_sat: c.amount_sat,
                 amount_btc: oms_core::format_btc(c.amount_sat),
+                amount_sat_formatted: oms_core::format_sats(c.amount_sat),
             })
             .collect(),
         warnings: review

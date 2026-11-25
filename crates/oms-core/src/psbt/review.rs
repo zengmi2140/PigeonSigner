@@ -259,6 +259,60 @@ impl TransactionReview {
         self.fee_verified
     }
 
+    /// Total satoshis sent to all non-change payment outputs.
+    pub fn total_payment_sat(&self) -> u64 {
+        self.payments
+            .iter()
+            .fold(0u64, |acc, payment| acc.saturating_add(payment.amount_sat))
+    }
+
+    /// Total non-change payment formatted as BTC with 8 decimals.
+    pub fn total_payment_btc(&self) -> String {
+        format_btc(self.total_payment_sat())
+    }
+
+    /// Total non-change payment formatted with thousands separators.
+    pub fn total_payment_sat_formatted(&self) -> String {
+        format_sats(self.total_payment_sat())
+    }
+
+    /// Verified total spend (`total_payment_sat + fee_sat`); `None` when fee is unverified.
+    pub fn total_spend_sat(&self) -> Option<u64> {
+        if self.fee_verified {
+            self.total_payment_sat().checked_add(self.fee_sat)
+        } else {
+            None
+        }
+    }
+
+    /// Verified total spend formatted as BTC with 8 decimals; `None` when fee is unverified.
+    pub fn total_spend_btc(&self) -> Option<String> {
+        self.total_spend_sat().map(format_btc)
+    }
+
+    /// Verified total spend formatted with thousands separators; `None` when fee is unverified.
+    pub fn total_spend_sat_formatted(&self) -> Option<String> {
+        self.total_spend_sat().map(format_sats)
+    }
+
+    /// Fee formatted with thousands separators.
+    pub fn fee_sat_formatted(&self) -> String {
+        format_sats(self.fee_sat)
+    }
+
+    /// Verified fee as a fixed-point percentage of total spend (for example `"0.06%"`).
+    /// Returns `None` when the fee is unverified or total spend is zero.
+    pub fn fee_percent(&self) -> Option<String> {
+        let total_spend = self.total_spend_sat()?;
+        if total_spend == 0 {
+            return None;
+        }
+        let spend = u128::from(total_spend);
+        let fee = u128::from(self.fee_sat);
+        let hundredths = (fee.saturating_mul(10_000) + spend / 2) / spend;
+        Some(format!("{}.{:02}%", hundredths / 100, hundredths % 100))
+    }
+
     pub(crate) fn input_values_sat(&self) -> &[u64] {
         &self.input_values_sat
     }
@@ -271,6 +325,19 @@ impl TransactionReview {
 /// Formats satoshis as BTC with 8 decimals, for example `0.00123456`.
 pub fn format_btc(sat: u64) -> String {
     format!("{}.{:08}", sat / 100_000_000, sat % 100_000_000)
+}
+
+/// Formats satoshis with ASCII thousands separators, for example `5,000,000`.
+pub fn format_sats(sat: u64) -> String {
+    let digits = sat.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, ch) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Outcome of checking whether a PSBT belongs to a public wallet descriptor.

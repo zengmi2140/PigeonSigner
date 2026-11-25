@@ -43,15 +43,16 @@ fun checkReviewUi(test: Instrumentation) {
                 val review=checkNotNull(host.state.value.transaction.review)
                 UiSnapshots.capture(test,"23-review-"+UiSnapshots.safeName(name))
                 val enabledAtStart = confirmationEnabled()
-                val endVisible = ui.find(test.uiAutomation.rootInActiveWindow,
-                    "请核对全部收款地址、金额与风险提示后再签名。") != null
+                val endVisible = ui.find(test.uiAutomation.rootInActiveWindow, "交易详情") != null
                 if (!endVisible) check(!enabledAtStart) { "long review enabled confirmation before its end: $name" }
-                ui.seek("审核交易");ui.seek("${review.inputCount} / ${review.outputCount}")
-                ui.seek("${review.feeSat} sat");ui.seek("${review.feeRate} sat/vB")
+                ui.seek("审核交易")
+                ui.seek("${review.feeSatFormatted} sats");ui.seek("${review.feeRate} sat/vB")
+                ui.click("交易详情")
+                ui.seek("${review.inputCount} / ${review.outputCount}")
                 if(review.lockTime!=0u){ui.seek("时间锁 (nLockTime)");ui.seek(review.lockTime.toString())}
                 for(warning in review.warnings)ui.seek(warning.message)
                 for((number,payment) in review.payments.withIndex()) {
-                    ui.seek("转出给收款方 ${number+1}");ui.seek("输出 ${payment.output} · ${payment.kind}");ui.seek("${payment.amountBtc} BTC")
+                    ui.seek("收款方 ${number+1}");ui.seek(payment.kind);ui.seek("${payment.amountBtc} BTC")
                     when(val destination=payment.destination) {
                         is PaymentDestination.Address -> {
                             ui.seek(destination.address)
@@ -77,7 +78,7 @@ fun checkReviewUi(test: Instrumentation) {
                         is PaymentDestination.Data -> ui.seek("链上备注数据 (OP_RETURN 十六进制)")
                     }
                 }
-                for(change in review.change){ui.seek(change.address);ui.seek("${change.amountBtc} BTC");ui.seek("已验证属于你的当前钱包，可放心保留")}
+                for(change in review.change){ui.seek(change.address);ui.seek("${change.amountBtc} BTC");ui.seek("已由本钱包描述符验证")}
                 UiSnapshots.capture(test,"24-review-bottom-"+UiSnapshots.safeName(name))
                 check(ui.seek("确认并签名").let{it.isEnabled || it.parent?.isEnabled==true})
                 ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}

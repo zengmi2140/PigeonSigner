@@ -29,11 +29,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
 
+/** Human-readable live frame status shown underneath static or animated UR QR codes. */
+internal fun formatQrFrameProgress(current: Int, total: Int): String =
+    if (total <= 1) "单张静态码" else "动态二维码 · 第 ${current.coerceIn(1, total)} / $total 帧"
+
 /** Draws whole modules directly; old frames contain no bitmap/native allocation. */
 @Composable
 @OptIn(ExperimentalComposeUiApi::class)
 fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean,interval:Long=200,
     onFrame:(Int)->Unit,onFailure:()->Unit,description:String="账户二维码",height:Dp=280.dp,
+    onFrameProgress:((Int,Int)->Unit)?=null,
 ) {
     val configured=remember(type,cbor,text,density) {runCatching {if(cbor!=null)UrEncoder(type,cbor,density) else null}}
     val encoder=configured.getOrNull()
@@ -43,10 +48,14 @@ fun QrPlayer(type:String,cbor:ByteArray?,text:String?,density:Int,paused:Boolean
     LaunchedEffect(encoder,text,paused,interval) {
         if(paused && matrix!=null)return@LaunchedEffect
         if(configured.isFailure) {onFailure();return@LaunchedEffect}
+        val total = encoder?.partCount ?: 1
         try {
             while(isActive) {
                 val next=withContext(Dispatchers.Default) {QrImage.matrix(encoder?.nextPart() ?: checkNotNull(text))}
-                matrix=next;count++;onFrame(count)
+                matrix=next;count++
+                onFrame(count)
+                val current = if (total <= 1) 1 else ((count - 1) % total) + 1
+                onFrameProgress?.invoke(current, total)
                 if(encoder==null || paused)return@LaunchedEffect
                 delay(interval)
             }

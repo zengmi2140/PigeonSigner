@@ -98,5 +98,26 @@ fun main()=runBlocking {
         host.confirmAndSign(review.sessionId,review.transactionId);idle();check(host.state.value.page==HostPage.WALLET)
         host.endSession();withTimeout(10000){while(exits==0)delay(1)}
     }
+    // Signed QR action labels and plain-Chinese summary behavior.
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("已扫码，返回钱包"))
+    check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("已扫码，返回钱包", "已扫码，清空并离开"))
+    val singleOneProgress = SignProgress(1u, 1u, 1u, 1u)
+    val singleOneText = org.oms.signer.ui.transaction.signedQrSummaryText(null, singleOneProgress)
+    check(!singleOneText.contains("1 / 1") && !singleOneText.contains("1/1")) { "single-sig must hide redundant (1/1): $singleOneText" }
+    val singleThreeProgress = SignProgress(1u, 1u, 3u, 3u)
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(null, singleThreeProgress).contains("3 笔输入"))
+    val sampleReview = ReviewSnapshot(
+        sessionId = 1u, transactionId = 1u, network = AppNetwork.BITCOIN,
+        inputCount = 2u, outputCount = 1u, lockTime = 0u,
+        inputSat = 100_000u, feeSat = 1_000u, feeSatFormatted = "1,000",
+        totalPaymentSat = 99_000u, totalPaymentBtc = "0.00099000", totalPaymentSatFormatted = "99,000",
+        totalSpendSat = 100_000u, totalSpendBtc = "0.00100000", totalSpendSatFormatted = "100,000",
+        feePercent = "1.00%", vsize = 200u, feeRateTenths = 50u, feeRate = "5.0",
+        feeVerified = true, signedInputs = listOf(0u, 1u),
+        multisigThreshold = 2u, thresholdMetAfterSigning = 0u,
+        payments = emptyList(), change = emptyList(), warnings = emptyList(),
+    )
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null).contains("仍有 2 笔输入"))
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null).contains("已凑齐所需的 2 个签名"))
     println("PASS: one/multiple verified signatures, explicit current confirmation, one-step confirm-and-sign binding, 3 fountain densities beyond first cycle, consecutive transactions, cancel/background drains without export")
 }

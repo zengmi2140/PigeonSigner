@@ -107,7 +107,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     } finally {decoder.close();encoder.close()}
 
     ui.seek("请用观察钱包扫描此二维码")
-    ui.click("已在观察钱包扫码，返回钱包");ui.await{host.state.value.page==HostPage.WALLET}
+    ui.click("已扫码，返回钱包");ui.await{host.state.value.page==HostPage.WALLET}
     ui.click("账户设置");ui.click("修改 ⌄");ui.click("账户编号加一");ui.click("应用")
     ui.await{!host.state.value.busy && host.state.value.wallet?.account?.toInt()==1 && host.state.value.page==HostPage.WALLET}
     check(host.state.value.wallet?.accountType==kind && host.state.value.transaction.review==null && host.state.value.transaction.signedPsbt==null)

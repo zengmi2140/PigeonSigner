@@ -19,7 +19,7 @@ mod tests;
 pub(crate) use review::OwnedInput;
 pub use review::{
     Change, Destination, OutputKind, Payment, PsbtWalletMatch, TransactionReview, Warning,
-    format_btc,
+    format_btc, format_sats,
 };
 
 use crate::wallet::{CurrentWallet, Network};

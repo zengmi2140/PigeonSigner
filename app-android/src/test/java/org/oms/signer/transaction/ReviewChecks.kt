@@ -41,11 +41,25 @@ fun main()=runBlocking {
                 val facts=org.oms.signer.ui.transaction.reviewFacts(view)
                 val feeLabel=if(view.feeVerified) "网络手续费" else "电脑申报手续费（未核验）"
                 val rateLabel=if(view.feeVerified) "估算费率" else "估算费率（未核验）"
-                check(facts.contains(feeLabel to "${view.feeSat} sat")){name}
+                check(facts.contains(feeLabel to "${view.feeSatFormatted} sats")){name}
                 check(facts.contains(rateLabel to "${view.feeRate} sat/vB")){name}
                 check(facts.contains("输入 / 输出笔数" to "${view.inputCount} / ${view.outputCount}")){name}
                 if(view.lockTime!=0u)check(facts.contains("时间锁 (nLockTime)" to view.lockTime.toString())){name}
-                for(payment in view.payments)check(Regex("[0-9]+\\.[0-9]{8}").matches(payment.amountBtc))
+                for(payment in view.payments){
+                    check(Regex("[0-9]+\\.[0-9]{8}").matches(payment.amountBtc))
+                    check(payment.amountSatFormatted.isNotEmpty()){name}
+                }
+                val summary=org.oms.signer.ui.transaction.buildReviewSummaryCard(view, unverifiedMultisig = false)
+                check(summary.showSignetBadge == (view.network == AppNetwork.SIGNET)){name}
+                if(view.feeVerified) {
+                    check(view.totalSpendSat == view.totalPaymentSat + view.feeSat){name}
+                    check(summary.primaryBtc == view.totalSpendBtc && summary.unverifiedFeeWarning == null){name}
+                    check(summary.feeSummaryText?.contains(view.feeSatFormatted) == true){name}
+                } else {
+                    check(view.totalSpendSat == null && view.totalSpendBtc == null && view.feePercent == null){name}
+                    check(summary.primaryBtc == view.totalPaymentBtc && summary.feeSummaryText == null){name}
+                    check(summary.unverifiedFeeWarning?.contains("电脑申报手续费（未核验）") == true){name}
+                }
             } else {
                 try{tx.review();error("rejected external case accepted: $name")}
                 catch(rejected:SessionException.ReviewRejected){check(rejected.code==reason){name}}
@@ -93,6 +107,15 @@ fun main()=runBlocking {
     check(!slider.onRelease(enabled = true)) { "confirmed slider must not trigger twice" }
     check(!org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = true))
+    check(org.oms.signer.ui.transaction.reviewSlideLabel(cardMode = true) == "滑动确认，下一步贴卡")
+    check(org.oms.signer.ui.transaction.reviewSlideLabel(cardMode = false) == "滑动确认并生成签名")
+    check(!org.oms.signer.ui.transaction.reviewSlideLabel(cardMode = true).contains("➔"))
+    check(!org.oms.signer.ui.transaction.reviewSlideLabel(cardMode = false).contains("➔"))
+    val verifiedSummary = org.oms.signer.ui.transaction.buildReviewSummaryCard(review, unverifiedMultisig = false)
+    check(verifiedSummary.title == "本次总转出（含手续费）")
+    check(verifiedSummary.primaryBtc == "0.01005000" && verifiedSummary.primarySatsText == "1,005,000 sats")
+    check(verifiedSummary.feeSummaryText?.contains("5,000 sats") == true && verifiedSummary.feeSummaryText.contains("约 0.50%"))
+    check(verifiedSummary.unverifiedFeeWarning == null && verifiedSummary.showSignetBadge)
     host.confirmAndSign(review.sessionId,review.transactionId+1u);idle()
     check(host.state.value.page==HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
     host.discardTransaction();idle()
@@ -155,6 +178,13 @@ fun main()=runBlocking {
     compatHost.showPsbtScanner();compatHost.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt));idle(compatHost)
     val unverifiedReview=checkNotNull(compatHost.state.value.transaction.review)
     check(!unverifiedReview.feeVerified)
+    check(unverifiedReview.totalSpendSat == null && unverifiedReview.totalSpendBtc == null && unverifiedReview.feePercent == null)
+    val unverifiedSummary = org.oms.signer.ui.transaction.buildReviewSummaryCard(unverifiedReview, unverifiedMultisig = false)
+    check(unverifiedSummary.primaryBtc == unverifiedReview.totalPaymentBtc)
+    check(unverifiedSummary.primarySatsText == "${unverifiedReview.totalPaymentSatFormatted} sats")
+    check(unverifiedSummary.feeSummaryText == null)
+    check(unverifiedSummary.unverifiedFeeWarning?.contains("电脑申报手续费（未核验）") == true)
+    check(!unverifiedSummary.showSignetBadge)
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(unverifiedReview, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first=="电脑申报手续费（未核验）" })
     compatHost.confirmAndSign(unverifiedReview.sessionId,unverifiedReview.transactionId);idle(compatHost)

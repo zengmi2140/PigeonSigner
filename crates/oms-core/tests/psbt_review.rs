@@ -940,3 +940,220 @@ fn match_psbt_wallet_distinguishes_owned_other_network_and_multisig() {
         PsbtWalletMatch::NotMatched
     );
 }
+
+#[test]
+fn review_summary_totals_sats_formatting_and_unverified_fee_boundaries() {
+    use bitcoin::psbt::Output;
+    use oms_core::{AccountType, format_sats};
+
+    assert_eq!(format_sats(0), "0");
+    assert_eq!(format_sats(999), "999");
+    assert_eq!(format_sats(1_000), "1,000");
+    assert_eq!(format_sats(123_456), "123,456");
+    assert_eq!(format_sats(5_000_000), "5,000,000");
+    assert_eq!(format_sats(2_100_000_000_000_000), "2,100,000,000,000,000");
+
+    let signer = TestSeedSigner::new();
+    let mfp = read_master_fingerprint(&signer).unwrap();
+    let wallet =
+        CurrentWallet::establish_typed(&signer, mfp, Network::Signet, 0, AccountType::P2wpkh)
+            .unwrap();
+    let dest_a = ScriptBuf::new_p2wpkh(&<bitcoin::WPubkeyHash as bitcoin::hashes::Hash>::hash(
+        b"recipient-a",
+    ));
+    let dest_b = ScriptBuf::new_p2wpkh(&<bitcoin::WPubkeyHash as bitcoin::hashes::Hash>::hash(
+        b"recipient-b",
+    ));
+    let own_script_0 = wallet
+        .address(common::chain_of(0), 0)
+        .unwrap()
+        .script_pubkey();
+    let own_script_1 = wallet
+        .address(common::chain_of(0), 1)
+        .unwrap()
+        .script_pubkey();
+    let change_script = wallet
+        .address(common::chain_of(1), 0)
+        .unwrap()
+        .script_pubkey();
+
+    let prev_0 = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(1_000_000),
+            script_pubkey: own_script_0,
+        }],
+    };
+    let prev_1 = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(500_000),
+            script_pubkey: own_script_1,
+        }],
+    };
+
+    // 1. Verified multi-payment + OP_RETURN + change: total_spend = total_payment + fee.
+    let multi_tx = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![bitcoin::TxIn {
+            previous_output: bitcoin::OutPoint {
+                txid: prev_0.compute_txid(),
+                vout: 0,
+            },
+            ..bitcoin::TxIn::default()
+        }],
+        output: vec![
+            bitcoin::TxOut {
+                value: Amount::from_sat(600_000),
+                script_pubkey: dest_a.clone(),
+            },
+            bitcoin::TxOut {
+                value: Amount::from_sat(399_400),
+                script_pubkey: dest_b.clone(),
+            },
+            bitcoin::TxOut {
+                value: Amount::ZERO,
+                script_pubkey: ScriptBuf::new_op_return(b"note"),
+            },
+        ],
+    };
+    let mut multi_psbt = Psbt::from_unsigned_tx(multi_tx).unwrap();
+    multi_psbt.inputs[0].witness_utxo = Some(prev_0.output[0].clone());
+    multi_psbt.inputs[0].bip32_derivation = common::claim(&wallet, common::chain_of(0), 0);
+    multi_psbt.outputs = vec![Output::default(), Output::default(), Output::default()];
+    let multi_review = review_psbt(&wallet, &multi_psbt.serialize()).unwrap();
+    assert!(multi_review.fee_verified());
+    assert_eq!(multi_review.total_payment_sat(), 999_400);
+    assert_eq!(multi_review.total_payment_btc(), "0.00999400");
+    assert_eq!(multi_review.total_payment_sat_formatted(), "999,400");
+    assert_eq!(multi_review.fee_sat(), 600);
+    assert_eq!(multi_review.fee_sat_formatted(), "600");
+    assert_eq!(multi_review.total_spend_sat(), Some(1_000_000));
+    assert_eq!(
+        multi_review.total_spend_btc().as_deref(),
+        Some("0.01000000")
+    );
+    assert_eq!(
+        multi_review.total_spend_sat_formatted().as_deref(),
+        Some("1,000,000")
+    );
+    assert_eq!(multi_review.fee_percent().as_deref(), Some("0.06%"));
+
+    // 2. Pure self-change (zero payments) with positive fee: fee is 100.00% of total spend.
+    let change_only_tx = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![bitcoin::TxIn {
+            previous_output: bitcoin::OutPoint {
+                txid: prev_0.compute_txid(),
+                vout: 0,
+            },
+            ..bitcoin::TxIn::default()
+        }],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(999_500),
+            script_pubkey: change_script.clone(),
+        }],
+    };
+    let mut change_only_psbt = Psbt::from_unsigned_tx(change_only_tx).unwrap();
+    change_only_psbt.inputs[0].witness_utxo = Some(prev_0.output[0].clone());
+    change_only_psbt.inputs[0].bip32_derivation = common::claim(&wallet, common::chain_of(0), 0);
+    change_only_psbt.outputs[0].bip32_derivation = common::claim(&wallet, common::chain_of(1), 0);
+    let change_only_review = review_psbt(&wallet, &change_only_psbt.serialize()).unwrap();
+    assert!(change_only_review.fee_verified());
+    assert!(change_only_review.payments().is_empty());
+    assert_eq!(change_only_review.change().len(), 1);
+    assert_eq!(change_only_review.total_payment_sat(), 0);
+    assert_eq!(change_only_review.total_payment_btc(), "0.00000000");
+    assert_eq!(change_only_review.total_payment_sat_formatted(), "0");
+    assert_eq!(change_only_review.total_spend_sat(), Some(500));
+    assert_eq!(
+        change_only_review.total_spend_btc().as_deref(),
+        Some("0.00000500")
+    );
+    assert_eq!(
+        change_only_review.total_spend_sat_formatted().as_deref(),
+        Some("500")
+    );
+    assert_eq!(change_only_review.fee_percent().as_deref(), Some("100.00%"));
+
+    // 3. Pure self-change with zero fee: total_spend is 0 so fee_percent must be None.
+    let zero_fee_tx = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![bitcoin::TxIn {
+            previous_output: bitcoin::OutPoint {
+                txid: prev_0.compute_txid(),
+                vout: 0,
+            },
+            ..bitcoin::TxIn::default()
+        }],
+        output: vec![bitcoin::TxOut {
+            value: Amount::from_sat(1_000_000),
+            script_pubkey: change_script,
+        }],
+    };
+    let mut zero_fee_psbt = Psbt::from_unsigned_tx(zero_fee_tx).unwrap();
+    zero_fee_psbt.inputs[0].witness_utxo = Some(prev_0.output[0].clone());
+    zero_fee_psbt.inputs[0].bip32_derivation = common::claim(&wallet, common::chain_of(0), 0);
+    zero_fee_psbt.outputs[0].bip32_derivation = common::claim(&wallet, common::chain_of(1), 0);
+    let zero_fee_review = review_psbt(&wallet, &zero_fee_psbt.serialize()).unwrap();
+    assert!(zero_fee_review.fee_verified());
+    assert_eq!(zero_fee_review.total_spend_sat(), Some(0));
+    assert_eq!(zero_fee_review.fee_percent(), None);
+
+    // 4. Unverified multi-input SegWit v0 (missing non_witness_utxo): total_payment_* stays
+    // populated, while total_spend_* and fee_percent MUST remain None.
+    let unverified_tx = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![
+            bitcoin::TxIn {
+                previous_output: bitcoin::OutPoint {
+                    txid: prev_0.compute_txid(),
+                    vout: 0,
+                },
+                ..bitcoin::TxIn::default()
+            },
+            bitcoin::TxIn {
+                previous_output: bitcoin::OutPoint {
+                    txid: prev_1.compute_txid(),
+                    vout: 0,
+                },
+                ..bitcoin::TxIn::default()
+            },
+        ],
+        output: vec![
+            bitcoin::TxOut {
+                value: Amount::from_sat(1_000_000),
+                script_pubkey: dest_a,
+            },
+            bitcoin::TxOut {
+                value: Amount::from_sat(495_000),
+                script_pubkey: dest_b,
+            },
+        ],
+    };
+    let mut unverified_psbt = Psbt::from_unsigned_tx(unverified_tx).unwrap();
+    unverified_psbt.inputs[0].witness_utxo = Some(prev_0.output[0].clone());
+    unverified_psbt.inputs[0].bip32_derivation = common::claim(&wallet, common::chain_of(0), 0);
+    unverified_psbt.inputs[1].witness_utxo = Some(prev_1.output[0].clone());
+    unverified_psbt.inputs[1].bip32_derivation = common::claim(&wallet, common::chain_of(0), 1);
+    unverified_psbt.outputs = vec![Output::default(), Output::default()];
+    let unverified_review = review_psbt(&wallet, &unverified_psbt.serialize()).unwrap();
+    assert!(!unverified_review.fee_verified());
+    assert_eq!(unverified_review.total_payment_sat(), 1_495_000);
+    assert_eq!(unverified_review.total_payment_btc(), "0.01495000");
+    assert_eq!(unverified_review.total_payment_sat_formatted(), "1,495,000");
+    assert_eq!(unverified_review.fee_sat(), 5_000);
+    assert_eq!(unverified_review.fee_sat_formatted(), "5,000");
+    assert_eq!(unverified_review.total_spend_sat(), None);
+    assert_eq!(unverified_review.total_spend_btc(), None);
+    assert_eq!(unverified_review.total_spend_sat_formatted(), None);
+    assert_eq!(unverified_review.fee_percent(), None);
+}

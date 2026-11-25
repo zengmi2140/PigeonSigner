@@ -13046,6 +13046,8 @@ data class ChangeView (
     var `amountSat`: kotlin.ULong
     ,
     var `amountBtc`: kotlin.String
+    ,
+    var `amountSatFormatted`: kotlin.String
 
 ){
 
@@ -13067,6 +13069,7 @@ public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
         )
     }
 
@@ -13075,7 +13078,8 @@ public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
             FfiConverterUInt.allocationSize(value.`index`) +
             FfiConverterString.allocationSize(value.`address`) +
             FfiConverterULong.allocationSize(value.`amountSat`) +
-            FfiConverterString.allocationSize(value.`amountBtc`)
+            FfiConverterString.allocationSize(value.`amountBtc`) +
+            FfiConverterString.allocationSize(value.`amountSatFormatted`)
     )
 
     override fun write(value: ChangeView, buf: ByteBuffer) {
@@ -13084,6 +13088,7 @@ public object FfiConverterTypeChangeView: FfiConverterRustBuffer<ChangeView> {
             FfiConverterString.write(value.`address`, buf)
             FfiConverterULong.write(value.`amountSat`, buf)
             FfiConverterString.write(value.`amountBtc`, buf)
+            FfiConverterString.write(value.`amountSatFormatted`, buf)
     }
 }
 
@@ -13432,6 +13437,8 @@ data class PaymentView (
     ,
     var `amountBtc`: kotlin.String
     ,
+    var `amountSatFormatted`: kotlin.String
+    ,
     var `ownReceiveIndex`: kotlin.UInt?
     ,
     var `suspectedChange`: kotlin.Boolean
@@ -13456,6 +13463,7 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterOptionalUInt.read(buf),
             FfiConverterBoolean.read(buf),
         )
@@ -13467,6 +13475,7 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterString.allocationSize(value.`kind`) +
             FfiConverterULong.allocationSize(value.`amountSat`) +
             FfiConverterString.allocationSize(value.`amountBtc`) +
+            FfiConverterString.allocationSize(value.`amountSatFormatted`) +
             FfiConverterOptionalUInt.allocationSize(value.`ownReceiveIndex`) +
             FfiConverterBoolean.allocationSize(value.`suspectedChange`)
     )
@@ -13477,6 +13486,7 @@ public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
             FfiConverterString.write(value.`kind`, buf)
             FfiConverterULong.write(value.`amountSat`, buf)
             FfiConverterString.write(value.`amountBtc`, buf)
+            FfiConverterString.write(value.`amountSatFormatted`, buf)
             FfiConverterOptionalUInt.write(value.`ownReceiveIndex`, buf)
             FfiConverterBoolean.write(value.`suspectedChange`, buf)
     }
@@ -13655,6 +13665,22 @@ data class ReviewSnapshot (
     ,
     var `feeSat`: kotlin.ULong
     ,
+    var `feeSatFormatted`: kotlin.String
+    ,
+    var `totalPaymentSat`: kotlin.ULong
+    ,
+    var `totalPaymentBtc`: kotlin.String
+    ,
+    var `totalPaymentSatFormatted`: kotlin.String
+    ,
+    var `totalSpendSat`: kotlin.ULong?
+    ,
+    var `totalSpendBtc`: kotlin.String?
+    ,
+    var `totalSpendSatFormatted`: kotlin.String?
+    ,
+    var `feePercent`: kotlin.String?
+    ,
     var `vsize`: kotlin.ULong
     ,
     var `feeRateTenths`: kotlin.ULong
@@ -13698,6 +13724,14 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterUInt.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalULong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterString.read(buf),
@@ -13720,6 +13754,14 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterUInt.allocationSize(value.`lockTime`) +
             FfiConverterULong.allocationSize(value.`inputSat`) +
             FfiConverterULong.allocationSize(value.`feeSat`) +
+            FfiConverterString.allocationSize(value.`feeSatFormatted`) +
+            FfiConverterULong.allocationSize(value.`totalPaymentSat`) +
+            FfiConverterString.allocationSize(value.`totalPaymentBtc`) +
+            FfiConverterString.allocationSize(value.`totalPaymentSatFormatted`) +
+            FfiConverterOptionalULong.allocationSize(value.`totalSpendSat`) +
+            FfiConverterOptionalString.allocationSize(value.`totalSpendBtc`) +
+            FfiConverterOptionalString.allocationSize(value.`totalSpendSatFormatted`) +
+            FfiConverterOptionalString.allocationSize(value.`feePercent`) +
             FfiConverterULong.allocationSize(value.`vsize`) +
             FfiConverterULong.allocationSize(value.`feeRateTenths`) +
             FfiConverterString.allocationSize(value.`feeRate`) +
@@ -13741,6 +13783,14 @@ public object FfiConverterTypeReviewSnapshot: FfiConverterRustBuffer<ReviewSnaps
             FfiConverterUInt.write(value.`lockTime`, buf)
             FfiConverterULong.write(value.`inputSat`, buf)
             FfiConverterULong.write(value.`feeSat`, buf)
+            FfiConverterString.write(value.`feeSatFormatted`, buf)
+            FfiConverterULong.write(value.`totalPaymentSat`, buf)
+            FfiConverterString.write(value.`totalPaymentBtc`, buf)
+            FfiConverterString.write(value.`totalPaymentSatFormatted`, buf)
+            FfiConverterOptionalULong.write(value.`totalSpendSat`, buf)
+            FfiConverterOptionalString.write(value.`totalSpendBtc`, buf)
+            FfiConverterOptionalString.write(value.`totalSpendSatFormatted`, buf)
+            FfiConverterOptionalString.write(value.`feePercent`, buf)
             FfiConverterULong.write(value.`vsize`, buf)
             FfiConverterULong.write(value.`feeRateTenths`, buf)
             FfiConverterString.write(value.`feeRate`, buf)
@@ -17406,6 +17456,38 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
         } else {
             buf.put(1)
             FfiConverterUInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
+    override fun read(buf: ByteBuffer): kotlin.ULong? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterULong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ULong?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterULong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ULong?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterULong.write(value, buf)
         }
     }
 }

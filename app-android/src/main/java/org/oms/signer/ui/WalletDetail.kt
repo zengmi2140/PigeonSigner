@@ -2,7 +2,6 @@ package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -31,16 +31,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AddressMatch
+import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.ImportedMultisigView
 import org.oms.signer.bindings.PublicWallet
 import org.oms.signer.bindings.SessionException
@@ -51,7 +54,6 @@ import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileKind
-import java.util.Locale
 
 private enum class DetailPage {
     OVERVIEW,
@@ -69,6 +71,7 @@ private data class PublicAddressLookup(
     val match: AddressMatch?,
     val invalid: Boolean,
     val failed: Boolean = false,
+    val networkHint: AppNetwork? = null,
 )
 
 @Composable
@@ -86,6 +89,8 @@ internal fun WalletDetail(
     onSign: (WalletProfile) -> Unit,
     onReplacePolicy: (java.util.UUID, String) -> Unit,
     onChrome: (WorkbenchChrome) -> Unit,
+    showFirstTimeGuide: Boolean = false,
+    onDismissFirstTimeGuide: () -> Unit = {},
 ) {
     val wallet = remember(profile.account) { runCatching { PublicWallet.restore(profile.account) }.getOrNull() }
     DisposableEffect(wallet) { onDispose { wallet?.close() } }
@@ -156,9 +161,10 @@ internal fun WalletDetail(
         val text = pendingAddress ?: return@LaunchedEffect
         lookup = null
         if (wallet != null) lookup = withContext(Dispatchers.Default) {
-            try { PublicAddressLookup(text, wallet.findAddress(text), false) }
-            catch (_: SessionException.InvalidAddress) { PublicAddressLookup(text, null, true) }
-            catch (_: Exception) { PublicAddressLookup(text, null, false, true) }
+            val hint = runCatching { org.oms.signer.bindings.detectQrTextNetworkHint(text) }.getOrNull()
+            try { PublicAddressLookup(text, wallet.findAddress(text), false, networkHint = hint) }
+            catch (_: SessionException.InvalidAddress) { PublicAddressLookup(text, null, true, networkHint = hint) }
+            catch (_: Exception) { PublicAddressLookup(text, null, false, failed = true, networkHint = hint) }
         }
     }
 
@@ -168,6 +174,23 @@ internal fun WalletDetail(
                 DetailPage.OVERVIEW -> Page(foot = {
                     Primary("扫描交易", enabled = !editBusy && wallet != null) { onSign(profile) }
                 }) {
+                    if (showFirstTimeGuide) {
+                        FirstTimeWalletGuideCard(
+                            onExport = {
+                                onDismissFirstTimeGuide()
+                                if (export != null) page = DetailPage.ACCOUNT_QR
+                            },
+                            onVerifyAddress = {
+                                onDismissFirstTimeGuide()
+                                if (wallet != null) startScan(DetailPage.ADDRESS_SCAN)
+                            },
+                            onScanTx = {
+                                onDismissFirstTimeGuide()
+                                if (!editBusy && wallet != null) onSign(profile)
+                            },
+                            onDismiss = onDismissFirstTimeGuide,
+                        )
+                    }
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -194,7 +217,7 @@ internal fun WalletDetail(
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xff253352)))
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                                .clickable { showAccountDetails = !showAccountDetails },
+                                .clickable(role = Role.Button) { showAccountDetails = !showAccountDetails },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -209,16 +232,26 @@ internal fun WalletDetail(
                             Text(
                                 profile.account.derivationPath,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
+                                style = AppText.Caption,
                                 color = Color(0xffc0c9d3),
                             )
                         }
                         if (showAccountDetails) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("派生路径", color = Color(0xff9aa7bc), style = AppText.Caption)
-                                Text(profile.account.derivationPath, color = PaperWhite, style = AppText.Caption.copy(fontFamily = FontFamily.Monospace))
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("账户 xpub", color = Color(0xff9aa7bc), style = AppText.Caption)
-                                Text(profile.account.accountXpub, color = PaperWhite, style = AppText.Caption.copy(fontFamily = FontFamily.Monospace))
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xff1a2643))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        profile.account.accountXpub,
+                                        color = PaperWhite,
+                                        style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
+                                    )
+                                }
                             }
                         }
                     }
@@ -248,7 +281,7 @@ internal fun WalletDetail(
                     }
                 }
                 DetailPage.ADDRESS -> Page(spacing = 6.dp) {
-                    Primary("扫码核验地址", enabled = wallet != null) { startScan(DetailPage.ADDRESS_SCAN) }
+                    Ghost("扫码核验地址", enabled = wallet != null) { startScan(DetailPage.ADDRESS_SCAN) }
                     Spacer(Modifier.height(4.dp))
                     AddressListContent(
                         chain = chain,
@@ -262,9 +295,14 @@ internal fun WalletDetail(
                         onShowQr = { selectedAddress = it },
                     )
                 }
-                DetailPage.ACCOUNT_QR -> Page(spacing = 6.dp) {
-                    if (export != null) AccountExportContent(export, visible)
-                    else Tiny("无法生成账户二维码，请返回后重试。")
+                DetailPage.ACCOUNT_QR -> {
+                    if (export != null) {
+                        AccountExportPage(export, visible, onDone = back)
+                    } else {
+                        Page(foot = { Ghost("完成", onClick = back) }) {
+                            Tiny("无法生成账户二维码，请返回后重试。", center = true)
+                        }
+                    }
                 }
                 DetailPage.MULTISIG_CONFIG -> Page(foot = {
                     Ghost("扫描并替换多签配置", enabled = !editBusy) { startScan(DetailPage.POLICY_SCAN) }
@@ -273,36 +311,44 @@ internal fun WalletDetail(
                         HintCard("无法读取多签配置。", kind = HintKind.DANGER)
                     } else {
                         Label("多签策略 · ${policy.threshold}-of-${policy.cosigners.size}")
-                        policy.cosigners.forEach { cosigner ->
-                            val local = cosigner.xpub == profile.account.accountXpub &&
-                                cosigner.path == profile.account.derivationPath &&
-                                cosigner.fingerprint == profile.account.masterFingerprint
-                            CosignerCard(cosigner, if (local) "本机共同签名者" else "共同签名者")
+                        policy.cosigners.forEachIndexed { index, cosigner ->
+                            CosignerCard(
+                                cosigner = cosigner,
+                                index = index,
+                                isLocal = isLocalCosigner(
+                                    cosigner = cosigner,
+                                    localFingerprint = profile.account.masterFingerprint,
+                                    localPath = profile.account.derivationPath,
+                                    localXpub = profile.account.accountXpub,
+                                ),
+                            )
                         }
-                        Label("完整多签描述符")
-                        Text(
-                            policy.descriptor,
-                            Modifier.fillMaxWidth(),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            color = Ink,
-                        )
+                        CollapsibleRawMultisigDescriptor(policy.descriptor)
                     }
                 }
-                DetailPage.ADDRESS_SCAN, DetailPage.POLICY_SCAN -> Page(foot = {
+                DetailPage.ADDRESS_SCAN, DetailPage.POLICY_SCAN -> Page(spacing = 6.dp, foot = {
                     if (!permission.granted) Primary(
                         if (permission.blocked) "打开应用设置" else "允许使用相机",
                         onClick = if (permission.blocked) openSettings else requestCamera,
                     )
-                    if (scanError != null || scanProgress > 0) Ghost("重新扫描") { startScan(page) }
+                    if (shouldShowScannerRestart(scanProgress, scanError)) Ghost("重新扫描") { startScan(page) }
                 }) {
-                    Sub(if (page == DetailPage.ADDRESS_SCAN) "扫描比特币地址或 bitcoin: 链接。" else "扫描 BSMS、UR 配置码或带校验和的描述符。")
-                    scanError?.let { HintCard(it, kind = HintKind.DANGER) }
-                    if (permission.granted && visible && scanError == null) {
-                        val scanPage = page
+                    val scanPage = page
+                    ScannerViewport(
+                        permissionGranted = permission.granted,
+                        permissionBlocked = permission.blocked,
+                        visible = visible,
+                        foreground = visible,
+                        scanError = scanError,
+                        scanPercent = scanProgress,
+                        prompt = if (scanPage == DetailPage.ADDRESS_SCAN) "扫描比特币地址或 bitcoin: 链接。"
+                        else "扫描 BSMS、UR 配置码或带校验和的描述符。",
+                        showProgress = scanPage == DetailPage.POLICY_SCAN,
+                    ) {
                         QrScanPreview(
-                            Modifier.fillMaxWidth().height(220.dp).border(1.dp, Soft, RoundedCornerShape(8.dp)),
+                            Modifier.fillMaxWidth()
+                                .height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
+                                .clip(RoundedCornerShape(8.dp)),
                             if (scanPage == DetailPage.ADDRESS_SCAN) CameraScanMode.ADDRESS else CameraScanMode.POLICY,
                             scanRevision,
                             onSeed = { it.endImport(); it.close() },
@@ -345,44 +391,28 @@ internal fun WalletDetail(
                             expectedNetwork = profile.account.network,
                         )
                     }
-                    if (scanProgress > 0) Tiny("已接收 $scanProgress%")
                 }
                 DetailPage.ADDRESS_RESULT -> Page(foot = {
                     Primary("再扫一个") { startScan(DetailPage.ADDRESS_SCAN) }
                     Quiet("返回地址列表", onClick = back)
                 }) {
                     val result = lookup
-                    when {
-                        result == null -> Sub("正在查找…")
-                        result.invalid -> {
-                            BigMark(Mark.BAD)
-                            Sub("不是有效的比特币地址，请重新扫描。")
-                        }
-                        result.failed -> {
-                            BigMark(Mark.BAD)
-                            Sub("无法完成地址核验，请重新扫描。")
-                        }
-                        result.match == null -> {
-                            BigMark(Mark.BAD)
-                            Sub("未在当前钱包的收款与找零索引 0–199 中找到。请独立核实后再收款。")
-                            val detected = runCatching {
-                                org.oms.signer.bindings.detectQrTextNetworkHint(result.scanned)
-                            }.getOrNull()
-                            org.oms.signer.session.crossNetworkScanMessage(profile.account.network, detected)?.let { message ->
-                                HintCard(message, kind = HintKind.WARNING)
-                            }
-                            KeyValue("扫描内容", result.scanned)
-                        }
-                        else -> {
-                            BigMark(Mark.OK)
-                            Sub("属于当前钱包")
-                            AddressMatchCard(result.match)
-                        }
-                    }
+                    AddressVerificationResultContent(
+                        loading = result == null,
+                        invalid = result?.invalid == true,
+                        failed = result?.failed == true,
+                        scanned = result?.scanned.orEmpty(),
+                        match = result?.match,
+                        expectedNetwork = profile.account.network,
+                        detectedNetworkHint = result?.networkHint,
+                        accountPath = profile.account.derivationPath,
+                    )
                 }
                 DetailPage.POLICY_REVIEW -> replacement?.let { imported ->
                     val scroll = LocalPageScroll.current
-                    val atEnd by remember(scroll) { derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue } }
+                    val atEnd by remember(scroll) {
+                        derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10 }
+                    }
                     Page(foot = {
                         Primary("确认并替换配置", enabled = !editBusy && atEnd) {
                             onReplacePolicy(profile.profileId, imported.descriptor)
@@ -390,20 +420,17 @@ internal fun WalletDetail(
                         }
                         if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
                     }) {
-                        Sub("请按每位共同签名者独立提供的信息核对完整公钥、路径和门限。")
-                        KeyValue("门限", "${imported.threshold}-of-${imported.cosigners.size}", mono = false)
-                        KeyValue("首个收款地址", imported.firstAddress)
-                        imported.cosigners.forEach { cosigner ->
-                            CosignerCard(cosigner, if (cosigner.xpub == profile.account.accountXpub) "本机共同签名者" else "共同签名者")
-                        }
-                        Label("完整多签描述符")
-                        Text(
-                            imported.descriptor,
-                            Modifier.fillMaxWidth(),
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            color = Ink,
+                        MultisigPolicyReviewContent(
+                            imported = imported,
+                            network = profile.account.network,
+                            isLocal = { cosigner ->
+                                isLocalCosigner(
+                                    cosigner = cosigner,
+                                    localFingerprint = profile.account.masterFingerprint,
+                                    localPath = profile.account.derivationPath,
+                                    localXpub = profile.account.accountXpub,
+                                )
+                            },
                         )
                     }
                 }
@@ -421,5 +448,48 @@ internal fun WalletDetail(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FirstTimeWalletGuideCard(
+    onExport: () -> Unit,
+    onVerifyAddress: () -> Unit,
+    onScanTx: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SubtleCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("开始使用", style = AppText.H2, color = DeepInk)
+            TextButton(onClick = onDismiss) {
+                Text("我知道了", style = AppText.Caption, color = TextSecondary)
+            }
+        }
+        Tiny("按以下三步，即可与电脑或手机观察钱包完成配对与离线签名：")
+        GuideStepRow("①", "导出账户到观察钱包", onExport)
+        Divider()
+        GuideStepRow("②", "扫码核验首个收款地址", onVerifyAddress)
+        Divider()
+        GuideStepRow("③", "扫描交易离线签名", onScanTx)
+    }
+}
+
+@Composable
+private fun GuideStepRow(step: String, title: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(step, style = AppText.BodyStrong, color = InfoFg)
+        Text(title, Modifier.weight(1f), style = AppText.Body, color = TextPrimary)
+        Icon(IconKind.CHEVRON, TextTertiary, size = 16.dp)
     }
 }

@@ -17,7 +17,7 @@ pub use flow::{
 pub use psbt::{
     Change, Destination, Location, OutputKind, Payment, PsbtWalletMatch, ReviewPolicy,
     TransactionRejection, TransactionReview, Warning, decode_psbt_bytes, detect_psbt_network_hint,
-    format_btc, match_psbt_wallet, review_psbt, review_psbt_with_policy, to_base64,
+    format_btc, format_sats, match_psbt_wallet, review_psbt, review_psbt_with_policy, to_base64,
 };
 pub use qr::{
     DecodedPayload, MultiPartFormat, PartProgress, PolicyScanEvent, PolicyScanner, PsbtScanner,

@@ -69,7 +69,7 @@ fun checkMultisigUi(test: Instrumentation) {
         putString("multisig_unverified_signed", android.util.Base64.encodeToString(
             checkNotNull(host.state.value.transaction.signedPsbt), android.util.Base64.NO_WRAP))
     })
-    ui.click("已在观察钱包扫码，返回钱包")
+    ui.click("已扫码，返回钱包")
     ui.click("导入多签配置")
     test.runOnMainSync { host.publicScanResult(PublicScanResult.Address(policy)) }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.POLICY_REVIEW }
@@ -102,7 +102,7 @@ fun checkMultisigUi(test: Instrumentation) {
     })
     writeSessionStatus(test, MULTISIG_STATUS, summary)
     ui.seek("请用观察钱包扫描此二维码")
-    ui.click("已在观察钱包扫码，返回钱包")
+    ui.click("已扫码，返回钱包")
     ui.click("结束会话")
     ui.click("清空并离开")
     SystemClock.sleep(15000)
