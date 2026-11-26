@@ -78,7 +78,7 @@ fun main() = runBlocking {
     controller.selectHomeNetwork(AppNetwork.SIGNET)
     check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     check(controller.state.value.page == HostPage.CARD_FIRST_TAP)
-    check(controller.state.value.cardSession.identityKey == null && !controller.state.value.cardSession.cardMode)
+    check(controller.state.value.cardSession.identityKey == null && controller.state.value.wallet == null)
     controller.enableV012FallbackForTest()
     val submittedPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     check(controller.submitCardPin(submittedPin))
@@ -217,7 +217,8 @@ fun main() = runBlocking {
     check(lateEndChannel.calls == 0 && lateEndChannel.closes == 1) {
         "session end must reject a late first-tap callback before APDU transmission"
     }
-    checkSavedProfilesAdvanceInitialPsbtToReview(dispatcher)
+    satochipFirstReadFailureReselectAccountChecks(dispatcher)
+    accountSwitchCancelAndLateCallbackChecks(dispatcher)
     System.getenv("OMS_SATOCHIP_SIM_CLASSPATH")?.let {
         initializeAndEnroll(it, CardModel.SATOCHIP_V0_16, dispatcher)
         oneTapSavedProfileChecks(it, CardModel.SATOCHIP_V0_16, dispatcher)
@@ -242,7 +243,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         suspend fun idle() = withTimeout(10000) { while (controller.state.value.busy) delay(1) }
 
         controller.selectHomeNetwork(AppNetwork.BITCOIN)
-        controller.configureEnrollment(enroll = true, temporary = false, policy = null)
+        controller.configureEnrollment(enroll = true, policy = null)
         controller.beginCardSign()
         controller.authorizeCardFirstUse(simulator.tap(), controller.state.value.cardSession.attemptToken)
         idle()
@@ -295,12 +296,11 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         val result = checkNotNull(controller.takeEnrollmentResult())
         check(result.initializedCard && result.validate(AppNetwork.BITCOIN))
         check(result.account.accountXpub == readback.accountXpub && result.account.accountType == AccountType.P2WPKH)
-        check((result.binding as WalletSignerBinding.BoundCard).cardModel == model)
+        check(result.binding.cardModel == model)
         check(registry.readAll().single().model == model)
 
         val binding = result.binding
         fun decode(hex: String) = ByteArray(hex.length / 2) { index -> hex.substring(index * 2, index * 2 + 2).toInt(16).toByte() }
-        registry.addFirstUseConfirmed(model, decode(binding.cardIdentityPublicKeyHex))
         val selected = result.copy(initializedCard = false)
         var profileExited = false
         val profileHost = SessionController(true, dispatcher, { profileExited = true }, keycardRegistry = registry,
@@ -311,7 +311,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         profileHost.openSavedCardProfile()
         profileIdle()
         check(profileHost.state.value.page == HostPage.PSBT_SCAN && profileHost.state.value.savedProfile &&
-            profileHost.state.value.cardSession.cardMode && !profileHost.state.value.cardSession.sessionPin) { profileHost.state.value }
+            profileHost.state.value.wallet != null && !profileHost.state.value.cardSession.sessionPin) { profileHost.state.value }
         check(profileHost.state.value.wallet?.path == result.account.derivationPath)
         profileHost.endSession()
         withTimeout(10000) { while (!profileExited) delay(1) }
@@ -429,6 +429,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
 
         // 1. Unregistered v0.16: zero-PIN probe extracts Authentikey, session PIN is NOT retained, single primary button continues.
         val unreg = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+        unreg.selectHomeNetwork(AppNetwork.SIGNET)
         openSatochip016Wallet(unreg, simulator, registered = false)
         check(!unreg.state.value.cardSession.canRegisterOnFingerprint &&
             unreg.state.value.cardSession.walletReference?.let {
@@ -441,7 +442,7 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
 
         val enrollment = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
         enrollment.selectHomeNetwork(AppNetwork.BITCOIN)
-        enrollment.configureEnrollment(enroll = true, temporary = false, policy = null)
+        enrollment.configureEnrollment(enroll = true, policy = null)
         openSatochip016Wallet(enrollment, simulator, registered = false)
         val reference = checkNotNull(enrollment.state.value.cardSession.walletReference)
         check(reference.firstReceiveAddress?.startsWith("bc1") == true)
@@ -450,12 +451,13 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         withTimeout(10000) { while (exits == beforeEnrollment) delay(1) }
         val result = checkNotNull(enrollment.takeEnrollmentResult())
         check(result.validate(AppNetwork.BITCOIN) && result.account.accountXpub == reference.xpub)
-        check((result.binding as WalletSignerBinding.BoundCard).cardModel == CardModel.SATOCHIP_V0_16)
+        check(result.binding.cardModel == CardModel.SATOCHIP_V0_16)
 
         // 2. Registered v0.16 (SEC-05 Option A): neutral path + xpub shown without firstReceiveAddress; setup does not keep PIN.
         val idKey = readSimulator016Identity(simulator)
         registry.addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, idKey)
         val controller = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+        controller.selectHomeNetwork(AppNetwork.SIGNET)
         openSatochip016Wallet(controller, simulator, registered = true)
         check(!controller.state.value.cardSession.canRegisterOnFingerprint &&
             controller.state.value.cardSession.walletReference?.let {
@@ -537,6 +539,38 @@ private suspend fun signingSessionPin(classpath: String, dispatcher: CoroutineDi
         check(verifyHost.state.value.cardSession.satochipIdentityStatus == SatochipIdentityStatus.REGISTERED &&
             verifyHost.state.value.cardSession.matchedRecord?.label == "主签名卡" && !verifyHost.state.value.cardSession.canAcceptRisk)
         verifyHost.cancelCardIdentityFlow()
+
+        // 4. Real simulator CARD_REAUTHORIZE -> reselectCardAccount -> CARD_FINGERPRINT without reflection.
+        val reselectHost = SessionController(true, dispatcher, {}, keycardRegistry = registry)
+        reselectHost.selectHomeNetwork(AppNetwork.SIGNET)
+        reselectHost.enterCardActions(CardModel.SATOCHIP_V0_12)
+        reselectHost.beginSatochipSign()
+        reselectHost.authorizeCardFirstUse(simulator.tap(), reselectHost.state.value.cardSession.attemptToken)
+        idle(reselectHost)
+        reselectHost.applyAccountSelection(0u, AccountType.P2WPKH)
+        check(reselectHost.submitCardPin("123456".toByteArray()))
+        reselectHost.authorizeCardFirstUse(disconnectAfterPinChannel(simulator.tap()), reselectHost.state.value.cardSession.attemptToken)
+        idle(reselectHost)
+        check(reselectHost.state.value.page == HostPage.CARD_REAUTHORIZE &&
+            reselectHost.state.value.wallet == null &&
+            org.oms.signer.ui.canReselectCardAccount(reselectHost.state.value, CardModel.SATOCHIP_V0_16, firstUse = false)) {
+            reselectHost.state.value
+        }
+        reselectHost.dismissError()
+        reselectHost.reselectCardAccount()
+        check(reselectHost.state.value.page == HostPage.ACCOUNT &&
+            reselectHost.state.value.accountSelection?.returnPage == HostPage.CARD_REAUTHORIZE)
+        reselectHost.applyAccountSelection(1u, AccountType.P2WPKH)
+        check(reselectHost.state.value.page == HostPage.CARD_REAUTHORIZE && reselectHost.state.value.accountSelection == null)
+        check(reselectHost.submitCardPin("123456".toByteArray()))
+        reselectHost.authorizeCardIdentity(simulator.tap(), reselectHost.state.value.cardSession.attemptToken)
+        idle(reselectHost)
+        check(reselectHost.state.value.page == HostPage.CARD_FINGERPRINT &&
+            reselectHost.state.value.cardSession.targetAccount == 1u &&
+            reselectHost.state.value.cardSession.walletReference?.path == "m/84h/1h/1h") {
+            reselectHost.state.value
+        }
+        reselectHost.endSession()
     }
 }
 
@@ -724,7 +758,7 @@ private suspend fun identityAccountRace(classpath: String, dispatcher: Coroutine
         pinFlow.endSession()
         withTimeout(10000) { while (pinExits == 0) delay(1) }
         val ended = pinFlow.state.value
-        check(ended.page == HostPage.ENDED && ended.error == null && !ended.cardSession.sessionPin && !ended.cardSession.cardMode &&
+        check(ended.page == HostPage.ENDED && ended.error == null && !ended.cardSession.sessionPin &&
             ended.wallet == null && ended.cardSession.identityKey == null) { "session end resets the whole card UI" }
         println("PASS: SessionEnded clears the UI session PIN; ending the session resets the card UI")
     }
@@ -750,7 +784,7 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     val reg = CardIdentityRegistry(regFile, TestCardIdentityCrypto())
     val blankSatoHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
-    blankSatoHost.configureEnrollment(enroll = true, temporary = false, policy = null)
+    blankSatoHost.configureEnrollment(enroll = true, policy = null)
     blankSatoHost.showEnrollmentCardFamilies()
     check(blankSatoHost.state.value.page == HostPage.CARD_FAMILY &&
         !blankSatoHost.state.value.cardSession.waitingForTap)
@@ -789,23 +823,26 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
         "blank Satochip detected at signing entry must jump directly into CARD_INIT"
     }
 
-    val temporaryCard = SessionController(true, dispatcher, {}, keycardRegistry = reg,
+    val policyBlockedCard = SessionController(true, dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
-    temporaryCard.configureEnrollment(enroll = false, temporary = true, policy = null)
-    temporaryCard.beginCardSign()
-    temporaryCard.authorizeCardFirstUse(blankSatochip012Channel(), temporaryCard.state.value.cardSession.attemptToken)
-    idle(temporaryCard)
-    check(temporaryCard.state.value.cardSession.blankGuide != null)
-    temporaryCard.startInitFromBlankCard(words)
-    check(temporaryCard.state.value.page == HostPage.CARD_FIRST_TAP && reg.readAll().isEmpty())
-    temporaryCard.endSession()
+    policyBlockedCard.selectHomeNetwork(AppNetwork.SIGNET)
+    val sampleMultisig = java.io.File("../test-vectors/psbt/multisig-sparrow.json").readText()
+        .let { Regex(""""policy": "(wsh\([^"]+)"""").find(it)!!.groupValues[1] }
+    policyBlockedCard.configureEnrollment(enroll = true, policy = sampleMultisig)
+    policyBlockedCard.beginCardSign()
+    policyBlockedCard.authorizeCardFirstUse(blankSatochip012Channel(), policyBlockedCard.state.value.cardSession.attemptToken)
+    idle(policyBlockedCard)
+    check(policyBlockedCard.state.value.cardSession.blankGuide != null)
+    policyBlockedCard.startInitFromBlankCard(words)
+    check(policyBlockedCard.state.value.page == HostPage.CARD_FIRST_TAP && reg.readAll().isEmpty())
+    policyBlockedCard.endSession()
 
     // Cross-family signing probe on a blank Keycard (no identity) -> routes directly into KEYCARD_SETUP.
     val kcSetupJournal = MemorySetupJournal()
     val kcReg = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto(), kcSetupJournal)
     val blankKcHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
         keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
-    blankKcHost.configureEnrollment(enroll = true, temporary = false, policy = null)
+    blankKcHost.configureEnrollment(enroll = true, policy = null)
     blankKcHost.showEnrollmentCardFamilies()
     blankKcHost.selectEnrollmentCardFamily(CardFamily.KEYCARD)
     fun blankKeycardChannel(): CardChannel {
@@ -982,7 +1019,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         suspend fun idle(host: SessionController) = withTimeout(10000) { while (host.state.value.busy) delay(1) }
 
         initHost.selectHomeNetwork(AppNetwork.SIGNET)
-        initHost.configureEnrollment(enroll = true, temporary = false, policy = null)
+        initHost.configureEnrollment(enroll = true, policy = null)
         initHost.beginCardSign()
         initHost.authorizeCardFirstUse(simulator.tap(), initHost.state.value.cardSession.attemptToken)
         idle(initHost)
@@ -1025,9 +1062,11 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         initHost.finishCardInit()
         withTimeout(10000) { while (!initExited) delay(1) }
         val profile = checkNotNull(initHost.takeEnrollmentResult()).copy(initializedCard = false)
-        val binding = profile.binding as WalletSignerBinding.BoundCard
+        val binding = profile.binding
         fun decode(hex: String) = ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
-        registry.addFirstUseConfirmed(model, decode(binding.cardIdentityPublicKeyHex))
+        check(registry.readAll().single().let {
+            it.model == model && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+        })
 
         val psbt = java.io.File("build/generated/binding-fixtures/single-sig-p2wpkh-3-ALL.psbt").readBytes()
 
@@ -1046,7 +1085,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         idle(wrongHost)
         check(wrongHost.state.value.page == HostPage.PSBT_SCAN && !wrongHost.state.value.cardSession.sessionPin &&
             wrongHost.state.value.walletName == "测试主钱包" &&
-            wrongHost.state.value.cardSession.matchedRecord?.displayName == "我的 Satochip")
+            wrongHost.state.value.cardSession.matchedRecord?.keyHex.equals(otherKey, ignoreCase = true))
         wrongHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt))
         idle(wrongHost)
         val wrongReview = checkNotNull(wrongHost.state.value.transaction.review)
@@ -1091,10 +1130,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         host.openSavedCardProfile()
         idle(host)
         check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.savedProfile &&
-            host.state.value.cardSession.cardMode && !host.state.value.cardSession.sessionPin)
-        host.leaveScanner()
-        check(host.state.value.page == HostPage.WALLET && !host.state.value.cardSession.sessionPin)
-        host.showPsbtScanner()
+            host.state.value.wallet != null && !host.state.value.cardSession.sessionPin)
         host.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt))
         idle(host)
         val review = checkNotNull(host.state.value.transaction.review)
@@ -1244,12 +1280,12 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             )
             suspend fun tempIdle() = withTimeout(10000) { while (tempHost.state.value.busy) delay(1) }
             tempHost.selectHomeNetwork(AppNetwork.SIGNET)
-            tempHost.configureEnrollment(enroll = false, temporary = true, policy = null)
+            tempHost.configureEnrollment(enroll = false, policy = null)
             tempHost.beginCardSign()
             tempHost.authorizeCardFirstUse(simulator.tap(), tempHost.state.value.cardSession.attemptToken); tempIdle()
             tempHost.applyAccountSelection(0u, AccountType.P2WPKH)
             check(tempHost.submitCardPin("123456".toByteArray()))
-            tempHost.authorizeCardIdentity(simulator.tap(), tempHost.state.value.cardSession.attemptToken); tempIdle()
+            tempHost.authorizeCardFirstUse(simulator.tap(), tempHost.state.value.cardSession.attemptToken); tempIdle()
             tempHost.confirmTemporaryCardWallet()
             check(tempHost.state.value.page == HostPage.WALLET && tempHost.state.value.temporaryCard && !tempHost.state.value.savedProfile)
             // Interrupt and abandon returns to temporary HostPage.WALLET without PIN.
@@ -1264,7 +1300,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             tempHost.abandonInterruptedTransaction(); tempIdle()
             check(tempHost.state.value.page == HostPage.WALLET && !tempHost.state.value.cardSession.sessionPin &&
                 tempHost.state.value.transaction.review == null)
-            // Save temporary card to my wallets hands back BoundCard enrollment on exit.
+            // Save temporary card to my wallets hands back WalletSignerBinding enrollment on exit.
             tempHost.saveTemporaryCardToMyWallets()
             withTimeout(10000) { while (!tempExited) delay(1) }
             val savedResult = checkNotNull(tempHost.takeEnrollmentResult())
@@ -1275,4 +1311,131 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
     }
 }
 
-private suspend fun checkSavedProfilesAdvanceInitialPsbtToReview(@Suppress("UNUSED_PARAMETER") dispatcher: CoroutineDispatcher) = Unit
+/** Pure JVM regression for Satochip first-read InvalidAccount -> reselectCardAccount() on both identity paths. */
+private suspend fun satochipFirstReadFailureReselectAccountChecks(dispatcher: CoroutineDispatcher) {
+    val controller = SessionController(true, dispatcher, {})
+    controller.selectHomeNetwork(AppNetwork.BITCOIN)
+    controller.enterCardActions(CardModel.SATOCHIP_V0_12)
+    SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }
+        .set(controller, AppNetwork.BITCOIN)
+    controller.applyCardTapResult(
+        CardTapResult(
+            candidate = null,
+            snapshot = null,
+            identity = null,
+            identityKey = "02" + "11".repeat(32),
+            fingerprint = null,
+            failure = org.oms.signer.bindings.SessionException.InvalidAccount(),
+        ),
+    )
+    check(controller.state.value.page == HostPage.CARD_REAUTHORIZE && controller.state.value.wallet == null)
+    check(org.oms.signer.ui.canReselectCardAccount(controller.state.value, CardModel.SATOCHIP_V0_12, firstUse = false))
+    check(!org.oms.signer.ui.canReselectCardAccount(controller.state.value, CardModel.KEYCARD4, firstUse = false))
+    check(!org.oms.signer.ui.canReselectCardAccount(controller.state.value, CardModel.SATOCHIP_V0_12, firstUse = true))
+
+    // Path 1: cardIdentity == null fallback returns to CARD_ACTIONS then opens ACCOUNT.
+    controller.reselectCardAccount()
+    check(controller.state.value.page == HostPage.ACCOUNT &&
+        controller.state.value.accountSelection?.returnPage == HostPage.CARD_ACTIONS)
+
+    // Path 2: cardIdentity != null keeps identity and sets returnPage = CARD_REAUTHORIZE, then re-applies P2WPKH.
+    val mockIdentity = org.oms.signer.bindings.CardSessionIdentity(org.oms.signer.bindings.NoHandle)
+    val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    val flow = stateField.get(controller) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+    flow.value = flow.value.copy(
+        page = HostPage.CARD_REAUTHORIZE,
+        accountSelection = null,
+        cardSession = flow.value.cardSession.copy(identityKey = "02" + "11".repeat(32)),
+    )
+    SessionController::class.java.getDeclaredField("cardIdentity").apply { isAccessible = true }
+        .set(controller, mockIdentity)
+    controller.reselectCardAccount()
+    check(controller.state.value.page == HostPage.ACCOUNT &&
+        controller.state.value.accountSelection?.returnPage == HostPage.CARD_REAUTHORIZE)
+    controller.applyAccountSelection(0u, AccountType.P2WPKH)
+    check(controller.state.value.page == HostPage.CARD_REAUTHORIZE && controller.state.value.accountSelection == null)
+    controller.clearCardIdentityFlow()
+    mockIdentity.close()
+
+    // Active wallet in CARD_REAUTHORIZE must never allow reselectCardAccount().
+    val dummyWallet = org.oms.signer.bindings.WalletSnapshot(
+        AccountType.P2WPKH, listOf(AccountType.P2WPKH), byteArrayOf(1, 2, 3, 4),
+        AppNetwork.BITCOIN, 0u, "m/84h/0h/0h", "wpkh(...)",
+    )
+    flow.value = flow.value.copy(page = HostPage.CARD_REAUTHORIZE, wallet = dummyWallet)
+    check(!org.oms.signer.ui.canReselectCardAccount(controller.state.value, CardModel.SATOCHIP_V0_12, firstUse = false))
+    controller.reselectCardAccount()
+    check(controller.state.value.page == HostPage.CARD_REAUTHORIZE)
+    println("PASS: Satochip first-read InvalidAccount reselectCardAccount regression")
+}
+
+/** Pure JVM regression: cancelling an account switch and starting another rejects late tap callbacks from the first. */
+private suspend fun accountSwitchCancelAndLateCallbackChecks(dispatcher: CoroutineDispatcher) {
+    val cardKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    val cardKey = cardKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
+        .apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
+    val account = org.oms.signer.bindings.CardInitBackupEntry().use { entry ->
+        repeat(11) { entry.pushWord(0u) }
+        entry.pushWord(3u)
+        entry.finishWords()
+        entry.chooseEmptyPassphrase(AppNetwork.BITCOIN, 0u).use { info ->
+            val a = info.account()
+            org.oms.signer.bindings.PublicWalletAccount(
+                AppNetwork.BITCOIN, AccountType.P2WPKH, a.path,
+                a.masterFingerprint.joinToString("") { "%02X".format(it.toInt() and 0xff) },
+                a.accountXpub, null,
+            )
+        }
+    }
+    var exits = 0
+    val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+    suspend fun idle() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
+    host.selectHomeNetwork(AppNetwork.BITCOIN)
+    val session = org.oms.signer.bindings.WalletSession.openCardProfile(account, CardModel.SATOCHIP_V0_16, cardKey)
+    SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }.set(host, AppNetwork.BITCOIN)
+    SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }.set(host, session)
+    SessionController::class.java.getDeclaredField("nativeSessionStarted").apply { isAccessible = true }.setBoolean(host, true)
+    val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    val flow = stateField.get(host) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+    flow.value = flow.value.copy(
+        page = HostPage.WALLET,
+        wallet = session.snapshot(),
+        temporaryCard = true,
+        savedProfile = false,
+        cardSession = flow.value.cardSession.copy(identityKey = cardKeyHex),
+    )
+
+    // Attempt 1: changeAccount(1u) -> submitCardPin -> cancel -> return to ACCOUNT.
+    host.showAccountSettings()
+    host.changeAccount(1u); idle()
+    check(host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.targetAccount == 1u)
+    check(host.submitCardPin("123456".toByteArray()))
+    val firstAttemptToken = host.state.value.cardSession.attemptToken
+    host.cancelCardIdentityFlow(); idle()
+    check(host.state.value.page == HostPage.ACCOUNT)
+
+    // Attempt 2: immediately start changeAccount(2u). Late callback from attempt 1 must be closed with 0 APDUs
+    // both before and after attempt 2 stages its PIN.
+    host.changeAccount(2u); idle()
+    check(host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.targetAccount == 2u)
+    val lateBeforePin = StaleCardChannel()
+    host.authorizeCardIdentity(lateBeforePin, firstAttemptToken)
+    check(lateBeforePin.calls == 0 && lateBeforePin.closes == 1)
+    check(host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.targetAccount == 2u)
+
+    check(host.submitCardPin("123456".toByteArray()))
+    val secondAttemptToken = host.state.value.cardSession.attemptToken
+    check(secondAttemptToken != firstAttemptToken && host.state.value.cardSession.waitingForTap)
+    val lateAfterPin = StaleCardChannel()
+    host.authorizeCardIdentity(lateAfterPin, firstAttemptToken)
+    check(lateAfterPin.calls == 0 && lateAfterPin.closes == 1)
+    check(host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.waitingForTap)
+    check(host.state.value.cardSession.attemptToken == secondAttemptToken)
+    check(host.takePendingCardPin() != null) { "late callback from attempt 1 must not consume attempt 2's PIN" }
+    host.endSession()
+    withTimeout(5000) { while (exits == 0) delay(1) }
+    println("PASS: account switch cancel + late callback rejection without advancing second attempt")
+}

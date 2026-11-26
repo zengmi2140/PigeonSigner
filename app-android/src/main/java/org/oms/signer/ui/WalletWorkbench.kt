@@ -89,13 +89,12 @@ private fun WalletProfile.multisigSummary(): String? {
 private fun WalletProfile.badge(): String =
     multisigSummary() ?: account.masterFingerprint.uppercase(Locale.ROOT)
 
-private fun WalletSignerBinding.BoundCard.record(records: List<CardIdentityRecord>?) = records?.singleOrNull {
+private fun WalletSignerBinding.record(records: List<CardIdentityRecord>?) = records?.singleOrNull {
     it.model == cardModel && it.keyHex.equals(cardIdentityPublicKeyHex, ignoreCase = true)
 }
 
-private fun WalletSignerBinding.label(records: List<CardIdentityRecord>?): String = when (this) {
-    is WalletSignerBinding.BoundCard -> record(records)?.displayName ?: defaultCardPrefix(cardModel)
-}
+private fun WalletSignerBinding.label(records: List<CardIdentityRecord>?): String =
+    record(records)?.displayName ?: defaultCardPrefix(cardModel)
 
 /** Generates a pre-filled, non-conflicting default wallet name for every enrollment path. */
 internal fun defaultWalletProfileName(
@@ -108,10 +107,9 @@ internal fun defaultWalletProfileName(
     val base = if (result.account.multisigDescriptor != null) {
         "多签钱包"
     } else {
-        val binding = result.binding as? WalletSignerBinding.BoundCard
-        val cardName = binding?.record(records)?.displayName
-            ?: binding?.let { defaultCardLabel(it.cardModel, records.orEmpty()) }
-            ?: "硬件卡"
+        val binding = result.binding
+        val cardName = binding.record(records)?.displayName
+            ?: defaultCardLabel(binding.cardModel, records.orEmpty())
         "$cardName 钱包"
     }
     if (result.account.multisigDescriptor != null) {
@@ -430,8 +428,7 @@ internal fun WalletWorkbench(
                 WorkbenchPage.POLICY_REVIEW -> policy?.let { imported ->
                     val network = homeNetwork
                     val matches = imported.matchProfiles(network, visibleProfiles).filter { profile ->
-                        val binding = profile.signerBinding as? WalletSignerBinding.BoundCard
-                        binding == null || binding.record(records) != null
+                        profile.signerBinding.record(records) != null
                     }
                     val scroll = LocalPageScroll.current
                     val atEnd by remember(scroll) {
@@ -760,9 +757,9 @@ internal fun SaveWalletProfile(
     onCancel: () -> Unit,
     onChrome: (WorkbenchChrome) -> Unit = {},
 ) {
-    val binding = result.binding as? WalletSignerBinding.BoundCard
-    val registrationRequired = binding != null && binding.record(records) == null
-    val defaultLabel = binding?.let { defaultCardLabel(it.cardModel, records.orEmpty()) }.orEmpty()
+    val binding = result.binding
+    val registrationRequired = binding.record(records) == null
+    val defaultLabel = defaultCardLabel(binding.cardModel, records.orEmpty())
     var cardLabel by remember(result, defaultLabel) { mutableStateOf(defaultLabel) }
     val defaultName = remember(result, records, existingProfiles) {
         defaultWalletProfileName(result, records, existingProfiles)

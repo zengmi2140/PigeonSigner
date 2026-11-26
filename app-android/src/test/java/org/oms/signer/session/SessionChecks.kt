@@ -73,7 +73,7 @@ fun main() = runBlocking {
     run {
         val tempHost = SessionController(true, dispatcher, {})
         tempHost.selectHomeNetwork(AppNetwork.BITCOIN)
-        tempHost.configureEnrollment(enroll = true, temporary = false, policy = null)
+        tempHost.configureEnrollment(enroll = true, policy = null)
         val publicAccount = org.oms.signer.bindings.CardInitBackupEntry().use { entry ->
             repeat(11) { entry.pushWord(0u) }
             entry.pushWord(3u)
@@ -264,7 +264,7 @@ fun main() = runBlocking {
         accountXpub = "xpub_dummy",
         multisigDescriptor = null,
     )
-    val cardBinding = WalletSignerBinding.BoundCard(sampleKeyHex, CardModel.SATOCHIP_V0_16)
+    val cardBinding = WalletSignerBinding(sampleKeyHex, CardModel.SATOCHIP_V0_16)
     val singleEnroll = WalletEnrollmentResult(singleSigAccount, cardBinding, initializedCard = false)
     check(org.oms.signer.ui.defaultWalletProfileName(singleEnroll, listOf(cardRecord), emptyList()) == "Satochip #1 钱包")
     val existingSingle = WalletProfile(

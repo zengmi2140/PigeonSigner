@@ -114,7 +114,7 @@ fun main() = runBlocking {
     val cardKey = ACCOUNT_CARD_KEY_HEX.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val cardRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
         .apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
-    val cardBinding = WalletSignerBinding.BoundCard(ACCOUNT_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
+    val cardBinding = WalletSignerBinding(ACCOUNT_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
 
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
     var exits = 0

@@ -214,7 +214,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 )
             }
         }
-        if (state.cardSession.cardMode && !state.savedProfile && !policyRequired && state.cardSession.identityKey != null) {
+        if (!state.savedProfile && !policyRequired && state.cardSession.identityKey != null) {
             SubtleCard {
                 ListRow(
                     IconKind.CARD,
@@ -265,7 +265,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     val fromCardTap = state.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
     val matchedCard = state.cardSession.matchedRecord
     Page(spacing = 8.dp, head = if (fromCardTap) ({ CardTapStepProgress(2) }) else null, foot = {
-        Primary(if (firstSelection) "继续" else if (state.cardSession.cardMode && changed) "应用并贴卡" else "应用",
+        Primary(if (firstSelection) "继续" else if (changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
         if (fromCardTap && matchedCard != null) {
@@ -370,7 +370,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 }
             }
         }
-        if (state.cardSession.cardMode && !firstSelection) {
+        if (!firstSelection && wallet != null) {
             Spacer(Modifier.height(6.dp))
             Tiny("卡片钱包更改账户需要重新贴卡；本次已验证过 PIN 时无需重输。")
         }

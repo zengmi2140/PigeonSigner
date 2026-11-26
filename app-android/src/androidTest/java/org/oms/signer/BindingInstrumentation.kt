@@ -173,7 +173,7 @@ class BindingInstrumentation : HostInstrumentation() {
                         val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WSH, path, fp, xpub, null)
                         org.oms.signer.session.WalletEnrollmentResult(
                             account,
-                            org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+                            org.oms.signer.session.WalletSignerBinding(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
                         )
                     } finally {
                         fixture.close()
@@ -199,7 +199,7 @@ class BindingInstrumentation : HostInstrumentation() {
                     val account = PublicWalletAccount(AppNetwork.SIGNET, kind, "m/${purpose}h/1h/0h", "73C5DA0A", xpub, null)
                     org.oms.signer.session.WalletEnrollmentResult(
                         account,
-                        org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+                        org.oms.signer.session.WalletSignerBinding(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
                     )
                 }
                 launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)

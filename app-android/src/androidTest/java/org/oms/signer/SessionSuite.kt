@@ -95,7 +95,7 @@ internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, mo
         storage, org.oms.signer.session.AndroidKeycardSetupJournal(home.noBackupFilesDir),
     )
     if (profile != null) {
-        val binding = profile.binding as org.oms.signer.session.WalletSignerBinding.BoundCard
+        val binding = profile.binding
         val keyBytes = decodeTestHex(binding.cardIdentityPublicKeyHex)
         if (registry.readAll().none { it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true) }) {
             registry.addFirstUseConfirmed(binding.cardModel, keyBytes)
@@ -276,7 +276,7 @@ internal fun deriveCardProfileFromWords(
 ): org.oms.signer.session.WalletEnrollmentResult {
     return org.oms.signer.session.WalletEnrollmentResult(
         deriveFixtureAccount(test, wordsAsset, network, accountIndex),
-        org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+        org.oms.signer.session.WalletSignerBinding(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
     )
 }
 

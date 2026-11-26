@@ -69,7 +69,7 @@ fun checkPermissionSession(test: Instrumentation) {
     }
     test.sendStatus(1, Bundle().apply {
         putInt("pid", android.os.Process.myPid());putString("ready", "lifecycle")
-        putString("lifecycle_checks", "PASS: denied permission blocks seed/card; dialogs preserve empty state; settings grant permits fresh import")
+        putString("lifecycle_checks", "PASS: denied permission blocks scan; dialogs preserve empty state; settings grant permits card initialization")
     })
     // An external settings request after entering secrets must end, never show another dialog.
     test.runOnMainSync { check(!host.prepareExternalUi()) }

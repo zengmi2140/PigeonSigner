@@ -59,28 +59,24 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     ui.click("单签")
     ui.click("继续")
     check(applied == (0u to AccountType.P2WPKH))
-    for (cardMode in java.util.Arrays.asList(false, true)) {
-        applied = null
-        val editing = state.copy(wallet = wallet, accountSelection = null, cardSession = state.cardSession.copy(cardMode = cardMode), editingAccount = true)
-        test.runOnMainSync {
-            activity.setContent {
-                androidx.compose.runtime.key(cardMode) {
-                    CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {
-                        AccountScreen(editing) { account, kind -> applied = account to kind }
-                    }
-                }
+    applied = null
+    val editing = state.copy(wallet = wallet, accountSelection = null, editingAccount = true)
+    test.runOnMainSync {
+        activity.setContent {
+            CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {
+                AccountScreen(editing) { account, kind -> applied = account to kind }
             }
         }
-        ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null }
-        ui.seek("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)
-        ui.click("传统 P2PKH")
-        ui.click("修改 ⌄")
-        ui.click("账户编号加一")
-        ui.click(if (cardMode) "应用并贴卡" else "应用")
-        check(applied == (1u to AccountType.P2PKH))
-        UiSnapshots.capture(test, if (cardMode) "card-single-account-settings" else "seed-single-account-settings")
     }
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null }
+    ui.seek("大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)
+    ui.click("传统 P2PKH")
+    ui.click("修改 ⌄")
+    ui.click("账户编号加一")
+    ui.click("应用并贴卡")
+    check(applied == (1u to AccountType.P2PKH))
+    UiSnapshots.capture(test, "card-single-account-settings")
     return "PASS: first wallet selection and single-signature account settings"
 }

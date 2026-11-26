@@ -118,7 +118,6 @@ data class CardSessionUiState(
     val fingerprintPreview: String? = null,
     val walletReference: CardWalletReference? = null,
     val targetAccount: UInt? = null,
-    val cardMode: Boolean = false,
     val autoDetect: Boolean = false,
     val selectedFamily: CardFamily? = null,
     val blankGuide: BlankCardGuide? = null,

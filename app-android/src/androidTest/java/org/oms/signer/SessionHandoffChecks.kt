@@ -50,7 +50,7 @@ internal fun checkSessionHandoffBinder(): String {
             org.oms.signer.bindings.AppNetwork.SIGNET, org.oms.signer.bindings.AccountType.P2WPKH,
             "m/84h/1h/0h", "64D6B690",
             "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
-        org.oms.signer.session.WalletSignerBinding.BoundCard(
+        org.oms.signer.session.WalletSignerBinding(
             "02" + "11".repeat(32),
             org.oms.signer.bindings.CardModel.SATOCHIP_V0_16,
         ),
@@ -86,7 +86,7 @@ internal fun checkSessionHandoffBinder(): String {
             org.oms.signer.bindings.AppNetwork.SIGNET, org.oms.signer.bindings.AccountType.P2WPKH,
             "m/84h/1h/0h", "64D6B690",
             "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null),
-        org.oms.signer.session.WalletSignerBinding.BoundCard("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
+        org.oms.signer.session.WalletSignerBinding("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
         initializedCard = true,
     )
     val initEnroll = SessionHandoff(handler, enrollmentAction = SessionAction.ADD_CARD_INIT, onDeath = { })

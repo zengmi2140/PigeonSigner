@@ -74,7 +74,7 @@ internal fun SessionController.finishCardInitImpl(saveToWallets: Boolean = true)
                 fingerprintHex(account.masterFingerprint).uppercase(java.util.Locale.ROOT),
                 account.accountXpub, null,
             ),
-            WalletSignerBinding.BoundCard(identity, cardModel),
+            WalletSignerBinding(identity, cardModel),
             initializedCard = true,
         )
     }

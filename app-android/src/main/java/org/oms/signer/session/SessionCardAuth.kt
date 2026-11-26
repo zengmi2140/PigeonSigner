@@ -24,6 +24,7 @@ internal data class PendingCardSigning(
     val transactionId: ULong,
     val resume: Boolean,
     val returnPage: HostPage,
+    val requestToken: Long,
 )
 
 internal class CardTapResult(
@@ -54,18 +55,23 @@ internal fun SessionController.submitCardPinImpl(bytes: ByteArray): Boolean {
                 return false
             }
         }
-        val identityReady = if (cs.cardMode) {
-            (pendingCardAccount != null || pendingCardSigning != null) &&
-                cs.identityKey != null
-        } else if (state.value.page == HostPage.CARD_FIRST_TAP) {
-            when {
+        val identityReady = when (state.value.page) {
+            HostPage.CARD_FIRST_TAP -> wallet == null && state.value.wallet == null && when {
                 cs.satochipFirstUseFallback -> cs.pinAllowed && supportsPinFirstTap(cardModel)
                 cardModel == CardModel.KEYCARD4 -> cs.pinAllowed && keycardProbe != null &&
                     !cs.waitingForTap && cardAttemptGate.accepts(cs.attemptToken)
                 else -> cs.pinAllowed && satochipProbe != null &&
                     !cs.waitingForTap && cardAttemptGate.accepts(cs.attemptToken)
             }
-        } else cardIdentity != null
+            HostPage.CARD_REAUTHORIZE -> if (wallet != null && state.value.wallet != null) {
+                (pendingCardAccount != null || pendingCardSigning != null) && cs.identityKey != null
+            } else {
+                wallet == null && state.value.wallet == null &&
+                    pendingCardAccount == null && pendingCardSigning == null &&
+                    cardIdentity != null && cs.identityKey != null
+            }
+            else -> false
+        }
         if (!available() || state.value.page !in SessionController.cardTapPages || !identityReady) return false
         nativeSessionStarted = true
         clearPendingCardPin()
@@ -191,12 +197,15 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
     }
     val network = requireSessionNetwork() ?: run { channel.close(); return }
     val pin = takePendingCardPin()
-    val useSessionPin = pin == null && cs.cardMode && cs.sessionPin
+    val currentWallet = wallet
+    val activeWallet = currentWallet != null && state.value.wallet != null
+    val useSessionPin = pin == null && activeWallet && cs.sessionPin
     val target = pendingCardAccount
     val targetType = pendingCardAccountType
-    val currentWallet = wallet
-    if (cs.cardMode && target != null && currentWallet != null) {
-        if (pin == null && !useSessionPin) {
+    if (target != null || targetType != null) {
+        if (!activeWallet || target == null || targetType == null || pendingCardSigning != null ||
+            (pin == null && !useSessionPin)) {
+            pin?.cancel()
             channel.close()
             cancelCardTapAttempt()
             return
@@ -218,7 +227,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             then = {},
             work = {
             installCardTap(currentWallet, channel, pin)
-            currentWallet.changeAccountType(target, requireNotNull(targetType))
+            currentWallet.changeAccountType(target, targetType)
             val snapshot = currentWallet.snapshot()
             CardAccountChangeResult(
                 snapshot = snapshot,
@@ -228,6 +237,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             )
         }) { result ->
             val snapshot = result.snapshot
+            if (wallet !== currentWallet || pendingCardAccount != target || pendingCardAccountType != targetType) return@submitCardFlow
             if (!checkWalletNetwork(snapshot)) return@submitCardFlow
             transaction?.close()
             transaction = null
@@ -261,9 +271,9 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
     val signing = pendingCardSigning
     val review = state.value.transaction.review
     val currentTransaction = transaction
-    if (cs.cardMode && signing != null && currentWallet != null) {
+    if (signing != null) {
         val pinMissing = if (signing.resume) pin == null && !useSessionPin else pin == null
-        if (pinMissing || currentTransaction == null || review == null ||
+        if (!activeWallet || pinMissing || currentTransaction == null || review == null ||
             review.sessionId != signing.sessionId || review.transactionId != signing.transactionId) {
             pin?.cancel()
             channel.close()
@@ -344,6 +354,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                 result to cardSessionPinRetained(currentWallet)
             },
         ) { (result, sessionPin) ->
+            if (wallet !== currentWallet || transaction !== currentTransaction || pendingCardSigning != signing) return@submitCardFlow
             pendingCardSigning = null
             cardReturnPage = null
             updateCardSession { it.copy(sessionPin = sessionPin) }
@@ -352,7 +363,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
         return
     }
     val identity = cardIdentity
-    if (pin == null || identity == null) {
+    if (activeWallet || currentWallet != null || state.value.wallet != null || pin == null || identity == null) {
         pin?.cancel()
         channel.close()
         cancelCardTapAttempt()
@@ -388,8 +399,8 @@ private fun SessionController.forgetSessionPinUnlessKept(currentWallet: WalletSe
 internal fun SessionController.waitForCardWithSessionPinImpl() {
     checkOwner()
     val cs = state.value.cardSession
-    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || !cs.cardMode ||
-        !cs.sessionPin || cs.waitingForTap ||
+    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || wallet == null ||
+        state.value.wallet == null || !cs.sessionPin || cs.waitingForTap ||
         (pendingCardAccount == null && pendingCardSigning == null)) return
     clearPendingCardPin()
     val token = cardAttemptGate.begin()
@@ -410,7 +421,8 @@ internal fun SessionController.waitForCardWithSessionPinImpl() {
 internal fun SessionController.retryWrongCardTapImpl() {
     checkOwner()
     val cs = state.value.cardSession
-    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || !cs.cardMode || !cs.wrongCardRetry) return
+    if (!available() || state.value.page != HostPage.CARD_REAUTHORIZE || wallet == null ||
+        state.value.wallet == null || !cs.wrongCardRetry) return
     clearPendingCardPin()
     if (cs.sessionPin) {
         waitForCardWithSessionPinImpl()
@@ -461,7 +473,7 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
         else -> HostPage.CARD_ACTIONS
     }
     clearCardIdentityFlow()
-    val cardWalletActive = cs.cardMode && wallet != null
+    val cardWalletActive = wallet != null && current.wallet != null
     if (!cardWalletActive) {
         nativeSessionStarted = false
         sessionNetwork = null

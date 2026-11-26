@@ -100,13 +100,13 @@ class SessionController(
     internal fun takeEnrollmentResult(): WalletEnrollmentResult? =
         completedEnrollment.also { completedEnrollment = null }
 
-    internal fun configureEnrollment(enroll: Boolean, temporary: Boolean, policy: String?) {
+    internal fun configureEnrollment(enroll: Boolean, policy: String?) {
         checkOwner()
         check(!nativeSessionStarted && state.value.page == HostPage.HOME)
         enrollmentPolicy = policy?.let {
             org.oms.signer.bindings.inspectMultisig(state.value.homeNetwork, it, byteArrayOf())
         }
-        update { it.copy(enrollingWallet = enroll, temporaryCard = temporary) }
+        update { it.copy(enrollingWallet = enroll, temporaryCard = false) }
     }
 
     internal fun hasImportedEnrollmentPolicy(): Boolean = enrollmentPolicy != null
@@ -123,7 +123,7 @@ class SessionController(
     fun openSavedCardProfile() {
         checkOwner()
         val profile = selectedProfile ?: return
-        val binding = profile.binding as? WalletSignerBinding.BoundCard ?: return
+        val binding = profile.binding
         val current = state.value
         if (!available() || !current.connectivity.offline ||
             wallet != null || current.page != HostPage.HOME) return
@@ -173,7 +173,6 @@ class SessionController(
                 savedProfile = true,
                 walletName = profile.walletName,
                 cardSession = it.cardSession.copy(
-                    cardMode = true,
                     sessionPin = false,
                     identityKey = binding.cardIdentityPublicKeyHex.lowercase(),
                     matchedRecord = matchedRecord,
@@ -201,13 +200,13 @@ class SessionController(
     fun saveWalletEnrollment() {
         checkOwner()
         val current = state.value
-        if (!available() || !current.enrollingWallet || !current.cardSession.cardMode || current.page != HostPage.WALLET) return
+        if (!available() || !current.enrollingWallet || wallet == null || current.wallet == null || current.page != HostPage.WALLET) return
         val account = current.enrollmentAccount ?: return
         val identityKey = current.cardSession.identityKey ?: return
         if (account.network != sessionNetwork) return
         confirmedEnrollment = WalletEnrollmentResult(
             account,
-            WalletSignerBinding.BoundCard(identityKey, cardModel),
+            WalletSignerBinding(identityKey, cardModel),
         )
         endSession()
     }
@@ -219,14 +218,14 @@ class SessionController(
         val snapshot = current.wallet ?: return
         val identityKey = current.cardSession.identityKey ?: return
         if (!available() || current.savedProfile || current.enrollingWallet ||
-            !current.cardSession.cardMode || current.page != HostPage.WALLET ||
+            current.page != HostPage.WALLET ||
             (snapshot.accountType.isMultisig && snapshot.descriptor.isEmpty())
         ) return
         submit(work = { currentWallet.confirmedProfileAccount() }) { account ->
             if (account.network == sessionNetwork) {
                 confirmedEnrollment = WalletEnrollmentResult(
                     account,
-                    WalletSignerBinding.BoundCard(identityKey, cardModel),
+                    WalletSignerBinding(identityKey, cardModel),
                 )
                 endSession()
             }
@@ -235,9 +234,10 @@ class SessionController(
 
     fun keepWalletTemporary() {
         checkOwner()
-        if (!available() || !state.value.enrollingWallet || state.value.page != HostPage.WALLET) return
+        if (!available() || !state.value.enrollingWallet || wallet == null || state.value.wallet == null ||
+            state.value.page != HostPage.WALLET) return
         enrollmentPolicy = null
-        update { it.copy(enrollingWallet = false, temporaryCard = it.cardSession.cardMode, enrollmentAccount = null) }
+        update { it.copy(enrollingWallet = false, temporaryCard = true, enrollmentAccount = null) }
     }
 
     internal fun previewImportedEnrollmentPolicy() {
@@ -645,7 +645,7 @@ class SessionController(
             pendingCardSigning != null ||
             pendingCardAccount != null ||
             pendingCardAccountType != null ||
-            (wallet != null && current.cardSession.cardMode && current.cardSession.sessionPin) ||
+            (wallet != null && current.cardSession.sessionPin) ||
             current.page in setOf(
                 HostPage.CARD_FIRST_TAP,
                 HostPage.CARD_REAUTHORIZE,
@@ -1038,7 +1038,7 @@ class SessionController(
     }
     internal fun errorFor(failure: Exception): HostError = hostErrorFor(
         failure,
-        cardContext = state.value.cardSession.cardMode || state.value.cardSession.identityKey != null ||
+        cardContext = wallet != null || state.value.wallet != null || state.value.cardSession.identityKey != null ||
             state.value.page in cardPages,
     )
     companion object {

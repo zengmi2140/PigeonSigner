@@ -170,7 +170,7 @@ internal class WalletProfileHostCoordinator(
         ) return
         val selection = WalletEnrollmentResult(profile.account, profile.signerBinding, walletName = profile.name)
         if (!selection.validate(profile.account.network)) return
-        val binding = profile.signerBinding as? WalletSignerBinding.BoundCard ?: return
+        val binding = profile.signerBinding
         if (
             runCatching {
                 cardRegistry.readAll().none {
@@ -209,20 +209,18 @@ internal class WalletProfileHostCoordinator(
         walletProfileJob = scope.launch {
             var registeredNow = false
             try {
-                val binding = result.binding as? WalletSignerBinding.BoundCard
-                if (binding != null) {
-                    val registered = withContext(Dispatchers.IO) { readBoundCard(binding) != null }
-                    if (!registered) {
-                        val label = normalizeCardLabel(cardLabel.orEmpty())
-                            ?: cardRegistry.nextDefaultLabel(binding.cardModel)
-                        registeredNow = withContext(Dispatchers.IO) {
-                            ensureActive()
-                            if (readBoundCard(binding) == null) {
-                                val key = binding.cardIdentityPublicKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-                                cardRegistry.addFirstUseConfirmed(binding.cardModel, key, label)
-                                true
-                            } else false
-                        }
+                val binding = result.binding
+                val registered = withContext(Dispatchers.IO) { readBoundCard(binding) != null }
+                if (!registered) {
+                    val label = normalizeCardLabel(cardLabel.orEmpty())
+                        ?: cardRegistry.nextDefaultLabel(binding.cardModel)
+                    registeredNow = withContext(Dispatchers.IO) {
+                        ensureActive()
+                        if (readBoundCard(binding) == null) {
+                            val key = binding.cardIdentityPublicKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+                            cardRegistry.addFirstUseConfirmed(binding.cardModel, key, label)
+                            true
+                        } else false
                     }
                 }
                 startup.add(WalletProfile(id, normalizedName, result.account, result.binding, System.currentTimeMillis()))
@@ -250,7 +248,7 @@ internal class WalletProfileHostCoordinator(
         }
     }
 
-    private fun readBoundCard(binding: WalletSignerBinding.BoundCard): CardIdentityRecord? =
+    private fun readBoundCard(binding: WalletSignerBinding): CardIdentityRecord? =
         cardRegistry.readFor(binding.cardModel).singleOrNull {
             it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
         }

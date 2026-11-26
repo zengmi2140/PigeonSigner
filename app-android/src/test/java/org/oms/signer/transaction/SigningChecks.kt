@@ -29,11 +29,11 @@ import org.oms.signer.session.WalletSignerBinding
 private const val SIGNING_CARD_KEY_HEX =
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
-private fun signingTestRegistry(): Pair<CardIdentityRegistry, WalletSignerBinding.BoundCard> {
+private fun signingTestRegistry(): Pair<CardIdentityRegistry, WalletSignerBinding> {
     val cardKey = SIGNING_CARD_KEY_HEX.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
         .apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
-    val binding = WalletSignerBinding.BoundCard(SIGNING_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
+    val binding = WalletSignerBinding(SIGNING_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
     return registry to binding
 }
 
@@ -188,5 +188,51 @@ fun main() = runBlocking {
     )
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null).contains("仍有 2 笔输入"))
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null).contains("已凑齐所需的 2 个签名"))
+
+    // Cancel signing tap -> immediately re-confirm same tx -> late callback from first attempt must not advance second.
+    run {
+        var cancelExits = 0
+        val cancelHost = SessionController(true, dispatcher, { cancelExits++ }, keycardRegistry = cardRegistry)
+        suspend fun cancelIdle() = withTimeout(10000) { while (cancelHost.state.value.busy) delay(1) }
+        cancelHost.selectHomeNetwork(AppNetwork.SIGNET)
+        val account = p2wpkhAccountFromWordsFile(File("build/generated/binding-fixtures/review-words.bin"))
+        cancelHost.configureSelectedProfile(WalletEnrollmentResult(account, cardBinding))
+        cancelHost.openSavedCardProfile(); cancelIdle()
+        val psbt = File("build/generated/binding-fixtures/review.psbt").readBytes()
+        cancelHost.showPsbtScanner(); cancelHost.publicScanResult(PublicScanResult.Psbt(psbt)); cancelIdle()
+        val review = checkNotNull(cancelHost.state.value.transaction.review)
+
+        cancelHost.confirmAndSign(review.sessionId, review.transactionId); cancelIdle()
+        check(cancelHost.state.value.page == HostPage.CARD_REAUTHORIZE)
+        check(cancelHost.submitCardPin("123456".toByteArray()))
+        val firstToken = cancelHost.state.value.cardSession.attemptToken
+        cancelHost.cancelCardIdentityFlow(); cancelIdle()
+        check(cancelHost.state.value.page == HostPage.REVIEW)
+
+        cancelHost.confirmAndSign(review.sessionId, review.transactionId); cancelIdle()
+        check(cancelHost.state.value.page == HostPage.CARD_REAUTHORIZE)
+        var lateCalls = 0
+        var lateCloses = 0
+        fun lateChannel() = object : org.oms.signer.bindings.CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray { lateCalls++; return byteArrayOf(0x90.toByte(), 0x00) }
+            override fun isConnected() = true
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() { lateCloses++ }
+        }
+        cancelHost.authorizeCardIdentity(lateChannel(), firstToken)
+        check(lateCalls == 0 && lateCloses == 1 && cancelHost.state.value.page == HostPage.CARD_REAUTHORIZE)
+
+        check(cancelHost.submitCardPin("123456".toByteArray()))
+        val secondToken = cancelHost.state.value.cardSession.attemptToken
+        check(secondToken != firstToken && cancelHost.state.value.cardSession.waitingForTap)
+        cancelHost.authorizeCardIdentity(lateChannel(), firstToken)
+        check(lateCalls == 0 && lateCloses == 2)
+        check(cancelHost.state.value.page == HostPage.CARD_REAUTHORIZE && cancelHost.state.value.cardSession.waitingForTap)
+        check(cancelHost.state.value.cardSession.attemptToken == secondToken)
+        check(cancelHost.takePendingCardPin() != null) { "late callback from first signing attempt consumed second PIN" }
+        check(cancelHost.state.value.transaction.signedPsbt == null)
+        cancelHost.endSession()
+        withTimeout(10000) { while (cancelExits == 0) delay(1) }
+    }
     println("PASS: card-profile review & reauthorization gating across single-sig/multi-input/4-script-types, 3 fountain densities beyond first cycle, cancel/background drains without export")
 }

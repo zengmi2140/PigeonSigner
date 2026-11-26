@@ -24,9 +24,10 @@ import kotlin.coroutines.resume
 
 internal enum class WalletProfileKind { SingleSig, MultiSig }
 
-internal sealed interface WalletSignerBinding {
-    data class BoundCard(val cardIdentityPublicKeyHex: String, val cardModel: CardModel) : WalletSignerBinding
-}
+internal data class WalletSignerBinding(
+    val cardIdentityPublicKeyHex: String,
+    val cardModel: CardModel,
+)
 
 internal data class WalletProfile(
     val profileId: UUID,
@@ -75,7 +76,7 @@ internal class WalletProfileRegistry(
     private val file: WalletProfileFile,
     private val crypto: WalletProfileCrypto,
     private val authenticator: DeviceAuthenticator,
-    private val isRegistered: (WalletSignerBinding.BoundCard) -> Boolean,
+    private val isRegistered: (WalletSignerBinding) -> Boolean,
     private val preferenceProtected: () -> Boolean = { false },
     private val setPreferenceProtected: (Boolean) -> Unit = {},
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -158,7 +159,7 @@ internal class WalletProfileRegistry(
 
     /** Add only after the user confirms the actual backend account and any multisig policy. */
     suspend fun add(profile: WalletProfile): List<WalletProfile> = updateWithoutAuth { profiles ->
-        (profile.signerBinding as? WalletSignerBinding.BoundCard)?.let { check(isRegistered(it)) }
+        check(isRegistered(profile.signerBinding))
         profiles + profile
     }
 
@@ -308,10 +309,7 @@ private fun validateProfiles(profiles: List<WalletProfile>) {
     check(profiles.map { it.profileId }.toSet().size == profiles.size)
     for (profile in profiles) {
         check(validWalletName(profile.name))
-        val binding = profile.signerBinding
-        if (binding is WalletSignerBinding.BoundCard) {
-            check(binding.cardIdentityPublicKeyHex.matches(Regex("0[23][0-9a-fA-F]{64}")))
-        }
+        check(profile.signerBinding.cardIdentityPublicKeyHex.matches(Regex("0[23][0-9a-fA-F]{64}")))
         PublicWallet.restore(profile.account).close()
     }
 }
@@ -330,13 +328,10 @@ private fun encodeProfiles(profiles: List<WalletProfile>): ByteArray {
             out.writeUTF(profile.account.masterFingerprint)
             out.writeUTF(profile.account.accountXpub)
             out.writeUTF(profile.account.multisigDescriptor.orEmpty())
-            when (val binding = profile.signerBinding) {
-                is WalletSignerBinding.BoundCard -> {
-                    out.writeBoolean(true)
-                    out.writeUTF(binding.cardIdentityPublicKeyHex)
-                    out.writeUTF(binding.cardModel.name)
-                }
-            }
+            val binding = profile.signerBinding
+            out.writeByte(1)
+            out.writeUTF(binding.cardIdentityPublicKeyHex)
+            out.writeUTF(binding.cardModel.name)
             out.writeLong(profile.createdAt)
         }
     }
@@ -360,7 +355,7 @@ private fun decodeProfiles(bytes: ByteArray): List<WalletProfile> =
             )
             val tag = input.readUnsignedByte()
             if (tag != 1) throw InvalidObjectException("Unsupported signer binding")
-            val binding = WalletSignerBinding.BoundCard(input.readUTF(), CardModel.valueOf(input.readUTF()))
+            val binding = WalletSignerBinding(input.readUTF(), CardModel.valueOf(input.readUTF()))
             WalletProfile(id, name, account, binding, input.readLong())
         }.also { check(input.read() == -1) }
     }

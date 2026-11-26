@@ -39,7 +39,7 @@ fun main() = runBlocking {
         check(exits == 1 && host.state.value.wallet == null)
     }
 
-    // 2. Verify BoundCard saved-profile Tier C public pages stay alive on background and close cleanly on exit/return.
+    // 2. Verify saved-profile Tier C public pages stay alive on background and close cleanly on exit/return.
     var savedExits = 0
     val savedCardAccount = CardInitBackupEntry().use { entry ->
         val input = DataInputStream(File("build/generated/binding-fixtures/review-words.bin").inputStream())
@@ -67,7 +67,7 @@ fun main() = runBlocking {
         MemoryRegistryFile(),
         TestCardIdentityCrypto(),
     ).apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
-    val cardBinding = WalletSignerBinding.BoundCard(cardKeyHex, CardModel.SATOCHIP_V0_16)
+    val cardBinding = WalletSignerBinding(cardKeyHex, CardModel.SATOCHIP_V0_16)
 
     // Saved card profile Tier C PSBT_SCAN & REVIEW survive background, then REVIEW discard exits cleanly.
     val profileController = SessionController(true, dispatcher, { savedExits++ }, keycardRegistry = cardRegistry)

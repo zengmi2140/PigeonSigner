@@ -104,7 +104,7 @@ fun main() = runBlocking {
         MemoryRegistryFile(),
         TestCardIdentityCrypto(),
     ).apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
-    val cardBinding = WalletSignerBinding.BoundCard(REVIEW_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
+    val cardBinding = WalletSignerBinding(REVIEW_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
 
     var exits = 0
     val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)

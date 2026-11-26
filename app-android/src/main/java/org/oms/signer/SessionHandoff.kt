@@ -143,11 +143,11 @@ internal class SessionHandoff(
                 val enrollment = if (hasEnrollment == 1) {
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
-                        SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> decoded.binding is WalletSignerBinding.BoundCard
+                        SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> true
                         SessionAction.CARD_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
-                            policy == null && initializationFinished && decoded.binding is WalletSignerBinding.BoundCard
+                            policy == null && initializationFinished
                         SessionAction.CARD_SIGN ->
-                            policy == null && !initializationFinished && decoded.binding is WalletSignerBinding.BoundCard
+                            policy == null && !initializationFinished
                         else -> false
                     }
                     if (!clean || interrupted || !validBinding || decoded.initializedCard != initializationFinished ||
@@ -351,7 +351,7 @@ private fun Parcel.writeEnrollment(result: WalletEnrollmentResult) {
     writeString(account.masterFingerprint)
     writeString(account.accountXpub)
     writeString(account.multisigDescriptor)
-    val binding = result.binding as WalletSignerBinding.BoundCard
+    val binding = result.binding
     writeInt(cardModelCode(binding.cardModel))
     writeString(binding.cardIdentityPublicKeyHex)
     writeInt(if (result.initializedCard) 1 else 0)
@@ -365,7 +365,7 @@ private fun Parcel.readEnrollment(): WalletEnrollmentResult {
         checkNotNull(readString()), readString())
     val model = readInt()
     val key = checkNotNull(readString())
-    val binding = WalletSignerBinding.BoundCard(key, checkNotNull(cardModelFromCode(model)))
+    val binding = WalletSignerBinding(key, checkNotNull(cardModelFromCode(model)))
     val initialized = readInt()
     check(initialized in 0..1)
     val walletName = readString()

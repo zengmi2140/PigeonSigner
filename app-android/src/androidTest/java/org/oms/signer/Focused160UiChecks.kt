@@ -31,7 +31,7 @@ internal fun prepare160AuthFixture(test: Instrumentation): String {
         "tpubDCL36AATZ3E6UuLpWxF9o7cLBewmm5khr6ZTm6g4ci5JjNbYQp5R9Nc1w1tPRbthtUUndBjGmpzYvBMTzdoAqB3emkaKUuGzPKaLnk6Dd1S", null)
     val fixture = WalletEnrollmentResult(
         account,
-        WalletSignerBinding.BoundCard("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
+        WalletSignerBinding("02" + "11".repeat(32), org.oms.signer.bindings.CardModel.SATOCHIP_V0_16),
     )
     check(fixture.validate(AppNetwork.SIGNET))
     test.runOnMainSync {
@@ -50,7 +50,7 @@ internal fun prepare160AuthFixture(test: Instrumentation): String {
     error("system authentication did not complete")
 }
 
-/** Exercises only the changed seed-entry and review controls with public fixtures. */
+/** Exercises only the changed card-init word-entry, review, and PIN-management controls with public fixtures. */
 internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFile: String) {
     if (scenario == "card") {
         val activity = awaitSessionActivity()

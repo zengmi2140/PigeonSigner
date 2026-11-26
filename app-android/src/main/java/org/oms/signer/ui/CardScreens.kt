@@ -225,7 +225,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 "已设置 PIN，尚未写入钱包助记词。"
             else -> "尚未设置 PIN 与钱包助记词。"
         }
-        val canInitialize = !state.temporaryCard && state.accountSelection?.fixedAccount == null &&
+        val canInitialize = state.accountSelection?.fixedAccount == null &&
             !session.hasImportedEnrollmentPolicy()
         Page(foot = {
             if (canInitialize) {
@@ -422,6 +422,9 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
 }
 
+internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse: Boolean): Boolean =
+    !firstUse && state.wallet == null && state.cardSession.identityKey != null && model != CardModel.KEYCARD4
+
 @Composable internal fun CardTapScreen(
     state: HostState,
     session: SessionController,
@@ -440,9 +443,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     val nfcReady = nfcState.availability == NfcAvailability.ENABLED
     val boundCardName = state.cardSession.matchedRecord?.displayName
     val tapMessage = state.cardSession.message ?: if (!nfcReady) cardEntryMessage(nfcState.availability, model) ?: "" else cardNfcMessage(nfcState.status)
-    val accountChange = state.cardSession.cardMode && state.cardSession.targetAccount != null
+    val hasWallet = state.wallet != null
+    val accountChange = hasWallet && state.cardSession.targetAccount != null
+    val signing = hasWallet && !accountChange
     val details = if (firstUse) cardFirstTapDetails(model)
-        else cardLockedTapDetails(model, accountChange, state.cardSession.cardMode)
+        else cardLockedTapDetails(model, accountChange = accountChange, signing = signing)
     val summary = if (firstUse) cardFirstTapSummary(model) else cardLockedTapSummary(model)
     if (!firstUse && state.cardSession.wrongCardRetry) {
         val cardLabel = boundCardName ?: cardSessionLabel(model)
@@ -472,7 +477,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         if (!nfcReady) cardEntryMessage(nfcState.availability, model)?.let { Sub(it) }
         else if (nfcState.status in setOf(NfcReaderStatus.UNSUPPORTED_TAG, NfcReaderStatus.CONNECTION_FAILED)) Sub(cardNfcMessage(nfcState.status))
     }
-    if (!firstUse && state.cardSession.cardMode && state.cardSession.sessionPin) {
+    if (!firstUse && hasWallet && state.cardSession.sessionPin) {
         if (state.cardSession.waitingForTap) {
             Page(centerBody = true, foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
                 TapWaiting(tapMessage, title = if (state.busy) "保持贴合" else if (boundCardName != null) "请贴入「$boundCardName」" else "重新贴卡",
@@ -505,7 +510,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             head = if (firstUse && !state.savedProfile) ({ CardTapStepProgress(3) }) else null,
             notice = {
                 Context()
-                if (!firstUse && !state.cardSession.cardMode && model != CardModel.KEYCARD4)
+                if (canReselectCardAccount(state, model, firstUse))
                     Quiet("重新选择账户", enabled = !state.busy, onClick = session::reselectCardAccount)
                 HintCard(summary, details = details,
                     kind = if (firstUse && model == CardModel.SATOCHIP_V0_12 && state.cardSession.satochipFirstUseFallback) HintKind.DANGER else HintKind.INFO)

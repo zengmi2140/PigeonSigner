@@ -33,7 +33,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.await { activity.hasWindowFocus() }
     val cardKey = ByteArray(33) { index -> if (index == 0) 0x02 else 0x11 }
     val cardKeyHex = "02" + "11".repeat(32)
-    val binding = WalletSignerBinding.BoundCard(cardKeyHex, CardModel.SATOCHIP_V0_16)
+    val binding = WalletSignerBinding(cardKeyHex, CardModel.SATOCHIP_V0_16)
     val cardRecords = listOf(
         CardIdentityRecord(cardKey, CardIdentityRecordSource.NFC_SETUP, CardModel.SATOCHIP_V0_16, "Satochip #1"),
     )
@@ -58,7 +58,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
                 state = HostState(HostPage.HOME, homeNetwork = AppNetwork.SIGNET, connectivity = Connectivity(true, false, false, true), startupRiskAcknowledged = true),
                 session = activity.session, nfcReader = nfc, visible = true, cameraPermission = CameraPermission(granted = false),
                 wordList = emptyList(), acknowledgeStartupRisk = {}, requestCamera = {}, openSettings = {},
-                openSystemSettings = {}, completeGuide = {}, back = {}, startSession = {},
+                openSystemSettings = {}, back = {}, startSession = {},
                 walletProfileState = WalletProfileStartupState(WalletProfileStage.Open, profiles.value),
                 startWorkbenchSession = { _, _, _ -> },
                 cardRecords = cardRecords,

@@ -38,7 +38,6 @@ internal fun SessionController.showCardFirstTapImpl() {
                 identityKey = null,
                 fingerprintPreview = null,
                 targetAccount = null,
-                cardMode = false,
                 message = null,
                 waitingForTap = false,
                 attemptToken = token,
@@ -104,7 +103,7 @@ internal fun SessionController.startInitFromBlankCardImpl(words: List<String>) {
     val current = state.value
     val guide = current.cardSession.blankGuide ?: return
     if (!available() || current.page != HostPage.CARD_FIRST_TAP || !current.connectivity.offline ||
-        wallet != null || current.temporaryCard || enrollmentPolicy != null) return
+        wallet != null || enrollmentPolicy != null) return
     val effectiveWords = if (words.isNotEmpty()) words else pendingInitWords
     val frozenNetwork = sessionNetwork ?: current.homeNetwork
     clearCardIdentityFlow()
@@ -763,7 +762,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
             val probe = operations.withLock {
                 withContext(Dispatchers.Default) {
                     val registry = requireNotNull(keycardRegistry)
-                    val binding = selectedProfile?.binding as? WalletSignerBinding.BoundCard
+                    val binding = selectedProfile?.binding
                     val records = registry.readAll()
                     val selected = binding?.let { target -> records.single {
                         it.model == target.cardModel && it.keyHex.equals(target.cardIdentityPublicKeyHex, ignoreCase = true)
@@ -818,7 +817,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
         }
         val result = outcome.getOrThrow()
         val detectedModel = result.model()
-        val expected = selectedProfile?.binding as? WalletSignerBinding.BoundCard
+        val expected = selectedProfile?.binding
         if (expected != null && (detectedModel != expected.cardModel || result.readiness() == CardReadiness.UNINITIALIZED)) {
             result.cancel(); result.close()
             updateCardSession {

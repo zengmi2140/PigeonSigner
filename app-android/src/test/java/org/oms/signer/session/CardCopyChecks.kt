@@ -70,13 +70,13 @@ fun main() {
         val expectedSummary = if (model == CardModel.SATOCHIP_V0_12) FIRST_TAP_SUMMARY_012 else FIRST_TAP_SUMMARY_016
         check(cardFirstTapDetails(model) == expectedDetails) { "$model first-tap details" }
         check(cardFirstTapSummary(model) == expectedSummary) { "$model first-tap summary" }
-        check(cardLockedTapDetails(model, accountChange = false, cardMode = false) == LOCKED_TAP_DETAILS) {
+        check(cardLockedTapDetails(model, accountChange = false, signing = false) == LOCKED_TAP_DETAILS) {
             "$model locked-tap details"
         }
-        check(cardLockedTapDetails(model, accountChange = true, cardMode = true) == LOCKED_TAP_DETAILS + SWITCH_ACCOUNT_DETAIL) {
+        check(cardLockedTapDetails(model, accountChange = true, signing = true) == LOCKED_TAP_DETAILS + SWITCH_ACCOUNT_DETAIL) {
             "$model account-switch detail"
         }
-        check(cardLockedTapDetails(model, accountChange = false, cardMode = true) == LOCKED_TAP_DETAILS + SIGNING_DETAIL) {
+        check(cardLockedTapDetails(model, accountChange = false, signing = true) == LOCKED_TAP_DETAILS + SIGNING_DETAIL) {
             "$model signing detail"
         }
         check(cardLockedTapSummary(model) == LOCKED_TAP_SUMMARY) { "$model locked-tap summary" }
@@ -106,12 +106,25 @@ fun main() {
     check(cardEntryMessage(NfcAvailability.ENABLED, CardModel.SATOCHIP_V0_16) == null)
 
     // Exit wording is decoupled by whether a mnemonic/seed is held in memory (card init) or temporary wallet is active.
-    val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = true)))
+    val dummyWallet = org.oms.signer.bindings.WalletSnapshot(
+        org.oms.signer.bindings.AccountType.P2WPKH,
+        listOf(org.oms.signer.bindings.AccountType.P2WPKH),
+        byteArrayOf(1, 2, 3, 4),
+        org.oms.signer.bindings.AppNetwork.BITCOIN,
+        0u,
+        "m/84h/0h/0h",
+        "wpkh(...)",
+    )
+    val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, wallet = dummyWallet, savedProfile = false))
     check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "清空并离开" &&
         cardWalletExit.sheetTitle == "清空并离开？" &&
         !cardWalletExit.sheetTitle.contains("清空内存") && !cardWalletExit.sheetBody.contains("清空内存") &&
         cardWalletExit.sheetBody.contains("卡内的钱包与链上资金不受影响"))
-    val cardToolsExit = sessionExitCopy(HostState(page = HostPage.CARD_ACTIONS, cardSession = CardSessionUiState(cardMode = false)))
+    val savedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, wallet = dummyWallet, savedProfile = true))
+    check(savedWalletExit.kind == SessionExitKind.CARD_SESSION && savedWalletExit.topBarLabel == "退出")
+    val reauthExit = sessionExitCopy(HostState(page = HostPage.CARD_REAUTHORIZE, wallet = dummyWallet, savedProfile = false))
+    check(reauthExit.kind == SessionExitKind.CARD_SESSION && reauthExit.topBarLabel == "退出")
+    val cardToolsExit = sessionExitCopy(HostState(page = HostPage.CARD_ACTIONS))
     check(cardToolsExit.kind == SessionExitKind.CARD_SESSION && cardToolsExit.topBarLabel == "退出")
     val cardInitSetupExit = sessionExitCopy(HostState(page = HostPage.CARD_INIT, cardInit = CardInitView(stage = CardInitStage.PIN)))
     check(cardInitSetupExit.kind == SessionExitKind.CARD_SESSION && cardInitSetupExit.topBarLabel == "退出")
@@ -142,7 +155,7 @@ fun main() {
         for (model in CardModel.entries) {
             addAll(cardFirstTapDetails(model))
             add(cardFirstTapSummary(model))
-            addAll(cardLockedTapDetails(model, accountChange = true, cardMode = true))
+            addAll(cardLockedTapDetails(model, accountChange = true, signing = true))
             add(cardLockedTapSummary(model))
             addAll(cardTrustDisclosure(model))
             add(cardAppletUnavailableMessage(model))

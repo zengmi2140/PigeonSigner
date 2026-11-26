@@ -151,7 +151,7 @@ private class ProfileAuth : DeviceAuthenticator {
     }
 }
 
-private val card = WalletSignerBinding.BoundCard(
+private val card = WalletSignerBinding(
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
     CardModel.SATOCHIP_V0_16,
 )
@@ -249,7 +249,7 @@ private suspend fun checkSharedProtection() {
     check(registry.readAll().isEmpty() && wallets.openIfUnprotected()?.profiles == listOf(saved))
 }
 
-private fun legacySeedOnDemandProfilePayload(profile: WalletProfile): ByteArray {
+private fun taggedProfilePayload(profile: WalletProfile, tag: Int): ByteArray {
     val bytes = java.io.ByteArrayOutputStream()
     java.io.DataOutputStream(bytes).use { out ->
         out.writeInt(1)
@@ -262,7 +262,11 @@ private fun legacySeedOnDemandProfilePayload(profile: WalletProfile): ByteArray 
         out.writeUTF(profile.account.masterFingerprint)
         out.writeUTF(profile.account.accountXpub)
         out.writeUTF(profile.account.multisigDescriptor.orEmpty())
-        out.writeBoolean(false)
+        out.writeByte(tag)
+        if (tag == 1) {
+            out.writeUTF(profile.signerBinding.cardIdentityPublicKeyHex)
+            out.writeUTF(profile.signerBinding.cardModel.name)
+        }
         out.writeLong(profile.createdAt)
     }
     return bytes.toByteArray()
@@ -335,10 +339,33 @@ fun main() = runBlocking {
     check(enrollmentRegistry.state.value.profiles.count { it.signerBinding == card } == 3)
     enrollmentRegistry.setPasswordProtection(true)
     check(enrollmentAuth.requested == 1 && enrollmentPref && enrollmentRegistry.state.value.passwordProtectionEnabled)
-    enrollmentStorage.bytes = enrollmentCrypto.seal(legacySeedOnDemandProfilePayload(first), protected = true, newKeys = false)
+    // Legacy tag == 1 payload reads cleanly and re-encrypts with tag == 1 preserved.
+    val legacyTag1Bytes = taggedProfilePayload(first, tag = 1)
+    enrollmentStorage.bytes = enrollmentCrypto.seal(legacyTag1Bytes, protected = true, newKeys = false)
     enrollmentRegistry.relock()
     enrollmentRegistry.unlock()
-    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Failed)
+    check(enrollmentRegistry.state.value.stage == WalletProfileStage.Open &&
+        enrollmentRegistry.state.value.profiles == listOf(first))
+    enrollmentRegistry.rename(first.profileId, "兼容旧档案")
+    val reencryptedPlaintext = enrollmentCrypto.open(checkNotNull(enrollmentStorage.bytes))
+    check(reencryptedPlaintext.size == legacyTag1Bytes.size + ("兼容旧档案".toByteArray().size - first.name.toByteArray().size))
+    java.io.DataInputStream(java.io.ByteArrayInputStream(reencryptedPlaintext)).use { input ->
+        check(input.readInt() == 1)
+        input.readLong(); input.readLong()
+        check(input.readUTF() == "兼容旧档案")
+        repeat(6) { input.readUTF() }
+        check(input.readUnsignedByte() == 1)
+        check(input.readUTF() == card.cardIdentityPublicKeyHex)
+        check(input.readUTF() == card.cardModel.name)
+        input.readLong()
+        check(input.read() == -1)
+    }
+    for (badTag in listOf(0, 2, 255)) {
+        enrollmentStorage.bytes = enrollmentCrypto.seal(taggedProfilePayload(first, tag = badTag), protected = true, newKeys = false)
+        enrollmentRegistry.relock()
+        enrollmentRegistry.unlock()
+        check(enrollmentRegistry.state.value.stage == WalletProfileStage.Failed) { "unknown tag $badTag must fail closed" }
+    }
     enrollmentRegistry.rebuild()
     check(enrollmentRegistry.state.value.stage == WalletProfileStage.Open &&
         enrollmentRegistry.state.value.profiles.isEmpty() &&

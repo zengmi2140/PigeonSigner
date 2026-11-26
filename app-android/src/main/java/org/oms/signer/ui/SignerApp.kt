@@ -117,7 +117,6 @@ internal fun SignerApp(
     openSystemSettings: () -> Unit,
     openNfcSettings: () -> Unit = openSystemSettings,
     openSecuritySettings: () -> Unit = openSystemSettings,
-    @Suppress("UNUSED_PARAMETER") completeGuide: () -> Unit = {},
     back: () -> Unit,
     inMultiWindow: Boolean = false,
     startSession: ((SessionAction) -> Unit)? = null,

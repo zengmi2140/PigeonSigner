@@ -40,12 +40,12 @@ internal fun cardFirstTapSummary(model: CardModel): String = when (model) {
     CardModel.KEYCARD4 -> "贴卡解锁时将再次确认为刚才核对过的同一张卡。"
 }
 
-internal fun cardLockedTapDetails(model: CardModel, accountChange: Boolean, cardMode: Boolean): List<String> = when (model) {
+internal fun cardLockedTapDetails(model: CardModel, accountChange: Boolean, signing: Boolean): List<String> = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 -> listOfNotNull(
         "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张卡；如果换了卡会立即停止，不会发送 PIN。",
         "认出同一张实体卡，不代表已核对里面的钱包账户；进入钱包或签名前仍会核对钱包指纹与账户信息。",
         if (accountChange) "切换账户会清空上一笔未完成的交易缓存；重新贴卡确认新账户无误后才会切换。"
-        else if (cardMode) "签名前手机会再次确认卡片里的钱包账户与刚才审核的交易一致。若贴卡中途移开，重新贴回同一张卡即可继续签完剩余部分。" else null,
+        else if (signing) "签名前手机会再次确认卡片里的钱包账户与刚才审核的交易一致。若贴卡中途移开，重新贴回同一张卡即可继续签完剩余部分。" else null,
     )
     CardModel.KEYCARD4 -> listOf(
         "每次贴卡发送 PIN 前，手机都会先核对是不是刚才锁定的同一张 Keycard；若换卡或核验失败，绝不发送 PIN。",
@@ -125,7 +125,8 @@ private val cardInitSeedStages = setOf(
     CardInitStage.VERIFY,
 )
 
-private val nonSeedCardToolPages = setOf(
+private val nonTempWalletExitPages = setOf(
+    HostPage.CARD_FAMILY,
     HostPage.CARD_IDENTIFY,
     HostPage.CARD_VERSION,
     HostPage.CARD_ACTIONS,
@@ -134,6 +135,7 @@ private val nonSeedCardToolPages = setOf(
     HostPage.KEYCARD_MANAGE,
     HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS,
+    HostPage.CARD_PIN_MANAGE,
     HostPage.CARD_FIRST_TAP,
     HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_FINGERPRINT,
@@ -160,7 +162,7 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
             confirmLabel = "清空并退出",
         )
     }
-    val tempCardWallet = state.cardSession.cardMode && !state.savedProfile && state.page !in nonSeedCardToolPages
+    val tempCardWallet = state.wallet != null && !state.savedProfile && state.page !in nonTempWalletExitPages
     return if (tempCardWallet) {
         SessionExitCopy(
             kind = SessionExitKind.CARD_SESSION,

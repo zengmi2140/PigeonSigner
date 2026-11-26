@@ -10,7 +10,6 @@ import org.oms.signer.session.CardEntryAction
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
-import org.oms.signer.session.WalletSignerBinding
 
 private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.CARD_SIGN,
@@ -70,7 +69,6 @@ internal class PendingSessionLaunch(
         try {
             session.configureEnrollment(
                 action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT,
-                false,
                 enrollmentPolicy,
             )
             selectedProfile?.let(session::configureSelectedProfile)
@@ -175,7 +173,6 @@ internal fun registerSessionHandoff(
         try {
             selectedProfile = readSelectedProfile(parent).also {
                 check(it.validate(network) && !it.initializedCard)
-                check(it.binding is WalletSignerBinding.BoundCard)
             }
         } catch (_: Exception) {
             runCatching { parent.unlinkToDeath(death, 0) }
