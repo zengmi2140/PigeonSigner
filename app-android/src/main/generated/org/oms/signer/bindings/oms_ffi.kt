@@ -2343,7 +2343,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate() != 37229) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed() != 51456) {
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed() != 34963) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_reset_verification() != 1628) {
@@ -4765,7 +4765,7 @@ public interface CardInitGenerationInterface {
     fun `regenerate`(`wordCount`: kotlin.UInt)
 
     /**
-     * Draws a fresh mnemonic in the same mode; the card bytes are not fetched again.
+     * Draws a fresh 24-word mnemonic in phone-only fallback mode; mixed card entropy is single-use.
      */
     fun `regenerateMixed`()
 
@@ -4944,7 +4944,7 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
     /**
-     * Draws a fresh mnemonic in the same mode; the card bytes are not fetched again.
+     * Draws a fresh 24-word mnemonic in phone-only fallback mode; mixed card entropy is single-use.
      */
     @Throws(CardInitException::class)override fun `regenerateMixed`()
         =
