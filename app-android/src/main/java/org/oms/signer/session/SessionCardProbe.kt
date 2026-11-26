@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardReadiness
 import org.oms.signer.bindings.CardTapAuthorization
@@ -253,9 +254,17 @@ internal fun SessionController.beginKeycardResetImpl() {
     keycardManage.start()
 }
 
+internal fun SessionController.selectEnrollmentCardFamilyImpl(family: CardFamily) {
+    checkOwner()
+    val current = state.value
+    if (!available() || current.page != HostPage.CARD_FAMILY || !current.enrollingWallet) return
+    startCrossFamilyTap(verifyOnly = false, verifyReturn = HostPage.HOME, family = family)
+}
+
 private fun SessionController.startCrossFamilyTap(
     verifyOnly: Boolean,
     verifyReturn: HostPage,
+    family: CardFamily? = null,
 ) {
     if (!available() || !state.value.connectivity.offline ||
         wallet != null || !freezeNetwork()) return
@@ -271,6 +280,7 @@ private fun SessionController.startCrossFamilyTap(
             accountSelection = null,
             cardSession = it.cardSession.copy(
                 autoDetect = true,
+                selectedFamily = family,
                 blankGuide = null,
                 probeFailed = false,
                 waitingForTap = true,
@@ -744,6 +754,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
         if (keycardChannel === channel) keycardChannel = null
     }
     val verifyOnly = keycardVerifyOnly
+    val family = current.cardSession.selectedFamily
     val started = generation
     update { it.copy(busy = true, error = null) }
     scope.launch {
@@ -762,6 +773,7 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                         listOfNotNull(selected.takeIf { it.model == CardModel.KEYCARD4 }?.key)
                     CardChannelAdapter(channel).use { adapter ->
                         if (verifyOnly) CrossFamilyCardProbe.verifyOtherCard(adapter, satochipRegistered, keycardRegistered)
+                        else if (family != null) CrossFamilyCardProbe.probeSelectedFamily(adapter, satochipRegistered, keycardRegistered, family)
                         else CrossFamilyCardProbe.probeForSigning(adapter, satochipRegistered, keycardRegistered)
                     }
                 }
@@ -794,7 +806,10 @@ internal fun SessionController.handleCrossFamilyTap(channel: CardChannel, token:
                         waitingForTap = false,
                         probeFailed = true,
                         blankGuide = null,
-                        message = identifyFailureMessage(failure),
+                        message = if (family != null && failure is SessionException.CardAppletUnavailable) {
+                            val name = if (family == CardFamily.SATOCHIP) "Satochip" else "Keycard"
+                            "没有找到受支持的 $name Applet。请重新贴卡或返回选择卡型。"
+                        } else identifyFailureMessage(failure),
                     )
                 }
             }

@@ -5,6 +5,7 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AddressMatch
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardModelInfo
@@ -54,7 +55,7 @@ data class BlankCardGuide(
 
 // These are navigation states; Rust remains the authority for seed and wallet validity.
 enum class HostPage {
-    HOME, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS,
+    HOME, CARD_FAMILY, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS,
     KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_SETUP, KEYCARD_CREDENTIALS,
     CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET,
     IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR,
@@ -136,6 +137,7 @@ data class CardSessionUiState(
     val targetAccount: UInt? = null,
     val cardMode: Boolean = false,
     val autoDetect: Boolean = false,
+    val selectedFamily: CardFamily? = null,
     val blankGuide: BlankCardGuide? = null,
     val probeFailed: Boolean = false,
     val message: String? = null,

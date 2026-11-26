@@ -631,6 +631,11 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
     test.runOnMainSync { host.backFromCardActions() }
     ui.click("＋ 添加钱包")
-    ui.click("从硬件签名卡添加，贴卡识别已有钱包或初始化空白卡")
+    ui.click("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
+    ui.seek("选择硬件签名卡")
+    ui.seek("Satochip，协议 0.12 对应 Applet 0.5\n协议 0.16 对应 Applet 0.1")
+    ui.seek("Keycard，Applet 4.0")
+    ui.click("返回")
+    ui.seek("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
     return "PASS: cleanup notice only after a finished initialization, auto-dismiss, fresh card enrollment entry"
 }

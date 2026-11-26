@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.SatochipIdentityStatus
@@ -254,19 +255,21 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
         return
     }
+    val selectedFamily = state.cardSession.selectedFamily
+    val canChooseVersion = selectedFamily == null && !state.savedProfile && !state.cardSession.verifyOnly
     if (state.cardSession.probeFailed && !state.cardSession.waitingForTap) {
         Page(foot = {
             Primary("重新贴卡", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
                 onClick = session::retryCardProbeTap)
-            if (!state.savedProfile && !state.cardSession.verifyOnly) {
+            if (canChooseVersion) {
                 Quiet("手动选择卡型 / 版本", enabled = !state.busy, onClick = session::showCardVersionFallback)
             }
-            Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
+            Ghost(if (selectedFamily == null) "取消" else "返回选择卡型", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
         }) {
             BigMark(Mark.ALERT)
             Title("未能自动识别卡片")
             Sub(state.cardSession.message ?: "未检测到受支持的 Satochip 或 Keycard 芯片应用，请确认卡片放稳后重试。")
-            if (!state.savedProfile && !state.cardSession.verifyOnly) {
+            if (canChooseVersion) {
                 Tiny("如果自动识别持续失败，可点击下方「手动选择卡型 / 版本」指定协议继续。")
             }
         }
@@ -308,7 +311,11 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             val prompt = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。"
             TapWaiting(
                 message = "",
-                title = if (wizard) "贴卡识别" else "贴卡核验",
+                title = when (selectedFamily) {
+                CardFamily.SATOCHIP -> "贴卡识别 Satochip"
+                CardFamily.KEYCARD -> "贴卡识别 Keycard"
+                null -> if (wizard) "贴卡识别" else "贴卡核验"
+            },
                 instruction = prompt,
                 animate = state.foreground && !state.endConfirmation,
             )

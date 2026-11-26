@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import org.oms.signer.R
 import org.oms.signer.SessionAction
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.camera.CameraScanMode
 import org.oms.signer.camera.QrScanPreview
@@ -31,6 +32,36 @@ import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardNfcMessage
 import org.oms.signer.session.cardProtocolLabel
 import org.oms.signer.session.cardSessionLabel
+
+@Composable internal fun EnrollmentCardFamilyPage(
+    state: HostState,
+    session: SessionController,
+    nfc: NfcAvailability,
+    openNfcSettings: () -> Unit,
+) {
+    var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
+    fun select(family: CardFamily) {
+        if (nfc == NfcAvailability.ENABLED) session.selectEnrollmentCardFamily(family)
+        else nfcGuide = nfc
+    }
+    Page {
+        ModeCard(
+            "Satochip",
+            "协议 0.12 对应 Applet 0.5\n协议 0.16 对应 Applet 0.1",
+            enabled = !state.busy,
+            brandResource = R.drawable.brand_satochip,
+            onClick = { select(CardFamily.SATOCHIP) },
+        )
+        ModeCard(
+            "Keycard",
+            "Applet 4.0",
+            enabled = !state.busy,
+            brandResource = R.drawable.brand_keycard,
+            onClick = { select(CardFamily.KEYCARD) },
+        )
+    }
+    nfcGuide?.let { NfcGuideSheet(it, openNfcSettings) { nfcGuide = null } }
+}
 
 @Composable internal fun CardVersionPage(
     state: HostState,

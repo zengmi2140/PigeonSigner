@@ -65,12 +65,13 @@ import org.oms.signer.ui.transaction.SigningScreen
 data class CameraPermission(val granted: Boolean = false, val blocked: Boolean = false)
 
 private val entryPages = setOf(
-    HostPage.HOME,
+    HostPage.HOME, HostPage.CARD_FAMILY,
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
     HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS,
 )
 private val backPages = setOf(
+    HostPage.CARD_FAMILY,
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_SETUP,
     HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
@@ -455,6 +456,7 @@ internal fun SignerApp(
                             else -> when (state.page) {
                                 HostPage.HOME -> Page { }
                                 HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
+                                HostPage.CARD_FAMILY -> EnrollmentCardFamilyPage(state, session, nfcState.availability, openNfcSettings)
                                 HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
                                 HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession, openNfcSettings)
                                 HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability, openNfcSettings)

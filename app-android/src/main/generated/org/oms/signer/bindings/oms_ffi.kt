@@ -1186,6 +1186,8 @@ external fun uniffi_oms_ffi_checksum_constructor_keycardidentityprobe_probe_agai
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_probe_for_signing(
 ): Int
+external fun uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_probe_selected_family(
+): Int
 external fun uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_verify_other_card(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_satochipidentityprobe_probe_against_registry(
@@ -1352,6 +1354,8 @@ external fun uniffi_oms_ffi_fn_clone_crossfamilycardprobe(`handle`: Long,uniffi_
 external fun uniffi_oms_ffi_fn_free_crossfamilycardprobe(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_probe_for_signing(`channel`: Long,`satochipRegistered`: RustBuffer.ByValue,`keycardRegistered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): Long
+external fun uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_probe_selected_family(`channel`: Long,`satochipRegistered`: RustBuffer.ByValue,`keycardRegistered`: RustBuffer.ByValue,`family`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_verify_other_card(`channel`: Long,`satochipRegistered`: RustBuffer.ByValue,`keycardRegistered`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Long
@@ -2634,6 +2638,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_probe_for_signing() != 22671) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_probe_selected_family() != 24675) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_crossfamilycardprobe_verify_other_card() != 5407) {
@@ -7717,6 +7724,21 @@ open class CrossFamilyCardProbe: Disposable, AutoCloseable, CrossFamilyCardProbe
     UniffiLib.uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_probe_for_signing(
 
         FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterSequenceTypeSatochipRegistration.lower(`satochipRegistered`),FfiConverterSequenceByteArray.lower(`keycardRegistered`),_status)
+}
+    )
+    }
+
+
+
+    /**
+     * First-use probe restricted to the applet family selected by the user.
+     */
+    @Throws(SessionException::class) fun `probeSelectedFamily`(`channel`: CardChannelAdapter, `satochipRegistered`: List<SatochipRegistration>, `keycardRegistered`: List<kotlin.ByteArray>, `family`: CardFamily): CrossFamilyCardProbe {
+            return FfiConverterTypeCrossFamilyCardProbe.lift(
+    uniffiRustCallWithError(SessionException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_constructor_crossfamilycardprobe_probe_selected_family(
+
+        FfiConverterTypeCardChannelAdapter.lower(`channel`),FfiConverterSequenceTypeSatochipRegistration.lower(`satochipRegistered`),FfiConverterSequenceByteArray.lower(`keycardRegistered`),FfiConverterTypeCardFamily.lower(`family`),_status)
 }
     )
     }
@@ -14662,6 +14684,43 @@ public object FfiConverterTypeCardCredentialStep: FfiConverterRustBuffer<CardCre
 
 
 
+/**
+ * Applet family selected before first-use wallet enrollment.
+ */
+
+enum class CardFamily {
+
+    SATOCHIP,
+    KEYCARD;
+
+
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCardFamily: FfiConverterRustBuffer<CardFamily> {
+    override fun read(buf: ByteBuffer) = try {
+        CardFamily.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CardFamily) = 4UL
+
+    override fun write(value: CardFamily, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 enum class CardInitCardState {
 
@@ -15531,7 +15590,7 @@ public object FfiConverterTypeCardRandomAvailability: FfiConverterRustBuffer<Car
 
 
 /**
- * High-level readiness returned by cross-family discovery.
+ * Wallet readiness reported by the selected applet.
  */
 
 enum class CardReadiness {

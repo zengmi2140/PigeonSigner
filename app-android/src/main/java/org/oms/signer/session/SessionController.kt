@@ -22,6 +22,7 @@ import org.oms.signer.input.WordPrefix
 import org.oms.signer.input.SecretPassphrase
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.KeycardIdentityProbe
@@ -586,6 +587,15 @@ class SessionController(
      * Satochip 0.12 / 0.16 or Keycard 4.0, detects blank cards for direct initialization, and
      * verifies identity against the unified on-device registry.
      */
+    fun showEnrollmentCardFamilies() {
+        checkOwner()
+        if (available() && state.value.enrollingWallet && state.value.page == HostPage.HOME) {
+            update { it.copy(page = HostPage.CARD_FAMILY) }
+        }
+    }
+
+    fun selectEnrollmentCardFamily(family: CardFamily) = selectEnrollmentCardFamilyImpl(family)
+
     fun beginCardSign(explicitModel: CardModel? = null) = beginCardSignImpl(explicitModel)
 
     /** Retries cross-family probing on the first-tap screen after an auto-detection failure. */
@@ -1126,7 +1136,7 @@ class SessionController(
         internal val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
         internal val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
         internal val offlineEntryPages = setOf(HostPage.HOME,
-            HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
+            HostPage.CARD_FAMILY, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
             HostPage.KEYCARD_DETAIL)
         internal val cardPages = setOf(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,

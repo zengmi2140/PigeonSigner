@@ -81,11 +81,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
     ui.click("＋ 添加钱包")
-    val addCard = "从硬件签名卡添加，贴卡识别已有钱包或初始化空白卡"
-    ui.seek(addCard)
-    if (!test.targetContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC)) {
-        requireDisabled(addCard)
-    }
+    ui.seek("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "从助记词或 SeedQR 添加，核对公开账户后清理助记词") == null)
     ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
     ui.seek("扫描多签配置")

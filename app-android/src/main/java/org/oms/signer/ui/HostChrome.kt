@@ -99,6 +99,7 @@ internal data class WorkbenchChrome(
 
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
     HostPage.CARD_IDENTIFY -> "识别卡片"
+    HostPage.CARD_FAMILY -> "选择硬件签名卡"
     HostPage.CARD_VERSION -> "选择卡片型号"
     HostPage.CARD_ACTIONS -> "卡片工具"
     HostPage.KEYCARD_REGISTRY -> "我的卡片"

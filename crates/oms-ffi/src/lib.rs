@@ -27,7 +27,8 @@ pub use card_credentials::{
 };
 pub use card_family::keycard::{KeycardIdentityProbe, KeycardIdentityStatus};
 pub use card_family::probe::{
-    CardManagementIdentification, CardReadiness, CrossFamilyCardProbe, identify_card_for_management,
+    CardFamily, CardManagementIdentification, CardReadiness, CrossFamilyCardProbe,
+    identify_card_for_management,
 };
 pub use card_family::satochip::{
     SatochipIdentityProbe, SatochipIdentityStatus, SatochipRegistration,

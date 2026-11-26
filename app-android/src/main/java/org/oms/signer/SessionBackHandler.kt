@@ -14,7 +14,7 @@ internal fun handleSessionBackPress(session: SessionController, onFinish: () -> 
         return
     }
     when (state.page) {
-        HostPage.HOME -> onFinish()
+        HostPage.HOME, HostPage.CARD_FAMILY -> onFinish()
         HostPage.CARD_IDENTIFY -> session.cancelCardIdentify()
         HostPage.CARD_VERSION -> session.leaveCardVersions()
         HostPage.CARD_ACTIONS -> session.backFromCardActions()

@@ -280,7 +280,8 @@ internal fun SessionController.showCardVersionFallbackImpl() {
     val current = state.value
     val fromIdentify = current.page == HostPage.CARD_IDENTIFY &&
         current.cardIdentify?.identified == null && current.cardIdentify?.notice != null
-    val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardSession.probeFailed && !current.cardSession.waitingForTap
+    val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardSession.probeFailed &&
+        !current.cardSession.waitingForTap && current.cardSession.selectedFamily == null
     if (!available() || (!fromIdentify && !fromProbe)) return
     if (fromProbe) manualFallbackAction = CardEntryAction.SIGN
     cardAttemptGate.invalidate()

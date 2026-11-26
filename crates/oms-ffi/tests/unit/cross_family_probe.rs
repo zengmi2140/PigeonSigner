@@ -364,3 +364,56 @@ fn signing_probe_rejects_invalid_registry_keys_before_any_apdu_and_requires_keyc
     );
     assert_eq!(traffic.lock().unwrap().closes, 1);
 }
+
+#[test]
+fn enrollment_selects_only_the_requested_applet() {
+    let satochip_select = unhex("00a40400085361746f43686970");
+    let keycard_select = unhex("00a4040009a0000008040001010100");
+    let keycard_ident_select = unhex("00a4040009a0000008040001040100");
+
+    let (card, traffic) = channel(vec![with_sw(status_016_blank(), 0x9000)]);
+    let probe = CrossFamilyCardProbe::probe_selected_family(
+        card,
+        vec![],
+        vec![],
+        crate::CardFamily::Satochip,
+    )
+    .expect("selected Satochip");
+    assert_eq!(probe.model(), CardModel::SatochipV0_16);
+    assert_eq!(probe.readiness(), CardReadiness::Uninitialized);
+    assert_eq!(traffic.lock().unwrap().commands, [satochip_select.clone()]);
+    assert_eq!(traffic.lock().unwrap().closes, 1);
+
+    let (card, traffic) = channel(vec![unhex("6985"), unhex("6985"), unhex("9000")]);
+    let probe = CrossFamilyCardProbe::probe_selected_family(
+        card,
+        vec![],
+        vec![],
+        crate::CardFamily::Keycard,
+    )
+    .expect("selected Keycard");
+    assert_eq!(probe.model(), CardModel::Keycard4);
+    assert_eq!(probe.readiness(), CardReadiness::Uninitialized);
+    assert_eq!(
+        traffic.lock().unwrap().commands,
+        [
+            keycard_select.clone(),
+            keycard_select.clone(),
+            keycard_ident_select
+        ]
+    );
+    assert_eq!(traffic.lock().unwrap().closes, 1);
+
+    for (family, select) in [
+        (crate::CardFamily::Satochip, satochip_select),
+        (crate::CardFamily::Keycard, keycard_select),
+    ] {
+        let (card, traffic) = channel(vec![unhex("6a82")]);
+        assert_eq!(
+            CrossFamilyCardProbe::probe_selected_family(card, vec![], vec![], family).err(),
+            Some(SessionError::CardAppletUnavailable)
+        );
+        assert_eq!(traffic.lock().unwrap().commands, [select]);
+        assert_eq!(traffic.lock().unwrap().closes, 1);
+    }
+}

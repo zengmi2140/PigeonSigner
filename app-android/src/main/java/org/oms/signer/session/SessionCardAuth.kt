@@ -456,6 +456,7 @@ internal fun SessionController.cancelCardIdentityFlowImpl() {
     if ((current.page !in SessionController.cardPages && !awaitingAccount) || accountCancelPending) return
     val cancelPage = when {
         keycardVerifyOnly -> keycardVerifyReturn
+        cs.selectedFamily != null -> HostPage.CARD_FAMILY
         cs.autoDetect || keycardVerifyReturn == HostPage.HOME -> HostPage.HOME
         else -> HostPage.CARD_ACTIONS
     }
@@ -685,7 +686,11 @@ internal fun SessionController.onCardAttemptCancelledImpl() {
                     satochipIdentityStatus = null,
                     canAcceptRisk = false,
                     probeFailed = autoDetect,
-                    message = if (autoDetect) "贴卡未完成，请重新贴卡或手动选择卡型。" else "贴卡未完成，请返回后重试。",
+                    message = when {
+                        cs.selectedFamily != null -> "贴卡未完成，请重新贴卡或返回选择卡型。"
+                        autoDetect -> "贴卡未完成，请重新贴卡或手动选择卡型。"
+                        else -> "贴卡未完成，请返回后重试。"
+                    },
                 ),
                 busy = false,
             )

@@ -352,17 +352,11 @@ internal fun WalletWorkbench(
                     Sub("添加到本机的钱包仅保存公开账户信息，日常扫码审单无需贴卡。")
                     ModeCard(
                         "从硬件签名卡添加",
-                        if (nfcAvailability == NfcAvailability.ENABLED) "贴卡识别已有钱包或初始化空白卡"
-                        else if (nfcAvailability == NfcAvailability.DISABLED) "需要开启手机 NFC 后贴卡识别"
-                        else "当前手机没有 NFC 硬件",
+                        "选择 Satochip 或 Keycard 后贴卡",
                         enabled = true,
                         appIcon = IconKind.CARD,
                     ) {
-                        if (nfcAvailability != NfcAvailability.ENABLED) {
-                            nfcGuideTarget = nfcAvailability
-                        } else {
-                            start(SessionAction.ADD_CARD, homeNetwork, null)
-                        }
+                        start(SessionAction.ADD_CARD, homeNetwork, null)
                     }
                     ModeCard(
                         "扫码导入多签配置",
@@ -488,9 +482,8 @@ internal fun WalletWorkbench(
                     }
                     Page(foot = {
                         if (matches.isEmpty()) {
-                            Primary("贴硬件卡片核对账户", enabled = nfcAvailable && atEnd) {
+                            Primary("选择硬件签名卡并核对账户", enabled = atEnd) {
                                 start(SessionAction.ADD_CARD, network, imported.descriptor)
-                                page = landing
                             }
                         } else if (matches.size == 1) {
                             val profile = matches.single()

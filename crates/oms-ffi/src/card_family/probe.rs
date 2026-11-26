@@ -15,7 +15,14 @@ use super::keycard::{self, KeycardIdentityProbe};
 use super::satochip::{self, SatochipIdentityProbe, SatochipRegistration};
 use crate::{CardChannelAdapter, CardInitCardState, CardModel, KeycardCardState, SessionError};
 
-/// High-level readiness returned by cross-family discovery.
+/// Applet family selected before first-use wallet enrollment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CardFamily {
+    Satochip,
+    Keycard,
+}
+
+/// Wallet readiness reported by the selected applet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CardReadiness {
     /// Card has an initialized wallet and can proceed to signing / account reading.
@@ -95,7 +102,24 @@ impl CrossFamilyCardProbe {
         satochip_registered: Vec<SatochipRegistration>,
         keycard_registered: Vec<Vec<u8>>,
     ) -> Result<Arc<Self>, SessionError> {
-        Self::probe_inner(channel, satochip_registered, keycard_registered, true)
+        Self::probe_inner(channel, satochip_registered, keycard_registered, true, None)
+    }
+
+    /// First-use probe restricted to the applet family selected by the user.
+    #[uniffi::constructor]
+    pub fn probe_selected_family(
+        channel: Arc<CardChannelAdapter>,
+        satochip_registered: Vec<SatochipRegistration>,
+        keycard_registered: Vec<Vec<u8>>,
+        family: CardFamily,
+    ) -> Result<Arc<Self>, SessionError> {
+        Self::probe_inner(
+            channel,
+            satochip_registered,
+            keycard_registered,
+            true,
+            Some(family),
+        )
     }
 
     /// Read-only cross-family identity probe for "核验其他卡". Never opens PIN input.
@@ -105,7 +129,13 @@ impl CrossFamilyCardProbe {
         satochip_registered: Vec<SatochipRegistration>,
         keycard_registered: Vec<Vec<u8>>,
     ) -> Result<Arc<Self>, SessionError> {
-        Self::probe_inner(channel, satochip_registered, keycard_registered, false)
+        Self::probe_inner(
+            channel,
+            satochip_registered,
+            keycard_registered,
+            false,
+            None,
+        )
     }
 
     pub fn model(&self) -> CardModel {
@@ -156,10 +186,15 @@ impl CrossFamilyCardProbe {
         satochip_registered: Vec<SatochipRegistration>,
         keycard_registered: Vec<Vec<u8>>,
         authorizable: bool,
+        family: Option<CardFamily>,
     ) -> Result<Arc<Self>, SessionError> {
         let result = (|| {
             let satochip_pairs = satochip::parse_registered_entries(satochip_registered)?;
             let keycard_keys = KeycardIdentityProbe::parse_registered_keys(&keycard_registered)?;
+
+            if family == Some(CardFamily::Keycard) {
+                return probe_keycard_on_open_channel(channel.clone(), &keycard_keys, authorizable);
+            }
 
             match oms_signer_satochip::probe_open_channel(channel.as_ref(), &satochip_pairs) {
                 Ok(SatochipAutoProbe::Ready(outcome)) => {
@@ -193,7 +228,7 @@ impl CrossFamilyCardProbe {
                         keycard_probe: Mutex::new(None),
                     }))
                 }
-                Err(SatochipError::AppletUnavailable) => {
+                Err(SatochipError::AppletUnavailable) if family.is_none() => {
                     probe_keycard_on_open_channel(channel.clone(), &keycard_keys, authorizable)
                 }
                 Err(error) => Err(satochip::map_card_error(error)),

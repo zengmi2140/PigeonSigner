@@ -8,6 +8,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.AccountType
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIdentityStatus
 import org.oms.signer.bindings.SatochipIdentityProbe
@@ -746,7 +747,22 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     val blankSatoHost = SessionController(true, dispatcher, {}, keycardRegistry = reg,
         keycardPendingReset = MemoryPendingReset())
     blankSatoHost.configureEnrollment(enroll = true, temporary = false, policy = null)
-    blankSatoHost.beginCardSign()
+    blankSatoHost.showEnrollmentCardFamilies()
+    check(blankSatoHost.state.value.page == HostPage.CARD_FAMILY &&
+        !blankSatoHost.state.value.cardSession.waitingForTap)
+    blankSatoHost.selectEnrollmentCardFamily(CardFamily.KEYCARD)
+    val wrongFamilyTap = blankSatoHost.state.value.cardSession.attemptToken
+    blankSatoHost.authorizeCardFirstUse(SatochipSelectChannel(byteArrayOf(0x6a, 0x82.toByte())), wrongFamilyTap)
+    idle(blankSatoHost)
+    check(blankSatoHost.state.value.cardSession.probeFailed)
+    blankSatoHost.showCardVersionFallback()
+    check(blankSatoHost.state.value.page == HostPage.CARD_FIRST_TAP)
+    blankSatoHost.retryCardProbeTap()
+    check(blankSatoHost.state.value.cardSession.selectedFamily == CardFamily.KEYCARD)
+    blankSatoHost.cancelCardIdentityFlow()
+    check(blankSatoHost.state.value.page == HostPage.CARD_FAMILY &&
+        blankSatoHost.state.value.cardSession.selectedFamily == null)
+    blankSatoHost.selectEnrollmentCardFamily(CardFamily.SATOCHIP)
     check(blankSatoHost.state.value.page == HostPage.CARD_FIRST_TAP &&
         blankSatoHost.state.value.cardSession.autoDetect && blankSatoHost.state.value.cardSession.waitingForTap)
     fun blankSatochip012Channel() = object : CardChannel {
@@ -786,17 +802,16 @@ private suspend fun identifyEntryChecks(dispatcher: CoroutineDispatcher) {
     val blankKcHost = SessionController(true, dispatcher, {}, keycardRegistry = kcReg,
         keycardSetupJournal = kcSetupJournal, keycardPendingReset = MemoryPendingReset())
     blankKcHost.configureEnrollment(enroll = true, temporary = false, policy = null)
-    blankKcHost.beginCardSign()
+    blankKcHost.showEnrollmentCardFamilies()
+    blankKcHost.selectEnrollmentCardFamily(CardFamily.KEYCARD)
     fun blankKeycardChannel(): CardChannel {
         var selectCount = 0
         return object : CardChannel {
             override fun transmit(apdu: ByteArray): ByteArray {
                 selectCount++
                 return when (selectCount) {
-                    1 -> byteArrayOf(0x6a, 0x82.toByte()) // Satochip SELECT -> absent
-                    2 -> byteArrayOf(0x69, 0x85.toByte()) // Keycard main SELECT -> no identity
-                    3 -> byteArrayOf(0x69, 0x85.toByte()) // identify_presence main SELECT
-                    4 -> byteArrayOf(0x90.toByte(), 0x00) // identify_presence IdentApplet -> empty
+                    1, 2 -> byteArrayOf(0x69, 0x85.toByte()) // Keycard main SELECT -> no identity
+                    3 -> byteArrayOf(0x90.toByte(), 0x00) // identify_presence IdentApplet -> empty
                     else -> byteArrayOf(0x6d, 0x00)
                 }
             }
