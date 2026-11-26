@@ -204,9 +204,23 @@ fn keycard_ident_response(select: &[u8]) -> Vec<u8> {
     response
 }
 
+fn keycard_identity(select: &[u8]) -> Vec<u8> {
+    let cert = &select[select.len() - 2 - 98..select.len() - 2];
+    cert[..33].to_vec()
+}
+
+#[test]
+fn keycard_reset_requires_bound_identity_constructor() {
+    assert!(matches!(
+        CardResetSession::new_for_model(crate::CardModel::Keycard4),
+        Err(CardResetError::UnsupportedVersion)
+    ));
+}
+
 #[test]
 fn keycard_reset_dispatch_reports_its_own_profile() {
-    let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
+    let select = keycard_select_response("initialized_applet_4_0");
+    let session = CardResetSession::new_for_keycard(keycard_identity(&select)).expect("keycard");
     let progress = session.progress().unwrap();
     assert_eq!(progress.model, Some(crate::CardModel::Keycard4));
     assert_eq!(progress.total_steps, 1);
@@ -217,7 +231,8 @@ fn keycard_reset_dispatch_reports_its_own_profile() {
 
 #[test]
 fn keycard_inspect_without_identity_is_refused_before_any_write() {
-    let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
+    let select = keycard_select_response("initialized_applet_4_0");
+    let session = CardResetSession::new_for_keycard(keycard_identity(&select)).expect("keycard");
     let (channel, calls) = channel(vec![vec![0x69, 0x85], vec![0x90, 0]]);
     assert_eq!(
         session.inspect(channel, vec![1, 2, 3, 4]),
@@ -236,7 +251,8 @@ fn keycard_inspect_without_identity_is_refused_before_any_write() {
 
 #[test]
 fn keycard_inspect_reads_the_configured_state_and_keeps_the_target() {
-    let session = CardResetSession::new_for_model(crate::CardModel::Keycard4).expect("keycard");
+    let select = keycard_select_response("initialized_applet_4_0");
+    let session = CardResetSession::new_for_keycard(keycard_identity(&select)).expect("keycard");
     let select = keycard_select_response("initialized_applet_4_0");
     let (first, first_calls) = channel(vec![select.clone(), keycard_ident_response(&select)]);
     let progress = session.inspect(first, vec![1, 2, 3, 4]).unwrap();

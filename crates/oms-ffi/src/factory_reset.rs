@@ -172,7 +172,7 @@ impl CardResetSession {
     #[uniffi::constructor]
     pub fn new_for_model(model: CardModel) -> Result<Arc<Self>, CardResetError> {
         let backend = match model {
-            CardModel::Keycard4 => ResetBackend::Keycard(ResetSession::new()),
+            CardModel::Keycard4 => return Err(CardResetError::UnsupportedVersion),
             CardModel::SatochipV0_12 | CardModel::SatochipV0_16 => {
                 let profile =
                     backend_profile(model).map_err(|_| CardResetError::UnsupportedVersion)?;
