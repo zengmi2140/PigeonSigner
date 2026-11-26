@@ -30,8 +30,8 @@ pub enum GenerationError {
     BackupIncomplete,
     #[error("backup words must be entered in order")]
     BackupOutOfOrder,
-    #[error("backup word at position {position} does not match")]
-    BackupMismatch { position: usize },
+    #[error("backup does not match the generated mnemonic")]
+    BackupMismatch,
     #[error("backup has not been verified")]
     BackupNotVerified,
     #[error("passphrase entries differ")]
@@ -155,9 +155,7 @@ impl GeneratedMnemonic {
             return Err(GenerationError::InvalidWordIndex);
         }
         if self.verified {
-            self.verification.zeroize();
-            self.entered = 0;
-            self.verified = false;
+            self.clear_verification();
         }
         let earlier = (1u32 << position) - 1;
         if self.entered & earlier != earlier {
@@ -165,26 +163,30 @@ impl GeneratedMnemonic {
         }
         self.verification[position] = index;
         self.entered |= 1 << position;
-        self.verified = false;
         Ok(())
     }
 
-    /// Require all words and identify the first mismatch by zero-based position.
+    /// Discards the current attempt and any approval, retaining the generated mnemonic.
+    pub fn reset_verification(&mut self) -> Result<(), GenerationError> {
+        self.require_active()?;
+        self.clear_verification();
+        Ok(())
+    }
+
+    /// Compares a complete attempt and clears its answers once the comparison ends.
     pub fn verify_backup(&mut self) -> Result<(), GenerationError> {
         self.require_active()?;
-        self.verified = false;
+        if self.verified {
+            return Ok(());
+        }
         if self.entered != (1u32 << self.words.len()) - 1 {
             return Err(GenerationError::BackupIncomplete);
         }
-        let mismatch = on_secret_thread(|| {
-            self.words
-                .as_slice()
-                .iter()
-                .zip(self.verification.iter())
-                .position(|(expected, actual)| expected != actual)
-        })?;
-        if let Some(position) = mismatch {
-            return Err(GenerationError::BackupMismatch { position });
+        let matches =
+            on_secret_thread(|| self.words.as_slice() == &self.verification[..self.words.len()]);
+        self.clear_verification();
+        if !matches? {
+            return Err(GenerationError::BackupMismatch);
         }
         self.verified = true;
         Ok(())
@@ -221,11 +223,15 @@ impl GeneratedMnemonic {
         }
     }
 
-    fn end(&mut self) {
-        self.words.clear();
+    fn clear_verification(&mut self) {
         self.verification.zeroize();
         self.entered = 0;
         self.verified = false;
+    }
+
+    fn end(&mut self) {
+        self.words.clear();
+        self.clear_verification();
         self.ended = true;
     }
 

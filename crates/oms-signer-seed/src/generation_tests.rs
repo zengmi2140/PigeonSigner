@@ -251,8 +251,8 @@ fn generated_backup_without_passphrase_matches_bip84() {
 }
 
 #[test]
-fn reentry_requires_every_word_and_reports_first_mismatch() {
-    let mut draft = GeneratedMnemonic::from_entropy_for_test(&[0x7f; 16]).expect("draft");
+fn mismatched_backup_requires_full_reentry_and_wipes_answers() {
+    let mut draft = GeneratedMnemonic::from_entropy_for_test(&[0x7f; 32]).expect("draft");
     let path = DerivationPath::from_str("m/84h/1h/0h").expect("path");
     assert_eq!(
         draft.verify_backup(),
@@ -274,31 +274,22 @@ fn reentry_requires_every_word_and_reports_first_mismatch() {
     for position in 0..draft.word_count() {
         let word = draft.word_at(position).expect("word");
         draft
-            .set_verification_word(
-                position,
-                if position == 4 || position == 7 {
-                    word ^ 1
-                } else {
-                    word
-                },
-            )
+            .set_verification_word(position, if position == 4 { word ^ 1 } else { word })
             .expect("entry");
     }
+    assert_eq!(draft.verify_backup(), Err(GenerationError::BackupMismatch));
+    assert_eq!(
+        draft.set_verification_word(4, draft.word_at(4).expect("word")),
+        Err(GenerationError::BackupOutOfOrder)
+    );
     assert_eq!(
         draft.verify_backup(),
-        Err(GenerationError::BackupMismatch { position: 4 })
+        Err(GenerationError::BackupIncomplete)
     );
-    draft
-        .set_verification_word(4, draft.word_at(4).expect("word"))
-        .expect("correction");
-    assert_eq!(
-        draft.verify_backup(),
-        Err(GenerationError::BackupMismatch { position: 7 })
-    );
-    draft
-        .set_verification_word(7, draft.word_at(7).expect("word"))
-        .expect("correction");
-    draft.verify_backup().expect("verified");
+    assert!(draft.verification.iter().all(|word| *word == 0));
+    confirm(&mut draft);
+    assert!(draft.verification.iter().all(|word| *word == 0));
+    assert_eq!(draft.verify_backup(), Ok(()));
     draft
         .set_verification_word(0, draft.word_at(0).expect("word"))
         .expect("edit invalidates");

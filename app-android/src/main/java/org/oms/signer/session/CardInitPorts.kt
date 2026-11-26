@@ -87,6 +87,7 @@ internal interface CardInitGenerationPort : AutoCloseable {
     fun regenerate(wordCount: Int)
     fun wordAt(position: Int): Int
     fun setVerificationWord(position: Int, index: Int)
+    fun resetVerification()
     fun verifyBackup()
     fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort
     fun finishWithPassphrase(
@@ -250,6 +251,7 @@ internal class FfiGeneration(private val inner: CardInitGeneration, private val 
     override fun regenerate(wordCount: Int) = inner.regenerate(wordCount.toUInt())
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun setVerificationWord(position: Int, index: Int) = inner.setVerificationWord(position.toUInt(), index.toUShort())
+    override fun resetVerification() = inner.resetVerification()
     override fun verifyBackup() = inner.verifyBackup()
     override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort =
         FfiMaterial(inner.finishWithoutPassphrase(network, account), trusted)

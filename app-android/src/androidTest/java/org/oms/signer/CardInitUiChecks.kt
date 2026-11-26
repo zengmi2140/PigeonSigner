@@ -135,18 +135,22 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
             }
         } finally { input.close() }
     }
-    override fun regenerate(wordCount: Int) { count = wordCount; verified = 0; entered.fill(-1) }
+    override fun regenerate(wordCount: Int) { count = wordCount; resetVerification() }
     override fun wordAt(position: Int) = checkNotNull(fixtures[count]).getOrElse(position) { -1 }
     override fun setVerificationWord(position: Int, index: Int) {
         if (!allowWrong) check(index == wordAt(position))
         entered[position] = index
         verified = position + 1
     }
+    override fun resetVerification() {
+        verified = 0
+        entered.fill(-1)
+    }
     override fun verifyBackup() {
         check(verified == count)
-        for (position in 0 until count) if (entered[position] != wordAt(position)) {
-            throw org.oms.signer.bindings.CardInitException.BackupMismatch(position.toUInt())
-        }
+        val matches = (0 until count).all { entered[it] == wordAt(it) }
+        resetVerification()
+        if (!matches) throw org.oms.signer.bindings.CardInitException.BackupMismatch()
     }
     override fun finishWithoutPassphrase(
         network: org.oms.signer.bindings.AppNetwork,

@@ -176,6 +176,9 @@ impl CardInitGeneration {
         let position = usize::try_from(position).map_err(|_| CardInitError::InvalidPosition)?;
         self.with_mnemonic(|mnemonic| mnemonic.set_verification_word(position, index))
     }
+    pub fn reset_verification(&self) -> Result<(), CardInitError> {
+        self.with_mnemonic(GeneratedMnemonic::reset_verification)
+    }
     pub fn verify_backup(&self) -> Result<(), CardInitError> {
         self.with_mnemonic(GeneratedMnemonic::verify_backup)
     }

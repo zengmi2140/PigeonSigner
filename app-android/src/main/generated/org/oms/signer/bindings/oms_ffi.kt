@@ -990,6 +990,8 @@ external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed(
 ): Int
+external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_reset_verification(
+): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_verify_backup(
@@ -1586,6 +1588,8 @@ external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish_without_passphra
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(`ptr`: Long,`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_mixed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
+): Unit
+external fun uniffi_oms_ffi_fn_method_cardinitgeneration_reset_verification(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_set_verification_word(`ptr`: Long,`position`: Int,`index`: Short,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -2336,6 +2340,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed() != 51456) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_reset_verification() != 1628) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_set_verification_word() != 10361) {
@@ -4755,6 +4762,8 @@ public interface CardInitGenerationInterface {
      */
     fun `regenerateMixed`()
 
+    fun `resetVerification`()
+
     fun `setVerificationWord`(`position`: kotlin.UInt, `index`: kotlin.UShort)
 
     fun `verifyBackup`()
@@ -4935,6 +4944,19 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
     callWithHandle {
     uniffiRustCallWithError(CardInitException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_mixed(
+        it,
+        _status)
+}
+    }
+
+
+
+
+    @Throws(CardInitException::class)override fun `resetVerification`()
+        =
+    callWithHandle {
+    uniffiRustCallWithError(CardInitException) { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_reset_verification(
         it,
         _status)
 }
@@ -14788,11 +14810,9 @@ sealed class CardInitException: kotlin.Exception() {
     }
 
     class BackupMismatch(
-
-        val `position`: kotlin.UInt
         ) : CardInitException() {
         override val message
-            get() = "position=${ `position` }"
+            get() = ""
     }
 
     class BackupNotVerified(
@@ -14960,9 +14980,7 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
             16 -> CardInitException.InvalidPosition()
             17 -> CardInitException.BackupIncomplete()
             18 -> CardInitException.BackupOutOfOrder()
-            19 -> CardInitException.BackupMismatch(
-                FfiConverterUInt.read(buf),
-                )
+            19 -> CardInitException.BackupMismatch()
             20 -> CardInitException.BackupNotVerified()
             21 -> CardInitException.InvalidAccount()
             22 -> CardInitException.InvalidPin()
@@ -15067,7 +15085,6 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
             is CardInitException.BackupMismatch -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
                 4UL
-                + FfiConverterUInt.allocationSize(value.`position`)
             )
             is CardInitException.BackupNotVerified -> (
                 // Add the size for the Int that specifies the variant plus the size needed for all fields
@@ -15233,7 +15250,6 @@ public object FfiConverterTypeCardInitError : FfiConverterRustBuffer<CardInitExc
             }
             is CardInitException.BackupMismatch -> {
                 buf.putInt(19)
-                FfiConverterUInt.write(value.`position`, buf)
                 Unit
             }
             is CardInitException.BackupNotVerified -> {

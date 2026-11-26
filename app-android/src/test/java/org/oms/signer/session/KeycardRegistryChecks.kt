@@ -345,6 +345,7 @@ private class EntropyTestGeneration : CardInitGenerationPort {
     override fun regenerate(wordCount: Int) = Unit
     override fun wordAt(position: Int) = position
     override fun setVerificationWord(position: Int, index: Int) = Unit
+    override fun resetVerification() = Unit
     override fun verifyBackup() = Unit
     override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort = error("not used")
     override fun finishWithPassphrase(

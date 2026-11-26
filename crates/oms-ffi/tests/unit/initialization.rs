@@ -357,17 +357,39 @@ fn generated_entry_requires_full_reentry_and_a_confirmed_new_pin() {
     }
     assert_eq!(
         generation.verify_backup(),
-        Err(CardInitError::BackupMismatch { position: 4 })
+        Err(CardInitError::BackupMismatch)
     );
-    generation
-        .set_verification_word(0, words[0])
-        .expect("restart reentry");
-    for (position, word) in words.iter().enumerate().skip(1) {
+    assert_eq!(
+        generation.set_verification_word(4, words[4]),
+        Err(CardInitError::BackupOutOfOrder)
+    );
+    assert_eq!(
+        generation.verify_backup(),
+        Err(CardInitError::BackupIncomplete)
+    );
+    for (position, word) in words.iter().enumerate() {
         generation
             .set_verification_word(position as u32, *word)
             .expect("reentry");
     }
     generation.verify_backup().expect("verified");
+    generation.reset_verification().expect("restart reentry");
+    assert_eq!(
+        generation
+            .finish_without_passphrase(AppNetwork::Signet, 0)
+            .err(),
+        Some(CardInitError::BackupNotVerified)
+    );
+    assert_eq!(
+        generation.verify_backup(),
+        Err(CardInitError::BackupIncomplete)
+    );
+    for (position, word) in words.iter().enumerate() {
+        generation
+            .set_verification_word(position as u32, *word)
+            .expect("reentry");
+    }
+    generation.verify_backup().expect("verified again");
     let first = crate::PassphraseInput::new();
     first.append_scalar('a' as u32).unwrap();
     let first_rev = first.begin_review().unwrap();

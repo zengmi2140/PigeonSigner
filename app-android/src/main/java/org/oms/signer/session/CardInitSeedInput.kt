@@ -14,6 +14,7 @@ internal fun CardInitFlow.startDisplayImpl() {
     val count = view.wordCount
     clearShownWords()
     launch(work = {
+        current.resetVerification()
         val bytes = ByteArray(count * 2)
         try {
             for (position in 0 until count) {
@@ -39,7 +40,7 @@ internal fun CardInitFlow.startDisplayImpl() {
 
 internal fun CardInitFlow.nextWordImpl() {
     if (!ready(CardInitStage.SHOW_WORD)) return
-    startReentry()
+    showReentry()
 }
 
 internal fun CardInitFlow.restartVerificationImpl() {
@@ -52,7 +53,15 @@ internal fun CardInitFlow.previousWordImpl() {
     returnToSource()
 }
 
-internal fun CardInitFlow.startReentry(notice: CardInitNotice? = null) {
+internal fun CardInitFlow.startReentry() {
+    val current = generation ?: return
+    closePrefix()
+    launch(work = current::resetVerification) { result ->
+        result.onSuccess { showReentry() }.onFailure(::stop)
+    }
+}
+
+private fun CardInitFlow.showReentry(notice: CardInitNotice? = null) {
     clearShownWords()
     closePrefix()
     prefix = WordPrefix(dictionary)
@@ -102,7 +111,7 @@ private fun CardInitFlow.selectReentry(index: Int) {
             } else publish(view.copy(position = position + 1, notice = null))
         }.onFailure { failure ->
             if (failure is CardInitException.BackupMismatch) {
-                startReentry(CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
+                showReentry(CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
             } else stop(failure)
         }
     }

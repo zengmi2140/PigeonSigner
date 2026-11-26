@@ -59,6 +59,7 @@ private open class Handle : AutoCloseable {
 
 private class FakeGeneration(var count: Int, private val expectedNetwork: AppNetwork) : Handle(), CardInitGenerationPort {
     var regenerations = 0
+    var verificationResets = 0
     var words = wordsFor(count, 0)
     val entered = IntArray(24) { -1 }
     val passphrases = mutableListOf<ByteArray>()
@@ -73,8 +74,14 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
     }
     override fun wordAt(position: Int) = words[position]
     override fun setVerificationWord(position: Int, index: Int) { entered[position] = index }
+    override fun resetVerification() {
+        verificationResets++
+        entered.fill(-1)
+    }
     override fun verifyBackup() {
-        for (position in 0 until count) if (entered[position] != words[position]) throw CardInitException.BackupMismatch(position.toUInt())
+        val matches = (0 until count).all { entered[it] == words[it] }
+        entered.fill(-1)
+        if (!matches) throw CardInitException.BackupMismatch()
     }
     override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
         passphrases += ByteArray(0)
@@ -495,6 +502,7 @@ private fun regenerationInvalidatesReentry(words: List<String>) {
     rig.generateAndVerify()
     val old = rig.generation()
     check(rig.flow.back())
+    rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.previousWord(); rig.host.drain()
     check(rig.view.stage == CardInitStage.SOURCE && old.erased && rig.flow.displayedWord(0) == -1)
@@ -1356,21 +1364,25 @@ private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<Str
             val shown = field.get(flow) as ByteArray
             check(flow.current.stage == CardInitStage.SHOW_WORD && flow.current.reviewing)
             check((0 until count).all { flow.displayedWord(it) == expected[it] }) { "a review must show the generated words" }
+            check(generation.entered.all { it == -1 }) { "a review must discard the previous answers before displaying the words" }
             flow.nextWord(); host.drain()
             check(shown.all { it == 0.toByte() }) { "the display buffer must be erased when leaving the review" }
             check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0 && flow.current.prefixLength == 0)
         }
-        // 「重新核对」 drops the typed prefix and starts again at the first word.
-        flow.typeLetter(words[expected[0]][0]); flow.typeLetter(words[expected[0]][1])
+        // 「重新核对」 clears both the typed prefix and the submitted answer.
+        enterWord(flow, host, words, expected[0])
+        flow.typeLetter(words[expected[1]][0]); flow.typeLetter(words[expected[1]][1])
         check(flow.current.prefixLength == 2)
         val revision = flow.current.inputRevision
-        flow.restartVerification()
+        flow.restartVerification(); host.drain()
         check(flow.current.stage == CardInitStage.REENTER && flow.current.prefixLength == 0 &&
             flow.current.position == 0 && flow.current.inputRevision == revision + 1 && flow.current.notice == null)
+        check(generation.entered.all { it == -1 })
         // A wrong last word fails without naming it, and the words stay available.
         for (position in 0 until count - 1) enterWord(flow, host, words, expected[position])
         enterWord(flow, host, words, (expected[count - 1] + 1) % 2048)
         check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0)
+        check(generation.entered.all { it == -1 })
         val notice = checkNotNull(flow.current.notice)
         check(notice.problem == CardInitProblem.BACKUP_MISMATCH)
         val message = cardInitNoticeMessage(notice)
@@ -1383,14 +1395,19 @@ private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<Str
         // A partial attempt cannot pass, and a wrong word anywhere in the new attempt fails.
         for (position in 0 until count - 1) enterWord(flow, host, words, expected[position])
         check(flow.current.stage == CardInitStage.REENTER && flow.current.position == count - 1)
-        flow.restartVerification()
+        flow.restartVerification(); host.drain()
         for (position in 0 until 5) enterWord(flow, host, words, expected[position])
         enterWord(flow, host, words, (expected[5] + 1) % 2048)
         for (position in 6 until count) enterWord(flow, host, words, expected[position])
         check(flow.current.notice?.problem == CardInitProblem.BACKUP_MISMATCH) { "the new attempt must be compared in full" }
-        flow.restartVerification()
+        flow.restartVerification(); host.drain()
         for (position in 0 until count) enterWord(flow, host, words, expected[position])
         check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE) { "only a full ordered re-entry continues" }
+        check(generation.entered.all { it == -1 })
+        val resets = generation.verificationResets
+        check(flow.back()); host.drain()
+        check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0)
+        check(generation.verificationResets == resets + 1) { "returning from passphrase selection must revoke backup approval" }
     } finally { expected.fill(0) }
 }
 
