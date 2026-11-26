@@ -160,14 +160,14 @@ impl WalletSession {
     pub fn has_card_session_pin(&self) -> Result<bool, SessionError> {
         let guard = self.lock()?;
         let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
-        Ok(state.backend.card()?.has_session_pin())
+        Ok(state.backend.has_session_pin())
     }
 
     /// Erases the session PIN, e.g. when the app leaves the foreground.
     pub fn forget_card_session_pin(&self) {
         let backend = {
             let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            guard.as_ref().and_then(|state| state.backend.card().ok())
+            guard.as_ref().map(|state| Arc::clone(&state.backend))
         };
         if let Some(backend) = backend {
             backend.forget_pin();
@@ -213,7 +213,7 @@ impl WalletSession {
             if state.running {
                 return Err(SessionError::Busy);
             }
-            let backend = state.backend.card()?;
+            let backend = Arc::clone(&state.backend);
             let (generation, previous) = backend.begin_authorization()?;
             backend
                 .track_pending_channel(generation, Arc::clone(&channel))
@@ -263,7 +263,7 @@ impl WalletSession {
             let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
             if !state.running
                 || self.revision.load(Ordering::SeqCst) != revision
-                || !Arc::ptr_eq(&state.backend.card()?, &backend)
+                || !Arc::ptr_eq(&state.backend, &backend)
                 || !backend.is_generation_current(generation)
             {
                 return Err(SessionError::InvalidState);
@@ -289,10 +289,7 @@ impl WalletSession {
             if let Some(state) = guard.as_ref()
                 && state.running
                 && self.revision.load(Ordering::SeqCst) == revision
-                && state
-                    .backend
-                    .card()
-                    .is_ok_and(|card| Arc::ptr_eq(&card, &backend))
+                && Arc::ptr_eq(&state.backend, &backend)
                 && backend.is_generation_current(generation)
             {
                 backend.forget_pin();
@@ -309,7 +306,7 @@ impl WalletSession {
         let (backend, operation_running) = {
             let guard = self.state.lock().map_err(|_| SessionError::Internal)?;
             let state = guard.as_ref().ok_or(SessionError::SessionEnded)?;
-            (state.backend.card()?, state.running)
+            (Arc::clone(&state.backend), state.running)
         };
         backend.close_authorization(!operation_running);
         Ok(())
@@ -431,13 +428,7 @@ impl WalletSession {
             account,
             kind.into(),
         )
-        .map_err(|error| {
-            if lease.is_card() {
-                map_card_wallet_error(error)
-            } else {
-                SessionError::from(error)
-            }
-        })?;
+        .map_err(map_card_wallet_error)?;
         if !lease.is_current() {
             return Err(SessionError::InvalidState);
         }
@@ -450,9 +441,7 @@ impl WalletSession {
         if let Some(cancel) = state.active.take() {
             cancel.cancel();
         }
-        if let Ok(card) = state.backend.card() {
-            card.forget_pin();
-        }
+        state.backend.forget_pin();
         state.wallet = wallet;
         Ok(())
     }

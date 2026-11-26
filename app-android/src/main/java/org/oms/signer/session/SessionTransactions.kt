@@ -11,7 +11,6 @@ import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.SignProgress
 import org.oms.signer.bindings.SignSnapshot
 import org.oms.signer.bindings.SignState
-import org.oms.signer.bindings.Transaction
 import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.bindings.detectPsbtNetworkHint
@@ -232,7 +231,7 @@ internal fun SessionController.signTransaction(sessionId: ULong, transactionId: 
     if (!available() || shown.sessionId != sessionId || shown.transactionId != transactionId ||
         state.value.page != (if (resume) HostPage.INTERRUPTED else HostPage.REVIEW) ||
         (!resume && !state.value.transaction.reviewConfirmed)) return
-    val current = transaction ?: return
+    if (transaction == null) return
     if (state.value.cardSession.cardMode) {
         beginCardSigning(shown, resume)
     }
@@ -287,27 +286,6 @@ internal fun SessionController.transactionObserver(review: ReviewSnapshot, start
             }
         }
     }
-}
-
-internal fun SessionController.runTransactionSigning(
-    current: Transaction,
-    transactionId: ULong,
-    resume: Boolean,
-    observer: TransactionObserver,
-): Pair<SignSnapshot, ByteArray?> {
-    var failure: Exception? = null
-    try {
-        if (resume) current.resume(transactionId, observer) else current.sign(transactionId, observer)
-    } catch (caught: Exception) {
-        failure = caught
-    }
-    val status = current.status()
-    if (failure != null && (failure is SessionException.CardWalletMismatch ||
-            status.state !in setOf(SignState.EXPORT, SignState.INTERRUPTED, SignState.REJECTED))) {
-        throw failure
-    }
-    val signed = if (status.state == SignState.EXPORT) current.signedPsbt() else null
-    return status to signed
 }
 
 internal fun SessionController.applyTransactionSigningResult(result: Pair<SignSnapshot, ByteArray?>) {

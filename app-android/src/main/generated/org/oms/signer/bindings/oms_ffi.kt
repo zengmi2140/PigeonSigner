@@ -1092,11 +1092,7 @@ external fun uniffi_oms_ffi_checksum_method_transaction_confirm(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_discard_review(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_transaction_resume(
-): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_resume_with_card(
-): Int
-external fun uniffi_oms_ffi_checksum_method_transaction_sign(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_transaction_sign_with_card(
 ): Int
@@ -1689,12 +1685,8 @@ external fun uniffi_oms_ffi_fn_method_transaction_confirm(`ptr`: Long,`expectedI
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_discard_review(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_method_transaction_resume(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Unit
 external fun uniffi_oms_ffi_fn_method_transaction_resume_with_card(`ptr`: Long,`expectedId`: Long,`channel`: Long,`pin`: RustBuffer.ByValue,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
-external fun uniffi_oms_ffi_fn_method_transaction_sign(`ptr`: Long,`expectedId`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
-): Unit
 external fun uniffi_oms_ffi_fn_method_transaction_sign_with_card(`ptr`: Long,`expectedId`: Long,`channel`: Long,`pin`: Long,`observer`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_method_transaction_signed_psbt(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -2416,16 +2408,10 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_transaction_confirm() != 57791) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_transaction_discard_review() != 52502) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_method_transaction_resume() != 54670) {
+    if (lib.uniffi_oms_ffi_checksum_method_transaction_discard_review() != 37667) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_resume_with_card() != 38983) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_method_transaction_sign() != 48424) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_method_transaction_sign_with_card() != 64892) {
@@ -11017,22 +11003,15 @@ public interface TransactionInterface {
     fun `confirm`(`expectedId`: kotlin.ULong): SignSnapshot
 
     /**
-     * Discard a review/export without ending the seed session.
+     * Discard a review/export without ending the wallet session.
      */
     fun `discardReview`()
-
-    fun `resume`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
 
     /**
      * Single-tap card resume after `Interrupted`: uses either the supplied PIN or the
      * transaction-scoped resume PIN retained from an interrupted tap of this exact transaction.
      */
     fun `resumeWithCard`(`expectedId`: kotlin.ULong, `channel`: CardChannelAdapter, `pin`: PendingCardPin?, `observer`: TransactionObserver): SignSnapshot
-
-    /**
-     * Blocking worker call; Kotlin must invoke off its UI thread.
-     */
-    fun `sign`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
 
     /**
      * Single-tap card signing after `confirm`: ① handshake -> ② single PIN -> ③ capability
@@ -11206,7 +11185,7 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
 
 
     /**
-     * Discard a review/export without ending the seed session.
+     * Discard a review/export without ending the wallet session.
      */
     @Throws(SessionException::class)override fun `discardReview`()
         =
@@ -11215,19 +11194,6 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
     UniffiLib.uniffi_oms_ffi_fn_method_transaction_discard_review(
         it,
         _status)
-}
-    }
-
-
-
-
-    @Throws(SessionException::class)override fun `resume`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
-        =
-    callWithHandle {
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_transaction_resume(
-        it,
-        FfiConverterULong.lower(`expectedId`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
 }
     }
 
@@ -11249,22 +11215,6 @@ open class Transaction: Disposable, AutoCloseable, TransactionInterface
     }
     )
     }
-
-
-
-    /**
-     * Blocking worker call; Kotlin must invoke off its UI thread.
-     */
-    @Throws(SessionException::class)override fun `sign`(`expectedId`: kotlin.ULong, `observer`: TransactionObserver)
-        =
-    callWithHandle {
-    uniffiRustCallWithError(SessionException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_transaction_sign(
-        it,
-        FfiConverterULong.lower(`expectedId`),FfiConverterTypeTransactionObserver.lower(`observer`),_status)
-}
-    }
-
 
 
 

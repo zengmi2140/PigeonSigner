@@ -15,18 +15,12 @@ use std::sync::{
 
 pub(crate) struct SignerLease {
     pub(crate) signer: Arc<dyn Signer>,
-    epoch: Option<AuthorizationEpoch>,
+    epoch: AuthorizationEpoch,
 }
 
 impl SignerLease {
     pub(crate) fn is_current(&self) -> bool {
-        self.epoch
-            .as_ref()
-            .is_none_or(AuthorizationEpoch::is_current)
-    }
-
-    pub(crate) fn is_card(&self) -> bool {
-        self.epoch.is_some()
+        self.epoch.is_current()
     }
 }
 
@@ -124,10 +118,6 @@ pub(crate) struct CardBackend {
 }
 
 impl CardBackend {
-    pub(crate) fn card(self: &Arc<Self>) -> Result<Arc<CardBackend>, SessionError> {
-        Ok(Arc::clone(self))
-    }
-
     pub(crate) fn end_session(&self, operation_running: bool) {
         self.forget_pin();
         self.close_authorization(!operation_running);
@@ -318,10 +308,7 @@ impl CardBackend {
             inner: Arc::clone(&installed.authorization.signer),
             epoch: epoch.clone(),
         });
-        Ok(SignerLease {
-            signer,
-            epoch: Some(epoch),
-        })
+        Ok(SignerLease { signer, epoch })
     }
 
     pub(crate) fn close_authorization(&self, wait_for_signer: bool) {

@@ -4,8 +4,8 @@ use crate::{
     AccountType, AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, SignProgress,
     SignState, TransactionObserver, WalletSession,
 };
-use oms_core::{CurrentWallet, FlowState, SessionTxGuard, VerifiedProgress};
-use oms_signer_api::{CancellationToken, DerivationPath, InterruptReason, Signer};
+use oms_core::{CurrentWallet, SessionTxGuard};
+use oms_signer_api::{DerivationPath, InterruptReason, Signer};
 use oms_signer_seed_testing::{Faults, TestSeedSigner};
 use std::sync::{Arc, Mutex};
 
@@ -81,6 +81,49 @@ impl TransactionObserver for Observer {
     }
 }
 
+fn pin_request() -> Arc<crate::PendingCardPin> {
+    crate::PendingCardPin::new_for_model(b"1234".to_vec(), crate::CardModel::SatochipV0_12)
+        .expect("valid test PIN")
+}
+
+fn noop_adapter() -> Arc<CardChannelAdapter> {
+    CardChannelAdapter::new(Box::new(NoopChannel))
+}
+
+fn tap_sign(
+    tx: &crate::Transaction,
+    expected_id: u64,
+    signer: Arc<dyn Signer>,
+    pin: Arc<crate::PendingCardPin>,
+    observer: Box<dyn TransactionObserver>,
+) -> Result<crate::SignSnapshot, crate::SessionError> {
+    tx.run_with_card_using(
+        expected_id,
+        false,
+        noop_adapter(),
+        Some(pin),
+        observer,
+        move |_, channel, _| Ok(CardAuthorization::new(signer, channel, || {})),
+    )
+}
+
+fn tap_resume(
+    tx: &crate::Transaction,
+    expected_id: u64,
+    signer: Arc<dyn Signer>,
+    pin: Option<Arc<crate::PendingCardPin>>,
+    observer: Box<dyn TransactionObserver>,
+) -> Result<crate::SignSnapshot, crate::SessionError> {
+    tx.run_with_card_using(
+        expected_id,
+        true,
+        noop_adapter(),
+        pin,
+        observer,
+        move |_, channel, _| Ok(CardAuthorization::new(signer, channel, || {})),
+    )
+}
+
 #[test]
 fn ffi_resume_retains_verified_prefix_and_reauthorizes_with_live_wallet() {
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
@@ -103,34 +146,42 @@ fn ffi_resume_retains_verified_prefix_and_reauthorizes_with_live_wallet() {
         AccountType::P2wpkh,
     );
     let tx = wallet
+        .clone()
         .import_transaction(case["psbt_base64"].as_str().unwrap().as_bytes().to_vec())
         .unwrap();
-    let faulty_signer = TestSeedSigner::from_word_indices(&indices, b"")
-        .unwrap()
-        .with_faults(Faults {
-            interrupt_at: Some((1, InterruptReason::Disconnected)),
-            ..Faults::default()
-        });
-    {
-        let mut guard = tx.flow.lock().unwrap();
-        let flow = guard.as_mut().unwrap();
-        flow.confirm().unwrap();
-        flow.authorize(&faulty_signer).unwrap();
-        flow.sign_with_progress(
-            &faulty_signer,
-            &CancellationToken::new(),
-            &|_: VerifiedProgress| {},
-        )
-        .unwrap();
-        assert!(matches!(flow.state(), FlowState::Interrupted(_)));
-        *tx.status.lock().unwrap() = crate::signing::initial_status(flow, tx.owner.id, tx.revision);
-    }
+    let faulty_signer = Arc::new(
+        TestSeedSigner::from_word_indices(&indices, b"")
+            .unwrap()
+            .with_faults(Faults {
+                interrupt_at: Some((1, InterruptReason::Disconnected)),
+                ..Faults::default()
+            }),
+    );
+    tx.confirm(tx.revision).unwrap();
+    let first_snap = tap_sign(
+        &tx,
+        tx.revision,
+        faulty_signer,
+        pin_request(),
+        Box::new(Observer(Arc::new(Mutex::new(vec![])))),
+    )
+    .unwrap();
+    assert_eq!(first_snap.state, SignState::Interrupted);
     assert_eq!(tx.status().unwrap().progress.completed, 1);
     assert!(tx.signed_psbt().is_err());
+    assert_eq!(wallet.has_card_session_pin(), Ok(true));
     let events = Arc::new(Mutex::new(vec![]));
-    tx.resume(tx.revision, Box::new(Observer(events.clone())))
-        .unwrap();
+    let resume_snap = tap_resume(
+        &tx,
+        tx.revision,
+        signer,
+        None,
+        Box::new(Observer(events.clone())),
+    )
+    .unwrap();
+    assert_eq!(resume_snap.state, SignState::Export);
     assert_eq!(tx.status().unwrap().state, SignState::Export);
+    assert_eq!(wallet.has_card_session_pin(), Ok(false));
     let events = events.lock().unwrap();
     assert_eq!(events.len(), 1);
     assert_eq!((events[0].completed, events[0].total), (2, 2));
@@ -172,9 +223,12 @@ fn account_type_switch_invalidates_old_review_and_export() {
             let tx: Arc<crate::Transaction> = tx;
             assert!(tx.signed_psbt().is_err());
             assert_eq!(tx.status().unwrap().state, SignState::Closed);
+            assert!(tx.confirm(tx.revision).is_err());
             assert!(
-                tx.sign(
+                tx.sign_with_card(
                     tx.revision,
+                    noop_adapter(),
+                    pin_request(),
                     Box::new(Observer(Arc::new(Mutex::new(vec![]))))
                 )
                 .is_err()
@@ -192,7 +246,15 @@ fn account_type_switch_invalidates_old_review_and_export() {
             .import_transaction(case["psbt"].as_str().unwrap().as_bytes().to_vec())
             .unwrap();
         let events = Arc::new(Mutex::new(vec![]));
-        tx.sign(tx.revision, Box::new(Observer(events))).unwrap();
+        tx.confirm(tx.revision).unwrap();
+        tap_sign(
+            &tx,
+            tx.revision,
+            Arc::clone(&signer) as Arc<dyn Signer>,
+            pin_request(),
+            Box::new(Observer(events)),
+        )
+        .unwrap();
         assert!(tx.signed_psbt().is_ok());
         previous = Some(tx);
     }
@@ -249,9 +311,15 @@ fn ffi_unverified_fee_degrades_strict_rejects_and_same_session_blocks_reimport()
             .any(|w| w.code == "unverified_input_amounts")
     );
     let events = Arc::new(Mutex::new(vec![]));
-    compat_tx
-        .sign(compat_tx.revision, Box::new(Observer(events)))
-        .unwrap();
+    compat_tx.confirm(compat_tx.revision).unwrap();
+    tap_sign(
+        &compat_tx,
+        compat_tx.revision,
+        Arc::new(TestSeedSigner::new()),
+        pin_request(),
+        Box::new(Observer(events)),
+    )
+    .unwrap();
     assert!(compat_tx.signed_psbt().is_ok());
 
     let repeat_tx = wallet
@@ -274,7 +342,7 @@ fn ffi_unverified_fee_degrades_strict_rejects_and_same_session_blocks_reimport()
     fresh_wallet.end_session();
 }
 
-fn fixture() -> (Arc<WalletSession>, Vec<u8>) {
+fn fixture() -> (Arc<TestSeedSigner>, Arc<WalletSession>, Vec<u8>) {
     let v: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../test-vectors/psbt/seedsigner.json"
     ))
@@ -287,6 +355,7 @@ fn fixture() -> (Arc<WalletSession>, Vec<u8>) {
         .collect();
     let signer = Arc::new(TestSeedSigner::from_word_indices(&indices, b"").expect("signer"));
     (
+        Arc::clone(&signer),
         open_card_wallet(signer, AppNetwork::Signet, 0, AccountType::P2wpkh),
         v["cases"][1]["psbt_base64"]
             .as_str()
@@ -320,8 +389,12 @@ impl TransactionObserver for SessionObserver {
             Err(crate::SessionError::Busy)
         ));
         assert_eq!(
-            self.transaction
-                .sign(progress_id(&self.transaction), Box::new(NoEvents)),
+            self.transaction.sign_with_card(
+                progress_id(&self.transaction),
+                noop_adapter(),
+                pin_request(),
+                Box::new(NoEvents)
+            ),
             Err(crate::SessionError::Busy)
         );
         if self.cancel {
@@ -332,13 +405,17 @@ impl TransactionObserver for SessionObserver {
 
 #[test]
 fn signing_exports_only_after_verified_progress() {
-    let (wallet, psbt) = fixture();
+    let (signer, wallet, psbt) = fixture();
     let tx = wallet.clone().import_transaction(psbt).unwrap();
     assert!(tx.signed_psbt().is_err());
     let review = tx.review().unwrap();
+    tx.confirm(review.transaction_id).unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    tx.sign(
+    tap_sign(
+        &tx,
         review.transaction_id,
+        signer,
+        pin_request(),
         Box::new(SessionObserver {
             transaction: tx.clone(),
             wallet,
@@ -354,12 +431,16 @@ fn signing_exports_only_after_verified_progress() {
 
 #[test]
 fn callback_can_end_session_without_waiting_for_signing_lock() {
-    let (wallet, psbt) = fixture();
+    let (signer, wallet, psbt) = fixture();
     let tx = wallet.clone().import_transaction(psbt).unwrap();
     let review = tx.review().unwrap();
+    tx.confirm(review.transaction_id).unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    tx.sign(
+    tap_sign(
+        &tx,
         review.transaction_id,
+        signer,
+        pin_request(),
         Box::new(SessionObserver {
             transaction: tx.clone(),
             wallet,
@@ -381,12 +462,13 @@ impl TransactionObserver for NoEvents {
 
 #[test]
 fn stale_transaction_cannot_sign_or_end_replacement_session() {
-    let (wallet, psbt) = fixture();
+    let (_, wallet, psbt) = fixture();
     let old = wallet.clone().import_transaction(psbt.clone()).unwrap();
     let old_id = old.review().unwrap().transaction_id;
     let current = wallet.clone().import_transaction(psbt).unwrap();
+    assert_eq!(old.confirm(old_id), Err(crate::SessionError::InvalidState));
     assert_eq!(
-        old.sign(old_id, Box::new(NoEvents)),
+        old.sign_with_card(old_id, noop_adapter(), pin_request(), Box::new(NoEvents)),
         Err(crate::SessionError::InvalidState)
     );
     assert_eq!(old.cancel(), Err(crate::SessionError::InvalidState));
@@ -401,19 +483,55 @@ fn stale_transaction_cannot_sign_or_end_replacement_session() {
 
 #[test]
 fn wrong_confirmation_and_duplicate_signing_are_rejected() {
-    let (wallet, psbt) = fixture();
+    let (signer, wallet, psbt) = fixture();
     let tx = wallet.clone().import_transaction(psbt).unwrap();
     let review = tx.review().unwrap();
     assert_eq!(
-        tx.sign(review.transaction_id + 1, Box::new(NoEvents)),
+        tx.confirm(review.transaction_id + 1),
         Err(crate::SessionError::InvalidState)
     );
     assert_eq!(
-        tx.resume(review.transaction_id, Box::new(NoEvents)),
+        tx.sign_with_card(
+            review.transaction_id,
+            noop_adapter(),
+            pin_request(),
+            Box::new(NoEvents)
+        ),
         Err(crate::SessionError::InvalidState)
     );
-    tx.sign(
+    assert_eq!(
+        tx.resume_with_card(
+            review.transaction_id,
+            noop_adapter(),
+            None,
+            Box::new(NoEvents)
+        ),
+        Err(crate::SessionError::InvalidState)
+    );
+    tx.confirm(review.transaction_id).unwrap();
+    assert_eq!(
+        tx.sign_with_card(
+            review.transaction_id + 1,
+            noop_adapter(),
+            pin_request(),
+            Box::new(NoEvents)
+        ),
+        Err(crate::SessionError::InvalidState)
+    );
+    assert_eq!(
+        tx.resume_with_card(
+            review.transaction_id,
+            noop_adapter(),
+            None,
+            Box::new(NoEvents)
+        ),
+        Err(crate::SessionError::InvalidState)
+    );
+    tap_sign(
+        &tx,
         review.transaction_id,
+        signer,
+        pin_request(),
         Box::new(SessionObserver {
             transaction: tx.clone(),
             wallet,
@@ -423,14 +541,28 @@ fn wrong_confirmation_and_duplicate_signing_are_rejected() {
     )
     .unwrap();
     assert_eq!(
-        tx.sign(review.transaction_id, Box::new(NoEvents)),
+        tx.confirm(review.transaction_id),
         Err(crate::SessionError::InvalidState)
     );
     assert_eq!(
-        tx.resume(review.transaction_id, Box::new(NoEvents)),
+        tx.sign_with_card(
+            review.transaction_id,
+            noop_adapter(),
+            pin_request(),
+            Box::new(NoEvents)
+        ),
         Err(crate::SessionError::InvalidState)
     );
-    let (another, another_psbt) = fixture();
+    assert_eq!(
+        tx.resume_with_card(
+            review.transaction_id,
+            noop_adapter(),
+            None,
+            Box::new(NoEvents)
+        ),
+        Err(crate::SessionError::InvalidState)
+    );
+    let (_, another, another_psbt) = fixture();
     assert_ne!(
         review.session_id,
         another
@@ -463,15 +595,19 @@ impl TransactionObserver for BlockingObserver {
 
 #[test]
 fn independent_thread_can_cancel_while_native_callback_is_in_flight() {
-    let (wallet, psbt) = fixture();
+    let (signer, wallet, psbt) = fixture();
     let tx = wallet.clone().import_transaction(psbt).unwrap();
     let id = tx.review().unwrap().transaction_id;
+    tx.confirm(id).unwrap();
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let worker_tx = tx.clone();
     let worker = std::thread::spawn(move || {
-        worker_tx.sign(
+        tap_sign(
+            &worker_tx,
             id,
+            signer,
+            pin_request(),
             Box::new(BlockingObserver {
                 entered: entered_tx,
                 release: Mutex::new(release_rx),
@@ -497,8 +633,9 @@ fn independent_thread_can_cancel_while_native_callback_is_in_flight() {
 
 #[test]
 fn confirming_a_multisig_policy_invalidates_previews_and_pending_signing() {
+    let signer = Arc::new(TestSeedSigner::new());
     let wallet = open_card_wallet(
-        Arc::new(TestSeedSigner::new()),
+        Arc::clone(&signer),
         AppNetwork::Signet,
         0,
         AccountType::P2wpkh,
@@ -507,12 +644,15 @@ fn confirming_a_multisig_policy_invalidates_previews_and_pending_signing() {
         "../../../../test-vectors/psbt/multisig-core.json"
     ))
     .unwrap();
-    let case = &vectors["cases"][0];
+    let case = vectors["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["type"] == "p2wsh")
+        .unwrap();
     let policy = case["policy"].as_str().unwrap().to_owned();
     let bytes = case["psbt"].as_str().unwrap().as_bytes().to_vec();
-    wallet
-        .change_account_type(0, AccountType::P2shMultisig)
-        .unwrap();
+    wallet.change_account_type(0, AccountType::P2wsh).unwrap();
     assert!(wallet.snapshot().unwrap().descriptor.is_empty());
 
     let stale = wallet.preview_multisig(policy.clone()).unwrap();
@@ -532,24 +672,32 @@ fn confirming_a_multisig_policy_invalidates_previews_and_pending_signing() {
     let id = old.review().unwrap().transaction_id;
     let preview = wallet.preview_multisig(policy).unwrap();
     wallet.confirm_multisig(preview).unwrap();
-    assert!(old.sign(id, Box::new(NoEvents)).is_err());
+    assert!(old.confirm(id).is_err());
+    assert!(
+        old.sign_with_card(id, noop_adapter(), pin_request(), Box::new(NoEvents))
+            .is_err()
+    );
 
     let current = wallet.clone().import_transaction(bytes).unwrap();
     let review = current.review().unwrap();
     assert_eq!(review.multisig_threshold, Some(2));
+    current.confirm(review.transaction_id).unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    current
-        .sign(
-            review.transaction_id,
-            Box::new(SessionObserver {
-                transaction: current.clone(),
-                wallet,
-                events: events.clone(),
-                cancel: false,
-            }),
-        )
-        .unwrap();
-    assert_eq!(events.lock().unwrap().len(), 2);
+    tap_sign(
+        &current,
+        review.transaction_id,
+        signer,
+        pin_request(),
+        Box::new(SessionObserver {
+            transaction: current.clone(),
+            wallet,
+            events: events.clone(),
+            cancel: false,
+        }),
+    )
+    .unwrap();
+    assert!(!events.lock().unwrap().is_empty());
+    assert_eq!(events.lock().unwrap().len(), review.signed_inputs.len());
     assert!(!current.signed_psbt().unwrap().is_empty());
 }
 
@@ -580,8 +728,9 @@ fn multisig_session_reviews_and_signs_without_rescanning_policy() {
         .iter()
         .find(|case| case["type"] == "p2wsh")
         .unwrap();
+    let signer = Arc::new(TestSeedSigner::new());
     let wallet = open_card_wallet(
-        Arc::new(TestSeedSigner::new()),
+        Arc::clone(&signer),
         AppNetwork::Signet,
         0,
         AccountType::P2wsh,
@@ -598,9 +747,13 @@ fn multisig_session_reviews_and_signs_without_rescanning_policy() {
     let review = tx.review().unwrap();
     assert_eq!(review.multisig_threshold, Some(2));
     assert!(!review.change.is_empty());
+    tx.confirm(review.transaction_id).unwrap();
     let events = Arc::new(Mutex::new(vec![]));
-    tx.sign(
+    tap_sign(
+        &tx,
         review.transaction_id,
+        signer,
+        pin_request(),
         Box::new(SessionObserver {
             transaction: tx.clone(),
             wallet,

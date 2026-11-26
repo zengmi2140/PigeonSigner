@@ -146,8 +146,8 @@ fun main() = runBlocking {
     check(!slider.onRelease(enabled = true)) { "confirmed slider must not trigger twice" }
     check(!org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = true))
-    check(org.oms.signer.ui.transaction.reviewSlideLabel(cardMode = true) == "滑动确认，下一步贴卡")
-    check(!org.oms.signer.ui.transaction.reviewSlideLabel(cardMode = true).contains("➔"))
+    check(org.oms.signer.ui.transaction.reviewSlideLabel() == "滑动确认，下一步贴卡")
+    check(!org.oms.signer.ui.transaction.reviewSlideLabel().contains("➔"))
 
     val verifiedSummary = org.oms.signer.ui.transaction.buildReviewSummaryCard(review, unverifiedMultisig = false)
     check(verifiedSummary.title == "本次总转出（含手续费）")

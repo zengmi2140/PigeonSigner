@@ -145,9 +145,7 @@ impl Transaction {
         let flow = flow_guard.as_mut().ok_or(SessionError::Busy)?;
         flow.cancel_authorization()
             .map_err(|_| SessionError::InvalidState)?;
-        if let Ok(card) = state.backend.card() {
-            card.forget_pin();
-        }
+        state.backend.forget_pin();
         let snapshot = initial_status(flow, self.owner.id, self.revision);
         *status = snapshot.clone();
         Ok(snapshot)
@@ -191,25 +189,10 @@ impl Transaction {
         )
     }
 
-    /// Blocking worker call; Kotlin must invoke off its UI thread.
-    pub fn sign(
-        &self,
-        expected_id: u64,
-        observer: Box<dyn TransactionObserver>,
-    ) -> Result<(), SessionError> {
-        self.run(expected_id, false, observer)
-    }
-    pub fn resume(
-        &self,
-        expected_id: u64,
-        observer: Box<dyn TransactionObserver>,
-    ) -> Result<(), SessionError> {
-        self.run(expected_id, true, observer)
-    }
     pub fn cancel(&self) -> Result<(), SessionError> {
         self.owner.terminate(Some(self.revision))
     }
-    /// Discard a review/export without ending the seed session.
+    /// Discard a review/export without ending the wallet session.
     pub fn discard_review(&self) -> Result<(), SessionError> {
         let state = self
             .owner
@@ -224,9 +207,7 @@ impl Transaction {
             return Err(SessionError::Busy);
         }
         self.cancel.cancel();
-        if let Ok(card) = state.backend.card() {
-            card.forget_pin();
-        }
+        state.backend.forget_pin();
         if let Some(flow) = self
             .flow
             .lock()
@@ -351,129 +332,8 @@ impl Transaction {
         state.running
             && self.owner.revision.load(Ordering::SeqCst) == self.revision
             && !self.cancel.is_cancelled()
-            && state
-                .backend
-                .card()
-                .is_ok_and(|card| Arc::ptr_eq(&card, backend))
+            && Arc::ptr_eq(&state.backend, backend)
             && backend.is_generation_current(generation)
-    }
-
-    fn run(
-        &self,
-        expected: u64,
-        resume: bool,
-        observer: Box<dyn TransactionObserver>,
-    ) -> Result<(), SessionError> {
-        let lease = {
-            let mut guard = self
-                .owner
-                .state
-                .lock()
-                .map_err(|_| SessionError::Internal)?;
-            let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
-            self.verify_revision_and_idle(expected, state)?;
-            let status = self.status.lock().map_err(|_| SessionError::Internal)?;
-            if status.state
-                != if resume {
-                    SignState::Interrupted
-                } else {
-                    SignState::Review
-                }
-            {
-                return Err(SessionError::InvalidState);
-            }
-            let lease = state.backend.lease()?;
-            state.running = true;
-            lease
-        };
-        let _running = Running(self);
-        let mut flow = self
-            .flow
-            .lock()
-            .map_err(|_| SessionError::Internal)?
-            .take()
-            .ok_or(SessionError::Busy)?;
-        self.status
-            .lock()
-            .map_err(|_| SessionError::Internal)?
-            .state = SignState::Signing;
-        let progress = |p: VerifiedProgress| {
-            self.report_progress(lease.is_current(), observer.as_ref(), p);
-        };
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if resume {
-                if matches!(flow.state(), FlowState::Interrupted(_)) {
-                    flow.resume()?;
-                } else if !matches!(flow.state(), FlowState::Authorizing) {
-                    return Err(oms_core::FlowError::InvalidTransition(flow.state().clone()));
-                }
-            } else {
-                flow.confirm()?;
-            }
-            flow.authorize(lease.signer.as_ref())?;
-            flow.sign_with_progress(lease.signer.as_ref(), &self.cancel, &progress)
-        }));
-        let mut interruption = None;
-        let mut refusal = None;
-        let result = match result {
-            Ok(Err(FlowError::Wallet(error)))
-                if lease.is_card() && matches!(flow.state(), FlowState::Authorizing) =>
-            {
-                match error {
-                    WalletError::Backend(SignerError::Disconnected) => {
-                        interruption = Some(InterruptReason::Disconnected);
-                        Ok(())
-                    }
-                    WalletError::Backend(SignerError::Timeout) => {
-                        interruption = Some(InterruptReason::Timeout);
-                        Ok(())
-                    }
-                    error => {
-                        let error = crate::backend::map_card_wallet_error(error);
-                        if lease.is_current()
-                            && !self.cancel.is_cancelled()
-                            && self.owner.revision.load(Ordering::SeqCst) == self.revision
-                        {
-                            self.owner.forget_card_session_pin();
-                        }
-                        refusal = Some(error.to_string());
-                        Err(error)
-                    }
-                }
-            }
-            Ok(result) => result.map_err(|_| SessionError::Internal),
-            Err(_) => {
-                self.owner.end_session();
-                Err(SessionError::Internal)
-            }
-        };
-        if lease.is_card() {
-            self.owner.close_card_authorization_after_operation();
-        }
-        self.record_verified_tx(&flow);
-        let closed = self.is_closed();
-        if closed || result.is_err() {
-            flow.close();
-        }
-        let mut snapshot = initial_status(&flow, self.owner.id, self.revision);
-        if !closed {
-            if let Some(reason) = interruption {
-                // Keep the flow at Authorizing so resume repeats the account check.
-                snapshot.state = SignState::Interrupted;
-                snapshot.reason = Some(format!("{reason:?}"));
-            } else if let Some(reason) = refusal {
-                snapshot.state = SignState::Rejected;
-                snapshot.reason = Some(reason);
-            }
-        }
-        if lease.is_card()
-            && (closed || result.is_err() || snapshot.state != SignState::Interrupted)
-        {
-            self.owner.forget_card_session_pin();
-        }
-        *self.flow.lock().unwrap_or_else(|e| e.into_inner()) = Some(flow);
-        *self.status.lock().unwrap_or_else(|e| e.into_inner()) = snapshot;
-        result
     }
 
     pub(crate) fn run_with_card_using<F>(
@@ -523,7 +383,7 @@ impl Transaction {
             let setup = (|| {
                 let state = guard.as_mut().ok_or(SessionError::SessionEnded)?;
                 self.verify_revision_and_idle(expected, state)?;
-                let backend = state.backend.card()?;
+                let backend = Arc::clone(&state.backend);
                 let status_state = self
                     .status
                     .lock()

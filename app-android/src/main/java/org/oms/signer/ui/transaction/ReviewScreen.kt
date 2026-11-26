@@ -112,8 +112,7 @@ internal fun reviewCanConfirm(busy: Boolean, hasScrolledToBottom: Boolean): Bool
 internal fun reviewHasRiskWarning(review: ReviewSnapshot, unverifiedMultisig: Boolean): Boolean =
     !review.feeVerified || unverifiedMultisig || review.warnings.isNotEmpty()
 
-internal fun reviewSlideLabel(cardMode: Boolean): String =
-    if (cardMode) "滑动确认，下一步贴卡" else "滑动确认并生成签名"
+internal fun reviewSlideLabel(): String = "滑动确认，下一步贴卡"
 
 /** Pure read-only view model for the top review total card; all amounts come from core. */
 internal data class ReviewSummaryCardModel(
@@ -243,7 +242,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
         "付款钱包：临时钱包（使用「$cName」，离开即清空）"
     }
-    val slideLabel = reviewSlideLabel(true)
+    val slideLabel = reviewSlideLabel()
 
     key(review.transactionId) {
         Page(
