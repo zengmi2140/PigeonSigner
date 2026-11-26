@@ -583,6 +583,7 @@ internal fun SessionController.handleSatochipTap(channel: CardChannel, token: Lo
                     satochipIdentityStatus = null,
                     canAcceptRisk = false,
                     waitingForTap = false,
+                    probeFailed = true,
                     message = "未能完成 Satochip 身份探测，请重新贴卡或返回。",
                 )
             }
