@@ -45,7 +45,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")
     ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
-    ui.seek("电脑扫不出？调节二维码密度与速度 ⌄");ui.onScreen("账户二维码")
+    ui.seek("电脑扫不出？调节二维码密度与速度");ui.onScreen("账户二维码")
     val account=checkNotNull(host.state.value.accountExport)
     check(account.text==golden(0).text && account.accountType==kind && account.purpose==purpose.toUInt() && account.depth==3.toUByte())
     val cbor=accountCbor(account)

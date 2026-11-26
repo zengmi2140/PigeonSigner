@@ -42,6 +42,9 @@ for line in process.stdout:
     if line.strip() == 'INSTRUMENTATION_STATUS: ready=' + mode:
         ready = time.monotonic()
 code = process.wait(timeout=5)
+if mode in ('signing', 'singlesig'):
+    assert not any(line.startswith('INSTRUMENTATION_STATUS: signed_') for line in lines), \
+        'UI-only checks must not publish signed export fields'
 assert pid is not None and ready is not None, 'test did not reach the real termination action'
 assert not any('host watchdog' in line or 'result=FAIL' in line for line in lines), 'host test failed'
 # The entry process can outlive the instrumentation result for a moment while it shuts down.

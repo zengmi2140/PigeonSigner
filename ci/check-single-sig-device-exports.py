@@ -73,12 +73,14 @@ def main():
     cases=[]
     for log in args.logs:
         text=log.read_text()
-        assert 'single_sig_checks=PASS:' in text and 'result=FAIL' not in text, log
         case=re.findall(r'^INSTRUMENTATION_STATUS: single_sig_case=(\S+)$',text,re.M)
         sig=re.findall(r'^INSTRUMENTATION_STATUS: signed_single_sig=(\S+)$',text,re.M)
         cbor=re.findall(r'^INSTRUMENTATION_STATUS: account_cbor=(\S+)$',text,re.M)
         account=re.findall(r'^INSTRUMENTATION_STATUS: account_text=(\S+)$',text,re.M)
         assert len(case)==len(sig)==len(cbor)==len(account)==1,log
+        card_pass = (f'INSTRUMENTATION_RESULT: result=PASS: cardexport {case[0]}' in text.splitlines()
+                     and 'INSTRUMENTATION_CODE: -1' in text.splitlines())
+        assert (card_pass or 'single_sig_checks=PASS:' in text) and 'result=FAIL' not in text, log
         kind,sighash=case[0].rsplit('-',1)
         original=next(c for c in fixtures if c['type']==kind and c['inputs']==3 and not c['mixed'] and c['sighash']==sighash)
         purpose={'p2pkh':44,'p2sh-p2wpkh':49,'p2wpkh':84,'p2tr':86}[kind]
@@ -117,22 +119,22 @@ def main():
                 source.write_bytes(base64.b64decode(original['psbt'],validate=True));signed.write_bytes(raw);account.write_bytes(encoded)
                 expressions={'p2pkh':'[PUBLIC_KEY_HASH]','p2sh-p2wpkh':'[SCRIPT_HASH, WITNESS_PUBLIC_KEY_HASH]','p2wpkh':'[WITNESS_PUBLIC_KEY_HASH]','p2tr':'[TAPROOT]'}[kind]
                 expected.write_text('\n'.join([f'path={golden["purpose"]}\'/1\'/0\'',f'scripts={expressions}',f'key={golden["public_key"]}',f'chain={golden["chain_code"]}',f'parent={golden["parent_fingerprint"]}'])+'\n')
-                signature_judge=sparrow('SingleSigSparrowJudge',source,signed)
-                account_judge=sparrow('SingleSigAccountJudge',account,expected)
                 unsigned=rpc('decodepsbt',original['psbt']);decoded=rpc('decodepsbt',sig)
                 assert decoded['tx']==unsigned['tx']
                 assert len(decoded['inputs'])==3
                 for item in decoded['inputs']:
                     populated={key for key,value in item.items() if value}
                     if kind=='p2tr':
-                        assert populated=={'taproot_key_path_sig'}, item
+                        assert populated=={'taproot_key_path_sig'}, 'missing or unexpected Taproot signature fields'
                         signature=item['taproot_key_path_sig']
                         assert len(signature)==(128 if sighash=='DEFAULT' else 130)
                         assert sighash=='DEFAULT' or signature.endswith('01')
                     else:
-                        assert populated=={'partial_signatures'}, item
+                        assert populated=={'partial_signatures'}, 'missing or unexpected ECDSA signature fields'
                         assert len(item['partial_signatures'])==1 and next(iter(item['partial_signatures'].values())).endswith('01')
                 assert all(not any(item.values()) for item in decoded['outputs'])
+                signature_judge=sparrow('SingleSigSparrowJudge',source,signed)
+                account_judge=sparrow('SingleSigAccountJudge',account,expected)
                 combined=rpc('combinepsbt',json.dumps([original['psbt'],sig]));final=rpc('finalizepsbt',combined)
                 assert final['complete'] is True
                 (args.out/f'{number}-{kind}-{sighash}-signed.psbt').write_bytes(raw)

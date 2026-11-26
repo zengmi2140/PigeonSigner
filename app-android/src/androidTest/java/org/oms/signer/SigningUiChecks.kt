@@ -35,10 +35,8 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
             val value = host.state.value.copy(transaction = host.state.value.transaction.copy(signProgress = dummyProgress))
             UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNING), "26-signing-public-state-fixture")
             UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, transaction = value.transaction.copy(signReason = "卡片连接中断。")), "28-interrupted-public-state-fixture")
-            UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNED_QR, transaction = value.transaction.copy(signedPsbt = payload, signProgress = dummyProgress.copy(completed = 2u))), "27-signed-transaction")
         }
         if(round==0) {
-            test.sendStatus(1,Bundle().apply{putString("signed_$name",android.util.Base64.encodeToString(payload,android.util.Base64.NO_WRAP))})
             for(density in intArrayOf(10,30,120)) {
                 val encoder=UrEncoder("crypto-psbt",cborBytes(payload),density)
                 val decoder=org.oms.signer.camera.PublicQrScanner()

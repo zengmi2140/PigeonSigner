@@ -62,6 +62,14 @@ internal fun awaitSessionActivity(): SessionActivity {
     return checkNotNull(sessionActivity)
 }
 
+// Profile UI fixtures register their synthetic identity only for this handoff.
+private class ProfileFixtureStorage : org.oms.signer.session.CardIdentityStorage {
+    private var data: ByteArray? = null
+    override fun read() = data?.clone()
+    override fun write(payload: ByteArray) { data = payload.clone() }
+    override fun reset(payload: ByteArray) = write(payload)
+}
+
 /** Entry side: opens the home page the suites drive, with the startup notice already acknowledged. */
 internal fun startEntryHome(test: Instrumentation): MainActivity {
     // Both the entry activity and the session controller read the acknowledged-notice preference at
@@ -81,7 +89,8 @@ internal fun startEntryHome(test: Instrumentation): MainActivity {
 internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?,
     network: AppNetwork = AppNetwork.SIGNET, profile: org.oms.signer.session.WalletEnrollmentResult? = null) {
     val file = org.oms.signer.session.AndroidRegistryFile(home.noBackupFilesDir)
-    val storage = org.oms.signer.session.EncryptedCardIdentityStorage(file, org.oms.signer.session.AndroidCardIdentityCrypto())
+    val storage = if (profile != null) ProfileFixtureStorage()
+        else org.oms.signer.session.EncryptedCardIdentityStorage(file, org.oms.signer.session.AndroidCardIdentityCrypto())
     val registry = org.oms.signer.session.CardIdentityRegistry(
         storage, org.oms.signer.session.AndroidKeycardSetupJournal(home.noBackupFilesDir),
     )
@@ -265,8 +274,20 @@ internal fun deriveCardProfileFromWords(
     network: AppNetwork,
     accountIndex: UInt = 0u,
 ): org.oms.signer.session.WalletEnrollmentResult {
+    return org.oms.signer.session.WalletEnrollmentResult(
+        deriveFixtureAccount(test, wordsAsset, network, accountIndex),
+        org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+    )
+}
+
+internal fun deriveFixtureAccount(
+    test: android.app.Instrumentation,
+    wordsAsset: String?,
+    network: AppNetwork,
+    accountIndex: UInt = 0u,
+): org.oms.signer.bindings.PublicWalletAccount {
     val entry = org.oms.signer.bindings.CardInitBackupEntry()
-    val account = try {
+    return try {
         entry.beginWords(12u)
         if (wordsAsset == null) {
             for (index in 0 until 11) entry.pushWord(0u)
@@ -286,21 +307,19 @@ internal fun deriveCardProfileFromWords(
         } finally {
             material.close()
         }
+        val fingerprint = StringBuilder()
+        for (byte in initAccount.masterFingerprint) fingerprint.append(java.lang.String.format("%02X", byte))
         org.oms.signer.bindings.PublicWalletAccount(
             initAccount.network,
             org.oms.signer.bindings.AccountType.P2WPKH,
             initAccount.path,
-            initAccount.masterFingerprint.joinToString("") { "%02X".format(it) },
+            fingerprint.toString(),
             initAccount.accountXpub,
             null,
         )
     } finally {
         entry.close()
     }
-    return org.oms.signer.session.WalletEnrollmentResult(
-        account,
-        org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
-    )
 }
 
 /** Session side: waits for PROFILE_CARD to open on PSBT_SCAN and enters the wallet page. */

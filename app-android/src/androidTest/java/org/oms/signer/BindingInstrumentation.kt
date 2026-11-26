@@ -22,6 +22,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var multisigSuite = false
     private var singleSigCase = -1
     private var keycardManageCase = 0
+    private var exportArgs: Bundle? = null
     private var signingSuite = false
     private var signingMulti = false
     private var reviewSuite = false
@@ -84,6 +85,7 @@ class BindingInstrumentation : HostInstrumentation() {
         lifecycleOperation = arguments?.getString("operation") ?: "retain"
         if (arguments?.getString("suite") == "singlesig") singleSigCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         if (arguments?.getString("suite") == "keycardmanage") keycardManageCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
+        if (arguments?.getString("suite") == "cardexport") exportArgs = arguments
         signingSuite = arguments?.getString("suite") == "signing"
         signingMulti = arguments?.getString("start_case") == "1"
         reviewSuite = arguments?.getString("suite") == "review"
@@ -354,6 +356,11 @@ class BindingInstrumentation : HostInstrumentation() {
             // Every other suite belongs to the entry process; the session copy must stay idle and
             // must not finish the shared instrumentation session.
             if (sessionProcess) return
+            exportArgs?.let { args ->
+                result.putString("result", checkCardExport(this, args))
+                finish(Activity.RESULT_OK, result)
+                return
+            }
             if (authFixtureSuite) { result.putString("result", prepare160AuthFixture(this)); finish(Activity.RESULT_OK, result); return }
             if (handoffSuite) { result.putString("result", checkSessionHandoffBinder()); finish(Activity.RESULT_OK, result); return }
             if (walletDetailSuite) { result.putString("result", checkWalletDetailUi(this)); finish(Activity.RESULT_OK, result); return }
@@ -540,12 +547,12 @@ class BindingInstrumentation : HostInstrumentation() {
         }
     }
 
-    private inline fun <T : AutoCloseable> disposing(value: T, action: (T) -> Unit) {
-        try {
-            action(value)
-        } finally {
-            value.close()
-        }
-    }
+}
 
+internal inline fun <T : AutoCloseable, R> disposing(value: T, action: (T) -> R): R {
+    try {
+        return action(value)
+    } finally {
+        value.close()
+    }
 }

@@ -22,9 +22,12 @@ originals = {name: next(c['psbt_base64'] for c in vectors['cases'] if c['id'] ==
              for name, case in [('review', 'payment-and-change'), ('multi', 'two-inputs')]}
 exports = []
 for log in args.logs:
-    assert 'PASS: mode=signing' in log.read_text(), f'no independent device pass: {log}'
-    found = re.findall(r'^INSTRUMENTATION_STATUS: signed_(review|multi)=([A-Za-z0-9+/=]+)$', log.read_text(), re.M)
+    content = log.read_text()
+    found = re.findall(r'^INSTRUMENTATION_STATUS: signed_(review|multi)=([A-Za-z0-9+/=]+)$', content, re.M)
     assert len(found) == 1, f'expected one public export per device run: {log}'
+    card_pass = (f'INSTRUMENTATION_RESULT: result=PASS: cardexport {found[0][0]}' in content.splitlines()
+                 and 'INSTRUMENTATION_CODE: -1' in content.splitlines())
+    assert (card_pass or 'PASS: mode=signing;' in content) and 'result=FAIL' not in content, log
     exports.append((str(log), found[0][0], found[0][1]))
 assert {name for _, name, _ in exports} == {'review', 'multi'}
 work = Path(tempfile.mkdtemp(prefix='oms-product-signing-'))
@@ -59,7 +62,7 @@ try:
         assert decoded['tx'] == unsigned['tx'], 'export changed the frozen transaction'
         signatures = [item.get('partial_signatures', {}) for item in decoded['inputs']]
         assert len(signatures) == (1 if name == 'review' else 2)
-        assert all(len(item) == 1 and next(iter(item.values())).endswith('01') for item in signatures)
+        assert all(len(item) == 1 and next(iter(item.values())).endswith('01') for item in signatures), 'missing or invalid partial signature'
         assert all({key for key, value in item.items() if value} == {'partial_signatures'} for item in decoded['inputs'])
         assert all(not any(item.values()) for item in decoded['outputs'])
         assert not decoded.get('global_xpubs') and not decoded.get('proprietary') and not decoded.get('unknown')

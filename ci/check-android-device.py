@@ -142,7 +142,6 @@ def main():
                               component], variant + "-card")
             card_content = card.read_text()
             assert "PASS: card FFI error mapping" in card_content and "INSTRUMENTATION_CODE: -1" in card_content and "result=FAIL" not in card_content
-            logs = []
             # The slow ones need more than the default budget: seed import plus signing, or the
             # twelve-word backup entry, each take several minutes on a cold session process.
             slow = {"singlesig": 480, "multisig": 360, "keycardwallet": 360, "keycardcredentials": 300,
@@ -153,8 +152,8 @@ def main():
                     ("cardreset", "3"), ("singlesig", "3"), ("multisig", "0"), ("keycardwallet", "0"),
                     ("keycardcredentials", "0"), ("keycardunknown", "0"), ("keycardmanage", "0"),
                     ("keycardmanage", "1"), ("keycardmanage", "2")):
-                logs.append(run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case,
-                    slow.get(suite, 180), device_env))
+                run(["python3", "ci/check-host-process.py", suite, case], variant + "-" + suite + "-" + case,
+                    slow.get(suite, 180), device_env)
             cases = [(phase, "retain") for phase in range(5)] + [(phase, event) for phase in (0, 1, 2, 4, 5, 6) for event in ("home", "shade", "recents", "screen-off", "recreate")]
             cases += [(phase, "kill") for phase in range(5)] + [(3, "sign-cancel"), (3, "sign-background")]
             cases += [(7, event) for event in ("home", "shade", "recents", "screen-off", "recreate", "kill")]
@@ -163,8 +162,8 @@ def main():
             for phase, operation in cases:
                 run(["python3", "ci/check-product-lifecycle.py", "--phase", str(phase), "--operation", operation],
                     variant + "-lifecycle-" + str(phase) + "-" + operation, 200, device_env)
-            run(["python3", "ci/check-signing-exports.py", "--out", str(out / (variant + "-core.json"))]
-                + [str(path) for path in logs if "-signing-" in path.name], variant + "-core", 180)
+            run(["python3", "ci/check-card-exports.py", "--serial", serial,
+                 "--out", str(out / (variant + "-exports"))], variant + "-exports", 600, device_env)
             report["variants"][variant] = {"apk_sha256": sha(apk), "test_apk_sha256": sha(test_apk),
                                             "lifecycle_cases": len(cases), "passed": True}
             print("PASS device: " + variant, flush=True)

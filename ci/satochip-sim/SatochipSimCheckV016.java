@@ -85,6 +85,23 @@ public final class SatochipSimCheckV016 {
         out.println("RESULT PASS");
     }
 
+    // Prepare one disposable, seeded applet for Android FFI export checks.
+    static Simulator prepareExportCard(String setup, byte[] seed, PrintStream status) throws Exception {
+        out = System.err;
+        sim = new Simulator();
+        sim.installApplet(AIDUtil.create("5361746F4368697000"),
+                Class.forName("org.satochip.applet.Satochip").asSubclass(javacard.framework.Applet.class));
+        SatochipSimRsaCipher.installIfNeeded();
+        expectOk("SELECT", hex("00a40400085361746f43686970"));
+        byte[] identity = handshake();
+        expectSecure("SETUP", hex(setup), 0x9000, 0);
+        expectSecure("VERIFY_PIN", apdu(0x42, 0, 0, hex("31323334")), 0x9000, 0);
+        expectSecure("IMPORT_SEED", apdu(0x6c, 64, 0, seed), 0x9000, -1);
+        sim.reset();
+        status.println("IDENTITY " + hex(identity));
+        return sim;
+    }
+
     private static boolean transientEcSupported() {
         try {
             KeyBuilder.buildKey(KeyBuilder.TYPE_EC_FP_PRIVATE_TRANSIENT_DESELECT, KeyBuilder.LENGTH_EC_FP_256, false);
