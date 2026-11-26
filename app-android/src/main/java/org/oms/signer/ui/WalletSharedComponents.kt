@@ -181,7 +181,7 @@ internal fun classifyAddressResult(
     loading: Boolean,
     invalid: Boolean,
     failed: Boolean,
-    scanned: String,
+    address: String?,
     match: AddressMatch?,
     expectedNetwork: AppNetwork,
     detectedNetworkHint: AppNetwork?,
@@ -198,10 +198,6 @@ internal fun classifyAddressResult(
             BigMark(Mark.BAD)
             Title("不是有效的地址", center = true)
             Sub("请扫描比特币地址或 bitcoin: 链接。", center = true)
-            if (scanned.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                StackedMonoValue("扫描到的内容", scanned)
-            }
         }
         AddressResultStatus.FAILED -> {
             BigMark(Mark.BAD)
@@ -236,9 +232,7 @@ internal fun classifyAddressResult(
             SubtleCard {
                 KeyValue("当前网络", networkLabel, mono = false)
             }
-            if (scanned.isNotEmpty()) {
-                StackedMonoValue("扫描到的地址", scanned)
-            }
+            address?.let { StackedMonoValue("扫描到的地址", it) }
         }
     }
 }

@@ -30,5 +30,5 @@ pub use wallet::multisig::{
 pub use wallet::{
     ADDRESS_LOOKUP_LIMIT, AccountExport, AccountType, AddressCheck, AddressLookup, Chain,
     CurrentWallet, Network, WalletError, account_path, bip84_account_path, detect_address_network,
-    detect_qr_text_network_hint, read_master_fingerprint,
+    detect_qr_text_network_hint, normalize_scanned_address, read_master_fingerprint,
 };

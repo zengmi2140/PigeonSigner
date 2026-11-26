@@ -518,7 +518,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             loading = lookup == null && state.busy,
             invalid = lookup?.invalid == true,
             failed = lookup == null && !state.busy,
-            scanned = lookup?.scanned.orEmpty(),
+            address = lookup?.address,
             match = lookup?.match,
             expectedNetwork = wallet?.network ?: state.homeNetwork,
             detectedNetworkHint = lookup?.networkHint,

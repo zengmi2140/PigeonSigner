@@ -534,6 +534,13 @@ impl CurrentWallet {
     }
 }
 
+/// Extracts the canonical address from a bare address or BIP21 URI.
+/// Wallet ownership and network checks are performed separately.
+pub fn normalize_scanned_address(scanned: &str) -> Result<String, WalletError> {
+    // Rendering needs the decoded address prefix, without choosing a wallet network.
+    Ok(parse_scanned(scanned)?.assume_checked().to_string())
+}
+
 /// Detects whether `scanned` is a valid mainnet or Signet address (or BIP21 URI).
 /// Regtest addresses are rejected for app product use (docs/04 section 4).
 pub fn detect_address_network(scanned: &str) -> Result<Network, WalletError> {

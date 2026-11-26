@@ -6,6 +6,7 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.QrSession
 import org.oms.signer.bindings.QrUpdate
 import org.oms.signer.bindings.detectQrTextNetworkHint
+import org.oms.signer.bindings.normalizeScannedAddress
 import org.oms.signer.bindings.qrBudget
 import org.oms.signer.qr.QrCodecBridge
 import org.oms.signer.session.crossNetworkScanMessage
@@ -23,7 +24,7 @@ sealed class PublicScanResult {
 
 private enum class PublicScanKind { PSBT, ADDRESS, POLICY, UNIVERSAL }
 
-/** Public data only. Seed pages never instantiate this scanner or ZXing-C++. */
+/** Scanner for public-data flows. Seed pages never instantiate this scanner or ZXing-C++. */
 class PublicQrScanner private constructor(
     private val kind:PublicScanKind,
     private val clock:()->Long,
@@ -70,12 +71,16 @@ class PublicQrScanner private constructor(
         if(bytes.isEmpty() || bytes.size>maxFrame || bytes.any {it.toInt() !in 0..127}) {
             terminal=true;native.stop();return PublicScanResult.Error("二维码文本格式无效或超过大小限制")
         }
-        val text=String(bytes,java.nio.charset.StandardCharsets.US_ASCII)
-        if(kind==PublicScanKind.ADDRESS) {
-            val deadline=native.tick(generation,clock().toULong())
-            if(deadline is QrUpdate.Rejected)return event(deadline)
-            terminal=true;native.stop();return PublicScanResult.Address(text)
+        if (kind == PublicScanKind.ADDRESS) {
+            val deadline = native.tick(generation, clock().toULong())
+            if (deadline is QrUpdate.Rejected) return event(deadline)
+            terminal = true
+            native.stop()
+            val address = normalizeScannedAddress(bytes)
+                ?: return PublicScanResult.Error("未识别到比特币地址，请确认二维码后重扫")
+            return PublicScanResult.Address(address)
         }
+        val text=String(bytes,java.nio.charset.StandardCharsets.US_ASCII)
         val update = native.receive(generation,text,clock().toULong())
         if(update is QrUpdate.Rejected && expectedNetwork != null) {
             val hint = runCatching { detectQrTextNetworkHint(text) }.getOrNull()

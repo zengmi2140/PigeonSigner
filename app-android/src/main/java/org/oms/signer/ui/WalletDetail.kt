@@ -67,7 +67,7 @@ private enum class DetailPage {
 }
 
 private data class PublicAddressLookup(
-    val scanned: String,
+    val address: String?,
     val match: AddressMatch?,
     val invalid: Boolean,
     val failed: Boolean = false,
@@ -127,7 +127,11 @@ internal fun WalletDetail(
     val back = {
         when {
             selectedAddress != null -> selectedAddress = null
-            page == DetailPage.ADDRESS_RESULT -> page = DetailPage.ADDRESS
+            page == DetailPage.ADDRESS_RESULT -> {
+                pendingAddress = null
+                lookup = null
+                page = DetailPage.ADDRESS
+            }
             page == DetailPage.ADDRESS_SCAN -> page = DetailPage.ADDRESS
             page == DetailPage.POLICY_REVIEW -> startScan(DetailPage.POLICY_SCAN)
             page == DetailPage.POLICY_SCAN -> page = DetailPage.MULTISIG_CONFIG
@@ -158,13 +162,13 @@ internal fun WalletDetail(
         }
     }
     LaunchedEffect(wallet, pendingAddress) {
-        val text = pendingAddress ?: return@LaunchedEffect
+        val address = pendingAddress ?: return@LaunchedEffect
         lookup = null
         if (wallet != null) lookup = withContext(Dispatchers.Default) {
-            val hint = runCatching { org.oms.signer.bindings.detectQrTextNetworkHint(text) }.getOrNull()
-            try { PublicAddressLookup(text, wallet.findAddress(text), false, networkHint = hint) }
-            catch (_: SessionException.InvalidAddress) { PublicAddressLookup(text, null, true, networkHint = hint) }
-            catch (_: Exception) { PublicAddressLookup(text, null, false, failed = true, networkHint = hint) }
+            val hint = runCatching { org.oms.signer.bindings.detectQrTextNetworkHint(address) }.getOrNull()
+            try { PublicAddressLookup(address, wallet.findAddress(address), false, networkHint = hint) }
+            catch (_: SessionException.InvalidAddress) { PublicAddressLookup(null, null, true) }
+            catch (_: Exception) { PublicAddressLookup(null, null, false, failed = true) }
         }
     }
 
@@ -401,7 +405,7 @@ internal fun WalletDetail(
                         loading = result == null,
                         invalid = result?.invalid == true,
                         failed = result?.failed == true,
-                        scanned = result?.scanned.orEmpty(),
+                        address = result?.address,
                         match = result?.match,
                         expectedNetwork = profile.account.network,
                         detectedNetworkHint = result?.networkHint,

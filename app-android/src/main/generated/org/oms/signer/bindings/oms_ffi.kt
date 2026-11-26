@@ -780,6 +780,8 @@ external fun uniffi_oms_ffi_checksum_func_inspect_multisig_auto(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_validate_psbt_bytes(
 ): Int
+external fun uniffi_oms_ffi_checksum_func_normalize_scanned_address(
+): Int
 external fun uniffi_oms_ffi_checksum_func_qr_budget(
 ): Int
 external fun uniffi_oms_ffi_checksum_func_card_model_info(
@@ -1851,6 +1853,8 @@ external fun uniffi_oms_ffi_fn_func_inspect_multisig_auto(`text`: RustBuffer.ByV
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_validate_psbt_bytes(`psbt`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
+external fun uniffi_oms_ffi_fn_func_normalize_scanned_address(`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_qr_budget(uniffi_out_err: UniffiRustCallStatus,
 ): RustBuffer.ByValue
 external fun uniffi_oms_ffi_fn_func_card_model_info(`model`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
@@ -2017,6 +2021,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_validate_psbt_bytes() != 44883) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oms_ffi_checksum_func_normalize_scanned_address() != 35920) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_func_qr_budget() != 44766) {
@@ -18675,6 +18682,19 @@ public object FfiConverterSequenceTypeAccountType: FfiConverterRustBuffer<List<A
         FfiConverterByteArray.lower(`psbt`),_status)
 }
 
+
+
+        /**
+         * Address scans may contain arbitrary bytes. Return only a parsed public address.
+         */ fun `normalizeScannedAddress`(`bytes`: kotlin.ByteArray): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_oms_ffi_fn_func_normalize_scanned_address(
+
+        FfiConverterByteArray.lower(`bytes`),_status)
+}
+    )
+    }
 
  fun `qrBudget`(): QrBudget {
             return FfiConverterTypeQrBudget.lift(

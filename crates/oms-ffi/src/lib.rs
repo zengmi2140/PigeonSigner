@@ -122,7 +122,10 @@ mod factory_reset_tests;
 mod card_credentials_tests;
 
 mod qr;
-pub use qr::{CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate, qr_budget};
+pub use qr::{
+    CodecResult, QrBudget, QrCodec, QrFormat, QrSession, QrUpdate, normalize_scanned_address,
+    qr_budget,
+};
 
 #[cfg(test)]
 #[path = "../tests/unit/qr.rs"]

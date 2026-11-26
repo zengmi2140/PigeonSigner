@@ -1,6 +1,15 @@
 //! Public QR callback adapter; all scan policy remains in oms-core.
 use oms_core::{QrCodec as CoreCodec, QrCodecError as CoreError};
 use std::sync::{Arc, Mutex};
+use zeroize::Zeroizing;
+
+/// Address scans may contain arbitrary bytes. Return only a parsed public address.
+#[uniffi::export]
+pub fn normalize_scanned_address(bytes: Vec<u8>) -> Option<String> {
+    let bytes = Zeroizing::new(bytes);
+    let text = std::str::from_utf8(&bytes).ok()?;
+    oms_core::normalize_scanned_address(text).ok()
+}
 
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
 pub enum QrFormat {

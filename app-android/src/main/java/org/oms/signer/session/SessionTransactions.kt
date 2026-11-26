@@ -649,16 +649,16 @@ internal fun SessionController.returnToAddressListImpl() {
     }
 }
 
-private fun SessionController.lookupScannedAddress(text: String) {
+private fun SessionController.lookupScannedAddress(address: String) {
     updateAddressBook(page = HostPage.ADDRESS_RESULT) { it.copy(lookup = null) }
     submit(work = {
         try {
-            val match = requireNotNull(wallet).findAddress(text)
-            val networkHint = if (match == null) runCatching { detectQrTextNetworkHint(text) }.getOrNull() else null
-            AddressLookupView(text, match, false, networkHint)
+            val match = requireNotNull(wallet).findAddress(address)
+            val networkHint = if (match == null) runCatching { detectQrTextNetworkHint(address) }.getOrNull() else null
+            AddressLookupView(address, match, false, networkHint)
         } catch (failure: SessionException) {
             if (failure !is SessionException.InvalidAddress) throw failure
-            AddressLookupView(text, null, true)
+            AddressLookupView(null, null, true)
         }
     }) { result -> updateAddressBook { it.copy(lookup = result) } }
 }

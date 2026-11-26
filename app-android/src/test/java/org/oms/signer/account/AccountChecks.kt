@@ -166,15 +166,29 @@ fun main()=runBlocking {
     for(chain in listOf(AddressChain.RECEIVE,AddressChain.CHANGE))for(index in 0..2) {
         val expectedAddress=(if(chain==AddressChain.RECEIVE)expectedNative.receive else expectedNative.change)[index]
         host.showAddressScanner()
-        host.publicScanResult(PublicScanResult.Address("bitcoin:$expectedAddress?amount=0.001&label=OMS"));idle()
+        PublicQrScanner(addressMode = true, clock = { 0L }).use { scanner ->
+            val input = "bitcoin:$expectedAddress?amount=0.001&label=Fixture"
+            host.publicScanResult(scanner.receive(input.encodeToByteArray()))
+        }
+        idle()
+        check(host.state.value.addressBook.lookup?.address == expectedAddress)
         val match=checkNotNull(host.state.value.addressBook.lookup?.match)
         check(match.chain==chain && match.index==index.toUInt() && match.address==expectedAddress)
         check(match.path.endsWith("/${if(chain==AddressChain.RECEIVE) 0 else 1}/$index")) {match.path}
     }
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"));idle()
     check(host.state.value.addressBook.lookup?.match==null && host.state.value.addressBook.lookup?.invalid==false)
-    host.showAddressScanner();host.publicScanResult(PublicScanResult.Address("invalid"));idle()
+    host.showAddressScanner()
+    PublicQrScanner(addressMode = true, clock = { 0L }).use { scanner ->
+        host.publicScanResult(scanner.receive("unrelated text".encodeToByteArray()))
+    }
+    check(host.state.value.page == HostPage.ADDRESS_SCAN && host.state.value.addressBook.lookup == null)
+    check(host.state.value.scanError == "未识别到比特币地址，请确认二维码后重扫")
+    host.restartScanner()
+    check(host.state.value.scanError == null)
+    host.publicScanResult(PublicScanResult.Address("invalid"));idle()
     check(host.state.value.addressBook.lookup?.invalid==true)
+    check(host.state.value.addressBook.lookup?.address == null)
     host.returnToAddressList();check(host.state.value.page==HostPage.ADDRESS && host.state.value.addressBook.lookup==null)
     host.showAddressScanner();host.publicScanResult(PublicScanResult.Address(expectedNative.change[1]));idle()
     restartWallet(AppNetwork.BITCOIN)
@@ -334,10 +348,15 @@ fun main()=runBlocking {
         check(host.state.value.addressBook.rows.first() == changeAddress)
         // Session-level cross-network address lookup & multisig scan hints (Signet wallet scanning Mainnet data)
         host.showAddressScanner()
-        host.publicScanResult(PublicScanResult.Address("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"))
+        val mainnetAddress = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        PublicQrScanner(addressMode = true, clock = { 0L }, expectedNetwork = AppNetwork.SIGNET).use { scanner ->
+            host.publicScanResult(scanner.receive("bitcoin:$mainnetAddress?label=Fixture".encodeToByteArray()))
+        }
         idle()
         check(host.state.value.page == HostPage.ADDRESS_RESULT)
-        check(host.state.value.addressBook.lookup?.let { !it.invalid && it.match == null && it.networkHint == AppNetwork.BITCOIN } == true) {
+        check(host.state.value.addressBook.lookup?.let {
+            !it.invalid && it.match == null && it.address == mainnetAddress && it.networkHint == AppNetwork.BITCOIN
+        } == true) {
             "expected BITCOIN networkHint for mainnet address scanned in signet wallet"
         }
         host.returnToAddressList(); host.returnToWallet()

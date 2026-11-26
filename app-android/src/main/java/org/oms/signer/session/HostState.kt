@@ -78,9 +78,9 @@ data class Connectivity(
     val offline: Boolean get() = radiosOffline
 }
 
-/** Public scan text plus the core lookup outcome; `invalid` means the text is not an address. */
+/** Parsed public address and the core lookup outcome. */
 data class AddressLookupView(
-    val scanned: String,
+    val address: String?,
     val match: AddressMatch?,
     val invalid: Boolean,
     val networkHint: AppNetwork? = null,
