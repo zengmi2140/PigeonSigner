@@ -425,6 +425,13 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                     backgroundColor = WarningBg,
                     borderColor = WarningBorder,
                 )
+            } else {
+                StatusBadge(
+                    "比特币主网",
+                    color = DeepInk,
+                    backgroundColor = Color.Transparent,
+                    borderColor = DeepInk,
+                )
             }
         }
         Text(
