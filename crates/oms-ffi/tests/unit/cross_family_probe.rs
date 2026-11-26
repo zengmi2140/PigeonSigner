@@ -381,7 +381,10 @@ fn enrollment_selects_only_the_requested_applet() {
     .expect("selected Satochip");
     assert_eq!(probe.model(), CardModel::SatochipV0_16);
     assert_eq!(probe.readiness(), CardReadiness::Uninitialized);
-    assert_eq!(traffic.lock().unwrap().commands, [satochip_select.clone()]);
+    assert_eq!(
+        traffic.lock().unwrap().commands,
+        std::slice::from_ref(&satochip_select)
+    );
     assert_eq!(traffic.lock().unwrap().closes, 1);
 
     let (card, traffic) = channel(vec![unhex("6985"), unhex("6985"), unhex("9000")]);
