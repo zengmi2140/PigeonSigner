@@ -77,7 +77,8 @@ impl CardInitGeneration {
             .map_err(|_| CardInitError::Internal)?;
         self.require_active()?;
         state.mnemonic.take();
-        let result = generate(state.card.as_ref());
+        let card = state.card.take();
+        let result = generate(card.as_ref());
         if self.ended.load(Ordering::SeqCst) {
             state.clear();
             return Err(CardInitError::Ended);
@@ -142,7 +143,14 @@ impl CardInitGeneration {
         } else {
             Self::empty(GenerationMode::PhoneOnlyFixed24, None)
         };
-        generator.regenerate_mixed()?;
+        if generator.mode == GenerationMode::Mixed {
+            generator.generate_using(|card| match card {
+                Some(card) => GeneratedMnemonic::generate_mixed(card),
+                None => Err(GenerationError::RandomUnavailable),
+            })?;
+        } else {
+            generator.regenerate_mixed()?;
+        }
         Ok(generator)
     }
 
@@ -154,15 +162,13 @@ impl CardInitGeneration {
         self.generate_using(|_| GeneratedMnemonic::generate(count))
     }
 
-    /// Draws a fresh mnemonic in the same mode; the card bytes are not fetched again.
+    /// Draws a fresh 24-word mnemonic in phone-only fallback mode; mixed card entropy is single-use.
     pub fn regenerate_mixed(&self) -> Result<(), CardInitError> {
-        if self.mode == GenerationMode::PhoneOnly {
+        self.require_active()?;
+        if self.mode != GenerationMode::PhoneOnlyFixed24 {
             return Err(CardInitError::InvalidState);
         }
-        self.generate_using(|card| match card {
-            Some(card) => GeneratedMnemonic::generate_mixed(card),
-            None => GeneratedMnemonic::generate(24),
-        })
+        self.generate_using(|_| GeneratedMnemonic::generate(24))
     }
 
     pub fn word_count(&self) -> Result<u32, CardInitError> {

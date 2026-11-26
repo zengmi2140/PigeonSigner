@@ -58,7 +58,7 @@ fn entropy_is_consumed_once_and_discard_never_silently_falls_back() {
     );
     assert!(matches!(generator.mode, GenerationMode::Mixed));
     assert_eq!(generator.word_count(), Ok(24));
-    assert!(generator.generation.lock().unwrap().card.is_some());
+    assert!(generator.generation.lock().unwrap().card.is_none());
     assert!(matches!(
         CardInitGeneration::new_mixed(Some(handle.clone())),
         Err(CardInitError::InvalidState)
@@ -72,8 +72,11 @@ fn entropy_is_consumed_once_and_discard_never_silently_falls_back() {
         assert_eq!(generator.word_at(0), Ok(word));
     }
     handle.discard();
-    generator.regenerate_mixed().unwrap();
-    assert!(generator.generation.lock().unwrap().card.is_some());
+    assert_eq!(
+        generator.regenerate_mixed(),
+        Err(CardInitError::InvalidState)
+    );
+    assert_eq!(generator.word_at(0), Ok(word));
     handle.end_session();
     assert_cleared(&generator);
     assert_eq!(generator.word_at(0), Err(CardInitError::Ended));
