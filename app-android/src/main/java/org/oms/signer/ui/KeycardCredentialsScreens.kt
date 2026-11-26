@@ -63,18 +63,13 @@ import org.oms.signer.session.SessionController
                     )
                     Primary("我已了解，设置 PIN", enabled = enabled, onClick = flow::confirmRisk)
                 }
-                KeycardCredentialStage.PUK, KeycardCredentialStage.SHOW_PUK -> {
-                    val first = view.stage == KeycardCredentialStage.PUK
-                    Title(if (first) "抄写 PUK" else "卡片 PUK")
-                    Sub(if (first) "PUK 只在本机显示这一次。请立即抄写，并与 PIN 分开保管。" else "这是本次生成的 PUK，离开后不再显示。")
+                KeycardCredentialStage.PUK -> {
+                    Title("抄写 PUK")
+                    Sub("PUK 只在本机显示这一次。请立即抄写，并与 PIN 分开保管。")
                     key(view.pukRevision, view.pukLength) { PukPanel(flow, view.pukLength) }
                     HintCard("PIN 连续错误后可用 PUK 解锁。应用不会保存或再次生成 PUK。")
-                    if (first) {
-                        Primary("我已抄写 PUK，贴卡设置", enabled = enabled, onClick = flow::acknowledgePuk)
-                        Quiet("取消", onClick = session::leaveKeycardCredentials)
-                    } else {
-                        Primary("返回", onClick = flow::hidePuk)
-                    }
+                    Primary("我已抄写 PUK，贴卡设置", enabled = enabled, onClick = flow::acknowledgePuk)
+                    Quiet("取消", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.WAIT_WRITE -> {
                     Title("贴卡设置 PIN／PUK")
@@ -98,7 +93,6 @@ import org.oms.signer.session.SessionController
                     if (view.status?.keysInitialized == false) {
                         Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
                     }
-                    if (view.pukAvailable) Ghost("再次显示 PUK", onClick = flow::showPuk)
                     Ghost("返回", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.WAIT_VERIFY -> {

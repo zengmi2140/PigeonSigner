@@ -43,7 +43,7 @@ private sealed interface TapOutcome {
     data class Status(val status: KeycardCredentialStatus) : TapOutcome
 }
 
-enum class KeycardCredentialStage { WARNING, PIN, PIN_CONFIRM, PUK, SHOW_PUK, WAIT_WRITE, WAIT_CHECK, REVIEW, WAIT_VERIFY, VERIFIED, STOPPED }
+enum class KeycardCredentialStage { WARNING, PIN, PIN_CONFIRM, PUK, WAIT_WRITE, WAIT_CHECK, REVIEW, WAIT_VERIFY, VERIFIED, STOPPED }
 
 data class KeycardCredentialView(
     val stage: KeycardCredentialStage = KeycardCredentialStage.WARNING,
@@ -160,16 +160,6 @@ class KeycardCredentialsFlow internal constructor(
     fun acknowledgePuk() {
         if (!ready() || view.stage != KeycardCredentialStage.PUK) return
         wait(KeycardCredentialStage.WAIT_WRITE)
-    }
-
-    fun showPuk() {
-        if (!ready() || view.stage != KeycardCredentialStage.REVIEW || !view.pukAvailable) return
-        publish(view.copy(stage = KeycardCredentialStage.SHOW_PUK, notice = null))
-    }
-
-    fun hidePuk() {
-        if (!ready() || view.stage != KeycardCredentialStage.SHOW_PUK) return
-        publish(view.copy(stage = KeycardCredentialStage.REVIEW, notice = null))
     }
 
     /** Re-arms a read-only or verification tap the user cancelled before presenting the card. */
