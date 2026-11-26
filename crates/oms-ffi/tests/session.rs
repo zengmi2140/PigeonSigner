@@ -1,41 +1,44 @@
-use oms_ffi::{AddressChain, AppNetwork, SeedEntry, SessionError};
+use oms_ffi::{
+    AddressChain, AppNetwork, CardInitBackupEntry, CardInitError, CardModel, PassphraseInput,
+    PublicWalletAccount, SessionError, WalletSession,
+};
 
-fn entry() -> std::sync::Arc<SeedEntry> {
-    let entry = SeedEntry::new();
+fn open_card_profile(network: AppNetwork, account: u32) -> std::sync::Arc<WalletSession> {
+    let entry = CardInitBackupEntry::new();
     for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
         entry.push_word(index).expect("BIP84 word index");
     }
-    entry
+    entry.finish_words().expect("checksum");
+    let material = entry
+        .choose_empty_passphrase(network, account)
+        .expect("empty passphrase");
+    let expected = material.account();
+    let master_fingerprint: String = expected
+        .master_fingerprint
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    let public_account = PublicWalletAccount {
+        network,
+        account_type: oms_ffi::AccountType::P2wpkh,
+        derivation_path: expected.path,
+        master_fingerprint,
+        account_xpub: expected.account_xpub,
+        multisig_descriptor: None,
+    };
+    let authentikey = vec![
+        0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+        0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16,
+        0xf8, 0x17, 0x98,
+    ];
+    WalletSession::open_card_profile(public_account, CardModel::SatochipV0_16, authentikey)
+        .expect("open card profile")
 }
 
 #[test]
-fn seed_establishes_the_selected_multisig_account_directly() {
-    let seed = entry();
-    seed.finish_words().unwrap();
-    let fingerprint = seed.choose_empty_passphrase().unwrap();
-    let wallet = seed
-        .confirm_with_type(
-            fingerprint,
-            AppNetwork::Signet,
-            3,
-            oms_ffi::AccountType::P2wsh,
-        )
-        .unwrap();
-    let snapshot = wallet.snapshot().unwrap();
-    assert_eq!(snapshot.account_type, oms_ffi::AccountType::P2wsh);
-    assert_eq!(snapshot.account, 3);
-    assert_eq!(snapshot.path, "m/48h/1h/3h/2h");
-    assert!(snapshot.descriptor.is_empty());
-}
-
-#[test]
-fn changing_account_preserves_the_session_network() {
+fn profile_preserves_the_session_network() {
     for network in [AppNetwork::Bitcoin, AppNetwork::Signet] {
-        let seed = entry();
-        seed.finish_words().unwrap();
-        let fingerprint = seed.choose_empty_passphrase().unwrap();
-        let wallet = seed.confirm(fingerprint, network, 0).unwrap();
-        wallet.change_account(1).unwrap();
+        let wallet = open_card_profile(network, 1);
         let snapshot = wallet.snapshot().unwrap();
         assert_eq!(snapshot.network, network);
         assert_eq!(snapshot.account, 1);
@@ -52,26 +55,11 @@ fn changing_account_preserves_the_session_network() {
 }
 
 #[test]
-fn wallet_requires_confirmation_and_matches_bip84() {
-    let entry = entry();
-    assert_eq!(
-        entry.choose_empty_passphrase(),
-        Err(SessionError::InvalidState)
-    );
-    entry.finish_words().unwrap();
-    let fingerprint = entry.choose_empty_passphrase().unwrap();
-    assert_eq!(fingerprint, [0x73, 0xc5, 0xda, 0x0a]);
-    let session = entry.confirm(fingerprint, AppNetwork::Bitcoin, 0).unwrap();
+fn wallet_matches_bip84_and_refuses_calls_after_end_session() {
+    let session = open_card_profile(AppNetwork::Bitcoin, 0);
     let address = session.address(AddressChain::Receive, 0).unwrap();
     assert_eq!(address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
     assert_eq!(session.snapshot().unwrap().path, "m/84h/0h/0h");
-    session.change_account(1).unwrap();
-    assert!(
-        session
-            .address(AddressChain::Receive, 0)
-            .unwrap()
-            .starts_with("bc1q")
-    );
     session.end_session();
     assert!(matches!(
         session.snapshot(),
@@ -84,39 +72,32 @@ fn wallet_requires_confirmation_and_matches_bip84() {
 }
 
 #[test]
-fn invalid_inputs_and_mismatch_do_not_leak_or_leave_live_handles() {
-    let entry = entry();
-    assert_eq!(entry.push_word(2048), Err(SessionError::WordOutOfRange));
+fn invalid_inputs_do_not_leak_or_leave_live_handles() {
+    let entry = CardInitBackupEntry::new();
+    assert!(matches!(
+        entry.push_word(2048),
+        Err(CardInitError::WordOutOfRange)
+    ));
+    for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
+        entry.push_word(index).expect("word");
+    }
     entry.finish_words().unwrap();
-    let bad_input = oms_ffi::PassphraseInput::new();
+    let bad_input = PassphraseInput::new();
     assert_eq!(
         bad_input.append_scalar(0xd800),
         Err(SessionError::InvalidPassphrase)
     );
-    assert_eq!(
-        entry.choose_passphrase_input(bad_input, 0),
-        Err(SessionError::InvalidState)
-    );
-    entry.choose_empty_passphrase().unwrap();
     assert!(matches!(
-        entry.confirm(vec![0; 4], AppNetwork::Bitcoin, 0),
-        Err(SessionError::FingerprintMismatch)
+        entry.choose_passphrase_input(bad_input, 0, AppNetwork::Bitcoin, 0),
+        Err(CardInitError::InvalidState)
     ));
-    assert_eq!(entry.push_word(3), Err(SessionError::InvalidState));
     assert_eq!(format!("{entry:?}"), "<redacted>");
-    entry.end_import();
+    entry.cancel();
 }
 
 #[test]
 fn close_races_with_account_reads_without_resurrecting_the_wallet() {
-    let entry = entry();
-    entry.finish_words().unwrap();
-    let fingerprint = entry.choose_empty_passphrase().unwrap();
-    let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
-    assert_eq!(
-        wallet.change_account(1 << 31),
-        Err(SessionError::InvalidAccount)
-    );
+    let wallet = open_card_profile(AppNetwork::Signet, 0);
     assert_eq!(
         wallet.address(AddressChain::Receive, 1 << 31),
         Err(SessionError::InvalidAccount)
@@ -143,35 +124,8 @@ fn close_races_with_account_reads_without_resurrecting_the_wallet() {
 }
 
 #[test]
-fn malformed_confirmation_and_invalid_initial_account_end_import() {
-    for invalid_account in [false, true] {
-        let entry = entry();
-        entry.finish_words().unwrap();
-        let fingerprint = entry.choose_empty_passphrase().unwrap();
-        let result = if invalid_account {
-            entry.confirm(fingerprint, AppNetwork::Bitcoin, 1 << 31)
-        } else {
-            entry.confirm(vec![0; 3], AppNetwork::Bitcoin, 0)
-        };
-        let error = result.unwrap_err();
-        assert_eq!(
-            error,
-            if invalid_account {
-                SessionError::InvalidAccount
-            } else {
-                SessionError::FingerprintMismatch
-            }
-        );
-        assert_eq!(entry.push_word(3), Err(SessionError::InvalidState));
-    }
-}
-
-#[test]
 fn finds_scanned_address_path_in_the_current_account() {
-    let entry = entry();
-    entry.finish_words().unwrap();
-    let fingerprint = entry.choose_empty_passphrase().unwrap();
-    let session = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
+    let session = open_card_profile(AppNetwork::Signet, 0);
     let change = session.address(AddressChain::Change, 150).unwrap();
     let found = session
         .find_address(format!("bitcoin:{}?amount=1", change.to_uppercase()))
@@ -195,20 +149,22 @@ fn finds_scanned_address_path_in_the_current_account() {
 }
 
 #[test]
-fn seed_entry_supports_word_count_switch_and_positional_edits() {
-    let entry = SeedEntry::new();
-    assert_eq!(entry.begin_words(18), Err(SessionError::InvalidWordCount));
+fn backup_entry_supports_word_count_switch_and_positional_edits() {
+    let entry = CardInitBackupEntry::new();
+    assert!(matches!(
+        entry.begin_words(18),
+        Err(CardInitError::InvalidWordCount)
+    ));
     entry.begin_words(24).unwrap();
     entry.push_word(9).unwrap();
     entry.resize_word_target(12).unwrap();
-    assert_eq!(entry.word_count(), Ok(1));
-    assert_eq!(entry.word_at(0), Ok(9));
+    assert_eq!(entry.word_count().unwrap(), 1);
+    assert_eq!(entry.word_at(0).unwrap(), 9);
     entry.resize_word_target(24).unwrap();
-    assert_eq!(entry.word_count(), Ok(1));
-    assert_eq!(entry.word_at(0), Ok(9));
+    assert_eq!(entry.word_count().unwrap(), 1);
+    assert_eq!(entry.word_at(0).unwrap(), 9);
     entry.begin_words(12).unwrap();
-    assert_eq!(entry.word_count(), Ok(0));
-    // External BIP84 mnemonic, entered with the first and last words wrong.
+    assert_eq!(entry.word_count().unwrap(), 0);
     let official = [0u16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3];
     for (position, &index) in official.iter().enumerate() {
         let typed = if position == 0 || position == 11 {
@@ -218,48 +174,66 @@ fn seed_entry_supports_word_count_switch_and_positional_edits() {
         };
         entry.push_word(typed).unwrap();
     }
-    assert_eq!(entry.push_word(0), Err(SessionError::TooManyWords));
-    assert_eq!(
+    assert!(matches!(
+        entry.push_word(0),
+        Err(CardInitError::TooManyWords)
+    ));
+    assert!(matches!(
         entry.replace_word(12, 0),
-        Err(SessionError::InvalidPosition)
-    );
-    assert_eq!(entry.word_at(12), Err(SessionError::InvalidPosition));
-    assert_eq!(
+        Err(CardInitError::InvalidPosition)
+    ));
+    assert!(matches!(
+        entry.word_at(12),
+        Err(CardInitError::InvalidPosition)
+    ));
+    assert!(matches!(
         entry.replace_word(0, 2048),
-        Err(SessionError::WordOutOfRange)
-    );
+        Err(CardInitError::WordOutOfRange)
+    ));
     entry.replace_word(0, 0).unwrap();
     entry.replace_word(11, 3).unwrap();
     for (position, &index) in official.iter().enumerate() {
-        assert_eq!(entry.word_at(position as u32), Ok(index));
+        assert_eq!(entry.word_at(position as u32).unwrap(), index);
     }
     entry.finish_words().unwrap();
-    assert_eq!(entry.word_at(0), Err(SessionError::InvalidState));
+    assert!(matches!(entry.word_at(0), Err(CardInitError::InvalidState)));
+    let material = entry
+        .choose_empty_passphrase(AppNetwork::Bitcoin, 0)
+        .unwrap();
     assert_eq!(
-        entry.choose_empty_passphrase().unwrap(),
-        [0x73, 0xc5, 0xda, 0x0a]
+        material.account().master_fingerprint,
+        vec![0x73, 0xc5, 0xda, 0x0a]
     );
 }
 
 #[test]
-fn seed_entry_checksum_failure_keeps_words_for_correction() {
-    let entry = SeedEntry::new();
+fn backup_entry_checksum_failure_keeps_words_for_correction() {
+    let entry = CardInitBackupEntry::new();
     for _ in 0..12 {
         entry.push_word(0).unwrap();
     }
-    assert_eq!(entry.finish_words(), Err(SessionError::InvalidChecksum));
-    assert_eq!(entry.word_count(), Ok(12));
-    assert_eq!(entry.word_at(11), Ok(0));
+    assert!(matches!(
+        entry.finish_words(),
+        Err(CardInitError::InvalidChecksum)
+    ));
+    assert_eq!(entry.word_count().unwrap(), 12);
+    assert_eq!(entry.word_at(11).unwrap(), 0);
     entry.replace_word(11, 3).unwrap();
     entry.finish_words().unwrap();
     assert!(matches!(entry.step(), Ok(oms_ffi::ImportStep::Passphrase)));
 
-    let cleared = SeedEntry::new();
+    let cleared = CardInitBackupEntry::new();
     for _ in 0..12 {
         cleared.push_word(0).unwrap();
     }
-    assert_eq!(cleared.finish_words(), Err(SessionError::InvalidChecksum));
+    assert!(matches!(
+        cleared.finish_words(),
+        Err(CardInitError::InvalidChecksum)
+    ));
     cleared.clear_words().unwrap();
-    assert_eq!(cleared.word_count(), Ok(0));
-    assert_eq!(cleared.word_at(0), Err(SessionError::InvalidPosition));
+    assert_eq!(cleared.word_count().unwrap(), 0);
+    assert!(matches!(
+        cleared.word_at(0),
+        Err(CardInitError::InvalidPosition)
+    ));
 }

@@ -71,16 +71,20 @@ fun main() {
             val (handle, token) = input.takeReviewed()
             try {
                 // Verify Rust consumes the reviewed handle directly without exporting UTF-8 bytes to JVM.
-                val entry = org.oms.signer.bindings.SeedEntry()
+                val entry = org.oms.signer.bindings.CardInitBackupEntry()
                 try {
                     repeat(11) { entry.pushWord(0u) }
                     entry.pushWord(3u)
                     entry.finishWords()
-                    val fp = entry.choosePassphraseInput(handle, token)
-                    check(fp.size == 4)
-                    check(handle.characterCount() == 0u)
+                    val material = entry.choosePassphraseInput(handle, token, org.oms.signer.bindings.AppNetwork.SIGNET, 0u)
+                    try {
+                        check(material.account().masterFingerprint.size == 4)
+                        check(handle.characterCount() == 0u)
+                    } finally {
+                        material.close()
+                    }
                 } finally {
-                    entry.endImport()
+                    entry.cancel()
                     entry.close()
                 }
             } finally {

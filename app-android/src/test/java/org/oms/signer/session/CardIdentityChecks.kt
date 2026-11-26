@@ -262,12 +262,16 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         check(flow.current.stage == CardInitStage.SOURCE) { flow.current.stage }
         flow.chooseBackup()
         idle()
-        flow.showScanner()
-        val entry = org.oms.signer.bindings.CardInitBackupEntry()
-        repeat(11) { entry.pushWord(0u) }
-        entry.pushWord(3u)
-        entry.finishWords()
-        controller.acceptScannedInitBackup(entry)
+        flow.startBackupWords(12)
+        idle()
+        repeat(11) {
+            flow.selectWord(0, flow.current.inputRevision)
+            idle()
+        }
+        flow.selectWord(3, flow.current.inputRevision)
+        idle()
+        flow.confirmBackupWords()
+        idle()
         flow.skipPassphrase()
         idle()
         check(flow.current.stage == CardInitStage.FINGERPRINT)
@@ -996,12 +1000,16 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         idle(initHost)
         flow.chooseBackup()
         idle(initHost)
-        flow.showScanner()
-        val entry = org.oms.signer.bindings.CardInitBackupEntry()
-        repeat(11) { entry.pushWord(0u) }
-        entry.pushWord(3u)
-        entry.finishWords()
-        initHost.acceptScannedInitBackup(entry)
+        flow.startBackupWords(12)
+        idle(initHost)
+        repeat(11) {
+            flow.selectWord(0, flow.current.inputRevision)
+            idle(initHost)
+        }
+        flow.selectWord(3, flow.current.inputRevision)
+        idle(initHost)
+        flow.confirmBackupWords()
+        idle(initHost)
         flow.skipPassphrase()
         idle(initHost)
         flow.confirmFingerprint()

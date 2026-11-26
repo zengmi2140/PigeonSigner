@@ -7,23 +7,20 @@ import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.PublicWalletAccount
 
 fun main() = runBlocking {
     check(!sessionContentReady(false, HostPage.HOME, false, false))
     check(!sessionContentReady(true, HostPage.HOME, true, true))
-    check(sessionContentReady(true, HostPage.IMPORT, true, true))
-    check(!sessionContentReady(true, HostPage.IMPORT, false, true))
-    check(!sessionContentReady(true, HostPage.IMPORT, true, false))
+    check(sessionContentReady(true, HostPage.CARD_FIRST_TAP, true, true))
+    check(!sessionContentReady(true, HostPage.CARD_FIRST_TAP, false, true))
+    check(!sessionContentReady(true, HostPage.CARD_FIRST_TAP, true, false))
     check(!sessionContentReady(true, HostPage.ENDED, true, true))
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    var now = 100L
+    val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
     var exits = 0
-    val controller = SessionController(true, dispatcher, { exits++ })
-    suspend fun idle() = withTimeout(5000) {
-        while (controller.state.value.busy) delay(1)
-    }
-    check(controller.state.value.page == HostPage.HOME)
-    check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
+    val controller = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
     controller.selectHomeNetwork(AppNetwork.SIGNET)
     check(controller.state.value.homeNetwork == AppNetwork.SIGNET)
     controller.resetHomeNetworkAfterRecreation(AppNetwork.SIGNET)
@@ -32,76 +29,37 @@ fun main() = runBlocking {
     check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
     controller.pauseDisplay(); controller.foreground()
     check(controller.state.value.page == HostPage.HOME && exits == 0)
-    // On-demand camera permission: HOME and SEED_SCAN dialog keep session alive when no secret exists yet
+    // On-demand camera permission: HOME keeps session alive when no secret exists yet.
     controller.updateCameraPermission(false)
-    controller.beginImport(); idle()
-    check(controller.state.value.page == HostPage.IMPORT)
-    controller.showSeedScanner(); idle()
-    check(controller.state.value.page == HostPage.SEED_SCAN)
-    check(controller.canHostCameraPermissionDialog())
-    check(controller.prepareExternalUi())
-    controller.updateCameraPermission(false)
-    check(controller.state.value.page == HostPage.SEED_SCAN && exits == 0)
-    controller.updateCameraPermission(true)
-    check(!controller.canHostCameraPermissionDialog())
-    controller.leaveScanner()
-    check(controller.state.value.page == HostPage.IMPORT)
-    controller.selectHomeNetwork(AppNetwork.SIGNET)
-    controller.beginImport()
-    controller.resetHomeNetworkAfterRecreation()
-    check(controller.state.value.homeNetwork == AppNetwork.BITCOIN)
-    for (index in 0 until 11) { controller.pushWord(0u); idle() }
-    controller.pushWord(3u); idle()
-    check(controller.state.value.seedDraft.wordCount == 12)
-    controller.finishWords(); idle()
-    check(controller.state.value.page == HostPage.PASSPHRASE_CHOICE)
-    controller.chooseEmptyPassphrase()
+    controller.beginCardReset()
+    check(controller.state.value.page == HostPage.CARD_RESET)
     controller.requestEnd()
-    idle()
     check(controller.state.value.endConfirmation)
     controller.keepSession()
     check(!controller.state.value.endConfirmation)
-    check(controller.state.value.fingerprint == "73c5da0a")
-    controller.confirmFingerprint(); idle()
-    check(controller.state.value.page == HostPage.ACCOUNT)
-    check(controller.state.value.wallet == null)
-    check(controller.state.value.accountSelection?.types == listOf(
-        AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2TR, AccountType.P2WSH,
-    )) { "seed account types and order are unchanged" }
-    controller.leaveAccountSelection()
-    check(controller.state.value.page == HostPage.FINGERPRINT && controller.state.value.accountSelection == null)
-    controller.confirmFingerprint()
-    controller.applyAccountSelection(0x80000000u, AccountType.P2WPKH)
-    check(controller.state.value.page == HostPage.ACCOUNT && controller.state.value.wallet == null)
-    controller.applyAccountSelection(0u, AccountType.P2WPKH); idle()
-    check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
-    controller.showAccountSettings()
-    check(controller.state.value.editingAccount)
-    controller.keepAccount()
-    check(controller.state.value.page == HostPage.WALLET)
-    check(controller.state.value.wallet?.network == AppNetwork.BITCOIN)
-    val pendingCamera=java.util.concurrent.CompletableFuture<Unit>()
+    val pendingCamera = java.util.concurrent.CompletableFuture<Unit>()
     check(controller.trackCameraDrain(pendingCamera))
     controller.pauseDisplay()
     check(controller.state.value.page == HostPage.ENDED && !controller.state.value.foreground)
     controller.foreground(); controller.background(); controller.foreground()
     delay(50)
-    check(exits==0) {"shutdown did not drain camera work"}
+    check(exits == 0) { "shutdown did not drain camera work" }
     pendingCamera.complete(Unit)
     withTimeout(5000) { while (exits == 0) delay(1) }
     check(exits == 1)
     check(controller.state.value.page == HostPage.ENDED)
     check(controller.state.value.wallet == null && controller.state.value.fingerprint == null)
-    controller.chooseEmptyPassphrase()
     controller.endSession()
     delay(10)
     check(exits == 1)
+
     val fresh = SessionController(false, dispatcher, { exits++ })
     check(fresh.state.value.page == HostPage.HOME)
     check(fresh.state.value.homeNetwork == AppNetwork.BITCOIN)
-    check(fresh.state.value.wallet == null && fresh.state.value.seedDraft.wordCount == 0)
+    check(fresh.state.value.wallet == null)
     fresh.endSession()
     withTimeout(5000) { while (exits != 2) delay(1) }
+
     run {
         val nav = SessionController(true, dispatcher, {})
         check(nav.state.value.page == HostPage.HOME)
@@ -110,6 +68,51 @@ fun main() = runBlocking {
         nav.backFromCardActions()
         check(nav.state.value.page == HostPage.HOME)
     }
+
+    // 1B: confirmTemporaryCardWallet lands on WALLET as a temporary card session without saving enrollment.
+    run {
+        val tempHost = SessionController(true, dispatcher, {})
+        tempHost.selectHomeNetwork(AppNetwork.BITCOIN)
+        tempHost.configureEnrollment(enroll = true, temporary = false, policy = null)
+        val publicAccount = org.oms.signer.bindings.CardInitBackupEntry().use { entry ->
+            repeat(11) { entry.pushWord(0u) }
+            entry.pushWord(3u)
+            entry.finishWords()
+            entry.chooseEmptyPassphrase(AppNetwork.BITCOIN, 0u).use { material ->
+                val info = material.account()
+                PublicWalletAccount(
+                    network = AppNetwork.BITCOIN,
+                    accountType = AccountType.P2WPKH,
+                    derivationPath = info.path,
+                    masterFingerprint = info.masterFingerprint.joinToString("") { "%02X".format(it.toInt() and 0xff) },
+                    accountXpub = info.accountXpub,
+                    multisigDescriptor = null,
+                )
+            }
+        }
+        val key = byteArrayOf(
+            0x02, 0x79, 0xbe.toByte(), 0x66, 0x7e, 0xf9.toByte(), 0xdc.toByte(), 0xbb.toByte(),
+            0xac.toByte(), 0x55, 0xa0.toByte(), 0x62, 0x95.toByte(), 0xce.toByte(), 0x87.toByte(), 0x0b,
+            0x07, 0x02, 0x9b.toByte(), 0xfc.toByte(), 0xdb.toByte(), 0x2d, 0xce.toByte(), 0x28,
+            0xd9.toByte(), 0x59, 0xf2.toByte(), 0x81.toByte(), 0x5b, 0x16, 0xf8.toByte(), 0x17, 0x98.toByte(),
+        )
+        val session = org.oms.signer.bindings.WalletSession.openCardProfile(publicAccount, CardModel.SATOCHIP_V0_16, key)
+        SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }.set(tempHost, AppNetwork.BITCOIN)
+        SessionController::class.java.getDeclaredField("cardCandidate").apply { isAccessible = true }.set(
+            tempHost,
+            CardTapResult(session, session.snapshot(), null, null, "73c5da0a", null),
+        )
+        val field = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val flow = field.get(tempHost) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
+        flow.value = flow.value.copy(page = HostPage.CARD_FINGERPRINT, enrollingWallet = true)
+        tempHost.confirmTemporaryCardWallet()
+        check(tempHost.state.value.page == HostPage.WALLET)
+        check(!tempHost.state.value.enrollingWallet && tempHost.state.value.temporaryCard)
+        check(tempHost.completedEnrollment == null && tempHost.confirmedEnrollment == null)
+        tempHost.endSession()
+    }
+
     run {
         var completed: Boolean? = null
         var finished = 0
@@ -146,41 +149,18 @@ fun main() = runBlocking {
         withTimeout(5000) { while (!finished) delay(1) }
         check(completed == false) { "buffer cleanup failure was reported as complete" }
     }
-    var pendingExited = false
-    val interrupted = SessionController(true, dispatcher, {
-        pendingExited = true
-    })
-    suspend fun waitInterrupted() = withTimeout(5000) {
-        while (interrupted.state.value.busy) delay(1)
-    }
-    interrupted.beginImport(); waitInterrupted()
-    for (index in 0 until 11) { interrupted.pushWord(0u); waitInterrupted() }
-    interrupted.pushWord(3u); waitInterrupted()
-    interrupted.finishWords(); waitInterrupted()
-    interrupted.chooseEmptyPassphrase()
-    interrupted.chooseEmptyPassphrase()
-    interrupted.endSession()
-    withTimeout(5000) { while (!pendingExited) delay(1) }
-    check(interrupted.state.value.page == HostPage.ENDED)
-    check(interrupted.state.value.fingerprint == null && interrupted.state.value.wallet == null)
-    val wrongThread = Thread {
-        try {
-            interrupted.chooseEmptyPassphrase()
-            error("wrong-thread action accepted")
-        } catch (_: IllegalStateException) { }
-    }
-    wrongThread.start()
-    wrongThread.join()
+
     val wrongThreadPin = byteArrayOf(0x31, 0x32, 0x33, 0x34)
     val wrongThreadPinAction = Thread {
         try {
-            interrupted.submitCardPin(wrongThreadPin)
+            controller.submitCardPin(wrongThreadPin)
             error("wrong-thread PIN action accepted")
         } catch (_: IllegalStateException) { }
     }
     wrongThreadPinAction.start()
     wrongThreadPinAction.join()
     check(wrongThreadPin.all { it == 0.toByte() })
+
     for (airplane in listOf(false, true)) {
         for (wifi in listOf(false, true)) {
             for (bluetooth in listOf(false, true)) {
@@ -194,26 +174,28 @@ fun main() = runBlocking {
             }
         }
     }
-    val gated = SessionController(true, dispatcher, { exits++ })
+
+    val gated = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
     gated.updateConnectivity(Connectivity(airplane = true, wifi = true, bluetooth = false, deviceSecure = true))
     check(gated.state.value.page == HostPage.HOME && exits == 2) { "entry pages show the gate instead of ending" }
-    gated.beginImport(); gated.showCardFirstTap(); delay(10)
+    gated.showCardFirstTap(); delay(10)
     check(gated.state.value.page == HostPage.HOME && !gated.state.value.busy) { "online entry must be refused" }
     gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
     check(gated.state.value.page == HostPage.HOME && gated.state.value.connectivity.offline && exits == 2) {
         "3-item offline gate passes without requiring device screen lock"
     }
-    gated.beginImport(); withTimeout(5000) { while (gated.state.value.busy) delay(1) }
-    check(gated.state.value.page == HostPage.IMPORT)
-    check(!gated.canHostDeviceAuthentication()) { "seed import page must never exempt device-auth focus loss" }
+    gated.beginCardSign(CardModel.SATOCHIP_V0_12)
+    check(gated.state.value.page == HostPage.CARD_FIRST_TAP)
+    check(!gated.canHostDeviceAuthentication()) { "card PIN tap page must never exempt device-auth focus loss" }
     gated.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = true, deviceSecure = true))
     check(gated.state.value.page == HostPage.ENDED && gated.state.value.externalConnection)
     withTimeout(5000) { while (exits != 3) delay(1) }
-    val lockChanged = SessionController(true, dispatcher, { exits++ })
-    lockChanged.beginImport(); withTimeout(5000) { while (lockChanged.state.value.busy) delay(1) }
-    check(lockChanged.state.value.page == HostPage.IMPORT)
+
+    val lockChanged = SessionController(true, dispatcher, { exits++ }, keycardRegistry = registry)
+    lockChanged.beginCardSign(CardModel.SATOCHIP_V0_12)
+    check(lockChanged.state.value.page == HostPage.CARD_FIRST_TAP)
     lockChanged.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false, deviceSecure = false))
-    check(lockChanged.state.value.page == HostPage.IMPORT && !lockChanged.state.value.externalConnection) {
+    check(lockChanged.state.value.page == HostPage.CARD_FIRST_TAP && !lockChanged.state.value.externalConnection) {
         "changing screen lock status alone must not terminate a session under 3-item offline gate"
     }
     lockChanged.updateConnectivity(Connectivity(airplane = false, wifi = false, bluetooth = false, deviceSecure = true))
@@ -221,72 +203,27 @@ fun main() = runBlocking {
         "enabling radio mid-session must end the session immediately"
     }
     withTimeout(5000) { while (exits != 4) delay(1) }
+
     for (event in listOf("focus", "permission", "settings")) {
         var finished = 0
-        val partial = SessionController(true, dispatcher, { finished++ })
+        val partial = SessionController(true, dispatcher, { finished++ }, keycardRegistry = registry)
         partial.updateCameraPermission(true)
-        partial.beginImport()
-        withTimeout(5000) { while(partial.state.value.busy) delay(1) }
-        partial.pushWord(0u)
-        withTimeout(5000) { while(partial.state.value.busy) delay(1) }
+        partial.beginCardReset()
         val pinBuffer = byteArrayOf(1, 2)
         val unregister = partial.registerSecretCleanup { pinBuffer.fill(0) }
-        when(event) {
+        when (event) {
             "focus" -> partial.pauseDisplay()
             "permission" -> partial.updateCameraPermission(false)
             "settings" -> check(!partial.prepareExternalUi())
         }
         check(pinBuffer.all { it == 0.toByte() })
-        check(partial.state.value.page == HostPage.ENDED && partial.state.value.seedDraft.wordCount == 0)
-        partial.foreground();partial.beginImport();partial.endSession()
-        withTimeout(5000) { while(finished == 0) delay(1) }
+        check(partial.state.value.page == HostPage.ENDED)
+        partial.foreground(); partial.endSession()
+        withTimeout(5000) { while (finished == 0) delay(1) }
         check(finished == 1)
         unregister()
     }
-    run {
-        // Focus loss while a correction is in flight: the display copy is wiped first and the late read-back is dropped.
-        var finished = false
-        val words = java.io.File("src/main/assets/bip39-english.txt").readLines()
-        val host = SessionController(true, dispatcher, { finished = true })
-        suspend fun waitHost() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
-        host.beginImport(); waitHost()
-        host.startWords(12, words); waitHost()
-        repeat(3) { host.selectWord(7); waitHost() }
-        val field = SessionController::class.java.getDeclaredField("shownWords").apply { isAccessible = true }
-        val display = field.get(host)!!
-        val storage = display.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(display) as ByteArray
-        check(storage.any { it != 0.toByte() } && host.displayedWord(2) == 7)
-        host.editWord(1); host.selectWord(9)
-        check(host.state.value.busy) { "correction finished before focus loss" }
-        host.pauseDisplay()
-        check(storage.all { it == 0.toByte() } && field.get(host) == null) { "display copy survived focus loss" }
-        withTimeout(5000) { while (!finished) delay(1) }
-        check(storage.all { it == 0.toByte() } && host.displayedWord(1) == -1) { "late read-back reached the display" }
-    }
-    for (missing in listOf(false, true)) {
-        var failedExit = false
-        val host = SessionController(true, dispatcher, { failedExit = true })
-        suspend fun waitHost() = withTimeout(5000) { while (host.state.value.busy) delay(1) }
-        host.selectHomeNetwork(AppNetwork.BITCOIN)
-        host.beginImport(); waitHost()
-        repeat(11) { host.pushWord(0u); waitHost() }
-        host.pushWord(3u); waitHost(); host.finishWords(); waitHost()
-        host.chooseEmptyPassphrase(); waitHost()
-        val network = SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }
-        if (missing) {
-            network.set(host, null)
-            host.confirmFingerprint()
-        } else {
-            host.confirmFingerprint(); waitHost()
-            host.applyAccountSelection(0u, AccountType.P2WPKH); waitHost()
-            check(host.state.value.wallet?.network == AppNetwork.BITCOIN)
-            network.set(host, AppNetwork.SIGNET)
-            host.changeAccount(1u)
-        }
-        withTimeout(5000) { while (!failedExit) delay(1) }
-        check(host.state.value.page == HostPage.ENDED && host.state.value.error == HostError.INTERNAL)
-        check(host.state.value.wallet == null)
-    }
+
     // Merged multisig cosigner local detection, address result classification, and auto-prefilled default wallet names.
     val localCosigner = org.oms.signer.bindings.PolicyCosignerView(
         path = "m/48h/0h/0h/2h",
@@ -316,10 +253,10 @@ fun main() = runBlocking {
     val cardRecord = CardIdentityRecord(
         key = sampleKeyBytes,
         source = CardIdentityRecordSource.BACKUP,
-        model = org.oms.signer.bindings.CardModel.SATOCHIP_V0_16,
+        model = CardModel.SATOCHIP_V0_16,
         label = "Satochip #1",
     )
-    val singleSigAccount = org.oms.signer.bindings.PublicWalletAccount(
+    val singleSigAccount = PublicWalletAccount(
         network = AppNetwork.BITCOIN,
         accountType = AccountType.P2WPKH,
         derivationPath = "m/84h/0h/0h",
@@ -327,7 +264,7 @@ fun main() = runBlocking {
         accountXpub = "xpub_dummy",
         multisigDescriptor = null,
     )
-    val cardBinding = WalletSignerBinding.BoundCard(sampleKeyHex, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    val cardBinding = WalletSignerBinding.BoundCard(sampleKeyHex, CardModel.SATOCHIP_V0_16)
     val singleEnroll = WalletEnrollmentResult(singleSigAccount, cardBinding, initializedCard = false)
     check(org.oms.signer.ui.defaultWalletProfileName(singleEnroll, listOf(cardRecord), emptyList()) == "Satochip #1 钱包")
     val existingSingle = WalletProfile(
@@ -346,5 +283,5 @@ fun main() = runBlocking {
     check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), emptyList()) == "多签钱包 #1")
     val existingMultisig = existingSingle.copy(profileId = java.util.UUID.randomUUID(), name = "多签钱包 #1")
     check(org.oms.signer.ui.defaultWalletProfileName(multisigEnroll, listOf(cardRecord), listOf(existingMultisig)) == "多签钱包 #2")
-    println("PASS: native host session, explicit passphrase, input wiping, immediate focus-loss invalidation, no revival, idempotent shutdown fresh state, busy rejection and shutdown during JNI, offline gate and mid-session connection end")
+    println("PASS: native host session, temporary card wallet (1B), immediate focus-loss invalidation, no revival, idempotent shutdown, offline gate and mid-session connection end")
 }

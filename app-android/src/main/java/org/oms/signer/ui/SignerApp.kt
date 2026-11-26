@@ -74,14 +74,14 @@ private val backPages = setOf(
     HostPage.CARD_FAMILY,
     HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS,
     HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE, HostPage.KEYCARD_SETUP,
-    HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.IMPORT, HostPage.WORDS, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
-    HostPage.CARD_RESET, HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
+    HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
+    HostPage.CARD_RESET, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
     HostPage.REJECTED, HostPage.ACCOUNT,
 )
 private val initBackStages = setOf(
     CardInitStage.SOURCE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
-    CardInitStage.BACKUP_WORDS, CardInitStage.BACKUP_SCAN, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
+    CardInitStage.BACKUP_WORDS, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
     CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED,
 )
 
@@ -472,8 +472,7 @@ internal fun SignerApp(
                                 } else CardTapScreen(state, session, nfcState, firstUse = true)
                                 HostPage.CARD_REAUTHORIZE -> CardTapScreen(state, session, nfcState, firstUse = false)
                                 HostPage.CARD_FINGERPRINT -> CardFingerprintScreen(state, session)
-                                HostPage.IMPORT -> ImportPage(state, session, wordList)
-                                HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN ->
+                                HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN ->
                                     ScanPage(state, session, visible, cameraPermission, requestCamera, openSettings)
                                 HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> {
                                     Box(Modifier.then(if (state.page == HostPage.ADDRESS_DETAIL) Modifier.clearAndSetSemantics {} else Modifier)) {
@@ -486,10 +485,6 @@ internal fun SignerApp(
                                 HostPage.SIGNING, HostPage.INTERRUPTED -> SigningScreen(state, session)
                                 HostPage.SIGNED_QR -> SignedQrScreen(state, session, visible)
                                 HostPage.REJECTED -> RejectionScreen(state, session)
-                                HostPage.WORDS -> WordKeyboard(state, session, wordList)
-                                HostPage.PASSPHRASE_CHOICE -> PassphraseChoice(state, session)
-                                HostPage.PASSPHRASE -> PassphraseKeyboard(state, session)
-                                HostPage.FINGERPRINT -> FingerprintConfirm(state, session)
                                 HostPage.ACCOUNT -> AccountScreen(state, session)
                                 HostPage.POLICY_REVIEW -> MultisigReviewScreen(state, session)
                                 HostPage.WALLET -> WalletScreen(state, session)

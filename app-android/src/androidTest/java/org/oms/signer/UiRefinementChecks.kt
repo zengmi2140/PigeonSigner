@@ -44,62 +44,11 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     ui.click("返回")
     ui.seek("我的钱包")
     if (settingsOnly) return "PASS: settings root, safety directory, usage, about, license navigation and return"
-    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE), "refinement-passphrase-blank") {
-        ui.seek("输入密码短语")
-        val bounds = ui.onScreen("输入密码短语")
-        val window = android.graphics.Rect()
-        checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(window)
-        check(kotlin.math.abs(bounds.centerX() - window.centerX()) <= 3) { "passphrase title is not centered" }
-        ui.seek("核对密码短语")
-        ui.seek("键 z")
-        ui.click("数字与符号")
-        ui.seek("键 ~")
-        ui.seek("核对密码短语")
-        UiSnapshots.capture(test, "refinement-passphrase-symbols")
-        ui.click("高级字符")
-        ui.seek("码点 F")
-        ui.seek("删除一位码点")
-        ui.seek("确认码点")
-        UiSnapshots.capture(test, "refinement-passphrase-unicode")
-    }
-    UiSnapshots.state(test, activity, original.copy(page = HostPage.FINGERPRINT, fingerprint = "73c5da0a"), "refinement-fingerprint") {
+    UiSnapshots.state(test, activity, original.copy(page = HostPage.CARD_FINGERPRINT, fingerprint = "73c5da0a"), "refinement-fingerprint") {
         ui.seek("核对钱包指纹")
-        ui.seek("指纹一致，继续")
+        ui.seek("73c5da0a")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "YOUR WALLET") == null)
         check(ui.find(test.uiAutomation.rootInActiveWindow, "卡片身份") == null)
-    }
-    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE_CHOICE), "refinement-passphrase-choice") {
-        ui.seek("不使用（推荐）")
-        ui.seek("使用密码短语")
-    }
-    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE, seedDraft = original.seedDraft.copy(passphraseLength = 3, passphraseReviewing = true)), "refinement-passphrase-review") {
-        ui.seek("确认并继续")
-        ui.seek("返回修改")
-        ui.seek("密码短语已显示，请在屏幕上核对")
-    }
-    UiSnapshots.state(test, activity, original.copy(page = HostPage.PASSPHRASE_CHOICE), "refinement-passphrase-reviewed-public-fixture") {
-        test.runOnMainSync {
-            host.showPassphraseEntry()
-            for (point in intArrayOf(0x41, 0x20, 0x4e2d, 0x1f642, 0x301)) host.typeScalar(point)
-        }
-        try {
-            ui.seek("显示密码短语")
-            ui.click("显示密码短语")
-            ui.seek("隐藏密码短语")
-            check(ui.find(test.uiAutomation.rootInActiveWindow, "A 中") == null) { "secret input entered semantics" }
-            UiSnapshots.capture(test, "refinement-passphrase-visible-public-fixture")
-            ui.click("核对密码短语")
-            ui.seek("确认并继续")
-            ui.seek("返回修改")
-            UiSnapshots.capture(test, "refinement-passphrase-confirm-public-fixture")
-            ui.click("返回修改")
-            test.runOnMainSync { check(!host.state.value.seedDraft.passphraseReviewing && host.state.value.seedDraft.passphraseLength == 5) }
-            ui.click("清空")
-            ui.seek("显示密码短语")
-            test.runOnMainSync { host.typeScalar(0x42) }
-            ui.seek("显示密码短语")
-            check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏密码短语") == null)
-        } finally { test.runOnMainSync { host.backToPassphraseChoice() } }
     }
     UiSnapshots.state(test, activity, original.copy(page = HostPage.CARD_ACTIONS), "refinement-card-entry-public-fixture") {
         test.runOnMainSync { host.beginCardInit(test.targetContext.assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }) }

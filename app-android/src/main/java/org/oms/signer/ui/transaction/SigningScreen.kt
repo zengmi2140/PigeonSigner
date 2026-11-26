@@ -88,15 +88,9 @@ import org.oms.signer.ui.rememberAppHaptics
                 Tiny("点击下方按钮重新贴卡，只会继续签署未完成的条目。", center = true)
             } else {
                 RoundIllustration("▣")
-                Title(
-                    if (state.cardSession.cardMode) "请保持卡片稳稳贴在手机背面" else "正在安全生成签名",
-                    center = true,
-                )
+                Title("请保持卡片稳稳贴在手机背面", center = true)
                 Spacer(Modifier.height(4.dp))
-                Sub(
-                    if (state.cardSession.cardMode) "不要移动卡片，直到签名全部完成。" else "正在逐条验证并安全生成签名。",
-                    center = true,
-                )
+                Sub("不要移动卡片，直到签名全部完成。", center = true)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     if (progress != null) "已完成 ${progress.completed} / ${progress.total} 条签名" else "正在核对钱包账户并安全生成签名…",

@@ -68,10 +68,8 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("我的钱包")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫一扫") == null)
     ui.seek("＋ 添加钱包")
-    val cardToolsBounds = ui.onScreen("卡片工具，我的卡片、初始化、PIN 管理、重置")
-    val temporaryBounds = ui.onScreen("临时使用，助记词或贴卡")
-    check(cardToolsBounds.bottom <= temporaryBounds.top && cardToolsBounds.left == temporaryBounds.left &&
-        cardToolsBounds.right == temporaryBounds.right) { "home tools must be stacked at equal width" }
+    ui.onScreen("卡片工具，我的卡片、初始化、PIN 管理、重置")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "临时使用，助记词或贴卡") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 (Signet)") == null)
     UiSnapshots.capture(test, "02-home-workbench")
     fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
@@ -87,10 +85,6 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("扫描多签配置")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "选择钱包网络") == null)
     ui.click("返回")
-    ui.click("返回")
-    ui.click("临时使用，助记词或贴卡")
-    ui.seek("贴卡临时使用，使用卡片已有的钱包")
-    ui.seek("导入助记词或 SeedQR，使用内置词表或相机")
     ui.click("返回")
     ui.seek("我的钱包")
     ui.click("卡片工具，我的卡片、初始化、PIN 管理、重置")
@@ -134,20 +128,18 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     UiSnapshots.capture(test, "04-card-tools")
     test.runOnMainSync { host.backFromCardActions() }
     ui.await { host.state.value.page == HostPage.HOME }
-    return "PASS: workbench, scan and three enrollment entries, network and temporary choices, card tools menu order and NFC-unavailable state"
+    return "PASS: workbench, scan and hardware-card enrollment entries, network choices, card tools menu order and NFC-unavailable state"
 }
 
 /** Blank 12/24 grids and a public test prefix, with no screenshots or mnemonic export. */
-fun checkWordLayoutUi(test: Instrumentation): String {
-    val ui=UiActions(test)
-    val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
-    val host=activity.session
-    ui.await{activity.hasWindowFocus()}
-    ui.click("临时使用，助记词或贴卡")
-    ui.click("导入助记词或 SeedQR，使用内置词表或相机")
+fun checkWordLayoutUi(test: Instrumentation) {
+    val ui = UiActions(test)
+    val activity = openCardInit(test)
+    val host = activity.session
+    ui.click("导入已有助记词")
+    ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == org.oms.signer.session.CardInitStage.BACKUP_ENTRY }
     ui.click("输入助记词")
-    ui.await{host.state.value.page==HostPage.WORDS}
+    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == org.oms.signer.session.CardInitStage.BACKUP_WORDS }
     UiSnapshots.capture(test,"07-word-entry-initial")
     ui.await{test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo;ui.find(test.uiAutomation.rootInActiveWindow,"字母 q")!=null}
     ui.onScreen("输入助记词");ui.onScreen("请在无人窥视的环境中操作。")
@@ -155,7 +147,7 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     ui.onScreen("删除字母");ui.onScreen("12 词");ui.onScreen("24 词")
     UiSnapshots.capture(test,"07-words-12")
     ui.click("24 词")
-    ui.await{host.state.value.seedDraft.targetWords==24}
+    ui.await{host.state.value.cardInit?.wordCount==24}
     ui.seek("第 24 词，未输入")
     UiSnapshots.capture(test,"07-words-24")
     check(ui.onScreen("字母 q")==keys){"24-word grid moved the keyboard"}
@@ -167,9 +159,9 @@ fun checkWordLayoutUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
     test.sendStatus(1,Bundle().apply{putString("word_layout","PASS: 12/24 grid scroll, stable visible keyboard and candidates, no instructional text; no mnemonic entered")})
     test.runOnMainSync{host.requestEnd()}
-    ui.seek("清空并离开？")
+    ui.seek("清空并退出？")
     UiSnapshots.capture(test,"31-end-session")
-    ui.click("清空并离开")
+    ui.click("清空并退出")
     android.os.SystemClock.sleep(15000)
     error("word layout process survived shutdown")
 }

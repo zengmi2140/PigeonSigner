@@ -11,7 +11,6 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
-import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.inspectMultisig
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -295,13 +294,12 @@ fun main() = runBlocking {
     val inspected = inspectMultisig(AppNetwork.SIGNET, original, byteArrayOf())
     val mainnet = PublicWalletAccount(
         AppNetwork.BITCOIN, AccountType.P2WPKH, "m/84h/0h/0h", "73C5DA0A",
-        org.oms.signer.bindings.SeedEntry().use { seed ->
-            repeat(11) { seed.pushWord(0u) }
-            seed.pushWord(3u)
-            seed.finishWords()
-            val fingerprint = seed.chooseEmptyPassphrase()
-            seed.confirmWithType(fingerprint, AppNetwork.BITCOIN, 0u, AccountType.P2WPKH).use {
-                it.confirmedProfileAccount().accountXpub
+        org.oms.signer.bindings.CardInitBackupEntry().use { entry ->
+            repeat(11) { entry.pushWord(0u) }
+            entry.pushWord(3u)
+            entry.finishWords()
+            entry.chooseEmptyPassphrase(AppNetwork.BITCOIN, 0u).use { material ->
+                material.account().accountXpub
             }
         },
         null,

@@ -49,7 +49,6 @@ val prepareQrFixtures by tasks.registering(Exec::class) {
     commandLine("/usr/bin/python3", "ci/prepare-qr-fixtures.py")
     inputs.dir(rootDir.parentFile.resolve("test-vectors/qr"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/bip/bip84.json"))
-    inputs.file(rootDir.parentFile.resolve("test-vectors/seedqr/seedqr-cases.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/bip/single-sig-accounts.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/bip/single-sig-sources.json"))
     inputs.file(rootDir.parentFile.resolve("test-vectors/psbt/multisig-core.json"))
@@ -59,7 +58,6 @@ val prepareQrFixtures by tasks.registering(Exec::class) {
 }
 
 android {
-    sourceSets["androidTest"].assets.srcDir(rootDir.parentFile.resolve("test-vectors/seedqr-images"))
     namespace = "org.oms.signer"
     compileSdk = 36
     buildToolsVersion = "35.0.0"

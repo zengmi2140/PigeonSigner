@@ -58,8 +58,8 @@ enum class HostPage {
     HOME, CARD_FAMILY, CARD_IDENTIFY, CARD_VERSION, CARD_ACTIONS,
     KEYCARD_REGISTRY, KEYCARD_DETAIL, KEYCARD_MANAGE, KEYCARD_SETUP, KEYCARD_CREDENTIALS,
     CARD_PIN_MANAGE, CARD_FIRST_TAP, CARD_REAUTHORIZE, CARD_FINGERPRINT, CARD_INIT, CARD_RESET,
-    IMPORT, SEED_SCAN, PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR,
-    ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, WORDS, PASSPHRASE_CHOICE, PASSPHRASE, FINGERPRINT, ACCOUNT, WALLET, ENDED,
+    PSBT_SCAN, POLICY_SCAN, POLICY_REVIEW, REVIEW, ADDRESS_DETAIL, REJECTED, SIGNING, INTERRUPTED, SIGNED_QR,
+    ACCOUNT_QR, ADDRESS, ADDRESS_SCAN, ADDRESS_RESULT, ACCOUNT, WALLET, ENDED,
 }
 
 internal fun sessionContentReady(started: Boolean, page: HostPage, visible: Boolean, foreground: Boolean): Boolean =
@@ -92,23 +92,6 @@ data class CardWalletReference(
     val xpub: String,
     val firstReceiveAddress: String?,
     val unknownIdentity: Boolean = true,
-)
-
-data class SeedDraftUiState(
-    val wordCount: Int = 0,
-    val targetWords: Int = 12,
-    /** Public position being corrected; the word itself stays in Rust and the display buffer. */
-    val editingWord: Int? = null,
-    /** A word-count switch waiting for the user to confirm discarding the entered words. */
-    val pendingWordTarget: Int? = null,
-    val wordsRejected: Boolean = false,
-    val prefixLength: Int = 0,
-    val inputRevision: Long = 0,
-    val passphraseLength: Int = 0,
-    val passphraseRevision: ULong = 0uL,
-    val passphraseReviewing: Boolean = false,
-    val unicodeDigits: Int = 0,
-    val passphraseUsed: Boolean = false,
 )
 
 data class AddressBookUiState(
@@ -213,7 +196,6 @@ data class HostState(
     val startupRiskAcknowledged: Boolean = false,
     val startupRiskSavePending: Boolean = false,
     val startupRiskSaveFailed: Boolean = false,
-    val seedDraft: SeedDraftUiState = SeedDraftUiState(),
     val addressBook: AddressBookUiState = AddressBookUiState(),
     val transaction: TransactionUiState = TransactionUiState(),
     val cardSession: CardSessionUiState = CardSessionUiState(),

@@ -398,7 +398,3 @@ internal fun SessionController.startKeycardWallet(trusted: ByteArray, words: Lis
     update { it.copy(page = HostPage.CARD_INIT, error = null, cardInitFinished = false) }
     cardInit.start(words)
 }
-
-internal fun SessionController.acceptScannedInitBackupImpl(candidate: org.oms.signer.bindings.CardInitBackupEntry) {
-    cardInit.acceptScannedBackup(FfiBackupEntry(candidate, cardInitTrusted))
-}

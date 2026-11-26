@@ -1,18 +1,16 @@
-//! Backend-owned seed entry workflow. Only public status and fingerprint leave it.
+//! Backend-owned backup entry workflow for card initialization.
 
-use oms_signer_api::{DerivationPath, Signer, SignerError};
+use oms_signer_api::DerivationPath;
 
 use crate::worker::on_secret_thread;
 use crate::{
-    CardInitializationMaterial, GenerationError, Passphrase, SeedError, SeedImport, SeedQrScan,
-    SeedSigner, WordIndices,
+    CardInitializationMaterial, GenerationError, Passphrase, SeedError, SeedImport, WordIndices,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImportStage {
     EnteringWords,
     AwaitingPassphrase,
-    AwaitingFingerprint,
     Ended,
 }
 
@@ -20,12 +18,8 @@ pub enum ImportStage {
 pub enum ImportError {
     #[error("operation is unavailable at this import step")]
     InvalidState,
-    #[error("fingerprint was not confirmed; import ended")]
-    FingerprintMismatch,
     #[error("{0}")]
     Seed(#[from] SeedError),
-    #[error("{0}")]
-    Backend(#[from] SignerError),
 }
 
 impl Default for SeedImport {
@@ -38,7 +32,6 @@ impl SeedImport {
     pub fn new() -> Self {
         Self {
             words: WordIndices::for_entry(),
-            signer: None,
             stage: ImportStage::EnteringWords,
         }
     }
@@ -111,38 +104,6 @@ impl SeedImport {
         Ok(())
     }
 
-    /// The luma buffer is taken and zeroized even when the step is wrong.
-    pub fn scan_frame(
-        &mut self,
-        luma: Vec<u8>,
-        width: u32,
-        height: u32,
-    ) -> Result<bool, ImportError> {
-        let mut luma = zeroize::Zeroizing::new(luma);
-        self.require(ImportStage::EnteringWords)?;
-        // Transfer ownership without leaving an extra camera-frame copy.
-        match crate::scan_seedqr_luma(std::mem::take(&mut *luma), width, height)? {
-            SeedQrScan::NoCode => Ok(false),
-            SeedQrScan::Imported(words) => {
-                self.words.replace_with(words);
-                self.stage = ImportStage::AwaitingPassphrase;
-                Ok(true)
-            }
-        }
-    }
-
-    /// Passing an empty buffer is the explicit choice to use no passphrase.
-    pub fn choose_passphrase(&mut self, passphrase: Passphrase) -> Result<[u8; 4], ImportError> {
-        self.require(ImportStage::AwaitingPassphrase)?;
-        let signer = SeedSigner::new(&self.words, passphrase)?;
-        let root = DerivationPath::new(Vec::new()).map_err(|_| SeedError::Internal)?;
-        let fingerprint = signer.get_account(&root)?.master_fingerprint;
-        self.words.clear();
-        self.signer = Some(signer);
-        self.stage = ImportStage::AwaitingFingerprint;
-        Ok(fingerprint)
-    }
-
     /// Consumes the entered backup for card initialization instead of seed signing.
     /// The import ends whether or not derivation succeeds.
     pub fn finish_card_initialization(
@@ -162,23 +123,8 @@ impl SeedImport {
         })
     }
 
-    pub fn confirm_fingerprint(&mut self, expected: [u8; 4]) -> Result<SeedSigner, ImportError> {
-        self.require(ImportStage::AwaitingFingerprint)?;
-        let signer = self.signer.take().ok_or(ImportError::InvalidState)?;
-        self.stage = ImportStage::Ended;
-        let root = DerivationPath::new(Vec::new()).map_err(|_| SeedError::Internal)?;
-        if signer.get_account(&root)?.master_fingerprint != expected {
-            signer.end_session();
-            return Err(ImportError::FingerprintMismatch);
-        }
-        Ok(signer)
-    }
-
     pub fn close(&mut self) {
         self.words.clear();
-        if let Some(signer) = self.signer.take() {
-            signer.end_session();
-        }
         self.stage = ImportStage::Ended;
     }
 

@@ -43,7 +43,6 @@
     public java.lang.String getReceiveAddress();
     public org.oms.signer.session.HostError getError();
     public boolean getEndConfirmation();
-    public org.oms.signer.session.SeedDraftUiState getSeedDraft();
     public org.oms.signer.bindings.AccountExportView getAccountExport();
     public org.oms.signer.session.AddressBookUiState getAddressBook();
     public org.oms.signer.session.TransactionUiState getTransaction();
@@ -58,12 +57,6 @@
 -keep class org.oms.signer.qr.QrImage { *; }
 -keep class org.oms.signer.qr.UrEncoder { *; }
 -keep class org.oms.signer.qr.UrCodecKt { *; }
-# Candidate-seed ownership API used by the independent camera integration test.
--keep class org.oms.signer.camera.SeedFrameScanner { *; }
--keep enum org.oms.signer.camera.SeedFrameResult { *; }
--keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
-    public void acceptScannedSeed(org.oms.signer.bindings.SeedEntry);
-}
 -keep class org.oms.signer.camera.PublicQrScanner { *; }
 -keep class org.oms.signer.camera.PublicScanResult** { *; }
 # Public account/address state and callback ABI for independent release acceptance.
@@ -184,7 +177,6 @@
     public org.oms.signer.session.HostState copy*(...);
     public static org.oms.signer.session.HostState copy*$default(...);
 }
--keep,allowobfuscation class org.oms.signer.session.SeedDraftUiState { *; }
 -keep,allowobfuscation class org.oms.signer.session.AddressBookUiState { *; }
 -keep,allowobfuscation class org.oms.signer.session.TransactionUiState { *; }
 -keep,allowobfuscation class org.oms.signer.session.CardSessionUiState { *; }

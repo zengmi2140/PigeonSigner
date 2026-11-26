@@ -238,14 +238,12 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         val cName = state.cardSession.matchedRecord?.displayName
             ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
         "付款钱包：$wName · 使用「$cName」签名"
-    } else if (state.cardSession.cardMode) {
+    } else {
         val cName = state.cardSession.matchedRecord?.displayName
             ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
         "付款钱包：临时钱包（使用「$cName」，离开即清空）"
-    } else {
-        "付款钱包：临时钱包（离开即清空）"
     }
-    val slideLabel = reviewSlideLabel(state.cardSession.cardMode)
+    val slideLabel = reviewSlideLabel(true)
 
     key(review.transactionId) {
         Page(

@@ -4,8 +4,6 @@ import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
-import org.oms.signer.camera.SeedFrameScanner
-import org.oms.signer.camera.SeedFrameResult
 import org.oms.signer.session.HostPage
 
 /** No screenshots; injected native fixtures do not count as optical acceptance. */
@@ -54,58 +52,7 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         } catch(failure:Exception) {throw IllegalStateException("no visible enabled action: $text",failure)}
         test.waitForIdleSync()
     }
-    // Scan a known native fixture, then dispose without transfer: no owner may survive close.
-    val discarded=SeedFrameScanner()
-    val fixture=java.io.DataInputStream(test.context.assets.open("vector4_standard.luma"))
-    val bytes=ByteArray(240*240)
-    try {fixture.readFully(bytes)} finally {fixture.close()}
-    try {
-        check(discarded.scan(bytes,240,240)==SeedFrameResult.IMPORTED)
-        check(bytes.all {it==0.toByte()});discarded.close();check(discarded.takeImported()==null)
-    } finally {java.util.Arrays.fill(bytes,0.toByte());discarded.close()}
-    val activity=openImportPage(test)
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.IMPORT}
-    repeat(3) {
-        click("扫描种子二维码")
-        await {activity.session.state.value.page==HostPage.SEED_SCAN && activity.session.state.value.scanCameraRunning}
-        // No image is captured or interpreted as an acceptance vector here.
-        click("返回")
-        await {activity.session.state.value.page==HostPage.IMPORT}
-    }
-    click("扫描种子二维码")
-    await {activity.session.state.value.page==HostPage.SEED_SCAN && activity.session.state.value.scanCameraRunning}
-    UiSnapshots.capture(test,"06-seed-scan")
-    // External Home/resume now terminates the process and is covered by LifecycleUiChecks.
-    test.runOnMainSync { activity.session.requestEnd() }
-    click("继续使用")
-    await {activity.session.state.value.foreground && activity.session.state.value.scanCameraRunning}
-    if(accountSuite) {
-        val candidate=org.oms.signer.bindings.SeedEntry()
-        repeat(11) {candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
-        test.runOnMainSync {activity.session.acceptScannedSeed(candidate)}
-    } else {
-    val candidate=SeedFrameScanner()
-    val stream=java.io.DataInputStream(test.context.assets.open("vector4_compact.luma"))
-    val frame=ByteArray(240*240)
-    try {stream.readFully(frame)} finally {stream.close()}
-    try {
-        check(candidate.scan(frame,240,240)==SeedFrameResult.IMPORTED)
-        check(frame.all {it==0.toByte()})
-        val imported=checkNotNull(candidate.takeImported())
-        test.runOnMainSync {activity.session.acceptScannedSeed(imported)}
-    } finally {java.util.Arrays.fill(frame,0.toByte());candidate.close()}
-    }
-    await {activity.session.state.value.page==HostPage.PASSPHRASE_CHOICE}
-    UiSnapshots.capture(test,"08-passphrase-choice")
-    click("不使用（推荐）")
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.FINGERPRINT}
-    check(activity.session.state.value.fingerprint?.length==8)
-    UiSnapshots.capture(test,"09-wallet-fingerprint")
-    click("指纹一致，继续")
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.ACCOUNT}
-    UiSnapshots.capture(test,"19-account-settings")
-    click("继续")
-    await {!activity.session.state.value.busy && activity.session.state.value.page==HostPage.WALLET}
+    val activity=openCardProfileWallet(test)
     click("扫描交易")
     await {activity.session.state.value.page==HostPage.PSBT_SCAN && activity.session.state.value.scanCameraRunning}
     check(node("重新扫描") == null && node("重新开始") == null)

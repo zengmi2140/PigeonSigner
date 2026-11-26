@@ -883,7 +883,7 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
             Ghost("取消", onClick = onDismiss)
         } else {
             Title("此手机不支持 NFC")
-            Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。你仍可通过「临时使用」输入助记词或扫描 SeedQR 进行离线签名。")
+            Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。Pigeon Signer 仅支持配合 Satochip / Keycard 硬件卡离线签名，请更换支持 NFC 的专用离线手机。")
             Primary("我知道了", onClick = onDismiss)
         }
     }

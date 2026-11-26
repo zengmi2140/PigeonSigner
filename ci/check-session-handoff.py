@@ -11,8 +11,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--serial", required=True, help="Authorized Android device serial")
 parser.add_argument("--package", default="org.oms.signer", help="Installed application ID")
 parser.add_argument("--kill-session", action="store_true", help="Also check unexpected session death on a debuggable build")
-parser.add_argument("--wallet", action="store_true", help="Also test focus loss after importing the public test vector")
-parser.add_argument("--camera", action="store_true", help="Also test camera scanner shutdown and reopening")
+parser.add_argument("--camera", action="store_true", help="Also test public multisig camera scanner shutdown and reopening")
 parser.add_argument("--freeze-seconds", type=int, default=0, help="Wait in a session to exercise a cached home process")
 args = parser.parse_args()
 adb = ["adb", "-s", args.serial]
@@ -64,14 +63,11 @@ def return_home(main_pid, session_pid):
     return wait_for(home_nodes, "home did not return")
 
 
-def start_session(type_prefix=True):
-    click("临时助记词，仅在当次会话载入手机内存，切出应用即结束会话")
-    wait_for(lambda: find("导入助记词"), "import page did not appear")
-    child = wait_for(lambda: pid(args.package + ":session"), "session process missing")
-    if type_prefix:
-        click("输入助记词，使用应用内键盘逐词输入")
-        click("字母 a")
-    return child
+def start_session():
+    click("卡片工具，我的卡片、初始化、PIN 管理、重置")
+    click("初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包")
+    wait_for(lambda: find("初始化新卡"), "card-init page did not appear")
+    return wait_for(lambda: pid(args.package + ":session"), "session process missing")
 
 
 try:
@@ -80,16 +76,16 @@ try:
     main_pid = wait_for(lambda: pid(args.package), "home process missing")
     child = start_session()
     click("退出本次使用")
-    click("结束并返回")
+    click("退出")
     home = return_home(main_pid, child)
-    assert any(node.get("text") == "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。" for node in home), "cleanup notice missing"
+    assert any(node.get("text") == "本次会话已结束。" for node in home), "cleanup notice missing"
 
     second = start_session()
     assert second != child, "a previous session process was reused"
     run("shell", "input", "keyevent", "KEYCODE_HOME")
     run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
     home = return_home(main_pid, second)
-    assert any(node.get("text") == "离开应用后，本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。" for node in home), "interruption notice missing"
+    assert any(node.get("text") == "离开应用后，本次会话已结束。" for node in home), "interruption notice missing"
 
     shade = start_session()
     run("shell", "cmd", "statusbar", "expand-notifications")
@@ -101,42 +97,23 @@ try:
         frozen = start_session()
         time.sleep(args.freeze_seconds)
         click("退出本次使用")
-        click("结束并返回")
+        click("退出")
         home = return_home(main_pid, frozen)
-        assert any(node.get("text") == "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。" for node in home), "cleanup notice missing after cached session"
+        assert any(node.get("text") == "本次会话已结束。" for node in home), "cleanup notice missing after cached session"
 
     if args.camera:
-        camera = start_session(type_prefix=False)
-        click("扫描种子二维码，SeedQR、CompactSeedQR 或助记词文本")
-        wait_for(lambda: find("请只展示一个种子二维码。"), "seed scanner did not open")
+        click("＋ 添加钱包")
+        click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
+        wait_for(lambda: find("扫描多签配置"), "multisig policy scanner did not open")
         run("shell", "input", "keyevent", "KEYCODE_HOME")
         run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
-        return_home(main_pid, camera)
-        reopened = start_session(type_prefix=False)
-        click("扫描种子二维码，SeedQR、CompactSeedQR 或助记词文本")
-        wait_for(lambda: find("请只展示一个种子二维码。"), "seed scanner did not reopen")
-        click("退出本次使用")
-        click("结束并返回")
-        return_home(main_pid, reopened)
-
-    if args.wallet:
-        wallet = start_session(type_prefix=False)
-        click("输入助记词，使用应用内键盘逐词输入")
-        for position in range(1, 13):
-            prefix = "ab" if position < 12 else "abou"
-            for letter in prefix:
-                click("字母 " + letter)
-            click(f"选择候选 1 · 第 {position} 词 · {len(prefix)} 个字母")
-        click("确认并校验")
-        click("不使用，继续使用助记词钱包")
-        wait_for(lambda: find("73c5da0a"), "test vector fingerprint did not appear")
-        click("一致，继续")
-        click("继续")
-        wait_for(lambda: find("当前钱包"), "wallet page did not appear")
-        run("shell", "input", "keyevent", "KEYCODE_HOME")
-        run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
-        home = return_home(main_pid, wallet)
-        assert any(node.get("text") == "离开应用后，本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。" for node in home), "wallet interruption notice missing"
+        wait_for(lambda: find("Pigeon Signer"), "home did not return after camera background")
+        click("＋ 添加钱包")
+        click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
+        wait_for(lambda: find("扫描多签配置"), "multisig policy scanner did not reopen")
+        click("返回")
+        click("返回")
+        wait_for(lambda: find("Pigeon Signer"), "home did not return from add wallet")
 
     if args.kill_session:
         third = start_session()
@@ -154,9 +131,7 @@ try:
     if args.kill_session:
         print(f"PASS unexpected session death: PID {third}, interrupted notice; home death also ended PID {fourth}")
     if args.camera:
-        print(f"PASS camera scanner page reopened after session PID {camera} exited")
-    if args.wallet:
-        print(f"PASS imported test wallet session PID {wallet} exited on background")
+        print("PASS public multisig camera scanner reopened cleanly")
     if args.freeze_seconds:
         print(f"PASS session PID {frozen} exited after {args.freeze_seconds}s with home PID {main_pid} retained")
 finally:

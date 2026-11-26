@@ -3,13 +3,19 @@
 use std::str::FromStr;
 use std::sync::Mutex;
 
-use bitcoin::bip32::{ChainCode, Fingerprint, Xpub};
-use bitcoin::secp256k1::{self, XOnlyPublicKey, ecdsa, schnorr};
+use bitcoin::NetworkKind;
+use bitcoin::bip32::{self, ChainCode, Fingerprint, Xpriv, Xpub};
+use bitcoin::secp256k1::{self, Message, Secp256k1, XOnlyPublicKey, ecdsa, schnorr};
 use bitcoin::{Address, CompressedPublicKey, Network};
-use oms_signer_api::{ChildNumber, PlanError};
+use oms_signer_api::{
+    AccountInfo, CancellationToken, ChildNumber, DerivationPath, ItemFailure, ItemResult,
+    PlanError, ScriptType, SignOutcome, SignProgressListener, SignatureAlgorithm, Signer,
+    SignerError, SigningItem, SigningPlan,
+};
+use oms_signer_seed::SeedError;
 use serde_json::Value;
 
-use super::*;
+use crate::signer::{Seed, SeedSigner, derive_xpriv, indices_to_mnemonic, sign_item_with_aux_rand};
 
 const BIP32: &str = include_str!("../../../test-vectors/bip/bip32.json");
 const BIP39: &str = include_str!("../../../test-vectors/bip/bip39.json");
@@ -21,22 +27,21 @@ fn json(text: &str) -> Value {
     serde_json::from_str(text).expect("valid JSON")
 }
 
-fn words_from_phrase(phrase: &str) -> WordIndices {
-    let mut words = WordIndices::new();
-    for word in phrase.split(' ') {
-        let index = bip39::Language::English
-            .find_word(word)
-            .expect("BIP39 word");
-        words.push(index).expect("index in range");
-    }
-    words
+fn words_from_phrase(phrase: &str) -> Vec<u16> {
+    phrase
+        .split(' ')
+        .map(|word| {
+            bip39::Language::English
+                .find_word(word)
+                .expect("BIP39 word")
+        })
+        .collect()
 }
 
 fn path(text: &str) -> DerivationPath {
     text.parse().expect("valid path")
 }
 
-/// Rebuilds the extended public key the core will assemble from `AccountInfo`.
 fn xpub_of(account: &AccountInfo) -> Xpub {
     let children = account.path.children();
     Xpub {
@@ -60,7 +65,7 @@ fn zpub_of(account: &AccountInfo) -> String {
 fn bip84_vector_signer() -> (Value, SeedSigner) {
     let vector = json(BIP84);
     let words = words_from_phrase(vector["mnemonic"].as_str().expect("mnemonic"));
-    let signer = SeedSigner::new(&words, Passphrase::none()).expect("valid mnemonic");
+    let signer = SeedSigner::from_indices(&words, b"").expect("valid mnemonic");
     (vector, signer)
 }
 
@@ -91,7 +96,6 @@ fn bip32_vectors_match_xpub_and_xprv() {
             chains += 1;
         }
     }
-    // Vectors 1 to 4 list 6 + 6 + 2 + 3 chains.
     assert_eq!(chains, 17);
 }
 
@@ -103,9 +107,8 @@ fn bip39_positive_vectors_give_seed_and_root_key() {
     for vector in positives {
         let words = words_from_phrase(vector["mnemonic"].as_str().expect("mnemonic"));
         let passphrase = vector["passphrase"].as_str().expect("passphrase");
-        let mnemonic = words.to_mnemonic().expect("valid mnemonic");
-        let seed = Seed::from_mnemonic(&mnemonic, &Passphrase::from_bytes(passphrase.into()))
-            .expect("utf-8");
+        let mnemonic = indices_to_mnemonic(&words).expect("valid mnemonic");
+        let seed = Seed::from_mnemonic(&mnemonic, passphrase.as_bytes()).expect("utf-8");
         assert_eq!(
             hex::encode(seed.as_bytes()),
             vector["seed_hex"].as_str().expect("seed"),
@@ -120,9 +123,8 @@ fn bip39_positive_vectors_give_seed_and_root_key() {
             vector["id"]
         );
 
-        // The public entry point must agree with the internal seed.
-        let signer = SeedSigner::new(&words, Passphrase::from_bytes(passphrase.into()))
-            .expect("valid mnemonic");
+        let signer =
+            SeedSigner::from_indices(&words, passphrase.as_bytes()).expect("valid mnemonic");
         let account = signer.get_account(&path("m")).expect("master");
         assert_eq!(
             account.public_key,
@@ -142,31 +144,30 @@ fn bip39_negative_vectors_and_derived_cases_are_rejected() {
     for vector in negatives {
         let words = words_from_phrase(vector["mnemonic"].as_str().expect("mnemonic"));
         assert_eq!(
-            SeedSigner::new(&words, Passphrase::from_bytes(b"TREZOR".to_vec())).err(),
+            SeedSigner::from_indices(&words, b"TREZOR").err(),
             Some(SeedError::InvalidWordCount),
             "{}",
             vector["id"]
         );
     }
 
-    // Changing the final word of a valid 12-word vector breaks its checksum.
     let first = &vectors["positive"][0];
     let mut words = words_from_phrase(first["mnemonic"].as_str().expect("mnemonic"));
-    let last = *words.as_slice().last().expect("12 words");
+    let last = *words.last().expect("12 words");
     words.pop();
-    words.push(last ^ 1).expect("index in range");
+    words.push(last ^ 1);
     assert_eq!(
-        SeedSigner::new(&words, Passphrase::none()).err(),
+        SeedSigner::from_indices(&words, b"").err(),
         Some(SeedError::InvalidChecksum)
     );
 
     assert_eq!(
-        SeedSigner::new(&WordIndices::new(), Passphrase::none()).err(),
+        SeedSigner::from_indices(&[], b"").err(),
         Some(SeedError::InvalidWordCount)
     );
     let valid = words_from_phrase(first["mnemonic"].as_str().expect("mnemonic"));
     assert_eq!(
-        SeedSigner::new(&valid, Passphrase::from_bytes(vec![0xff])).err(),
+        SeedSigner::from_indices(&valid, &[0xff]).err(),
         Some(SeedError::PassphraseNotUtf8)
     );
 }
@@ -177,17 +178,10 @@ fn passphrase_is_nfkd_normalized() {
     let phrase = vectors["positive"][0]["mnemonic"]
         .as_str()
         .expect("mnemonic");
-    let composed = SeedSigner::new(
-        &words_from_phrase(phrase),
-        Passphrase::from_bytes("\u{e9}".into()),
-    )
-    .expect("valid");
-    let decomposed = SeedSigner::new(
-        &words_from_phrase(phrase),
-        Passphrase::from_bytes("e\u{301}".into()),
-    )
-    .expect("valid");
-    let none = SeedSigner::new(&words_from_phrase(phrase), Passphrase::none()).expect("valid");
+    let words = words_from_phrase(phrase);
+    let composed = SeedSigner::from_indices(&words, "\u{e9}".as_bytes()).expect("valid");
+    let decomposed = SeedSigner::from_indices(&words, "e\u{301}".as_bytes()).expect("valid");
+    let none = SeedSigner::from_indices(&words, b"").expect("valid");
     let fp = |s: &SeedSigner| {
         s.get_account(&path("m"))
             .expect("master")
@@ -313,7 +307,6 @@ fn refuses_mismatched_key_and_unsupported_algorithm_per_item() {
     assert_eq!(results[2].outcome, Err(ItemFailure::UnsupportedAlgorithm));
 }
 
-/// Cancels the shared token once the first result arrives.
 struct CancelAfterFirst {
     inner: Collect,
     token: CancellationToken,
@@ -376,7 +369,6 @@ fn ended_session_refuses_every_call() {
     assert_eq!(format!("{signer:?}"), "<redacted>");
 }
 
-/// Ends the session from inside the callback, as a shell might on timeout.
 struct EndAfterFirst<'a> {
     inner: Collect,
     signer: &'a SeedSigner,
@@ -434,7 +426,7 @@ fn capabilities_declare_ecdsa_p2wpkh() {
 fn bip86_vector_signer() -> (Value, SeedSigner) {
     let vector = json(BIP86);
     let words = words_from_phrase(vector["mnemonic"].as_str().expect("mnemonic"));
-    let signer = SeedSigner::new(&words, Passphrase::none()).expect("valid mnemonic");
+    let signer = SeedSigner::from_indices(&words, b"").expect("valid mnemonic");
     (vector, signer)
 }
 
@@ -484,9 +476,6 @@ fn bip86_vectors_match_internal_keys_output_keys_and_addresses() {
             entry["internal_key_hex"].as_str().expect("internal key"),
             "{p}"
         );
-        // The bitcoin crate applies the BIP341 key-path tweak independently of
-        // the backend; the spec vector fixes the expected result, which encodes
-        // the tweaked output key inside the bech32m address.
         let internal = XOnlyPublicKey::from_slice(&key.public_key[1..]).expect("x-only key");
         let address = Address::p2tr(&secp, internal, None, Network::Bitcoin).to_string();
         assert_eq!(address, entry["address"].as_str().expect("address"), "{p}");
@@ -509,8 +498,6 @@ fn bip86_key_path_signs_verifiable_schnorr() {
     assert_eq!(signature.algorithm, SignatureAlgorithm::Schnorr);
     assert_eq!(signature.bytes.len(), 64);
 
-    // Independent BIP340 verification against the vector's output key, proving
-    // the backend's tweak equals the externally fixed expectation.
     let secp = Secp256k1::verification_only();
     let key = XOnlyPublicKey::from_slice(&output_key).expect("output key");
     secp.verify_schnorr(
@@ -520,7 +507,6 @@ fn bip86_key_path_signs_verifiable_schnorr() {
     )
     .expect("signature verifies against the tweaked output key");
 
-    // Fresh OS aux_rand randomizes each Schnorr signature while keeping BIP340 validity.
     let listener = Collect::default();
     signer
         .sign(&plan, &listener, &CancellationToken::new())
@@ -535,7 +521,7 @@ fn bip86_key_path_signs_verifiable_schnorr() {
     .expect("second signature verifies against the tweaked output key");
     assert_ne!(second.bytes, signature.bytes);
 
-    let seed = crate::secret::Seed::from_slice(
+    let seed = Seed::from_slice(
         &bip39::Mnemonic::parse_in(
             bip39::Language::English,
             vector["mnemonic"].as_str().expect("mnemonic"),
@@ -546,7 +532,7 @@ fn bip86_key_path_signs_verifiable_schnorr() {
     let secp_sign = Secp256k1::new();
     let item = schnorr_item(&signer, 9, 0, [7; 32], output_key);
     assert_eq!(
-        crate::sign_item_with_aux_rand(&secp_sign, &seed, &item, |_| Err(())),
+        sign_item_with_aux_rand(&secp_sign, &seed, &item, |_| Err(())),
         Err(ItemFailure::Internal)
     );
 }
@@ -556,9 +542,7 @@ fn wrong_bip86_output_key_and_ecdsa_claims_are_rejected_per_item() {
     let (vector, signer) = bip86_vector_signer();
     let addresses = vector["addresses"].as_array().expect("addresses");
     let good = schnorr_item(&signer, 0, 0, [8; 32], output_key_of(&addresses[0]));
-    // Same leaf path, but the item claims the second address's output key.
     let wrong_key = schnorr_item(&signer, 1, 0, [8; 32], output_key_of(&addresses[1]));
-    // ECDSA items may not claim a BIP86 output key at all.
     let mut ecdsa_claim = receive_item(&signer, 2, 0, [8; 32]);
     ecdsa_claim.bip86_output_key = Some(output_key_of(&addresses[0]));
     let listener = Collect::default();
@@ -584,7 +568,6 @@ fn cancellation_boundaries_around_signing() {
     let first = schnorr_item(&signer, 1, 0, [9; 32], output_key_of(&addresses[0]));
     let second = schnorr_item(&signer, 2, 1, [9; 32], output_key_of(&addresses[1]));
 
-    // Cancelling before the plan runs touches no item, Schnorr included.
     let token = CancellationToken::new();
     token.cancel();
     let listener = Collect::default();
@@ -598,8 +581,6 @@ fn cancellation_boundaries_around_signing() {
     );
     assert!(listener.take().is_empty());
 
-    // Cancelling after a completed item stops before the next one, whether or
-    // not the remaining items are Schnorr.
     let listener = CancelAfterFirst {
         inner: Collect::default(),
         token: CancellationToken::new(),
@@ -614,7 +595,6 @@ fn cancellation_boundaries_around_signing() {
     );
     assert_eq!(listener.inner.take().len(), 1);
 
-    // A cancellation arriving after the last callback cannot retract the plan.
     let listener = CancelAfterFirst {
         inner: Collect::default(),
         token: CancellationToken::new(),

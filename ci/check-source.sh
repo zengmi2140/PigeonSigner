@@ -107,5 +107,18 @@ if [ -d app-android/src/main/java ]; then
     fi
 fi
 
+# 7. Route A pure hardware-card invariant: no software Signer or SeedQR in product code.
+if found 'impl\s+Signer\s+for|\bSeedSigner\b' crates/oms-signer-seed/src; then
+    fail "software Signer or SeedSigner in oms-signer-seed"
+fi
+if found '\bSeedEntry\b|\bSeedSigner\b|SessionBackend::Seed' crates/oms-ffi/src; then
+    fail "removed seed-signing FFI surface in oms-ffi"
+fi
+if [ -d app-android/src/main/java ]; then
+    if found '\bSeedEntry\b|SeedQR|CompactSeedQR|\brxing\b|临时种子|输入助记词临时使用|临时使用，助记词或贴卡' app-android/src/main/java; then
+        fail "removed temporary-seed or SeedQR symbol/copy in product Kotlin"
+    fi
+fi
+
 [ "$failed" -eq 0 ] || exit 1
 echo "source rules passed"

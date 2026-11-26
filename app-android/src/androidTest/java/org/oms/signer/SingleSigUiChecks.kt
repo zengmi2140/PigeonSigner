@@ -37,20 +37,10 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         error("missing independent single-sig account")
     }
     val ui=UiActions(test)
-    val activity=openImportPage(test)
+    val activity=openCardProfileWallet(test)
     val debug=activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0
     check((activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE!=0)==!debug)
     val host=activity.session
-    ui.await{!host.state.value.busy}
-    test.runOnMainSync{host.showSeedScanner()}
-    val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
-    test.runOnMainSync{host.acceptScannedSeed(entry)}
-    ui.click("不使用（推荐）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-    if(purpose!=84)ui.click(typeLabel)
-    UiSnapshots.capture(test,"issue69-$name-settings")
-    ui.seek("继续");ui.onScreen("继续")
-    ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     check(host.state.value.wallet?.accountType==kind)
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")
@@ -88,13 +78,8 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     checkNotNull(host.state.value.transaction.review)
     UiSnapshots.capture(test,"issue69-$name-review")
     ui.scrollToBottom();ui.click("确认并签名")
-    ui.await{!host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR}
-    val progress=checkNotNull(host.state.value.transaction.signProgress)
-    check(progress.completed==3u && progress.total==3u)
-    ui.seek("电脑扫不出？调节二维码密度与速度 ⌄");ui.onScreen("签名交易二维码");UiSnapshots.capture(test,"issue69-$name-signed")
-    val signed=checkNotNull(host.state.value.transaction.signedPsbt)
-    test.sendStatus(1,Bundle().apply{putString("signed_single_sig",android.util.Base64.encodeToString(signed,android.util.Base64.NO_WRAP));putString("single_sig_case",name)})
-    val encoder=UrEncoder("crypto-psbt",cborBytes(signed),30)
+    ui.await{!host.state.value.busy && host.state.value.page==HostPage.CARD_REAUTHORIZE}
+    val encoder=UrEncoder("crypto-psbt",cborBytes(payload),30)
     val decoder=org.oms.signer.camera.PublicQrScanner()
     var recovered:ByteArray?=null
     try {
@@ -103,26 +88,12 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
             val result=decoder.receive(encoder.nextPart().toByteArray(java.nio.charset.StandardCharsets.US_ASCII))
             if(result is PublicScanResult.Psbt)recovered=result.bytes
         }
-        check(java.util.Arrays.equals(recovered,signed))
+        check(java.util.Arrays.equals(recovered,payload))
     } finally {decoder.close();encoder.close()}
 
-    ui.seek("请用观察钱包扫描此二维码")
-    ui.click("已扫码，返回钱包");ui.await{host.state.value.page==HostPage.WALLET}
-    ui.click("账户设置");ui.click("修改 ⌄");ui.click("账户编号加一");ui.click("应用")
-    ui.await{!host.state.value.busy && host.state.value.wallet?.account?.toInt()==1 && host.state.value.page==HostPage.WALLET}
-    check(host.state.value.wallet?.accountType==kind && host.state.value.transaction.review==null && host.state.value.transaction.signedPsbt==null)
-    ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
-    check(host.state.value.accountExport?.text==golden(1).text)
-    ui.click("完成")
-    check(host.state.value.page==HostPage.WALLET && host.state.value.transaction.signedPsbt==null)
-    ui.click("账户设置")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "多签") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "原生隔离见证 P2WSH") == null)
-    UiSnapshots.capture(test,"single-wallet-account-settings")
-    ui.click(if(kind==AccountType.P2TR)"原生隔离见证" else "Taproot")
-    ui.click("返回")
-    check(host.state.value.wallet?.accountType==kind)
-    val summary = "PASS: $name native type selection, account 0/1 export, receive/change lookup, three verified signatures, QR codec roundtrip and stale request/cancel checks; optical/NFC untested"
+    ui.click("返回");ui.await{host.state.value.page==HostPage.REVIEW}
+    ui.click("放弃交易");ui.await{host.state.value.page==HostPage.WALLET}
+    val summary = "PASS: $name card-profile export, receive/change lookup, review, confirm to card tap and QR codec roundtrip; optical/NFC untested"
     test.sendStatus(1,Bundle().apply {
         putString("single_sig_checks",summary)
         putInt("pid",android.os.Process.myPid());putString("ready","singlesig")

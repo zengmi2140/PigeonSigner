@@ -22,8 +22,3 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 
 [advisories]
 yanked = "deny"
-# Transitive dependency of rxing 0.9.3 (oms-signer-seed); upstream has no safe upgrade yet
-# and no security vulnerability is involved (status changed to unmaintained in RUSTSEC-2026-0543).
-ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "transitive chrono via rxing 0.9.3; unmaintained only, no safe upgrade" },
-]

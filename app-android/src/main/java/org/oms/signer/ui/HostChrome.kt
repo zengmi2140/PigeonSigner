@@ -107,12 +107,6 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     HostPage.KEYCARD_SETUP -> "写入卡片身份"
     HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
     HostPage.CARD_PIN_MANAGE -> "修改 PIN / PUK 解锁"
-    HostPage.IMPORT -> "导入助记词"
-    HostPage.SEED_SCAN -> "扫描种子二维码"
-    HostPage.WORDS -> "输入助记词"
-    HostPage.PASSPHRASE_CHOICE -> "使用密码短语？"
-    HostPage.PASSPHRASE -> "输入密码短语"
-    HostPage.FINGERPRINT -> "核对钱包指纹"
     HostPage.CARD_FINGERPRINT -> if (state.cardSession.walletReference?.unknownIdentity == true) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
         if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) {
@@ -311,7 +305,7 @@ internal fun connectionSummary(connectivity: Connectivity): String = listOfNotNu
             Sub("${connectionSummary(state.connectivity).ifEmpty { "离线环境条件已变化" }}。正在清空本次数据并退出。", center = true)
         } else {
             Title(if (state.timedOut) "已超时退出" else "正在退出")
-            Sub("正在清理本次使用的数据，重新使用时可再次导入助记词或贴卡。")
+            Sub("正在清理本次使用的数据，重新使用时可重新打开钱包或贴卡。")
         }
     }
 }

@@ -246,7 +246,7 @@ open class MainActivity : ComponentActivity() {
             profiles.passwordToggleBusy || authBridge.hasPendingWalletCredential) return
         val passwordProtected = profiles.startup.state.value.passwordProtectionEnabled
         val enroll = action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT
-        val allowTempCardSave = action in setOf(SessionAction.TEMP_CARD, SessionAction.CARD_SIGN) && policy == null
+        val allowTempCardSave = action == SessionAction.CARD_SIGN && policy == null
         if (enroll && profiles.pendingEnrollment != null) return
         if (policy != null && (!enroll || policy.length !in 1..org.oms.signer.session.MAX_ENROLLMENT_POLICY)) return
         val cardToolsFlow = isCardToolsAction(action)
@@ -699,8 +699,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun canKeepSessionForSystemDialog(): Boolean =
-        (authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication()) ||
-            (cameraPermissionInFlight && session.canHostCameraPermissionDialog())
+        authBridge.isDeviceAuthInFlight && session.canHostDeviceAuthentication()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

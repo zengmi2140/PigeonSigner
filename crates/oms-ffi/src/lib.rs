@@ -57,7 +57,7 @@ pub use public_wallet::{
 pub use review::{ChangeView, PaymentDestination, PaymentView, ReviewSnapshot, WarningView};
 pub use secret::{
     CardEntropyHandle, CardInitBackupEntry, CardInitGeneration, CardInitMaterial, CardInitSession,
-    CardSetupSession, PassphraseInput, PendingCardPin, SeedEntry, Transaction, WalletSession,
+    CardSetupSession, PassphraseInput, PendingCardPin, Transaction, WalletSession,
 };
 pub use types::{
     AccountExportView, AccountType, AddressChain, AddressMatch, AppNetwork, CardModel,

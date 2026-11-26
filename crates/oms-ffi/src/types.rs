@@ -127,7 +127,6 @@ impl From<AddressChain> for Chain {
 pub enum ImportStep {
     Words,
     Passphrase,
-    Fingerprint,
     Ended,
 }
 
@@ -201,10 +200,6 @@ pub enum SessionError {
     InvalidPosition,
     InvalidChecksum,
     InvalidPassphrase,
-    InvalidFrame,
-    MultipleCodes,
-    NotSeedQr,
-    DecoderFailure,
     FingerprintMismatch,
     WalletAccountMismatch,
     InvalidAccount,
@@ -250,8 +245,6 @@ impl From<ImportError> for SessionError {
     fn from(error: ImportError) -> Self {
         match error {
             ImportError::InvalidState => Self::InvalidState,
-            ImportError::FingerprintMismatch => Self::FingerprintMismatch,
-            ImportError::Backend(_) => Self::Internal,
             ImportError::Seed(error) => match error {
                 SeedError::InvalidWordCount => Self::InvalidWordCount,
                 SeedError::TooManyWords => Self::TooManyWords,
@@ -259,10 +252,6 @@ impl From<ImportError> for SessionError {
                 SeedError::InvalidPosition => Self::InvalidPosition,
                 SeedError::InvalidChecksum => Self::InvalidChecksum,
                 SeedError::PassphraseNotUtf8 => Self::InvalidPassphrase,
-                SeedError::InvalidFrame => Self::InvalidFrame,
-                SeedError::MultipleCodes => Self::MultipleCodes,
-                SeedError::NotASeedQr => Self::NotSeedQr,
-                SeedError::DecoderFailure => Self::DecoderFailure,
                 SeedError::Internal => Self::Internal,
             },
         }

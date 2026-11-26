@@ -97,10 +97,6 @@ pub enum CardInitError {
     InvalidChecksum,
     InvalidPassphrase,
     PassphraseMismatch,
-    InvalidFrame,
-    MultipleCodes,
-    NotSeedQr,
-    DecoderFailure,
     RandomUnavailable,
     InvalidPosition,
     BackupIncomplete,
@@ -146,10 +142,6 @@ impl From<SeedError> for CardInitError {
             SeedError::InvalidPosition => Self::InvalidPosition,
             SeedError::InvalidChecksum => Self::InvalidChecksum,
             SeedError::PassphraseNotUtf8 => Self::InvalidPassphrase,
-            SeedError::InvalidFrame => Self::InvalidFrame,
-            SeedError::MultipleCodes => Self::MultipleCodes,
-            SeedError::NotASeedQr => Self::NotSeedQr,
-            SeedError::DecoderFailure => Self::DecoderFailure,
             SeedError::Internal => Self::Internal,
         }
     }
@@ -160,7 +152,6 @@ impl From<ImportError> for CardInitError {
         match error {
             ImportError::InvalidState => Self::InvalidState,
             ImportError::Seed(error) => error.into(),
-            ImportError::FingerprintMismatch | ImportError::Backend(_) => Self::Internal,
         }
     }
 }
@@ -487,7 +478,7 @@ impl CardInitBackupEntry {
         Ok(match lock(&self.entry)?.stage() {
             ImportStage::EnteringWords => ImportStep::Words,
             ImportStage::AwaitingPassphrase => ImportStep::Passphrase,
-            ImportStage::AwaitingFingerprint | ImportStage::Ended => ImportStep::Ended,
+            ImportStage::Ended => ImportStep::Ended,
         })
     }
 
@@ -529,16 +520,6 @@ impl CardInitBackupEntry {
 
     pub fn finish_words(&self) -> Result<(), CardInitError> {
         Ok(lock(&self.entry)?.finish_words()?)
-    }
-
-    pub fn scan_frame(
-        &self,
-        luma: Vec<u8>,
-        width: u32,
-        height: u32,
-    ) -> Result<bool, CardInitError> {
-        let mut luma = Zeroizing::new(luma);
-        Ok(lock(&self.entry)?.scan_frame(std::mem::take(&mut *luma), width, height)?)
     }
 
     /// Ends the entry without a passphrase and derives the public account the card must read back.

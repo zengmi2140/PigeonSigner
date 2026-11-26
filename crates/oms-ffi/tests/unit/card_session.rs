@@ -1,4 +1,4 @@
-use crate::backend::{CardAuthorization, CardBackend, SessionBackend};
+use crate::backend::{CardAuthorization, CardBackend};
 use crate::secret::WalletState;
 use crate::{
     AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, PendingCardPin, SignProgress,
@@ -338,7 +338,7 @@ fn wallet_with_card_backend_on_network(
     Arc::new(WalletSession {
         state: Mutex::new(Some(WalletState {
             account_types: vec![crate::AccountType::P2wpkh],
-            backend: SessionBackend::Card(backend),
+            backend,
             wallet,
             active: None,
             running: false,
@@ -2694,10 +2694,6 @@ fn expected_session_pin_retention(error: &crate::SessionError) -> bool {
         | InvalidPosition
         | InvalidChecksum
         | InvalidPassphrase
-        | InvalidFrame
-        | MultipleCodes
-        | NotSeedQr
-        | DecoderFailure
         | FingerprintMismatch
         | InvalidAccount
         | InvalidAddress
@@ -2744,10 +2740,6 @@ fn every_session_error() -> Vec<crate::SessionError> {
         InvalidPosition,
         InvalidChecksum,
         InvalidPassphrase,
-        InvalidFrame,
-        MultipleCodes,
-        NotSeedQr,
-        DecoderFailure,
         FingerprintMismatch,
         InvalidAccount,
         InvalidAddress,
@@ -2792,7 +2784,7 @@ fn every_session_error_keeps_or_clears_the_session_pin_for_both_entries() {
     let errors = every_session_error();
     assert_eq!(
         errors.len(),
-        44,
+        40,
         "list every SessionError variant exactly once"
     );
     for error in errors {

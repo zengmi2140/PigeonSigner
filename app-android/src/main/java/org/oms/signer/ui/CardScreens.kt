@@ -539,6 +539,13 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             enabled = !state.busy,
             onClick = session::confirmCardWalletFingerprint,
         )
+        if (state.enrollingWallet) {
+            Ghost(
+                "仅本次临时使用",
+                enabled = !state.busy,
+                onClick = session::confirmTemporaryCardWallet,
+            )
+        }
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
         when {

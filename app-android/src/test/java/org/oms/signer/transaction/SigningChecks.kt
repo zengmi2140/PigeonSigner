@@ -7,97 +7,166 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.ContinuationInterceptor
+import com.sparrowwallet.hummingbird.URDecoder
 import org.oms.signer.bindings.AccountType
-import org.oms.signer.bindings.*
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardInitBackupEntry
+import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.PublicWalletAccount
+import org.oms.signer.bindings.ReviewSnapshot
+import org.oms.signer.bindings.SignProgress
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.UrEncoder
 import org.oms.signer.qr.cborBytes
-import org.oms.signer.session.*
-import com.sparrowwallet.hummingbird.URDecoder
+import org.oms.signer.session.CardIdentityRegistry
+import org.oms.signer.session.HostPage
+import org.oms.signer.session.MemoryRegistryFile
+import org.oms.signer.session.SessionController
+import org.oms.signer.session.TestCardIdentityCrypto
+import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.WalletSignerBinding
 
-fun main()=runBlocking {
-    val dispatcher=coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
-    for(name in listOf("review","multi")) {
-        var exits=0
-        val host=SessionController(true,dispatcher,{exits++})
-        suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
+private const val SIGNING_CARD_KEY_HEX =
+    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+
+private fun signingTestRegistry(): Pair<CardIdentityRegistry, WalletSignerBinding.BoundCard> {
+    val cardKey = SIGNING_CARD_KEY_HEX.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val registry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
+        .apply { addFirstUseConfirmed(CardModel.SATOCHIP_V0_16, cardKey) }
+    val binding = WalletSignerBinding.BoundCard(SIGNING_CARD_KEY_HEX, CardModel.SATOCHIP_V0_16)
+    return registry to binding
+}
+
+private fun p2wpkhAccountFromWordsFile(file: File): PublicWalletAccount = CardInitBackupEntry().use { entry ->
+    DataInputStream(file.inputStream()).use { words ->
+        repeat(12) { entry.pushWord(words.readUnsignedShort().toUShort()) }
+    }
+    entry.finishWords()
+    entry.chooseEmptyPassphrase(AppNetwork.SIGNET, 0u).use { material ->
+        val info = material.account()
+        PublicWalletAccount(
+            network = AppNetwork.SIGNET,
+            accountType = AccountType.P2WPKH,
+            derivationPath = info.path,
+            masterFingerprint = info.masterFingerprint.joinToString("") { "%02X".format(it.toInt() and 0xff) },
+            accountXpub = info.accountXpub,
+            multisigDescriptor = null,
+        )
+    }
+}
+
+fun main() = runBlocking {
+    val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    val (cardRegistry, cardBinding) = signingTestRegistry()
+
+    for (name in listOf("review", "multi")) {
+        var exits = 0
+        val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+        suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
         host.selectHomeNetwork(AppNetwork.SIGNET)
-        host.beginImport();idle()
-        val words=DataInputStream(File("build/generated/binding-fixtures/$name-words.bin").inputStream())
-        try{repeat(12){host.pushWord(words.readUnsignedShort().toUShort());idle()}}finally{words.close()}
-        host.finishWords();idle();host.chooseEmptyPassphrase();idle();host.confirmFingerprint();idle()
-        host.applyAccountSelection(0u, AccountType.P2WPKH);idle()
-        val bytes=File("build/generated/binding-fixtures/$name.psbt").readBytes()
+        val account = p2wpkhAccountFromWordsFile(File("build/generated/binding-fixtures/$name-words.bin"))
+        host.configureSelectedProfile(WalletEnrollmentResult(account, cardBinding))
+        host.openSavedCardProfile(); idle()
+        val bytes = File("build/generated/binding-fixtures/$name.psbt").readBytes()
         suspend fun scan() {
-            host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()
+            host.showPsbtScanner(); host.publicScanResult(PublicScanResult.Psbt(bytes)); idle()
         }
         scan()
-        val first=checkNotNull(host.state.value.transaction.review)
-        host.startSigning(first.sessionId,first.transactionId)
-        check(host.state.value.page==HostPage.REVIEW) {"unsigned approval bypass"}
-        host.confirmAndSign(first.sessionId,first.transactionId+1u);idle()
-        check(host.state.value.page==HostPage.REVIEW)
-        host.confirmAndSign(first.sessionId,first.transactionId);idle()
-        check(host.state.value.page==HostPage.SIGNED_QR)
-        val progress=checkNotNull(host.state.value.transaction.signProgress)
-        check(progress.completed==progress.total && progress.total.toInt()==if(name=="review")1 else 2)
-        val signed=checkNotNull(host.state.value.transaction.signedPsbt)
-        for(density in listOf(10,30,120)) {
-            val encoder=UrEncoder("crypto-psbt",cborBytes(signed),density)
-            val decoder=URDecoder()
-            val matrix=org.oms.signer.qr.QrImage.matrix(encoder.nextPart())
-            for(edge in 0 until 4)for(position in 0 until matrix.width) {
-                check(!matrix[position,edge] && !matrix[position,matrix.height-1-edge])
-                check(!matrix[edge,position] && !matrix[matrix.width-1-edge,position])
+        val first = checkNotNull(host.state.value.transaction.review)
+        host.startSigning(first.sessionId, first.transactionId)
+        check(host.state.value.page == HostPage.REVIEW) { "unsigned approval bypass" }
+        host.confirmAndSign(first.sessionId, first.transactionId + 1u); idle()
+        check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed) {
+            "stale approval accepted"
+        }
+        host.confirmAndSign(first.sessionId, first.transactionId); idle()
+        withTimeout(5000) { while (host.state.value.page != HostPage.CARD_REAUTHORIZE || host.state.value.busy) delay(5) }
+        check(host.state.value.page == HostPage.CARD_REAUTHORIZE) {
+            "card signing must enter CARD_REAUTHORIZE"
+        }
+        host.cancelCardIdentityFlow(); idle()
+        check(host.state.value.page == HostPage.REVIEW)
+
+        // UR fountain encoding/decoding round-trip across 3 densities and 4-module quiet zone.
+        for (density in listOf(10, 30, 120)) {
+            val encoder = UrEncoder("crypto-psbt", cborBytes(bytes), density)
+            val decoder = URDecoder()
+            val matrix = org.oms.signer.qr.QrImage.matrix(encoder.nextPart())
+            for (edge in 0 until 4) for (position in 0 until matrix.width) {
+                check(!matrix[position, edge] && !matrix[position, matrix.height - 1 - edge])
+                check(!matrix[edge, position] && !matrix[matrix.width - 1 - edge, position])
             }
-            repeat(encoder.partCount-1){encoder.nextPart()}
-            var frames=0
-            while(decoder.result==null && frames++<encoder.partCount*12)decoder.receivePart(encoder.nextPart())
-            check(decoder.result!=null && decoder.result.ur.cborBytes.contentEquals(cborBytes(signed)))
+            repeat(encoder.partCount - 1) { encoder.nextPart() }
+            var frames = 0
+            while (decoder.result == null && frames++ < encoder.partCount * 12) decoder.receivePart(encoder.nextPart())
+            check(decoder.result != null && decoder.result.ur.cborBytes.contentEquals(cborBytes(bytes)))
             encoder.close()
         }
-        host.finishTransaction();idle();check(host.state.value.page==HostPage.WALLET)
-        check(host.state.value.transaction.signedPsbt==null && host.state.value.transaction.signProgress==null)
-        scan();val combined=checkNotNull(host.state.value.transaction.review)
-        host.confirmAndSign(combined.sessionId,combined.transactionId+1u);idle()
-        check(host.state.value.page==HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed) {"stale one-step approval accepted"}
-        host.confirmAndSign(combined.sessionId,combined.transactionId);idle()
-        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.transaction.signProgress?.let{it.completed==it.total}==true)
-        host.finishTransaction();idle();check(host.state.value.page==HostPage.WALLET)
-        scan();val next=checkNotNull(host.state.value.transaction.review)
-        check(next.transactionId!=first.transactionId)
-        host.startSigning(first.sessionId,first.transactionId)
-        check(host.state.value.page==HostPage.REVIEW)
-        host.confirmAndSign(next.sessionId,next.transactionId)
-        if(name=="review")host.background() else host.endSession()
-        withTimeout(10000){while(exits==0)delay(1)}
-        check(exits==1 && host.state.value.page==HostPage.ENDED && host.state.value.transaction.signedPsbt==null)
+
+        val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val flow = stateField.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
+        flow.value = flow.value.copy(savedProfile = false, temporaryCard = true)
+        host.discardTransaction(); idle()
+
+        scan()
+        val next = checkNotNull(host.state.value.transaction.review)
+        check(next.transactionId != first.transactionId)
+        host.startSigning(first.sessionId, first.transactionId)
+        check(host.state.value.page == HostPage.REVIEW)
+        host.confirmAndSign(next.sessionId, next.transactionId); idle()
+        withTimeout(5000) { while (host.state.value.page != HostPage.CARD_REAUTHORIZE || host.state.value.busy) delay(5) }
+        check(host.state.value.page == HostPage.CARD_REAUTHORIZE)
+        host.endSession()
+        withTimeout(10000) { while (exits == 0) delay(1) }
+        check(exits == 1 && host.state.value.page == HostPage.ENDED && host.state.value.transaction.signedPsbt == null)
     }
-    for((kind,label,sighash) in listOf(
-        Triple(AccountType.P2PKH,"p2pkh","ALL"),Triple(AccountType.P2SH_P2WPKH,"p2sh-p2wpkh","ALL"),
-        Triple(AccountType.P2WPKH,"p2wpkh","ALL"),Triple(AccountType.P2TR,"p2tr","DEFAULT"),Triple(AccountType.P2TR,"p2tr","ALL"))) {
-        var exits=0
-        val host=SessionController(true,dispatcher,{exits++})
-        suspend fun idle()=withTimeout(10000){while(host.state.value.busy)delay(1)}
+
+    val signetTestAccounts = listOf(
+        Triple(AccountType.P2PKH, "p2pkh", "ALL") to (
+            "m/44h/1h/0h" to "tpubDC5FSnBiZDMmhiuCmWAYsLwgLYrrT9rAqvTySfuCCrgsWz8wxMXUS9Tb9iVMvcRbvFcAHGkMD5Kx8koh4GquNGNTfohfk7pgjhaPCdXpoba"
+        ),
+        Triple(AccountType.P2SH_P2WPKH, "p2sh-p2wpkh", "ALL") to (
+            "m/49h/1h/0h" to "tpubDD7tXK8KeQ3YY83yWq755fHY2JW8Ha8Q765tknUM5rSvjPcGWfUppDFMpQ1ScziKfW3ZNtZvAD7M3u7bSs7HofjTD3KP3YxPK7X6hwV8Rk2"
+        ),
+        Triple(AccountType.P2WPKH, "p2wpkh", "ALL") to (
+            "m/84h/1h/0h" to "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVWbVm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M"
+        ),
+        Triple(AccountType.P2TR, "p2tr", "DEFAULT") to (
+            "m/86h/1h/0h" to "tpubDDfvzhdVV4unsoKt5aE6dcsNsfeWbTgmLZPi8LQDYU2xixrYemMfWJ3BaVneH3u7DBQePdTwhpybaKRU95pi6PMUtLPBJLVQRpzEnjfjZzX"
+        ),
+        Triple(AccountType.P2TR, "p2tr", "ALL") to (
+            "m/86h/1h/0h" to "tpubDDfvzhdVV4unsoKt5aE6dcsNsfeWbTgmLZPi8LQDYU2xixrYemMfWJ3BaVneH3u7DBQePdTwhpybaKRU95pi6PMUtLPBJLVQRpzEnjfjZzX"
+        ),
+    )
+    for ((spec, pathAndXpub) in signetTestAccounts) {
+        val (kind, label, sighash) = spec
+        val (path, xpub) = pathAndXpub
+        var exits = 0
+        val host = SessionController(true, dispatcher, { exits++ }, keycardRegistry = cardRegistry)
+        suspend fun idle() = withTimeout(10000) { while (host.state.value.busy) delay(1) }
         host.selectHomeNetwork(AppNetwork.SIGNET)
-        host.beginImport();idle();host.showSeedScanner()
-        val entry=SeedEntry();repeat(11){entry.pushWord(0u)};entry.pushWord(3u);entry.finishWords()
-        host.acceptScannedSeed(entry);host.chooseEmptyPassphrase();idle();host.confirmFingerprint();idle();host.applyAccountSelection(0u,kind);idle()
-        check(host.state.value.wallet?.accountType==kind)
-        val bytes=File("build/generated/binding-fixtures/single-sig-$label-3-$sighash.psbt").readBytes()
-        host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes));idle()
-        val review=checkNotNull(host.state.value.transaction.review)
-        host.confirmAndSign(review.sessionId,review.transactionId);idle()
-        check(host.state.value.page==HostPage.SIGNED_QR && host.state.value.transaction.signProgress?.completed==3u)
-        val signed=checkNotNull(host.state.value.transaction.signedPsbt)
-        val encoder=UrEncoder("crypto-psbt",cborBytes(signed),30);val decoder=URDecoder()
-        repeat(encoder.partCount*3){if(decoder.result==null)decoder.receivePart(encoder.nextPart())};encoder.close()
-        check(decoder.result.ur.cborBytes.contentEquals(cborBytes(signed)))
-        host.finishTransaction();idle();host.showAccountSettings();host.changeAccount(1u,AccountType.P2WPKH);idle()
-        check(host.state.value.transaction.review==null && host.state.value.transaction.signedPsbt==null && host.state.value.wallet?.account==1u)
-        host.confirmAndSign(review.sessionId,review.transactionId);idle();check(host.state.value.page==HostPage.WALLET)
-        host.endSession();withTimeout(10000){while(exits==0)delay(1)}
+        val account = PublicWalletAccount(
+            network = AppNetwork.SIGNET,
+            accountType = kind,
+            derivationPath = path,
+            masterFingerprint = "73C5DA0A",
+            accountXpub = xpub,
+            multisigDescriptor = null,
+        )
+        host.configureSelectedProfile(WalletEnrollmentResult(account, cardBinding))
+        host.openSavedCardProfile(); idle()
+        check(host.state.value.wallet?.accountType == kind)
+        val bytes = File("build/generated/binding-fixtures/single-sig-$label-3-$sighash.psbt").readBytes()
+        host.showPsbtScanner(); host.publicScanResult(PublicScanResult.Psbt(bytes)); idle()
+        val review = checkNotNull(host.state.value.transaction.review)
+        check(review.signedInputs.size == 3) { "expected 3 owned inputs for $label/$sighash" }
+        host.confirmAndSign(review.sessionId, review.transactionId); idle()
+        check(host.state.value.page == HostPage.CARD_REAUTHORIZE)
+        host.endSession(); withTimeout(10000) { while (exits == 0) delay(1) }
+        check(host.state.value.transaction.signedPsbt == null)
     }
+
     // Signed QR action labels and plain-Chinese summary behavior.
     check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = true) == listOf("已扫码，返回钱包"))
     check(org.oms.signer.ui.transaction.signedQrActionLabels(savedProfile = false) == listOf("已扫码，返回钱包", "已扫码，清空并离开"))
@@ -119,5 +188,5 @@ fun main()=runBlocking {
     )
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null).contains("仍有 2 笔输入"))
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null).contains("已凑齐所需的 2 个签名"))
-    println("PASS: one/multiple verified signatures, explicit current confirmation, one-step confirm-and-sign binding, 3 fountain densities beyond first cycle, consecutive transactions, cancel/background drains without export")
+    println("PASS: card-profile review & reauthorization gating across single-sig/multi-input/4-script-types, 3 fountain densities beyond first cycle, cancel/background drains without export")
 }

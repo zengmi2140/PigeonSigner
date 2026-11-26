@@ -222,26 +222,6 @@ import org.oms.signer.session.cardSessionLabel
     }
 }
 
-@Composable internal fun ImportPage(state: HostState, session: SessionController, wordList: List<String>) {
-    Page {
-        Sub("请在私密、无人旁观的环境中操作。")
-        ModeCard(
-            "扫描种子二维码",
-            "支持 SeedQR、CompactSeedQR 或助记词文本",
-            enabled = !state.busy,
-            appIcon = IconKind.SCAN,
-            onClick = session::showSeedScanner,
-        )
-        ModeCard("输入助记词", "使用应用内安全键盘逐词输入", enabled = !state.busy, appIcon = IconKind.LIST) {
-            session.startWords(12, wordList)
-        }
-        HintCard(
-            "助记词仅在本次使用时载入内存。切出应用或离开后，将自动清空本次导入的所有数据。",
-            kind = HintKind.INFO,
-        )
-    }
-}
-
 @Composable internal fun ScanPage(
     state: HostState,
     session: SessionController,
@@ -250,7 +230,6 @@ import org.oms.signer.session.cardSessionLabel
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
 ) {
-    val seed = state.page == HostPage.SEED_SCAN
     val address = state.page == HostPage.ADDRESS_SCAN
     val policy = state.page == HostPage.POLICY_SCAN
     Page(spacing = 6.dp, foot = {
@@ -265,14 +244,12 @@ import org.oms.signer.session.cardSessionLabel
         }
     }) {
         val prompt = when {
-            seed -> "将二维码放入取景框内。"
             address -> "将桌面钱包的地址放入取景框内。"
             policy -> "请扫描描述文件、BSMS 或 UR 动态配置码。"
             else -> "将电脑上的二维码放入取景框内。"
         }
         val secondaryHints = buildList {
-            if (seed) add("请只展示一个种子二维码。")
-            if (!seed && !address) {
+            if (!address) {
                 add("更换交易时，请先重新开始扫描。")
                 add("部分格式无法检测所有混帧，请确保仅扫描同一笔交易。")
             }
@@ -286,20 +263,18 @@ import org.oms.signer.session.cardSessionLabel
             scanPercent = state.scanPercent,
             prompt = prompt,
             secondaryHints = secondaryHints,
-            showProgress = !seed && !address,
+            showProgress = !address,
         ) {
             QrScanPreview(
                 Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
                     .clip(RoundedCornerShape(8.dp)),
-                if (seed) CameraScanMode.SEED else if (policy) CameraScanMode.POLICY else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
+                if (policy) CameraScanMode.POLICY else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
                 state.scanRevision,
-                session::acceptScannedSeed,
                 session::publicScanResult,
                 session::scanFailed,
                 session::scanCameraRunning,
                 session::trackCameraDrain,
-                session::registerSecretCleanup,
-                expectedNetwork = if (seed) null else (state.wallet?.network ?: state.homeNetwork),
+                expectedNetwork = state.wallet?.network ?: state.homeNetwork,
             )
         }
     }

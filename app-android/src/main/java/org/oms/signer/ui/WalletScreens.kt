@@ -104,7 +104,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     }
     var showRisk by remember(wallet) { mutableStateOf(false) }
     var showAccountDetails by remember(wallet) { mutableStateOf(false) }
-    val sourceLabel = if (state.cardSession.cardMode) cardSessionLabel(session.selectedCardModel) else "助记词（内存）"
+    val sourceLabel = cardSessionLabel(session.selectedCardModel)
     Page(foot = {
         Primary("扫描交易", enabled = !state.busy) {
             if (policyRequired) showRisk = true else session.showPsbtScanner()

@@ -269,34 +269,6 @@ internal fun CardInitFlow.resetBackupWordsImpl() {
     }
 }
 
-internal fun CardInitFlow.showScannerImpl() {
-    if (ready(CardInitStage.BACKUP_ENTRY)) {
-        publish(view.copy(stage = CardInitStage.BACKUP_SCAN, scanError = null, scanRevision = view.scanRevision + 1))
-    }
-}
-
-internal fun CardInitFlow.restartScannerImpl() {
-    if (ready(CardInitStage.BACKUP_SCAN)) publish(view.copy(scanError = null, scanRevision = view.scanRevision + 1))
-}
-
-internal fun CardInitFlow.scanFailedImpl(message: String) {
-    host.checkOwner()
-    if (!closed && view.stage == CardInitStage.BACKUP_SCAN) publish(view.copy(scanError = message))
-}
-
-internal fun CardInitFlow.acceptScannedBackupImpl(candidate: CardInitBackupPort) {
-    host.checkOwner()
-    if (!ready(CardInitStage.BACKUP_SCAN)) {
-        CardInitFlow.dispose(candidate)
-        return
-    }
-    val old = backup
-    backup = candidate
-    if (old != null) CardInitFlow.dispose(old)
-    publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, scanError = null, enteredWords = 0,
-        scanRevision = view.scanRevision + 1, notice = null))
-}
-
 // Passphrase & material.
 internal fun CardInitFlow.skipPassphraseImpl() {
     if (!ready(CardInitStage.PASSPHRASE_CHOICE)) return

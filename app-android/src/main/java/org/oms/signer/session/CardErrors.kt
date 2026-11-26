@@ -207,7 +207,7 @@ internal fun hostErrorMessage(error: HostError, model: CardModel): String = when
 
 internal fun cardEntryMessage(availability: NfcAvailability, model: CardModel?): String? = when (availability) {
     NfcAvailability.NO_HARDWARE -> cardModeUnavailableMessage(model)
-    NfcAvailability.DISABLED -> "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时使用模式不受影响）。"
+    NfcAvailability.DISABLED -> "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包。"
     NfcAvailability.ENABLED -> null
 }
 

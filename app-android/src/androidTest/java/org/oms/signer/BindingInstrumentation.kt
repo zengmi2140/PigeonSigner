@@ -3,16 +3,16 @@ package org.oms.signer
 import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
-import org.oms.signer.bindings.bindingVersion
-import org.oms.signer.bindings.SeedEntry
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardInitBackupEntry
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.AddressChain
-import org.oms.signer.bindings.SignProgress
+import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.bindings.SignState
-import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.SessionException
-import org.oms.signer.session.scanFrameClearing
+import org.oms.signer.bindings.WalletSession
+import org.oms.signer.bindings.bindingVersion
 
 class BindingInstrumentation : HostInstrumentation() {
     private var lifecycleSuite = false
@@ -116,14 +116,20 @@ class BindingInstrumentation : HostInstrumentation() {
                 }
                 clearSessionStatus(this, statusFile)
                 val home = startEntryHome(this)
-                val action = if (scenario == "card") SessionAction.CARD_PIN_MANAGE else SessionAction.IMPORT
-                launchSessionFromHome(home, action, null, AppNetwork.SIGNET)
+                when (scenario) {
+                    "card" -> launchSessionFromHome(home, SessionAction.CARD_PIN_MANAGE, null, AppNetwork.SIGNET)
+                    "words" -> launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12, AppNetwork.SIGNET)
+                    else -> {
+                        val profile = deriveCardProfileFromWords(this, "review-words.bin", AppNetwork.SIGNET)
+                        launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
+                    }
+                }
                 result.putString("result", awaitSessionStatus(this, statusFile, 240_000))
                 finish(Activity.RESULT_OK, result)
                 return
             }
             if (reviewSuite || cameraSuite || accountSuite) {
-                // Review, camera and account pages live in :session; the entry starts the import session.
+                // Review, camera and account pages live in :session; the entry opens a card profile.
                 val statusFile = if (reviewSuite) REVIEW_STATUS else CAMERA_STATUS
                 if (sessionProcess) {
                     runInSession(this, statusFile) {
@@ -134,14 +140,15 @@ class BindingInstrumentation : HostInstrumentation() {
                 clearSessionStatus(this, statusFile)
                 val home = startEntryHome(this)
                 // The review fixtures are mainnet; camera and account use signet goldens.
-                launchSessionFromHome(home, SessionAction.IMPORT, null,
-                    if (reviewSuite) AppNetwork.BITCOIN else AppNetwork.SIGNET)
+                val network = if (reviewSuite) AppNetwork.BITCOIN else AppNetwork.SIGNET
+                val profile = deriveCardProfileFromWords(this, null, network)
+                launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, network, profile)
                 result.putString("result", awaitSessionStatus(this, statusFile, 600_000))
                 finish(Activity.RESULT_OK, result)
                 return
             }
             if (singleSigCase >= 0 || multisigSuite) {
-                // Both run seed sessions, so the entry starts the import session and the session drives it.
+                // Both run card-profile sessions, so the entry opens PROFILE_CARD and the session drives it.
                 val statusFile = if (multisigSuite) MULTISIG_STATUS else SINGLESIG_STATUS
                 if (sessionProcess) {
                     runInSession(this, statusFile) {
@@ -151,20 +158,64 @@ class BindingInstrumentation : HostInstrumentation() {
                 }
                 clearSessionStatus(this, statusFile)
                 val home = startEntryHome(this)
-                launchSessionFromHome(home, SessionAction.IMPORT, null)
+                val profile = if (multisigSuite) {
+                    val fixture = java.io.DataInputStream(context.assets.open("multisig-native.bin"))
+                    try {
+                        fixture.readUTF()
+                        val cosigner = fixture.readUTF()
+                        val close = cosigner.indexOf(']')
+                        val origin = cosigner.substring(1, close)
+                        val fp = origin.substring(0, 8).uppercase(java.util.Locale.ROOT)
+                        val path = "m/" + origin.substring(9)
+                        val xpub = cosigner.substring(close + 1)
+                        val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WSH, path, fp, xpub, null)
+                        org.oms.signer.session.WalletEnrollmentResult(
+                            account,
+                            org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+                        )
+                    } finally {
+                        fixture.close()
+                    }
+                } else {
+                    val purpose = intArrayOf(44, 49, 84, 86, 86)[singleSigCase]
+                    val kind = when (purpose) { 44 -> AccountType.P2PKH; 49 -> AccountType.P2SH_P2WPKH; 84 -> AccountType.P2WPKH; else -> AccountType.P2TR }
+                    val input = java.io.DataInputStream(context.assets.open("single-sig-accounts.bin"))
+                    var foundText: String? = null
+                    try {
+                        repeat(input.readInt()) {
+                            val net = input.readUTF(); val p = input.readInt(); val a = input.readInt()
+                            input.readUTF(); val text = input.readUTF(); repeat(3) { input.readUTF() }
+                            repeat(6) { input.readUTF() }
+                            if (net == "signet" && p == purpose && a == 0) foundText = text
+                        }
+                    } finally {
+                        input.close()
+                    }
+                    val cosigner = checkNotNull(foundText)
+                    val close = cosigner.indexOf(']')
+                    val xpub = cosigner.substring(close + 1)
+                    val account = PublicWalletAccount(AppNetwork.SIGNET, kind, "m/${purpose}h/1h/0h", "73C5DA0A", xpub, null)
+                    org.oms.signer.session.WalletEnrollmentResult(
+                        account,
+                        org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+                    )
+                }
+                launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
                 result.putString("result", awaitSessionStatus(this, statusFile, 600_000))
                 finish(Activity.RESULT_OK, result)
                 return
             }
             if (signingSuite) {
-                // Seed import, review and signing live in :session; the entry starts the session.
+                // Card profile review and transaction checks live in :session; the entry opens PROFILE_CARD.
                 if (sessionProcess) {
                     runInSession(this, SIGNING_STATUS) { checkSigningUi(this, signingMulti) }
                     return
                 }
                 clearSessionStatus(this, SIGNING_STATUS)
                 val home = startEntryHome(this)
-                launchSessionFromHome(home, SessionAction.IMPORT, null)
+                val wordsAsset = if (signingMulti) "multi-words.bin" else "review-words.bin"
+                val profile = deriveCardProfileFromWords(this, wordsAsset, AppNetwork.SIGNET)
+                launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
                 result.putString("result", awaitSessionStatus(this, SIGNING_STATUS, 600_000))
                 finish(Activity.RESULT_OK, result)
                 return
@@ -233,12 +284,32 @@ class BindingInstrumentation : HostInstrumentation() {
                 }
                 val home = startEntryHome(this)
                 when {
-                    lifecyclePhase == 7 -> launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
+                    lifecyclePhase == 0 || lifecyclePhase == 5 || lifecyclePhase == 7 ->
+                        launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
                     lifecyclePhase == 6 || lifecycleOperation == "card-pending" ->
                         launchSessionFromHome(home, SessionAction.CARD_ACCOUNT, CardModel.SATOCHIP_V0_16)
-                    else -> launchSessionFromHome(home, SessionAction.IMPORT, null)
+                    lifecyclePhase == 1 -> {
+                        val profile = deriveCardProfileFromWords(this, null, AppNetwork.SIGNET)
+                        launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
+                    }
+                    else -> {
+                        val profile = deriveCardProfileFromWords(this, "review-words.bin", AppNetwork.SIGNET)
+                        launchSessionFromHome(home, SessionAction.PROFILE_CARD, CardModel.SATOCHIP_V0_16, AppNetwork.SIGNET, profile)
+                    }
                 }
                 holdForSessionDeath(this.targetContext)
+            }
+            if (wordLayoutSuite) {
+                if (sessionProcess) {
+                    runInSession(this, "wordlayout-status.txt") { checkWordLayoutUi(this) }
+                    return
+                }
+                clearSessionStatus(this, "wordlayout-status.txt")
+                val home = startEntryHome(this)
+                launchSessionFromHome(home, SessionAction.CARD_INIT, CardModel.SATOCHIP_V0_12)
+                result.putString("result", awaitSessionStatus(this, "wordlayout-status.txt"))
+                finish(Activity.RESULT_OK, result)
+                return
             }
             if (keycardRegistrySuite || keycardSetupSuite || keycardCredentialSuite || keycardWalletSuite ||
                 keycardUnknownSuite || keycardManageSuite || keycardEntropySuite) {
@@ -290,7 +361,6 @@ class BindingInstrumentation : HostInstrumentation() {
             if (cardAccountSelectionSuite) {result.putString("result",checkCardAccountSelectionUi(this));finish(Activity.RESULT_OK,result);return}
             if (refinementSuite) {result.putString("result",checkUiRefinement(this, settingsSuite));finish(Activity.RESULT_OK,result);return}
             if (entryUiSuite) {result.putString("result",checkEntryUi(this, startupOnly = startupUiSuite));finish(Activity.RESULT_OK,result);return}
-            if (wordLayoutSuite) {result.putString("result",checkWordLayoutUi(this));finish(Activity.RESULT_OK,result);return}
             if (coldSuite) {result.putString("result",checkColdProduct(this));finish(Activity.RESULT_OK,result);return}
             if (cardInitSuite) { if (cardInitScenario >= 2) checkCardV016Ui(this,cardInitScenario) else checkCardInitUi(this,cardInitBackup); return }
             if (qrSuite) {
@@ -303,12 +373,11 @@ class BindingInstrumentation : HostInstrumentation() {
                 finish(Activity.RESULT_OK,result);return
             }
             check(bindingVersion() == "0.1.0") { "native API version mismatch" }
-            checkSeedSession()
+            checkCardInitBackupAndProfile()
             checkReview()
-            checkSigning("review", false, result)
-            checkSigning("multi", false, result)
-            checkSigning("multi", true, result)
-            result.putString("result", "PASS: native binding version 0.1.0; wallet lifecycle, byte wiping, frozen review and verified signing callbacks")
+            checkCardProfileTransaction("review")
+            checkCardProfileTransaction("multi")
+            result.putString("result", "PASS: native binding version 0.1.0; card-init backup, card-profile lifecycle, byte wiping and frozen review")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("result", "FAIL: " + failure.javaClass.simpleName)
@@ -319,8 +388,10 @@ class BindingInstrumentation : HostInstrumentation() {
         }
     }
 
-    private fun checkSeedSession() {
-        disposing(SeedEntry()) { entry ->
+    private fun checkCardInitBackupAndProfile() {
+        val testCardKey = decodeTestHex(TEST_CARD_PUBKEY_HEX)
+        disposing(CardInitBackupEntry()) { entry ->
+            entry.beginWords(12u)
             for (index in 0 until 11) entry.pushWord(0u)
             entry.pushWord(3u)
             entry.finishWords()
@@ -334,11 +405,23 @@ class BindingInstrumentation : HostInstrumentation() {
                 badPass.endInput()
                 badPass.destroy()
             }
-            val fingerprint = entry.chooseEmptyPassphrase()
-            check(java.util.Arrays.equals(fingerprint, byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
-            disposing(entry.confirm(fingerprint, AppNetwork.BITCOIN, 0u)) { wallet ->
+            val material = entry.chooseEmptyPassphrase(AppNetwork.BITCOIN, 0u)
+            val initAccount = try {
+                material.account()
+            } finally {
+                material.close()
+            }
+            check(java.util.Arrays.equals(initAccount.masterFingerprint, byteArrayOf(0x73, 0xc5.toByte(), 0xda.toByte(), 0x0a)))
+            val account = PublicWalletAccount(
+                initAccount.network,
+                AccountType.P2WPKH,
+                initAccount.path,
+                initAccount.masterFingerprint.joinToString("") { "%02X".format(it) },
+                initAccount.accountXpub,
+                null,
+            )
+            disposing(WalletSession.openCardProfile(account, CardModel.SATOCHIP_V0_16, testCardKey)) { wallet ->
                 check(wallet.address(AddressChain.RECEIVE, 0u) == "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")
-                wallet.changeAccount(0u)
                 check(wallet.snapshot().network == AppNetwork.BITCOIN)
                 val change = wallet.address(AddressChain.CHANGE, 0u)
                 check(change.length >= 4 && change[0] == 'b' && change[1] == 'c' && change[2] == '1' && change[3] == 'q')
@@ -349,33 +432,26 @@ class BindingInstrumentation : HostInstrumentation() {
                 } catch (_: SessionException.SessionEnded) { }
             }
         }
-        disposing(SeedEntry()) { entry ->
+        disposing(CardInitBackupEntry()) { entry ->
+            entry.beginWords(12u)
             for (index in 0 until 11) entry.pushWord(0u)
             entry.pushWord(3u)
             entry.finishWords()
             val passphrase = org.oms.signer.bindings.PassphraseInput()
-            val fingerprint = try {
+            val material = try {
                 for (code in intArrayOf(84, 82, 69, 90, 79, 82)) passphrase.appendScalar(code.toUInt())
                 val rev = passphrase.beginReview()
-                entry.choosePassphraseInput(passphrase, rev)
+                entry.choosePassphraseInput(passphrase, rev, AppNetwork.BITCOIN, 0u)
             } finally {
                 passphrase.endInput()
                 passphrase.destroy()
             }
-            check(fingerprint.size == 4)
-            entry.endImport()
-        }
-        disposing(SeedEntry()) { entry ->
-            val frame = byteArrayOf(9, 8, 7)
-            try {
-                entry.scanFrameClearing(frame, 2u, 2u)
-                error("invalid frame accepted")
-            } catch (_: SessionException.InvalidFrame) {
-                check(frame.all { it == 0.toByte() })
+            val initAccount = try {
+                material.account()
+            } finally {
+                material.close()
             }
-            val blank = ByteArray(64 * 64) { -1 }
-            check(!entry.scanFrameClearing(blank, 64u, 64u))
-            check(blank.all { it == 0.toByte() })
+            check(initAccount.masterFingerprint.size == 4)
         }
     }
     private fun fixture(name: String): ByteArray {
@@ -395,9 +471,11 @@ class BindingInstrumentation : HostInstrumentation() {
         }
     }
 
-    private fun checkReview() {
-        disposing(SeedEntry()) { entry ->
-            val words = fixture("review-words.bin")
+    private fun openProfileFromAssetWords(wordsAsset: String, network: AppNetwork): WalletSession {
+        val testCardKey = decodeTestHex(TEST_CARD_PUBKEY_HEX)
+        disposing(CardInitBackupEntry()) { entry ->
+            entry.beginWords(12u)
+            val words = fixture(wordsAsset)
             try {
                 var index = 0
                 while (index < words.size) {
@@ -408,80 +486,56 @@ class BindingInstrumentation : HostInstrumentation() {
             } finally {
                 java.util.Arrays.fill(words, 0.toByte())
             }
+            check(words.all { it == 0.toByte() })
             entry.finishWords()
-            val fingerprint = entry.chooseEmptyPassphrase()
-            disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
-                disposing(wallet.importTransaction(fixture("review.psbt"))) { transaction ->
-                    val review = transaction.review()
-                    val expected = org.json.JSONObject(String(fixture("review-expected.json"), java.nio.charset.StandardCharsets.UTF_8))
-                    check(review.feeSat == expected.getLong("fee_sat").toULong())
-                    check(review.payments[0].amountSat == expected.getLong("payment_sat").toULong())
-                    check(review.change[0].amountSat == expected.getLong("change_sat").toULong())
-                    wallet.changeAccount(1u)
-                    try {
-                        transaction.review()
-                        error("stale transaction remained readable")
-                    } catch (_: SessionException.InvalidState) { }
-                }
+            val material = entry.chooseEmptyPassphrase(network, 0u)
+            val initAccount = try {
+                material.account()
+            } finally {
+                material.close()
+            }
+            val account = PublicWalletAccount(
+                initAccount.network,
+                AccountType.P2WPKH,
+                initAccount.path,
+                initAccount.masterFingerprint.joinToString("") { "%02X".format(it) },
+                initAccount.accountXpub,
+                null,
+            )
+            return WalletSession.openCardProfile(account, CardModel.SATOCHIP_V0_16, testCardKey)
+        }
+        error("unreachable")
+    }
+
+    private fun checkReview() {
+        disposing(openProfileFromAssetWords("review-words.bin", AppNetwork.SIGNET)) { wallet ->
+            disposing(wallet.importTransaction(fixture("review.psbt"))) { transaction ->
+                val review = transaction.review()
+                val expected = org.json.JSONObject(String(fixture("review-expected.json"), java.nio.charset.StandardCharsets.UTF_8))
+                check(review.feeSat == expected.getLong("fee_sat").toULong())
+                check(review.payments[0].amountSat == expected.getLong("payment_sat").toULong())
+                check(review.change[0].amountSat == expected.getLong("change_sat").toULong())
+                transaction.discardReview()
+                try {
+                    transaction.review()
+                    error("discarded transaction remained readable")
+                } catch (_: SessionException.SessionEnded) { }
             }
         }
     }
 
-    private fun checkSigning(name: String, cancel: Boolean, result: Bundle) {
-        disposing(SeedEntry()) { entry ->
-            val words = fixture(name + "-words.bin")
-            try {
-                var offset = 0
-                while (offset < words.size) {
-                    entry.pushWord((((words[offset].toInt() and 255) shl 8) or
-                        (words[offset + 1].toInt() and 255)).toUShort())
-                    offset += 2
-                }
-            } finally {
-                java.util.Arrays.fill(words, 0.toByte())
-            }
-            check(words.all { it == 0.toByte() })
-            entry.finishWords()
-            val fingerprint = entry.chooseEmptyPassphrase()
-            disposing(entry.confirm(fingerprint, AppNetwork.SIGNET, 0u)) { wallet ->
-                disposing(wallet.importTransaction(fixture(name + ".psbt"))) { transaction ->
-                    val review = transaction.review()
-                    val count = java.util.concurrent.atomic.AtomicInteger(0)
-                    transaction.sign(review.transactionId, object : TransactionObserver {
-                        override fun onProgress(progress: SignProgress) {
-                            check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper())
-                            check(progress.sessionId == review.sessionId)
-                            check(progress.transactionId == review.transactionId)
-                            check(progress.completed.toInt() == count.incrementAndGet())
-                            check(progress.total.toInt() == review.signedInputs.size)
-                            check(transaction.review() == review)
-                            check(transaction.status().state == SignState.SIGNING)
-                            wallet.snapshot()
-                            try {
-                                wallet.changeAccount(1u)
-                                error("account changed during signing")
-                            } catch (_: SessionException.Busy) { }
-                            if (cancel) transaction.cancel()
-                        }
-                    })
-                    if (cancel) {
-                        check(count.get() == 1)
-                        check(transaction.status().state == SignState.CLOSED)
-                        try {
-                            transaction.signedPsbt()
-                            error("cancelled signature exported")
-                        } catch (_: SessionException.SessionEnded) { }
-                    } else {
-                        check(count.get() == review.signedInputs.size)
-                        check(transaction.status().state == SignState.EXPORT)
-                        val signed = transaction.signedPsbt()
-                        check(signed.size > 5)
-                        result.putString(name + "_signed_psbt", android.util.Base64.encodeToString(signed, android.util.Base64.NO_WRAP))
-                        transaction.discardReview()
-                        check(transaction.status().state == SignState.CLOSED)
-                        wallet.snapshot()
-                    }
-                }
+    private fun checkCardProfileTransaction(name: String) {
+        disposing(openProfileFromAssetWords(name + "-words.bin", AppNetwork.SIGNET)) { wallet ->
+            disposing(wallet.importTransaction(fixture(name + ".psbt"))) { transaction ->
+                val review = transaction.review()
+                check(review.signedInputs.isNotEmpty())
+                check(transaction.status().state == SignState.REVIEW)
+                transaction.cancel()
+                check(transaction.status().state == SignState.CLOSED)
+                try {
+                    transaction.signedPsbt()
+                    error("cancelled transaction exported")
+                } catch (_: SessionException.SessionEnded) { }
             }
         }
     }

@@ -66,7 +66,7 @@ internal fun checkSessionHandoffBinder(): String {
         profile.binding,
         initializedCard = false,
     )
-    val tempCard = SessionHandoff(handler, enrollmentAction = SessionAction.TEMP_CARD, onDeath = {})
+    val tempCard = SessionHandoff(handler, enrollmentAction = SessionAction.CARD_SIGN, onDeath = {})
     check(registerSession(tempCard, SessionLifetime(handler) {}))
     reportSessionResult(
         tempCard,

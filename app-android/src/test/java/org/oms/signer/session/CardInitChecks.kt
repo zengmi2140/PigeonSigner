@@ -748,17 +748,15 @@ private fun backupEntryPaths(words: List<String>) {
     check(entry.passphrase?.let { array -> array.size == 1 && array[0] == 0.toByte() } == true)
     rig.flow.rejectFingerprint(); rig.host.drain()
     check(rig.view.stage == CardInitStage.BACKUP_ENTRY && rig.ports.backups.size == 2)
-    rig.flow.showScanner()
-    check(rig.view.stage == CardInitStage.BACKUP_SCAN)
-    val scanned = FakeBackup()
-    rig.flow.acceptScannedBackup(scanned)
-    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && rig.ports.backups[1].erased)
-    val stale = FakeBackup()
-    rig.flow.acceptScannedBackup(stale)
-    check(stale.erased && stale.closes == 1) { "a scan that arrives after the page moved on is erased" }
+    rig.flow.startBackupWords(12); rig.host.drain()
+    repeat(11) { rig.enterWord(0) }
+    rig.enterWord(3)
+    rig.flow.confirmBackupWords(); rig.host.drain()
+    val reentered = checkNotNull(rig.ports.backups.lastOrNull())
+    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && rig.ports.backups[0].erased)
     rig.flow.skipPassphrase(); rig.host.drain()
     rig.flow.confirmFingerprint(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.WRITE && rig.view.waitingForTap && scanned.erased)
+    check(rig.view.stage == CardInitStage.WRITE && rig.view.waitingForTap && reentered.erased)
 }
 
 private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
@@ -1190,8 +1188,10 @@ private fun v16InitializationChecks(words: List<String>) {
     run {
         val (flow, _, host) = rig(CardRandomAvailability.COLLECTED)
         flow.chooseBackup(); host.drain()
-        flow.showScanner()
-        flow.acceptScannedBackup(FakeBackup())
+        flow.startBackupWords(12); host.drain()
+        repeat(11) { flow.selectWord(0, flow.current.inputRevision); host.drain() }
+        flow.selectWord(3, flow.current.inputRevision); host.drain()
+        flow.confirmBackupWords(); host.drain()
         flow.skipPassphrase(); host.drain()
         check(flow.current.stage == CardInitStage.FINGERPRINT && !flow.current.waitingForTap)
         val previousToken = flow.current.tapToken

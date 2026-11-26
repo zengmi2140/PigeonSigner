@@ -27,7 +27,6 @@ import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.CardSessionIdentity
 import org.oms.signer.bindings.KeycardIdentityProbe
 import org.oms.signer.bindings.SatochipIdentityProbe
-import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.WalletSession
 import org.oms.signer.bindings.WalletSnapshot
@@ -84,7 +83,6 @@ class SessionController(
     val state = mutableState.asStateFlow()
     internal val cameraDrains = mutableListOf<java.util.concurrent.CompletableFuture<Unit>>()
     @Volatile internal var transaction: Transaction? = null
-    internal var entry: SeedEntry? = null
     @Volatile internal var wallet: WalletSession? = null
     internal var fingerprint: ByteArray? = null // Public identifier, never seed material.
     internal var nativeSessionStarted = false
@@ -93,10 +91,8 @@ class SessionController(
             field = value
         }
     internal var enrollmentPolicy: org.oms.signer.bindings.ImportedMultisigView? = null
-    internal var directTemporaryImport = false
     @Volatile internal var selectedProfile: WalletEnrollmentResult? = null
     internal var selectedAccountNumber: UInt = 0u
-    internal var seedEnrollmentSelection: Pair<UInt, AccountType>? = null
     internal var confirmedEnrollment: WalletEnrollmentResult? = null
     internal var completedEnrollment: WalletEnrollmentResult? = null
     internal var enrollmentCredentialTarget: ByteArray? = null
@@ -255,11 +251,6 @@ class SessionController(
     internal var cameraPermissionGranted = true
     internal var generation = 0L
     internal var closing = false
-    internal var prefix: WordPrefix? = null
-    internal var shownWords: EnteredWords? = null
-    internal var typedPassphrase: SecretPassphrase? = null
-    internal var unicodeScalar = 0
-    internal var unicodeLength = 0
     internal var visibilityGeneration = 0L
     internal var pendingCardPin: PendingCardPin? = null // Opaque Rust owner; no PIN bytes are retained here.
     internal val cardAttemptGate = CardAttemptGate()
@@ -478,19 +469,11 @@ class SessionController(
     /** Starts a secret initialization session; the first choice is generating or entering a backup. */
     fun beginCardInit(words: List<String>) = beginCardInitImpl(words)
 
-    /** The SeedQR scanner hands over its entry; the flow erases it if the page has moved on. */
-    fun acceptScannedInitBackup(candidate: org.oms.signer.bindings.CardInitBackupEntry) =
-        acceptScannedInitBackupImpl(candidate)
-
     fun registerSecretCleanup(cleanup: () -> Unit): () -> Unit {
         checkOwner()
         if (closing) cleanup() else secretCleanups.add(cleanup)
         return { checkOwner(); secretCleanups.remove(cleanup) }
     }
-
-    fun beginImport() = beginImportImpl()
-    fun beginWordsImport(words: List<String>) = beginWordsImportImpl(words)
-    fun beginSeedScanImport() = beginSeedScanImportImpl()
 
     /** Only a completion handle is retained; camera/lifecycle owners stay in the UI. */
     fun trackCameraDrain(drain:java.util.concurrent.CompletableFuture<Unit>):Boolean {
@@ -500,14 +483,12 @@ class SessionController(
         cameraDrains.add(drain);return true
     }
 
-    fun showSeedScanner() = showSeedScannerImpl()
     fun showPsbtScanner() = openPsbtScanner(false)
     fun scanAfterMultisigRiskConfirmation() = openPsbtScanner(true)
     fun restartScanner() = restartScannerImpl()
     fun leaveScanner() = leaveScannerImpl()
     fun scanCameraRunning(running: Boolean) = scanCameraRunningImpl(running)
     fun scanFailed(message: String) = scanFailedImpl(message)
-    fun acceptScannedSeed(candidate: SeedEntry) = acceptScannedSeedImpl(candidate)
     fun publicScanResult(result: org.oms.signer.camera.PublicScanResult) = publicScanResultImpl(result)
     fun showTransactionAddress(address: String) = showTransactionAddressImpl(address)
     fun returnToReview() = returnToReviewImpl()
@@ -520,43 +501,6 @@ class SessionController(
     fun abandonInterruptedTransaction() = abandonInterruptedTransactionImpl()
     fun finishTransaction() = finishTransactionImpl()
 
-    fun showPassphraseEntry() = showPassphraseEntryImpl()
-    fun startWords(total: Int, words: List<String>) = startWordsImpl(total, words)
-    /** Canvas read of one entered slot; -1 outside the entry page or past the entered words. */
-    fun displayedWord(position: Int): Int = displayedWordImpl(position)
-    fun editWord(position: Int) = editWordImpl(position)
-    fun cancelWordEdit() = cancelWordEditImpl()
-    /** Switching with words entered waits for [confirmWordTarget]; the switch always clears them. */
-    fun requestWordTarget(total: Int) = requestWordTargetImpl(total)
-    fun confirmWordTarget() = confirmWordTargetImpl()
-    fun cancelWordTarget() = cancelWordTargetImpl()
-    /** Validation runs only on the user's request; a bad checksum keeps entered words for positional editing. */
-    fun confirmWords() = confirmWordsImpl()
-    fun canTypeLetter(letter: Char): Boolean = prefix?.canAppend(letter) == true
-    fun matchesWord(publicWord: String): Boolean = prefix?.matches(publicWord) == true
-    fun typeLetter(letter: Char) = typeLetterImpl(letter)
-    fun deletePrefix() = deletePrefixImpl()
-    fun selectWord(index: Int, revision: Long = state.value.seedDraft.inputRevision) = selectWordImpl(index, revision)
-    fun resetWords() = resetWordsImpl()
-    fun typeScalar(point: Int) = typeScalarImpl(point)
-    fun deleteScalar() = deleteScalarImpl()
-    fun typeUnicodeDigit(digit: Int) = typeUnicodeDigitImpl(digit)
-    fun deleteUnicodeDigit() = deleteUnicodeDigitImpl()
-    fun commitUnicode() = commitUnicodeImpl()
-    fun clearPassphrase() = clearPassphraseImpl()
-    fun backToPassphraseChoice() = backToPassphraseChoiceImpl()
-    fun readPassphrase(position: Int, revision: ULong): Int = readPassphraseImpl(position, revision)
-    fun submitTypedPassphrase() = submitTypedPassphraseImpl()
-    fun resumePassphraseEditing() = resumePassphraseEditingImpl()
-    fun confirmTypedPassphrase() = confirmTypedPassphraseImpl()
-    fun cancelEmptyImport() = cancelEmptyImportImpl()
-    fun cancelWords() = cancelWordsImpl()
-    fun pushWord(index: UShort) = pushWordImpl(index)
-    fun popWord() = popWordImpl()
-    fun finishWords() = finishWordsImpl()
-    /** Ownership transfers on entry, including rejection/busy/closing paths. */
-    fun chooseEmptyPassphrase() = chooseEmptyPassphraseImpl()
-    fun confirmFingerprint() = confirmFingerprintImpl()
     fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) =
         changeAccountImpl(account, accountType)
     /** Core establishes the wallet only after the user confirms the previewed fingerprint. */
@@ -691,22 +635,8 @@ class SessionController(
         val current = state.value
         if (closing || current.page == HostPage.ENDED) return LifecycleTier.TIER_C_PUBLIC
         val subflowTiers = activeSubflows().map { it.lifecycleTier(current.page) }
-        val temporarySeedWallet = wallet != null && !current.cardSession.cardMode && !current.savedProfile && selectedProfile == null
-        if (entry != null ||
-            fingerprint != null ||
-            shownWords != null ||
-            typedPassphrase != null ||
-            prefix != null ||
-            temporarySeedWallet ||
-            current.page in setOf(
-                HostPage.IMPORT,
-                HostPage.SEED_SCAN,
-                HostPage.WORDS,
-                HostPage.PASSPHRASE_CHOICE,
-                HostPage.PASSPHRASE,
-                HostPage.FINGERPRINT,
-                HostPage.CARD_RESET,
-            ) ||
+        if (fingerprint != null ||
+            current.page == HostPage.CARD_RESET ||
             LifecycleTier.TIER_A_SEED in subflowTiers
         ) {
             return LifecycleTier.TIER_A_SEED
@@ -907,29 +837,13 @@ class SessionController(
         }
     }
 
-    fun canHostCameraPermissionDialog(): Boolean {
-        checkOwner()
-        val current = state.value
-        return !closing &&
-            current.page == HostPage.SEED_SCAN &&
-            !cameraPermissionGranted &&
-            entry != null &&
-            fingerprint == null &&
-            wallet == null &&
-            shownWords == null &&
-            typedPassphrase == null &&
-            current.seedDraft.wordCount == 0
-    }
-
     /** Settings and permission dialogs are never exempted during a secret session. */
     fun prepareExternalUi(): Boolean {
         checkOwner()
         if (closing) return false
         return when (currentLifecycleTier()) {
             LifecycleTier.TIER_A_SEED -> {
-                if (canHostCameraPermissionDialog()) {
-                    true
-                } else if (nativeSessionStarted) {
+                if (nativeSessionStarted) {
                     endSession()
                     false
                 } else {
@@ -951,7 +865,6 @@ class SessionController(
         val enrollment = confirmedEnrollment
         confirmedEnrollment = null
         enrollmentPolicy = null
-        seedEnrollmentSelection = null
         enrollmentCredentialTarget = null
         var preparationCleaned = runCatching(onSessionClosing).isSuccess
         fun <T> prepare(work: () -> T): T? = try { work() } catch (_: Exception) {
@@ -1001,9 +914,6 @@ class SessionController(
                         transaction = null
                         attempt { wallet?.close() }
                         wallet = null
-                        attempt { entry?.endImport() }
-                        attempt { entry?.close() }
-                        entry = null
                         cleaned = preparationCleaned && revoked && resourcesCleaned
                     }
                 }
@@ -1040,15 +950,10 @@ class SessionController(
         endSession(internalError = true)
         return false
     }
-    internal fun requireEntry() = requireNotNull(entry) { "No active seed entry" }
     internal fun available() = !closing && state.value.foreground && !state.value.busy
     internal fun update(change: (HostState) -> HostState) {
         mutableState.value = change(mutableState.value)
-        // Leaving the entry page by any route erases its display copy.
-        if (mutableState.value.page != HostPage.WORDS) closeShownWords()
     }
-    internal inline fun updateSeedDraft(page: HostPage? = null, crossinline change: (SeedDraftUiState) -> SeedDraftUiState) =
-        update { it.copy(page = page ?: it.page, seedDraft = change(it.seedDraft)) }
     internal inline fun updateAddressBook(page: HostPage? = null, crossinline change: (AddressBookUiState) -> AddressBookUiState) =
         update { it.copy(page = page ?: it.page, addressBook = change(it.addressBook)) }
     internal inline fun updateTransaction(page: HostPage? = null, crossinline change: (TransactionUiState) -> TransactionUiState) =
@@ -1057,7 +962,14 @@ class SessionController(
         update { it.copy(page = page ?: it.page, cardSession = change(it.cardSession)) }
     internal inline fun updateCardRegistry(page: HostPage? = null, crossinline change: (CardRegistryUiState) -> CardRegistryUiState) =
         update { it.copy(page = page ?: it.page, cardRegistry = change(it.cardRegistry)) }
-    internal fun closeShownWords() { shownWords?.close(); shownWords = null }
+    internal fun clearInputBuffers(): Boolean {
+        var cleaned = true
+        for (cleanup in secretCleanups.toList()) {
+            if (runCatching(cleanup).isFailure) cleaned = false
+        }
+        secretCleanups.clear()
+        return cleaned
+    }
     internal fun navigate(page: HostPage, from: HostPage) {
         checkOwner()
         if (available() && state.value.page == from) update { it.copy(page = page, cardInitFinished = false) }
@@ -1134,7 +1046,6 @@ class SessionController(
         /** Paging stops where the core scan lookup stops (ADDRESS_LOOKUP_LIMIT = 200). */
         const val ADDRESS_PAGES = 20
         internal val cardEntryPages = setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
-        internal val seedEntryPages = setOf(HostPage.HOME, HostPage.FINGERPRINT, HostPage.WORDS)
         internal val offlineEntryPages = setOf(HostPage.HOME,
             HostPage.CARD_FAMILY, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION, HostPage.CARD_ACTIONS, HostPage.KEYCARD_REGISTRY,
             HostPage.KEYCARD_DETAIL)
@@ -1142,8 +1053,5 @@ class SessionController(
             HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT,
         )
         internal val cardTapPages = setOf(HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE)
-        internal val SEED_ACCOUNT_TYPES = listOf(
-            AccountType.P2PKH, AccountType.P2SH_P2WPKH, AccountType.P2WPKH, AccountType.P2TR, AccountType.P2WSH,
-        )
     }
 }

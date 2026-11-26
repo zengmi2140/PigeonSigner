@@ -45,9 +45,9 @@ private const val SESSION_LABEL_016 = "Satochip 0.16"
 private const val APPLET_UNAVAILABLE =
     "没有检测到兼容的 Satochip 芯片应用。连接已关闭，尚未发送 PIN；请确认卡片型号。"
 
-private const val NO_NFC_WITH_MODEL = "此手机没有 NFC 硬件；Satochip 卡片钱包不可用，仍可使用助记词临时签名。"
+private const val NO_NFC_WITH_MODEL = "此手机没有 NFC 硬件，无法使用 Satochip 硬件签名卡。请更换支持 NFC 的专用离线手机。"
 
-private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。"
+private const val NO_NFC_WITHOUT_MODEL = "此手机没有 NFC 硬件，无法读取或使用硬件签名卡。请更换支持 NFC 的专用离线手机。"
 
 fun main() {
     val models = listOf(CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16)
@@ -102,14 +102,10 @@ fun main() {
     // Pages that run before a card type is chosen must not name a card family.
     check(cardEntryMessage(NfcAvailability.NO_HARDWARE, null) == NO_NFC_WITHOUT_MODEL)
     check(!cardEntryMessage(NfcAvailability.NO_HARDWARE, null)!!.contains("Satochip"))
-    check(cardEntryMessage(NfcAvailability.DISABLED, null) == "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包（临时使用模式不受影响）。")
+    check(cardEntryMessage(NfcAvailability.DISABLED, null) == "手机 NFC 已关闭；请先在系统设置中开启 NFC 再使用卡片钱包。")
     check(cardEntryMessage(NfcAvailability.ENABLED, CardModel.SATOCHIP_V0_16) == null)
 
-    // Exit wording is decoupled by whether a mnemonic/seed is held in memory or temporary wallet is active.
-    val seedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = false)))
-    check(seedWalletExit.kind == SessionExitKind.SEED_IN_MEMORY && seedWalletExit.topBarLabel == "清空并离开" &&
-        seedWalletExit.sheetTitle == "清空并离开？" &&
-        seedWalletExit.sheetBody.contains("清空内存中的助记词"))
+    // Exit wording is decoupled by whether a mnemonic/seed is held in memory (card init) or temporary wallet is active.
     val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, cardSession = CardSessionUiState(cardMode = true)))
     check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "清空并离开" &&
         cardWalletExit.sheetTitle == "清空并离开？" &&
@@ -131,7 +127,10 @@ fun main() {
     check(satochipIdentityMessage(SatochipIdentityStatus.MISMATCH).contains("卡片身份信息"))
     check(cardInitNoticeMessage(CardInitNotice(CardInitProblem.INVALID_CHECKSUM)).contains("点击输错的单词即可直接修改"))
 
-    val forbiddenTerms = listOf("PIN 码", "常用钱包", "结束会话", "您", "Authentikey", "识别指纹", "返回卡片操作", "签名介质")
+    val forbiddenTerms = listOf(
+        "PIN 码", "常用钱包", "结束会话", "您", "Authentikey", "识别指纹", "返回卡片操作", "签名介质",
+        "临时种子", "SeedQR", "CompactSeedQR", "输入助记词临时使用", "临时使用，助记词或贴卡",
+    )
     val copySamples = buildList {
         for (error in HostError.entries) {
             add(hostErrorTitle(error))
@@ -153,7 +152,7 @@ fun main() {
         for (status in SatochipIdentityStatus.entries) add(satochipIdentityMessage(status))
         for (status in org.oms.signer.card.NfcReaderStatus.entries) add(cardNfcMessage(status))
         for (avail in NfcAvailability.entries) cardEntryMessage(avail, null)?.let { add(it) }
-        for (exit in listOf(seedWalletExit, cardWalletExit, cardToolsExit, cardInitSetupExit, cardInitSeedExit, cardResetExit)) {
+        for (exit in listOf(cardWalletExit, cardToolsExit, cardInitSetupExit, cardInitSeedExit, cardResetExit)) {
             add(exit.topBarLabel)
             add(exit.sheetTitle)
             add(exit.sheetBody)

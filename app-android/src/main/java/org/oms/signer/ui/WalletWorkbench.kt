@@ -75,7 +75,7 @@ import org.oms.signer.session.matchProfiles
 import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.validWalletName
 
-private enum class WorkbenchPage { HOME, ADD, TEMPORARY, POLICY_SCAN, POLICY_REVIEW, WALLET }
+private enum class WorkbenchPage { HOME, ADD, POLICY_SCAN, POLICY_REVIEW, WALLET }
 
 internal fun walletNetworkLabel(network: AppNetwork): String =
     if (network == AppNetwork.BITCOIN) "主网" else "Signet"
@@ -153,7 +153,7 @@ internal fun WalletWorkbench(
     nfcAvailability: NfcAvailability = if (nfcAvailable) NfcAvailability.ENABLED else NfcAvailability.NO_HARDWARE,
     onOpenNfcSettings: () -> Unit = {},
 ) {
-    val landing = if (temporaryOnly) WorkbenchPage.TEMPORARY else WorkbenchPage.HOME
+    val landing = WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
     var policy by remember { mutableStateOf<ImportedMultisigView?>(null) }
     var policyReturnPage by remember { mutableStateOf(WorkbenchPage.POLICY_SCAN) }
@@ -222,7 +222,6 @@ internal fun WalletWorkbench(
             val title = when {
                 page == WorkbenchPage.HOME -> null
                 page == WorkbenchPage.ADD -> "添加钱包"
-                page == WorkbenchPage.TEMPORARY -> "临时使用"
                 page == WorkbenchPage.POLICY_SCAN -> "扫描多签配置"
                 page == WorkbenchPage.POLICY_REVIEW -> "核对多签配置"
                 else -> null
@@ -337,14 +336,6 @@ internal fun WalletWorkbench(
                             swipedProfileId = null
                             session.showCardTools()
                         }
-                        CompactToolCard(
-                            title = "临时使用",
-                            detail = "助记词或贴卡，离开即自动清空",
-                            icon = IconKind.SEED,
-                        ) {
-                            swipedProfileId = null
-                            page = WorkbenchPage.TEMPORARY
-                        }
                     }
                 }
                 WorkbenchPage.ADD -> Page {
@@ -369,39 +360,6 @@ internal fun WalletWorkbench(
                         progress = 0
                         scanRevision++
                         page = WorkbenchPage.POLICY_SCAN
-                    }
-                }
-                WorkbenchPage.TEMPORARY -> Page {
-                    Sub("以下方式均不保存钱包，离开或锁屏后自动清空。")
-                    ModeCard(
-                        "输入助记词",
-                        "使用应用内安全键盘输入，不保存、离开即清空",
-                        enabled = true,
-                        appIcon = IconKind.LIST,
-                    ) {
-                        start(SessionAction.IMPORT_WORDS, homeNetwork, null)
-                    }
-                    ModeCard(
-                        "扫描种子二维码",
-                        "支持 SeedQR 与 CompactSeedQR，不保存、离开即清空",
-                        enabled = true,
-                        appIcon = IconKind.SCAN,
-                    ) {
-                        start(SessionAction.IMPORT_SCAN, homeNetwork, null)
-                    }
-                    ModeCard(
-                        "贴硬件卡片",
-                        if (nfcAvailability == NfcAvailability.ENABLED) "使用卡片已有的钱包，不保存、离开即清空"
-                        else if (nfcAvailability == NfcAvailability.DISABLED) "需要开启手机 NFC，使用卡片已有的钱包（不保存）"
-                        else "当前手机没有 NFC 硬件",
-                        enabled = true,
-                        appIcon = IconKind.CARD,
-                    ) {
-                        if (nfcAvailability != NfcAvailability.ENABLED) {
-                            nfcGuideTarget = nfcAvailability
-                        } else {
-                            start(SessionAction.TEMP_CARD, homeNetwork, null)
-                        }
                     }
                 }
                 WorkbenchPage.POLICY_SCAN -> Page(spacing = 8.dp, foot = {
@@ -431,7 +389,6 @@ internal fun WalletWorkbench(
                                 .clip(RoundedCornerShape(8.dp)),
                             mode = CameraScanMode.POLICY,
                             revision = scanRevision,
-                            onSeed = { it.endImport(); it.close() },
                             onPublic = { result ->
                                 when (result) {
                                     is PublicScanResult.Progress -> progress = result.percent

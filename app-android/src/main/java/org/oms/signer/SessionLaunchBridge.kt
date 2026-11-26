@@ -16,7 +16,6 @@ private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.CARD_SIGN,
     SessionAction.ADD_CARD,
     SessionAction.ADD_CARD_INIT,
-    SessionAction.TEMP_CARD,
     SessionAction.PROFILE_CARD,
     SessionAction.CARD_INIT,
     SessionAction.CARD_RESET,
@@ -71,7 +70,7 @@ internal class PendingSessionLaunch(
         try {
             session.configureEnrollment(
                 action == SessionAction.ADD_CARD || action == SessionAction.ADD_CARD_INIT,
-                action == SessionAction.TEMP_CARD,
+                false,
                 enrollmentPolicy,
             )
             selectedProfile?.let(session::configureSelectedProfile)
@@ -84,9 +83,8 @@ internal class PendingSessionLaunch(
         }
         val explicitModel = model
         if (action !in setOf(
-                SessionAction.IMPORT, SessionAction.IMPORT_WORDS, SessionAction.IMPORT_SCAN,
                 SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT,
-                SessionAction.TEMP_CARD, SessionAction.PROFILE_CARD,
+                SessionAction.PROFILE_CARD,
             )
         ) {
             session.restoreCardActions(
@@ -97,12 +95,9 @@ internal class PendingSessionLaunch(
             )
         }
         when (action) {
-            SessionAction.IMPORT -> session.beginImport()
-            SessionAction.IMPORT_WORDS -> session.beginWordsImport(wordList)
-            SessionAction.IMPORT_SCAN -> session.beginSeedScanImport()
             SessionAction.PROFILE_CARD -> session.openSavedCardProfile()
             SessionAction.ADD_CARD -> session.showEnrollmentCardFamilies()
-            SessionAction.CARD_SIGN, SessionAction.TEMP_CARD -> session.beginCardSign(explicitModel)
+            SessionAction.CARD_SIGN -> session.beginCardSign(explicitModel)
             SessionAction.ADD_CARD_INIT -> session.beginAutoCardInit(wordList)
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
@@ -144,9 +139,7 @@ internal fun registerSessionHandoff(
     val modelCode = extras.getInt(HANDOFF_MODEL, -1)
     val model = cardModelFromCode(modelCode)
     val autoCrossFamily = action in AUTO_CROSS_FAMILY_ACTIONS
-    val seedAction = action in setOf(SessionAction.IMPORT, SessionAction.IMPORT_WORDS, SessionAction.IMPORT_SCAN)
-    if (seedAction && modelCode != -1) return null
-    if (!seedAction && !autoCrossFamily && model == null) return null
+    if (!autoCrossFamily && model == null) return null
     if (modelCode != -1 && model == null) return null
     if (action in setOf(
             SessionAction.KEYCARD_MANAGE,

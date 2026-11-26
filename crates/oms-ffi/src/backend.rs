@@ -8,55 +8,10 @@ use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemResult,
     SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_seed::SeedSigner;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
-
-pub(crate) enum SessionBackend {
-    Seed(Arc<SeedSigner>),
-    Card(Arc<CardBackend>),
-}
-
-impl SessionBackend {
-    pub(crate) fn lease(&self) -> Result<SignerLease, SessionError> {
-        match self {
-            Self::Seed(signer) => {
-                let signer: Arc<dyn Signer> = signer.clone();
-                Ok(SignerLease {
-                    signer,
-                    epoch: None,
-                })
-            }
-            Self::Card(card) => card.lease(),
-        }
-    }
-
-    pub(crate) fn end_session(&self, operation_running: bool) {
-        match self {
-            Self::Seed(signer) => signer.end_session(),
-            Self::Card(card) => {
-                card.forget_pin();
-                card.close_authorization(!operation_running);
-            }
-        }
-    }
-
-    pub(crate) fn card(&self) -> Result<Arc<CardBackend>, SessionError> {
-        match self {
-            Self::Card(card) => Ok(Arc::clone(card)),
-            Self::Seed(_) => Err(SessionError::InvalidState),
-        }
-    }
-
-    pub(crate) fn has_active_seed(&self) -> bool {
-        match self {
-            Self::Seed(signer) => signer.is_active(),
-            Self::Card(_) => false,
-        }
-    }
-}
 
 pub(crate) struct SignerLease {
     pub(crate) signer: Arc<dyn Signer>,
@@ -169,6 +124,15 @@ pub(crate) struct CardBackend {
 }
 
 impl CardBackend {
+    pub(crate) fn card(self: &Arc<Self>) -> Result<Arc<CardBackend>, SessionError> {
+        Ok(Arc::clone(self))
+    }
+
+    pub(crate) fn end_session(&self, operation_running: bool) {
+        self.forget_pin();
+        self.close_authorization(!operation_running);
+    }
+
     #[cfg(test)]
     pub(crate) fn new(trusted_authentikey: [u8; 33]) -> Arc<Self> {
         Self::with_session_pin(trusted_authentikey, None)

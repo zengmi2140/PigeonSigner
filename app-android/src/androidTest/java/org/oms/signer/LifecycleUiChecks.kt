@@ -5,9 +5,9 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.SystemClock
-import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.camera.PublicScanResult
+import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.HostPage
 
 private class LateLifecycleCardChannel : CardChannel {
@@ -50,7 +50,10 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         return
     }
     val ui=UiActions(test)
-    var activity: MainActivity=openImportPage(test)
+    var activity: MainActivity = when (phase) {
+        0, 5 -> openCardInit(test)
+        else -> openCardProfileWallet(test)
+    }
     val host=activity.session
     ui.await{!host.state.value.busy}
     val current=java.util.concurrent.atomic.AtomicReference(activity)
@@ -93,12 +96,13 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         cameras.registerAvailabilityCallback(availability,android.os.Handler(android.os.Looper.getMainLooper()))
     }
     if(phase==0) {
-        val reader=java.io.BufferedReader(java.io.InputStreamReader(test.targetContext.assets.open("bip39-english.txt"),java.nio.charset.StandardCharsets.UTF_8))
-        val words=java.util.ArrayList<String>()
-        try {while(true){val line=reader.readLine() ?: break;words.add(line)}}finally{reader.close()}
-        test.runOnMainSync{host.startWords(12,words);host.typeLetter('a')}
+        ui.click("导入已有助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
+        ui.click("输入助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS }
+        ui.click("字母 a")
     } else if(phase==1) {
-        test.runOnMainSync{host.showSeedScanner()}
+        test.runOnMainSync{host.showPsbtScanner()}
         ui.await{host.state.value.scanCameraRunning}
         var scanStartThreads: Map<Thread, Array<StackTraceElement>> = java.util.HashMap()
         ui.await {
@@ -109,22 +113,19 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             "Expected one QR scan worker while the scanner is active"
         }
     } else if(phase==5) {
-        val reader=test.targetContext.assets.open("bip39-english.txt").bufferedReader()
-        val words=java.util.ArrayList<String>()
-        try { while(true) { val word=reader.readLine() ?: break;words.add(word) } } finally { reader.close() }
-        test.runOnMainSync { host.startWords(12, words) }
-        repeat(11) { test.runOnMainSync { host.pushWord(0u) }; ui.await { !host.state.value.busy } }
-        test.runOnMainSync { host.pushWord(3u) }; ui.await { !host.state.value.busy }
-        test.runOnMainSync { host.finishWords() }; ui.await { !host.state.value.busy }
-        test.runOnMainSync { host.showPassphraseEntry(); host.typeScalar(65) }
+        ui.click("导入已有助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
+        ui.click("输入助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS }
+        repeat(11) { ui.click("字母 a"); ui.click("字母 b"); ui.click("选择候选 1 · 第 ${it + 1} 词 · 2 个字母") }
+        for (letter in "abou") ui.click("字母 $letter")
+        ui.click("选择候选 1 · 第 12 词 · 4 个字母")
+        ui.click("确认并校验")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
+        ui.click("使用密码短语")
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE }
+        ui.click("键 a")
     } else {
-        test.runOnMainSync{host.showSeedScanner()}
-        val entry=SeedEntry();val input=java.io.DataInputStream(test.context.assets.open("review-words.bin"))
-        try{repeat(12){entry.pushWord(input.readUnsignedShort().toUShort())}}finally{input.close()}
-        entry.finishWords();test.runOnMainSync{host.acceptScannedSeed(entry)}
-        ui.click("不使用（推荐）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-        ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-        ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
         val source=test.context.assets.open("review.psbt");val bytes=ByteArray(source.available())
         try{java.io.DataInputStream(source).readFully(bytes)}finally{source.close()}
         test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(bytes))}
@@ -132,7 +133,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         val review=checkNotNull(host.state.value.transaction.review)
         if(phase==4) {
             test.runOnMainSync{host.confirmAndSign(review.sessionId,review.transactionId)}
-            ui.await{!host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR}
+            ui.await{!host.state.value.busy && host.state.value.page==HostPage.CARD_REAUTHORIZE}
         }
     }
     val original=host.state.value.transaction.review
@@ -219,8 +220,8 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         check(activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
         if(phase==3) {
             val review=checkNotNull(host.state.value.transaction.review)
-            test.runOnMainSync { host.startSigning(review.sessionId,review.transactionId) }
-            ui.await { !host.state.value.busy && host.state.value.page==HostPage.SIGNED_QR }
+            test.runOnMainSync { host.confirmAndSign(review.sessionId,review.transactionId) }
+            ui.await { !host.state.value.busy && host.state.value.page==HostPage.CARD_REAUTHORIZE }
         }
         // Rotate the device display, not the Activity's declared orientation policy.
         try {
@@ -228,7 +229,6 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             SystemClock.sleep(700)
             check(current.get() === activity && activity.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT)
             check(host.state.value.foreground && host.state.value.page != HostPage.ENDED)
-            if(phase==4)verifyPublicQr()
         } finally { test.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE) }
         if(phase==1) {
             check(android.os.Build.MODEL=="Seeker" && android.os.Build.VERSION.SDK_INT==36) {
@@ -242,7 +242,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
             var nonDeviceExecutorThreads=0;var cameraExecutors=0;var fds=0
             repeat(10) { round ->
                 test.runOnMainSync{host.leaveScanner()}
-                ui.await{host.state.value.page==HostPage.IMPORT && available[checkNotNull(backId)]==true}
+                ui.await{host.state.value.page==HostPage.WALLET && available[checkNotNull(backId)]==true}
                 ui.await{countThreadsNamed(Thread.getAllStackTraces(),QR_SCAN_WORKER_THREAD)==0}
                 test.waitForIdleSync()
                 val closedSnapshot=Thread.getAllStackTraces()
@@ -263,7 +263,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
                     if(round==4){middleNonDeviceExecutorThreads=countNonDeviceExecutorThreads;middleCameraExecutors=countCameraExecutors;middleFds=countFds}
                     else {nonDeviceExecutorThreads=countNonDeviceExecutorThreads;cameraExecutors=countCameraExecutors;fds=countFds}
                 }
-                test.runOnMainSync{host.showSeedScanner()};ui.await{host.state.value.scanCameraRunning}
+                test.runOnMainSync{host.showPsbtScanner()};ui.await{host.state.value.scanCameraRunning}
             }
             test.sendStatus(1,Bundle().apply{putString("resources",
                 "nonCameraDeviceExecutorThreads=$middleNonDeviceExecutorThreads->$nonDeviceExecutorThreads; camera2Executors=$middleCameraExecutors->$cameraExecutors; fd=$middleFds->$fds")})
@@ -382,7 +382,7 @@ fun checkColdProduct(test: Instrumentation): String {
     val activity=test.startActivitySync(Intent(test.targetContext,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
     val ui=UiActions(test);ui.await{activity.hasWindowFocus()}
     val state=activity.session.state.value
-    check(state.wallet==null && state.transaction.review==null && state.transaction.signedPsbt==null && state.seedDraft.wordCount==0 && state.seedDraft.prefixLength==0 && state.cardInit==null)
+    check(state.wallet==null && state.transaction.review==null && state.transaction.signedPsbt==null && state.cardInit==null)
     check(state.page == HostPage.HOME)
     return "PASS: fresh process has no seed, wallet, review, export, card init or input state"
 }

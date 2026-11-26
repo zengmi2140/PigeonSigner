@@ -307,7 +307,7 @@ internal fun openCardInitPage(test: Instrumentation): MainActivity {
         "notice=${state.cardInit?.notice} offline=${state.connectivity.offline}")
 }
 
-private fun openCardInit(test: Instrumentation): MainActivity {
+internal fun openCardInit(test: Instrumentation): MainActivity {
     val activity = openCardInitPage(test)
     val ui = UiActions(test)
     val host = activity.session

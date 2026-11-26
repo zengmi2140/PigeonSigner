@@ -3,7 +3,6 @@ package org.oms.signer
 import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
-import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.HostPage
 
@@ -14,24 +13,8 @@ fun checkMultisigUi(test: Instrumentation) {
     val psbt = fixture.readUTF()
     fixture.close()
     val ui = UiActions(test)
-    val activity = openImportPage(test)
+    val activity = openCardProfileWallet(test)
     val host = activity.session
-    ui.await { !host.state.value.busy }
-    test.runOnMainSync { host.showSeedScanner() }
-    val entry = SeedEntry()
-    repeat(11) { entry.pushWord(0u) }
-    entry.pushWord(3u)
-    entry.finishWords()
-    test.runOnMainSync { host.acceptScannedSeed(entry) }
-    ui.click("不使用（推荐）")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.FINGERPRINT }
-    ui.click("指纹一致，继续")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.ACCOUNT }
-    UiSnapshots.capture(test, "issue70-single-options")
-    ui.click("多签")
-    UiSnapshots.capture(test, "issue70-multisig-options")
-    ui.click("继续")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     UiSnapshots.capture(test, "issue70-wallet-before")
     ui.seek("尚未导入多签配置，暂无法完整验证找零与归属")
     ui.seek("导入多签配置")
@@ -63,13 +46,11 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.scrollToBottom()
     ui.onScreen("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
     ui.click("确认并签名")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
-    check(host.state.value.transaction.signProgress?.completed == 2u)
-    test.sendStatus(1, Bundle().apply {
-        putString("multisig_unverified_signed", android.util.Base64.encodeToString(
-            checkNotNull(host.state.value.transaction.signedPsbt), android.util.Base64.NO_WRAP))
-    })
-    ui.click("已扫码，返回钱包")
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }
+    ui.click("返回")
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
+    ui.click("放弃交易")
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     ui.click("导入多签配置")
     test.runOnMainSync { host.publicScanResult(PublicScanResult.Address(policy)) }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.POLICY_REVIEW }
@@ -92,17 +73,17 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.seek("✓ 多签钱包策略已验证")
     ui.scrollToBottom()
     ui.click("确认并签名")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.SIGNED_QR }
-    check(host.state.value.transaction.signProgress?.completed == 2u)
-    val summary = "PASS: multisig account, policy confirmation, address, review and signing"
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }
+    val summary = "PASS: multisig account, policy confirmation, address, review and card tap confirmation"
     test.sendStatus(1, Bundle().apply {
-        putString("multisig_signed", android.util.Base64.encodeToString(checkNotNull(host.state.value.transaction.signedPsbt), android.util.Base64.NO_WRAP))
         putString("result", summary)
         putInt("pid", android.os.Process.myPid()); putString("ready", "multisig")
     })
     writeSessionStatus(test, MULTISIG_STATUS, summary)
-    ui.seek("请用观察钱包扫描此二维码")
-    ui.click("已扫码，返回钱包")
+    ui.click("返回")
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
+    ui.click("放弃交易")
+    ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
     ui.click("退出本次使用")
     ui.click("清空并离开")
     SystemClock.sleep(15000)

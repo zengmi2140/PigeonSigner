@@ -508,7 +508,6 @@ fn seed_import_can_finish_for_card_initialization_only_after_words() {
         .expect("material");
     assert_eq!(import.stage(), ImportStage::Ended);
     assert!(import.words.storage_is_zero());
-    assert!(import.signer.is_none());
     let account = material.account();
     assert_eq!(
         hex::encode(account.master_fingerprint),

@@ -7,9 +7,10 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
-import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.camera.PublicScanResult
+import org.oms.signer.session.CardInitStage
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfileStage
@@ -66,51 +67,41 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         SystemClock.sleep(15_000)
         error("focused card UI session survived termination")
     }
-    val activity = openImportPage(test)
-    val host = activity.session
     val ui = UiActions(test)
-    ui.await { !host.state.value.busy }
-
-    if (scenario == "words") {
+    val activity = if (scenario == "words") {
+        val initActivity = openCardInit(test)
+        val host = initActivity.session
+        ui.click("导入已有助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
         ui.click("输入助记词")
-        ui.await { host.state.value.page == HostPage.WORDS && !host.state.value.busy }
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS && !host.state.value.busy }
         ui.click("24 词")
-        ui.await { host.state.value.seedDraft.targetWords == 24 && !host.state.value.busy }
+        ui.await { host.state.value.cardInit?.wordCount == 24 && !host.state.value.busy }
         ui.seek("第 24 词，未输入")
         ui.onScreen("字母 q")
         ui.click("12 词")
-        ui.await { host.state.value.seedDraft.targetWords == 12 && !host.state.value.busy }
+        ui.await { host.state.value.cardInit?.wordCount == 12 && !host.state.value.busy }
         ui.seek("第 12 词，未输入")
         repeat(12) { index ->
             ui.click("字母 a")
             ui.click("字母 b")
             ui.click("选择候选 1 · 第 ${index + 1} 词 · 2 个字母")
-            ui.await { host.state.value.seedDraft.wordCount == index + 1 && !host.state.value.busy }
+            ui.await { host.state.value.cardInit?.enteredWords == index + 1 && !host.state.value.busy }
         }
         ui.click("确认并校验")
-        ui.await { host.state.value.seedDraft.wordsRejected && host.state.value.seedDraft.wordCount == 12 && !host.state.value.busy }
+        ui.await { host.state.value.cardInit?.notice != null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
         ui.seek("助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。")
         ui.click("第 12 词，已输入，点按修改")
-        ui.await { host.state.value.seedDraft.editingWord == 11 }
+        ui.await { host.state.value.cardInit?.editingPosition == 11 }
         for (letter in "abou") ui.click("字母 $letter")
         ui.click("选择候选 1 · 第 12 词 · 4 个字母")
-        ui.await { host.state.value.seedDraft.editingWord == null && host.state.value.seedDraft.wordCount == 12 && !host.state.value.busy }
+        ui.await { host.state.value.cardInit?.editingPosition == null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
         ui.click("确认并校验")
-        ui.await { host.state.value.page == HostPage.PASSPHRASE_CHOICE && !host.state.value.busy }
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE && !host.state.value.busy }
+        initActivity
     } else {
-        test.runOnMainSync { host.showSeedScanner() }
-        val entry = SeedEntry()
-        DataInputStream(test.context.assets.open("review-words.bin")).use { input ->
-            repeat(12) { entry.pushWord(input.readUnsignedShort().toUShort()) }
-        }
-        entry.finishWords()
-        test.runOnMainSync { host.acceptScannedSeed(entry) }
-        ui.click("不使用（推荐）")
-        ui.await { host.state.value.page == HostPage.FINGERPRINT && !host.state.value.busy }
-        ui.click("指纹一致，继续")
-        ui.await { host.state.value.page == HostPage.ACCOUNT && !host.state.value.busy }
-        ui.click("继续")
-        ui.await { host.state.value.page == HostPage.WALLET && !host.state.value.busy }
+        val profileActivity = openCardProfileWallet(test)
+        val host = profileActivity.session
         val payload = test.context.assets.open("review.psbt").use { it.readBytes() }
         test.runOnMainSync {
             host.showPsbtScanner()
@@ -131,17 +122,18 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         }
         UiSnapshots.capture(test, "160-review-after-partial-slide")
         dragReviewSlider(test, bounds, 0.98f)
-        ui.await { host.state.value.page == HostPage.SIGNED_QR && !host.state.value.busy }
-        ui.onScreen("签名交易二维码")
+        ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && !host.state.value.busy }
         UiSnapshots.capture(test, "160-review-after-confirmation")
+        profileActivity
     }
+    val host = activity.session
 
     ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     val summary = "PASS: focused 160 $scenario UI"
     test.sendStatus(1, Bundle().apply { putString("focused_ui_checks", summary) })
     writeSessionStatus(test, statusFile, summary)
-    ui.click("清空并离开")
+    ui.click(org.oms.signer.session.sessionExitCopy(host.state.value).confirmLabel)
     SystemClock.sleep(15_000)
     error("focused UI session survived termination")
 }

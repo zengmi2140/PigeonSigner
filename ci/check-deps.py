@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 ALL = "*"
-BITCOIN_USERS = {"oms-core", "oms-signer-seed", "oms-signer-satochip", "oms-cli"}
+BITCOIN_USERS = {"oms-core", "oms-signer-seed", "oms-signer-satochip", "oms-signer-seed-testing", "oms-cli"}
 KEYCARD = "oms-signer-keycard"
 
 # crate -> (packages allowed as a normal/build dependency, allowed as a dev-dependency anywhere)
@@ -19,7 +19,6 @@ WHITELIST = {
     "thiserror": (ALL, True),
     "uniffi": ({"oms-ffi"}, False),
     "zeroizing-alloc": ({"oms-ffi"}, False),
-    "rxing": ({"oms-signer-seed"}, False),
     "aes": ({"oms-signer-satochip", KEYCARD}, False),
     "cbc": ({"oms-signer-satochip"}, False),
     "hmac": ({"oms-signer-satochip"}, False),

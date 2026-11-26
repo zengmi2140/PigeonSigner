@@ -355,7 +355,6 @@ internal fun WalletDetail(
                                 .clip(RoundedCornerShape(8.dp)),
                             if (scanPage == DetailPage.ADDRESS_SCAN) CameraScanMode.ADDRESS else CameraScanMode.POLICY,
                             scanRevision,
-                            onSeed = { it.endImport(); it.close() },
                             onPublic = { result ->
                                 when (result) {
                                     is PublicScanResult.Progress -> scanProgress = result.percent

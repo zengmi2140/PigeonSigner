@@ -7,7 +7,6 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.MultisigPreview
 import org.oms.signer.bindings.ReviewSnapshot
-import org.oms.signer.bindings.SeedEntry
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.SignProgress
 import org.oms.signer.bindings.SignSnapshot
@@ -26,11 +25,6 @@ internal fun crossNetworkScanMessage(activeNetwork: AppNetwork, scannedNetwork: 
     activeNetwork == AppNetwork.SIGNET && scannedNetwork == AppNetwork.BITCOIN ->
         "这是比特币主网数据，当前处于 Signet 测试网模式。如需使用主网，请返回首页点击右上角「设置」切换网络。"
     else -> null
-}
-
-internal fun SessionController.showSeedScannerImpl() {
-    checkOwner()
-    if (available() && state.value.page == HostPage.IMPORT) update { it.copy(page = HostPage.SEED_SCAN, scanError = null, scanRevision = it.scanRevision + 1) }
 }
 
 internal fun SessionController.openPsbtScanner(allowUnverified: Boolean) {
@@ -52,7 +46,7 @@ internal fun SessionController.openPsbtScanner(allowUnverified: Boolean) {
 
 internal fun SessionController.restartScannerImpl() {
     checkOwner()
-    if (available() && state.value.page in listOf(HostPage.SEED_SCAN, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN)) {
+    if (available() && state.value.page in listOf(HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN)) {
         update { it.copy(scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
     }
 }
@@ -61,13 +55,6 @@ internal fun SessionController.leaveScannerImpl() {
     checkOwner()
     if (!available()) return
     val page = when (state.value.page) {
-        HostPage.SEED_SCAN -> {
-            if (directTemporaryImport) {
-                endSession()
-                return
-            }
-            HostPage.IMPORT
-        }
         HostPage.PSBT_SCAN -> {
             if (state.value.savedProfile) {
                 endSession()
@@ -90,23 +77,6 @@ internal fun SessionController.scanCameraRunningImpl(running: Boolean) {
 internal fun SessionController.scanFailedImpl(message: String) {
     checkOwner()
     if (available()) update { it.copy(scanError = message) }
-}
-
-internal fun SessionController.acceptScannedSeedImpl(candidate: SeedEntry) {
-    checkOwner()
-    if (!available() || state.value.page != HostPage.SEED_SCAN) {
-        try { candidate.endImport() } finally { candidate.close() }
-        return
-    }
-    try { entry?.endImport() } finally { entry?.close() }
-    entry = candidate
-    update {
-        it.copy(
-            page = HostPage.PASSPHRASE_CHOICE,
-            seedDraft = it.seedDraft.copy(wordCount = 0, passphraseUsed = false),
-            scanError = null,
-        )
-    }
 }
 
 internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camera.PublicScanResult) {
@@ -200,7 +170,6 @@ internal fun SessionController.discardTransactionImpl() {
     val returnToSavedWallet = state.value.savedProfile
     clearInputBuffers()
     submit(work = {
-        entry?.endImport(); entry?.close(); entry = null
         val old = transaction; transaction = null
         try { old?.discardReview() } finally { old?.close() }
     }) {
@@ -266,15 +235,7 @@ internal fun SessionController.signTransaction(sessionId: ULong, transactionId: 
     val current = transaction ?: return
     if (state.value.cardSession.cardMode) {
         beginCardSigning(shown, resume)
-        return
     }
-    if (state.value.savedProfile) return
-    val started = generation
-    val observer = transactionObserver(shown, started)
-    updateTransaction(page = HostPage.SIGNING) { it.copy(signProgress = null, signReason = null, signedPsbt = null) }
-    submit(work = {
-        runTransactionSigning(current, transactionId, resume, observer)
-    }) { result -> applyTransactionSigningResult(result) }
 }
 
 private fun SessionController.beginCardSigning(review: ReviewSnapshot, resume: Boolean) {
@@ -701,47 +662,39 @@ internal fun SessionController.applyAccountSelectionImpl(account: UInt, type: Ac
     val selection = state.value.accountSelection ?: return
     if (type !in selection.types || account >= 0x80000000u ||
         (selection.fixedAccount != null && account != selection.fixedAccount)) return
-    if (selection.returnPage == HostPage.IMPORT && state.value.enrollingWallet) {
-        seedEnrollmentSelection = account to type
-        update { it.copy(page = HostPage.HOME, accountSelection = null) }
-        beginImport()
-    } else if (selection.returnPage == HostPage.FINGERPRINT) {
-        establishSeedWallet(account, type)
-    } else {
-        val activeProbe = when {
-            selection.returnPage != HostPage.CARD_FIRST_TAP -> true
-            state.value.cardSession.satochipFirstUseFallback -> true
-            cardModel == CardModel.KEYCARD4 -> keycardProbe?.isConfirmed() == true
-            else -> satochipProbe?.isConfirmed() == true
-        }
-        if (!activeProbe) {
-            expireCardConfirmation()
-            return
-        }
-        cardSetupAccount = account
-        cardSetupType = type
-        when (selection.returnPage) {
-            HostPage.CARD_FIRST_TAP -> {
-                // The signing entry picks the account after the identity check; the next tap sends PIN.
-                update {
-                    it.copy(
-                        page = HostPage.CARD_FIRST_TAP,
-                        accountSelection = null,
-                        cardSession = it.cardSession.copy(pinAllowed = true, waitingForTap = false),
-                    )
-                }
+    val activeProbe = when {
+        selection.returnPage != HostPage.CARD_FIRST_TAP -> true
+        state.value.cardSession.satochipFirstUseFallback -> true
+        cardModel == CardModel.KEYCARD4 -> keycardProbe?.isConfirmed() == true
+        else -> satochipProbe?.isConfirmed() == true
+    }
+    if (!activeProbe) {
+        expireCardConfirmation()
+        return
+    }
+    cardSetupAccount = account
+    cardSetupType = type
+    when (selection.returnPage) {
+        HostPage.CARD_FIRST_TAP -> {
+            // The signing entry picks the account after the identity check; the next tap sends PIN.
+            update {
+                it.copy(
+                    page = HostPage.CARD_FIRST_TAP,
+                    accountSelection = null,
+                    cardSession = it.cardSession.copy(pinAllowed = true, waitingForTap = false),
+                )
             }
-            HostPage.CARD_REAUTHORIZE -> {
-                update {
-                    it.copy(
-                        page = HostPage.CARD_REAUTHORIZE,
-                        accountSelection = null,
-                        cardSession = it.cardSession.copy(waitingForTap = false, message = null),
-                    )
-                }
-            }
-            else -> showCardFirstTap()
         }
+        HostPage.CARD_REAUTHORIZE -> {
+            update {
+                it.copy(
+                    page = HostPage.CARD_REAUTHORIZE,
+                    accountSelection = null,
+                    cardSession = it.cardSession.copy(waitingForTap = false, message = null),
+                )
+            }
+        }
+        else -> showCardFirstTap()
     }
 }
 
@@ -762,8 +715,6 @@ internal fun SessionController.leaveAccountSelectionImpl() {
     val selection = state.value.accountSelection
     if (selection == null) {
         keepAccount()
-    } else if (selection.returnPage == HostPage.IMPORT && state.value.enrollingWallet) {
-        endSession()
     } else if (selection.returnPage == HostPage.CARD_FIRST_TAP) {
         // Leaving the account page revokes the confirmed probe instead of keeping it usable.
         cancelCardIdentityFlow()

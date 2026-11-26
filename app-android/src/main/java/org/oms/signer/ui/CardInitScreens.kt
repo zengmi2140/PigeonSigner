@@ -65,7 +65,6 @@ internal fun cardInitTitle(view: CardInitView): String = when (view.stage) {
     CardInitStage.SHOW_WORD -> if (view.reviewing) "查看助记词" else "抄写助记词"
     CardInitStage.REENTER -> "核对助记词"
     CardInitStage.BACKUP_WORDS -> "输入助记词"
-    CardInitStage.BACKUP_SCAN -> "扫描 SeedQR"
     CardInitStage.PASSPHRASE_CHOICE, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> "密码短语"
     CardInitStage.IDENTIFY, CardInitStage.SEEDED -> "初始化卡片"
     CardInitStage.VERIFY -> "核对卡片钱包"
@@ -226,11 +225,8 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
             CardInstruction("请在无人窥视的环境中操作。", center = true)
             view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER) }
             Column {
-                ListRow(IconKind.SCAN, "扫描 SeedQR", "SeedQR 或 CompactSeedQR",
-                    enabled = enabled && cameraPermission.granted, onClick = flow::showScanner)
                 ListRow(IconKind.LIST, "输入助记词", "使用应用内键盘逐词输入", enabled = enabled) { flow.startBackupWords(12) }
             }
-            if (!cameraPermission.granted) Tiny("扫描需要相机权限。")
         }
         CardInitStage.BACKUP_WORDS -> {
             var confirmDiscard by remember { mutableStateOf(false) }
@@ -264,35 +260,6 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                     }
                     Ghost("继续输入") { confirmDiscard = false }
                 }
-            }
-        }
-        CardInitStage.BACKUP_SCAN -> InitPage(center = !cameraPermission.granted, foot = {
-            if (!cameraPermission.granted) Primary(if (cameraPermission.blocked) "打开应用设置" else "允许使用相机",
-                onClick = if (cameraPermission.blocked) openSettings else requestCamera)
-            if (view.scanError != null) Ghost("重新扫描", enabled = enabled, onClick = flow::restartScanner)
-        }) {
-            ScannerViewport(
-                permissionGranted = cameraPermission.granted,
-                permissionBlocked = cameraPermission.blocked,
-                visible = visible,
-                foreground = state.foreground,
-                scanError = view.scanError,
-                scanPercent = 0,
-                prompt = "将一个种子二维码放入取景框。",
-            ) {
-                QrScanPreview(
-                    Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
-                        .clip(RoundedCornerShape(8.dp)),
-                    CameraScanMode.INIT_SEED,
-                    view.scanRevision,
-                    onSeed = { it.endImport(); it.close() },
-                    onPublic = {},
-                    onFailure = flow::scanFailed,
-                    onRunning = session::scanCameraRunning,
-                    onDrain = session::trackCameraDrain,
-                    registerCleanup = session::registerSecretCleanup,
-                    onInitSeed = session::acceptScannedInitBackup,
-                )
             }
         }
         CardInitStage.PASSPHRASE_CHOICE -> InitPage {

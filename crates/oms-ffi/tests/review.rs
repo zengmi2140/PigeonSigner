@@ -1,22 +1,69 @@
-use oms_ffi::{AppNetwork, SeedEntry, SessionError};
+use oms_ffi::{
+    AppNetwork, CardInitBackupEntry, CardModel, PassphraseInput, PublicWalletAccount, SessionError,
+    WalletSession,
+};
+
+fn open_p2wpkh_profile(
+    indices: &[u16],
+    passphrase: &str,
+    network: AppNetwork,
+    account: u32,
+) -> std::sync::Arc<WalletSession> {
+    let entry = CardInitBackupEntry::new();
+    entry.begin_words(indices.len() as u32).expect("word count");
+    for &index in indices {
+        entry.push_word(index).expect("external word index");
+    }
+    entry.finish_words().expect("checksum");
+    let material = if passphrase.is_empty() {
+        entry
+            .choose_empty_passphrase(network, account)
+            .expect("empty passphrase")
+    } else {
+        let input = PassphraseInput::new();
+        for ch in passphrase.chars() {
+            input.append_scalar(ch as u32).expect("scalar");
+        }
+        let rev = input.begin_review().expect("review");
+        entry
+            .choose_passphrase_input(input, rev, network, account)
+            .expect("passphrase")
+    };
+    let expected = material.account();
+    let master_fingerprint: String = expected
+        .master_fingerprint
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect();
+    let public_account = PublicWalletAccount {
+        network,
+        account_type: oms_ffi::AccountType::P2wpkh,
+        derivation_path: expected.path,
+        master_fingerprint,
+        account_xpub: expected.account_xpub,
+        multisig_descriptor: None,
+    };
+    let authentikey = vec![
+        0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+        0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16,
+        0xf8, 0x17, 0x98,
+    ];
+    WalletSession::open_card_profile(public_account, CardModel::SatochipV0_16, authentikey)
+        .expect("open card profile")
+}
 
 #[test]
 fn reviewed_transaction_is_frozen_and_bound_to_the_current_wallet() {
     let vectors: serde_json::Value =
         serde_json::from_str(include_str!("../../../test-vectors/psbt/seedsigner.json")).unwrap();
     let case = &vectors["cases"][1];
-    let entry = SeedEntry::new();
-    for index in vectors["wallets"]["seed"]["word_indices"]
+    let indices: Vec<u16> = vectors["wallets"]["seed"]["word_indices"]
         .as_array()
         .unwrap()
-    {
-        entry
-            .push_word(index.as_u64().unwrap() as u16)
-            .expect("external word index");
-    }
-    entry.finish_words().unwrap();
-    let fingerprint = entry.choose_empty_passphrase().unwrap();
-    let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
+        .iter()
+        .map(|w| w.as_u64().unwrap() as u16)
+        .collect();
+    let wallet = open_p2wpkh_profile(&indices, "", AppNetwork::Signet, 0);
     let transaction = wallet
         .clone()
         .import_transaction(case["psbt_base64"].as_str().unwrap().as_bytes().to_vec())
@@ -52,21 +99,15 @@ fn reviewed_transaction_is_frozen_and_bound_to_the_current_wallet() {
     assert_eq!(review.fee_percent.as_deref(), Some("0.50%"));
     assert!(review.warnings.is_empty());
     assert_eq!(review.fee_rate, "35.4");
-    wallet.change_account(1).unwrap();
-    assert!(matches!(
-        transaction.review(),
-        Err(SessionError::InvalidState)
-    ));
-    wallet.change_account(0).unwrap();
-    assert!(matches!(
-        transaction.review(),
-        Err(SessionError::InvalidState)
-    ));
     let next = wallet
         .clone()
         .import_transaction(case["psbt_base64"].as_str().unwrap().as_bytes().to_vec())
         .unwrap();
     assert!(next.review().unwrap().transaction_id > review.transaction_id);
+    assert!(matches!(
+        transaction.review(),
+        Err(SessionError::InvalidState)
+    ));
     let invalid = wallet.clone().import_transaction(vec![0, 1, 2]).unwrap();
     assert!(
         matches!(invalid.review(), Err(SessionError::ReviewRejected { code, reason }) if code == "malformed" && !reason.is_empty())
@@ -86,25 +127,14 @@ fn external_review_fields_survive_the_bridge() {
         serde_json::from_str(include_str!("../../../test-vectors/psbt/seedsigner.json")).unwrap();
     for case in vectors["cases"].as_array().unwrap() {
         let source = &vectors["wallets"][case["wallet"].as_str().unwrap()];
-        let entry = SeedEntry::new();
-        for index in source["word_indices"].as_array().unwrap() {
-            entry
-                .push_word(index.as_u64().unwrap() as u16)
-                .expect("external word index");
-        }
-        entry.finish_words().unwrap();
+        let indices: Vec<u16> = source["word_indices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w.as_u64().unwrap() as u16)
+            .collect();
         let raw_passphrase = source["passphrase"].as_str().unwrap();
-        let fingerprint = if raw_passphrase.is_empty() {
-            entry.choose_empty_passphrase().unwrap()
-        } else {
-            let input = oms_ffi::PassphraseInput::new();
-            for ch in raw_passphrase.chars() {
-                input.append_scalar(ch as u32).unwrap();
-            }
-            let rev = input.begin_review().unwrap();
-            entry.choose_passphrase_input(input, rev).unwrap()
-        };
-        let wallet = entry.confirm(fingerprint, AppNetwork::Signet, 0).unwrap();
+        let wallet = open_p2wpkh_profile(&indices, raw_passphrase, AppNetwork::Signet, 0);
         let transaction = wallet
             .clone()
             .import_transaction(case["psbt_base64"].as_str().unwrap().as_bytes().to_vec())
@@ -238,14 +268,12 @@ fn unverified_multi_input_review_snapshot_omits_total_spend_and_fee_percent() {
         .iter()
         .find(|case| case["id"] == "NORMAL-4_multi_input")
         .unwrap();
-    let entry = SeedEntry::new();
-    for _ in 0..11 {
-        entry.push_word(0).unwrap();
-    }
-    entry.push_word(3).unwrap();
-    entry.finish_words().unwrap();
-    let fingerprint = entry.choose_empty_passphrase().unwrap();
-    let wallet = entry.confirm(fingerprint, AppNetwork::Bitcoin, 0).unwrap();
+    let wallet = open_p2wpkh_profile(
+        &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3],
+        "",
+        AppNetwork::Bitcoin,
+        0,
+    );
     let tx = wallet
         .clone()
         .import_transaction(case["psbt_base64"].as_str().unwrap().as_bytes().to_vec())

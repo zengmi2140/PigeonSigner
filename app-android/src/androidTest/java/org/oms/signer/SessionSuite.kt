@@ -79,15 +79,23 @@ internal fun startEntryHome(test: Instrumentation): MainActivity {
 
 /** Entry side: hands the session its one-use credential, as the home does for a card action. */
 internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, model: CardModel?,
-    network: AppNetwork = AppNetwork.SIGNET) {
+    network: AppNetwork = AppNetwork.SIGNET, profile: org.oms.signer.session.WalletEnrollmentResult? = null) {
     val file = org.oms.signer.session.AndroidRegistryFile(home.noBackupFilesDir)
     val storage = org.oms.signer.session.EncryptedCardIdentityStorage(file, org.oms.signer.session.AndroidCardIdentityCrypto())
     val registry = org.oms.signer.session.CardIdentityRegistry(
         storage, org.oms.signer.session.AndroidKeycardSetupJournal(home.noBackupFilesDir),
     )
+    if (profile != null) {
+        val binding = profile.binding as org.oms.signer.session.WalletSignerBinding.BoundCard
+        val keyBytes = decodeTestHex(binding.cardIdentityPublicKeyHex)
+        if (registry.readAll().none { it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true) }) {
+            registry.addFirstUseConfirmed(binding.cardModel, keyBytes)
+        }
+    }
     val handoff = SessionHandoff(
         Handler(Looper.getMainLooper()),
         enrollmentAction = action,
+        profile = profile,
         cardStorage = storage,
         canUseCardStorage = { home.safeInitializationReturn() },
         resetCardStorage = registry::reset,
@@ -246,4 +254,81 @@ internal fun finishKeycardSuite(test: Instrumentation, activity: MainActivity, s
     ui.click(org.oms.signer.session.sessionExitCopy(activity.session.state.value).confirmLabel)
     SystemClock.sleep(15000)
     error("$ready session process survived shutdown")
+}
+
+internal const val TEST_CARD_PUBKEY_HEX =
+    "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+
+internal fun deriveCardProfileFromWords(
+    test: android.app.Instrumentation,
+    wordsAsset: String?,
+    network: AppNetwork,
+    accountIndex: UInt = 0u,
+): org.oms.signer.session.WalletEnrollmentResult {
+    val entry = org.oms.signer.bindings.CardInitBackupEntry()
+    val account = try {
+        entry.beginWords(12u)
+        if (wordsAsset == null) {
+            for (index in 0 until 11) entry.pushWord(0u)
+            entry.pushWord(3u)
+        } else {
+            val words = java.io.DataInputStream(test.context.assets.open(wordsAsset))
+            try {
+                repeat(12) { entry.pushWord(words.readUnsignedShort().toUShort()) }
+            } finally {
+                words.close()
+            }
+        }
+        entry.finishWords()
+        val material = entry.chooseEmptyPassphrase(network, accountIndex)
+        val initAccount = try {
+            material.account()
+        } finally {
+            material.close()
+        }
+        org.oms.signer.bindings.PublicWalletAccount(
+            initAccount.network,
+            org.oms.signer.bindings.AccountType.P2WPKH,
+            initAccount.path,
+            initAccount.masterFingerprint.joinToString("") { "%02X".format(it) },
+            initAccount.accountXpub,
+            null,
+        )
+    } finally {
+        entry.close()
+    }
+    return org.oms.signer.session.WalletEnrollmentResult(
+        account,
+        org.oms.signer.session.WalletSignerBinding.BoundCard(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
+    )
+}
+
+/** Session side: waits for PROFILE_CARD to open on PSBT_SCAN and enters the wallet page. */
+internal fun openCardProfileWallet(test: android.app.Instrumentation): MainActivity {
+    val activity = awaitSessionActivity()
+    isolateCardUiNfc(test, activity)
+    val host = activity.session
+    val deadline = SystemClock.elapsedRealtime() + 60_000
+    var state = host.state.value
+    while (SystemClock.elapsedRealtime() < deadline) {
+        state = host.state.value
+        if (!state.busy && state.page == org.oms.signer.session.HostPage.PSBT_SCAN && state.wallet != null) break
+        SystemClock.sleep(200)
+    }
+    check(!state.busy && state.page == org.oms.signer.session.HostPage.PSBT_SCAN && state.wallet != null) {
+        "session did not open card profile: page=${state.page} error=${state.error}"
+    }
+    test.runOnMainSync {
+        val field = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val mutable = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
+        mutable.value = mutable.value.copy(savedProfile = false)
+        host.leaveScanner()
+    }
+    val walletDeadline = SystemClock.elapsedRealtime() + 15_000
+    while (SystemClock.elapsedRealtime() < walletDeadline) {
+        if (host.state.value.page == org.oms.signer.session.HostPage.WALLET && !host.state.value.busy) return activity
+        SystemClock.sleep(100)
+    }
+    error("card profile did not return to WALLET: page=${host.state.value.page}")
 }

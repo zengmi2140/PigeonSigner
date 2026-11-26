@@ -24,7 +24,7 @@ import org.oms.signer.session.CardIdentityStorage
 import org.oms.signer.session.MAX_CARD_REGISTRY_BYTES
 
 /** The session action contains no secrets; selected public profiles travel only through the binder. */
-internal enum class SessionAction { IMPORT, IMPORT_WORDS, IMPORT_SCAN, CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, TEMP_CARD, PROFILE_CARD }
+internal enum class SessionAction { CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, PROFILE_CARD }
 
 /** Cross-family entry actions; [HANDOFF_MODEL] may be -1 when auto-detection settles the model. */
 internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
@@ -146,7 +146,7 @@ internal class SessionHandoff(
                         SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> decoded.binding is WalletSignerBinding.BoundCard
                         SessionAction.CARD_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
                             policy == null && initializationFinished && decoded.binding is WalletSignerBinding.BoundCard
-                        SessionAction.TEMP_CARD, SessionAction.CARD_SIGN ->
+                        SessionAction.CARD_SIGN ->
                             policy == null && !initializationFinished && decoded.binding is WalletSignerBinding.BoundCard
                         else -> false
                     }

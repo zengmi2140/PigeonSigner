@@ -11,20 +11,13 @@ import org.oms.signer.session.HostPage
 /** Drive the real review UI with public external fixtures, without capturing secret screens. */
 fun checkReviewUi(test: Instrumentation) {
     val ui=UiActions(test)
-    val activity=openImportPage(test)
+    val activity=openCardProfileWallet(test)
     val host=activity.session
-    ui.await{!host.state.value.busy}
     fun confirmationEnabled(): Boolean {
         var node: AccessibilityNodeInfo? = ui.seek("确认并签名")
         while (node != null && !node.isClickable) node = node.parent
         return node?.isEnabled == true
     }
-    test.runOnMainSync{host.showSeedScanner()}
-    val candidate=SeedEntry();repeat(11){candidate.pushWord(0u)};candidate.pushWord(3u);candidate.finishWords()
-    test.runOnMainSync{host.acceptScannedSeed(candidate)}
-    ui.click("不使用（推荐）");ui.await{!host.state.value.busy && host.state.value.page==HostPage.FINGERPRINT}
-    ui.click("指纹一致，继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.ACCOUNT}
-    ui.click("继续");ui.await{!host.state.value.busy && host.state.value.page==HostPage.WALLET}
     val wanted=java.util.HashSet<String>()
     wanted.add("NORMAL-4_multi_input");wanted.add("TX-17");wanted.add("XTRAS.MIXED_INPUT_TYPES")
     wanted.add("XTRAS.OP_RETURN_DIRECT_PUSH");wanted.add("XTRAS.LOCKTIME_FUTURE");wanted.add("TX-11.v0_bech32m")

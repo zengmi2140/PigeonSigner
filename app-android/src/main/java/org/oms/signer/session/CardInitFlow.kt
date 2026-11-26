@@ -174,11 +174,6 @@ class CardInitFlow internal constructor(
     /** Validation runs only on the user's request; a bad checksum keeps entered backup words for positional editing. */
     fun confirmBackupWords() = confirmBackupWordsImpl()
     fun resetBackupWords() = resetBackupWordsImpl()
-    fun showScanner() = showScannerImpl()
-    fun restartScanner() = restartScannerImpl()
-    fun scanFailed(message: String) = scanFailedImpl(message)
-    /** Takes ownership of a scanner's entry; a stale one is erased. */
-    internal fun acceptScannedBackup(candidate: CardInitBackupPort) = acceptScannedBackupImpl(candidate)
     fun skipPassphrase() = skipPassphraseImpl()
     fun enterPassphrase() = enterPassphraseImpl()
     fun typeScalar(point: Int) = typeScalarImpl(point)
@@ -237,8 +232,6 @@ class CardInitFlow internal constructor(
                         .onFailure(::stop)
                 }
             }
-            CardInitStage.BACKUP_SCAN -> publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, scanError = null,
-                scanRevision = view.scanRevision + 1))
             CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> backFromPassphrase()
             CardInitStage.PASSPHRASE_CHOICE -> if (view.source == CardInitSource.GENERATE) startReentry() else return false
             CardInitStage.PIN -> identifyAgain()
@@ -259,7 +252,6 @@ class CardInitFlow internal constructor(
                 CardInitStage.REENTER,
                 CardInitStage.BACKUP_ENTRY,
                 CardInitStage.BACKUP_WORDS,
-                CardInitStage.BACKUP_SCAN,
                 CardInitStage.PASSPHRASE_CHOICE,
                 CardInitStage.PASSPHRASE,
                 CardInitStage.PASSPHRASE_REPEAT,

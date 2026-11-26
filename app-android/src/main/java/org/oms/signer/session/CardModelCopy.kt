@@ -92,9 +92,9 @@ internal fun cardAppletUnavailableMessage(model: CardModel): String = when (mode
 /** [model] is null on pages that run before a card type is chosen, so no family is named there. */
 internal fun cardModeUnavailableMessage(model: CardModel?): String = when (model) {
     CardModel.SATOCHIP_V0_12, CardModel.SATOCHIP_V0_16 ->
-        "此手机没有 NFC 硬件；Satochip 卡片钱包不可用，仍可使用助记词临时签名。"
-    CardModel.KEYCARD4 -> "此手机没有 NFC 硬件；Keycard 卡片钱包不可用，仍可使用助记词临时签名。"
-    null -> "此手机没有 NFC 硬件；硬件卡片钱包不可用，仍可使用助记词临时签名。"
+        "此手机没有 NFC 硬件，无法使用 Satochip 硬件签名卡。请更换支持 NFC 的专用离线手机。"
+    CardModel.KEYCARD4 -> "此手机没有 NFC 硬件，无法使用 Keycard 硬件签名卡。请更换支持 NFC 的专用离线手机。"
+    null -> "此手机没有 NFC 硬件，无法读取或使用硬件签名卡。请更换支持 NFC 的专用离线手机。"
 }
 
 internal enum class SessionExitKind {
@@ -117,7 +117,6 @@ private val cardInitSeedStages = setOf(
     CardInitStage.REENTER,
     CardInitStage.BACKUP_ENTRY,
     CardInitStage.BACKUP_WORDS,
-    CardInitStage.BACKUP_SCAN,
     CardInitStage.PASSPHRASE_CHOICE,
     CardInitStage.PASSPHRASE,
     CardInitStage.PASSPHRASE_REPEAT,
@@ -151,21 +150,14 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
             confirmLabel = "停止并返回",
         )
     }
-    val seedInMemory = when (state.page) {
-        HostPage.CARD_INIT -> state.cardInit?.stage in cardInitSeedStages
-        in nonSeedCardToolPages -> false
-        else -> !state.cardSession.cardMode && !state.savedProfile
-    }
+    val seedInMemory = state.page == HostPage.CARD_INIT && state.cardInit?.stage in cardInitSeedStages
     if (seedInMemory) {
-        val cardInit = state.page == HostPage.CARD_INIT
         return SessionExitCopy(
             kind = SessionExitKind.SEED_IN_MEMORY,
-            topBarLabel = if (cardInit) "清空并退出" else "清空并离开",
-            sheetTitle = if (cardInit) "清空并退出？" else "清空并离开？",
-            sheetBody = if (cardInit)
-                "将清空内存中的助记词并退出当前流程。" + CARD_INIT_CANCEL_NOTE
-            else "将清空内存中的助记词与本次临时钱包数据，并离开当前流程。",
-            confirmLabel = if (cardInit) "清空并退出" else "清空并离开",
+            topBarLabel = "清空并退出",
+            sheetTitle = "清空并退出？",
+            sheetBody = "将清空内存中的助记词并退出当前流程。" + CARD_INIT_CANCEL_NOTE,
+            confirmLabel = "清空并退出",
         )
     }
     val tempCardWallet = state.cardSession.cardMode && !state.savedProfile && state.page !in nonSeedCardToolPages

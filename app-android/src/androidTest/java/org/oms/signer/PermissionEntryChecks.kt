@@ -53,8 +53,8 @@ fun checkPermissionEntry(test: Instrumentation) {
     ui.await { activity.hasWindowFocus() && host.state.value.foreground }
     ui.click("返回")
     ui.click("返回")
-    ui.click("临时使用，助记词或贴卡")
-    ui.click("导入助记词或 SeedQR，使用内置词表或相机")
+    ui.click("卡片工具，我的卡片、初始化、PIN 管理、重置")
+    ui.click("初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包")
 }
 
 fun checkPermissionSession(test: Instrumentation) {
@@ -63,8 +63,8 @@ fun checkPermissionSession(test: Instrumentation) {
     // Home already holds the instrumentation's single UiAutomation connection for OS dialogs, so
     // the session instance polls controller state directly instead of touching uiAutomation.
     val deadline = SystemClock.elapsedRealtime() + 15000
-    while (host.state.value.busy || host.state.value.page != HostPage.IMPORT) {
-        check(SystemClock.elapsedRealtime() < deadline) { "permission session import timeout: page=${host.state.value.page}" }
+    while (host.state.value.busy || host.state.value.page != HostPage.CARD_INIT) {
+        check(SystemClock.elapsedRealtime() < deadline) { "permission session card-init timeout: page=${host.state.value.page}" }
         SystemClock.sleep(80)
     }
     test.sendStatus(1, Bundle().apply {

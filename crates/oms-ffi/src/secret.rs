@@ -1,5 +1,5 @@
 //! Secret-bearing handles. No secret content is readable or printable through FFI.
-use crate::backend::SessionBackend;
+use crate::backend::CardBackend;
 use oms_core::{CurrentWallet, SessionTxGuard};
 use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, SeedImport};
 use std::{
@@ -8,14 +8,9 @@ use std::{
 };
 use zeroize::{Zeroize, Zeroizing};
 
-#[derive(uniffi::Object)]
-pub struct SeedEntry {
-    pub(crate) entry: Mutex<SeedImport>,
-}
-
 pub(crate) struct WalletState {
     pub(crate) account_types: Vec<crate::AccountType>,
-    pub backend: SessionBackend,
+    pub backend: Arc<CardBackend>,
     pub wallet: CurrentWallet,
     pub active: Option<oms_signer_api::CancellationToken>,
     pub running: bool,
@@ -157,7 +152,7 @@ pub(crate) struct SetupEntropy {
     pub round: u64,
 }
 
-/// Existing-backup entry (keyboard or SeedQR) for card initialization.
+/// Existing-backup keyboard entry for card initialization.
 #[derive(uniffi::Object)]
 pub struct CardInitBackupEntry {
     pub(crate) entry: Mutex<SeedImport>,
@@ -219,11 +214,6 @@ impl fmt::Debug for Transaction {
     }
 }
 
-impl fmt::Debug for SeedEntry {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted>")
-    }
-}
 impl fmt::Debug for WalletSession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<redacted>")
@@ -311,11 +301,6 @@ impl Drop for CardInitSession {
         self.card.cancel();
     }
 }
-impl Drop for SeedEntry {
-    fn drop(&mut self) {
-        self.end_import();
-    }
-}
 impl Drop for WalletSession {
     fn drop(&mut self) {
         self.end_session();
@@ -371,7 +356,6 @@ mod tests {
     use super::*;
     #[test]
     fn handle_debug_is_redacted() {
-        assert_eq!(format!("{:?}", SeedEntry::new()), "<redacted>");
         let session = WalletSession {
             state: Mutex::new(None),
             id: 0,
@@ -421,20 +405,41 @@ mod tests {
         assert_eq!(format!("{pin:?}"), "<redacted>");
     }
 
+    fn hex_key() -> Vec<u8> {
+        vec![
+            0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce,
+            0x87, 0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81,
+            0x5b, 0x16, 0xf8, 0x17, 0x98,
+        ]
+    }
+
     #[test]
     fn live_wallet_state_debug_is_redacted() {
-        let entry = SeedEntry::new();
-        // Existing public BIP84 fixture, restricted to this test module.
+        let entry = CardInitBackupEntry::new();
         for index in [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3] {
             entry.push_word(index).expect("BIP84 word index");
         }
         entry.finish_words().expect("BIP84 checksum");
-        let fingerprint = entry
-            .choose_empty_passphrase()
+        let material = entry
+            .choose_empty_passphrase(crate::AppNetwork::Bitcoin, 0)
             .expect("explicit no passphrase");
-        let wallet = entry
-            .confirm(fingerprint, crate::AppNetwork::Bitcoin, 0)
-            .expect("BIP84 wallet");
+        let expected = material.account();
+        let master_fingerprint: String = expected
+            .master_fingerprint
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        let account = crate::PublicWalletAccount {
+            network: expected.network,
+            account_type: crate::AccountType::P2wpkh,
+            derivation_path: expected.path,
+            master_fingerprint,
+            account_xpub: expected.account_xpub,
+            multisig_descriptor: None,
+        };
+        let wallet =
+            WalletSession::open_card_profile(account, crate::CardModel::SatochipV0_16, hex_key())
+                .expect("BIP84 card profile");
         let state = wallet.state.lock().expect("not poisoned");
         assert_eq!(
             format!("{:?}", state.as_ref().expect("live wallet")),

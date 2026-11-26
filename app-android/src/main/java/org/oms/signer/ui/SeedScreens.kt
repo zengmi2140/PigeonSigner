@@ -178,44 +178,6 @@ internal class WordEntryControls(
     }
 }
 
-/** K3: dictionary candidates come from the public wordlist; prefix bytes are wipeable; entered indices are read back from Rust only for drawing. */
-@Composable internal fun WordKeyboard(state: HostState, session: SessionController, words: List<String>) {
-    var confirmDiscard by remember { mutableStateOf(false) }
-    val hasEnteredWords = state.seedDraft.wordCount > 0 &&
-        state.seedDraft.editingWord == null &&
-        state.seedDraft.pendingWordTarget == null
-    BackHandler(enabled = hasEnteredWords && !confirmDiscard) {
-        confirmDiscard = true
-    }
-    val controls = WordEntryControls(state.seedDraft.targetWords, state.seedDraft.wordCount, state.seedDraft.editingWord, state.seedDraft.pendingWordTarget,
-        !state.busy, session::requestWordTarget, session::confirmWordTarget,
-        session::cancelWordTarget, session::cancelWordEdit)
-    WordEntryLayout(controls,
-        WordGridState(state.seedDraft.targetWords, state.seedDraft.wordCount, state.seedDraft.editingWord, !state.busy, session::displayedWord, session::editWord),
-        WordKeys(state.seedDraft.editingWord ?: state.seedDraft.wordCount, state.seedDraft.prefixLength, state.seedDraft.inputRevision, !state.busy,
-            state.seedDraft.wordCount > 0 && state.seedDraft.editingWord == null,
-            session::canTypeLetter, session::matchesWord, session::typeLetter, session::deletePrefix,
-            session::selectWord, session::popWord),
-        words, if (state.seedDraft.wordsRejected) "助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。" else null,
-        foot = {
-            if (controls.complete && controls.pendingTarget == null) {
-                Primary("确认并校验", enabled = !state.busy, onClick = session::confirmWords)
-                Ghost("撤销最后一词", enabled = !state.busy, onClick = session::popWord)
-            }
-            Quiet("重新输入全部", enabled = !state.busy && state.seedDraft.wordCount > 0 && state.seedDraft.pendingWordTarget == null, onClick = session::resetWords)
-        })
-    if (confirmDiscard) {
-        Sheet(onDismiss = { confirmDiscard = false }) {
-            Title("放弃已输入的助记词？")
-            Sub("返回后，当前已输入的 ${state.seedDraft.wordCount} 个单词将被全部清空。")
-            DangerPrimary("确认返回并清空") {
-                confirmDiscard = false
-                session.cancelWords()
-            }
-            Ghost("继续输入") { confirmDiscard = false }
-        }
-    }
-}
 @Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
     // Only the length of the private prefix is shown, never its letters.
     Text("●".repeat(keys.prefixLength), Modifier.fillMaxWidth().height(28.dp),
@@ -291,19 +253,7 @@ internal class WordEntryControls(
     }
 }
 
-/** K4: passphrase is an explicit step; skipping submits an empty passphrase. */
-@Composable internal fun PassphraseChoice(state: HostState, session: SessionController) {
-    Page {
-        Sub("密码短语相当于在助记词之外加一把隐藏锁，会生成完全不同的钱包。")
-        HintCard("注意：它不是日常解锁 PIN！大多数人不需要设置密码短语。", kind = HintKind.WARNING)
-        ModeCard("不使用（推荐）", "大多数人选这项，日常只需助记词", enabled = !state.busy, accented = true, appIcon = IconKind.CIRCLE) {
-            session.chooseEmptyPassphrase()
-        }
-        ModeCard("使用密码短语", "高级功能，忘记密码短语将无法恢复资金", enabled = !state.busy, appIcon = IconKind.KEYBOARD, onClick = session::showPassphraseEntry)
-    }
-}
-
-/** Passphrase controls shared by seed import and card initialization. */
+/** Passphrase controls shared by card initialization. */
 internal class PassphraseKeys(
     val length: Int,
     val unicodeDigits: Int,
@@ -319,37 +269,6 @@ internal class PassphraseKeys(
     val revision: ULong = 0uL,
     val read: (Int, ULong) -> Int = { _, _ -> -1 },
 )
-
-/** Input is owned by Rust; the panel confirms the frozen revision before derivation. */
-@Composable internal fun PassphraseKeyboard(state: HostState, session: SessionController) {
-    var confirmDiscard by remember { mutableStateOf(false) }
-    BackHandler(enabled = state.seedDraft.passphraseLength > 0 && !state.seedDraft.passphraseReviewing && !confirmDiscard) {
-        confirmDiscard = true
-    }
-    Page(compactHeight = 660.dp * LocalDensity.current.fontScale, foot = {
-        PassphraseKeypad(PassphraseKeys(state.seedDraft.passphraseLength, state.seedDraft.unicodeDigits, !state.busy && !state.seedDraft.passphraseReviewing,
-            session::typeScalar, session::deleteScalar, session::typeUnicodeDigit, session::deleteUnicodeDigit,
-            session::commitUnicode, session::clearPassphrase, session::backToPassphraseChoice,
-            revision = state.seedDraft.passphraseRevision, read = session::readPassphrase))
-        Primary("核对密码短语", enabled = !state.busy && !state.seedDraft.passphraseReviewing && state.seedDraft.passphraseLength > 0 && state.seedDraft.unicodeDigits == 0,
-            onClick = session::submitTypedPassphrase)
-    }) {
-        Sub("密码短语不保存到本机，仅用于本次使用。")
-    }
-    if (state.seedDraft.passphraseReviewing && state.foreground) PassphraseReviewPanel(state.seedDraft.passphraseLength, state.seedDraft.passphraseRevision,
-        session::readPassphrase, !state.busy, session::resumePassphraseEditing, session::confirmTypedPassphrase)
-    if (confirmDiscard) {
-        Sheet(onDismiss = { confirmDiscard = false }) {
-            Title("放弃已输入的密码短语？")
-            Sub("返回后，当前已输入的密码短语内容将被清空。")
-            DangerPrimary("确认返回并清空") {
-                confirmDiscard = false
-                session.backToPassphraseChoice()
-            }
-            Ghost("继续输入") { confirmDiscard = false }
-        }
-    }
-}
 
 @Composable internal fun PassphraseReviewPanel(length: Int, revision: ULong, read: (Int, ULong) -> Int,
     enabled: Boolean, edit: () -> Unit, confirm: () -> Unit) {
@@ -426,20 +345,6 @@ internal class PassphraseKeys(
             }
             repeat(8 - row.length) { Spacer(Modifier.weight(1f)) }
         }
-    }
-}
-
-/** K6: the fingerprint is the only seed-derived value shown; the user must compare it against their records. */
-@Composable internal fun FingerprintConfirm(state: HostState, session: SessionController) {
-    Page(foot = {
-        Primary("指纹一致，继续", enabled = !state.busy, onClick = session::confirmFingerprint)
-        Quiet("不一致，返回检查", enabled = !state.busy, onClick = session::beginImport)
-    }) {
-        Sub("就像核对银行卡尾号一样，请确认下方 8 位钱包指纹与电脑观察钱包或备份记录完全一致。")
-        Spacer(Modifier.height(16.dp))
-        FingerprintBadgeCard(state.fingerprint ?: "", sourceLabel = if (state.seedDraft.passphraseUsed) "已使用密码短语" else null)
-        Spacer(Modifier.height(8.dp))
-        Tiny("确认一致后，下一步将选择地址格式并进入钱包。", center = true)
     }
 }
 

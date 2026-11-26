@@ -75,11 +75,11 @@ import androidx.compose.ui.unit.sp
                         Modifier.fillMaxWidth().verticalScroll(scroll),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Sub("Pigeon Signer 是一台离线签名器：私钥留在卡片里，交易用二维码安全往返。")
+                        Sub("Pigeon Signer 是一台纯硬件卡比特币离线签名器：私钥留在卡片里，交易用二维码安全往返。")
                         NoticeItemCard(
                             icon = IconKind.AIRPLANE,
-                            title = "使用专用离线手机",
-                            body = "请在来源可信的专用离线手机上使用。与电脑或观察钱包之间，仅通过二维码传递数据。",
+                            title = "使用带 NFC 的专用离线手机",
+                            body = "请在来源可信、支持 NFC 的专用离线手机上配合 Satochip / Keycard 硬件卡使用。与电脑或观察钱包之间，仅通过二维码传递数据。",
                         )
                         NoticeItemCard(
                             icon = IconKind.WARNING,
@@ -89,7 +89,7 @@ import androidx.compose.ui.unit.sp
                         NoticeItemCard(
                             icon = IconKind.KEY,
                             title = "保管好备份，签名前核对细节",
-                            body = "助记词只在本次临时使用时载入内存。公开钱包信息可加密保存在本机。请妥善保管完整备份，签名前核对每笔付款的完整地址、金额和手续费。",
+                            body = "助记词仅在开卡或恢复写卡时短暂经手，日常签名私钥不离开硬件卡。公开钱包信息可加密保存在本机，也可在添加钱包时选择「仅本次临时使用」。请妥善保管纸质助记词备份，签名前核对每笔付款的完整地址、金额和手续费。",
                         )
                         NoticeItemCard(
                             icon = IconKind.CARD,

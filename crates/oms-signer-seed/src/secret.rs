@@ -17,7 +17,6 @@ const DEFAULT_ENTRY_WORDS: usize = 12;
 /// Secret-bearing import state; no word sequence or passphrase is readable by callers.
 pub struct SeedImport {
     pub(crate) words: WordIndices,
-    pub(crate) signer: Option<crate::SeedSigner>,
     pub(crate) stage: crate::ImportStage,
 }
 
@@ -33,7 +32,7 @@ impl Drop for SeedImport {
     }
 }
 
-/// BIP39 word indices entered one at a time or decoded from a SeedQR.
+/// BIP39 word indices entered one at a time via the built-in keyboard.
 pub struct WordIndices {
     words: Zeroizing<[u16; MAX_WORDS]>,
     len: usize,
@@ -112,13 +111,6 @@ impl WordIndices {
 
     pub fn target(&self) -> usize {
         self.target
-    }
-
-    /// Takes over `other`'s words, overwriting all slots so no earlier entry survives.
-    pub(crate) fn replace_with(&mut self, other: WordIndices) {
-        self.words.copy_from_slice(other.words.as_slice());
-        self.len = other.len;
-        self.target = other.target;
     }
 
     /// Removes the last word (keyboard backspace).
@@ -219,36 +211,6 @@ impl fmt::Debug for Passphrase {
     }
 }
 
-/// BIP32 seed bytes (64 from BIP39; 16 to 64 in raw BIP32 vectors).
-pub(crate) struct Seed(Zeroizing<Vec<u8>>);
-
-impl Seed {
-    pub(crate) fn from_mnemonic(
-        mnemonic: &Mnemonic,
-        passphrase: &Passphrase,
-    ) -> Result<Self, SeedError> {
-        let mut raw = mnemonic.to_seed(passphrase.as_str()?);
-        let seed = Self(Zeroizing::new(raw.to_vec()));
-        raw.zeroize();
-        Ok(seed)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn from_slice(bytes: &[u8]) -> Self {
-        Self(Zeroizing::new(bytes.to_vec()))
-    }
-
-    pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for Seed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted>")
-    }
-}
-
 /// Card contribution transferred between Rust backends for one generation session.
 pub struct ExternalEntropy(Zeroizing<[u8; 32]>);
 
@@ -336,25 +298,6 @@ impl fmt::Debug for CardInitializationMaterial {
     }
 }
 
-/// Camera luma frames and decoded SeedQR payloads.
-pub(crate) struct SecretBytes(Zeroizing<Vec<u8>>);
-
-impl SecretBytes {
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
-        Self(Zeroizing::new(bytes))
-    }
-
-    pub(crate) fn as_slice(&self) -> &[u8] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for SecretBytes {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("<redacted>")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,7 +324,6 @@ mod tests {
         assert_eq!(format!("{entry:?}"), "<redacted>");
         entry.close();
         assert!(entry.words.words.iter().all(|&word| word == 0));
-        assert!(entry.signer.is_none());
     }
 
     #[test]
@@ -401,8 +343,6 @@ mod tests {
             format!("{:?}", Passphrase::from_bytes(b"secret".to_vec())),
             "<redacted>"
         );
-        assert_eq!(format!("{:?}", Seed::from_slice(&[7; 64])), "<redacted>");
-        assert_eq!(format!("{:?}", SecretBytes::new(vec![9; 16])), "<redacted>");
         assert_eq!(
             format!("{:?}", Entropy::Twelve(Zeroizing::new([7; 16]))),
             "<redacted>"
@@ -546,24 +486,6 @@ mod tests {
         words.replace(0, 9).expect("entered position");
         assert_eq!((words.get(0), words.get(1)), (Ok(9), Ok(8)));
         assert!(words.words[2..].iter().all(|&w| w == 0));
-    }
-
-    #[test]
-    fn replace_with_overwrites_every_earlier_slot() {
-        let mut entered = WordIndices::new();
-        for index in 1..=24 {
-            entered.push(index).expect("in range");
-        }
-        let mut scanned = WordIndices::new();
-        for index in [3, 4] {
-            scanned.push(index).expect("in range");
-        }
-        entered.replace_with(scanned);
-        assert_eq!(entered.as_slice(), [3, 4]);
-        assert!(
-            entered.words[2..].iter().all(|&w| w == 0),
-            "earlier entry survived replacement"
-        );
     }
 
     #[test]

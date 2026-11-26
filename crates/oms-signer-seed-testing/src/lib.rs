@@ -2,6 +2,8 @@
 //! (docs/02 section 6). Only a dev-dependency, except for the desktop `oms-cli`.
 #![forbid(unsafe_code)]
 
+mod signer;
+
 use std::fmt;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -10,7 +12,8 @@ use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemFailure,
     ItemResult, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_seed::{Passphrase, SeedError, SeedSigner, WordIndices};
+use oms_signer_seed::SeedError;
+use signer::SeedSigner;
 
 /// BIP39 test vector mnemonic. Public; never fund it.
 pub const TEST_MNEMONIC: &str =
@@ -63,16 +66,7 @@ impl TestSeedSigner {
     /// A public fixture mnemonic other than [`TEST_MNEMONIC`], given as BIP39
     /// word indices (for example the wallets of third-party PSBT test vectors).
     pub fn from_word_indices(indices: &[u16], passphrase: &[u8]) -> Result<Self, SeedError> {
-        let mut words = WordIndices::new();
-        for index in indices {
-            words.push(*index)?;
-        }
-        let passphrase = if passphrase.is_empty() {
-            Passphrase::none()
-        } else {
-            Passphrase::from_bytes(passphrase.to_vec())
-        };
-        let inner = SeedSigner::new(&words, passphrase)?;
+        let inner = SeedSigner::from_indices(indices, passphrase)?;
         Ok(Self {
             inner,
             faults: Mutex::new(Faults::default()),
@@ -188,3 +182,6 @@ impl Signer for TestSeedSigner {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod signer_tests;

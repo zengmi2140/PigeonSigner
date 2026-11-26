@@ -1,3 +1,5 @@
+use bitcoin::Network;
+use oms_signer_api::DerivationPath;
 use oms_signer_seed::{ImportError, ImportStage, Passphrase, SeedError, SeedImport};
 
 fn words() -> SeedImport {
@@ -8,45 +10,39 @@ fn words() -> SeedImport {
     entry
 }
 
+fn path(text: &str) -> DerivationPath {
+    text.parse().expect("valid path")
+}
+
 #[test]
-fn explicit_passphrase_and_fingerprint_gate_the_backend() {
+fn explicit_passphrase_and_card_init_gate_the_import() {
     let mut entry = words();
     assert!(matches!(
-        entry.choose_passphrase(Passphrase::none()),
+        entry.finish_card_initialization(
+            Passphrase::none(),
+            Network::Bitcoin,
+            &path("m/84h/0h/0h")
+        ),
         Err(ImportError::InvalidState)
     ));
     entry.finish_words().unwrap();
     assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
-    assert!(matches!(
-        entry.confirm_fingerprint([0; 4]),
-        Err(ImportError::InvalidState)
-    ));
     // External BIP84 fixture.
+    let material = entry
+        .finish_card_initialization(Passphrase::none(), Network::Bitcoin, &path("m/84h/0h/0h"))
+        .unwrap();
     assert_eq!(
-        entry.choose_passphrase(Passphrase::none()).unwrap(),
+        material.account().master_fingerprint,
         [0x73, 0xc5, 0xda, 0x0a]
     );
     assert_eq!(entry.word_count(), 0);
+    assert_eq!(entry.stage(), ImportStage::Ended);
     assert!(entry.push_word(1).is_err());
-    let signer = entry.confirm_fingerprint([0x73, 0xc5, 0xda, 0x0a]).unwrap();
-    assert_eq!(entry.stage(), ImportStage::Ended);
-    assert!(entry.confirm_fingerprint([0x73, 0xc5, 0xda, 0x0a]).is_err());
-    signer.end_session();
-}
-
-#[test]
-fn mismatch_destroys_candidate_and_close_is_terminal() {
-    let mut entry = words();
-    entry.finish_words().unwrap();
-    entry.choose_passphrase(Passphrase::none()).unwrap();
-    assert!(matches!(
-        entry.confirm_fingerprint([0; 4]),
-        Err(ImportError::FingerprintMismatch)
-    ));
-    assert_eq!(entry.stage(), ImportStage::Ended);
-    assert!(entry.choose_passphrase(Passphrase::none()).is_err());
-    entry.close();
-    assert!(entry.push_word(3).is_err());
+    assert!(
+        entry
+            .finish_card_initialization(Passphrase::none(), Network::Bitcoin, &path("m/84h/0h/0h"))
+            .is_err()
+    );
 }
 
 #[test]
@@ -64,21 +60,24 @@ fn malformed_words_and_passphrase_can_be_corrected_before_confirmation() {
     entry.finish_words().unwrap();
     assert!(
         entry
-            .choose_passphrase(Passphrase::from_bytes(vec![255]))
+            .finish_card_initialization(
+                Passphrase::from_bytes(vec![255]),
+                Network::Bitcoin,
+                &path("m/84h/0h/0h")
+            )
             .is_err()
     );
-    assert_eq!(entry.stage(), ImportStage::AwaitingPassphrase);
-    entry.choose_passphrase(Passphrase::none()).unwrap();
+    // Any finish_card_initialization attempt ends the import, even on passphrase error.
+    assert_eq!(entry.stage(), ImportStage::Ended);
     entry.close();
     assert_eq!(entry.word_count(), 0);
     assert_eq!(format!("{entry:?}"), "<redacted>");
 }
 
 #[test]
-fn official_bip39_imports_match_external_root_keys() {
+fn official_bip39_imports_match_external_root_fingerprints() {
     use bitcoin::bip32::Xpriv;
     use bitcoin::secp256k1::Secp256k1;
-    use oms_signer_api::{DerivationPath, Signer};
     let vectors: serde_json::Value =
         serde_json::from_str(include_str!("../../../test-vectors/bip/bip39.json")).unwrap();
     for case in vectors["positive"].as_array().unwrap() {
@@ -95,36 +94,15 @@ fn official_bip39_imports_match_external_root_keys() {
         let expected: Xpriv = case["root_xprv"].as_str().unwrap().parse().unwrap();
         let secp = Secp256k1::new();
         let fingerprint = expected.fingerprint(&secp).to_bytes();
-        assert_eq!(
-            entry
-                .choose_passphrase(Passphrase::from_bytes(
-                    case["passphrase"].as_str().unwrap().as_bytes().to_vec()
-                ))
-                .unwrap(),
-            fingerprint
-        );
-        let signer = entry.confirm_fingerprint(fingerprint).unwrap();
-        let account = signer
-            .get_account(&DerivationPath::new(vec![]).unwrap())
+        let material = entry
+            .finish_card_initialization(
+                Passphrase::from_bytes(case["passphrase"].as_str().unwrap().as_bytes().to_vec()),
+                Network::Bitcoin,
+                &path("m/84h/0h/0h"),
+            )
             .unwrap();
-        assert_eq!(
-            account.public_key,
-            expected.private_key.public_key(&secp).serialize()
-        );
+        assert_eq!(material.account().master_fingerprint, fingerprint);
     }
-}
-
-#[test]
-fn frame_validation_and_clear_preserve_import_step() {
-    let mut entry = words();
-    assert!(entry.scan_frame(vec![0; 3], 2, 2).is_err());
-    assert_eq!(entry.stage(), ImportStage::EnteringWords);
-    entry.clear_words().unwrap();
-    assert_eq!(entry.word_count(), 0);
-    entry.close();
-    assert!(entry.scan_frame(vec![0; 4], 2, 2).is_err());
-    assert!(entry.clear_words().is_err());
-    assert!(entry.pop_word().is_err());
 }
 
 fn vectors(text: &str) -> serde_json::Value {
@@ -180,10 +158,15 @@ fn replacing_wrong_words_anywhere_restores_the_official_result() {
             assert_eq!(entry.word_at(position).unwrap(), index);
         }
         entry.finish_words().unwrap();
+        let material = entry
+            .finish_card_initialization(
+                Passphrase::from_bytes(passphrase.into_bytes()),
+                Network::Bitcoin,
+                &path("m/84h/0h/0h"),
+            )
+            .unwrap();
         assert_eq!(
-            entry
-                .choose_passphrase(Passphrase::from_bytes(passphrase.into_bytes()))
-                .unwrap(),
+            material.account().master_fingerprint,
             expected_fingerprint(&root)
         );
     }

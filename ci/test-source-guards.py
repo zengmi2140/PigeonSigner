@@ -132,3 +132,28 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("fault injection allowed in seed testing src", {"crates/oms-signer-seed-testing/src/fault_probe.rs": "struct FaultProbe;\nfn fail_at() {}\n"})
     check("test mnemonic allowed in oms-cli src", {"crates/oms-cli/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
     check("test mnemonic allowed in crate tests", {"crates/oms-core/tests/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
+    check(
+        "software Signer impl in oms-signer-seed rejected",
+        {"crates/oms-signer-seed/src/signer_probe.rs": "impl Signer for Probe {}\n"},
+        "software Signer or SeedSigner in oms-signer-seed",
+    )
+    check(
+        "SeedSigner in oms-signer-seed rejected",
+        {"crates/oms-signer-seed/src/signer_probe.rs": "pub struct SeedSigner;\n"},
+        "software Signer or SeedSigner in oms-signer-seed",
+    )
+    check(
+        "SeedEntry in oms-ffi rejected",
+        {"crates/oms-ffi/src/seed_probe.rs": "pub struct SeedEntry;\n"},
+        "removed seed-signing FFI surface in oms-ffi",
+    )
+    check(
+        "SessionBackend::Seed in oms-ffi rejected",
+        {"crates/oms-ffi/src/seed_probe.rs": "fn probe() { let _ = SessionBackend::Seed; }\n"},
+        "removed seed-signing FFI surface in oms-ffi",
+    )
+    check(
+        "SeedQR in product Kotlin rejected",
+        {"app-android/src/main/java/Probe.kt": 'const val X = "SeedQR 临时种子"\n'},
+        "removed temporary-seed or SeedQR symbol/copy in product Kotlin",
+    )
