@@ -417,13 +417,17 @@ internal fun WalletDetail(
                     val atEnd by remember(scroll) {
                         derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10 }
                     }
+                    val diff = remember(policy, imported) { policy?.let { multisigPolicyDiff(it, imported) } }
+                    val identical = diff?.identical == true
                     Page(foot = {
-                        Primary("确认并替换配置", enabled = !editBusy && atEnd) {
+                        Primary("确认并替换配置", enabled = !editBusy && atEnd && !identical) {
                             onReplacePolicy(profile.profileId, imported.descriptor)
                             page = DetailPage.OVERVIEW
                         }
-                        if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
+                        if (identical) Tiny("新配置与当前配置相同，无需替换。", center = true)
+                        else if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
                     }) {
+                        diff?.let { MultisigPolicyDiffCard(it) }
                         MultisigPolicyReviewContent(
                             imported = imported,
                             network = profile.account.network,

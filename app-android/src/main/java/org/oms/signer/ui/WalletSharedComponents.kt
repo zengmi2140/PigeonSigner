@@ -319,6 +319,57 @@ internal fun isLocalCosigner(
     }
 }
 
+/** Differences between the saved multisig policy and a scanned replacement. */
+internal data class MultisigPolicyDiff(
+    val oldThreshold: UInt,
+    val oldCount: Int,
+    val newThreshold: UInt,
+    val newCount: Int,
+    val added: List<PolicyCosignerView>,
+    val removed: List<PolicyCosignerView>,
+) {
+    val thresholdChanged: Boolean get() = oldThreshold != newThreshold || oldCount != newCount
+    val identical: Boolean get() = !thresholdChanged && added.isEmpty() && removed.isEmpty()
+}
+
+internal fun multisigPolicyDiff(old: ImportedMultisigView, new: ImportedMultisigView): MultisigPolicyDiff {
+    fun key(c: PolicyCosignerView) = Triple(c.fingerprint.lowercase(), c.path, c.xpub)
+    val oldKeys = old.cosigners.map(::key).toSet()
+    val newKeys = new.cosigners.map(::key).toSet()
+    return MultisigPolicyDiff(
+        oldThreshold = old.threshold,
+        oldCount = old.cosigners.size,
+        newThreshold = new.threshold,
+        newCount = new.cosigners.size,
+        added = new.cosigners.filter { key(it) !in oldKeys },
+        removed = old.cosigners.filter { key(it) !in newKeys },
+    )
+}
+
+/** Old-versus-new summary shown before replacing a saved multisig policy. */
+@Composable internal fun MultisigPolicyDiffCard(diff: MultisigPolicyDiff) {
+    SubtleCard {
+        KeyValue(
+            "签名门限",
+            if (diff.thresholdChanged) {
+                "${diff.oldThreshold}-of-${diff.oldCount} → ${diff.newThreshold}-of-${diff.newCount}（已变化）"
+            } else {
+                "${diff.newThreshold}-of-${diff.newCount}（未变化）"
+            },
+            mono = false,
+        )
+        if (diff.identical) {
+            KeyValue("签名者", "与当前配置完全相同，无需替换", mono = false)
+        } else {
+            diff.removed.forEach { KeyValue("移除签名者", "${it.fingerprint} · ${it.path}") }
+            diff.added.forEach { KeyValue("新增签名者", "${it.fingerprint} · ${it.path}") }
+            if (diff.added.isEmpty() && diff.removed.isEmpty()) {
+                KeyValue("签名者", "未变化", mono = false)
+            }
+        }
+    }
+}
+
 /** Unified structured multisig policy review shared across workbench, wallet detail, and temporary sessions. */
 @Composable internal fun MultisigPolicyReviewContent(
     imported: ImportedMultisigView,

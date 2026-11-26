@@ -25,6 +25,20 @@ import com.sparrowwallet.hummingbird.registry.MultiKey
 import com.sparrowwallet.hummingbird.registry.ScriptExpression
 
 fun main()=runBlocking {
+    run {
+        val a = PolicyCosignerView("m/48'/0'/0'/2'", "aaaaaaaa", "xpubA")
+        val b = PolicyCosignerView("m/48'/0'/0'/2'", "bbbbbbbb", "xpubB")
+        val c = PolicyCosignerView("m/48'/0'/0'/2'", "cccccccc", "xpubC")
+        val x = PolicyCosignerView("m/48'/0'/0'/2'", "dddddddd", "xpubX")
+        fun view(t: UInt, vararg cs: PolicyCosignerView) = ImportedMultisigView("d", t, 0u, cs.toList(), "addr")
+        val same = org.oms.signer.ui.multisigPolicyDiff(view(2u, a, b, c), view(2u, c, a, b))
+        check(same.identical && same.added.isEmpty() && same.removed.isEmpty())
+        val swapped = org.oms.signer.ui.multisigPolicyDiff(view(2u, a, b, c), view(2u, a, b, x))
+        check(!swapped.identical && !swapped.thresholdChanged && swapped.added == listOf(x) && swapped.removed == listOf(c))
+        val threshold = org.oms.signer.ui.multisigPolicyDiff(view(2u, a, b, c), view(1u, a, b, c))
+        check(threshold.thresholdChanged && !threshold.identical)
+        println("PASS: multisig policy replacement diff detects identical, swapped cosigner and threshold change")
+    }
     val permittedSignetLiterals = mapOf(
         "session/SessionTransactions.kt" to listOf("scannedNetwork == AppNetwork.SIGNET", "activeNetwork == AppNetwork.SIGNET"),
         "MainActivity.kt" to listOf("AppNetwork.SIGNET"),
