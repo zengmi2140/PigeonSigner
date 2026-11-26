@@ -2,7 +2,7 @@
 use crate::initialization::{account_path, material_handle};
 use crate::secret::{EntropyState, GenerationMode, GenerationState};
 use crate::{AppNetwork, CardEntropyHandle, CardInitError, CardInitGeneration, CardInitMaterial};
-use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, GenerationError, Passphrase};
+use oms_card_provisioning::{ExternalEntropy, GeneratedMnemonic, GenerationError, Passphrase};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -96,37 +96,9 @@ impl CardInitGeneration {
         }
     }
 
-    fn with_mnemonic<T>(
-        &self,
-        f: impl FnOnce(&mut GeneratedMnemonic) -> Result<T, GenerationError>,
-    ) -> Result<T, CardInitError> {
-        let mut state = self
-            .generation
-            .lock()
-            .map_err(|_| CardInitError::Internal)?;
-        self.require_active()?;
-        let result = f(state.mnemonic.as_mut().ok_or(CardInitError::Ended)?);
-        self.require_active()?;
-        result.map_err(Into::into)
-    }
-}
-
-#[uniffi::export]
-impl CardInitGeneration {
-    #[uniffi::constructor]
-    pub fn new(word_count: u32) -> Result<Arc<Self>, CardInitError> {
-        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
-        let generator = Self::empty(GenerationMode::PhoneOnly, None);
-        generator.generate_using(|_| GeneratedMnemonic::generate(count))?;
-        Ok(generator)
-    }
-
-    /// Mixed generation: 24 words from phone randomness and one card challenge.
-    ///
-    /// `Some` is the Satochip 0.16 and Keycard 4.0 path. `None` keeps the 0.16 phone-only
-    /// mode the user explicitly confirmed after a card that could not supply randomness.
-    #[uniffi::constructor]
-    pub fn new_mixed(entropy: Option<Arc<CardEntropyHandle>>) -> Result<Arc<Self>, CardInitError> {
+    pub(crate) fn new_from_setup(
+        entropy: Option<Arc<CardEntropyHandle>>,
+    ) -> Result<Arc<Self>, CardInitError> {
         let generator = if let Some(entropy) = entropy {
             let mut state = entropy.state.lock().map_err(|_| CardInitError::Internal)?;
             if !matches!(*state, EntropyState::Available(_)) {
@@ -154,12 +126,30 @@ impl CardInitGeneration {
         Ok(generator)
     }
 
-    pub fn regenerate(&self, word_count: u32) -> Result<(), CardInitError> {
-        if self.mode != GenerationMode::PhoneOnly {
-            return Err(CardInitError::InvalidState);
-        }
-        let count = usize::try_from(word_count).map_err(|_| CardInitError::InvalidWordCount)?;
-        self.generate_using(|_| GeneratedMnemonic::generate(count))
+    fn with_mnemonic<T>(
+        &self,
+        f: impl FnOnce(&mut GeneratedMnemonic) -> Result<T, GenerationError>,
+    ) -> Result<T, CardInitError> {
+        let mut state = self
+            .generation
+            .lock()
+            .map_err(|_| CardInitError::Internal)?;
+        self.require_active()?;
+        let result = f(state.mnemonic.as_mut().ok_or(CardInitError::Ended)?);
+        self.require_active()?;
+        result.map_err(Into::into)
+    }
+}
+
+#[uniffi::export]
+impl CardInitGeneration {
+    /// Mixed generation: 24 words from phone randomness and one required card challenge.
+    ///
+    /// Used by the Keycard 4.0 flow after `fetch_keycard_card_entropy`. A failure or missing
+    /// card randomness must retry the tap instead of falling back to phone-only generation.
+    #[uniffi::constructor]
+    pub fn new_mixed(entropy: Arc<CardEntropyHandle>) -> Result<Arc<Self>, CardInitError> {
+        Self::new_from_setup(Some(entropy))
     }
 
     /// Draws a fresh 24-word mnemonic in phone-only fallback mode; mixed card entropy is single-use.
@@ -254,8 +244,10 @@ impl CardInitGeneration {
         account: u32,
         finish: impl FnOnce(
             &mut GeneratedMnemonic,
-        )
-            -> Result<oms_signer_seed::CardInitializationMaterial, GenerationError>,
+        ) -> Result<
+            oms_card_provisioning::CardInitializationMaterial,
+            GenerationError,
+        >,
     ) -> Result<Arc<CardInitMaterial>, CardInitError> {
         let mut state = self
             .generation
@@ -285,7 +277,7 @@ impl CardInitGeneration {
                     error,
                     GenerationError::RandomUnavailable
                         | GenerationError::DerivationFailed
-                        | GenerationError::Seed(oms_signer_seed::SeedError::Internal)
+                        | GenerationError::Seed(oms_card_provisioning::SeedError::Internal)
                 ) {
                     self.ended.store(true, Ordering::SeqCst);
                     state.clear();

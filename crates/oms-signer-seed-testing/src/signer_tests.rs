@@ -7,12 +7,12 @@ use bitcoin::NetworkKind;
 use bitcoin::bip32::{self, ChainCode, Fingerprint, Xpriv, Xpub};
 use bitcoin::secp256k1::{self, Message, Secp256k1, XOnlyPublicKey, ecdsa, schnorr};
 use bitcoin::{Address, CompressedPublicKey, Network};
+use oms_card_provisioning::SeedError;
 use oms_signer_api::{
     AccountInfo, CancellationToken, ChildNumber, DerivationPath, ItemFailure, ItemResult,
     PlanError, ScriptType, SignOutcome, SignProgressListener, SignatureAlgorithm, Signer,
     SignerError, SigningItem, SigningPlan,
 };
-use oms_signer_seed::SeedError;
 use serde_json::Value;
 
 use crate::signer::{Seed, SeedSigner, derive_xpriv, indices_to_mnemonic, sign_item_with_aux_rand};

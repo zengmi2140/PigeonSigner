@@ -188,10 +188,13 @@ fn the_imported_backup_matches_the_official_bip84_account() {
 
 #[test]
 fn a_generated_mnemonic_and_its_reimport_derive_the_same_account() {
-    let generated = CardInitGeneration::new(12).unwrap();
+    let entropy = crate::CardEntropyHandle::new(oms_card_provisioning::ExternalEntropy::new(
+        zeroize::Zeroizing::new([0x5Au8; 32]),
+    ));
+    let generated = CardInitGeneration::new_mixed(entropy).unwrap();
     let entry = CardInitBackupEntry::new();
-    entry.begin_words(12).unwrap();
-    for position in 0..12 {
+    entry.begin_words(24).unwrap();
+    for position in 0..24 {
         entry
             .push_word(generated.word_at(position).unwrap())
             .unwrap();
@@ -200,7 +203,7 @@ fn a_generated_mnemonic_and_its_reimport_derive_the_same_account() {
     let imported = entry
         .choose_empty_passphrase(AppNetwork::Bitcoin, 0)
         .unwrap();
-    for position in 0..12 {
+    for position in 0..24 {
         generated
             .set_verification_word(position, generated.word_at(position).unwrap())
             .unwrap();

@@ -2,23 +2,22 @@ use crate::*;
 
 #[test]
 fn generation_mode_is_fixed_for_the_entire_ffi_lifetime() {
-    let legacy = CardInitGeneration::new(12).unwrap();
-    let word = legacy.word_at(0).unwrap();
-    assert_eq!(legacy.regenerate_mixed(), Err(CardInitError::InvalidState));
-    assert_eq!(legacy.word_at(0), Ok(word));
-    let modern = CardInitGeneration::new_mixed(None).unwrap();
-    assert_eq!(modern.word_count(), Ok(24));
-    let word = modern.word_at(0).unwrap();
-    for count in [12, 24] {
-        assert_eq!(modern.regenerate(count), Err(CardInitError::InvalidState));
-        assert_eq!(modern.word_at(0), Ok(word));
-    }
-    modern.regenerate_mixed().unwrap();
-    assert_eq!(modern.word_count(), Ok(24));
+    let phone_only = CardInitGeneration::new_from_setup(None).unwrap();
+    assert_eq!(phone_only.word_count(), Ok(24));
+    assert!(matches!(phone_only.mode, GenerationMode::PhoneOnlyFixed24));
+    phone_only.regenerate_mixed().unwrap();
+    assert_eq!(phone_only.word_count(), Ok(24));
+
+    let mixed = CardInitGeneration::new_mixed(entropy()).unwrap();
+    assert_eq!(mixed.word_count(), Ok(24));
+    assert!(matches!(mixed.mode, GenerationMode::Mixed));
+    let word = mixed.word_at(0).unwrap();
+    assert_eq!(mixed.regenerate_mixed(), Err(CardInitError::InvalidState));
+    assert_eq!(mixed.word_at(0), Ok(word));
 }
 
 use crate::secret::{EntropyState, GenerationMode};
-use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, GenerationError};
+use oms_card_provisioning::{ExternalEntropy, GeneratedMnemonic, GenerationError};
 use std::sync::{Arc, Barrier, atomic::Ordering};
 use zeroize::Zeroizing;
 
@@ -47,7 +46,7 @@ fn entropy_is_consumed_once_and_discard_never_silently_falls_back() {
     let handle = entropy();
     assert_eq!(format!("{handle:?}"), "<redacted>");
     assert_eq!(format!("{:?}", *handle.state.lock().unwrap()), "<redacted>");
-    let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
+    let generator = CardInitGeneration::new_mixed(handle.clone()).unwrap();
     assert!(matches!(
         *handle.state.lock().unwrap(),
         EntropyState::Consumed(_)
@@ -60,17 +59,10 @@ fn entropy_is_consumed_once_and_discard_never_silently_falls_back() {
     assert_eq!(generator.word_count(), Ok(24));
     assert!(generator.generation.lock().unwrap().card.is_none());
     assert!(matches!(
-        CardInitGeneration::new_mixed(Some(handle.clone())),
+        CardInitGeneration::new_mixed(handle.clone()),
         Err(CardInitError::InvalidState)
     ));
     let word = generator.word_at(0).unwrap();
-    for count in [12, 24] {
-        assert_eq!(
-            generator.regenerate(count),
-            Err(CardInitError::InvalidState)
-        );
-        assert_eq!(generator.word_at(0), Ok(word));
-    }
     handle.discard();
     assert_eq!(
         generator.regenerate_mixed(),
@@ -84,7 +76,7 @@ fn entropy_is_consumed_once_and_discard_never_silently_falls_back() {
     discarded.discard();
     discarded.discard();
     assert!(matches!(
-        CardInitGeneration::new_mixed(Some(discarded)),
+        CardInitGeneration::new_mixed(discarded),
         Err(CardInitError::InvalidState)
     ));
 }
@@ -99,7 +91,7 @@ fn discard_and_two_consumers_are_serialized() {
                 let (handle, start) = (handle.clone(), start.clone());
                 std::thread::spawn(move || {
                     start.wait();
-                    CardInitGeneration::new_mixed(Some(handle))
+                    CardInitGeneration::new_mixed(handle)
                 })
             })
             .collect();
@@ -138,7 +130,7 @@ fn session_cancel_racing_with_consumption_cleans_the_current_owner() {
         let (other, ready) = (handle.clone(), start.clone());
         let worker = std::thread::spawn(move || {
             ready.wait();
-            CardInitGeneration::new_mixed(Some(other))
+            CardInitGeneration::new_mixed(other)
         });
         start.wait();
         handle.end_session();
@@ -156,7 +148,7 @@ fn session_cancel_racing_with_consumption_cleans_the_current_owner() {
 #[test]
 fn cancellation_during_generation_discards_late_words_and_card_entropy() {
     let handle = entropy();
-    let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
+    let generator = CardInitGeneration::new_mixed(handle.clone()).unwrap();
     let ready = Arc::new(Barrier::new(2));
     let release = Arc::new(Barrier::new(2));
     let (working, entered, released) = (generator.clone(), ready.clone(), release.clone());
@@ -178,7 +170,7 @@ fn cancellation_during_generation_discards_late_words_and_card_entropy() {
     cancel.join().unwrap();
     assert_cleared(&generator);
     assert!(matches!(
-        CardInitGeneration::new_mixed(Some(handle)),
+        CardInitGeneration::new_mixed(handle),
         Err(CardInitError::InvalidState)
     ));
 }
@@ -186,7 +178,7 @@ fn cancellation_during_generation_discards_late_words_and_card_entropy() {
 #[test]
 fn generation_failure_and_finish_clean_secrets_with_multiple_live_arcs() {
     let handle = entropy();
-    let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
+    let generator = CardInitGeneration::new_mixed(handle.clone()).unwrap();
     let alias = generator.clone();
     assert_eq!(
         generator.generate_using(|_| Err(GenerationError::RandomUnavailable)),
@@ -195,7 +187,7 @@ fn generation_failure_and_finish_clean_secrets_with_multiple_live_arcs() {
     assert_cleared(&alias);
     assert_eq!(alias.regenerate_mixed(), Err(CardInitError::Ended));
     let handle = entropy();
-    let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
+    let generator = CardInitGeneration::new_mixed(handle.clone()).unwrap();
     for position in 0..24 {
         generator
             .set_verification_word(position, generator.word_at(position).unwrap())
@@ -216,7 +208,7 @@ fn generation_failure_and_finish_clean_secrets_with_multiple_live_arcs() {
 
 #[test]
 fn cancelling_after_derivation_does_not_publish_initialization_material() {
-    let generator = CardInitGeneration::new_mixed(Some(entropy())).unwrap();
+    let generator = CardInitGeneration::new_mixed(entropy()).unwrap();
     for position in 0..24 {
         generator
             .set_verification_word(position, generator.word_at(position).unwrap())
@@ -229,8 +221,8 @@ fn cancelling_after_derivation_does_not_publish_initialization_material() {
     let worker = std::thread::spawn(move || {
         working.finish_using(AppNetwork::Signet, 0, |mnemonic| {
             let material = mnemonic.finish(
-                oms_signer_seed::Passphrase::from_bytes(vec![]),
-                oms_signer_seed::Passphrase::from_bytes(vec![]),
+                oms_card_provisioning::Passphrase::from_bytes(vec![]),
+                oms_card_provisioning::Passphrase::from_bytes(vec![]),
                 oms_core::Network::Signet.to_bitcoin(),
                 &oms_core::bip84_account_path(oms_core::Network::Signet, 0).unwrap(),
             )?;
@@ -267,7 +259,7 @@ fn setup_cancel_revokes_transferred_entropy_with_other_references_alive() {
         format!("{:?}", *setup.entropy.lock().unwrap()),
         "<redacted>"
     );
-    let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
+    let generator = CardInitGeneration::new_mixed(handle.clone()).unwrap();
     setup.cancel();
     assert_cleared(&generator);
     assert!(matches!(*handle.state.lock().unwrap(), EntropyState::Ended));

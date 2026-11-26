@@ -1,6 +1,6 @@
 # BIP32 / BIP39 / BIP84 官方测试向量
 
-> 读者：实现与审查 `oms-signer-seed`、`oms-core` 派生逻辑的人
+> 读者：实现与审查 `oms-card-provisioning`、`oms-core` 派生逻辑的人
 
 全部是公开向量，不得往这些密钥打币。修改来源或预期前按 [05 第 2.1 节](../../docs/05-开发方法与验收原则.md#21-ai-审批与-ai-操作裁判)审批。
 

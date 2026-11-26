@@ -2,7 +2,7 @@
 
 > **读者**：维护二维码、相机、FFI 与生命周期测试的人
 
-`[QR 来源清单](sources.json)` 固定既有外部夹具的路径、文件摘要与案例标识。文件相对 `test-vectors/`；直接引用原文件的 `frames`、`expected_psbt_base64`、`expected_sha256` 等字段，不复制大载荷，也不以 OMS 重组输出生成预期。SeedSigner 的固定来源身份和许可证保留在该清单及原目录。`ci/prepare-qr-fixtures.py` 的准备入口逐条核对 `sources.json` 的全部七个本地 `path` 与 `sha256`，同时拒绝绝对路径、越界路径、缺失文件、重复规范化路径和错误摘要。
+`[QR 来源清单](sources.json)` 固定既有外部夹具的路径、文件摘要与案例标识。文件相对 `test-vectors/`；直接引用原文件的 `frames`、`expected_psbt_base64`、`expected_sha256` 等字段，不复制大载荷，也不以 OMS 重组输出生成预期。SeedSigner 的固定来源身份和许可证保留在该清单及原目录。`ci/prepare-qr-fixtures.py` 的准备入口逐条核对 `sources.json` 的全部六个本地 `path` 与 `sha256`，同时拒绝绝对路径、越界路径、缺失文件、重复规范化路径和错误摘要。
 
 | 测试组 | 正向预期 | 反向/边界预期 |
 | --- | --- | --- |
@@ -12,13 +12,12 @@
 | BBQr 2/H/Z | 原始字节一致；P2WSH 仅验证传输 | 头、编码、片号冲突，坏压缩流、尾随压缩数据、解压超限拒绝 |
 | 账户导出 | account-case / account-ur-frames 验证既有传输兼容；native-accounts 验证真实测试种子四账户及 24 个地址 | 错网络、错索引、错误地址不匹配 |
 | 地址查找 | address-lookup 由 [Ian Coleman 固定来源清单](../ian-coleman/sources.json) 所指的 bitcoinjs 与 [input 词表来源清单](../input/sources.json) 所指的 python-mnemonic 生成：signet 账户 0 收款、找零链索引 0、17、150、199 及 `bitcoin:` URI、全大写地址返回链、索引与完整路径 | 索引 200、其他账户、其他网络的地址报未找到；非地址文本拒绝 |
-| 三类 SeedQR | seedqr-cases 的外部词序号预期只在 Rust 测试读取 | 错校验和、非种子、多码、尺寸不匹配拒绝 |
 | 播放密度 | 实际片长不超 10/30/120，公开文本能被独立 ZXing-C++ 读回 | 切密度/暂停/后台释放旧编码器，不裁静区 |
 | 大容量光学 | 4710、8303 字节 BBQr 原字节一致，两份夹具各三档 UR 独立保存一致 | 保留每次失败/重试及实际条件，不由小容量外推 |
 
 ## 准备与打包
 
-运行 `python3 ci/prepare-qr-fixtures.py` 时，PSBT 夹具固定按 `qr/psbt-cases.json` 与 `qr/psbt-additional-cases.json` 两个声明文件读取，不依赖 `sources.json` 的条目顺序；账户与 `native-accounts` 输出同样只能从已声明且摘要匹配的本地来源读取。BIP84、SeedQR 只作来源核验，不进入 QR 输出；Gradle 的 `prepareQrFixtures` 另将它们以及单签账户和来源文件声明为输入，以便这些公开夹具变化时失效缓存。该入口的打包字节回归不等于 Android、Core、Sparrow、手机相机或光学互通验收通过。
+运行 `python3 ci/prepare-qr-fixtures.py` 时，PSBT 夹具固定按 `qr/psbt-cases.json` 与 `qr/psbt-additional-cases.json` 两个声明文件读取，不依赖 `sources.json` 的条目顺序；账户与 `native-accounts` 输出同样只能从已声明且摘要匹配的本地来源读取。BIP84 只作来源核验，不进入 QR 输出；Gradle 的 `prepareQrFixtures` 另将它们以及单签账户和来源文件声明为输入，以便这些公开夹具变化时失效缓存。该入口的打包字节回归不等于 Android、Core、Sparrow、手机相机或光学互通验收通过。
 
 资源与生命周期预期来自获准规范，不依赖实现推导：
 

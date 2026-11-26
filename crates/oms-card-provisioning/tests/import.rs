@@ -1,6 +1,6 @@
 use bitcoin::Network;
+use oms_card_provisioning::{ImportError, ImportStage, Passphrase, SeedError, SeedImport};
 use oms_signer_api::DerivationPath;
-use oms_signer_seed::{ImportError, ImportStage, Passphrase, SeedError, SeedImport};
 
 fn words() -> SeedImport {
     let mut entry = SeedImport::new();

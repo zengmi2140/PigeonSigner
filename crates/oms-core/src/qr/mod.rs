@@ -97,8 +97,7 @@ pub trait QrFrameSink: Send + Sync {
     fn on_frame(&self, text: String);
 }
 
-/// Camera QR recognition for public data only. Seed QR codes never pass through
-/// this trait; their camera frames go straight to the seed backend.
+/// Camera QR recognition for public data only.
 pub trait QrScanner: Send + Sync {
     fn start(&self, sink: std::sync::Arc<dyn QrFrameSink>);
     fn stop(&self);

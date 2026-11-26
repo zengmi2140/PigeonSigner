@@ -1,8 +1,8 @@
 //! Card initialization seed ownership transfer, using a public fixture.
 
 use bitcoin::Network;
+use oms_card_provisioning::{CardInitializationMaterial, Passphrase, WordIndices};
 use oms_signer_api::DerivationPath;
-use oms_signer_seed::{CardInitializationMaterial, Passphrase, WordIndices};
 use serde_json::Value;
 
 #[test]

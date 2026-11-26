@@ -36,7 +36,6 @@ internal data class CardInitIdentityInspection(
 
 /** Narrow seams over the generated initialization objects; the JVM checks drive the flow with fakes. */
 internal interface CardInitPorts {
-    fun generate(wordCount: Int): CardInitGenerationPort
     /** Reads the card's 32 bytes; Keycard only, and a failure never falls back to phone. */
     fun fetchCardEntropy(channel: CardChannel): CardEntropyPort = error("unsupported profile")
     /** Mixed generation from those bytes; the handle is consumed and fixed at 24 words. */
@@ -84,7 +83,6 @@ internal interface CardEntropyPort {
 }
 
 internal interface CardInitGenerationPort : AutoCloseable {
-    fun regenerate(wordCount: Int)
     fun wordAt(position: Int): Int
     fun setVerificationWord(position: Int, index: Int)
     fun resetVerification()
@@ -178,7 +176,6 @@ internal class FfiCardInitPorts(
     private val trusted: ByteArray = ByteArray(0),
     private val registry: CardIdentityRegistry? = null,
 ) : CardInitPorts {
-    override fun generate(wordCount: Int): CardInitGenerationPort = FfiGeneration(CardInitGeneration(wordCount.toUInt()), trusted)
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort =
         CardChannelAdapter(channel).use { FfiCardEntropy(fetchKeycardCardEntropy(it, trusted)) }
     override fun generateMixed(entropy: CardEntropyPort): CardInitGenerationPort {
@@ -248,7 +245,6 @@ private class FfiCardEntropy(val inner: CardEntropyHandle) : CardEntropyPort {
 }
 
 internal class FfiGeneration(private val inner: CardInitGeneration, private val trusted: ByteArray) : CardInitGenerationPort {
-    override fun regenerate(wordCount: Int) = inner.regenerate(wordCount.toUInt())
     override fun wordAt(position: Int): Int = inner.wordAt(position.toUInt()).toInt()
     override fun setVerificationWord(position: Int, index: Int) = inner.setVerificationWord(position.toUInt(), index.toUShort())
     override fun resetVerification() = inner.resetVerification()

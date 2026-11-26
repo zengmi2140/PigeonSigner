@@ -8,11 +8,11 @@ use std::fmt;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use oms_card_provisioning::SeedError;
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, InterruptReason, ItemFailure,
     ItemResult, SignOutcome, SignProgressListener, Signer, SignerError, SigningPlan,
 };
-use oms_signer_seed::SeedError;
 use signer::SeedSigner;
 
 /// BIP39 test vector mnemonic. Public; never fund it.

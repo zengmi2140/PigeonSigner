@@ -4,8 +4,9 @@ import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
 import org.oms.signer.bindings.CardTapAuthorization
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.CardInitGeneration
 import org.oms.signer.bindings.CardInitException
+import org.oms.signer.bindings.CardInitPinKind
+import org.oms.signer.bindings.CardSetupSession
 import org.oms.signer.bindings.PendingCardPin
 import org.oms.signer.bindings.SatochipIdentityProbe
 import org.oms.signer.bindings.SessionException
@@ -141,17 +142,22 @@ fun checkCardDeviceFfi() {
     } finally {
         mismatchAdapter.close()
     }
-    val phoneOnly = CardInitGeneration.newMixed(null)
+    val setupPinBytes = byteArrayOf(0x31, 0x32, 0x33, 0x34)
+    val setupPin = try { PendingCardPin.newForModel(setupPinBytes, CardModel.SATOCHIP_V0_16) } finally { java.util.Arrays.fill(setupPinBytes, 0.toByte()) }
+    val setup = CardSetupSession.newForModel(setupPin, null, CardInitPinKind.EXISTING, CardModel.SATOCHIP_V0_16)
     try {
-        check(phoneOnly.wordCount() == 24u)
-        phoneOnly.regenerateMixed()
-        check(phoneOnly.wordCount() == 24u)
-        for (count in intArrayOf(12, 24)) {
-            try {
-                phoneOnly.regenerate(count.toUInt())
-                error("0.16 accepted the legacy generation entry")
-            } catch (_: CardInitException.InvalidState) { }
-        }
-    } finally { phoneOnly.cancel(); phoneOnly.close() }
+        try {
+            setup.generateMnemonic()
+            error("unready setup generated mnemonic")
+        } catch (_: CardInitException.NotReady) { }
+        setup.cancel()
+        try {
+            setup.generateMnemonic()
+            error("cancelled setup generated mnemonic")
+        } catch (_: CardInitException.InvalidState) { }
+    } finally {
+        setup.close()
+        setupPin.close()
+    }
     println("PASS: card FFI error mapping, PIN bounds, first-use SELECT-only rejection, cancelled PIN closure")
 }

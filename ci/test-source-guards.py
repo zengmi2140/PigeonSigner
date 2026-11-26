@@ -41,12 +41,12 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
 
     check("unmodified tree passes", {})
 
-    entropy = "crates/oms-signer-seed/src/entropy.rs"
-    denied = "getrandom outside oms-signer-satochip, the seed entropy entry point and the keycard random source"
+    entropy = "crates/oms-card-provisioning/src/entropy.rs"
+    denied = "getrandom outside oms-signer-satochip, the provisioning entropy entry point and the keycard random source"
     check("approved entropy file", {entropy: "use getrandom;\n"})
-    check("seed sibling rejected", {"crates/oms-signer-seed/src/unapproved_random.rs": "use getrandom;\n"}, denied)
+    check("provisioning sibling rejected", {"crates/oms-card-provisioning/src/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("same filename in core rejected", {"crates/oms-core/src/entropy.rs": "use getrandom;\n"}, denied)
-    check("seed tests rejected", {"crates/oms-signer-seed/tests/unapproved_random.rs": "use getrandom;\n"}, denied)
+    check("provisioning tests rejected", {"crates/oms-card-provisioning/tests/unapproved_random.rs": "use getrandom;\n"}, denied)
     check("rand rejected even in entropy", {entropy: "use rand::random;\n"}, "unapproved random number source")
     keycard_random = "crates/oms-signer-keycard/src/random.rs"
     check("keycard random source allowed", {keycard_random: "use getrandom;\n"})
@@ -76,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
         {"crates/oms-signer-keycard/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'},
         "test mnemonic outside oms-signer-seed-testing",
     )
-    secret = "crates/oms-signer-seed/src/secret.rs"
+    secret = "crates/oms-card-provisioning/src/secret.rs"
     redacted = 'const REDACTED: &str = "<redacted>";\n'
     derive_denied = "derives Clone/Copy/Debug on a secret type"
     keycard_secret = "crates/oms-signer-keycard/src/secret.rs"
@@ -99,28 +99,28 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("multiline clone impl in secret rejected", {secret: redacted + "impl Clone\n    for Probe {}\n"}, display_denied)
     check("secret without redacted rejected", {secret: "pub struct Probe { value: Vec<u8> }\n"}, "has no redacted Debug output")
     label = '"PigeonSigner/bip39-entropy/phone+card/v1"'
-    label_denied = "card entropy domain label outside seed entropy or secret"
-    construction_denied = "direct ExternalEntropy construction outside seed entropy or secret"
+    label_denied = "card entropy domain label outside provisioning entropy or secret"
+    construction_denied = "direct ExternalEntropy construction outside provisioning entropy or secret"
     check("card entropy label allowed in entropy", {entropy: f"const LABEL: &str = {label};\n"})
     check("card entropy label allowed in secret", {secret: f'const LABEL: &str = {label};\nconst REDACTED: &str = "<redacted>";\n'})
-    check("card entropy label rejected in seed sibling", {"crates/oms-signer-seed/src/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
-    check("card entropy label rejected in tests", {"crates/oms-signer-seed/tests/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
+    check("card entropy label rejected in provisioning sibling", {"crates/oms-card-provisioning/src/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
+    check("card entropy label rejected in tests", {"crates/oms-card-provisioning/tests/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
     check("card entropy label rejected in core", {"crates/oms-core/src/other.rs": f"const LABEL: &str = {label};\n"}, label_denied)
     check("external entropy tuple allowed in entropy", {entropy: "let value = ExternalEntropy(bytes);\n"})
     check("external entropy tuple allowed in secret", {secret: 'struct ExternalEntropy(Bytes);\nconst REDACTED: &str = "<redacted>";\n'})
     check("external entropy factory call allowed in ffi", {"crates/oms-ffi/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"})
-    factory_denied = "ExternalEntropy factory outside ffi or seed entropy tests"
-    check("external entropy factory call allowed in seed generation tests", {"crates/oms-signer-seed/src/generation_tests.rs": "let value = ExternalEntropy::new(bytes);\n"})
-    check("external entropy factory rejected in seed sibling", {"crates/oms-signer-seed/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
+    factory_denied = "ExternalEntropy factory outside ffi or provisioning entropy tests"
+    check("external entropy factory call allowed in provisioning generation tests", {"crates/oms-card-provisioning/src/generation_tests.rs": "let value = ExternalEntropy::new(bytes);\n"})
+    check("external entropy factory rejected in provisioning sibling", {"crates/oms-card-provisioning/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
     check("external entropy factory rejected in core", {"crates/oms-core/src/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
-    check("external entropy factory rejected in other tests", {"crates/oms-signer-seed/tests/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
+    check("external entropy factory rejected in other tests", {"crates/oms-card-provisioning/tests/entropy_probe.rs": "let value = ExternalEntropy::new(bytes);\n"}, factory_denied)
     check("external entropy tuple rejected in ffi", {"crates/oms-ffi/src/entropy_probe.rs": "let value = ExternalEntropy(bytes);\n"}, construction_denied)
     check("external entropy literal rejected in core", {"crates/oms-core/src/entropy_probe.rs": "let value = ExternalEntropy { bytes };\n"}, construction_denied)
-    check("external entropy constructor rejected in seed tests", {"crates/oms-signer-seed/tests/entropy_probe.rs": "let value = ExternalEntropy(bytes);\n"}, construction_denied)
+    check("external entropy constructor rejected in provisioning tests", {"crates/oms-card-provisioning/tests/entropy_probe.rs": "let value = ExternalEntropy(bytes);\n"}, construction_denied)
     check("card seed transfer in ffi allowed", {"crates/oms-ffi/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"})
     check("card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { v.into_card_initialization_seed(); }\n"}, "card initialization seed transfer outside oms-ffi")
     check("qualified card seed transfer in core rejected", {"crates/oms-core/src/seed_transfer_probe.rs": "fn check(v: T) { T::into_card_initialization_seed(v); }\n"}, "card initialization seed transfer outside oms-ffi")
-    check("card seed transfer reference in seed rejected", {"crates/oms-signer-seed/src/seed_transfer_probe.rs": "let callback = T::into_card_initialization_seed;\n"}, "card initialization seed transfer outside oms-ffi")
+    check("card seed transfer reference in provisioning rejected", {"crates/oms-card-provisioning/src/seed_transfer_probe.rs": "let callback = T::into_card_initialization_seed;\n"}, "card initialization seed transfer outside oms-ffi")
 
     mnemonic_denied = "test mnemonic outside oms-signer-seed-testing"
     fault_denied = "fault injection outside oms-signer-seed-testing"
@@ -133,14 +133,14 @@ with tempfile.TemporaryDirectory(prefix="pigeon-source-guards-") as temp:
     check("test mnemonic allowed in oms-cli src", {"crates/oms-cli/src/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
     check("test mnemonic allowed in crate tests", {"crates/oms-core/tests/mnemonic_probe.rs": 'const WORD: &str = "abandon";\n'})
     check(
-        "software Signer impl in oms-signer-seed rejected",
-        {"crates/oms-signer-seed/src/signer_probe.rs": "impl Signer for Probe {}\n"},
-        "software Signer or SeedSigner in oms-signer-seed",
+        "software Signer impl in oms-card-provisioning rejected",
+        {"crates/oms-card-provisioning/src/signer_probe.rs": "impl Signer for Probe {}\n"},
+        "software Signer or SeedSigner in oms-card-provisioning",
     )
     check(
-        "SeedSigner in oms-signer-seed rejected",
-        {"crates/oms-signer-seed/src/signer_probe.rs": "pub struct SeedSigner;\n"},
-        "software Signer or SeedSigner in oms-signer-seed",
+        "SeedSigner in oms-card-provisioning rejected",
+        {"crates/oms-card-provisioning/src/signer_probe.rs": "pub struct SeedSigner;\n"},
+        "software Signer or SeedSigner in oms-card-provisioning",
     )
     check(
         "SeedEntry in oms-ffi rejected",

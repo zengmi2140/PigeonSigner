@@ -10,12 +10,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use oms_card_provisioning::ExternalEntropy;
 use oms_signer_api::CardChannel as _;
 use oms_signer_keycard::{
     BIP39_SEED_LEN, CardPin, CardTrust, ExpectedWalletAccount, KeycardError, PendingWallet,
     TrustAnchors, WalletSetupStatus, authorize, verify_wallet,
 };
-use oms_signer_seed::ExternalEntropy;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::{CardChannelAdapter, CardEntropyHandle, CardInitError, CardInitMaterial};

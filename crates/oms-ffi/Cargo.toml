@@ -18,7 +18,7 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 oms-core.workspace = true
 oms-signer-api.workspace = true
-oms-signer-seed.workspace = true
+oms-card-provisioning.workspace = true
 oms-signer-satochip.workspace = true
 oms-signer-keycard.workspace = true
 uniffi.workspace = true

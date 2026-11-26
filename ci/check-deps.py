@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 ALL = "*"
-BITCOIN_USERS = {"oms-core", "oms-signer-seed", "oms-signer-satochip", "oms-signer-seed-testing", "oms-cli"}
+PROVISIONING = "oms-card-provisioning"
+BITCOIN_USERS = {"oms-core", PROVISIONING, "oms-signer-satochip", "oms-signer-seed-testing", "oms-cli"}
 KEYCARD = "oms-signer-keycard"
 
 # crate -> (packages allowed as a normal/build dependency, allowed as a dev-dependency anywhere)
@@ -24,7 +25,7 @@ WHITELIST = {
     "hmac": ({"oms-signer-satochip"}, False),
     "sha1": ({"oms-signer-satochip"}, False),
     "sha2": ({"oms-signer-satochip", KEYCARD}, False),
-    "getrandom": ({"oms-signer-satochip", "oms-signer-seed", KEYCARD}, False),
+    "getrandom": ({"oms-signer-satochip", PROVISIONING, KEYCARD}, False),
     "ccm": ({KEYCARD}, False),
     "hkdf": ({KEYCARD}, False),
     "pcsc": ({"oms-pcsc"}, False),
@@ -51,10 +52,12 @@ def internal_allowed(pkg, dep, kind):
         return dep == "oms-signer-api"
     if is_backend(pkg) or pkg == "oms-pcsc":
         return dep == "oms-signer-api"
+    if pkg == PROVISIONING:
+        return dep == "oms-signer-api"
     if pkg == TESTING:
-        return dep in ("oms-signer-api", "oms-signer-seed")
+        return dep in ("oms-signer-api", PROVISIONING)
     if pkg == "oms-ffi":
-        return dep in ("oms-core", "oms-signer-api") or is_backend(dep)
+        return dep in ("oms-core", "oms-signer-api", PROVISIONING) or is_backend(dep)
     if pkg == "oms-cli":
         return True
     return False

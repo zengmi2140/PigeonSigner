@@ -63,7 +63,7 @@ private class LegacyAppletStatusChannel : CardChannel {
     override fun close() { closed = true }
 }
 
-private class V016Setup(private val scenario: Int) : CardSetupPort {
+private class V016Setup(private val test: Instrumentation, private val scenario: Int) : CardSetupPort {
     var availability = when (scenario) {
         2, 6 -> CardRandomAvailability.COLLECTED
         3 -> CardRandomAvailability.DISABLED
@@ -73,9 +73,9 @@ private class V016Setup(private val scenario: Int) : CardSetupPort {
     var fetches = 0
     override fun hasSessionPin() = true
     override fun discardGeneration() = Unit
-    // The device UI substitute deliberately uses phone-only Rust generation.
-    // Protocol and entropy provenance are checked by the fixed Applet simulator.
-    override fun generateMnemonic(): CardInitGenerationPort = org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
+    // The device UI substitute uses the public 24-word fixture vector; protocol and
+    // entropy provenance are checked by the fixed Applet simulator.
+    override fun generateMnemonic(): CardInitGenerationPort = PublicUiGeneration(test, 24)
     override fun fetchCardRandom(channel: CardChannel): CardInitStep {
         channel.close(); fetches++
         return if (availability == CardRandomAvailability.COLLECTED) CardInitStep.COMPLETED else CardInitStep.AWAITING_RISK_CONFIRMATION
@@ -113,7 +113,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     val ui = UiActions(test)
     val host = activity.session
     ui.await { host.state.value.page == HostPage.CARD_INIT }
-    val setup = V016Setup(scenario)
+    val setup = V016Setup(test, scenario)
     val ports = host.cardInit.javaClass.getDeclaredField("ports").apply { isAccessible = true }
     ports.set(host.cardInit, V016Ports(setup))
     ui.click("贴卡识别")

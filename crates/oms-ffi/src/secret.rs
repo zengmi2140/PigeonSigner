@@ -1,7 +1,7 @@
 //! Secret-bearing handles. No secret content is readable or printable through FFI.
 use crate::backend::CardBackend;
+use oms_card_provisioning::{ExternalEntropy, GeneratedMnemonic, SeedImport};
 use oms_core::{CurrentWallet, SessionTxGuard};
-use oms_signer_seed::{ExternalEntropy, GeneratedMnemonic, SeedImport};
 use std::{
     fmt,
     sync::{Arc, Mutex, Weak, atomic::AtomicBool},
@@ -116,8 +116,6 @@ pub struct CardInitGeneration {
 
 #[derive(PartialEq, Eq)]
 pub(crate) enum GenerationMode {
-    /// Phone randomness only, with the word count the caller asks for.
-    PhoneOnly,
     /// Phone randomness only, fixed at 24 words after an explicit fallback.
     PhoneOnlyFixed24,
     /// Phone and card randomness mixed, fixed at 24 words.

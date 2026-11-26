@@ -333,18 +333,18 @@ fn backup_entry_completes_with_the_external_expected_account() {
 
 #[test]
 fn generated_entry_requires_full_reentry_and_a_confirmed_new_pin() {
-    let generation = CardInitGeneration::new(12).expect("generation");
-    assert_eq!(generation.word_count(), Ok(12));
+    let generation = CardInitGeneration::new_from_setup(None).expect("generation");
+    assert_eq!(generation.word_count(), Ok(24));
     assert_eq!(
         generation
             .finish_without_passphrase(AppNetwork::Signet, 0)
             .err(),
         Some(CardInitError::BackupNotVerified)
     );
-    let words: Vec<u16> = (0..12)
+    let words: Vec<u16> = (0..24)
         .map(|position| generation.word_at(position).expect("word"))
         .collect();
-    assert_eq!(generation.word_at(12), Err(CardInitError::InvalidPosition));
+    assert_eq!(generation.word_at(24), Err(CardInitError::InvalidPosition));
     for (position, word) in words.iter().enumerate() {
         let entered = if position == 4 {
             (word + 1) % 2048
@@ -798,7 +798,7 @@ fn production_session_rejects_a_bad_card_before_any_pin_and_closes_it() {
 
 #[test]
 fn initialization_handles_are_redacted_and_cancel_erases() {
-    let generation = CardInitGeneration::new(24).expect("generation");
+    let generation = CardInitGeneration::new_from_setup(None).expect("generation");
     assert_eq!(format!("{generation:?}"), "<redacted>");
     generation.cancel();
     assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
@@ -828,9 +828,10 @@ fn initialization_handles_are_redacted_and_cancel_erases() {
 
 #[test]
 fn entries_reject_invalid_counts_accounts_and_checksums() {
+    let invalid_entry = CardInitBackupEntry::new();
     assert_eq!(
-        CardInitGeneration::new(18).err(),
-        Some(CardInitError::InvalidWordCount)
+        invalid_entry.begin_words(18),
+        Err(CardInitError::InvalidWordCount)
     );
     let entry = CardInitBackupEntry::new();
     for _ in 0..12 {

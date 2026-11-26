@@ -321,7 +321,6 @@ private class WalletTestPorts(
 ) : CardInitPorts {
     var entropyFetches = 0
     var mixedGenerations = 0
-    override fun generate(wordCount: Int): CardInitGenerationPort = error("not used")
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort {
         entropyFetches++
         return onEntropy?.invoke() ?: error("not used")
@@ -342,7 +341,6 @@ private class EntropyTestHandle : CardEntropyPort {
 
 private class EntropyTestGeneration : CardInitGenerationPort {
     var closed = false
-    override fun regenerate(wordCount: Int) = Unit
     override fun wordAt(position: Int) = position
     override fun setVerificationWord(position: Int, index: Int) = Unit
     override fun resetVerification() = Unit

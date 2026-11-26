@@ -1,5 +1,5 @@
+use oms_card_provisioning::{ImportError, SeedError};
 use oms_core::{Chain, Network, WalletError};
-use oms_signer_seed::{ImportError, SeedError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum AccountType {

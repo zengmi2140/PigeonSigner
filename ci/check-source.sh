@@ -41,29 +41,29 @@ if found '\brand::|thread_rng|rand::random|\bOsRng\b|\brand_core\b' $rand_dirs; 
     fail "unapproved random number source outside oms-signer-satochip"
 fi
 # shellcheck disable=SC2086
-if found '\bgetrandom\b' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-keycard/src/random.rs' $rand_dirs; then
-    fail "getrandom outside oms-signer-satochip, the seed entropy entry point and the keycard random source"
+if found '\bgetrandom\b' --glob '!crates/oms-card-provisioning/src/entropy.rs' --glob '!crates/oms-signer-keycard/src/random.rs' $rand_dirs; then
+    fail "getrandom outside oms-signer-satochip, the provisioning entropy entry point and the keycard random source"
 fi
 
 # The public factory transfers ownership; only these modules define the raw secret.
 entropy_guard_dirs=$(ls -d crates/*/src crates/*/tests 2>/dev/null || true)
 # shellcheck disable=SC2086
-if found 'PigeonSigner/bip39-entropy/phone\+card/v1' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-seed/src/secret.rs' $entropy_guard_dirs; then
-    fail "card entropy domain label outside seed entropy or secret"
+if found 'PigeonSigner/bip39-entropy/phone\+card/v1' --glob '!crates/oms-card-provisioning/src/entropy.rs' --glob '!crates/oms-card-provisioning/src/secret.rs' $entropy_guard_dirs; then
+    fail "card entropy domain label outside provisioning entropy or secret"
 fi
 # shellcheck disable=SC2086
-if found '\bExternalEntropy\s*(\(|\{)' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-seed/src/secret.rs' $entropy_guard_dirs; then
-    fail "direct ExternalEntropy construction outside seed entropy or secret"
+if found '\bExternalEntropy\s*(\(|\{)' --glob '!crates/oms-card-provisioning/src/entropy.rs' --glob '!crates/oms-card-provisioning/src/secret.rs' $entropy_guard_dirs; then
+    fail "direct ExternalEntropy construction outside provisioning entropy or secret"
 fi
 # shellcheck disable=SC2086
-if found '\bExternalEntropy\s*::\s*new\b' --glob '!crates/oms-ffi/**' --glob '!crates/oms-signer-seed/src/entropy.rs' --glob '!crates/oms-signer-seed/src/secret.rs' --glob '!crates/oms-signer-seed/src/generation_tests.rs' $entropy_guard_dirs; then
-    fail "ExternalEntropy factory outside ffi or seed entropy tests"
+if found '\bExternalEntropy\s*::\s*new\b' --glob '!crates/oms-ffi/**' --glob '!crates/oms-card-provisioning/src/entropy.rs' --glob '!crates/oms-card-provisioning/src/secret.rs' --glob '!crates/oms-card-provisioning/src/generation_tests.rs' $entropy_guard_dirs; then
+    fail "ExternalEntropy factory outside ffi or provisioning entropy tests"
 fi
 
 # Card initialization seed bytes may pass only to the Rust FFI assembly layer.
 seed_transfer_dirs=$(ls -d crates/*/src | grep -v '^crates/oms-ffi/')
 # shellcheck disable=SC2086
-if found '\binto_card_initialization_seed\b' --glob '!crates/oms-signer-seed/src/generation.rs' $seed_transfer_dirs; then
+if found '\binto_card_initialization_seed\b' --glob '!crates/oms-card-provisioning/src/generation.rs' $seed_transfer_dirs; then
     fail "card initialization seed transfer outside oms-ffi"
 fi
 
@@ -108,8 +108,8 @@ if [ -d app-android/src/main/java ]; then
 fi
 
 # 7. Route A pure hardware-card invariant: no software Signer or SeedQR in product code.
-if found 'impl\s+Signer\s+for|\bSeedSigner\b' crates/oms-signer-seed/src; then
-    fail "software Signer or SeedSigner in oms-signer-seed"
+if found 'impl\s+Signer\s+for|\bSeedSigner\b' crates/oms-card-provisioning/src; then
+    fail "software Signer or SeedSigner in oms-card-provisioning"
 fi
 if found '\bSeedEntry\b|\bSeedSigner\b|SessionBackend::Seed' crates/oms-ffi/src; then
     fail "removed seed-signing FFI surface in oms-ffi"

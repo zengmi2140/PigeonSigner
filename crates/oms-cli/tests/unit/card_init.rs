@@ -769,10 +769,10 @@ fn simulator_v016_ffi_random_retry_preserves_pin_only_after_transport_loss() {
         );
         let handle = setup.take_card_entropy().unwrap();
         assert!(setup.take_card_entropy().is_err());
-        let generator = CardInitGeneration::new_mixed(Some(handle.clone())).unwrap();
+        let generator = oms_ffi::CardInitGeneration::new_mixed(handle.clone()).unwrap();
         setup.cancel();
         assert_eq!(generator.word_at(0), Err(CardInitError::Ended));
-        assert!(CardInitGeneration::new_mixed(Some(handle)).is_err());
+        assert!(oms_ffi::CardInitGeneration::new_mixed(handle).is_err());
     }
 }
 
@@ -824,7 +824,7 @@ fn simulator_v016_ffi_fallback_requires_confirmation_and_import_discards_entropy
         .unwrap();
     let handle = setup.take_card_entropy().unwrap();
     setup.finish_setup_for_import().unwrap();
-    assert!(CardInitGeneration::new_mixed(Some(handle)).is_err());
+    assert!(oms_ffi::CardInitGeneration::new_mixed(handle).is_err());
 }
 
 #[test]
@@ -972,9 +972,7 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
         .unwrap();
     let mut console = ScriptedConsole::new(&[b"123456"], &["retry", "", "retry", ""]);
     let mut cards = ResetCards { simulator, taps: 2 };
-    let handle = choose_entropy(&mut console, &mut cards, &setup, CardModel::SatochipV0_16)
-        .unwrap()
-        .unwrap();
+    choose_entropy(&mut console, &mut cards, &setup, CardModel::SatochipV0_16).unwrap();
     assert_eq!(cards.taps, 4);
     assert!(console.hidden.is_empty());
     assert_eq!(
@@ -985,7 +983,7 @@ fn simulator_v016_cli_random_retry_survives_a_missing_card_without_reentering_pi
             .count(),
         1
     );
-    let generation = CardInitGeneration::new_mixed(Some(handle)).unwrap();
+    let generation = setup.generate_mnemonic().unwrap();
     setup.cancel();
     assert_eq!(generation.word_at(0), Err(CardInitError::Ended));
 }

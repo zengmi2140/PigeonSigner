@@ -19,7 +19,7 @@ oms-pcsc = { path = "crates/oms-pcsc" }
 oms-signer-satochip = { path = "crates/oms-signer-satochip" }
 oms-signer-keycard = { path = "crates/oms-signer-keycard" }
 oms-signer-api = { path = "crates/oms-signer-api" }
-oms-signer-seed = { path = "crates/oms-signer-seed" }
+oms-card-provisioning = { path = "crates/oms-card-provisioning" }
 oms-signer-seed-testing = { path = "crates/oms-signer-seed-testing" }
 
 # Whitelisted in docs/03 section 6.1; approvals follow docs/05 section 2.1 and are

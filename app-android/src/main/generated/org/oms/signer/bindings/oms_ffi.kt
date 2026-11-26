@@ -984,8 +984,6 @@ external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_with_passp
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_without_passphrase(
 ): Int
-external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate(
-): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed(
 ): Int
 external fun uniffi_oms_ffi_checksum_method_cardinitgeneration_reset_verification(
@@ -1177,8 +1175,6 @@ external fun uniffi_oms_ffi_checksum_constructor_qrsession_new_policy(
 external fun uniffi_oms_ffi_checksum_constructor_qrsession_new_universal(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new(
-): Int
-external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new(
 ): Int
 external fun uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_mixed(
 ): Int
@@ -1535,9 +1531,7 @@ external fun uniffi_oms_ffi_fn_clone_cardinitgeneration(`handle`: Long,uniffi_ou
 ): Long
 external fun uniffi_oms_ffi_fn_free_cardinitgeneration(`handle`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
-external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new(`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
-): Long
-external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_mixed(`entropy`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+external fun uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_mixed(`entropy`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_cancel(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
@@ -1545,8 +1539,6 @@ external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish_with_passphrase(
 ): Long
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_finish_without_passphrase(`ptr`: Long,`network`: RustBuffer.ByValue,`account`: Int,uniffi_out_err: UniffiRustCallStatus,
 ): Long
-external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(`ptr`: Long,`wordCount`: Int,uniffi_out_err: UniffiRustCallStatus,
-): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate_mixed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
 ): Unit
 external fun uniffi_oms_ffi_fn_method_cardinitgeneration_reset_verification(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus,
@@ -2249,9 +2241,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_finish_without_passphrase() != 30464) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate() != 37229) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if (lib.uniffi_oms_ffi_checksum_method_cardinitgeneration_regenerate_mixed() != 34963) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2540,10 +2529,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if (lib.uniffi_oms_ffi_checksum_constructor_cardinitbackupentry_new() != 37024) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new() != 9296) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_mixed() != 21361) {
+    if (lib.uniffi_oms_ffi_checksum_constructor_cardinitgeneration_new_mixed() != 58539) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oms_ffi_checksum_constructor_cardsetupsession_new_for_model() != 26828) {
@@ -4595,8 +4581,6 @@ public interface CardInitGenerationInterface {
 
     fun `finishWithoutPassphrase`(`network`: AppNetwork, `account`: kotlin.UInt): CardInitMaterial
 
-    fun `regenerate`(`wordCount`: kotlin.UInt)
-
     /**
      * Draws a fresh 24-word mnemonic in phone-only fallback mode; mixed card entropy is single-use.
      */
@@ -4642,14 +4626,6 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
         this.handle = 0
         this.cleanable = null
     }
-    constructor(`wordCount`: kotlin.UInt) :
-        this(UniffiWithHandle,
-    uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_constructor_cardinitgeneration_new(
-
-        FfiConverterUInt.lower(`wordCount`),_status)
-}
-    )
 
     protected val handle: Long
     protected val cleanable: UniffiCleaner.Cleanable?
@@ -4763,19 +4739,6 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
 
 
 
-    @Throws(CardInitException::class)override fun `regenerate`(`wordCount`: kotlin.UInt)
-        =
-    callWithHandle {
-    uniffiRustCallWithError(CardInitException) { _status ->
-    UniffiLib.uniffi_oms_ffi_fn_method_cardinitgeneration_regenerate(
-        it,
-        FfiConverterUInt.lower(`wordCount`),_status)
-}
-    }
-
-
-
-
     /**
      * Draws a fresh 24-word mnemonic in phone-only fallback mode; mixed card entropy is single-use.
      */
@@ -4867,17 +4830,17 @@ open class CardInitGeneration: Disposable, AutoCloseable, CardInitGenerationInte
     companion object {
 
     /**
-     * Mixed generation: 24 words from phone randomness and one card challenge.
+     * Mixed generation: 24 words from phone randomness and one required card challenge.
      *
-     * `Some` is the Satochip 0.16 and Keycard 4.0 path. `None` keeps the 0.16 phone-only
-     * mode the user explicitly confirmed after a card that could not supply randomness.
+     * Used by the Keycard 4.0 flow after `fetch_keycard_card_entropy`. A failure or missing
+     * card randomness must retry the tap instead of falling back to phone-only generation.
      */
-    @Throws(CardInitException::class) fun `newMixed`(`entropy`: CardEntropyHandle?): CardInitGeneration {
+    @Throws(CardInitException::class) fun `newMixed`(`entropy`: CardEntropyHandle): CardInitGeneration {
             return FfiConverterTypeCardInitGeneration.lift(
     uniffiRustCallWithError(CardInitException) { _status ->
     UniffiLib.uniffi_oms_ffi_fn_constructor_cardinitgeneration_new_mixed(
 
-        FfiConverterOptionalTypeCardEntropyHandle.lower(`entropy`),_status)
+        FfiConverterTypeCardEntropyHandle.lower(`entropy`),_status)
 }
     )
     }
@@ -17060,38 +17023,6 @@ public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteA
         } else {
             buf.put(1)
             FfiConverterByteArray.write(value, buf)
-        }
-    }
-}
-
-
-
-
-/**
- * @suppress
- */
-public object FfiConverterOptionalTypeCardEntropyHandle: FfiConverterRustBuffer<CardEntropyHandle?> {
-    override fun read(buf: ByteBuffer): CardEntropyHandle? {
-        if (buf.get().toInt() == 0) {
-            return null
-        }
-        return FfiConverterTypeCardEntropyHandle.read(buf)
-    }
-
-    override fun allocationSize(value: CardEntropyHandle?): ULong {
-        if (value == null) {
-            return 1UL
-        } else {
-            return 1UL + FfiConverterTypeCardEntropyHandle.allocationSize(value)
-        }
-    }
-
-    override fun write(value: CardEntropyHandle?, buf: ByteBuffer) {
-        if (value == null) {
-            buf.put(0)
-        } else {
-            buf.put(1)
-            FfiConverterTypeCardEntropyHandle.write(value, buf)
         }
     }
 }

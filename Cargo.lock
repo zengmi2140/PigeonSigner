@@ -611,6 +611,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oms-card-provisioning"
+version = "0.1.0"
+dependencies = [
+ "bip39",
+ "bitcoin",
+ "getrandom",
+ "hex",
+ "oms-signer-api",
+ "serde_json",
+ "thiserror",
+ "zeroize",
+]
+
+[[package]]
 name = "oms-cli"
 version = "0.1.0"
 dependencies = [
@@ -618,13 +632,13 @@ dependencies = [
  "bitcoin",
  "clap",
  "hex",
+ "oms-card-provisioning",
  "oms-core",
  "oms-ffi",
  "oms-pcsc",
  "oms-signer-api",
  "oms-signer-keycard",
  "oms-signer-satochip",
- "oms-signer-seed",
  "oms-signer-seed-testing",
  "serde_json",
  "zeroize",
@@ -647,11 +661,11 @@ dependencies = [
 name = "oms-ffi"
 version = "0.1.0"
 dependencies = [
+ "oms-card-provisioning",
  "oms-core",
  "oms-signer-api",
  "oms-signer-keycard",
  "oms-signer-satochip",
- "oms-signer-seed",
  "oms-signer-seed-testing",
  "serde_json",
  "uniffi",
@@ -712,28 +726,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "oms-signer-seed"
-version = "0.1.0"
-dependencies = [
- "bip39",
- "bitcoin",
- "getrandom",
- "hex",
- "oms-signer-api",
- "serde_json",
- "thiserror",
- "zeroize",
-]
-
-[[package]]
 name = "oms-signer-seed-testing"
 version = "0.1.0"
 dependencies = [
  "bip39",
  "bitcoin",
  "hex",
+ "oms-card-provisioning",
  "oms-signer-api",
- "oms-signer-seed",
  "serde_json",
  "zeroize",
 ]

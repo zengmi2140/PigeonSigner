@@ -85,7 +85,6 @@
   "remaining_vectors": [
     "Specter pMofN reconstruction",
     "Base43 from the same PSBT bytes",
-    "UR crypto-account and text xpub export",
-    "Standard SeedQR, binary CompactSeedQR and mnemonic-text public fixtures"
+    "UR crypto-account and text xpub export"
   ]
 }

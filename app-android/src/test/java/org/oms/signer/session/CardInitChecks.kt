@@ -58,7 +58,6 @@ private open class Handle : AutoCloseable {
 }
 
 private class FakeGeneration(var count: Int, private val expectedNetwork: AppNetwork) : Handle(), CardInitGenerationPort {
-    var regenerations = 0
     var verificationResets = 0
     var words = wordsFor(count, 0)
     val entered = IntArray(24) { -1 }
@@ -66,12 +65,6 @@ private class FakeGeneration(var count: Int, private val expectedNetwork: AppNet
     var material: FakeMaterial? = null
     /** Test probe: makes the material handed to the completion callback fail account(). */
     var materialAccountFailure: Exception? = null
-    override fun regenerate(wordCount: Int) {
-        regenerations++
-        count = wordCount
-        words = wordsFor(wordCount, regenerations)
-        entered.fill(-1)
-    }
     override fun wordAt(position: Int) = words[position]
     override fun setVerificationWord(position: Int, index: Int) { entered[position] = index }
     override fun resetVerification() {
@@ -328,10 +321,6 @@ private class FakePorts(private val network: AppNetwork = AppNetwork.SIGNET) : C
             it.generator = { generateV016(it.availability != CardRandomAvailability.COLLECTED) }
             setups += it
         }
-    }
-    override fun generate(wordCount: Int): CardInitGenerationPort {
-        generateFailure?.let { throw it }
-        return FakeGeneration(wordCount, network).also { generations += it }
     }
     var mixedGenerations = 0
     override fun fetchCardEntropy(channel: CardChannel): CardEntropyPort {
@@ -800,13 +789,34 @@ private fun rustPorts(words: List<String>) {
         override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: CardModel): CardSetupPort = FakeSetup().apply {
             availability = CardRandomAvailability.COLLECTED
             generator = {
-                val real = FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
-                object : CardInitGenerationPort by real {
+                // 24-word fixture vector; real FFI derives the material via backupEntry().
+                val fixture24 = intArrayOf(
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 102,
+                )
+                val entered = IntArray(24) { -1 }
+                object : CardInitGenerationPort {
+                    override fun wordAt(position: Int) = fixture24[position]
+                    override fun setVerificationWord(position: Int, index: Int) { entered[position] = index }
+                    override fun resetVerification() { entered.fill(-1) }
+                    override fun verifyBackup() {
+                        val ok = (0 until 24).all { entered[it] == fixture24[it] }
+                        entered.fill(-1)
+                        if (!ok) throw CardInitException.BackupMismatch()
+                    }
+                    private fun wrapMaterial(material: CardInitMaterialPort) = object : CardInitMaterialPort by material {
+                        override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort =
+                            if (setup is FakeSetup) FakeSession() else material.beginWithSetup(setup)
+                    }
                     override fun finishWithoutPassphrase(network: AppNetwork, account: UInt): CardInitMaterialPort {
-                        val material = real.finishWithoutPassphrase(network, account)
-                        return object : CardInitMaterialPort by material {
-                            override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort =
-                                if (setup is FakeSetup) FakeSession() else material.beginWithSetup(setup)
+                        val entry = FfiCardInitPorts().backupEntry()
+                        return try {
+                            entry.beginWords(24)
+                            for (index in fixture24) entry.pushWord(index)
+                            entry.finishWords()
+                            wrapMaterial(entry.chooseEmptyPassphrase(network, account))
+                        } finally {
+                            entry.close()
                         }
                     }
                     override fun finishWithPassphrase(
@@ -817,14 +827,18 @@ private fun rustPorts(words: List<String>) {
                         network: AppNetwork,
                         account: UInt,
                     ): CardInitMaterialPort {
-                        val material = real.finishWithPassphrase(
-                            passphrase, passphraseRevision, confirmation, confirmationRevision, network, account,
-                        )
-                        return object : CardInitMaterialPort by material {
-                            override fun beginWithSetup(setup: CardSetupPort): CardInitSessionPort =
-                                if (setup is FakeSetup) FakeSession() else material.beginWithSetup(setup)
+                        val entry = FfiCardInitPorts().backupEntry()
+                        return try {
+                            entry.beginWords(24)
+                            for (index in fixture24) entry.pushWord(index)
+                            entry.finishWords()
+                            wrapMaterial(entry.choosePassphraseInput(passphrase, passphraseRevision, network, account))
+                        } finally {
+                            entry.close()
                         }
                     }
+                    override fun cancel() = entered.fill(-1)
+                    override fun close() = entered.fill(-1)
                 }
             }
         }
@@ -873,6 +887,19 @@ private fun rustPorts(words: List<String>) {
     flow.skipPassphrase(); host.drain()
     check(flow.current.stage == CardInitStage.CONFIRM && flow.current.account?.masterFingerprint?.size == 4)
     flow.close().forEach(CardInitFlow::dispose)
+
+    // Verify narrowed FFI boundary: unready setup cannot call generateMnemonic() and cancelled setup rejects it.
+    val pinBytes = "123456".toByteArray()
+    val pin = try { PendingCardPin.newForModel(pinBytes, CardModel.SATOCHIP_V0_16) } finally { pinBytes.fill(0) }
+    val realSetup = org.oms.signer.bindings.CardSetupSession.newForModel(pin, null, CardInitPinKind.EXISTING, CardModel.SATOCHIP_V0_16)
+    try {
+        check(runCatching { realSetup.generateMnemonic() }.exceptionOrNull() is CardInitException.NotReady)
+        realSetup.cancel()
+        check(runCatching { realSetup.generateMnemonic() }.exceptionOrNull() is CardInitException.InvalidState)
+    } finally {
+        realSetup.close()
+        pin.close()
+    }
 }
 
 private fun sessionControllerEntry(words: List<String>) = runBlocking {

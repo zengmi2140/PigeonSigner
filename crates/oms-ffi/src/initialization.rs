@@ -11,16 +11,16 @@ use crate::{
     CardInitSession, CardModel, CardRandomAvailability, CardSetupSession, ImportStep,
     PendingCardPin,
 };
+use oms_card_provisioning::{
+    CardInitializationMaterial, ExpectedInitializationAccount, GenerationError, ImportError,
+    ImportStage, Passphrase, SeedError, SeedImport,
+};
 use oms_core::bip84_account_path;
 use oms_signer_api::CardChannel as SignerCardChannel;
 use oms_signer_satochip::{
     ExpectedCardAccount, InitializationCardState, InitializationError, InitializationIdentityProbe,
     InitializationPinKind, InitializationProgress, InitializationSession,
     InitializationTermination, SatochipError, SecretPin,
-};
-use oms_signer_seed::{
-    CardInitializationMaterial, ExpectedInitializationAccount, GenerationError, ImportError,
-    ImportStage, Passphrase, SeedError, SeedImport,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 use zeroize::Zeroizing;
@@ -929,9 +929,9 @@ impl CardSetupSession {
                         return Err(CardInitError::InvalidState);
                     }
                     let card = self.card.take_card_random()?;
-                    let handle = CardEntropyHandle::new(oms_signer_seed::ExternalEntropy::new(
-                        card.into_bytes(),
-                    ));
+                    let handle = CardEntropyHandle::new(
+                        oms_card_provisioning::ExternalEntropy::new(card.into_bytes()),
+                    );
                     state.handle = Some(handle.clone());
                     Some(handle)
                 }
@@ -941,7 +941,7 @@ impl CardSetupSession {
             state.generated = true;
             (entropy, state.round)
         };
-        let generator = crate::CardInitGeneration::new_mixed(entropy)?;
+        let generator = crate::CardInitGeneration::new_from_setup(entropy)?;
         let mut state = lock(&self.entropy)?;
         if state.ended || state.round != round {
             generator.cancel();
@@ -1031,8 +1031,9 @@ impl CardSetupSession {
             return Err(CardInitError::InvalidState);
         }
         let card = self.card.take_card_random()?;
-        let handle =
-            CardEntropyHandle::new(oms_signer_seed::ExternalEntropy::new(card.into_bytes()));
+        let handle = CardEntropyHandle::new(oms_card_provisioning::ExternalEntropy::new(
+            card.into_bytes(),
+        ));
         state.handle = Some(Arc::clone(&handle));
         Ok(handle)
     }

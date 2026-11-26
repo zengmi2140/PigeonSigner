@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 oms-signer-api.workspace = true
-oms-signer-seed.workspace = true
+oms-card-provisioning.workspace = true
 bip39.workspace = true
 bitcoin.workspace = true
 zeroize.workspace = true

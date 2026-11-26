@@ -3,7 +3,7 @@
   "sources": [
     {
       "path": "qr/psbt-cases.json",
-      "sha256": "cf8844216caab9027e46614be97ae3eb76e3a02d95cc9bb30c1121d4d4e7287f",
+      "sha256": "4b1005b917330c1f6536cf7a73bed69dab697494fc54dfa79b44d73b5c0a4049",
       "source_commit": "e92c4ea60d36dec8a2dec978bac1100e3dbe5892",
       "case_ids": [
         "test_base64_single_frame_singlsig",

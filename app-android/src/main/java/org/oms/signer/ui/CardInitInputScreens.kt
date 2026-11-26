@@ -1,6 +1,5 @@
 package org.oms.signer.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -43,12 +42,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.oms.signer.session.HostState
-import org.oms.signer.session.SessionController
 
 private val qwerty = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
-/** Word-entry controls shared by seed import and card initialization; the prefix stays in its owner. */
+/** Word-entry controls for card initialization backup entry and verification; the prefix stays in its owner. */
 internal class WordKeys(
     val position: Int,
     val prefixLength: Int,
@@ -122,7 +119,7 @@ internal class WordGridState(
     }
 }
 
-/** Public controls around the word grid, shared by both import entries. */
+/** Public controls around the word grid for card initialization backup entry. */
 internal class WordEntryControls(
     val target: Int,
     val entered: Int,
@@ -253,7 +250,7 @@ internal class WordEntryControls(
     }
 }
 
-/** Passphrase controls shared by card initialization. */
+/** Passphrase controls for card initialization. */
 internal class PassphraseKeys(
     val length: Int,
     val unicodeDigits: Int,

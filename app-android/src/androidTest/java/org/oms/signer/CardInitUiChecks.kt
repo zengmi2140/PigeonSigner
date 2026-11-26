@@ -63,9 +63,7 @@ private class SetupTestPort(private val test: Instrumentation) : CardSetupPort {
     override fun cardRandomAvailability() = checkNotNull(availability)
     override fun cardRandomFailure(): org.oms.signer.bindings.CardInitException? = null
     override fun generateMnemonic(): org.oms.signer.session.CardInitGenerationPort {
-        val inner: org.oms.signer.session.CardInitGenerationPort =
-            if (UiSnapshots.enabled) PublicUiGeneration(test, 24)
-            else org.oms.signer.session.FfiGeneration(org.oms.signer.bindings.CardInitGeneration.newMixed(null), ByteArray(0))
+        val inner: org.oms.signer.session.CardInitGenerationPort = PublicUiGeneration(test, 24)
         return object : org.oms.signer.session.CardInitGenerationPort by inner {
             override fun finishWithoutPassphrase(
                 network: org.oms.signer.bindings.AppNetwork,
@@ -108,14 +106,12 @@ private class TestPorts(private val test: Instrumentation) : CardInitPorts by Ff
             ) = wrapTestMaterial(inner.choosePassphraseInput(input, revision, network, account))
         }
     }
-    override fun generate(wordCount: Int): org.oms.signer.session.CardInitGenerationPort =
-        if (UiSnapshots.enabled) PublicUiGeneration(test, wordCount) else FfiCardInitPorts().generate(wordCount)
     override fun setupForModel(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel): CardSetupPort = SetupTestPort(test)
     override fun setupForModelWithExpected(pin: PendingCardPin, confirmation: PendingCardPin?, kind: CardInitPinKind, model: org.oms.signer.bindings.CardModel, expectedIdentity: ByteArray?): CardSetupPort = setupForModel(pin, confirmation, kind, model)
 }
 
 /** Existing A-024 public vectors, so visual screenshots never contain a newly generated backup. */
-private class PublicUiGeneration(test: Instrumentation, private var count: Int) : org.oms.signer.session.CardInitGenerationPort {
+internal class PublicUiGeneration(test: Instrumentation, private var count: Int) : org.oms.signer.session.CardInitGenerationPort {
     private val fixtures = java.util.HashMap<Int, IntArray>()
     private var verified = 0
     private val entered = IntArray(24) { -1 }
@@ -135,7 +131,6 @@ private class PublicUiGeneration(test: Instrumentation, private var count: Int) 
             }
         } finally { input.close() }
     }
-    override fun regenerate(wordCount: Int) { count = wordCount; resetVerification() }
     override fun wordAt(position: Int) = checkNotNull(fixtures[count]).getOrElse(position) { -1 }
     override fun setVerificationWord(position: Int, index: Int) {
         if (!allowWrong) check(index == wordAt(position))

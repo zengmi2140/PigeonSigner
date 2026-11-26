@@ -6,11 +6,10 @@ use std::sync::Arc;
 
 use bip39::Language;
 use oms_ffi::{
-    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardEntropyHandle,
-    CardInitAccount, CardInitBackupEntry, CardInitCardState, CardInitError, CardInitGeneration,
-    CardInitMaterial, CardInitOutcome, CardInitPinKind, CardInitSession, CardInitStep, CardModel,
-    CardRandomAvailability, CardSetupSession, PendingCardPin,
-    inspect_initialization_card_for_model,
+    AppNetwork, CardChannel, CardChannelAdapter, CardChannelError, CardInitAccount,
+    CardInitBackupEntry, CardInitCardState, CardInitError, CardInitMaterial, CardInitOutcome,
+    CardInitPinKind, CardInitSession, CardInitStep, CardModel, CardRandomAvailability,
+    CardSetupSession, PendingCardPin, inspect_initialization_card_for_model,
 };
 use oms_signer_api::ChannelError;
 use zeroize::Zeroizing;
@@ -112,16 +111,15 @@ pub(crate) fn run(
     }
     console
         .show("Card PIN is set and identity checked; no seed was sent. Prepare the backup next.");
-    let entropy = if options.generate {
-        choose_entropy(console, cards, &setup, options.profile)?
+    if options.generate {
+        choose_entropy(console, cards, &setup, options.profile)?;
     } else {
         setup
             .finish_setup_for_import()
             .map_err(|error| describe(&error))?;
-        None
-    };
+    }
     let material = if options.generate {
-        generate_backup(console, options, entropy)?
+        generate_backup(console, options, &setup)?
     } else {
         enter_backup(console, options)?
     };
@@ -167,7 +165,7 @@ fn choose_entropy(
     cards: &mut dyn CardSource,
     setup: &CardSetupSession,
     model: CardModel,
-) -> Result<Option<Arc<CardEntropyHandle>>, String> {
+) -> Result<(), String> {
     if setup.progress() == Ok(CardInitStep::Completed) {
         console.line("Present the same card, then press Enter to fetch fresh randomness")?;
         setup
@@ -181,10 +179,7 @@ fn choose_entropy(
             .map_err(|error| describe(&error))?;
         if availability == CardRandomAvailability::Collected {
             console.show("Entropy source: phone + card. Card randomness quality is not verified.");
-            return setup
-                .take_card_entropy()
-                .map(Some)
-                .map_err(|error| describe(&error));
+            return Ok(());
         }
         console.show(match availability {
             CardRandomAvailability::Disabled => {
@@ -211,7 +206,7 @@ fn choose_entropy(
                 .confirm_phone_only(true)
                 .map_err(|error| describe(&error))?;
             console.show("Entropy source: phone only.");
-            return Ok(None);
+            return Ok(());
         }
         if answer.trim() != "retry" || availability != CardRandomAvailability::Failed {
             return Err("cancelled; no seed was sent".to_owned());
@@ -255,9 +250,11 @@ fn choose_entropy(
 fn generate_backup(
     console: &mut dyn Console,
     options: &Options,
-    entropy: Option<Arc<CardEntropyHandle>>,
+    setup: &CardSetupSession,
 ) -> Result<Arc<CardInitMaterial>, String> {
-    let generator = CardInitGeneration::new_mixed(entropy).map_err(|error| describe(&error))?;
+    let generator = setup
+        .generate_mnemonic()
+        .map_err(|error| describe(&error))?;
     loop {
         let count = generator.word_count().map_err(|error| describe(&error))?;
         console.show("Write these words on paper. Do not photograph or record this terminal.");

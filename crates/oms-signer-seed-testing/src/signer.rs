@@ -1,4 +1,4 @@
-//! Test-only software seed signer (moved out of `oms-signer-seed` so release APKs contain zero software signing).
+//! Test-only software seed signer (moved out of `oms-card-provisioning` so release APKs contain zero software signing).
 
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,12 +9,12 @@ use bitcoin::NetworkKind;
 use bitcoin::bip32::{self, Xpriv};
 use bitcoin::hashes::{Hash, sha256};
 use bitcoin::secp256k1::{Message, PublicKey, Secp256k1, Signing};
+use oms_card_provisioning::SeedError;
 use oms_signer_api::{
     AccountInfo, CancellationToken, Capabilities, DerivationPath, ItemFailure, ItemResult,
     ScriptType, SignOutcome, SignProgressListener, Signature, SignatureAlgorithm, Signer,
     SignerError, SigningItem, SigningPlan,
 };
-use oms_signer_seed::SeedError;
 use zeroize::{Zeroize, Zeroizing};
 
 pub const BACKEND_ID: &str = "seed";
