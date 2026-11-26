@@ -326,7 +326,7 @@ impl fmt::Debug for GeneratedMnemonic {
 
 /// Opaque Rust-only material for a card initialization session.
 pub struct CardInitializationMaterial {
-    pub(crate) _seed: Zeroizing<[u8; 64]>,
+    pub(crate) _seed: Box<Zeroizing<[u8; 64]>>,
     pub(crate) account: crate::ExpectedInitializationAccount,
 }
 

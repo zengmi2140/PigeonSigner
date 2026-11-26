@@ -166,7 +166,7 @@ pub struct CardInitBackupEntry {
 /// Seed and independently derived public account, waiting for a card PIN.
 #[derive(uniffi::Object)]
 pub struct CardInitMaterial {
-    pub(crate) seed: Mutex<Option<Zeroizing<[u8; 64]>>>,
+    pub(crate) seed: Mutex<Option<Box<Zeroizing<[u8; 64]>>>>,
     pub(crate) expected: oms_signer_satochip::ExpectedCardAccount,
     pub(crate) account: crate::CardInitAccount,
 }

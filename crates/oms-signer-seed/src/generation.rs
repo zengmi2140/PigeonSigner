@@ -318,8 +318,8 @@ impl CardInitializationMaterial {
     ///
     /// This is not part of the platform bindings; the source guard limits product
     /// call sites to `oms-ffi`.
-    pub fn into_card_initialization_seed(mut self) -> Zeroizing<[u8; 64]> {
-        std::mem::replace(&mut self._seed, Zeroizing::new([0; 64]))
+    pub fn into_card_initialization_seed(mut self) -> Box<Zeroizing<[u8; 64]>> {
+        std::mem::replace(&mut self._seed, Box::new(Zeroizing::new([0; 64])))
     }
 
     #[cfg(test)]
@@ -345,7 +345,7 @@ fn material_from_mnemonic(
     if path.children().len() > 253 {
         return Err(GenerationError::DerivationFailed);
     }
-    let seed = Zeroizing::new(mnemonic.to_seed(passphrase.as_str()?));
+    let seed = Box::new(Zeroizing::new(mnemonic.to_seed(passphrase.as_str()?)));
     let secp = Secp256k1::new();
     let mut master = Xpriv::new_master(NetworkKind::from(network), seed.as_slice())
         .map_err(|_| GenerationError::DerivationFailed)?;

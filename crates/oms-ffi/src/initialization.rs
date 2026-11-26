@@ -689,7 +689,7 @@ impl CardInitMaterial {
         let seed = lock(&self.seed)?
             .take()
             .ok_or(CardInitError::InvalidState)?;
-        let card = setup.card.begin_write(seed, self.expected.clone())?;
+        let card = setup.card.begin_write(*seed, self.expected.clone())?;
         let session = Arc::new(CardInitSession {
             card: Box::new(card),
             account: self.account.clone(),
@@ -722,7 +722,7 @@ impl CardInitMaterial {
         drop(pin);
         let seed = lock(&self.seed)?
             .as_ref()
-            .map(|seed| Zeroizing::new(**seed))
+            .map(|seed| Zeroizing::new(***seed))
             .ok_or(CardInitError::InvalidState)?;
         let card = match factory(seed, secret, kind, self.expected.clone()) {
             Ok(card) => card,

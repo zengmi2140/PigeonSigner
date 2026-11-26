@@ -348,7 +348,7 @@ impl KeycardWalletSetup {
             };
             Ok(Arc::new(Self {
                 inner: Mutex::new(Inner {
-                    card: Some(factory(seed, expected, trusted)),
+                    card: Some(factory(*seed, expected, trusted)),
                     pin: Some(Zeroizing::new(pin.clone())),
                     phase: Phase::Ready,
                     in_flight: None,
