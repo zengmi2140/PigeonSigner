@@ -22,6 +22,7 @@ use oms_signer_api::{
     ScriptType, SignOutcome, SignProgressListener, Signature, SignatureAlgorithm, Signer,
     SignerError, SigningItem, SigningPlan,
 };
+use zeroize::Zeroizing;
 
 pub use generation::{ExpectedInitializationAccount, GenerationError};
 pub use import::{ImportError, ImportStage};
@@ -204,6 +205,15 @@ fn sign_item<C: Signing + bitcoin::secp256k1::Verification>(
     seed: &Seed,
     item: &SigningItem,
 ) -> Result<Signature, ItemFailure> {
+    sign_item_with_aux_rand(secp, seed, item, entropy::fill_aux_rand)
+}
+
+fn sign_item_with_aux_rand<C: Signing + bitcoin::secp256k1::Verification>(
+    secp: &Secp256k1<C>,
+    seed: &Seed,
+    item: &SigningItem,
+    fill_aux: impl FnOnce(&mut [u8; 32]) -> Result<(), ()>,
+) -> Result<Signature, ItemFailure> {
     let (mut xpriv, _) = derive_xpriv(secp, seed, &item.path).map_err(|_| ItemFailure::Internal)?;
     let public_key = PublicKey::from_secret_key(secp, &xpriv.private_key);
     if public_key.serialize() != item.expected_public_key {
@@ -227,13 +237,22 @@ fn sign_item<C: Signing + bitcoin::secp256k1::Verification>(
             let result = if tweaked.x_only_public_key().0.serialize() != expected {
                 Err(ItemFailure::PublicKeyMismatch)
             } else {
-                Ok(Signature {
-                    algorithm: SignatureAlgorithm::Schnorr,
-                    bytes: secp
-                        .sign_schnorr_no_aux_rand(&Message::from_digest(item.sighash), &tweaked)
-                        .as_ref()
-                        .to_vec(),
-                })
+                let mut aux_rand = Zeroizing::new([0u8; 32]);
+                if fill_aux(&mut aux_rand).is_err() {
+                    Err(ItemFailure::Internal)
+                } else {
+                    Ok(Signature {
+                        algorithm: SignatureAlgorithm::Schnorr,
+                        bytes: secp
+                            .sign_schnorr_with_aux_rand(
+                                &Message::from_digest(item.sighash),
+                                &tweaked,
+                                &aux_rand,
+                            )
+                            .as_ref()
+                            .to_vec(),
+                    })
+                }
             };
             tweaked.non_secure_erase();
             result

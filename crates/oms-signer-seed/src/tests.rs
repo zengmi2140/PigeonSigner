@@ -520,15 +520,34 @@ fn bip86_key_path_signs_verifiable_schnorr() {
     )
     .expect("signature verifies against the tweaked output key");
 
-    // Signing without aux rand is deterministic; the retry must repeat bytes.
+    // Fresh OS aux_rand randomizes each Schnorr signature while keeping BIP340 validity.
     let listener = Collect::default();
     signer
         .sign(&plan, &listener, &CancellationToken::new())
         .expect("second run");
     let results = listener.take();
+    let second = results[0].outcome.as_ref().expect("signed");
+    secp.verify_schnorr(
+        &schnorr::Signature::from_slice(&second.bytes).expect("64-byte signature"),
+        &Message::from_digest([7; 32]),
+        &key,
+    )
+    .expect("second signature verifies against the tweaked output key");
+    assert_ne!(second.bytes, signature.bytes);
+
+    let seed = crate::secret::Seed::from_slice(
+        &bip39::Mnemonic::parse_in(
+            bip39::Language::English,
+            vector["mnemonic"].as_str().expect("mnemonic"),
+        )
+        .expect("mnemonic")
+        .to_seed(""),
+    );
+    let secp_sign = Secp256k1::new();
+    let item = schnorr_item(&signer, 9, 0, [7; 32], output_key);
     assert_eq!(
-        results[0].outcome.as_ref().expect("signed").bytes,
-        signature.bytes
+        crate::sign_item_with_aux_rand(&secp_sign, &seed, &item, |_| Err(())),
+        Err(ItemFailure::Internal)
     );
 }
 

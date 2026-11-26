@@ -16,6 +16,10 @@ pub(crate) fn generate_mixed(card: &ExternalEntropy) -> Result<Entropy, Generati
     generate_mixed_with(card, |bytes| getrandom::fill(bytes).map_err(|_| ()))
 }
 
+pub(crate) fn fill_aux_rand(bytes: &mut [u8; 32]) -> Result<(), ()> {
+    getrandom::fill(bytes).map_err(|_| ())
+}
+
 fn generate_mixed_with(
     card: &ExternalEntropy,
     fill: impl FnOnce(&mut [u8]) -> Result<(), ()>,
