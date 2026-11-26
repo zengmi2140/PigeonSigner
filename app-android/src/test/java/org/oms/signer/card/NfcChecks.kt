@@ -97,6 +97,7 @@ private fun defaultTimeoutReachesTransportBeforeDelivery() {
 
 fun main() {
     defaultTimeoutReachesTransportBeforeDelivery()
+    responseBuffersAreZeroedOnNextTransmitAndClose()
     val unavailable = TestNfcPlatform(NfcAvailability.NO_HARDWARE)
     val unavailableController = NfcReaderController(
         unavailable, IsoDepTransportFactory { null },
@@ -471,6 +472,21 @@ private fun resetRemovalChecks() {
         check(lateRemoval == 0) { "ending discovery must discard the pending removal callback" }
         controller.destroy()
     }
+}
+
+private fun responseBuffersAreZeroedOnNextTransmitAndClose() {
+    val first = byteArrayOf(0x11, 0x22, 0x90.toByte(), 0x00)
+    val second = byteArrayOf(0x33, 0x44, 0x90.toByte(), 0x00)
+    var call = 0
+    val link = TestIsoDep(transceiveBlock = { if (call++ == 0) first else second })
+    val channel = channelFor(link)
+    val r1 = channel.transmit(byteArrayOf(0x00, 0x01))
+    check(r1 contentEquals first)
+    val r2 = channel.transmit(byteArrayOf(0x00, 0x02))
+    check(first.all { it == 0.toByte() }) { "previous response buffer must be wiped on next transmit" }
+    check(r2 contentEquals second)
+    channel.close()
+    check(second.all { it == 0.toByte() }) { "last response buffer must be wiped on close" }
 }
 
 private fun NfcReaderController.awaitStatus(status: NfcReaderStatus): Boolean {

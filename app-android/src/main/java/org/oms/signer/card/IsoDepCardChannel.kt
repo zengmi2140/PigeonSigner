@@ -10,6 +10,7 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Platform-neutral surface used by the NFC controller and deterministic JVM tests. */
 internal interface IsoDepTransport {
@@ -35,11 +36,13 @@ internal class IsoDepCardChannel(
     private val onClosed: (IsoDepCardChannel) -> Unit = {},
 ) : CardChannel {
     private val closed = AtomicBoolean(false)
+    private val lastResponse = AtomicReference<ByteArray?>(null)
 
     @Volatile
     private var timeoutMs = DEFAULT_TIMEOUT_MS
 
     override fun transmit(apdu: ByteArray): ByteArray {
+        wipeLastResponse()
         val command = apdu.copyOf()
         return try {
             requireOpen()
@@ -47,7 +50,12 @@ internal class IsoDepCardChannel(
                 throw CardChannelException.Transport()
             }
             try {
-                invoke { transport.transceive(command) }
+                val response = invoke { transport.transceive(command) }
+                // UniFFI copies the returned ByteArray synchronously before returning to Rust,
+                // so the previous response buffer can be wiped on the next transmit or on close().
+                lastResponse.getAndSet(response)?.fill(0)
+                if (closed.get()) wipeLastResponse()
+                response
             } catch (failure: CardChannelException) {
                 if (failure !is CardChannelException.NotConnected) close()
                 throw failure
@@ -70,11 +78,16 @@ internal class IsoDepCardChannel(
     }
 
     override fun close() {
+        wipeLastResponse()
         if (closed.compareAndSet(false, true)) {
             // IsoDep.close is deliberately outside the serialized worker so it can interrupt a blocked transceive.
             runCatching { transport.close() }
             runCatching { onClosed(this) }
         }
+    }
+
+    private fun wipeLastResponse() {
+        lastResponse.getAndSet(null)?.fill(0)
     }
 
     private fun requireOpen() {
