@@ -315,7 +315,7 @@ internal fun openCardInit(test: Instrumentation): MainActivity {
     ports.isAccessible = true
     ports.set(host.cardInit, TestPorts(test))
     ui.click("贴卡识别")
-    ui.seek("请将卡片贴近手机背部 NFC 区域。")
+    ui.seek("把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。")
     UiSnapshots.capture(test,"12a-initialization-tap")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "读取卡片状态；设置前不发送 PIN、不写入内容。") == null)
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
@@ -323,7 +323,7 @@ internal fun openCardInit(test: Instrumentation): MainActivity {
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") != null }
     ui.seek("设置 PIN")
     ui.seek("设置新的 PIN")
-    ui.seek("4–16 位数字，遗忘或锁定后无法解锁。")
+    ui.seek("推荐 6–8 位数字，不要使用生日或简单连续数字。遗忘或锁定后无法解锁。")
     val pinProgress = ui.onScreen("初始化进度：第 1 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     val pinKey = ui.onScreen("数字键 1")
     check(pinProgress.bottom < pinKey.top) { "initialization progress must stay above the pinned PIN keypad" }
@@ -345,7 +345,10 @@ internal fun openCardInit(test: Instrumentation): MainActivity {
     ui.seek("确认设置")
     ui.seek("第 1 条：本次只设置 PIN，不会写入钱包。")
     ui.seek("第 2 条：PIN 遗忘或锁定后无法解锁，请妥善保管备份。")
-    ui.seek("第 3 条：$CARD_INIT_RISK")
+    ui.seek("请在私密安全环境中操作，确认卡片来源可信。")
+    ui.click("了解详情")
+    ui.seek(CARD_INIT_RISK)
+    ui.click("了解详情")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "PUK") == null)
     ui.click("我已了解，贴卡设置")
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
@@ -360,7 +363,7 @@ private fun stage(host: SessionController): CardInitStage? = host.state.value.ca
 private fun tap(test: Instrumentation, ui: UiActions, host: SessionController, vararg channels: CardChannel) {
     ui.await { host.state.value.cardInit?.waitingForTap == true }
     val token = checkNotNull(host.state.value.cardInit).tapToken
-    ui.seek("贴卡示意：将卡片靠近手机背面")
+    ui.seek("贴卡示意：正在监听 NFC，请将卡片靠近手机背面")
     UiSnapshots.capture(test,"11-card-tap-guidance")
     test.runOnMainSync { for (channel in channels) host.cardInit.onChannel(channel, token) }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.waitingForTap == false }
@@ -396,7 +399,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     ui.seek("初始化进度：第 2 步，共 3 步：设置卡片、写入密钥、写入卡片。")
     ui.seek("第 1 条：按编号抄在纸上，不要拍照或保存到手机。")
     ui.seek("第 2 条：抄完后需按顺序重新输入全部词进行核对。")
-    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示。")
+    ui.seek("本机不保存；离开应用或锁屏后无法再次显示。")
     ui.click("显示助记词")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.SHOW_WORD }
     UiSnapshots.capture(test,"14-backup-24-public")
@@ -444,8 +447,10 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
     for (position in 0 until 23) enterWord(position, shown[position])
     // A wrong last word reaches the mismatch page, which offers review and restart.
     PublicUiGeneration.allowWrong = true
-    try { enterWord(23, (shown[23] + 1) % 2048) } finally { PublicUiGeneration.allowWrong = false }
-    ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
+    try {
+        enterWord(23, (shown[23] + 1) % 2048)
+        ui.await { !host.state.value.busy && stage(host) == CardInitStage.REENTER && host.state.value.cardInit?.position == 0 }
+    } finally { PublicUiGeneration.allowWrong = false }
     ui.seek("输入的助记词与生成的助记词不一致。请查看完整助记词核对，然后重新完整输入。")
     ui.seek("查看完整助记词")
     ui.seek("重新核对")
@@ -485,22 +490,25 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
             test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(
                 stage = CardInitStage.STOPPED, outcome = org.oms.signer.bindings.CardInitOutcome.RESULT_UNKNOWN_KEEP_BACKUP)) }
             ui.seek("写入结果未知")
-            ui.seek("查看详情 ⌄")
-            ui.click("查看详情 ⌄")
-            ui.seek("查看详情 ⌃")
-            ui.click("查看详情 ⌃")
+            ui.seek("查看详情")
+            ui.click("查看详情")
+            ui.seek("查看详情")
+            ui.click("查看详情")
             UiSnapshots.capture(test,"30-unknown-public-state-fixture")
         } finally { test.runOnMainSync { state.value = original } }
     }
 
     ui.seek("贴回刚才识别的卡片。写入后会读回并核对账户。")
+    ui.click("了解详情")
     ui.seek(CARD_INIT_RISK)
+    ui.click("了解详情")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "查看详情") == null)
 
     // Two clicks on the same node before recomposition: the second must not start anything.
     var accept: AccessibilityNodeInfo? = ui.seek("我已了解，贴卡写入")
     while (accept != null && !accept.isClickable) accept = accept.parent
     val button = checkNotNull(accept)
+    SystemClock.sleep(350)
     test.runOnMainSync {
         button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -554,7 +562,7 @@ private fun checkBackupRoute(test: Instrumentation, ui: UiActions, host: Session
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.FINGERPRINT }
     ui.seek("写入助记词")
     ui.seek("核对钱包指纹")
-    ui.seek("64d6b690")
+    ui.seek("64D6B690")
     UiSnapshots.capture(test, "13a-verify-fingerprint")
     ui.click("指纹一致，贴卡写入")
     ui.await { stage(host) == CardInitStage.WRITE && host.state.value.cardInit?.waitingForTap == true }

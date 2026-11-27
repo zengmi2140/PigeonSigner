@@ -44,10 +44,14 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     tapManageCard(test, ui, host, platform, pinSet = false, hasWallet = false)
     ui.click("设置 PIN／PUK")
     ui.await { host.state.value.page == HostPage.KEYCARD_CREDENTIALS && host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WARNING }
-    ui.seek("凭据只在本次已核验身份的加密连接中发送；身份不符的卡片收不到任何凭据。")
+    ui.seek("为这张已核验的 Keycard 设置 6 位日常解锁 PIN。")
+    ui.seek("PUK 解锁码由本机生成并只显示一次，应用不会保存 PIN 或 PUK。")
+    ui.click("了解详情")
+    ui.seek("凭据只在本次已核验卡片身份的加密连接中发送；身份不符的卡片收不到任何凭据。")
     ui.seek("卡片已有 PIN 时不会发送凭据，也不会覆盖。")
+    ui.click("了解详情")
     UiSnapshots.capture(test, "keycard-credentials-warning")
-    ui.click("我已了解，输入 PIN")
+    ui.click("我已了解，设置 PIN")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN }
     ui.seek("设置 6 位 PIN")
     for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")

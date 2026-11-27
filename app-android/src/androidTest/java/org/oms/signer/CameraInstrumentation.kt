@@ -29,10 +29,15 @@ fun checkCameraPipeline(test:Instrumentation,accountSuite:Boolean=false) {
         return false
     }
     fun click(text:String) {
+        val started=SystemClock.elapsedRealtime()
         fun attempt():Boolean {
             var found=node(text)
             while(found!=null) {
-                if(found.isVisibleToUser && found.isEnabled && found.isClickable && found.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true
+                if(found.isVisibleToUser && found.isEnabled && found.isClickable) {
+                    val elapsed=SystemClock.elapsedRealtime()-started
+                    if(elapsed<350)SystemClock.sleep(350-elapsed)
+                    if(found.performAction(AccessibilityNodeInfo.ACTION_CLICK))return true
+                }
                 found=found.parent
             }
             return false

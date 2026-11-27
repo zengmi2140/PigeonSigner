@@ -29,7 +29,7 @@ internal fun keycardEntropySession(test: Instrumentation) {
         source = CardInitSource.GENERATE, setupComplete = true)
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT, cardInit = entropy),
         "keycard-entropy") {
-        ui.seek("贴卡获取硬件随机数")
+        ui.seek("由手机和卡片共同生成随机数，更安全")
         ui.seek("贴卡获取随机数")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
@@ -43,8 +43,8 @@ internal fun keycardEntropySession(test: Instrumentation) {
     UiSnapshots.state(test, activity, host.state.value.copy(page = HostPage.CARD_INIT,
         cardInit = CardInitView(stage = CardInitStage.COPY_GUIDE, model = CardModel.KEYCARD4,
             source = CardInitSource.GENERATE, setupComplete = true, wordCount = 24)), "keycard-copy-guide") {
-        ui.seek("手机随机数 ＋ 卡片芯片随机数")
-        ui.seek("已采用双源安全混合生成 24 词助记词")
+        ui.seek("由手机和卡片共同生成随机数，更安全")
+        ui.seek("为什么更安全")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null) {
             "mixed generation is fixed at 24 words"
         }

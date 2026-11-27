@@ -84,7 +84,7 @@ internal fun cardResetPageTitle(view: CardResetView?): String? = view?.let {
                         instruction = "先读取卡片状态；不清除内容，也不发送 PIN。",
                         animate = state.foreground && !state.endConfirmation)
                 } else {
-                    TapWaiting("", title = "贴卡识别", animate = false,
+                    TapWaiting("", title = "贴卡识别", placement = CardTapPlacement.READY, animate = false,
                         instruction = "只贴一张卡。这一步仅读取状态。")
                 }
                 if (nfc.availability != NfcAvailability.ENABLED) cardEntryMessage(nfc.availability, view.model)?.let {

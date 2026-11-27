@@ -163,14 +163,14 @@ class BindingInstrumentation : HostInstrumentation() {
                 val profile = if (multisigSuite) {
                     val fixture = java.io.DataInputStream(context.assets.open("multisig-native.bin"))
                     try {
-                        fixture.readUTF()
+                        val descriptor = fixture.readUTF()
                         val cosigner = fixture.readUTF()
                         val close = cosigner.indexOf(']')
                         val origin = cosigner.substring(1, close)
                         val fp = origin.substring(0, 8).uppercase(java.util.Locale.ROOT)
                         val path = "m/" + origin.substring(9)
                         val xpub = cosigner.substring(close + 1)
-                        val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WSH, path, fp, xpub, null)
+                        val account = PublicWalletAccount(AppNetwork.SIGNET, AccountType.P2WSH, path, fp, xpub, descriptor)
                         org.oms.signer.session.WalletEnrollmentResult(
                             account,
                             org.oms.signer.session.WalletSignerBinding(TEST_CARD_PUBKEY_HEX, CardModel.SATOCHIP_V0_16),
@@ -526,7 +526,7 @@ class BindingInstrumentation : HostInstrumentation() {
                 try {
                     transaction.review()
                     error("discarded transaction remained readable")
-                } catch (_: SessionException.SessionEnded) { }
+                } catch (_: SessionException.InvalidState) { }
             }
         }
     }

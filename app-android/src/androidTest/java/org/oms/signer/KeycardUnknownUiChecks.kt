@@ -27,7 +27,8 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     val (activity, _) = openKeycardPage(test, HostPage.CARD_FIRST_TAP)
     val host = activity.session
     val ui = UiActions(test)
-    ui.seek("将卡片贴近手机背面，保持不动")
+    ui.seek("贴卡识别")
+    ui.seek("把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     // The live page is waiting for a tap; the disclosure state is the one shown after it.
@@ -41,7 +42,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
         ),
     ), "keycard-unknown-risk") {
         ui.seek("确认这是你的卡片")
-        ui.seek("查看卡片身份信息 ⌄")
+        ui.seek("查看卡片身份信息")
         ui.seek("确认是我的卡，继续")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     }

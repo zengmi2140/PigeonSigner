@@ -86,7 +86,7 @@ private fun manageTapMessage(nfc: NfcReaderState): String = when (nfc.status) {
                         instruction = "先读取卡片状态；不输入 PIN，也不修改卡片。",
                         animate = state.foreground && !state.endConfirmation)
                 } else {
-                    TapWaiting("", title = "贴卡识别", animate = false,
+                    TapWaiting("", title = "贴卡识别", placement = CardTapPlacement.READY, animate = false,
                         instruction = "只贴一张卡。这一步只读取状态。")
                 }
                 if (nfc.availability != NfcAvailability.ENABLED) {

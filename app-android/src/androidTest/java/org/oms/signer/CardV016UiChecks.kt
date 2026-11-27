@@ -182,7 +182,7 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     ui.click("创建新的助记词")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY }
     ui.seek("获取随机数")
-    ui.seek("贴回同一张卡，获取硬件随机数")
+    ui.seek("贴回同一张卡")
     tap(V016StatusChannel())
     if (scenario == 3) {
         ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY_NOTICE }
@@ -201,10 +201,10 @@ fun checkCardV016Ui(test: Instrumentation, scenario: Int) {
     if (scenario == 3) {
         ui.seek("本次仅用手机系统随机数生成助记词")
     } else {
-        ui.seek("手机随机数 ＋ 卡片芯片随机数")
-        ui.seek("已采用双源安全混合生成 24 词助记词")
+        ui.seek("由手机和卡片共同生成随机数，更安全")
+        ui.seek("为什么更安全")
     }
-    ui.seek("第 3 条：本机不保存；离开应用或锁屏后无法再次显示。")
+    ui.seek("本机不保存；离开应用或锁屏后无法再次显示。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "改选词数") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "换一组助记词") == null)
     if (scenario == 2) {
@@ -271,7 +271,7 @@ fun checkCardV016ResetUi(test: Instrumentation) {
     check(sessionField.get(host.cardReset) === port)
     fun tap(channel: ResetUiChannel = ResetUiChannel()) {
         ui.await { host.state.value.cardReset?.waitingForTap == true }
-        ui.seek("贴卡示意：将卡片靠近手机背面")
+        ui.seek("贴卡示意：正在监听 NFC，请将卡片靠近手机背面")
         ui.await { platform.discover != null }
         test.runOnMainSync { checkNotNull(platform.discover).invoke(ResetTestTag(channel)) }
         ui.await { !host.state.value.busy && host.state.value.cardReset?.waitingForTap == false }

@@ -100,7 +100,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     val ui = UiActions(test)
     val host = activity.session
     UiSnapshots.capture(test,"15-reset-entry")
-    ui.seek("贴卡示意：将卡片靠近手机背面")
+    ui.seek("贴卡示意：准备就绪，点击下方按钮开始贴卡")
     ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     ui.seek("本次没有发送重置命令。")
@@ -112,9 +112,8 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     test.runOnMainSync { host.cardReset.confirm() }
     check(host.state.value.cardReset?.stage == CardResetStage.CONFIRM) { "backup must be acknowledged before confirmation" }
     ui.seek("确认重置")
-    ui.seek("重置会清除卡内钱包、PIN 和标签，无法撤销。")
-    ui.seek("恢复原钱包需要助记词和原密码短语（如使用）。")
-    ui.seek("请使用刚才识别的同一张卡。")
+    ui.seek("重置会清除卡内钱包、PIN 和标签，无法撤销。恢复原钱包需要助记词和原密码短语（如使用）。")
+    ui.seek("接下来需要连续贴卡 5 次重置并核对状态，请使用刚才识别的同一张卡。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "确认重置卡片") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "停止并返回") == null &&
         ui.find(test.uiAutomation.rootInActiveWindow, "结束并返回") == null)
@@ -153,7 +152,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
     check(verified.instructions.size == 2 && verified.instructions[0] == 0xa4 && verified.instructions[1] == 0x3c)
     ui.await { host.state.value.cardReset?.stage == CardResetStage.RESULT }
     ui.seek("卡片已重置")
-    ui.seek("卡片返回未设置状态。")
+    ui.seek("卡片已恢复为未设置状态。")
     ui.seek("只核对卡片返回状态，不代表硬件已物理擦除。")
     if (test.targetContext.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
     val stateField = host.javaClass.getDeclaredField("mutableState").apply { isAccessible = true }
@@ -182,7 +181,7 @@ fun checkCardResetUi(test: Instrumentation, scenario: Int) {
 private fun tapReset(test: Instrumentation, ui: UiActions, host: SessionController, channel: ResetUiChannel, duplicate: ResetUiChannel? = null) {
     ui.await { host.state.value.cardReset?.waitingForTap == true }
     val token = checkNotNull(host.state.value.cardReset).tapToken
-    ui.seek("贴卡示意：将卡片靠近手机背面")
+    ui.seek("贴卡示意：正在监听 NFC，请将卡片靠近手机背面")
     ui.await { resetPlatform.discover != null }
     test.runOnMainSync {
         checkNotNull(resetPlatform.discover).invoke(ResetTestTag(channel))

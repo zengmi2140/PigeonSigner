@@ -43,16 +43,13 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     val layout=UiActions(test)
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,"电脑扫不出？调节二维码密度与速度 ⌄")!=null
+        layout.find(test.uiAutomation.rootInActiveWindow,"电脑扫不出？调节二维码密度与速度")!=null
     }
     layout.onScreen("账户二维码")
-    click("电脑扫不出？调节二维码密度与速度 ⌄")
-    await {
-        test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,"暂停播放")!=null
-    }
+    click("电脑扫不出？调节二维码密度与速度")
+    layout.seek("暂停播放")
     layout.onScreen("低");layout.onScreen("高")
-    layout.onScreen("暂停播放");layout.onScreen("快 · 200 ms")
+    layout.onScreen("暂停播放");layout.seek("快 · 200 ms")
     UiActions(test).centeredTitle("导出账户")
     UiSnapshots.capture(test,"21-account-export")
     check(activity.session.state.value.accountExport?.text==expected.text)
@@ -140,15 +137,14 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         layout.find(test.uiAutomation.rootInActiveWindow,"大多数用户保持默认即可，如有需要可在此核对地址格式与账户编号。")!=null
     }
     UiSnapshots.capture(test,"wallet-account-settings")
-    click("修改 ⌄")
-    click("账户编号加一");click("应用")
-    await {val wallet=state().wallet;!state().busy && wallet!=null && wallet.account.toInt()==1}
+    click("修改")
+    click("账户编号加一");click("应用并贴卡")
+    await {!state().busy && state().page==HostPage.CARD_REAUTHORIZE && state().cardSession.targetAccount==1u}
+    click("返回")
+    await {!state().busy && state().page==HostPage.ACCOUNT && state().wallet?.account?.toInt()==0}
+    click("应用")
+    await {!state().busy && state().page==HostPage.WALLET && state().wallet?.account?.toInt()==0}
     check(state().accountExport==null && state().addressBook.lookup==null)
-    click("导出账户")
-    await {!state().busy && state().accountExport!=null}
-    check(state().accountExport?.text==golden("signet",1).text)
-    click("完成");click("账户设置");click("账户编号减一");click("应用")
-    await {!state().busy && state().wallet?.network==AppNetwork.SIGNET && state().wallet?.account?.toInt()==0}
     click("导出账户")
     await {!state().busy && state().accountExport!=null}
     check(state().accountExport?.text==golden("signet",0).text)

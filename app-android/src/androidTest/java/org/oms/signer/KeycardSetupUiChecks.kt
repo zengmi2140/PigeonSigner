@@ -26,12 +26,16 @@ fun checkKeycardSetupUi(test: Instrumentation): String {
         validateCardIdentityKey(key)
         val certificate = java.util.Arrays.copyOf(key, key.size + 65)
         val journal = AndroidKeycardSetupJournal(testDirectory)
-        val registry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), journal)
+        val journalCrypto = object : org.oms.signer.session.CardIdentityCrypto {
+            override fun open(bytes: ByteArray): ByteArray = bytes
+            override fun seal(plaintext: ByteArray, allowNewKey: Boolean): ByteArray = plaintext
+        }
+        val registry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), journalCrypto, journal)
         journal.begin(certificate)
         registry.addFromNfc(key)
         check(registry.read().isEmpty())
         val reopenedJournal = AndroidKeycardSetupJournal(testDirectory)
-        val reopenedRegistry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), reopenedJournal)
+        val reopenedRegistry = CardIdentityRegistry(AndroidRegistryFile(testDirectory), journalCrypto, reopenedJournal)
         check(reopenedJournal.read()?.contentEquals(certificate) == true && reopenedRegistry.read().isEmpty())
         reopenedJournal.clear(certificate)
         val records = reopenedRegistry.read()
@@ -51,12 +55,15 @@ internal fun keycardSetupSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     ui.await { host.state.value.keycardSetup?.stage == KeycardSetupStage.WARNING }
-    ui.seek("适用于尚未写入识别信息的自刷 Keycard。写入后不可更改。")
-    ui.seek("请在私密、无人旁观的离线环境贴卡一次写入。身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
-    ui.seek("写入前无法确定卡里是否已有 PIN 或钱包。请确认卡片物理来源与刷写环境可信。")
+    ui.seek("适用于尚未写入身份信息的空白 Keycard，写入后不可更改。")
+    ui.seek("请在私密、无人旁观的离线环境贴卡一次写入。写入前无法确定卡里是否已有 PIN 或钱包，请确认卡片来源可信。")
+    ui.click("了解详情")
+    ui.seek("身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
+    ui.seek("请确认卡片物理来源与刷写环境可信。")
+    ui.click("了解详情")
     check(nfc.discover == null)
     UiSnapshots.capture(test, "keycard-setup-warning")
-    ui.click("我已了解风险，继续")
+    ui.click("我已了解，贴卡写入")
     ui.await { host.state.value.keycardSetup?.stage == KeycardSetupStage.WAIT_WRITE && nfc.discover != null }
     UiSnapshots.capture(test, "keycard-setup-tap")
     val refused = ResetUiChannel()

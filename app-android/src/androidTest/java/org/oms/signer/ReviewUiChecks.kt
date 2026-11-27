@@ -85,10 +85,10 @@ fun checkReviewUi(test: Instrumentation) {
     test.runOnMainSync{host.showPsbtScanner();host.publicScanResult(PublicScanResult.Psbt(byteArrayOf(0,1,2)))}
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.REJECTED}
     ui.seek(checkNotNull(host.state.value.transaction.rejection).reason)
-    ui.seek("查看详情 ⌄")
-    ui.click("查看详情 ⌄")
+    ui.seek("查看详情")
+    ui.click("查看详情")
     ui.seek("原因代码：${checkNotNull(host.state.value.transaction.rejection).code}")
-    ui.click("查看详情 ⌃")
+    ui.click("查看详情")
     UiSnapshots.capture(test,"29-rejection")
     check(ui.find(test.uiAutomation.rootInActiveWindow,"确认并签名")==null)
     ui.click("返回钱包");ui.await{host.state.value.page==HostPage.WALLET}

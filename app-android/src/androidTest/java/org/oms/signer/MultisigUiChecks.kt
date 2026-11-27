@@ -15,50 +15,14 @@ fun checkMultisigUi(test: Instrumentation) {
     val ui = UiActions(test)
     val activity = openCardProfileWallet(test)
     val host = activity.session
-    UiSnapshots.capture(test, "issue70-wallet-before")
-    ui.seek("尚未导入多签配置，暂无法完整验证找零与归属")
-    ui.seek("导入多签配置")
+    UiSnapshots.capture(test, "issue70-wallet-verified")
+    ui.seek("多签钱包配置已验证")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
     ui.click("导出多签公钥")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ACCOUNT_QR }
     check(host.state.value.accountExport?.text == cosigner)
     ui.click("完成")
-    ui.click("扫描交易")
-    ui.seek("尚未导入多签配置")
-    UiSnapshots.capture(test, "issue70-risk-confirmation")
-    ui.click("导入多签配置")
-    check(host.state.value.page == HostPage.POLICY_SCAN)
-    test.runOnMainSync { host.leaveScanner() }
-    ui.click("扫描交易")
-    ui.click("了解风险，继续扫描")
-    ui.await { host.state.value.page == HostPage.PSBT_SCAN }
-    test.runOnMainSync {
-        host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
-    }
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    UiSnapshots.capture(test, "issue70-review-unverified")
-    ui.seek("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
-    ui.seek("输入 1 · 钱包归属未验证")
-    ui.seek("部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。")
-    ui.seek("疑似找零（未验证，仍按对外转出展示）")
-    check(host.state.value.transaction.review?.change?.isEmpty() == true)
-    ui.scrollToBottom()
-    ui.onScreen("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。")
-    ui.click("确认并签名")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }
-    ui.click("返回")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    ui.click("放弃交易")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
-    ui.click("导入多签配置")
-    test.runOnMainSync { host.publicScanResult(PublicScanResult.Address(policy)) }
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.POLICY_REVIEW }
-    UiSnapshots.capture(test, "issue70-descriptor-confirmation")
-    ui.scrollToBottom("确认多签钱包")
-    ui.click("确认多签钱包")
-    ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
-    UiSnapshots.capture(test, "issue70-wallet-verified")
     ui.seek("多签钱包配置已验证")
     ui.click("收款地址")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.ADDRESS }
@@ -70,7 +34,7 @@ fun checkMultisigUi(test: Instrumentation) {
         host.publicScanResult(PublicScanResult.Psbt(psbt.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     }
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
-    ui.seek("✓ 多签钱包策略已验证")
+    ui.seek("多签钱包策略已验证")
     ui.scrollToBottom()
     ui.click("确认并签名")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }

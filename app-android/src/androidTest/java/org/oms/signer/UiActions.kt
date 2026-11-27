@@ -139,7 +139,11 @@ class UiActions(private val test: Instrumentation) {
         return null
     }
     fun click(text:String) {
+        val started=SystemClock.elapsedRealtime()
         seek(text)
+        // Product action buttons drop clicks within 300ms of first composition (ACTION_COOLDOWN_NS).
+        val elapsed=SystemClock.elapsedRealtime()-started
+        if(elapsed<350)SystemClock.sleep(350-elapsed)
         val deadline=SystemClock.elapsedRealtime()+5000
         var lastState="missing"
         while(SystemClock.elapsedRealtime()<deadline) {

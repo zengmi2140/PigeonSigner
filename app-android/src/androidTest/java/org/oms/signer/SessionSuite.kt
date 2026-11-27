@@ -342,6 +342,7 @@ internal fun openCardProfileWallet(test: android.app.Instrumentation): MainActiv
         @Suppress("UNCHECKED_CAST")
         val mutable = field.get(host) as kotlinx.coroutines.flow.MutableStateFlow<org.oms.signer.session.HostState>
         mutable.value = mutable.value.copy(savedProfile = false)
+        host.selectedProfile = null
         host.leaveScanner()
     }
     val walletDeadline = SystemClock.elapsedRealtime() + 15_000

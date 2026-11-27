@@ -195,7 +195,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         check(operation=="retain")
         fun verifyPublicQr() {
             check(host.state.value.page==HostPage.SIGNED_QR)
-            ui.click("电脑扫不出？调节二维码密度与速度 ⌄")
+            ui.click("电脑扫不出？调节二维码密度与速度")
             ui.click("暂停播放");ui.seek("继续播放")
             ui.seek("签名交易二维码").performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             test.waitForIdleSync();SystemClock.sleep(300)
