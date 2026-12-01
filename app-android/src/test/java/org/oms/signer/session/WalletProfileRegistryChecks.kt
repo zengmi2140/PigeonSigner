@@ -27,7 +27,10 @@ private class ProfileFile : WalletProfileFile {
     var bytes: ByteArray? = null
     var pending = false
     var provisioned = false
+    var afterCommit: () -> Unit = {}
+    var corruptReadBack = false
     var failWrite = false
+    var corruptProtectionReadBack = false
     var failProtectionCommit = false
     var failAfterProtectionCommit = false
     var reads = 0
@@ -47,14 +50,15 @@ private class ProfileFile : WalletProfileFile {
         if (failWrite) throw IOException()
         writes++
         this.bytes = bytes.copyOf()
-        return bytes.copyOf()
+        return if (corruptReadBack) bytes + 0 else bytes.copyOf()
     }
     override fun commit() {
         check(pending)
         pending = false
+        afterCommit()
     }
     override fun replaceProtection(bytes: ByteArray, verify: (ByteArray) -> Unit) {
-        verify(bytes.copyOf())
+        verify(if (corruptProtectionReadBack) bytes + 0 else bytes.copyOf())
         if (failProtectionCommit) throw IOException()
         this.bytes = bytes.copyOf()
         if (failAfterProtectionCommit) throw IOException()
@@ -93,6 +97,10 @@ private class ProfileCrypto : WalletProfileCrypto {
                 WalletProfileEnvelope.openLegacyV1(bytes, checkNotNull(legacyAes), checkNotNull(legacyMac))
             else -> error("Unknown wallet profile header")
         }
+    }
+    override fun openInSession(bytes: ByteArray): ByteArray {
+        check(!isProtected(bytes) || (WalletProfileEnvelope.isV2Protected(bytes) && wrappedBlock != null))
+        return open(bytes)
     }
     override fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray {
         return if (protected) {
@@ -190,20 +198,35 @@ private suspend fun checkSharedProtection() {
         setPreferenceProtected = { preference = it },
         cardProtection = cards,
     )
-    val key = card.cardIdentityPublicKeyHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     check(wallets.openIfUnprotected()?.profiles?.isEmpty() == true)
     check(registry.readAll().isEmpty())
-    registry.addFirstUseConfirmed(card.cardModel, key, "登记卡")
-    val saved = profile("钱包", signet)
-    wallets.add(saved)
+    wallets.setPasswordProtection(true)
+    check(lockedCards.read()!!.contentEquals(byteArrayOf(4, 0, 0)))
+    wallets.setPasswordProtection(false)
+    check(openCards.read()!!.contentEquals(byteArrayOf(4, 0, 0)))
+    val fixtures = File("../test-vectors/android-registry")
+    openCards.reset(File(fixtures, "card-two.bin").readBytes())
+    val previousCards = registry.readAll()
+    check(previousCards.size == 2)
+    val remembered = previousCards.first()
+    val label = remembered.label
+    walletFile.bytes = walletCrypto.seal(File(fixtures, "wallet-mixed.bin").readBytes(), false, true)
+    val saved = checkNotNull(wallets.openIfUnprotected()).profiles
+    check(saved.map { it.colorSlot } == listOf(0, 1, 2))
+
+    walletFile.corruptProtectionReadBack = true
+    expectFailure<Exception> { wallets.setPasswordProtection(true) }
+    walletFile.corruptProtectionReadBack = false
+    check(checkNotNull(wallets.openIfUnprotected()).profiles == saved && !preference)
+    check(registry.readAll().map { it.colorSlot } == listOf(0, 1))
 
     walletFile.failProtectionCommit = true
     expectFailure<IOException> { wallets.setPasswordProtection(true) }
     check(!preference && !walletFile.pending && WalletProfileEnvelope.isV2Open(checkNotNull(walletFile.bytes)))
     check(runCatching { registry.readAll() }.isFailure)
     walletFile.failProtectionCommit = false
-    check(wallets.openIfUnprotected()?.profiles == listOf(saved))
-    check(registry.readAll().single().label == "登记卡" && lockedFile.bytes == null)
+    check(wallets.openIfUnprotected()?.profiles == saved)
+    check(registry.readAll().first().label == label && lockedFile.bytes == null)
 
     walletFile.failAfterProtectionCommit = true
     expectFailure<IOException> { wallets.setPasswordProtection(true) }
@@ -211,11 +234,11 @@ private suspend fun checkSharedProtection() {
     check(openFile.bytes != null && lockedFile.bytes != null)
     check(wallets.openIfUnprotected() == null)
     walletFile.failAfterProtectionCommit = false
-    check(wallets.unlock().profiles == listOf(saved))
-    check(auth.requested == 3 && preference && openFile.bytes == null && walletCrypto.openAes == null)
-    check(registry.readAll().single().label == "登记卡" && lockedFile.bytes != null)
-    registry.rename(key, card.cardModel, "加密卡片")
-    check(auth.requested == 3)
+    check(wallets.unlock().profiles == saved)
+    check(auth.requested == 6 && preference && openFile.bytes == null && walletCrypto.openAes == null)
+    check(registry.readAll().first().label == label && lockedFile.bytes != null)
+    registry.rename(remembered.key, remembered.model, "加密卡片")
+    check(auth.requested == 6)
     wallets.lock()
     check(wallets.openIfUnprotected() == null)
     check(runCatching { registry.readAll() }.isFailure)
@@ -224,29 +247,29 @@ private suspend fun checkSharedProtection() {
     expectFailure<WalletProfileAuthException> { wallets.unlock() }
     check(runCatching { registry.readAll() }.isFailure)
     auth.result = DeviceAuthResult.AUTHENTICATED
-    check(wallets.unlock().profiles == listOf(saved))
-    check(auth.requested == 5 && registry.readAll().single().label == "加密卡片")
+    check(wallets.unlock().profiles == saved)
+    check(auth.requested == 8 && registry.readAll().first().label == "加密卡片")
 
     walletFile.failProtectionCommit = true
     expectFailure<IOException> { wallets.setPasswordProtection(false) }
     check(preference && WalletProfileEnvelope.isV2Protected(checkNotNull(walletFile.bytes)))
     check(runCatching { registry.readAll() }.isFailure)
     walletFile.failProtectionCommit = false
-    check(wallets.unlock().profiles == listOf(saved))
-    check(openFile.bytes == null && registry.readAll().single().label == "加密卡片")
+    check(wallets.unlock().profiles == saved)
+    check(openFile.bytes == null && registry.readAll().first().label == "加密卡片")
     wallets.setPasswordProtection(false)
-    check(!preference && lockedFile.bytes == null && registry.readAll().single().label == "加密卡片")
+    check(!preference && lockedFile.bytes == null && registry.readAll().first().label == "加密卡片")
 
     val validCards = checkNotNull(openFile.bytes).copyOf()
     openFile.bytes = byteArrayOf(1, 2, 3)
-    check(wallets.openIfUnprotected()?.profiles == listOf(saved))
+    check(wallets.openIfUnprotected()?.profiles == saved)
     check(runCatching { registry.readAll() }.isFailure)
     openFile.bytes = validCards
-    check(registry.readAll().single().label == "加密卡片")
+    check(registry.readAll().first().label == "加密卡片")
     openFile.bytes = byteArrayOf(1, 2, 3)
     check(runCatching { registry.readAll() }.isFailure)
     registry.reset()
-    check(registry.readAll().isEmpty() && wallets.openIfUnprotected()?.profiles == listOf(saved))
+    check(registry.readAll().isEmpty() && wallets.openIfUnprotected()?.profiles == saved)
 }
 
 private fun taggedProfilePayload(profile: WalletProfile, tag: Int): ByteArray {
@@ -272,6 +295,88 @@ private fun taggedProfilePayload(profile: WalletProfile, tag: Int): ByteArray {
     return bytes.toByteArray()
 }
 
+private suspend fun checkLegacyOrdering() {
+    val file = ProfileFile()
+    val crypto = ProfileCrypto()
+    var registered = true
+    val registry = WalletProfileRegistry(file, crypto, ProfileAuth(), { registered })
+    val startup = WalletProfileStartup(registry)
+    val fixtures = File("../test-vectors/android-registry")
+    val mixed = File(fixtures, "wallet-mixed.bin").readBytes()
+    val empty = File(fixtures, "wallet-empty.bin").readBytes()
+    for (protected in listOf(false, true)) {
+        file.bytes = crypto.seal(empty, protected, true)
+        check(registry.unlock().profiles.isEmpty())
+        file.bytes = crypto.seal(mixed, protected, false)
+        val old = registry.unlock().profiles
+        check(old.map { it.colorSlot } == listOf(0, 1, 2))
+        val ids = old.map { it.profileId }
+        val before = file.writes
+        for (bad in listOf(ids, ids.take(1), listOf(ids[0], ids[0]), listOf(ids[0], UUID.randomUUID()))) {
+            expectFailure<Exception> { registry.reorder(AppNetwork.SIGNET, bad) }
+        }
+        check(file.writes == before && crypto.open(file.bytes!!).contentEquals(mixed))
+        val sorted = registry.reorder(AppNetwork.SIGNET, listOf(ids[2], ids[0]))
+        check(sorted == listOf(old[2], old[1], old[0]) && file.writes == before + 1)
+        check(registry.unlock().profiles == sorted)
+        val current = crypto.open(file.bytes!!)
+        for (bad in listOf(current.copyOf().apply { this[4] = 2 }, current.copyOf().apply { this[lastIndex] = 6 },
+            current.copyOf(current.size - 1), current + 0, mixed + 0, mixed.copyOf(mixed.size - 1))) {
+            file.bytes = crypto.seal(bad, protected, false)
+            expectFailure<Exception> { registry.unlock() }
+        }
+    }
+    val maxRecords = java.io.ByteArrayOutputStream().also { buffer ->
+        java.io.DataOutputStream(buffer).use { out ->
+            out.writeInt(256)
+            repeat(256) { index ->
+                val legacy = taggedProfilePayload(profile("W".repeat(32), signet).copy(profileId = UUID(0, index.toLong())), 1)
+                out.write(legacy, 4, legacy.size - 4)
+            }
+        }
+    }.toByteArray()
+    file.bytes = crypto.seal(maxRecords, false, true)
+    val full = registry.unlock().profiles
+    check(full.map { it.colorSlot } == List(256) { it % 6 })
+    expectFailure<Exception> { registry.add(profile("extra", signet)) }
+    val reversed = registry.reorder(AppNetwork.SIGNET, full.map { it.profileId }.reversed())
+    check(registry.unlock().profiles == reversed && reversed == full.reversed())
+    file.bytes = crypto.seal(mixed, false, true)
+    startup.checkPresence()
+    check(startup.associatedWallets(card).map { it.account.network } ==
+        listOf(AppNetwork.SIGNET, AppNetwork.BITCOIN, AppNetwork.SIGNET))
+    val valid = file.bytes!!
+    file.bytes = valid.copyOf().apply { this[lastIndex] = (this[lastIndex].toInt() xor 1).toByte() }
+    expectFailure<Exception> { startup.associatedWallets(card) }
+    file.bytes = valid
+    check(startup.associatedWallets(card.copy(cardModel = CardModel.KEYCARD4)).isEmpty())
+    registered = false
+    expectFailure<Exception> { startup.associatedWallets(card) }
+    registered = true
+    repeat(4) { startup.add(profile("new", signet)) }
+    check(startup.state.value.profiles.map { it.colorSlot } == listOf(0, 1, 2, 3, 4, 5, 0))
+    startup.delete(startup.state.value.profiles[1].profileId)
+    startup.add(profile("reuse", signet))
+    check(registry.unlock().profiles.map { it.colorSlot } == listOf(0, 2, 3, 4, 5, 0, 1))
+    startup.setPasswordProtection(true)
+    startup.relock()
+    expectFailure<Exception> { startup.associatedWallets(card) }
+    expectFailure<Exception> { registry.associatedWallets(card) }
+    expectFailure<Exception> { registry.reorder(AppNetwork.SIGNET, emptyList()) }
+    startup.unlock()
+    val ids = startup.state.value.profiles.filter { it.account.network == AppNetwork.SIGNET }.map { it.profileId }
+    file.afterCommit = startup::relock
+    startup.reorder(AppNetwork.SIGNET, ids.reversed())
+    check(startup.state.value.stage == WalletProfileStage.Locked && startup.state.value.profiles.isEmpty())
+    file.afterCommit = {}
+    startup.unlock()
+    check(startup.state.value.profiles.filter { it.account.network == AppNetwork.SIGNET }.map { it.profileId } == ids.reversed())
+    file.corruptReadBack = true
+    expectFailure<Exception> { startup.reorder(AppNetwork.SIGNET, ids.reversed()) }
+    check(file.pending && startup.state.value.stage == WalletProfileStage.Failed)
+
+}
+
 fun main() = runBlocking {
     checkSharedProtection()
     var preferenceProtected = false
@@ -295,6 +400,16 @@ fun main() = runBlocking {
         original.substringAfter("73c5da0a/48h/1h/0h/2h]").substringBefore("/"), original,
     ))
 
+    val completion = WalletProfileRegistry(ProfileFile(), ProfileCrypto(), ProfileAuth(), { true })
+    completion.add(first)
+    val pending = multisig.copy(account = multisig.account.copy(multisigDescriptor = null))
+    expectFailure<org.oms.signer.bindings.SessionException.InvalidAccount> { completion.add(pending) }
+    val completed = pending.copy(colorSlot = 1).withMultisigDescriptor(original)
+    check(completed == multisig.copy(colorSlot = 1))
+    check(completion.add(completed).last() == completed)
+    completion.add(multisig.copy(profileId = UUID.randomUUID()))
+    check(completion.unlock().profiles.map { it.colorSlot } == listOf(0, 1, 2))
+
     val inspected = inspectMultisig(AppNetwork.SIGNET, original, byteArrayOf())
     val mainnet = PublicWalletAccount(
         AppNetwork.BITCOIN, AccountType.P2WPKH, "m/84h/0h/0h", "73C5DA0A",
@@ -308,6 +423,7 @@ fun main() = runBlocking {
         },
         null,
     )
+    checkLegacyOrdering()
     check(inspected.matchProfiles(AppNetwork.SIGNET, listOf(first, multisig)) == listOf(multisig))
     check(inspected.matchProfiles(AppNetwork.BITCOIN, listOf(multisig)).isEmpty())
     check(inspected.matchProfiles(AppNetwork.SIGNET, listOf(multisig.copy(
@@ -348,8 +464,9 @@ fun main() = runBlocking {
         enrollmentRegistry.state.value.profiles == listOf(first))
     enrollmentRegistry.rename(first.profileId, "兼容旧档案")
     val reencryptedPlaintext = enrollmentCrypto.open(checkNotNull(enrollmentStorage.bytes))
-    check(reencryptedPlaintext.size == legacyTag1Bytes.size + ("兼容旧档案".toByteArray().size - first.name.toByteArray().size))
+    check(reencryptedPlaintext.size == legacyTag1Bytes.size + 9 + ("兼容旧档案".toByteArray().size - first.name.toByteArray().size))
     java.io.DataInputStream(java.io.ByteArrayInputStream(reencryptedPlaintext)).use { input ->
+        check(input.readInt() == -1 && input.readUnsignedByte() == 1)
         check(input.readInt() == 1)
         input.readLong(); input.readLong()
         check(input.readUTF() == "兼容旧档案")
@@ -358,7 +475,7 @@ fun main() = runBlocking {
         check(input.readUTF() == card.cardIdentityPublicKeyHex)
         check(input.readUTF() == card.cardModel.name)
         input.readLong()
-        check(input.read() == -1)
+        check(input.readInt() == 0 && input.read() == -1)
     }
     for (badTag in listOf(0, 2, 255)) {
         enrollmentStorage.bytes = enrollmentCrypto.seal(taggedProfilePayload(first, tag = badTag), protected = true, newKeys = false)
@@ -377,10 +494,10 @@ fun main() = runBlocking {
     check(fresh.state.value.stage == WalletProfileStage.Open && !fresh.state.value.passwordProtectionEnabled)
     check(file.reads == 1 && crypto.openCalls == 0 && auth.requested == 0)
     check(registry.add(first) == listOf(first))
-    check(registry.add(multisig) == listOf(first, multisig))
+    check(registry.add(multisig) == listOf(first, multisig.copy(colorSlot = 1)))
     val renamed = first.copy(name = "常用钱包")
-    check(registry.rename(first.profileId, renamed.name) == listOf(renamed, multisig))
-    val updated = multisig.copy(account = multisig.account.copy(multisigDescriptor = alternate))
+    check(registry.rename(first.profileId, renamed.name) == listOf(renamed, multisig.copy(colorSlot = 1)))
+    val updated = multisig.copy(colorSlot = 1, account = multisig.account.copy(multisigDescriptor = alternate))
     check(registry.updateMultisigDescriptor(multisig.profileId, alternate) == listOf(renamed, updated))
     check(auth.requested == 0 && !WalletProfileEnvelope.isProtected(checkNotNull(file.bytes)))
     check(!checkNotNull(file.bytes).decodeToString().contains(first.account.accountXpub))

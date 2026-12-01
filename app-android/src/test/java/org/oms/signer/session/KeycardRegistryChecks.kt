@@ -646,7 +646,35 @@ internal class TestCardIdentityCrypto : CardIdentityCrypto {
         javax.crypto.spec.SecretKeySpec(ByteArray(32).also(random::nextBytes), algorithm)
 }
 
+private fun checkLegacyCardSlots() {
+    val fixtures = java.io.File("../test-vectors/android-registry")
+    val file = MemoryRegistryFile()
+    val crypto = TestCardIdentityCrypto()
+    val registry = CardIdentityRegistry(file, crypto)
+    for ((name, count) in listOf("empty" to 0, "two" to 2, "max" to 128)) {
+        val legacy = java.io.File(fixtures, "card-$name.bin").readBytes()
+        file.bytes = crypto.seal(legacy, allowNewKey = true)
+        val records = registry.readAll()
+        check(records.map { it.colorSlot } == List(count) { it % 3 })
+        check(records.all { it.label == "🐦".repeat(24) })
+        check(crypto.open(file.bytes!!).contentEquals(legacy))
+        if (count == 0) registry.reset() else registry.rename(records[0].key, records[0].model, records[0].label)
+        val upgraded = crypto.open(file.bytes!!)
+        check(upgraded[0] == 4.toByte() && upgraded.size == legacy.size + count)
+        check(file.bytes!!.size <= MAX_CARD_REGISTRY_BYTES)
+        check(CardIdentityRegistry(file, crypto).readAll().map { it.colorSlot } == records.map { it.colorSlot })
+        for (bad in listOf(upgraded + 0, upgraded.copyOf(upgraded.size - 1),
+            upgraded.copyOf().apply { this[0] = 5 }, legacy + 0)) {
+            check(runCatching { registry.decodeRecords(bad) }.isFailure)
+        }
+        if (count > 0) {
+            check(runCatching { registry.decodeRecords(upgraded.copyOf().apply { this[lastIndex] = 3 }) }.isFailure)
+        }
+    }
+}
+
 fun main() = runBlocking {
+    checkLegacyCardSlots()
     val file = MemoryRegistryFile()
     val mac = TestCardIdentityCrypto()
     val registry = CardIdentityRegistry(file, mac)
@@ -681,6 +709,10 @@ fun main() = runBlocking {
     registry.addFirstUseConfirmed(CardModel.KEYCARD4, scKey)
     check(registry.read().any { it.key.contentEquals(scKey) && it.source == CardIdentityRecordSource.FIRST_USE_CONFIRMED })
     check(CardIdentityRecord(scKey, CardIdentityRecordSource.FIRST_USE_CONFIRMED, CardModel.KEYCARD4).sourceLabel() == "首次核对保存")
+    check(registry.readAll().map { it.colorSlot } == listOf(0, 1, 2, 0))
+    registry.delete(key, CardModel.SATOCHIP_V0_12)
+    registry.addFirstUseConfirmed(CardModel.SATOCHIP_V0_12, key)
+    check(registry.readAll().map { it.colorSlot } == listOf(0, 2, 0, 1))
     registry.delete(scKey, CardModel.KEYCARD4)
     registry.delete(scKey, CardModel.SATOCHIP_V0_16)
     registry.delete(key, CardModel.SATOCHIP_V0_12)

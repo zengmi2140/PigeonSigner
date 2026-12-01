@@ -154,6 +154,11 @@ internal class AndroidWalletProfileCrypto(private val cardRecords: Boolean = fal
 
     override fun open(bytes: ByteArray): ByteArray = synchronized(keyLock) { openLocked(bytes) }
 
+    override fun openInSession(bytes: ByteArray): ByteArray = synchronized(keyLock) {
+        check(!isProtected(bytes) || (WalletProfileEnvelope.isV2Protected(bytes) && unlockedWrap != null)) { "Wallet profile session is locked" }
+        openLocked(bytes)
+    }
+
     private fun openLocked(bytes: ByteArray): ByteArray = when {
         WalletProfileEnvelope.isV2Open(bytes) -> {
             check(!cardRecords)

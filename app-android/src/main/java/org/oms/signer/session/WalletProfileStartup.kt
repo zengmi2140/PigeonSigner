@@ -1,5 +1,7 @@
 package org.oms.signer.session
 
+import java.util.UUID
+import org.oms.signer.bindings.AppNetwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,6 +93,17 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
             mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)
             throw error
         }
+    }
+
+    suspend fun reorder(network: AppNetwork, orderedIds: List<UUID>) =
+        change { registry.reorder(network, orderedIds) }
+
+    suspend fun associatedWallets(binding: WalletSignerBinding): List<WalletProfile> {
+        val current = state.value
+        check(current.stage == WalletProfileStage.Open)
+        val wallets = registry.associatedWallets(binding)
+        check(state.value === current) { "Wallet session changed" }
+        return wallets
     }
 
     suspend fun rename(id: java.util.UUID, name: String) = change { registry.rename(id, name) }

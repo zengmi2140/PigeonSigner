@@ -239,9 +239,11 @@ internal class AndroidRegistryFile(private val directory: File?, name: String = 
 private const val MAX_RECORDS = 128
 private const val MAX_LABEL_UTF8_BYTES = 96
 private const val RECORD_HEADER_SIZE = 36
-private const val RECORD_MAX_SIZE = RECORD_HEADER_SIZE + MAX_LABEL_UTF8_BYTES
+private const val RECORD_MAX_SIZE = RECORD_HEADER_SIZE + MAX_LABEL_UTF8_BYTES + 1
 private const val MAC_SIZE = 32
 internal const val MAX_CARD_REGISTRY_BYTES = 256 + MAX_RECORDS * RECORD_MAX_SIZE + MAC_SIZE
+private const val CARD_COLORS = 3
+private const val VERSION_V4: Byte = 4
 private const val VERSION_V3: Byte = 3
 private const val MODEL_KEYCARD4: Byte = 1
 private const val MODEL_SATOCHIP_V0_12: Byte = 2
@@ -291,6 +293,7 @@ data class CardIdentityRecord(
     val source: CardIdentityRecordSource = CardIdentityRecordSource.BACKUP,
     val model: CardModel = CardModel.KEYCARD4,
     val label: String = "",
+    val colorSlot: Int = 0,
 ) {
     val keyHex: String get() = key.joinToString("") { "%02x".format(it.toInt() and 0xff) }
     val fingerprint: String get() = cardIdentityFingerprintHex(key)
@@ -335,13 +338,14 @@ class CardIdentityRegistry internal constructor(
 
     internal fun decodeRecords(payload: ByteArray): List<CardIdentityRecord> {
         require(payload.size >= 3)
-        require(payload[0] == VERSION_V3)
+        val version = payload[0]
+        require(version == VERSION_V3 || version == VERSION_V4)
         val count = ((payload[1].toInt() and 0xff) shl 8) or (payload[2].toInt() and 0xff)
         require(count <= MAX_RECORDS)
         val payloadSize = payload.size
         val records = mutableListOf<CardIdentityRecord>()
         var offset = 3
-        repeat(count) {
+        repeat(count) { index ->
             require(offset + RECORD_HEADER_SIZE <= payloadSize)
             val model = decodeModel(payload[offset])
             val key = payload.copyOfRange(offset + 1, offset + 34)
@@ -351,12 +355,16 @@ class CardIdentityRegistry internal constructor(
             val labelStart = offset + RECORD_HEADER_SIZE
             val labelEnd = labelStart + labelLen
             require(labelEnd <= payloadSize)
-            val rawLabel = payload.copyOfRange(labelStart, labelEnd).toString(Charsets.UTF_8)
+            val rawLabel = payload.decodeToString(labelStart, labelEnd, throwOnInvalidSequence = true)
             val label = normalizeCardLabel(rawLabel) ?: error("Invalid card label")
             require(label == rawLabel)
             validatePublicKey(model, key)
-            records += CardIdentityRecord(key, source, model, label)
             offset = labelEnd
+            val slot = if (version == VERSION_V4) {
+                require(offset < payloadSize)
+                payload[offset++].toInt().also { require(it in 0 until CARD_COLORS) }
+            } else index % CARD_COLORS
+            records += CardIdentityRecord(key, source, model, label, slot)
         }
         require(offset == payloadSize)
         require(records.map { it.model to it.keyHex }.distinct().size == records.size)
@@ -420,7 +428,9 @@ class CardIdentityRegistry internal constructor(
         } else {
             requireNotNull(normalizeCardLabel(label)) { "Invalid card label" }
         }
-        write(records + CardIdentityRecord(key.copyOf(), source, model, resolvedLabel))
+        val slot = (0 until CARD_COLORS).firstOrNull { slot -> records.none { it.colorSlot == slot } }
+            ?: (records.size % CARD_COLORS)
+        write(records + CardIdentityRecord(key.copyOf(), source, model, resolvedLabel, slot))
     }
 
     @Synchronized fun rename(key: ByteArray, model: CardModel, label: String): CardIdentityRecord {
@@ -458,16 +468,16 @@ class CardIdentityRegistry internal constructor(
         validateCardIdentityKey(key)
     }
 
-    private fun encode(records: List<CardIdentityRecord>): ByteArray {
+    internal fun encode(records: List<CardIdentityRecord>): ByteArray {
         val encodedLabels = records.map { record ->
             val normalized = requireNotNull(normalizeCardLabel(record.label)) { "Invalid card label" }
             val utf8 = normalized.toByteArray(Charsets.UTF_8)
             require(utf8.size in 1..MAX_LABEL_UTF8_BYTES)
             utf8
         }
-        val payloadSize = 3 + records.indices.sumOf { RECORD_HEADER_SIZE + encodedLabels[it].size }
+        val payloadSize = 3 + records.indices.sumOf { RECORD_HEADER_SIZE + encodedLabels[it].size + 1 }
         val payload = ByteArray(payloadSize)
-        payload[0] = VERSION_V3
+        payload[0] = VERSION_V4
         payload[1] = (records.size shr 8).toByte()
         payload[2] = records.size.toByte()
         var offset = 3
@@ -487,6 +497,8 @@ class CardIdentityRegistry internal constructor(
             payload[offset + 35] = labelBytes.size.toByte()
             labelBytes.copyInto(payload, offset + 36)
             offset += RECORD_HEADER_SIZE + labelBytes.size
+            require(record.colorSlot in 0 until CARD_COLORS)
+            payload[offset++] = record.colorSlot.toByte()
         }
         check(offset == payloadSize)
         return payload

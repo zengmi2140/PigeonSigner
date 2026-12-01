@@ -35,9 +35,15 @@ internal data class WalletProfile(
     val account: PublicWalletAccount,
     val signerBinding: WalletSignerBinding,
     val createdAt: Long,
+    val colorSlot: Int = 0,
 ) {
     val kind get() = if (account.accountType == AccountType.P2WSH) WalletProfileKind.MultiSig else WalletProfileKind.SingleSig
     val scriptType get() = account.accountType
+
+    fun withMultisigDescriptor(descriptor: String): WalletProfile {
+        check(kind == WalletProfileKind.MultiSig)
+        return copy(account = account.copy(multisigDescriptor = descriptor))
+    }
 }
 
 internal interface WalletProfileFile {
@@ -57,6 +63,7 @@ internal interface WalletProfileCrypto {
     fun isProtected(bytes: ByteArray): Boolean
     fun hasKeys(): Boolean
     fun open(bytes: ByteArray): ByteArray
+    fun openInSession(bytes: ByteArray): ByteArray
     fun seal(plaintext: ByteArray, protected: Boolean, newKeys: Boolean): ByteArray
     fun lock()
     fun sealProtection(plaintext: ByteArray, protected: Boolean): ByteArray =
@@ -160,7 +167,29 @@ internal class WalletProfileRegistry(
     /** Add only after the user confirms the actual backend account and any multisig policy. */
     suspend fun add(profile: WalletProfile): List<WalletProfile> = updateWithoutAuth { profiles ->
         check(isRegistered(profile.signerBinding))
-        profiles + profile
+        val slot = (0 until WALLET_COLORS).firstOrNull { slot -> profiles.none { it.colorSlot == slot } }
+            ?: (profiles.size % WALLET_COLORS)
+        profiles + profile.copy(colorSlot = slot)
+    }
+
+    suspend fun reorder(network: AppNetwork, orderedIds: List<UUID>): List<WalletProfile> {
+        val ids = orderedIds.toList()
+        return updateWithoutAuth { profiles ->
+            val selected = profiles.filter { it.account.network == network }.associateBy { it.profileId }
+            require(ids.size == selected.size && ids.toSet() == selected.keys) { "Stale wallet order" }
+            val ordered = ids.iterator()
+            profiles.map { if (it.account.network == network) selected.getValue(ordered.next()) else it }
+        }
+    }
+
+    suspend fun associatedWallets(binding: WalletSignerBinding): List<WalletProfile> = withContext(io) {
+        mutex.withLock {
+            check(isRegistered(binding)) { "Card identity has changed" }
+            load(crypto::openInSession)?.first.orEmpty().filter {
+                it.signerBinding.cardModel == binding.cardModel &&
+                    it.signerBinding.cardIdentityPublicKeyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+            }
+        }
     }
 
     suspend fun rename(id: UUID, name: String): List<WalletProfile> = editWithoutAuth(id) {
@@ -169,10 +198,7 @@ internal class WalletProfileRegistry(
 
     /** The host must obtain user confirmation of the new complete policy first. */
     suspend fun updateMultisigDescriptor(id: UUID, descriptor: String): List<WalletProfile> =
-        editWithoutAuth(id) {
-            check(it.kind == WalletProfileKind.MultiSig)
-            it.copy(account = it.account.copy(multisigDescriptor = descriptor))
-        }
+        editWithoutAuth(id) { it.withMultisigDescriptor(descriptor) }
 
     suspend fun delete(id: UUID): List<WalletProfile> = updateWithoutAuth { profiles ->
         check(profiles.any { it.profileId == id })
@@ -235,7 +261,7 @@ internal class WalletProfileRegistry(
     ): List<WalletProfile> = withContext(io) {
         mutex.withLock {
             val context = currentCoroutineContext()
-            val loaded = load()
+            val loaded = load(crypto::openInSession)
             val previous = loaded?.first
             val protected = loaded?.second?.let(crypto::isProtected) ?: preferenceProtected()
             val next = change(previous.orEmpty())
@@ -246,13 +272,13 @@ internal class WalletProfileRegistry(
         }
     }
 
-    private fun load(): Pair<List<WalletProfile>, ByteArray>? {
+    private fun load(open: (ByteArray) -> ByteArray = crypto::open): Pair<List<WalletProfile>, ByteArray>? {
         val bytes = file.read()
         if (bytes == null) {
             check(!file.present() && !crypto.hasKeys())
             return null
         }
-        return decodeProfiles(crypto.open(bytes)).also(::validateProfiles) to bytes
+        return decodeProfiles(open(bytes)).also(::validateProfiles) to bytes
     }
 
     private fun save(
@@ -277,7 +303,7 @@ internal class WalletProfileRegistry(
         }
         val readBack = file.replaceAndReadBack(bytes)
         check(bytes.contentEquals(readBack))
-        check(decodeProfiles(crypto.open(readBack)) == profiles)
+        check(decodeProfiles(crypto.openInSession(readBack)) == profiles)
         file.commit()
     }
 
@@ -302,12 +328,16 @@ internal class WalletProfileRegistry(
     }
 }
 
+private const val PAYLOAD_MARKER = -1
+private const val PAYLOAD_VERSION = 1
+private const val WALLET_COLORS = 6
 private const val MAX_PROFILES = 256
 
 private fun validateProfiles(profiles: List<WalletProfile>) {
     check(profiles.size <= MAX_PROFILES)
     check(profiles.map { it.profileId }.toSet().size == profiles.size)
     for (profile in profiles) {
+        check(profile.colorSlot in 0 until WALLET_COLORS)
         check(validWalletName(profile.name))
         check(profile.signerBinding.cardIdentityPublicKeyHex.matches(Regex("0[23][0-9a-fA-F]{64}")))
         PublicWallet.restore(profile.account).close()
@@ -317,6 +347,8 @@ private fun validateProfiles(profiles: List<WalletProfile>) {
 private fun encodeProfiles(profiles: List<WalletProfile>): ByteArray {
     val bytes = ByteArrayOutputStream()
     DataOutputStream(bytes).use { out ->
+        out.writeInt(PAYLOAD_MARKER)
+        out.writeByte(PAYLOAD_VERSION)
         out.writeInt(profiles.size)
         for (profile in profiles) {
             out.writeLong(profile.profileId.mostSignificantBits)
@@ -333,6 +365,7 @@ private fun encodeProfiles(profiles: List<WalletProfile>): ByteArray {
             out.writeUTF(binding.cardIdentityPublicKeyHex)
             out.writeUTF(binding.cardModel.name)
             out.writeLong(profile.createdAt)
+            out.writeInt(profile.colorSlot)
         }
     }
     return bytes.toByteArray()
@@ -340,9 +373,13 @@ private fun encodeProfiles(profiles: List<WalletProfile>): ByteArray {
 
 private fun decodeProfiles(bytes: ByteArray): List<WalletProfile> =
     DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-        val count = input.readInt()
+        val header = input.readInt()
+        val count = if (header == PAYLOAD_MARKER) {
+            check(input.readUnsignedByte() == PAYLOAD_VERSION) { "Unknown wallet payload version" }
+            input.readInt()
+        } else header
         check(count in 0..MAX_PROFILES)
-        List(count) {
+        List(count) { index ->
             val id = UUID(input.readLong(), input.readLong())
             val name = input.readUTF()
             val account = PublicWalletAccount(
@@ -356,6 +393,8 @@ private fun decodeProfiles(bytes: ByteArray): List<WalletProfile> =
             val tag = input.readUnsignedByte()
             if (tag != 1) throw InvalidObjectException("Unsupported signer binding")
             val binding = WalletSignerBinding(input.readUTF(), CardModel.valueOf(input.readUTF()))
-            WalletProfile(id, name, account, binding, input.readLong())
+            val createdAt = input.readLong()
+            val slot = if (header == PAYLOAD_MARKER) input.readInt() else index % WALLET_COLORS
+            WalletProfile(id, name, account, binding, createdAt, slot)
         }.also { check(input.read() == -1) }
     }

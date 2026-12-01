@@ -87,8 +87,8 @@ internal class CardRegistryProtection(
     }
 
     private fun copy(payload: ByteArray?, target: CardIdentityStorage) {
-        val data = payload ?: byteArrayOf(3, 0, 0)
-        validate(data)
+        val codec = CardIdentityRegistry(openStore)
+        val data = codec.encode(payload?.let(codec::decodeRecords).orEmpty())
         target.reset(data)
         check(checkNotNull(target.read()).contentEquals(data))
     }
