@@ -19,6 +19,7 @@ import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileAuthException
+import org.oms.signer.session.WalletProfileConflictException
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartup
 import org.oms.signer.session.WalletSignerBinding
@@ -35,7 +36,7 @@ internal class WalletProfileHostCoordinator(
     private val cardRegistry: CardIdentityRegistry,
     private val canAccessProfiles: () -> Boolean,
     private val isForegroundReady: () -> Boolean,
-    private val onLaunchSavedWallet: (action: SessionAction, network: AppNetwork, selection: WalletEnrollmentResult) -> Unit,
+    private val onLaunchSavedWallet: (action: SessionAction, network: AppNetwork, selection: WalletEnrollmentResult, id: UUID) -> Unit,
     private val onNotice: (String) -> Unit,
     private val onFirstWalletSaved: () -> Unit = {},
 ) {
@@ -59,9 +60,23 @@ internal class WalletProfileHostCoordinator(
         private set
     var lastSavedProfileId by mutableStateOf<UUID?>(null)
         private set
+    var requestedProfileId by mutableStateOf<UUID?>(null)
+        private set
 
     fun consumeLastSavedProfileId() {
         lastSavedProfileId = null
+    }
+
+    fun requestOpenProfile(id: UUID, network: AppNetwork): Boolean {
+        val current = startup.state.value
+        if (current.stage != WalletProfileStage.Open ||
+            current.profiles.none { it.profileId == id && it.account.network == network }) return false
+        requestedProfileId = id
+        return true
+    }
+
+    fun consumeRequestedProfileId() {
+        requestedProfileId = null
     }
 
     fun attemptAutoUnlockIfNeeded() {
@@ -131,6 +146,7 @@ internal class WalletProfileHostCoordinator(
         walletProfileJob?.cancel()
         if (relock) {
             autoUnlockAttempted = false
+            consumeRequestedProfileId()
             startup.relock()
             clearEnrollment()
         }
@@ -143,10 +159,30 @@ internal class WalletProfileHostCoordinator(
         enrollmentId = null
     }
 
+    fun clearProfileEditError() {
+        profileEditError = null
+    }
+
     fun editProfile(id: UUID, operation: suspend (WalletProfileStartup) -> Unit) {
+        if (startup.state.value.profiles.none { it.profileId == id }) return
+        changeProfiles(operation)
+    }
+
+    fun reorder(network: AppNetwork, orderedIds: List<UUID>) = changeProfiles { it.reorder(network, orderedIds) }
+
+    fun completeMultisigPolicy(id: UUID, descriptor: String) = changeProfiles { it.updateMultisigDescriptor(id, descriptor) }
+
+    fun reuseMultisigPolicy(id: UUID, descriptor: String) = changeProfiles { startup ->
+        val source = startup.state.value.profiles.singleOrNull { it.profileId == id }
+            ?: throw WalletProfileConflictException("来源钱包已移除，请重新打开钱包。")
+        val newId = UUID.randomUUID()
+        startup.reuseMultisigPolicy(source, newId, descriptor, System.currentTimeMillis())
+        requestOpenProfile(newId, source.account.network)
+    }
+
+    private fun changeProfiles(operation: suspend (WalletProfileStartup) -> Unit) {
         if (!canAccessProfiles() || !isForegroundReady() || walletProfileJob?.isActive == true ||
-            startup.state.value.stage != WalletProfileStage.Open ||
-            startup.state.value.profiles.none { it.profileId == id }
+            startup.state.value.stage != WalletProfileStage.Open
         ) return
         profileEditBusy = true
         profileEditError = null
@@ -155,6 +191,8 @@ internal class WalletProfileHostCoordinator(
                 operation(startup)
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (conflict: WalletProfileConflictException) {
+                profileEditError = conflict.message
             } catch (_: Exception) {
                 profileEditError = "无法更新钱包，请检查存储后重试。"
             } finally {
@@ -183,9 +221,10 @@ internal class WalletProfileHostCoordinator(
         }
         profileEditError = null
         onLaunchSavedWallet(
-            SessionAction.PROFILE_CARD,
+            if (profile.pendingMultisig) SessionAction.PROFILE_CARD_LIMITED else SessionAction.PROFILE_CARD,
             profile.account.network,
             selection,
+            profile.profileId,
         )
     }
 

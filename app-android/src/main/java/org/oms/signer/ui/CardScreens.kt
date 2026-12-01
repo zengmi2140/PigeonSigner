@@ -260,7 +260,8 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         return
     }
     val selectedFamily = state.cardSession.selectedFamily
-    val canChooseVersion = selectedFamily == null && !state.savedProfile && !state.cardSession.verifyOnly
+    val canChooseVersion = !state.savedProfile && !state.cardSession.verifyOnly &&
+        (selectedFamily == null || state.enrollingWallet)
     if (state.cardSession.probeFailed && !state.cardSession.waitingForTap) {
         Page(foot = {
             Primary("重新贴卡", enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED,
@@ -541,7 +542,8 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
 
 @Composable internal fun CardFingerprintScreen(state: HostState, session: SessionController) {
     val reference = state.cardSession.walletReference
-    val unknown = reference?.unknownIdentity == true
+    val registered = state.cardSession.matchedRecord != null
+    val showUnverifiedReceiveAddress = state.enrollingWallet && !registered && reference?.firstReceiveAddress != null
     Page(foot = {
         Primary(
             if (state.enrollingWallet) "完成并保存钱包" else "进入临时钱包",
@@ -558,9 +560,10 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
         Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow)
     }) {
         when {
-            !unknown -> Sub("就像核对银行卡尾号一样，请确认下方 8 位钱包指纹与电脑观察钱包或备份记录一致。")
-            reference.firstReceiveAddress == null -> Sub("请核对电脑钱包（如 Sparrow）相同网络和路径下的账户 xpub。如不一致，请取消。")
-            else -> Sub("请核对电脑钱包（如 Sparrow）相同网络和路径下的账户 xpub，或独立保存的首个收款地址。如不一致，请取消。")
+            registered -> Sub("请核对下方钱包指纹、派生路径与账户 xpub 是否和观察钱包一致。")
+            showUnverifiedReceiveAddress -> Sub("请核对下方钱包指纹、派生路径、账户 xpub 与收款地址 0。")
+            reference?.firstReceiveAddress == null -> Sub("请核对电脑钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
+            else -> Sub("请核对下方钱包指纹、派生路径与账户 xpub。如不一致，请取消。")
         }
         Spacer(Modifier.height(12.dp))
         FingerprintBadgeCard(state.cardSession.fingerprintPreview ?: "", sourceLabel = cardSessionLabel(session.selectedCardModel))
@@ -570,13 +573,16 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
             reference?.let {
                 KeyValue("派生路径", it.path)
                 StackedMonoValue("账户 xpub", it.xpub)
-                if (unknown || state.enrollingWallet) {
+                if (showUnverifiedReceiveAddress) {
                     it.firstReceiveAddress?.let { address -> StackedMonoValue("收款地址 0", address) }
                 }
             }
         }
+        if (showUnverifiedReceiveAddress) {
+            Tiny("钱包归属尚未核验；请与观察钱包或备份记录对照。", center = true)
+        }
         state.cardSession.message?.let { HintCard(it, kind = HintKind.DANGER) }
-        if (!unknown) Tiny("账户已读取，现在可以移开卡片。确认一致后点击下方按钮继续。", center = true)
-        else Tiny("现在可以移开卡片。确认一致后点击下方按钮继续；若不一致，请取消。", center = true)
+        if (registered) Tiny("账户已读取，现在可以移开卡片。", center = true)
+        else if (!showUnverifiedReceiveAddress) Tiny("现在可以移开卡片。确认一致后点击下方按钮继续；若不一致，请取消。", center = true)
     }
 }

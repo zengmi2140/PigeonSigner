@@ -71,9 +71,9 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     ui.seek("我的钱包")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫一扫") == null)
     ui.seek("添加钱包")
-    ui.onScreen("卡片工具，我的卡片、初始化、PIN 管理、重置")
+    ui.onScreen("卡片工具，管理已存卡片、初始化新卡与重置卡片")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "临时使用，助记词或贴卡") == null)
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 (Signet)") == null)
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "Signet 测试网") == null)
     UiSnapshots.capture(test, "02-home-workbench")
     fun visibleText(node: android.view.accessibility.AccessibilityNodeInfo?): String {
         if (node == null) return ""
@@ -81,16 +81,8 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    ui.click("添加钱包")
-    ui.seek("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "从助记词或 SeedQR 添加，核对公开账户后清理助记词") == null)
-    ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
-    ui.seek("扫描多签配置")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "选择钱包网络") == null)
-    ui.click("返回")
-    ui.click("返回")
-    ui.seek("我的钱包")
-    ui.click("卡片工具，我的卡片、初始化、PIN 管理、重置")
+    ui.seek("还没有钱包")
+    ui.click("卡片工具，管理已存卡片、初始化新卡与重置卡片")
     ui.await { host.state.value.page == HostPage.CARD_ACTIONS }
     check(ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null)
     fun findDeep(node: android.view.accessibility.AccessibilityNodeInfo?, text: String):

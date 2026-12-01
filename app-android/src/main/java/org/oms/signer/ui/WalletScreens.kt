@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.RadioButton
@@ -25,8 +26,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,11 +48,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.qr.isMultisig
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
+import org.oms.signer.session.CardIdentityRecord
+import org.oms.signer.session.SessionExitCopy
+import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.cardSessionLabel
+import org.oms.signer.session.defaultCardLabel
+import org.oms.signer.session.normalizeCardLabel
+import org.oms.signer.session.validWalletName
 
 internal fun accountTypeName(kind: AccountType) = when(kind) {
     AccountType.P2PKH -> "传统 P2PKH"
@@ -81,29 +92,40 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     val policyRequired = wallet.accountType.isMultisig && wallet.descriptor.isEmpty()
     if (state.enrollingWallet) {
         Page(foot = {
-            if (state.enrollmentAccount != null) {
-                Primary("保存到我的钱包", enabled = !state.busy, onClick = session::saveWalletEnrollment)
+            if (state.enrollmentAccount != null || wallet.accountType.isMultisig) {
+                Primary("保存钱包并继续", enabled = !state.busy, onClick = session::saveWalletEnrollment)
             }
             Ghost("仅本次临时使用", enabled = !state.busy, onClick = session::keepWalletTemporary)
         }) {
-            Title(if (policyRequired) "建立多签钱包" else "核对钱包账户")
+            Title(if (policyRequired) "核对多签账户" else "核对钱包账户", center = true)
             SubtleCard {
                 KeyValue("网络", walletNetworkLabel(wallet.network), mono = false)
                 KeyValue("地址类型", accountTypeName(wallet.accountType), mono = false)
-                KeyValue("钱包指纹", state.fingerprint.orEmpty().uppercase(java.util.Locale.ROOT))
+                KeyValue("钱包指纹", spacedFingerprint(state.fingerprint.orEmpty()))
                 KeyValue("派生路径", wallet.path)
-                state.enrollmentAccount?.let { StackedMonoValue("账户 xpub", it.accountXpub) }
-                state.receiveAddress?.let { StackedMonoValue("收款地址 0", it) }
+                val xpub = state.enrollmentAccount?.accountXpub ?: state.walletXpub
+                xpub?.let { StackedMonoValue("账户 xpub", it) }
+                if (!policyRequired && state.cardSession.matchedRecord == null) {
+                    state.receiveAddress?.let { address ->
+                        StackedMonoValue("收款地址 0", address)
+                        Tiny("钱包归属尚未核验；请与观察钱包或备份记录对照。", center = true)
+                    }
+                }
             }
             if (policyRequired) {
-                ListRow(IconKind.QR, "显示本方公钥二维码", onClick = session::showAccountQr)
-                ListRow(IconKind.SCAN, "扫码导入多签配置", onClick = session::showMultisigScanner)
+                Tiny("多签收款地址需在保存并导入共同签名者配置后生成。", center = true)
             }
         }
         return
     }
     var showRisk by remember(wallet) { mutableStateOf(false) }
     var showAccountDetails by remember(wallet) { mutableStateOf(false) }
+    var showPolicyDetails by remember(wallet) { mutableStateOf(false) }
+    val configuredPolicy = remember(wallet.descriptor, wallet.network) {
+        if (wallet.accountType.isMultisig && !policyRequired) {
+            runCatching { inspectMultisig(wallet.network, wallet.descriptor, byteArrayOf()) }.getOrNull()
+        } else null
+    }
     val sourceLabel = cardSessionLabel(session.selectedCardModel)
     Page(foot = {
         Primary("扫描交易", enabled = !state.busy) {
@@ -147,7 +169,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
                 )
             }
             Text(
-                (state.fingerprint ?: "").uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" "),
+                spacedFingerprint(state.fingerprint.orEmpty()),
                 Modifier.fillMaxWidth().padding(top = 4.dp).semantics { contentDescription = state.fingerprint ?: "" },
                 color = DeepInk, style = AppText.Display.copy(fontFamily = FontFamily.Monospace, letterSpacing = 2.sp),
             )
@@ -183,43 +205,81 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             }
         }
         SubtleCard {
-            if (!policyRequired) {
-                ListRow(IconKind.LIST, "收款地址", "查看收款与找零地址，或扫码核验属于本钱包", enabled = !state.busy, onClick = session::showAddress)
-                Divider()
-            }
-            ListRow(
-                IconKind.QR,
-                if (wallet.accountType.isMultisig) "导出多签公钥" else "导出账户",
-                if (wallet.accountType.isMultisig) "出示二维码，在观察钱包组建多签钱包" else "出示二维码，连接到 Sparrow、BlueWallet 等观察钱包",
-                enabled = !state.busy,
-                onClick = session::showAccountQr,
-            )
-            if (wallet.accountType.isMultisig && !state.savedProfile) {
+            if (policyRequired && !state.savedProfile) {
+                ListRow(
+                    IconKind.QR,
+                    "导出本方多签公钥",
+                    "出示公钥二维码，在观察钱包创建多签",
+                    enabled = !state.busy,
+                    onClick = session::showAccountQr,
+                )
                 Divider()
                 ListRow(
-                    IconKind.SETTINGS,
-                    if (policyRequired) "导入多签配置" else "多签配置",
-                    if (policyRequired) "扫描并确认多签钱包完整配置" else "已确认多签配置 · 重新扫描替换",
+                    IconKind.SCAN,
+                    "导入多签配置",
+                    "扫描并确认多签钱包完整配置",
                     enabled = !state.busy,
                     onClick = session::showMultisigScanner,
                 )
-            } else if (!wallet.accountType.isMultisig && !state.savedProfile) {
+                Divider()
+                ListRow(IconKind.LIST, "收款地址", "导入多签配置后可查看与核验", enabled = false, onClick = {})
+            } else {
+                ListRow(IconKind.LIST, "收款地址", "查看收款与找零地址，或扫码核验属于本钱包", enabled = !state.busy, onClick = session::showAddress)
                 Divider()
                 ListRow(
-                    IconKind.SETTINGS,
-                    "账户设置",
-                    "账户 #${wallet.account} · ${accountTypeName(wallet.accountType)}",
+                    IconKind.QR,
+                    if (wallet.accountType.isMultisig) "导出多签公钥" else "导出账户",
+                    if (wallet.accountType.isMultisig) "出示二维码，在观察钱包组建多签钱包" else "出示二维码，连接到 Sparrow、BlueWallet 等观察钱包",
                     enabled = !state.busy,
-                    onClick = session::showAccountSettings,
+                    onClick = session::showAccountQr,
                 )
+                if (wallet.accountType.isMultisig && !state.savedProfile) {
+                    Divider()
+                    ListRow(
+                        IconKind.SETTINGS,
+                        "多签配置",
+                        "查看共同签名者、完整路径与账户 xpub",
+                        enabled = !state.busy,
+                        onClick = { showPolicyDetails = !showPolicyDetails },
+                    )
+                    if (showPolicyDetails) {
+                        Divider()
+                        if (configuredPolicy == null) {
+                            HintCard("无法读取已确认的多签配置。", kind = HintKind.DANGER)
+                        } else {
+                            MultisigPolicyReviewContent(
+                                imported = configuredPolicy,
+                                network = wallet.network,
+                                intro = "这是本次会话已确认的多签策略。请按独立备份核对共同签名者与账户公钥。",
+                                isLocal = { cosigner ->
+                                    isLocalCosigner(
+                                        cosigner = cosigner,
+                                        localFingerprint = state.fingerprint,
+                                        localPath = wallet.path,
+                                        localXpub = state.walletXpub ?: state.accountExport?.xpub,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                } else if (!wallet.accountType.isMultisig && !state.savedProfile) {
+                    Divider()
+                    ListRow(
+                        IconKind.SETTINGS,
+                        "账户设置",
+                        "账户 #${wallet.account} · ${accountTypeName(wallet.accountType)}",
+                        enabled = !state.busy,
+                        onClick = session::showAccountSettings,
+                    )
+                }
             }
         }
-        if (!state.savedProfile && !policyRequired && state.cardSession.identityKey != null) {
+        if (!state.savedProfile && state.cardSession.identityKey != null) {
             SubtleCard {
                 ListRow(
                     IconKind.CARD,
                     "保存到我的钱包",
-                    "将此硬件卡公开账户保存到本机，下次免贴卡查看地址并直接扫码审单",
+                    if (policyRequired) "先保存待配置钱包，下次免贴卡继续导入配置" else "保存后，下次无需贴卡即可查看地址并扫码审单",
                     enabled = !state.busy,
                     onClick = session::saveTemporaryCardToMyWallets,
                 )
@@ -227,21 +287,22 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
         }
     }
     if (showRisk && state.foreground && policyRequired) {
-        Sheet(onDismiss = { showRisk = false }) {
-            Title("尚未导入多签配置")
-            Sub("当前尚未导入多签钱包配置文件。本机可以验证你的密钥签名，但无法确认其他共同签名者及找零地址是否属于原始钱包。直接签名可能存在资金风险。")
-            Primary("导入多签配置") {
+        MultisigPolicyRiskSheet(
+            onDismiss = { showRisk = false },
+            onImportPolicy = {
                 showRisk = false
                 session.showMultisigScanner()
-            }
-            Quiet("了解风险，继续扫描") {
+            },
+            onContinueLimitedVerification = {
                 showRisk = false
                 session.scanAfterMultisigRiskConfirmation()
-            }
-            Quiet("取消", onClick = { showRisk = false })
-        }
+            },
+        )
     }
 }
+
+private fun spacedFingerprint(value: String): String =
+    value.uppercase(java.util.Locale.ROOT).chunked(4).joinToString(" ")
 
 @Composable internal fun AccountScreen(state: HostState, session: SessionController) {
     AccountScreen(state, if (state.accountSelection != null) session::applyAccountSelection else session::changeAccount)
@@ -263,26 +324,10 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     val selectedAccount = if (legacy) 0u else account
     val changed = selectedAccount != initialAccount || kind != initialType
     val fromCardTap = state.accountSelection?.returnPage == HostPage.CARD_FIRST_TAP
-    val matchedCard = state.cardSession.matchedRecord
     Page(spacing = 8.dp, head = if (fromCardTap) ({ CardTapStepProgress(2) }) else null, foot = {
         Primary(if (firstSelection) "继续" else if (changed) "应用并贴卡" else "应用",
             enabled = !state.busy) { onApply(selectedAccount, kind) }
     }) {
-        if (fromCardTap && matchedCard != null) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(OfflineBg)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(IconKind.CHECK, SuccessFg, size = 14.dp)
-                Text("已认出「${matchedCard.displayName}」· 可先移开卡片",
-                    style = AppText.Caption.copy(fontWeight = FontWeight.Medium), color = SuccessFg)
-            }
-        }
         if (firstSelection && fixed == null) {
             Segmented(listOf("单签", "多签"), if (multisig) 1 else 0, enabled = !state.busy) { tab ->
                 val selected = tab == 1
@@ -309,7 +354,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             types.filter { it.isMultisig == multisig }.forEach { option ->
                 val selected = kind == option
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    Modifier.fillMaxWidth().heightIn(min = 62.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) PaperWhite else Color.Transparent)
                         .then(if (selected) Modifier.border(1.dp, Color(0xffb4c9e8), RoundedCornerShape(12.dp)) else Modifier)
@@ -426,7 +471,89 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
 
 @Composable internal fun AccountExportScreen(state: HostState, session: SessionController, visible: Boolean) {
     val data = state.accountExport ?: return
-    AccountExportPage(data, visible && state.foreground, onDone = session::returnToWallet)
+    AccountExportPage(
+        data,
+        visible && state.foreground,
+        onDone = session::returnToWallet,
+        onImportPolicy = if (state.wallet?.let { it.accountType.isMultisig && it.descriptor.isEmpty() } == true) {
+            session::showMultisigScanner
+        } else null,
+    )
+}
+
+/** P15: name a wallet and, only for an unregistered identity, its card record. */
+@Composable
+internal fun SaveWalletProfile(
+    result: WalletEnrollmentResult,
+    records: List<CardIdentityRecord>?,
+    existingProfiles: List<WalletProfile> = emptyList(),
+    saving: Boolean,
+    error: String?,
+    onSave: (String, String?) -> Unit,
+    onCancel: () -> Unit,
+    onChrome: (WorkbenchChrome) -> Unit = {},
+) {
+    val binding = result.binding
+    val registrationRequired = records?.any {
+        it.model == binding.cardModel && it.keyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+    } != true
+    val defaultLabel = defaultCardLabel(binding.cardModel, records.orEmpty())
+    var cardLabel by remember(result, defaultLabel) { mutableStateOf(defaultLabel) }
+    val defaultName = remember(result, records, existingProfiles) {
+        defaultWalletProfileName(result, records, existingProfiles)
+    }
+    var name by remember(result, defaultName) { mutableStateOf(defaultName) }
+    val currentCancel by rememberUpdatedState(onCancel)
+    LaunchedEffect(saving) {
+        onChrome(WorkbenchChrome(title = "保存到我的钱包", showBack = !saving, onBack = { if (!saving) currentCancel() }))
+    }
+    BackHandler { if (!saving) onCancel() }
+    Page(foot = {
+        Primary(
+            if (saving) "正在保存" else "保存钱包",
+            enabled = !saving && validWalletName(name.trim()) &&
+                (!registrationRequired || records != null && normalizeCardLabel(cardLabel) != null),
+        ) {
+            onSave(name, cardLabel.takeIf { registrationRequired })
+        }
+        Quiet("取消保存", enabled = !saving, onClick = onCancel)
+    }) {
+        PaperTextField(
+            value = name,
+            onValueChange = { value ->
+                if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) name = value
+            },
+            label = "钱包名称",
+            maxLength = 32,
+            placeholder = defaultName,
+            enabled = !saving,
+        )
+        if (registrationRequired) {
+            CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)
+        }
+        Tiny("取消保存不会影响卡片内的数据。", center = true)
+        if (registrationRequired && records == null) {
+            HintCard("无法读取卡片记录，请返回后重试。", kind = HintKind.DANGER)
+        }
+        error?.let { HintCard(it, kind = HintKind.DANGER) }
+    }
+}
+
+/** Session exit confirmation. The host remains responsible for lifecycle gates and cleanup. */
+@Composable
+internal fun SessionExitSheet(
+    copy: SessionExitCopy,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    detailMessage: String? = null,
+) {
+    Sheet(onDismiss = onDismiss) {
+        Title(copy.sheetTitle, center = true)
+        Sub(copy.sheetBody, center = true)
+        detailMessage?.let { HintCard(it, kind = HintKind.WARNING) }
+        DangerPrimary(copy.confirmLabel, onClick = onConfirm)
+        Quiet("继续使用", onClick = onDismiss)
+    }
 }
 
 @Composable internal fun MultisigReviewScreen(state: HostState, session: SessionController) {
@@ -443,9 +570,9 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
         scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10
     } }
     Page(foot = {
+        if (!atEnd) Tiny("向下滚动核对全部签名者后解锁", center = true)
         Primary("确认多签钱包", enabled = !state.busy && atEnd, onClick = session::confirmMultisig)
-        if (!atEnd) Tiny("向下滚动核对全部签名者。", center = true)
-        Ghost("返回钱包", onClick = session::returnToWallet)
+        Ghost("返回扫描", enabled = !state.busy, onClick = session::returnToMultisigScanner)
     }) {
         if (imported != null) {
             MultisigPolicyReviewContent(
@@ -477,9 +604,9 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
     val wallet = state.wallet ?: return
     val first = state.addressBook.page * SessionController.ADDRESS_PAGE_SIZE
     Box(Modifier.fillMaxSize()) {
-        Page(spacing = 6.dp) {
-            Ghost("扫码核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
-            Spacer(Modifier.height(4.dp))
+        Page(spacing = 6.dp, foot = {
+            Primary("扫码核验地址", enabled = !state.busy, onClick = session::showAddressScanner)
+        }) {
             AddressListContent(
                 chain = state.addressBook.chain,
                 page = state.addressBook.page,
@@ -510,9 +637,14 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
 @Composable internal fun AddressResultScreen(state: HostState, session: SessionController) {
     val lookup = state.addressBook.lookup
     val wallet = state.wallet
+    val matched = lookup?.match != null
     Page(foot = {
-        Primary("再扫一个", enabled = !state.busy, onClick = session::showAddressScanner)
-        Quiet("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
+        if (matched) {
+            Primary("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
+        } else {
+            Primary("重新扫描", enabled = !state.busy, onClick = session::showAddressScanner)
+            Quiet("返回地址列表", enabled = !state.busy, onClick = session::returnToAddressList)
+        }
     }) {
         AddressVerificationResultContent(
             loading = lookup == null && state.busy,

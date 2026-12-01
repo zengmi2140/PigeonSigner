@@ -39,11 +39,7 @@ internal data class WalletProfile(
 ) {
     val kind get() = if (account.accountType == AccountType.P2WSH) WalletProfileKind.MultiSig else WalletProfileKind.SingleSig
     val scriptType get() = account.accountType
-
-    fun withMultisigDescriptor(descriptor: String): WalletProfile {
-        check(kind == WalletProfileKind.MultiSig)
-        return copy(account = account.copy(multisigDescriptor = descriptor))
-    }
+    val pendingMultisig get() = kind == WalletProfileKind.MultiSig && account.multisigDescriptor == null
 }
 
 internal interface WalletProfileFile {
@@ -72,6 +68,7 @@ internal interface WalletProfileCrypto {
 }
 
 internal class WalletProfileAuthException(val result: DeviceAuthResult) : Exception()
+internal class WalletProfileConflictException(message: String) : Exception(message)
 
 internal data class WalletProfileOpenResult(
     val profiles: List<WalletProfile>,
@@ -167,16 +164,16 @@ internal class WalletProfileRegistry(
     /** Add only after the user confirms the actual backend account and any multisig policy. */
     suspend fun add(profile: WalletProfile): List<WalletProfile> = updateWithoutAuth { profiles ->
         check(isRegistered(profile.signerBinding))
-        val slot = (0 until WALLET_COLORS).firstOrNull { slot -> profiles.none { it.colorSlot == slot } }
-            ?: (profiles.size % WALLET_COLORS)
-        profiles + profile.copy(colorSlot = slot)
+        profiles + profile.copy(colorSlot = nextColor(profiles))
     }
 
     suspend fun reorder(network: AppNetwork, orderedIds: List<UUID>): List<WalletProfile> {
         val ids = orderedIds.toList()
         return updateWithoutAuth { profiles ->
             val selected = profiles.filter { it.account.network == network }.associateBy { it.profileId }
-            require(ids.size == selected.size && ids.toSet() == selected.keys) { "Stale wallet order" }
+            if (ids.size != selected.size || ids.toSet() != selected.keys) {
+                throw WalletProfileConflictException("钱包列表已变化，请重新排序。")
+            }
             val ordered = ids.iterator()
             profiles.map { if (it.account.network == network) selected.getValue(ordered.next()) else it }
         }
@@ -196,9 +193,56 @@ internal class WalletProfileRegistry(
         it.copy(name = name)
     }
 
-    /** The host must obtain user confirmation of the new complete policy first. */
+    /** Applies the confirmed policy only to the original pending profile. */
     suspend fun updateMultisigDescriptor(id: UUID, descriptor: String): List<WalletProfile> =
-        editWithoutAuth(id) { it.withMultisigDescriptor(descriptor) }
+        updateWithoutAuth { profiles ->
+            val target = profiles.singleOrNull { it.profileId == id && it.pendingMultisig }
+                ?: throw WalletProfileConflictException("钱包已移除或已完成配置，请重新打开钱包。")
+            val configured = withValidatedMultisigDescriptor(target, descriptor)
+            profiles.map { if (it.profileId == id) configured else it }
+        }
+
+    /** Reuses the registered public account while leaving the original complete profile untouched. */
+    suspend fun reuseMultisigPolicy(
+        source: WalletProfile,
+        newId: UUID,
+        descriptor: String,
+        createdAt: Long,
+    ): List<WalletProfile> = updateWithoutAuth { profiles ->
+        val current = profiles.singleOrNull { it.profileId == source.profileId }
+        if (current == null || current.account != source.account || current.signerBinding != source.signerBinding ||
+            current.kind != WalletProfileKind.MultiSig || current.pendingMultisig || !isRegistered(current.signerBinding)
+        ) throw WalletProfileConflictException("来源钱包或绑定卡片已变化，请重新打开钱包。")
+        val configured = withValidatedMultisigDescriptor(current, descriptor)
+        if (profiles.any { it.profileId == newId ||
+                (it.account == configured.account && it.signerBinding == configured.signerBinding) }) {
+            throw WalletProfileConflictException("该多签配置已保存在本机。")
+        }
+        if (profiles.size >= MAX_PROFILES) throw WalletProfileConflictException("钱包列表已满，请先移除不用的钱包。")
+        val names = profiles.map { it.name.trim() }.toSet()
+        val name = generateSequence(1) { it + 1 }.map { "多签钱包 #$it" }.first { it !in names }
+        profiles + configured.copy(
+            profileId = newId,
+            name = name,
+            createdAt = createdAt,
+            colorSlot = nextColor(profiles, current.colorSlot),
+        )
+    }
+
+    private fun withValidatedMultisigDescriptor(profile: WalletProfile, descriptor: String): WalletProfile {
+        val candidate = profile.copy(account = profile.account.copy(multisigDescriptor = descriptor))
+        if (descriptor.length !in 1..MAX_ENROLLMENT_POLICY ||
+            !runCatching { PublicWallet.restore(candidate.account).use { } }.isSuccess) {
+            throw WalletProfileConflictException("多签配置与本机账户不一致，请重新扫描。")
+        }
+        return candidate
+    }
+
+    private fun nextColor(profiles: List<WalletProfile>, exclude: Int? = null): Int {
+        val slot = (0 until WALLET_COLORS).firstOrNull { candidate -> profiles.none { it.colorSlot == candidate } }
+            ?: (profiles.size % WALLET_COLORS)
+        return if (slot == exclude) (slot + 1) % WALLET_COLORS else slot
+    }
 
     suspend fun delete(id: UUID): List<WalletProfile> = updateWithoutAuth { profiles ->
         check(profiles.any { it.profileId == id })

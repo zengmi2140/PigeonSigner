@@ -26,10 +26,10 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     UiSnapshots.capture(test, "settings-root")
     ui.click("Signet")
     ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.SIGNET }
-    ui.seek("测试网模式 (Signet)")
+    ui.seek("Signet 测试网")
     ui.click("主网")
     ui.await { host.state.value.homeNetwork == org.oms.signer.bindings.AppNetwork.BITCOIN }
-    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 (Signet)") == null }
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "Signet 测试网") == null }
     ui.click("安全说明")
     ui.seek("1 · 使用专用离线设备")
     UiSnapshots.capture(test, "settings-safety")

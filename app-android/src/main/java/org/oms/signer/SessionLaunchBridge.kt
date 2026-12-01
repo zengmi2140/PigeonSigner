@@ -16,6 +16,7 @@ private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.ADD_CARD,
     SessionAction.ADD_CARD_INIT,
     SessionAction.PROFILE_CARD,
+    SessionAction.PROFILE_CARD_LIMITED,
     SessionAction.CARD_INIT,
     SessionAction.CARD_RESET,
     SessionAction.CARD_PIN_MANAGE,
@@ -82,7 +83,7 @@ internal class PendingSessionLaunch(
         val explicitModel = model
         if (action !in setOf(
                 SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT,
-                SessionAction.PROFILE_CARD,
+                SessionAction.PROFILE_CARD, SessionAction.PROFILE_CARD_LIMITED,
             )
         ) {
             session.restoreCardActions(
@@ -94,6 +95,7 @@ internal class PendingSessionLaunch(
         }
         when (action) {
             SessionAction.PROFILE_CARD -> session.openSavedCardProfile()
+            SessionAction.PROFILE_CARD_LIMITED -> session.openSavedCardProfile(allowUnverified = true)
             SessionAction.ADD_CARD -> session.showEnrollmentCardFamilies()
             SessionAction.CARD_SIGN -> session.beginCardSign(explicitModel)
             SessionAction.ADD_CARD_INIT -> session.beginAutoCardInit(wordList)
@@ -169,7 +171,7 @@ internal fun registerSessionHandoff(
         }
     }
     var selectedProfile: WalletEnrollmentResult? = null
-    if (action == SessionAction.PROFILE_CARD) {
+    if (action.opensSavedWallet) {
         try {
             selectedProfile = readSelectedProfile(parent).also {
                 check(it.validate(network) && !it.initializedCard)

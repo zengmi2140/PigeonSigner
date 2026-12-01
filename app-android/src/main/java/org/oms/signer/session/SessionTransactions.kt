@@ -15,6 +15,7 @@ import org.oms.signer.bindings.TransactionObserver
 import org.oms.signer.bindings.cardModelInfo
 import org.oms.signer.bindings.detectPsbtNetworkHint
 import org.oms.signer.bindings.detectQrTextNetworkHint
+import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.bindings.inspectMultisigAuto
 import org.oms.signer.qr.isMultisig
 
@@ -61,7 +62,7 @@ internal fun SessionController.leaveScannerImpl() {
             }
             HostPage.WALLET
         }
-        HostPage.POLICY_SCAN -> HostPage.WALLET
+        HostPage.POLICY_SCAN -> policyScanReturnPage
         HostPage.ADDRESS_SCAN -> HostPage.ADDRESS
         else -> return
     }
@@ -75,7 +76,7 @@ internal fun SessionController.scanCameraRunningImpl(running: Boolean) {
 
 internal fun SessionController.scanFailedImpl(message: String) {
     checkOwner()
-    if (available()) update { it.copy(scanError = message) }
+    if (available()) update { it.copy(scanError = message, scanPercent = if (it.page == HostPage.POLICY_SCAN) 0 else it.scanPercent) }
 }
 
 internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camera.PublicScanResult) {
@@ -84,11 +85,10 @@ internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camer
     if (state.value.page == HostPage.POLICY_SCAN) {
         when (result) {
             is org.oms.signer.camera.PublicScanResult.Progress -> update { it.copy(scanPercent = result.percent) }
-            is org.oms.signer.camera.PublicScanResult.Address -> previewMultisig(result.text)
             is org.oms.signer.camera.PublicScanResult.PolicyText -> previewMultisig(result.text)
             is org.oms.signer.camera.PublicScanResult.PolicyUrOutput -> previewMultisigUrOutput(result.cbor)
             is org.oms.signer.camera.PublicScanResult.Error -> scanFailed(result.message)
-            else -> Unit
+            else -> scanFailed("此二维码不是多签配置，请重新扫描。")
         }
         return
     }
@@ -411,7 +411,7 @@ internal fun SessionController.finishCardWalletFingerprint(temporary: Boolean) {
             temporaryCard = it.temporaryCard || temporary,
         )
     }
-    if (state.value.enrollingWallet && !snapshot.accountType.isMultisig) {
+    if (state.value.enrollingWallet && enrollmentPolicy == null) {
         submit(work = { requireNotNull(wallet).confirmedProfileAccount() }, then = ::saveWalletEnrollment) { account ->
             update { it.copy(enrollmentAccount = account) }
         }
@@ -422,36 +422,53 @@ internal fun SessionController.finishCardWalletFingerprint(temporary: Boolean) {
 
 internal fun SessionController.showMultisigScannerImpl() {
     checkOwner()
-    if (selectedProfile != null) return
-    if (available() && state.value.page == HostPage.WALLET && state.value.wallet?.accountType?.isMultisig == true) {
+    val current = state.value
+    if (selectedProfile != null || current.wallet?.accountType != AccountType.P2WSH || current.wallet.descriptor.isNotEmpty()) return
+    if (available() && current.page in setOf(HostPage.WALLET, HostPage.ACCOUNT_QR)) {
+        policyScanReturnPage = current.page
         update { it.copy(page = HostPage.POLICY_SCAN, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
+    }
+}
+
+internal fun SessionController.returnToMultisigScannerImpl() {
+    checkOwner()
+    if (available() && state.value.page == HostPage.POLICY_REVIEW) {
+        update { it.copy(page = HostPage.POLICY_SCAN, multisigPreview = null, scanError = null, scanPercent = 0, scanRevision = it.scanRevision + 1) }
     }
 }
 
 internal fun SessionController.previewMultisig(text: String) = submitMultisigPreview(
     crossNetworkHint = { runCatching { detectQrTextNetworkHint(text) }.getOrNull() },
+    isValidPolicy = { network -> runCatching { inspectMultisig(network, text, byteArrayOf()) }.isSuccess },
 ) {
     requireNotNull(wallet).previewMultisig(text)
 }
 
 private fun SessionController.previewMultisigUrOutput(cbor: ByteArray) = submitMultisigPreview(
     crossNetworkHint = { runCatching { inspectMultisigAuto("", cbor).network }.getOrNull() },
+    isValidPolicy = { network -> runCatching { inspectMultisig(network, "", cbor) }.isSuccess },
 ) {
     requireNotNull(wallet).previewMultisigUrOutput(cbor)
 }
 
 private fun SessionController.submitMultisigPreview(
-    crossNetworkHint: () -> AppNetwork? = { null },
+    crossNetworkHint: () -> AppNetwork?,
+    isValidPolicy: (AppNetwork) -> Boolean,
     load: () -> MultisigPreview,
 ) {
+    if (state.value.page != HostPage.POLICY_SCAN) return
     val activeNetwork = state.value.wallet?.network ?: state.value.homeNetwork
     submit(work = {
         try {
             val requested = enrollmentPolicy?.descriptor
             Pair(load().takeIf { requested == null || requested == it.descriptor }, null)
         } catch (_: SessionException) {
-            val crossMessage = crossNetworkHint()?.let { crossNetworkScanMessage(activeNetwork, it) }
-            Pair(null, crossMessage)
+            val message = crossNetworkScanMessage(activeNetwork, crossNetworkHint()) ?: if (isValidPolicy(activeNetwork)) {
+                "该多签配置未包含当前卡片公钥，请检查观察钱包或更换对应硬件卡。"
+            } else {
+                "多签配置无效，请重新扫描。"
+            }
+            Pair(null, message)
         }
     }) { (preview, crossMessage) ->
         if (preview == null) {
@@ -477,7 +494,7 @@ internal fun SessionController.confirmMultisigImpl() {
         update {
             it.copy(
                 page = HostPage.WALLET, wallet = snapshot, receiveAddress = address, multisigPreview = null,
-                enrollmentAccount = enrollment,
+                enrollmentAccount = enrollment, accountExport = null,
             )
         }
     }

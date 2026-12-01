@@ -19,8 +19,6 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AddressChain
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
-import org.oms.signer.bindings.ImportedMultisigView
-import org.oms.signer.bindings.PolicyCosignerView
 import org.oms.signer.bindings.PublicWallet
 import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.bindings.WalletSession
@@ -28,8 +26,12 @@ import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.camera.PublicQrScanner
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.qr.UrEncoder
+import org.oms.signer.qr.QrImage
 import org.oms.signer.qr.accountCbor
 import org.oms.signer.qr.hdkeyCbor
+import org.oms.signer.ui.cbor
+import org.oms.signer.ui.defaultAccountExportMode
+import org.oms.signer.ui.urType
 import org.oms.signer.session.CardIdentityRegistry
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
@@ -42,21 +44,35 @@ import org.oms.signer.session.WalletSignerBinding
 private const val ACCOUNT_CARD_KEY_HEX =
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
-fun main() = runBlocking {
-    run {
-        val a = PolicyCosignerView("m/48'/0'/0'/2'", "aaaaaaaa", "xpubA")
-        val b = PolicyCosignerView("m/48'/0'/0'/2'", "bbbbbbbb", "xpubB")
-        val c = PolicyCosignerView("m/48'/0'/0'/2'", "cccccccc", "xpubC")
-        val x = PolicyCosignerView("m/48'/0'/0'/2'", "dddddddd", "xpubX")
-        fun view(t: UInt, vararg cs: PolicyCosignerView) = ImportedMultisigView("d", t, 0u, cs.toList(), "addr")
-        val same = org.oms.signer.ui.multisigPolicyDiff(view(2u, a, b, c), view(2u, c, a, b))
-        check(same.identical && same.added.isEmpty() && same.removed.isEmpty())
-        val swapped = org.oms.signer.ui.multisigPolicyDiff(view(2u, a, b, c), view(2u, a, b, x))
-        check(!swapped.identical && !swapped.thresholdChanged && swapped.added == listOf(x) && swapped.removed == listOf(c))
-        val threshold = org.oms.signer.ui.multisigPolicyDiff(view(2u, a, b, c), view(1u, a, b, c))
-        check(threshold.thresholdChanged && !threshold.identical)
-        println("PASS: multisig policy replacement diff detects identical, swapped cosigner and threshold change")
+private fun checkDefaultAccountQr(data: AccountExportView, expectedType: String) {
+    val mode = defaultAccountExportMode(data.accountType)
+    val urDecoder = URDecoder()
+    val qrReader = com.google.zxing.qrcode.QRCodeReader()
+    UrEncoder(mode.urType, checkNotNull(mode.cbor(data)), 30).use { encoder ->
+        repeat(encoder.partCount * 6) {
+            if (urDecoder.result == null) {
+                val matrix = QrImage.matrix(encoder.nextPart())
+                val side = matrix.width
+                val pixels = IntArray(side * side) { i -> if (matrix[i % side, i / side]) 0x000000 else 0xffffff }
+                val image = com.google.zxing.RGBLuminanceSource(side, side, pixels)
+                val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(image))
+                val frame = qrReader.decode(bitmap, mapOf(com.google.zxing.DecodeHintType.PURE_BARCODE to true)).text
+                urDecoder.receivePart(frame)
+            }
+        }
     }
+    val ur = checkNotNull(urDecoder.result).ur
+    check(ur.type == expectedType)
+    val key = when (val decoded = ur.decodeFromRegistry()) {
+        is CryptoAccount -> decoded.outputDescriptors.single().hdKey
+        is CryptoHDKey -> decoded
+        else -> error("Unexpected account QR type")
+    }
+    check(key.key.contentEquals(data.publicKey) && key.chainCode.contentEquals(data.chainCode))
+    check(key.origin.path == data.origin.removePrefix("m/").replace('h', '\''))
+}
+
+fun main() = runBlocking {
     val permittedSignetLiterals = mapOf(
         "session/SessionTransactions.kt" to listOf("scannedNetwork == AppNetwork.SIGNET", "activeNetwork == AppNetwork.SIGNET"),
         "MainActivity.kt" to listOf("AppNetwork.SIGNET"),
@@ -132,24 +148,16 @@ fun main() = runBlocking {
         val stateField = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         val flow = stateField.get(host) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
-        if (account.accountType == AccountType.P2WSH && account.multisigDescriptor == null) {
-            val session = runCatching {
-                WalletSession.openCardProfile(account, CardModel.SATOCHIP_V0_16, cardKey)
-            }.getOrElse { error("openCardProfile failed for $account: $it") }
-            SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }.set(host, session)
-            SessionController::class.java.getDeclaredField("nativeSessionStarted").apply { isAccessible = true }.setBoolean(host, true)
-            flow.value = flow.value.copy(
-                page = HostPage.WALLET,
-                wallet = session.snapshot(),
-                temporaryCard = true,
-                savedProfile = false,
-            )
-        } else {
-            host.configureSelectedProfile(WalletEnrollmentResult(account, cardBinding))
-            host.openSavedCardProfile(); idle()
-            flow.value = flow.value.copy(page = HostPage.WALLET, temporaryCard = true, savedProfile = false)
-            SessionController::class.java.getDeclaredField("selectedProfile").apply { isAccessible = true }.set(host, null)
+        val pendingPolicy = account.accountType == AccountType.P2WSH && account.multisigDescriptor == null
+        host.configureSelectedProfile(WalletEnrollmentResult(account, cardBinding))
+        if (pendingPolicy) {
+            host.openSavedCardProfile()
+            check(host.state.value.page == HostPage.HOME && !host.state.value.busy)
         }
+        host.openSavedCardProfile(allowUnverified = pendingPolicy); idle()
+        check(host.state.value.page == HostPage.PSBT_SCAN && host.state.value.transaction.unverifiedMultisigScan == pendingPolicy)
+        flow.value = flow.value.copy(page = HostPage.WALLET, temporaryCard = true, savedProfile = false)
+        host.selectedProfile = null
         check(host.state.value.wallet?.network == account.network)
     }
 
@@ -346,6 +354,7 @@ fun main() = runBlocking {
     repeat(encoder.partCount) { decoder.receivePart(encoder.nextPart()) }; encoder.close()
     val mainKey = (decoder.result.ur.decodeFromRegistry() as CryptoAccount).outputDescriptors[0].hdKey
     check(mainKey.useInfo == null || mainKey.useInfo.network == CryptoCoinInfo.Network.MAINNET)
+    checkDefaultAccountQr(main, "crypto-account")
 
     DataInputStream(FileInputStream("build/generated/qr-fixtures/multisig-account.bin")).use { fixture ->
         val descriptor = fixture.readUTF()
@@ -391,6 +400,7 @@ fun main() = runBlocking {
             check(!host.state.value.wallet?.descriptor.isNullOrEmpty()) { "wallet=${host.state.value.wallet}" }
             host.showAccountQr(); idle()
             val nativeExport = checkNotNull(host.state.value.accountExport)
+            checkDefaultAccountQr(nativeExport, "crypto-hdkey")
             check(nativeExport.text == nativeCosigner)
             val wshAccount = com.sparrowwallet.hummingbird.UR("crypto-account", accountCbor(nativeExport)).decodeFromRegistry() as CryptoAccount
             check(wshAccount.outputDescriptors.single().scriptExpressions == listOf(ScriptExpression.WITNESS_SCRIPT_HASH, ScriptExpression.COSIGNER))
@@ -466,6 +476,30 @@ fun main() = runBlocking {
                 !it.invalid && it.match == null && it.address == mainnetAddress && it.networkHint == AppNetwork.BITCOIN
             } == true)
             host.returnToAddressList(); host.returnToWallet()
+
+            openProfile(wshPaired.copy(multisigDescriptor = null))
+            host.showAddress()
+            check(host.state.value.page == HostPage.WALLET)
+            host.showAccountQr(); idle()
+            check(host.state.value.accountExport?.xpub == wshPaired.accountXpub)
+            host.showMultisigScanner()
+            host.publicScanResult(PublicScanResult.Psbt(byteArrayOf(1)))
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.contains("不是多签配置") == true)
+            host.restartScanner()
+            host.publicScanResult(PublicScanResult.PolicyText("invalid")); idle()
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.contains("配置无效") == true)
+            host.restartScanner()
+            host.publicScanResult(PublicScanResult.PolicyText(nativePolicy)); idle()
+            check(host.state.value.page == HostPage.POLICY_REVIEW)
+            host.returnToMultisigScanner()
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.multisigPreview == null)
+            host.leaveScanner()
+            check(host.state.value.page == HostPage.ACCOUNT_QR)
+
+            openProfile(wshPaired.copy(masterFingerprint = "00000000", multisigDescriptor = null))
+            host.showMultisigScanner()
+            host.publicScanResult(PublicScanResult.PolicyText(nativePolicy)); idle()
+            check(host.state.value.page == HostPage.POLICY_SCAN && host.state.value.scanError?.contains("未包含当前卡片公钥") == true)
         }
         val scannedHint = org.oms.signer.bindings.detectQrTextNetworkHint(descriptor)
         val crossMsg = org.oms.signer.session.crossNetworkScanMessage(AppNetwork.BITCOIN, scannedHint)

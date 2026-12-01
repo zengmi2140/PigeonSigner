@@ -45,7 +45,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     check(host.state.value.wallet?.path=="m/${purpose}h/1h/0h")
     UiSnapshots.capture(test,"issue69-$name-wallet")
     ui.click("导出账户");ui.await{!host.state.value.busy && host.state.value.accountExport!=null}
-    ui.seek("电脑扫不出？调节二维码密度与速度");ui.onScreen("账户二维码")
+    ui.seek("观察钱包无法识别？切换备用格式与调节速度");ui.onScreen("账户二维码")
     val account=checkNotNull(host.state.value.accountExport)
     check(account.text==golden(0).text && account.accountType==kind && account.purpose==purpose.toUInt() && account.depth==3.toUByte())
     val cbor=accountCbor(account)
@@ -55,6 +55,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putString("account_cbor",android.util.Base64.encodeToString(cbor,android.util.Base64.NO_WRAP))
     })
     UiSnapshots.capture(test,"issue69-$name-account-ur")
+    ui.click("观察钱包无法识别？切换备用格式与调节速度")
     ui.click("单张文本码");UiSnapshots.capture(test,"issue69-$name-account-text")
     val bitmap=QrImage.encode(account.text)
     try{val decoded=zxingcpp.BarcodeReader().read(bitmap);check(decoded.size==1 && java.util.Arrays.equals(decoded[0].bytes,account.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))}finally{bitmap.recycle()}
@@ -99,6 +100,6 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
         putInt("pid",android.os.Process.myPid());putString("ready","singlesig")
     })
     writeSessionStatus(test, SINGLESIG_STATUS, summary)
-    ui.click("退出本次使用");ui.click("清空并离开")
+    ui.click("返回");ui.seek("将清空本次临时钱包与未完成的交易数据。");ui.click("清空并退出")
     SystemClock.sleep(15000);error("single-sig process survived shutdown")
 }

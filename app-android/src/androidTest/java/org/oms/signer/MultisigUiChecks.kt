@@ -3,10 +3,31 @@ package org.oms.signer
 import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
+import org.oms.signer.bindings.AccountType
+import org.oms.signer.bindings.AppNetwork
+import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.camera.PublicScanResult
 import org.oms.signer.session.HostPage
+import org.oms.signer.session.WalletEnrollmentResult
+import org.oms.signer.session.WalletSignerBinding
+import org.oms.signer.ui.defaultWalletProfileName
 
 fun checkMultisigUi(test: Instrumentation) {
+    val pendingEnrollment = WalletEnrollmentResult(
+        PublicWalletAccount(
+            AppNetwork.SIGNET,
+            AccountType.P2WSH,
+            "m/48h/1h/0h/2h",
+            "9F124E8B",
+            "",
+            null,
+        ),
+        WalletSignerBinding("02" + "11".repeat(32), CardModel.SATOCHIP_V0_16),
+    )
+    check(defaultWalletProfileName(pendingEnrollment, null) == "多签钱包 #1") {
+        "pending P2WSH must default to a multisig wallet name before its descriptor is imported"
+    }
     val fixture = java.io.DataInputStream(test.context.assets.open("multisig-native.bin"))
     val policy = fixture.readUTF()
     val cosigner = fixture.readUTF()
@@ -17,6 +38,7 @@ fun checkMultisigUi(test: Instrumentation) {
     val host = activity.session
     UiSnapshots.capture(test, "issue70-wallet-verified")
     ui.seek("多签钱包配置已验证")
+    ui.seek("保存后，下次无需贴卡即可查看地址并扫码审单")
     test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
     check(ui.find(test.uiAutomation.rootInActiveWindow, "账户设置") == null)
     ui.click("导出多签公钥")
@@ -48,8 +70,9 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
     ui.click("放弃交易")
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.WALLET }
-    ui.click("退出本次使用")
-    ui.click("清空并离开")
+    ui.click("返回")
+    ui.seek("将清空本次临时钱包与未完成的交易数据。")
+    ui.click("清空并退出")
     SystemClock.sleep(15000)
     error("session did not end")
 }

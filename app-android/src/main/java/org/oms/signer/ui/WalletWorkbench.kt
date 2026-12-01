@@ -2,11 +2,14 @@ package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -36,14 +40,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,6 +64,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -59,26 +73,22 @@ import kotlinx.coroutines.launch
 import org.oms.signer.HomeViewMode
 import org.oms.signer.HomeViewPreference
 import org.oms.signer.SessionAction
+import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
-import org.oms.signer.bindings.ImportedMultisigView
-import org.oms.signer.camera.CameraScanMode
-import org.oms.signer.camera.PublicScanResult
-import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
+import org.oms.signer.qr.isMultisig
 import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfile
 import org.oms.signer.session.WalletProfileKind
 import org.oms.signer.session.WalletSignerBinding
-import org.oms.signer.session.bind
 import org.oms.signer.session.defaultCardLabel
 import org.oms.signer.session.defaultCardPrefix
-import org.oms.signer.session.matchProfiles
 import org.oms.signer.session.normalizeCardLabel
 import org.oms.signer.session.validWalletName
 
-private enum class WorkbenchPage { HOME, ADD, POLICY_SCAN, POLICY_REVIEW, WALLET }
+private enum class WorkbenchPage { HOME, WALLET }
 
 internal fun walletNetworkLabel(network: AppNetwork): String =
     if (network == AppNetwork.BITCOIN) "主网" else "Signet"
@@ -92,12 +102,166 @@ private fun WalletProfile.multisigSummary(): String? {
 private fun WalletProfile.badge(): String =
     multisigSummary() ?: account.masterFingerprint.uppercase(Locale.ROOT)
 
+private fun WalletProfile.workbenchModeLabel(): String = when {
+    kind == WalletProfileKind.MultiSig && account.multisigDescriptor == null -> "多签 · 待导入配置"
+    else -> multisigSummary() ?: "单签"
+}
+
+private fun WalletProfile.shortAddressType(): String = when (scriptType) {
+    AccountType.P2PKH -> "P2PKH"
+    AccountType.P2SH_P2WPKH -> "P2SH-P2WPKH"
+    AccountType.P2WPKH -> "P2WPKH"
+    AccountType.P2TR -> "P2TR"
+    AccountType.P2SH_MULTISIG -> "P2SH 多签"
+    AccountType.P2SH_P2WSH -> "P2SH-P2WSH"
+    AccountType.P2WSH -> "P2WSH"
+}
+
 private fun WalletSignerBinding.record(records: List<CardIdentityRecord>?) = records?.singleOrNull {
     it.model == cardModel && it.keyHex.equals(cardIdentityPublicKeyHex, ignoreCase = true)
 }
 
 private fun WalletSignerBinding.label(records: List<CardIdentityRecord>?): String =
     record(records)?.displayName ?: defaultCardPrefix(cardModel)
+
+private class WalletReorderController(initialOrder: List<UUID>) {
+    var order by mutableStateOf(initialOrder)
+        private set
+    var draggedProfileId by mutableStateOf<UUID?>(null)
+        private set
+    var originIndex by mutableStateOf(-1)
+        private set
+    var targetIndex by mutableStateOf(-1)
+        private set
+    var deltaY by mutableStateOf(0f)
+        private set
+    private var suppressedClickProfileId by mutableStateOf<UUID?>(null)
+
+    private var measuredCenters by mutableStateOf<Map<UUID, Float>>(emptyMap())
+    private var dragCenters: List<Float> = emptyList()
+
+    fun orderedProfiles(profiles: List<WalletProfile>): List<WalletProfile> {
+        val byId = profiles.associateBy(WalletProfile::profileId)
+        return order.mapNotNull(byId::get)
+    }
+
+    fun syncWith(authoritativeOrder: List<UUID>) {
+        if (draggedProfileId == null && order != authoritativeOrder) {
+            order = authoritativeOrder
+            measuredCenters = emptyMap()
+        }
+    }
+
+    fun updateCenter(profileId: UUID, center: Float) {
+        if (draggedProfileId != null || measuredCenters[profileId] == center || !center.isFinite()) return
+        measuredCenters = measuredCenters + (profileId to center)
+    }
+
+    fun suppressClick(profileId: UUID) {
+        suppressedClickProfileId = profileId
+    }
+
+    fun consumeSuppressedClick(profileId: UUID): Boolean {
+        if (suppressedClickProfileId != profileId) return false
+        suppressedClickProfileId = null
+        return true
+    }
+
+    fun clearSuppressedClick(profileId: UUID) {
+        if (suppressedClickProfileId == profileId) suppressedClickProfileId = null
+    }
+
+    fun begin(profileId: UUID, fallbackCenters: List<Float>) {
+        if (order.size < 2 || draggedProfileId != null) return
+        val index = order.indexOf(profileId)
+        if (index < 0) return
+        dragCenters = order.mapIndexed { itemIndex, id ->
+            measuredCenters[id] ?: fallbackCenters.getOrNull(itemIndex) ?: itemIndex * 74f
+        }
+        draggedProfileId = profileId
+        originIndex = index
+        targetIndex = index
+        deltaY = 0f
+    }
+
+    fun dragBy(amountY: Float) {
+        if (draggedProfileId == null || dragCenters.isEmpty() || !amountY.isFinite()) return
+        val originCenter = dragCenters[originIndex]
+        val lowerBound = dragCenters.first() - originCenter
+        val upperBound = dragCenters.last() - originCenter
+        deltaY = (deltaY + amountY).coerceIn(lowerBound, upperBound)
+        targetIndex = walletReorderTargetIndex(dragCenters, originIndex, deltaY)
+    }
+
+    fun neighborOffset(index: Int): Float = when {
+        draggedProfileId == null || index == originIndex -> 0f
+        targetIndex < originIndex && index in targetIndex until originIndex -> dragCenters[index + 1] - dragCenters[index]
+        targetIndex > originIndex && index in (originIndex + 1)..targetIndex -> dragCenters[index - 1] - dragCenters[index]
+        else -> 0f
+    }
+
+    fun previewSlot(index: Int): Int = when {
+        index == originIndex -> targetIndex
+        targetIndex < originIndex && index in targetIndex until originIndex -> index + 1
+        targetIndex > originIndex && index in (originIndex + 1)..targetIndex -> index - 1
+        else -> index
+    }
+
+    fun finish(onReorder: (List<UUID>) -> Unit) {
+        if (draggedProfileId != null && targetIndex != originIndex) {
+            val reordered = moveWalletItem(order, originIndex, targetIndex)
+            order = reordered
+            measuredCenters = emptyMap()
+            onReorder(reordered)
+        }
+        cancel()
+    }
+
+    fun cancel() {
+        draggedProfileId = null
+        originIndex = -1
+        targetIndex = -1
+        deltaY = 0f
+        dragCenters = emptyList()
+    }
+}
+
+@Composable
+private fun WalletReorderGestureScope(content: @Composable () -> Unit) {
+    val platformConfiguration = LocalViewConfiguration.current
+    val reorderConfiguration = remember(platformConfiguration) {
+        object : ViewConfiguration by platformConfiguration {
+            override val longPressTimeoutMillis: Long = WALLET_REORDER_LONG_PRESS_MILLIS
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides reorderConfiguration, content = content)
+}
+
+@Composable
+private fun Modifier.walletReorderGesture(
+    enabled: Boolean,
+    onStart: () -> Unit,
+    onDragBy: (Float) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
+): Modifier {
+    val currentStart = rememberUpdatedState(onStart)
+    val currentDrag = rememberUpdatedState(onDragBy)
+    val currentEnd = rememberUpdatedState(onEnd)
+    val currentCancel = rememberUpdatedState(onCancel)
+    return pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        detectDragGesturesAfterLongPress(
+            onDragStart = { currentStart.value() },
+            onDragEnd = { currentEnd.value() },
+            onDragCancel = { currentCancel.value() },
+            onDrag = { change, amount ->
+                change.consume()
+                currentDrag.value(amount.y)
+            },
+        )
+    }
+}
 
 /** Generates a pre-filled, non-conflicting default wallet name for every enrollment path. */
 internal fun defaultWalletProfileName(
@@ -107,7 +271,8 @@ internal fun defaultWalletProfileName(
 ): String {
     result.walletName?.trim()?.takeIf { validWalletName(it) }?.let { return it }
     val existingNames = existingProfiles.map { it.name.trim() }.toSet()
-    val base = if (result.account.multisigDescriptor != null) {
+    val multisig = result.account.accountType.isMultisig
+    val base = if (multisig) {
         "多签钱包"
     } else {
         val binding = result.binding
@@ -115,7 +280,7 @@ internal fun defaultWalletProfileName(
             ?: defaultCardLabel(binding.cardModel, records.orEmpty())
         "$cardName 钱包"
     }
-    if (result.account.multisigDescriptor != null) {
+    if (multisig) {
         var index = 1
         while ("$base #$index" in existingNames) index++
         return "$base #$index"
@@ -139,48 +304,39 @@ internal fun WalletWorkbench(
     onReturnToUnlock: () -> Unit,
     requestCamera: () -> Unit,
     openSettings: () -> Unit,
-    offerEnrollment: (WalletEnrollmentResult) -> Unit,
     profileEditBusy: Boolean,
     profileEditError: String?,
     onSignProfile: (WalletProfile) -> Unit,
     onRenameProfile: (UUID, String) -> Unit,
     onDeleteProfile: (UUID) -> Unit,
-    onReplacePolicy: (UUID, String) -> Unit,
+    onCompletePolicy: (UUID, String) -> Unit = { _, _ -> },
+    onReusePolicy: (UUID, String) -> Unit = { _, _ -> },
+    onClearProfileEditError: () -> Unit = {},
+    onReorder: (AppNetwork, List<UUID>) -> Unit = { _, _ -> },
     onChrome: (WorkbenchChrome) -> Unit,
     homeNetwork: AppNetwork = AppNetwork.BITCOIN,
     lastSavedProfileId: UUID? = null,
     onConsumeLastSavedProfile: () -> Unit = {},
+    openProfileId: UUID? = null,
+    onConsumeOpenProfile: () -> Unit = {},
+    showPasswordProtectionPrompt: Boolean = false,
+    onOpenPasswordProtection: () -> Unit = {},
+    onDismissPasswordProtectionPrompt: () -> Unit = {},
     onOpenUsageGuide: () -> Unit = {},
     nfcAvailability: NfcAvailability = if (nfcAvailable) NfcAvailability.ENABLED else NfcAvailability.NO_HARDWARE,
     onOpenNfcSettings: () -> Unit = {},
 ) {
     val landing = WorkbenchPage.HOME
     var page by remember(landing) { mutableStateOf(landing) }
-    var policy by remember { mutableStateOf<ImportedMultisigView?>(null) }
-    var policyReturnPage by remember { mutableStateOf(WorkbenchPage.POLICY_SCAN) }
     var selected by remember { mutableStateOf<UUID?>(null) }
-    var firstTimeGuideProfileId by remember { mutableStateOf<UUID?>(null) }
-    var readerError by remember { mutableStateOf<String?>(null) }
-    var progress by remember { mutableStateOf(0) }
-    var scanRevision by remember { mutableStateOf(0L) }
-    var swipedProfileId by remember { mutableStateOf<UUID?>(null) }
-    var actionProfile by remember { mutableStateOf<WalletProfile?>(null) }
-    var renameTarget by remember { mutableStateOf<WalletProfile?>(null) }
-    var renameInput by remember { mutableStateOf("") }
-    var deleteTarget by remember { mutableStateOf<WalletProfile?>(null) }
+    var managementProfile by remember { mutableStateOf<WalletProfile?>(null) }
     var detailChrome by remember { mutableStateOf(WorkbenchChrome("钱包详情", showBack = true)) }
     var nfcGuideTarget by remember { mutableStateOf<NfcAvailability?>(null) }
 
     LaunchedEffect(homeNetwork) {
         selected = null
-        swipedProfileId = null
-        policy = null
-        readerError = null
-        progress = 0
-        actionProfile = null
-        renameTarget = null
-        deleteTarget = null
-        if (page == WorkbenchPage.WALLET || page == WorkbenchPage.POLICY_SCAN || page == WorkbenchPage.POLICY_REVIEW) {
+        managementProfile = null
+        if (page == WorkbenchPage.WALLET) {
             page = landing
         }
     }
@@ -189,9 +345,17 @@ internal fun WalletWorkbench(
         val savedId = lastSavedProfileId ?: return@LaunchedEffect
         if (profiles.any { it.profileId == savedId }) {
             selected = savedId
-            firstTimeGuideProfileId = savedId
             page = WorkbenchPage.WALLET
             onConsumeLastSavedProfile()
+        }
+    }
+
+    LaunchedEffect(openProfileId, homeNetwork, profiles) {
+        val profileId = openProfileId ?: return@LaunchedEffect
+        if (profiles.any { it.profileId == profileId && it.account.network == homeNetwork }) {
+            selected = profileId
+            page = WorkbenchPage.WALLET
+            onConsumeOpenProfile()
         }
     }
 
@@ -199,20 +363,28 @@ internal fun WalletWorkbench(
     val context = LocalContext.current
     val viewPreference = remember(context) { HomeViewPreference(context) }
     var homeViewMode by remember(viewPreference) { mutableStateOf(viewPreference.mode) }
+    val visibleProfileIds = visibleProfiles.map { it.profileId }
+    val reorderController = remember(homeNetwork) {
+        WalletReorderController(visibleProfileIds)
+    }
+    LaunchedEffect(visibleProfileIds, profileEditBusy, profileEditError) {
+        if (!profileEditBusy) reorderController.syncWith(visibleProfileIds)
+    }
+    LaunchedEffect(visible, homeNetwork, homeViewMode) {
+        if (!visible) reorderController.cancel()
+    }
+    val orderedVisibleProfiles = reorderController.orderedProfiles(visibleProfiles)
+    val beginAddWallet = {
+        if (nfcAvailability == NfcAvailability.ENABLED) {
+            start(SessionAction.ADD_CARD, homeNetwork, null)
+        } else {
+            nfcGuideTarget = nfcAvailability
+        }
+    }
 
     val back: () -> Unit = {
         when {
-            deleteTarget != null -> deleteTarget = null
-            renameTarget != null -> renameTarget = null
-            actionProfile != null -> actionProfile = null
-            page == WorkbenchPage.POLICY_REVIEW -> {
-                policy = null
-                readerError = null
-                progress = 0
-                scanRevision++
-                page = policyReturnPage
-            }
-            page == WorkbenchPage.POLICY_SCAN -> page = WorkbenchPage.ADD
+            managementProfile != null -> managementProfile = null
             page != landing -> page = landing
             temporaryOnly -> onReturnToUnlock()
         }
@@ -225,9 +397,6 @@ internal fun WalletWorkbench(
         } else {
             val title = when {
                 page == WorkbenchPage.HOME -> null
-                page == WorkbenchPage.ADD -> "添加钱包"
-                page == WorkbenchPage.POLICY_SCAN -> "扫描多签配置"
-                page == WorkbenchPage.POLICY_REVIEW -> "核对多签配置"
                 else -> null
             }
             val showBack = page != WorkbenchPage.HOME
@@ -239,7 +408,7 @@ internal fun WalletWorkbench(
                     walletHome = page == WorkbenchPage.HOME,
                     viewToggle = if (page == WorkbenchPage.HOME && visibleProfiles.isNotEmpty()) {
                         HomeViewToggle(showList = homeViewMode == HomeViewMode.Deck) {
-                            swipedProfileId = null
+                            reorderController.cancel()
                             homeViewMode = if (homeViewMode == HomeViewMode.Deck) HomeViewMode.List else HomeViewMode.Deck
                             viewPreference.mode = homeViewMode
                         }
@@ -250,33 +419,31 @@ internal fun WalletWorkbench(
     }
     BackHandler(
         visible && !inWalletDetail && (page != WorkbenchPage.HOME ||
-            actionProfile != null || renameTarget != null || deleteTarget != null),
+            managementProfile != null),
         onBack = currentBack,
     )
 
     Box(Modifier.fillMaxSize()) {
         val pageScroll = androidx.compose.runtime.key(page) { rememberScrollState() }
-        LaunchedEffect(page, pageScroll) {
-            if (page == WorkbenchPage.HOME) {
-                snapshotFlow { pageScroll.isScrollInProgress }.collect { scrolling ->
-                    if (scrolling && swipedProfileId != null) {
-                        swipedProfileId = null
-                    }
-                }
-            }
-        }
         CompositionLocalProvider(LocalPageScroll provides pageScroll) {
             when (page) {
                 WorkbenchPage.HOME -> Page {
+                    if (showPasswordProtectionPrompt) {
+                        PasswordProtectionPrompt(
+                            onOpen = onOpenPasswordProtection,
+                            onDismiss = onDismissPasswordProtectionPrompt,
+                        )
+                    }
                     profileEditError?.let { HintCard(it, kind = HintKind.DANGER) }
                     if (visibleProfiles.isEmpty()) {
                         SubtleCard {
                             Column(
-                                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                Modifier.fillMaxWidth().padding(vertical = 18.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                PigeonArt(Modifier.size(width = 92.dp, height = 66.dp), flying = visible)
+                                HeroBadge(IconKind.CARD, HintKind.NEUTRAL)
+                                Text("还没有钱包", style = AppText.H2, color = DeepInk)
                                 Sub(
                                     if (homeNetwork == AppNetwork.SIGNET) {
                                         "当前处于 Signet 测试网，暂无测试网钱包。你的主网钱包已安全保留，可在右上角「设置」中切回查看。"
@@ -285,208 +452,52 @@ internal fun WalletWorkbench(
                                     },
                                     center = true,
                                 )
-                                Spacer(Modifier.height(2.dp))
-                                Primary("添加钱包") {
-                                    swipedProfileId = null
-                                    page = WorkbenchPage.ADD
-                                }
+                                Primary("添加钱包", onClick = beginAddWallet)
                                 Quiet("先了解怎么用") {
-                                    swipedProfileId = null
                                     onOpenUsageGuide()
                                 }
                             }
                         }
                     } else {
                         if (homeViewMode == HomeViewMode.Deck) {
-                            WalletDeck(visibleProfiles, records, !profileEditBusy) { profile ->
-                                selected = profile.profileId
-                                page = WorkbenchPage.WALLET
-                            }
-                        } else visibleProfiles.forEach { profile ->
-                            androidx.compose.runtime.key(profile.profileId) {
-                                HomeWalletCard(
-                                    profile = profile,
-                                    signerLabel = profile.signerBinding.label(records),
-                                    enabled = !profileEditBusy,
-                                    swipedOpen = swipedProfileId == profile.profileId,
-                                    onSwipeOpenChange = { open ->
-                                        swipedProfileId = if (open) profile.profileId else null
-                                    },
-                                    onOpen = {
-                                        if (swipedProfileId != null) {
-                                            swipedProfileId = null
-                                        } else {
-                                            selected = profile.profileId
-                                            page = WorkbenchPage.WALLET
-                                        }
-                                    },
-                                    onMenu = {
-                                        swipedProfileId = null
-                                        actionProfile = profile
-                                    },
-                                    onRename = {
-                                        swipedProfileId = null
-                                        renameTarget = profile
-                                        renameInput = profile.name
-                                    },
-                                    onRemove = {
-                                        swipedProfileId = null
-                                        deleteTarget = profile
-                                    },
-                                )
-                            }
-                        }
-                        Ghost("添加钱包") {
-                            swipedProfileId = null
-                            page = WorkbenchPage.ADD
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("更多工具", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = TextSecondary)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CompactToolCard(
-                            title = "卡片工具",
-                            detail = "我的卡片、初始化、修改 PIN 与重置",
-                            icon = IconKind.CARD,
-                        ) {
-                            swipedProfileId = null
-                            session.showCardTools()
-                        }
-                    }
-                }
-                WorkbenchPage.ADD -> Page {
-                    Title("选择添加方式")
-                    Sub("添加到本机的钱包仅保存公开账户信息，日常扫码审单无需贴卡。")
-                    ModeCard(
-                        "从硬件签名卡添加",
-                        "选择 Satochip 或 Keycard 后贴卡",
-                        enabled = true,
-                        appIcon = IconKind.CARD,
-                    ) {
-                        start(SessionAction.ADD_CARD, homeNetwork, null)
-                    }
-                    ModeCard(
-                        "扫码导入多签配置",
-                        "已在观察钱包组好包含本卡的多签后，扫码完成建档",
-                        enabled = true,
-                        appIcon = IconKind.QR,
-                    ) {
-                        policyReturnPage = WorkbenchPage.ADD
-                        readerError = null
-                        progress = 0
-                        scanRevision++
-                        page = WorkbenchPage.POLICY_SCAN
-                    }
-                }
-                WorkbenchPage.POLICY_SCAN -> Page(spacing = 8.dp, foot = {
-                    if (!permission.granted) Primary(
-                        if (permission.blocked) "打开应用设置" else "允许使用相机",
-                        onClick = if (permission.blocked) openSettings else requestCamera,
-                    )
-                    if (shouldShowScannerRestart(progress, readerError)) Ghost("重新扫描") {
-                        readerError = null
-                        progress = 0
-                        scanRevision++
-                    }
-                }) {
-                    val network = homeNetwork
-                    ScannerViewport(
-                        permissionGranted = permission.granted,
-                        permissionBlocked = permission.blocked,
-                        visible = visible,
-                        foreground = visible,
-                        scanError = readerError,
-                        scanPercent = progress,
-                        prompt = "请扫描 BSMS 1.0、UR 配置码或带校验和的多签配置。",
-                        showProgress = true,
-                    ) {
-                        QrScanPreview(
-                            modifier = Modifier.fillMaxWidth().height(minOf(250.dp, LocalViewport.current - 260.dp).coerceAtLeast(180.dp))
-                                .clip(RoundedCornerShape(8.dp)),
-                            mode = CameraScanMode.POLICY,
-                            revision = scanRevision,
-                            onPublic = { result ->
-                                when (result) {
-                                    is PublicScanResult.Progress -> progress = result.percent
-                                    is PublicScanResult.Error -> readerError = result.message
-                                    is PublicScanResult.PolicyText, is PublicScanResult.PolicyUrOutput, is PublicScanResult.Address -> {
-                                        policy = inspectScannedMultisig(network, result)
-                                        if (policy == null) {
-                                            val scannedHint = when (result) {
-                                                is PublicScanResult.PolicyUrOutput -> runCatching {
-                                                    org.oms.signer.bindings.inspectMultisigAuto("", result.cbor).network
-                                                }.getOrNull()
-                                                is PublicScanResult.PolicyText -> runCatching {
-                                                    org.oms.signer.bindings.detectQrTextNetworkHint(result.text)
-                                                }.getOrNull()
-                                                is PublicScanResult.Address -> runCatching {
-                                                    org.oms.signer.bindings.detectQrTextNetworkHint(result.text)
-                                                }.getOrNull()
-                                            }
-                                            readerError = org.oms.signer.session.crossNetworkScanMessage(network, scannedHint)
-                                                ?: "配置无效，或与所选网络不一致。"
-                                        } else {
-                                            policyReturnPage = WorkbenchPage.POLICY_SCAN
-                                            page = WorkbenchPage.POLICY_REVIEW
-                                        }
-                                    }
-                                    else -> Unit
-                                }
-                            },
-                            onFailure = { readerError = it },
-                            onDrain = session::trackCameraDrain,
-                            expectedNetwork = network,
-                        )
-                    }
-                    HintCard(
-                        "还没在观察钱包组好多签？请先返回选择「从硬件签名卡添加」导出本卡的多签公钥。",
-                        kind = HintKind.INFO,
-                    )
-                }
-                WorkbenchPage.POLICY_REVIEW -> policy?.let { imported ->
-                    val network = homeNetwork
-                    val matches = imported.matchProfiles(network, visibleProfiles).filter { profile ->
-                        profile.signerBinding.record(records) != null
-                    }
-                    val scroll = LocalPageScroll.current
-                    val atEnd by remember(scroll) {
-                        derivedStateOf { scroll.maxValue != Int.MAX_VALUE && scroll.value >= scroll.maxValue - 10 }
-                    }
-                    Page(foot = {
-                        if (matches.isEmpty()) {
-                            Primary("选择硬件签名卡并核对账户", enabled = atEnd) {
-                                start(SessionAction.ADD_CARD, network, imported.descriptor)
-                            }
-                        } else if (matches.size == 1) {
-                            val profile = matches.single()
-                            Primary("确认并使用「${profile.name}」建档", enabled = atEnd) {
-                                offerEnrollment(imported.bind(profile))
-                                page = landing
-                            }
+                            WalletDeck(
+                                profiles = orderedVisibleProfiles,
+                                records = records,
+                                enabled = !profileEditBusy,
+                                reorderEnabled = visible && !profileEditBusy,
+                                controller = reorderController,
+                                onOpen = { profile ->
+                                    selected = profile.profileId
+                                    page = WorkbenchPage.WALLET
+                                },
+                                onReorder = { orderedIds -> onReorder(homeNetwork, orderedIds) },
+                            )
                         } else {
-                            matches.forEach { profile ->
-                                Primary("确认并使用「${profile.name}」建档", enabled = atEnd) {
-                                    offerEnrollment(imported.bind(profile))
-                                    page = landing
-                                }
-                            }
+                            WalletProfileList(
+                                profiles = orderedVisibleProfiles,
+                                records = records,
+                                enabled = !profileEditBusy,
+                                reorderEnabled = visible && !profileEditBusy,
+                                controller = reorderController,
+                                onOpen = { profile ->
+                                    selected = profile.profileId
+                                    page = WorkbenchPage.WALLET
+                                },
+                                onManage = { profile ->
+                                    managementProfile = profile
+                                },
+                                onReorder = { orderedIds -> onReorder(homeNetwork, orderedIds) },
+                            )
                         }
-                        if (!atEnd) Tiny("向下滚动核对全部共同签名者后确认。", center = true)
-                    }) {
-                        MultisigPolicyReviewContent(
-                            imported = imported,
-                            network = network,
-                            isLocal = { cosigner ->
-                                matches.any { profile ->
-                                    isLocalCosigner(
-                                        cosigner = cosigner,
-                                        localFingerprint = profile.account.masterFingerprint,
-                                        localPath = profile.account.derivationPath,
-                                        localXpub = profile.account.accountXpub,
-                                    )
-                                }
-                            },
-                        )
+                        Ghost("添加钱包", onClick = beginAddWallet)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    CompactToolCard(
+                        title = "卡片工具",
+                        detail = "管理已存卡片、初始化新卡与重置卡片",
+                        icon = IconKind.CARD,
+                    ) {
+                        session.showCardTools()
                     }
                 }
                 WorkbenchPage.WALLET -> {
@@ -505,62 +516,59 @@ internal fun WalletWorkbench(
                         openSettings = openSettings,
                         onBack = { currentBack() },
                         onSign = onSignProfile,
-                        onReplacePolicy = onReplacePolicy,
+                        onRenameProfile = onRenameProfile,
+                        onDeleteProfile = onDeleteProfile,
+                        onCompletePolicy = onCompletePolicy,
+                        onReusePolicy = onReusePolicy,
+                        onClearProfileEditError = onClearProfileEditError,
                         onChrome = { detailChrome = it },
-                        showFirstTimeGuide = firstTimeGuideProfileId == profile.profileId,
-                        onDismissFirstTimeGuide = { firstTimeGuideProfileId = null },
                     )
                 }
             }
         }
-        actionProfile?.let { profile ->
-            Sheet(onDismiss = { actionProfile = null }) {
-                Title(profile.name)
-                Sub("${profile.badge()} · ${profile.signerBinding.label(records)}")
-                ListRow(IconKind.EDIT, "重命名", "修改这台手机上的钱包名称") {
-                    actionProfile = null
-                    renameTarget = profile
-                    renameInput = profile.name
-                }
-                ListRow(IconKind.TRASH, "移除", "从这台手机移除公开资料，不影响卡内钱包") {
-                    actionProfile = null
-                    deleteTarget = profile
-                }
-                Quiet("取消") { actionProfile = null }
-            }
-        }
-        renameTarget?.let { profile ->
-            Sheet(onDismiss = { renameTarget = null }) {
-                Text("重命名钱包", style = AppText.H2, color = DeepInk)
-                PaperTextField(
-                    value = renameInput,
-                    onValueChange = { value ->
-                        if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) renameInput = value
-                    },
-                    label = "钱包名称",
-                    maxLength = 32,
-                    placeholder = "输入钱包名称",
-                )
-                Primary("保存", enabled = !profileEditBusy && validWalletName(renameInput.trim())) {
-                    onRenameProfile(profile.profileId, renameInput)
-                    renameTarget = null
-                }
-                Quiet("取消") { renameTarget = null }
-            }
-        }
-        deleteTarget?.let { profile ->
-            Sheet(onDismiss = { deleteTarget = null }) {
-                Text("移除「${profile.name}」？", style = AppText.H2, color = DeepInk)
-                Sub("将从这台手机移除「${profile.name}」的公开资料。卡内的钱包与链上资金不会受到任何影响，随时可重新贴卡添加。")
-                DangerPrimary("移除钱包", enabled = !profileEditBusy) {
-                    onDeleteProfile(profile.profileId)
-                    deleteTarget = null
-                }
-                Quiet("取消") { deleteTarget = null }
-            }
+        managementProfile?.let { profile ->
+            WalletManagementSheets(
+                profile = profile,
+                signerLabel = profile.signerBinding.label(records),
+                busy = profileEditBusy,
+                onRename = onRenameProfile,
+                onRemove = onDeleteProfile,
+                onDismiss = { managementProfile = null },
+            )
         }
         nfcGuideTarget?.let { availability ->
             NfcGuideSheet(availability, onOpenNfcSettings) { nfcGuideTarget = null }
+        }
+    }
+}
+
+@Composable
+private fun PasswordProtectionPrompt(onOpen: () -> Unit, onDismiss: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(SuccessBg.copy(alpha = 0.68f))
+            .border(1.dp, SuccessBorder, RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("建议开启密码保护", style = AppText.BodyStrong, color = SuccessFg)
+            Text("验证手机锁屏后保护本机钱包资料。", style = AppText.Caption, color = TextSecondary)
+        }
+        TextButton(onClick = onOpen) {
+            Text("了解", style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = SuccessFg)
+        }
+        Box(
+            Modifier.size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(role = Role.Button, onClick = onDismiss)
+                .semantics { contentDescription = "关闭密码保护提示" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("×", style = AppText.H2, color = TextSecondary)
         }
     }
 }
@@ -604,37 +612,132 @@ private fun WalletDeck(
     profiles: List<WalletProfile>,
     records: List<CardIdentityRecord>?,
     enabled: Boolean,
-    open: (WalletProfile) -> Unit,
+    reorderEnabled: Boolean,
+    controller: WalletReorderController,
+    onOpen: (WalletProfile) -> Unit,
+    onReorder: (List<UUID>) -> Unit,
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val faceHeight = 160.dp + 64.dp * (scale - 1f)
+    val faceHeight = 188.dp + 64.dp * (scale - 1f)
     val visibleStrip = 56.dp + 39.dp * (scale - 1f)
-    Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
-        profiles.forEachIndexed { index, profile ->
-            androidx.compose.runtime.key(profile.profileId) {
-                val finish = WalletCardFinishes[profile.colorSlot]
-                CardFace(
-                    finish, profile.signerBinding.cardModel,
-                    Modifier.fillMaxWidth().height(faceHeight)
-                        .clickable(enabled = enabled, role = Role.Button) { open(profile) },
-                    overlapsCardBehind = index > 0,
-                ) {
-                    Column(
-                        Modifier.fillMaxSize().padding(horizontal = 15.dp, vertical = 11.dp),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        CardFaceHeading(
-                            profile.name, profile.multisigSummary() ?: "单签",
-                            profile.signerBinding.cardModel, finish,
+    val density = LocalDensity.current
+    val fallbackCenters = profiles.indices.map { index ->
+        with(density) { (faceHeight / 2 + visibleStrip * index).toPx() }
+    }
+    val reducedMotion = LocalReducedMotion.current
+    val scope = rememberCoroutineScope()
+    WalletReorderGestureScope {
+        Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
+            profiles.forEachIndexed { index, profile ->
+                androidx.compose.runtime.key(profile.profileId, controller.order) {
+                    val isDragging = controller.draggedProfileId == profile.profileId
+                    val targetOffset = controller.neighborOffset(index)
+                    val neighborOffset by animateFloatAsState(
+                        targetValue = targetOffset,
+                        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 280),
+                        label = "walletDeckReorderOffset",
+                    )
+                    val scaleTarget = if (isDragging) 1.025f else 1f
+                    val itemScale by animateFloatAsState(
+                        targetValue = scaleTarget,
+                        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+                        label = "walletDeckReorderScale",
+                    )
+                    val dragOffset = if (isDragging) controller.deltaY else neighborOffset
+                    val slot = controller.previewSlot(index)
+                    WalletProfileCardFace(
+                        profile = profile,
+                        signerLabel = profile.signerBinding.label(records),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(faceHeight)
+                            .onGloballyPositioned { coordinates ->
+                                val center = coordinates.positionInParent().y + coordinates.size.height / 2f
+                                controller.updateCenter(profile.profileId, center)
+                            }
+                            .offset { IntOffset(0, dragOffset.roundToInt()) }
+                            .zIndex(if (isDragging) 100f else slot.toFloat())
+                            .graphicsLayer {
+                                scaleX = itemScale
+                                scaleY = itemScale
+                            }
+                            .shadow(if (isDragging) 18.dp else 0.dp, AppShape.Large, clip = false)
+                            .walletReorderGesture(
+                                enabled = reorderEnabled && profiles.size > 1,
+                                onStart = {
+                                    controller.suppressClick(profile.profileId)
+                                    controller.begin(profile.profileId, fallbackCenters)
+                                },
+                                onDragBy = controller::dragBy,
+                                onEnd = {
+                                    controller.finish(onReorder)
+                                    scope.launch {
+                                        withFrameNanos { }
+                                        controller.clearSuppressedClick(profile.profileId)
+                                    }
+                                },
+                                onCancel = {
+                                    controller.cancel()
+                                    scope.launch {
+                                        withFrameNanos { }
+                                        controller.clearSuppressedClick(profile.profileId)
+                                    }
+                                },
+                            ),
+                        overlapsCardBehind = slot > 0,
+                        onClick = {
+                            if (!controller.consumeSuppressedClick(profile.profileId)) {
+                                onOpen(profile)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WalletProfileList(
+    profiles: List<WalletProfile>,
+    records: List<CardIdentityRecord>?,
+    enabled: Boolean,
+    reorderEnabled: Boolean,
+    controller: WalletReorderController,
+    onOpen: (WalletProfile) -> Unit,
+    onManage: (WalletProfile) -> Unit,
+    onReorder: (List<UUID>) -> Unit,
+) {
+    val density = LocalDensity.current
+    val fallbackCenters = profiles.indices.map { index ->
+        with(density) { (74.dp * index + 37.dp).toPx() }
+    }
+    val reducedMotion = LocalReducedMotion.current
+    WalletReorderGestureScope {
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            profiles.forEachIndexed { index, profile ->
+                androidx.compose.runtime.key(profile.profileId, controller.order) {
+                    val isDragging = controller.draggedProfileId == profile.profileId
+                    val targetOffset = controller.neighborOffset(index)
+                    val reorderOffset by animateFloatAsState(
+                        targetValue = targetOffset,
+                        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 280),
+                        label = "walletListReorderOffset",
+                    )
+                    val slot = controller.previewSlot(index)
+                        HomeWalletCard(
+                            profile = profile,
+                            signerLabel = profile.signerBinding.label(records),
+                            enabled = enabled,
+                            reorderEnabled = reorderEnabled && profiles.size > 1,
+                            reorderOffset = if (isDragging) controller.deltaY else reorderOffset,
+                            reorderZIndex = if (isDragging) 100f else slot.toFloat(),
+                            fallbackCenters = fallbackCenters,
+                            controller = controller,
+                            onOpen = { onOpen(profile) },
+                            onManage = { onManage(profile) },
+                            onReorder = onReorder,
                         )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(accountTypeName(profile.scriptType), style = AppText.Secondary, color = finish.foreground)
-                            Text(
-                                "${profile.account.masterFingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" ")}  ·  ${profile.signerBinding.label(records)}",
-                                style = AppText.Caption.copy(fontFamily = FontFamily.Monospace), color = finish.secondary,
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -646,75 +749,50 @@ private fun HomeWalletCard(
     profile: WalletProfile,
     signerLabel: String,
     enabled: Boolean,
-    swipedOpen: Boolean,
-    onSwipeOpenChange: (Boolean) -> Unit,
+    reorderEnabled: Boolean,
+    reorderOffset: Float,
+    reorderZIndex: Float,
+    fallbackCenters: List<Float>,
+    controller: WalletReorderController,
     onOpen: () -> Unit,
-    onMenu: () -> Unit,
-    onRename: () -> Unit,
-    onRemove: () -> Unit,
+    onManage: () -> Unit,
+    onReorder: (List<UUID>) -> Unit,
 ) {
     val revealWidthPx = with(LocalDensity.current) { 152.dp.toPx() }
     val reducedMotion = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
-    val offsetX = remember(profile.profileId) { Animatable(if (swipedOpen) -revealWidthPx else 0f) }
-    LaunchedEffect(swipedOpen, reducedMotion) {
-        val target = if (swipedOpen) -revealWidthPx else 0f
-        if (reducedMotion) offsetX.snapTo(target)
-        else offsetX.animateTo(target, animationSpec = tween(durationMillis = 200))
-    }
+    val offsetX = remember(profile.profileId) { Animatable(0f) }
     val dragState = rememberDraggableState { delta ->
         if (!enabled) return@rememberDraggableState
         val next = (offsetX.value + delta).coerceIn(-revealWidthPx, 0f)
         scope.launch { offsetX.snapTo(next) }
     }
     val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
-    val multisigTag = profile.multisigSummary()
-    val cardIcon = if (profile.kind == WalletProfileKind.MultiSig) IconKind.MULTISIG else IconKind.CARD
+    val subtitle = listOf(profile.workbenchModeLabel(), profile.shortAddressType(), signerLabel).joinToString(" · ")
+    val isReorderDragging = reorderZIndex > 50f
+    val itemScale by animateFloatAsState(
+        targetValue = if (isReorderDragging) 1.025f else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 180),
+        label = "walletListReorderScale",
+    )
 
     Box(
         Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
+            .onGloballyPositioned { coordinates ->
+                val center = coordinates.positionInParent().y + coordinates.size.height / 2f
+                controller.updateCenter(profile.profileId, center)
+            }
+            .offset { IntOffset(0, reorderOffset.roundToInt()) }
+            .zIndex(reorderZIndex)
+            .graphicsLayer {
+                scaleX = itemScale
+                scaleY = itemScale
+            }
+            .shadow(if (isReorderDragging) 14.dp else 0.dp, RoundedCornerShape(14.dp), clip = false)
             .clip(RoundedCornerShape(14.dp)),
     ) {
-        val actionsVisible = offsetX.value < -revealWidthPx * 0.2f
-        Row(
-            Modifier
-                .matchParentSize()
-                .background(Soft)
-                .padding(horizontal = 6.dp)
-                .then(if (!actionsVisible) Modifier.clearAndSetSemantics {} else Modifier),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                Modifier
-                    .width(68.dp)
-                    .fillMaxHeight(0.84f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(PaperWhite)
-                    .border(1.dp, Line, RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled && actionsVisible, role = Role.Button, onClick = onRename),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            ) {
-                Icon(IconKind.EDIT, DeepInk, size = 16.dp)
-                Text("重命名", style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = DeepInk)
-            }
-            Column(
-                Modifier
-                    .width(68.dp)
-                    .fillMaxHeight(0.84f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(DangerFg)
-                    .clickable(enabled = enabled && actionsVisible, role = Role.Button, onClick = onRemove),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-            ) {
-                Icon(IconKind.TRASH, Color.White, size = 16.dp)
-                Text("移除", style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
-            }
-        }
         Row(
             Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
@@ -725,15 +803,17 @@ private fun HomeWalletCard(
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
-                    enabled = enabled,
+                    enabled = enabled && controller.draggedProfileId == null,
                     onDragStopped = { velocity ->
-                        val open = offsetX.value < -revealWidthPx * 0.45f || velocity < -600f
-                        val target = if (open) -revealWidthPx else 0f
+                        val manage = offsetX.value < -revealWidthPx * 0.45f || velocity < -600f
                         scope.launch {
-                            if (reducedMotion) offsetX.snapTo(target)
-                            else offsetX.animateTo(target, animationSpec = tween(durationMillis = 200))
+                            if (reducedMotion) offsetX.snapTo(0f)
+                            else offsetX.animateTo(0f, animationSpec = tween(durationMillis = 200))
+                            if (manage) {
+                                controller.cancel()
+                                onManage()
+                            }
                         }
-                        onSwipeOpenChange(open)
                     },
                 ),
             verticalAlignment = Alignment.CenterVertically,
@@ -741,17 +821,49 @@ private fun HomeWalletCard(
             Row(
                 Modifier
                     .weight(1f)
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
-                    .semantics { contentDescription = profile.name }
+                    .walletReorderGesture(
+                        enabled = reorderEnabled && offsetX.value == 0f,
+                        onStart = {
+                            controller.suppressClick(profile.profileId)
+                            controller.begin(profile.profileId, fallbackCenters)
+                        },
+                        onDragBy = controller::dragBy,
+                        onEnd = {
+                            controller.finish(onReorder)
+                            scope.launch {
+                                withFrameNanos { }
+                                controller.clearSuppressedClick(profile.profileId)
+                            }
+                        },
+                        onCancel = {
+                            controller.cancel()
+                            scope.launch {
+                                withFrameNanos { }
+                                controller.clearSuppressedClick(profile.profileId)
+                            }
+                        },
+                    )
+                    .clickable(enabled = enabled, role = Role.Button, onClick = {
+                        if (!controller.consumeSuppressedClick(profile.profileId)) onOpen()
+                    })
+                    .semantics { contentDescription = "${profile.name}，$subtitle" }
                     .padding(start = 14.dp, top = 16.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
-                    Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(InfoBg),
+                    Modifier.size(38.dp).clip(AppShape.Control).background(PaperWhite).border(1.dp, Hair, AppShape.Control),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(cardIcon, if (enabled) InfoFg else TextSecondary, size = 20.dp)
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(
+                            if (profile.signerBinding.cardModel == org.oms.signer.bindings.CardModel.KEYCARD4) {
+                                org.oms.signer.R.drawable.brand_keycard
+                            } else org.oms.signer.R.drawable.brand_satochip,
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().padding(5.dp),
+                    )
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
@@ -759,12 +871,7 @@ private fun HomeWalletCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            profile.name,
-                            Modifier.weight(1f, fill = false),
-                            style = AppText.BodyStrong,
-                            color = if (enabled) DeepInk else TextSecondary,
-                        )
+                        Text(profile.name, Modifier.weight(1f), style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
                         Box(
                             Modifier
                                 .clip(RoundedCornerShape(20.dp))
@@ -773,20 +880,12 @@ private fun HomeWalletCard(
                                 .padding(horizontal = 7.dp, vertical = 2.dp),
                         ) {
                             Text(
-                                fpUpper,
+                                fpUpper.chunked(4).joinToString(" "),
+                                Modifier.semantics { contentDescription = fpUpper },
                                 style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
                                 color = TextPrimary,
                             )
                         }
-                    }
-                    val subtitle = buildString {
-                        if (multisigTag != null) {
-                            append(multisigTag)
-                            append(" · ")
-                        }
-                        append(accountTypeName(profile.scriptType))
-                        append(" · ")
-                        append(signerLabel)
                     }
                     Text(subtitle, style = AppText.Secondary, color = TextSecondary)
                 }
@@ -796,72 +895,12 @@ private fun HomeWalletCard(
                     .size(48.dp)
                     .padding(end = 4.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onMenu)
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onManage)
                     .semantics { contentDescription = "管理钱包 ${profile.name}" },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(IconKind.MORE, TextSecondary, size = 20.dp)
             }
         }
-    }
-}
-
-@Composable
-internal fun SaveWalletProfile(
-    result: WalletEnrollmentResult,
-    records: List<CardIdentityRecord>?,
-    existingProfiles: List<WalletProfile> = emptyList(),
-    saving: Boolean,
-    error: String?,
-    onSave: (String, String?) -> Unit,
-    onCancel: () -> Unit,
-    onChrome: (WorkbenchChrome) -> Unit = {},
-) {
-    val binding = result.binding
-    val registrationRequired = binding.record(records) == null
-    val defaultLabel = defaultCardLabel(binding.cardModel, records.orEmpty())
-    var cardLabel by remember(result, defaultLabel) { mutableStateOf(defaultLabel) }
-    val defaultName = remember(result, records, existingProfiles) {
-        defaultWalletProfileName(result, records, existingProfiles)
-    }
-    var name by remember(result, defaultName) { mutableStateOf(defaultName) }
-    val currentCancel by rememberUpdatedState(onCancel)
-    LaunchedEffect(saving) {
-        onChrome(WorkbenchChrome(title = "保存到我的钱包", showBack = !saving, onBack = { if (!saving) currentCancel() }))
-    }
-    BackHandler { if (!saving) onCancel() }
-    Page(foot = {
-        Primary(
-            if (saving) "正在保存" else "保存钱包",
-            enabled = !saving && validWalletName(name.trim()) &&
-                (!registrationRequired || records != null && normalizeCardLabel(cardLabel) != null),
-        ) {
-            onSave(name, cardLabel.takeIf { registrationRequired })
-        }
-        Quiet("取消保存", enabled = !saving, onClick = onCancel)
-    }) {
-        Title("为这个钱包起个名字")
-        if (result.initializedCard) {
-            HintCard("卡片已初始化，账户读回一致。取消保存只会放弃将此钱包添加到本机。", kind = HintKind.SUCCESS)
-        }
-        if (registrationRequired && records == null) {
-            HintCard("无法读取卡片记录，请返回后重试。", kind = HintKind.DANGER)
-        }
-        Sub("本机只保存已确认的公开账户与卡片信息，你可以直接使用默认名称一键保存。")
-        PaperTextField(
-            value = name,
-            onValueChange = { value ->
-                if (value.codePointCount(0, value.length) <= 32 && value.none { it.isISOControl() }) name = value
-            },
-            label = "钱包名称",
-            maxLength = 32,
-            placeholder = defaultName,
-            enabled = !saving,
-        )
-        if (registrationRequired) {
-            CardLabelField(cardLabel, { cardLabel = it }, enabled = !saving, placeholder = defaultLabel)
-            Tiny("将同时把该硬件签名卡保存到「我的卡片」并保存钱包。")
-        }
-        error?.let { HintCard(it, kind = HintKind.DANGER) }
     }
 }

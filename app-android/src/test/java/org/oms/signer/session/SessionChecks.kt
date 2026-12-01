@@ -9,6 +9,7 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
+import org.oms.signer.handleSessionBackPress
 
 fun main() = runBlocking {
     check(!sessionContentReady(false, HostPage.HOME, false, false))
@@ -71,9 +72,6 @@ fun main() = runBlocking {
 
     // 1B: confirmTemporaryCardWallet lands on WALLET as a temporary card session without saving enrollment.
     run {
-        val tempHost = SessionController(true, dispatcher, {})
-        tempHost.selectHomeNetwork(AppNetwork.BITCOIN)
-        tempHost.configureEnrollment(enroll = true, policy = null)
         val publicAccount = org.oms.signer.bindings.CardInitBackupEntry().use { entry ->
             repeat(11) { entry.pushWord(0u) }
             entry.pushWord(3u)
@@ -96,21 +94,34 @@ fun main() = runBlocking {
             0x07, 0x02, 0x9b.toByte(), 0xfc.toByte(), 0xdb.toByte(), 0x2d, 0xce.toByte(), 0x28,
             0xd9.toByte(), 0x59, 0xf2.toByte(), 0x81.toByte(), 0x5b, 0x16, 0xf8.toByte(), 0x17, 0x98.toByte(),
         )
-        val session = org.oms.signer.bindings.WalletSession.openCardProfile(publicAccount, CardModel.SATOCHIP_V0_16, key)
-        SessionController::class.java.getDeclaredField("sessionNetwork").apply { isAccessible = true }.set(tempHost, AppNetwork.BITCOIN)
-        SessionController::class.java.getDeclaredField("cardCandidate").apply { isAccessible = true }.set(
-            tempHost,
-            CardTapResult(session, session.snapshot(), null, null, "73c5da0a", null),
+        val exitActions = listOf<(SessionController) -> Unit>(
+            { it.endSession() },
+            { it.pauseDisplay() },
+            { it.updateConnectivity(Connectivity(airplane = false, wifi = false, bluetooth = false)) },
         )
-        val field = SessionController::class.java.getDeclaredField("mutableState").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        val flow = field.get(tempHost) as kotlinx.coroutines.flow.MutableStateFlow<HostState>
-        flow.value = flow.value.copy(page = HostPage.CARD_FINGERPRINT, enrollingWallet = true)
-        tempHost.confirmTemporaryCardWallet()
-        check(tempHost.state.value.page == HostPage.WALLET)
-        check(!tempHost.state.value.enrollingWallet && tempHost.state.value.temporaryCard)
-        check(tempHost.completedEnrollment == null && tempHost.confirmedEnrollment == null)
-        tempHost.endSession()
+        for (exitAction in exitActions) {
+            var finished = false
+            val tempHost = SessionController(true, dispatcher, { finished = true })
+            tempHost.selectHomeNetwork(AppNetwork.BITCOIN)
+            tempHost.configureEnrollment(enroll = true, policy = null)
+            val session = org.oms.signer.bindings.WalletSession.openCardProfile(publicAccount, CardModel.SATOCHIP_V0_16, key)
+            tempHost.sessionNetwork = AppNetwork.BITCOIN
+            tempHost.cardCandidate = CardTapResult(session, session.snapshot(), null, null, "73c5da0a", null)
+            tempHost.update { it.copy(page = HostPage.CARD_FINGERPRINT) }
+            tempHost.confirmTemporaryCardWallet()
+            check(tempHost.state.value.page == HostPage.WALLET)
+            check(!tempHost.state.value.enrollingWallet && tempHost.state.value.temporaryCard)
+            val unexpectedFinish = { error("temporary wallet must request confirmation before finishing") }
+            handleSessionBackPress(tempHost, unexpectedFinish)
+            check(tempHost.state.value.isTemporaryWalletExit)
+            handleSessionBackPress(tempHost, unexpectedFinish)
+            check(!tempHost.state.value.endConfirmation && tempHost.state.value.wallet != null)
+            handleSessionBackPress(tempHost, unexpectedFinish)
+            exitAction(tempHost)
+            withTimeout(5000) { while (!finished) delay(1) }
+            check(tempHost.state.value.page == HostPage.ENDED && tempHost.state.value.wallet == null)
+            check(tempHost.completedEnrollment == null && tempHost.confirmedEnrollment == null)
+        }
     }
 
     run {

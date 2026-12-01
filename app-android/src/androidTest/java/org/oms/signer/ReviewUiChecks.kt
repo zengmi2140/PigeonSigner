@@ -98,8 +98,8 @@ fun checkReviewUi(test: Instrumentation) {
         putInt("pid",android.os.Process.myPid());putString("ready","review")
     })
     writeSessionStatus(test, REVIEW_STATUS, summary)
-    ui.click("退出本次使用")
+    ui.click("返回")
     ui.await{host.state.value.endConfirmation}
-    ui.click("清空并离开")
+    ui.click("清空并退出")
     SystemClock.sleep(15000);error("review process survived shutdown")
 }

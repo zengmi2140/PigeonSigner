@@ -24,7 +24,10 @@ import org.oms.signer.session.CardIdentityStorage
 import org.oms.signer.session.MAX_CARD_REGISTRY_BYTES
 
 /** The session action contains no secrets; selected public profiles travel only through the binder. */
-internal enum class SessionAction { CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, PROFILE_CARD }
+internal enum class SessionAction { CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, PROFILE_CARD, PROFILE_CARD_LIMITED }
+
+internal val SessionAction.opensSavedWallet: Boolean
+    get() = this == SessionAction.PROFILE_CARD || this == SessionAction.PROFILE_CARD_LIMITED
 
 /** Cross-family entry actions; [HANDOFF_MODEL] may be -1 when auto-detection settles the model. */
 internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {

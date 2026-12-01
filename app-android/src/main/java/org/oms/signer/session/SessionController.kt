@@ -91,6 +91,7 @@ class SessionController(
             field = value
         }
     internal var enrollmentPolicy: org.oms.signer.bindings.ImportedMultisigView? = null
+    internal var policyScanReturnPage = HostPage.WALLET
     @Volatile internal var selectedProfile: WalletEnrollmentResult? = null
     internal var selectedAccountNumber: UInt = 0u
     internal var confirmedEnrollment: WalletEnrollmentResult? = null
@@ -120,13 +121,14 @@ class SessionController(
     }
 
     /** Opens a previously saved bound-card profile offline (zero card tap, zero PIN) straight to PSBT scan. */
-    fun openSavedCardProfile() {
+    fun openSavedCardProfile(allowUnverified: Boolean = false) {
         checkOwner()
         val profile = selectedProfile ?: return
         val binding = profile.binding
         val current = state.value
+        val pendingPolicy = profile.account.accountType == AccountType.P2WSH && profile.account.multisigDescriptor == null
         if (!available() || !current.connectivity.offline ||
-            wallet != null || current.page != HostPage.HOME) return
+            wallet != null || current.page != HostPage.HOME || pendingPolicy != allowUnverified) return
         cardModel = binding.cardModel
         cardVersionResolved = true
         if (binding.cardModel == CardModel.KEYCARD4 && !keycardResetResolved()) return
@@ -172,6 +174,7 @@ class SessionController(
                 receiveAddress = address,
                 savedProfile = true,
                 walletName = profile.walletName,
+                transaction = it.transaction.copy(unverifiedMultisigScan = pendingPolicy),
                 cardSession = it.cardSession.copy(
                     sessionPin = false,
                     identityKey = binding.cardIdentityPublicKeyHex.lowercase(),
@@ -193,7 +196,7 @@ class SessionController(
     internal fun publishEnrollmentAccount(current: WalletSession): org.oms.signer.bindings.PublicWalletAccount? =
         if (state.value.enrollingWallet) {
             val snapshot = current.snapshot()
-            if (snapshot.accountType.isMultisig && snapshot.descriptor.isEmpty()) null
+            if (enrollmentPolicy != null && snapshot.accountType.isMultisig && snapshot.descriptor.isEmpty()) null
             else current.confirmedProfileAccount()
         } else null
 
@@ -215,12 +218,9 @@ class SessionController(
         checkOwner()
         val current = state.value
         val currentWallet = wallet ?: return
-        val snapshot = current.wallet ?: return
+        current.wallet ?: return
         val identityKey = current.cardSession.identityKey ?: return
-        if (!available() || current.savedProfile || current.enrollingWallet ||
-            current.page != HostPage.WALLET ||
-            (snapshot.accountType.isMultisig && snapshot.descriptor.isEmpty())
-        ) return
+        if (!available() || current.savedProfile || current.enrollingWallet || current.page != HostPage.WALLET) return
         submit(work = { currentWallet.confirmedProfileAccount() }) { account ->
             if (account.network == sessionNetwork) {
                 confirmedEnrollment = WalletEnrollmentResult(
@@ -507,6 +507,7 @@ class SessionController(
     fun confirmCardWalletFingerprint() = finishCardWalletFingerprint(temporary = false)
     fun confirmTemporaryCardWallet() = finishCardWalletFingerprint(temporary = true)
     fun showMultisigScanner() = showMultisigScannerImpl()
+    fun returnToMultisigScanner() = returnToMultisigScannerImpl()
     fun confirmMultisig() = confirmMultisigImpl()
     fun showAccountQr() = showAccountQrImpl()
     fun returnToWallet() = returnToWalletImpl()
@@ -789,6 +790,11 @@ class SessionController(
         initializationReturnRequested = false
         if (closing) {
             update { it.copy(foreground = false) }
+            return
+        }
+        if (state.value.isTemporaryWalletExit) {
+            update { it.copy(foreground = false) }
+            endSession()
             return
         }
         val tier = currentLifecycleTier()

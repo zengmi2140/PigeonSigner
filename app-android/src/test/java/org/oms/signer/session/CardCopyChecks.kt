@@ -116,10 +116,10 @@ fun main() {
         "wpkh(...)",
     )
     val cardWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, wallet = dummyWallet, savedProfile = false))
-    check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "清空并离开" &&
-        cardWalletExit.sheetTitle == "清空并离开？" &&
-        !cardWalletExit.sheetTitle.contains("清空内存") && !cardWalletExit.sheetBody.contains("清空内存") &&
-        cardWalletExit.sheetBody.contains("卡内的钱包与链上资金不受影响"))
+    check(cardWalletExit.kind == SessionExitKind.CARD_SESSION && cardWalletExit.topBarLabel == "清空并退出" &&
+        cardWalletExit.sheetTitle == "清空并退出本次使用？" &&
+        cardWalletExit.sheetBody == "将清空本次临时钱包与未完成的交易数据。" &&
+        cardWalletExit.confirmLabel == "清空并退出")
     val savedWalletExit = sessionExitCopy(HostState(page = HostPage.WALLET, wallet = dummyWallet, savedProfile = true))
     check(savedWalletExit.kind == SessionExitKind.CARD_SESSION && savedWalletExit.topBarLabel == "退出")
     val reauthExit = sessionExitCopy(HostState(page = HostPage.CARD_REAUTHORIZE, wallet = dummyWallet, savedProfile = false))

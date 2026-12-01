@@ -54,6 +54,7 @@ import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
 import org.oms.signer.session.cardResetOutcomeMessage
+import org.oms.signer.session.isTemporaryWalletExit
 import org.oms.signer.session.sessionExitCopy
 import org.oms.signer.sessionAction
 import org.oms.signer.ui.transaction.AddressDetailScreen
@@ -129,20 +130,24 @@ internal fun SignerApp(
     enrollmentSaveError: String? = null,
     onSaveEnrollment: (String, String?) -> Unit = { _, _ -> },
     onCancelEnrollment: () -> Unit = {},
-    onConfirmImportedEnrollment: (WalletEnrollmentResult) -> Unit = {},
     profileEditBusy: Boolean = false,
     profileEditError: String? = null,
+    onClearProfileEditError: () -> Unit = {},
     keycardRegistry: CardIdentityRegistry? = null,
     onSignProfile: (WalletProfile) -> Unit = {},
     onRenameProfile: (UUID, String) -> Unit = { _, _ -> },
     onDeleteProfile: (UUID) -> Unit = {},
-    onReplacePolicy: (UUID, String) -> Unit = { _, _ -> },
+    onCompletePolicy: (UUID, String) -> Unit = { _, _ -> },
+    onReusePolicy: (UUID, String) -> Unit = { _, _ -> },
+    onReorderProfiles: (AppNetwork, List<UUID>) -> Unit = { _, _ -> },
     sessionWaiting: Boolean = false,
     sessionClosing: Boolean = false,
     sessionNotice: String? = null,
     dismissSessionNotice: () -> Unit = {},
     onStrictFeeVerification: (Boolean) -> Unit = { session.selectStrictFeeVerification(it) },
     showPasswordProtectionPrompt: Boolean = false,
+    showPasswordProtectionSheet: Boolean = false,
+    onOpenPasswordProtectionSheet: () -> Unit = {},
     showRequireDeviceLockSheet: Boolean = false,
     passwordToggleBusy: Boolean = false,
     passwordToggleError: String? = null,
@@ -152,6 +157,8 @@ internal fun SignerApp(
     onSelectHomeNetwork: (AppNetwork) -> Unit = { session.selectHomeNetwork(it) },
     lastSavedProfileId: UUID? = null,
     onConsumeLastSavedProfile: () -> Unit = {},
+    openProfileId: UUID? = null,
+    onConsumeOpenProfile: () -> Unit = {},
 ) {
     val context = LocalContext.current
     LaunchedEffect(sessionNotice) {
@@ -351,6 +358,10 @@ internal fun SignerApp(
     val hideSavedProfileEnd = state.savedProfile && state.page in setOf(
         HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
     )
+    val useWalletBack = state.page == HostPage.WALLET && !state.enrollingWallet || state.page in setOf(
+        HostPage.ACCOUNT_QR, HostPage.POLICY_SCAN, HostPage.POLICY_REVIEW,
+        HostPage.ADDRESS, HostPage.ADDRESS_SCAN, HostPage.ADDRESS_RESULT,
+    )
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = DeepInk, onPrimary = Color.White,
@@ -371,7 +382,7 @@ internal fun SignerApp(
                     val network = state.wallet?.network ?: initView?.account?.network ?: state.homeNetwork
                     if (network == AppNetwork.SIGNET && !paused && state.page != HostPage.ENDED) {
                         Box(Modifier.fillMaxWidth().background(SignetBg).padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                            Text("测试网模式 (Signet)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
+                            Text("Signet 测试网", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = SignetOchre)
                         }
                     }
                     val exitCopy = sessionExitCopy(state)
@@ -387,7 +398,7 @@ internal fun SignerApp(
                         connectivity = state.connectivity,
                         home = activeChrome?.walletHome == true && pendingEnrollment == null && !paused && state.error == null,
                         viewToggle = activeChrome?.viewToggle,
-                        showEnd = inSession && !paused && !state.endConfirmation && !hideSavedProfileEnd,
+                        showEnd = inSession && !paused && !state.endConfirmation && !hideSavedProfileEnd && !useWalletBack,
                         endLabel = exitCopy.topBarLabel,
                         busy = state.busy,
                         onBack = {
@@ -414,17 +425,35 @@ internal fun SignerApp(
                                 onSaveEnrollment, onCancelEnrollment, { workbenchChrome = it },
                             )
                             workbenchHome -> WalletWorkbench(
-                                walletProfileState.profiles, cardRecords,
-                                false,
-                                nfcState.availability == NfcAvailability.ENABLED,
-                                visible && state.foreground && !sessionWaiting, cameraPermission, session,
-                                requireNotNull(startWorkbenchSession), {},
-                                requestCamera, openSettings, onConfirmImportedEnrollment,
-                                profileEditBusy, profileEditError, onSignProfile, onRenameProfile, onDeleteProfile, onReplacePolicy,
-                                { workbenchChrome = it },
-                                state.homeNetwork,
-                                lastSavedProfileId,
-                                onConsumeLastSavedProfile,
+                                profiles = walletProfileState.profiles,
+                                records = cardRecords,
+                                temporaryOnly = false,
+                                nfcAvailable = nfcState.availability == NfcAvailability.ENABLED,
+                                visible = visible && state.foreground && !sessionWaiting,
+                                permission = cameraPermission,
+                                session = session,
+                                start = requireNotNull(startWorkbenchSession),
+                                onReturnToUnlock = {},
+                                requestCamera = requestCamera,
+                                openSettings = openSettings,
+                                profileEditBusy = profileEditBusy,
+                                profileEditError = profileEditError,
+                                onClearProfileEditError = onClearProfileEditError,
+                                onSignProfile = onSignProfile,
+                                onRenameProfile = onRenameProfile,
+                                onDeleteProfile = onDeleteProfile,
+                                onCompletePolicy = onCompletePolicy,
+                                onReusePolicy = onReusePolicy,
+                                onChrome = { workbenchChrome = it },
+                                homeNetwork = state.homeNetwork,
+                                lastSavedProfileId = lastSavedProfileId,
+                                onConsumeLastSavedProfile = onConsumeLastSavedProfile,
+                                openProfileId = openProfileId,
+                                onConsumeOpenProfile = onConsumeOpenProfile,
+                                onReorder = onReorderProfiles,
+                                showPasswordProtectionPrompt = showPasswordProtectionPrompt,
+                                onOpenPasswordProtection = onOpenPasswordProtectionSheet,
+                                onDismissPasswordProtectionPrompt = { onDismissPasswordPrompt(false) },
                                 onOpenUsageGuide = {
                                     settingsDirectReturnHome = true
                                     settingsPage = SettingsPage.USAGE
@@ -483,7 +512,11 @@ internal fun SignerApp(
                                 HostPage.REJECTED -> RejectionScreen(state, session)
                                 HostPage.ACCOUNT -> AccountScreen(state, session)
                                 HostPage.POLICY_REVIEW -> MultisigReviewScreen(state, session)
-                                HostPage.WALLET -> WalletScreen(state, session)
+                                HostPage.WALLET -> Box(
+                                    Modifier.fillMaxSize().then(
+                                        if (state.isTemporaryWalletExit) Modifier.clearAndSetSemantics {} else Modifier,
+                                    ),
+                                ) { WalletScreen(state, session) }
                                 HostPage.ACCOUNT_QR -> AccountExportScreen(state, session, visible)
                                 HostPage.ADDRESS -> AddressListScreen(state, session, visible)
                                 HostPage.ADDRESS_RESULT -> AddressResultScreen(state, session)
@@ -494,18 +527,22 @@ internal fun SignerApp(
                             Box(Modifier.fillMaxSize().background(PaperColor))
                         }
                         if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {
-                            // The page underneath keeps its camera/QR state; cover it so it cannot be used.
-                            Box(Modifier.fillMaxSize().background(PaperColor))
-                            Sheet(onDismiss = session::keepSession) {
-                                Title(exitCopy.sheetTitle)
-                                Sub(exitCopy.sheetBody)
-                                if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
-                                    HintCard(cardResetOutcomeMessage(it.outcome))
+                            if (state.isTemporaryWalletExit) {
+                                SessionExitSheet(exitCopy, session::keepSession, { session.endSession() })
+                            } else {
+                                // Other flows may contain secrets or camera data beneath the sheet.
+                                Box(Modifier.fillMaxSize().background(PaperColor))
+                                Sheet(onDismiss = session::keepSession) {
+                                    Title(exitCopy.sheetTitle)
+                                    Sub(exitCopy.sheetBody)
+                                    if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
+                                        HintCard(cardResetOutcomeMessage(it.outcome))
+                                    }
+                                    Primary(exitCopy.confirmLabel) {
+                                        if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
+                                    }
+                                    Quiet("继续使用", onClick = session::keepSession)
                                 }
-                                Primary(exitCopy.confirmLabel) {
-                                    if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
-                                }
-                                Quiet("继续使用", onClick = session::keepSession)
                             }
                         }
                     }
@@ -532,10 +569,10 @@ internal fun SignerApp(
                         onAcknowledge = acknowledgeStartupRisk,
                     )
                 }
-                if (!showStartupRisk && showPasswordProtectionPrompt && !paused && !sessionWaiting) {
+                if (workbenchHome && workbenchChrome.walletHome && showPasswordProtectionSheet && !paused && !sessionWaiting) {
                     Sheet(onDismiss = { onDismissPasswordPrompt(false) }) {
-                        Title("钱包已保存，要开启密码保护吗？")
-                        Sub("开启后，下次打开应用或从后台返回时，需要验证手机锁屏凭据。")
+                        Title("钱包已保存，要开启密码保护吗？", center = true)
+                        Sub("开启后，下次启动或从后台返回时，需验证手机锁屏凭据。", center = true)
                         Primary("开启密码保护") { onDismissPasswordPrompt(true) }
                         Quiet("暂不开启") { onDismissPasswordPrompt(false) }
                     }

@@ -200,3 +200,6 @@ data class HostState(
     val cardSession: CardSessionUiState = CardSessionUiState(),
     val cardRegistry: CardRegistryUiState = CardRegistryUiState(),
 )
+
+internal val HostState.isTemporaryWalletExit: Boolean
+    get() = page == HostPage.WALLET && wallet != null && !savedProfile && !enrollingWallet && endConfirmation

@@ -400,15 +400,34 @@ fun main() = runBlocking {
         original.substringAfter("73c5da0a/48h/1h/0h/2h]").substringBefore("/"), original,
     ))
 
-    val completion = WalletProfileRegistry(ProfileFile(), ProfileCrypto(), ProfileAuth(), { true })
+    val completionFile = ProfileFile()
+    val completionCrypto = ProfileCrypto()
+    fun reopenCompletion() = WalletProfileRegistry(completionFile, completionCrypto, ProfileAuth(), { true })
+    val completion = reopenCompletion()
     completion.add(first)
     val pending = multisig.copy(account = multisig.account.copy(multisigDescriptor = null))
-    expectFailure<org.oms.signer.bindings.SessionException.InvalidAccount> { completion.add(pending) }
-    val completed = pending.copy(colorSlot = 1).withMultisigDescriptor(original)
-    check(completed == multisig.copy(colorSlot = 1))
-    check(completion.add(completed).last() == completed)
-    completion.add(multisig.copy(profileId = UUID.randomUUID()))
-    check(completion.unlock().profiles.map { it.colorSlot } == listOf(0, 1, 2))
+    check(completion.add(pending).last() == pending.copy(colorSlot = 1))
+    val reopenedPending = reopenCompletion()
+    check(reopenedPending.openIfUnprotected()?.profiles?.last() == pending.copy(colorSlot = 1))
+    expectFailure<WalletProfileConflictException> { reopenedPending.updateMultisigDescriptor(pending.profileId, "wsh(invalid)") }
+    val completed = multisig.copy(colorSlot = 1)
+    check(reopenedPending.updateMultisigDescriptor(pending.profileId, original).last() == completed)
+    val reopenedComplete = reopenCompletion()
+    check(reopenedComplete.openIfUnprotected()?.profiles == listOf(first, completed))
+    val writesBeforeConflict = completionFile.writes
+    expectFailure<WalletProfileConflictException> { reopenedComplete.updateMultisigDescriptor(pending.profileId, alternate) }
+    expectFailure<WalletProfileConflictException> { reopenedComplete.updateMultisigDescriptor(UUID.randomUUID(), alternate) }
+    expectFailure<WalletProfileConflictException> { reopenedComplete.reuseMultisigPolicy(completed, UUID.randomUUID(), original, 2) }
+    check(completionFile.writes == writesBeforeConflict)
+    val reusedId = UUID.randomUUID()
+    val reusedProfiles = reopenedComplete.reuseMultisigPolicy(completed, reusedId, alternate, 2)
+    val reused = reusedProfiles.last()
+    check(reusedProfiles.dropLast(1) == listOf(first, completed))
+    check(reused.profileId == reusedId && reused.profileId != completed.profileId)
+    check(reused.name != completed.name && reused.colorSlot != completed.colorSlot)
+    check(reused.account.multisigDescriptor == alternate && reused.signerBinding == completed.signerBinding)
+    expectFailure<WalletProfileConflictException> { reopenedComplete.reuseMultisigPolicy(completed, UUID.randomUUID(), alternate, 3) }
+    check(reopenCompletion().openIfUnprotected()?.profiles == reusedProfiles)
 
     val inspected = inspectMultisig(AppNetwork.SIGNET, original, byteArrayOf())
     val mainnet = PublicWalletAccount(
@@ -494,9 +513,9 @@ fun main() = runBlocking {
     check(fresh.state.value.stage == WalletProfileStage.Open && !fresh.state.value.passwordProtectionEnabled)
     check(file.reads == 1 && crypto.openCalls == 0 && auth.requested == 0)
     check(registry.add(first) == listOf(first))
-    check(registry.add(multisig) == listOf(first, multisig.copy(colorSlot = 1)))
+    check(registry.add(pending) == listOf(first, pending.copy(colorSlot = 1)))
     val renamed = first.copy(name = "常用钱包")
-    check(registry.rename(first.profileId, renamed.name) == listOf(renamed, multisig.copy(colorSlot = 1)))
+    check(registry.rename(first.profileId, renamed.name) == listOf(renamed, pending.copy(colorSlot = 1)))
     val updated = multisig.copy(colorSlot = 1, account = multisig.account.copy(multisigDescriptor = alternate))
     check(registry.updateMultisigDescriptor(multisig.profileId, alternate) == listOf(renamed, updated))
     check(auth.requested == 0 && !WalletProfileEnvelope.isProtected(checkNotNull(file.bytes)))
@@ -557,9 +576,8 @@ fun main() = runBlocking {
     cold.rename(updated.profileId, "新名称")
     check(cold.state.value.profiles.single { it.profileId == updated.profileId }.name == "新名称")
     cold.rename(updated.profileId, updated.name)
-    cold.updateMultisigDescriptor(updated.profileId, original)
-    check(cold.state.value.profiles.single { it.profileId == updated.profileId }.account.multisigDescriptor == original)
-    cold.updateMultisigDescriptor(updated.profileId, alternate)
+    expectFailure<WalletProfileConflictException> { cold.updateMultisigDescriptor(updated.profileId, original) }
+    check(cold.state.value.stage == WalletProfileStage.Open && cold.state.value.profiles.last() == updated)
     cold.relock()
     check(cold.state.value.stage == WalletProfileStage.Locked && cold.state.value.profiles.isEmpty() && crypto.dek == null)
     auth.result = DeviceAuthResult.AUTHENTICATED
@@ -688,7 +706,7 @@ fun main() = runBlocking {
             cardRegistry = cardRegistry,
             canAccessProfiles = { true },
             isForegroundReady = { true },
-            onLaunchSavedWallet = { _, _, _ -> },
+            onLaunchSavedWallet = { _, _, _, _ -> },
             onNotice = { coordNotices.add(it) },
             onFirstWalletSaved = { firstSavedCalls++ },
         )
@@ -700,12 +718,86 @@ fun main() = runBlocking {
         coordinator.saveEnrollment("第二个钱包", null)
         withTimeout(5000) { while (coordinator.enrollmentSaving || coordStartup.state.value.profiles.size < 2) delay(1) }
         check(firstSavedCalls == 1 && coordNotices.lastOrNull() == "钱包已保存。" && coordAuth.requested == 0)
+        val savedSignet = coordStartup.state.value.profiles.first()
+        check(!coordinator.requestOpenProfile(savedSignet.profileId, AppNetwork.BITCOIN))
+        check(!coordinator.requestOpenProfile(UUID.randomUUID(), AppNetwork.SIGNET))
+        check(coordinator.requestOpenProfile(savedSignet.profileId, AppNetwork.SIGNET))
+        check(coordinator.requestedProfileId == savedSignet.profileId)
+        coordinator.consumeRequestedProfileId()
+        check(coordinator.requestedProfileId == null)
         coordinator.togglePasswordProtection(enabled = true, deviceSecure = false) { requireLockCalls++ }
         check(requireLockCalls == 1 && coordAuth.requested == 0 && !coordStartup.state.value.passwordProtectionEnabled)
         coordinator.togglePasswordProtection(enabled = true, deviceSecure = true) { requireLockCalls++ }
         withTimeout(5000) { while (coordinator.passwordToggleBusy || !coordStartup.state.value.passwordProtectionEnabled) delay(1) }
         check(coordAuth.requested == 1 && coordNotices.lastOrNull() == "已开启密码保护。")
+
+        // U3: reorder, pending multisig completion, reuse-new creation, duplicate rejection, and error clearing
+        val pendingCoord = pending.copy(profileId = UUID.randomUUID(), name = "待配置多签协调器")
+        coordStartup.add(pendingCoord)
+        val addedPending = coordStartup.state.value.profiles.single { it.profileId == pendingCoord.profileId }
+        val mainnetSecond = mainnet.copy(accountType = AccountType.P2TR, derivationPath = "m/86h/0h/0h")
+        coordinator.acceptEnrollment(WalletEnrollmentResult(mainnetSecond, card))
+        coordinator.saveEnrollment("主网第二个钱包", null)
+        withTimeout(5000) { while (coordinator.enrollmentSaving || coordStartup.state.value.profiles.size < 4) delay(1) }
+
+        val signetBefore = coordStartup.state.value.profiles.filter { it.account.network == AppNetwork.SIGNET }.map { it.profileId }
+        val mainnetBefore = coordStartup.state.value.profiles.filter { it.account.network == AppNetwork.BITCOIN }.map { it.profileId }
+        check(signetBefore.size == 2 && mainnetBefore.size == 2)
+        val authBeforeReorder = coordAuth.requested
+        coordinator.reorder(AppNetwork.SIGNET, signetBefore.reversed())
+        withTimeout(5000) {
+            while (coordinator.profileEditBusy ||
+                coordStartup.state.value.profiles.filter { it.account.network == AppNetwork.SIGNET }.map { it.profileId } != signetBefore.reversed()
+            ) delay(1)
+        }
+        check(coordAuth.requested == authBeforeReorder)
+        check(coordStartup.state.value.profiles.filter { it.account.network == AppNetwork.BITCOIN }.map { it.profileId } == mainnetBefore)
+
+        coordinator.completeMultisigPolicy(pendingCoord.profileId, original)
+        withTimeout(5000) {
+            while (coordinator.profileEditBusy ||
+                coordStartup.state.value.profiles.single { it.profileId == pendingCoord.profileId }.pendingMultisig
+            ) delay(1)
+        }
+        val completedCoord = coordStartup.state.value.profiles.single { it.profileId == pendingCoord.profileId }
+        check(completedCoord.colorSlot == addedPending.colorSlot && completedCoord.account.multisigDescriptor == original)
+
+        val countBeforeReuse = coordStartup.state.value.profiles.size
+        coordinator.reuseMultisigPolicy(completedCoord.profileId, alternate)
+        withTimeout(5000) {
+            while (coordinator.profileEditBusy || coordStartup.state.value.profiles.size <= countBeforeReuse) delay(1)
+        }
+        val reusedCoord = coordStartup.state.value.profiles.last()
+        check(reusedCoord.profileId != completedCoord.profileId && reusedCoord.colorSlot != completedCoord.colorSlot)
+        check(reusedCoord.account.multisigDescriptor == alternate && coordinator.requestedProfileId == reusedCoord.profileId)
+        coordinator.consumeRequestedProfileId()
+
+        val countBeforeDup = coordStartup.state.value.profiles.size
+        coordinator.reuseMultisigPolicy(completedCoord.profileId, alternate)
+        withTimeout(5000) { while (coordinator.profileEditBusy || coordinator.profileEditError == null) delay(1) }
+        check(coordStartup.state.value.profiles.size == countBeforeDup && coordinator.requestedProfileId == null)
+        coordinator.clearProfileEditError()
+        check(coordinator.profileEditError == null)
     } finally {
         coordScope.cancel()
     }
+
+    // U3: dual-view reorder math and list item move helpers
+    check(org.oms.signer.ui.WALLET_REORDER_LONG_PRESS_MILLIS == 280L)
+    check(org.oms.signer.ui.walletReorderTargetIndex(emptyList(), 0, 50f) == 0)
+    val evenCenters = listOf(100f, 200f, 300f)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 0, 49f) == 0)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 0, 51f) == 1)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 0, 151f) == 2)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 2, -51f) == 1)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 2, -500f) == 0)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 1, Float.NaN) == 1)
+    check(org.oms.signer.ui.walletReorderTargetIndex(evenCenters, 1, Float.POSITIVE_INFINITY) == 1)
+    val tallRowCenters = listOf(40f, 150f, 220f)
+    check(org.oms.signer.ui.walletReorderTargetIndex(tallRowCenters, 0, 54f) == 0)
+    check(org.oms.signer.ui.walletReorderTargetIndex(tallRowCenters, 0, 56f) == 1)
+    check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 0, 2) == listOf("b", "c", "a"))
+    check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 2, 0) == listOf("c", "a", "b"))
+    check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 1, 1) == listOf("a", "b", "c"))
+    check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 5, 0) == listOf("a", "b", "c"))
 }

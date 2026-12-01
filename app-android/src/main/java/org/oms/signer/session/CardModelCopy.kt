@@ -163,6 +163,15 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
         )
     }
     val tempCardWallet = state.wallet != null && !state.savedProfile && state.page !in nonTempWalletExitPages
+    if (tempCardWallet && state.page == HostPage.WALLET && !state.enrollingWallet) {
+        return SessionExitCopy(
+            kind = SessionExitKind.CARD_SESSION,
+            topBarLabel = "清空并退出",
+            sheetTitle = "清空并退出本次使用？",
+            sheetBody = "将清空本次临时钱包与未完成的交易数据。",
+            confirmLabel = "清空并退出",
+        )
+    }
     return if (tempCardWallet) {
         SessionExitCopy(
             kind = SessionExitKind.CARD_SESSION,

@@ -236,14 +236,14 @@ fun main() {
         g = universal.restart(112u)
         check(universal.receive(g, "not-a-bitcoin-payload", 113u) is QrUpdate.Rejected)
     }
-    // Live frame progress formatting and watch-only wallet pairing guide checks.
+    // The live export keeps frame progress visible while format controls are folded.
     check(formatQrFrameProgress(1, 1) == "单张静态码")
     check(formatQrFrameProgress(0, 1) == "单张静态码")
     check(formatQrFrameProgress(1, 5) == "动态二维码 · 第 1 / 5 帧")
     check(formatQrFrameProgress(4, 5) == "动态二维码 · 第 4 / 5 帧")
-    check(org.oms.signer.ui.WATCH_ONLY_PAIRING_GUIDE.size == 3)
-    check(org.oms.signer.ui.WATCH_ONLY_PAIRING_GUIDE.any { it.startsWith("Sparrow：") })
-    check(org.oms.signer.ui.WATCH_ONLY_PAIRING_GUIDE.any { it.startsWith("BlueWallet：") })
-    check(org.oms.signer.ui.WATCH_ONLY_PAIRING_GUIDE.any { it.startsWith("Nunchuk：") })
+    val singleDefault = org.oms.signer.ui.defaultAccountExportMode(org.oms.signer.bindings.AccountType.P2WPKH)
+    val multisigDefault = org.oms.signer.ui.defaultAccountExportMode(org.oms.signer.bindings.AccountType.P2WSH)
+    check(singleDefault == org.oms.signer.ui.AccountExportMode.UR_ACCOUNT)
+    check(multisigDefault == org.oms.signer.ui.AccountExportMode.UR_HDKEY)
     println("PASS: eight external QR fixtures; 24 density fountain recoveries beyond systematic frames; malformed, conflicts, header, compression limits and ur:bytes interop")
 }

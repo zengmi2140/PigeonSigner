@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardFamily
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.identifyCardForManagement
@@ -281,7 +282,7 @@ internal fun SessionController.showCardVersionFallbackImpl() {
     val fromIdentify = current.page == HostPage.CARD_IDENTIFY &&
         current.cardIdentify?.identified == null && current.cardIdentify?.notice != null
     val fromProbe = current.page == HostPage.CARD_FIRST_TAP && current.cardSession.probeFailed &&
-        !current.cardSession.waitingForTap && current.cardSession.selectedFamily == null
+        !current.cardSession.waitingForTap && !current.cardSession.verifyOnly
     if (!available() || (!fromIdentify && !fromProbe)) return
     if (fromProbe) manualFallbackAction = CardEntryAction.SIGN
     cardAttemptGate.invalidate()
@@ -290,7 +291,11 @@ internal fun SessionController.showCardVersionFallbackImpl() {
 
 internal fun SessionController.chooseCardVersionImpl(model: CardModel, words: List<String> = emptyList()) {
     checkOwner()
-    if (!available() || state.value.page != HostPage.CARD_VERSION) return
+    val current = state.value
+    if (!available() || current.page != HostPage.CARD_VERSION) return
+    val modelFamily = if (model == CardModel.KEYCARD4) CardFamily.KEYCARD else CardFamily.SATOCHIP
+    val requiredFamily = current.cardSession.selectedFamily.takeIf { current.enrollingWallet }
+    if (requiredFamily != null && modelFamily != requiredFamily) return
     cardModel = model
     cardVersionResolved = true
     val effectiveWords = if (words.isNotEmpty()) words else pendingInitWords

@@ -1,19 +1,36 @@
 package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import org.oms.signer.R
 import org.oms.signer.SessionAction
@@ -44,21 +61,24 @@ import org.oms.signer.session.cardSessionLabel
         if (nfc == NfcAvailability.ENABLED) session.selectEnrollmentCardFamily(family)
         else nfcGuide = nfc
     }
-    Page {
-        ModeCard(
+    Page(spacing = 12.dp) {
+        CardFamilyChoice(
             "Satochip",
-            "协议 0.12 对应 Applet 0.5\n协议 0.16 对应 Applet 0.1",
+            "0.12 / 0.16",
+            "协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1",
             enabled = !state.busy,
             brandResource = R.drawable.brand_satochip,
             onClick = { select(CardFamily.SATOCHIP) },
         )
-        ModeCard(
+        CardFamilyChoice(
             "Keycard",
-            "Applet 4.0",
+            "4.0",
+            "Keycard 4.0 · Status 团队开源智能卡，支持 12 位 PUK 解锁",
             enabled = !state.busy,
             brandResource = R.drawable.brand_keycard,
             onClick = { select(CardFamily.KEYCARD) },
         )
+        Sub("贴卡后会自动识别具体版本，只读取公开账户信息。", center = true)
     }
     nfcGuide?.let { NfcGuideSheet(it, openNfcSettings) { nfcGuide = null } }
 }
@@ -69,31 +89,81 @@ import org.oms.signer.session.cardSessionLabel
     nfc: NfcAvailability,
     wordList: List<String>,
 ) {
+    val selectedFamily = state.cardSession.selectedFamily
+    val versions = listOf(
+        CardModelChoice(CardModel.SATOCHIP_V0_12, "Satochip 0.12", "Applet 0.5", "支持 ECDSA 单签与 P2WSH 多签", R.drawable.brand_satochip),
+        CardModelChoice(CardModel.SATOCHIP_V0_16, "Satochip 0.16", "Applet 0.1", "支持 ECDSA、Taproot 单签与 P2WSH 多签", R.drawable.brand_satochip),
+        CardModelChoice(CardModel.KEYCARD4, "Keycard 4.0", "Applet 4.0", "支持 Taproot、多签与 12 位 PUK 解锁", R.drawable.brand_keycard),
+    ).filter { choice ->
+        !state.enrollingWallet || selectedFamily == null || when (selectedFamily) {
+            CardFamily.SATOCHIP -> choice.model != CardModel.KEYCARD4
+            CardFamily.KEYCARD -> choice.model == CardModel.KEYCARD4
+        }
+    }
     Page {
-        Sub(cardEntryMessage(nfc, null) ?: "自动识别没有成功。请手动选择卡片型号，贴卡时仍会按对应协议严格复检。")
-        ModeCard(
-            "Satochip 0.12",
-            "Applet 0.5 · 三种 ECDSA 单签与 P2WSH 多签",
-            accented = true,
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            brandResource = R.drawable.brand_satochip,
-            onClick = { session.chooseCardVersion(CardModel.SATOCHIP_V0_12, wordList) },
-        )
-        ModeCard(
-            "Satochip 0.16",
-            "Applet 0.1 · ECDSA、Taproot 单签与 P2WSH 多签",
-            accented = true,
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            brandResource = R.drawable.brand_satochip,
-            onClick = { session.chooseCardVersion(CardModel.SATOCHIP_V0_16, wordList) },
-        )
-        ModeCard(
-            "Keycard 4.0",
-            "Status 生态开源智能卡 · 双向加密通道与 PUK 保护",
-            enabled = !state.busy && nfc == NfcAvailability.ENABLED,
-            brandResource = R.drawable.brand_keycard,
-            onClick = { session.chooseCardVersion(CardModel.KEYCARD4, wordList) },
-        )
+        Sub(cardEntryMessage(nfc, null) ?: "无法自动识别卡片。请选择型号，贴卡后仍会再次核对。", center = true)
+        versions.forEach { choice ->
+            CardFamilyChoice(
+                choice.title,
+                choice.badge,
+                choice.detail,
+                enabled = !state.busy && nfc == NfcAvailability.ENABLED,
+                brandResource = choice.brandResource,
+                onClick = { session.chooseCardVersion(choice.model, wordList) },
+            )
+        }
+    }
+}
+
+private data class CardModelChoice(
+    val model: CardModel,
+    val title: String,
+    val badge: String,
+    val detail: String,
+    val brandResource: Int,
+)
+
+@Composable
+private fun CardFamilyChoice(
+    title: String,
+    badge: String,
+    detail: String,
+    enabled: Boolean,
+    brandResource: Int,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(AppShape.Inset)
+            .background(if (enabled) PaperWhite else Color(0xfff1efeb))
+            .border(1.dp, if (enabled) Line else Hair, AppShape.Inset)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "$title，$badge，$detail" }
+            .heightIn(min = 92.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(48.dp).clip(AppShape.Control).background(PaperWhite).border(1.dp, Hair, AppShape.Control),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(brandResource),
+                contentDescription = null,
+                modifier = Modifier.size(36.dp),
+                contentScale = ContentScale.Fit,
+            )
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = AppText.H2, color = if (enabled) DeepInk else TextSecondary)
+                Text(badge, style = AppText.Caption, color = TextSecondary)
+            }
+            Text(detail, style = AppText.Secondary, color = TextSecondary)
+        }
+        Icon(IconKind.CHEVRON, if (enabled) Mid else TextSecondary, size = 18.dp)
     }
 }
 
@@ -249,7 +319,7 @@ import org.oms.signer.session.cardSessionLabel
             else -> "将电脑上的二维码放入取景框内。"
         }
         val secondaryHints = buildList {
-            if (!address) {
+            if (!address && !policy) {
                 add("更换交易时，请先重新开始扫描。")
                 add("部分格式无法检测所有混帧，请确保仅扫描同一笔交易。")
             }

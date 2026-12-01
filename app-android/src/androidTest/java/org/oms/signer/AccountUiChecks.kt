@@ -43,10 +43,11 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     val layout=UiActions(test)
     await {
         test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo
-        layout.find(test.uiAutomation.rootInActiveWindow,"电脑扫不出？调节二维码密度与速度")!=null
+        layout.find(test.uiAutomation.rootInActiveWindow,"观察钱包无法识别？切换备用格式与调节速度")!=null
     }
     layout.onScreen("账户二维码")
-    click("电脑扫不出？调节二维码密度与速度")
+    click("观察钱包无法识别？切换备用格式与调节速度")
+    click("调节二维码密度与速度")
     layout.seek("暂停播放")
     layout.onScreen("低");layout.onScreen("高")
     layout.onScreen("暂停播放");layout.seek("快 · 200 ms")
@@ -84,8 +85,8 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
         check(decoded.size==1 && decoded[0].bytes.contentEquals(expected.text.toByteArray(java.nio.charset.StandardCharsets.US_ASCII)))
     } finally {bitmap.recycle()}
     UiSnapshots.capture(test,"21-account-text")
-    click("纯公钥码")
-    click("通用动态码")
+    click("crypto-hdkey")
+    click("crypto-account")
     click("完成")
     check(activity.session.state.value.accountExport==null)
     val state={activity.session.state.value}
@@ -120,7 +121,9 @@ fun checkAccountUi(test:Instrumentation,activity:MainActivity,click:(String)->Un
     await {!state().busy && state().page==HostPage.ADDRESS_RESULT && state().addressBook.lookup!=null}
     val found=checkNotNull(state().addressBook.lookup?.match)
     check(found.chain==AddressChain.CHANGE && found.index==2u && found.address==expected.change[2])
-    click("再扫一个")
+    click("返回地址列表")
+    await {state().page==HostPage.ADDRESS}
+    click("扫码核验地址")
     await {state().page==HostPage.ADDRESS_SCAN}
     // A mainnet address of the same seed is outside the signet wallet and must not be reported as ours.
     test.runOnMainSync {activity.session.publicScanResult(PublicScanResult.Address(golden("bitcoin",0).receive[0]))}

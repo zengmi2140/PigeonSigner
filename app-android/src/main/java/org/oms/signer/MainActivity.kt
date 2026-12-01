@@ -31,6 +31,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,6 +44,7 @@ import org.oms.signer.session.AndroidKeycardSetupJournal
 import org.oms.signer.session.CardRegistryProtection
 import org.oms.signer.session.androidCardRegistryProtection
 import org.oms.signer.session.clearCardRegistryForLock
+import org.oms.signer.session.isTemporaryWalletExit
 import org.oms.signer.session.AndroidWalletProfileCrypto
 import org.oms.signer.session.AndroidWalletProfileFile
 import org.oms.signer.session.Connectivity
@@ -107,6 +109,7 @@ open class MainActivity : ComponentActivity() {
     private var contentVisible by mutableStateOf(false)
     private var permission by mutableStateOf(CameraPermission())
     private var cameraPermissionInFlight = false
+    private var passwordProtectionPromptDismissed by mutableStateOf(false)
     private var showPasswordProtectionPrompt by mutableStateOf(false)
     private var showRequireDeviceLockSheet by mutableStateOf(false)
 
@@ -168,6 +171,16 @@ open class MainActivity : ComponentActivity() {
         !sessionActivity && !waitingForSession && ::session.isInitialized &&
             session.state.value.page == HostPage.HOME && session.state.value.startupRiskAcknowledged &&
             !isInMultiWindowMode && safeInitializationReturn()
+
+    /** Entry for public main-process navigation, including the card's associated-wallet list. */
+    internal fun openSavedWalletProfile(id: UUID): Boolean {
+        if (sessionActivity || waitingForSession || !::session.isInitialized || !resumed || !hasWindowFocus() ||
+            isInMultiWindowMode || !safeInitializationReturn() || !session.state.value.startupRiskAcknowledged) return false
+        val profiles = walletProfiles ?: return false
+        if (!profiles.requestOpenProfile(id, session.state.value.homeNetwork)) return false
+        if (session.state.value.page != HostPage.HOME) session.returnFromSession(model = null)
+        return true
+    }
 
     private fun revokeWalletAccess(relock: Boolean = false) {
         authBridge.cancelWalletCredential()
@@ -240,6 +253,7 @@ open class MainActivity : ComponentActivity() {
         network: AppNetwork,
         policy: String?,
         profile: WalletEnrollmentResult? = null,
+        profileId: UUID? = null,
     ) {
         val profiles = walletProfiles ?: return
         if (profiles.startup.state.value.stage != WalletProfileStage.Open ||
@@ -307,14 +321,17 @@ open class MainActivity : ComponentActivity() {
             }
             val initializationFinished = result?.initializationFinished == true && !enroll && enrollment == null
             session.returnFromSession(
-                result?.cardModel.takeIf { !enroll && enrollment == null },
+                result?.cardModel.takeIf { !enroll && enrollment == null && !action.opensSavedWallet },
                 initializationFinished,
                 cardFlow = cardToolsFlow && enrollment == null,
             )
             if (enrollment != null) currentProfiles?.acceptEnrollment(enrollment)
+            if (profileId != null && validReturn && result.cleaned) {
+                currentProfiles?.requestOpenProfile(profileId, network)
+            }
             sessionNotice = when {
                 enrollment != null || (initializationFinished && result.cleaned) -> null
-                action == SessionAction.PROFILE_CARD && result != null && result.cleaned && !result.interrupted -> null
+                action.opensSavedWallet && result != null && result.cleaned && !result.interrupted -> null
                 result?.cleaned == true -> {
                     val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
                     reason + "已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
@@ -384,6 +401,9 @@ open class MainActivity : ComponentActivity() {
         }
         nfcReader = NfcReaderController(AndroidNfcReaderPlatform(this), AndroidIsoDepTransportFactory())
         val preferences = getSharedPreferences("onboarding", MODE_PRIVATE)
+        passwordProtectionPromptDismissed = runCatching {
+            preferences.getBoolean(PASSWORD_PROMPTED_PREFERENCE, false)
+        }.getOrDefault(false)
         // The public BIP39 dictionary is product data; entered words never exist as Kotlin strings.
         wordList = assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }
         val preferredNetwork = if (runCatching { preferences.getString(PREFERRED_NETWORK_PREFERENCE, null) }.getOrNull() == "SIGNET") {
@@ -429,16 +449,12 @@ open class MainActivity : ComponentActivity() {
                 cardRegistry = cardRegistry,
                 canAccessProfiles = ::canAccessWalletProfiles,
                 isForegroundReady = { resumed && hasWindowFocus() },
-                onLaunchSavedWallet = { action, network, selection ->
-                    launchWorkbenchSession(action, network, null, selection)
+                onLaunchSavedWallet = { action, network, selection, id ->
+                    launchWorkbenchSession(action, network, null, selection, id)
                 },
                 onNotice = { sessionNotice = it },
                 onFirstWalletSaved = {
-                    if (!runCatching { preferences.getBoolean(PASSWORD_PROMPTED_PREFERENCE, false) }.getOrDefault(false)) {
-                        showPasswordProtectionPrompt = true
-                    } else {
-                        sessionNotice = "钱包已保存。"
-                    }
+                    if (passwordProtectionPromptDismissed) sessionNotice = "钱包已保存。"
                 },
             )
         }
@@ -580,19 +596,16 @@ open class MainActivity : ComponentActivity() {
                     enrollmentSaveError = enrollmentSaveError,
                     onSaveEnrollment = { name, label -> profiles?.saveEnrollment(name, label) },
                     onCancelEnrollment = { profiles?.clearEnrollment() },
-                    onConfirmImportedEnrollment = { candidate ->
-                        if (profiles != null && canAccessWalletProfiles() && resumed && hasWindowFocus() &&
-                            profiles.pendingEnrollment == null &&
-                            profiles.startup.state.value.stage == WalletProfileStage.Open &&
-                            candidate.validate(candidate.account.network)) profiles.acceptEnrollment(candidate)
-                    },
                     profileEditBusy = profiles?.profileEditBusy == true,
                     profileEditError = profiles?.profileEditError,
+                    onClearProfileEditError = { profiles?.clearProfileEditError() },
                     keycardRegistry = if (::cardRegistry.isInitialized) cardRegistry else null,
                     onSignProfile = { profile -> profiles?.launchSavedWallet(profile) },
                     onRenameProfile = { id, name -> profiles?.editProfile(id) { it.rename(id, name) } },
                     onDeleteProfile = { id -> profiles?.editProfile(id) { it.delete(id) } },
-                    onReplacePolicy = { id, descriptor -> profiles?.editProfile(id) { it.updateMultisigDescriptor(id, descriptor) } },
+                    onCompletePolicy = { id, descriptor -> profiles?.completeMultisigPolicy(id, descriptor) },
+                    onReusePolicy = { id, descriptor -> profiles?.reuseMultisigPolicy(id, descriptor) },
+                    onReorderProfiles = { network, ids -> profiles?.reorder(network, ids) },
                     sessionWaiting = waitingForSession,
                     sessionClosing = sessionClosing,
                     sessionNotice = sessionNotice,
@@ -603,7 +616,10 @@ open class MainActivity : ComponentActivity() {
                             session.selectStrictFeeVerification(enabled)
                         }
                     },
-                    showPasswordProtectionPrompt = showPasswordProtectionPrompt,
+                    showPasswordProtectionPrompt = !passwordProtectionPromptDismissed &&
+                        profileState?.passwordProtectionEnabled == false && profileState.profiles.isNotEmpty(),
+                    showPasswordProtectionSheet = showPasswordProtectionPrompt,
+                    onOpenPasswordProtectionSheet = { showPasswordProtectionPrompt = true },
                     showRequireDeviceLockSheet = showRequireDeviceLockSheet,
                     passwordToggleBusy = profiles?.passwordToggleBusy == true,
                     passwordToggleError = profiles?.passwordToggleError,
@@ -615,6 +631,7 @@ open class MainActivity : ComponentActivity() {
                     },
                     onDismissPasswordPrompt = { enableNow ->
                         showPasswordProtectionPrompt = false
+                        passwordProtectionPromptDismissed = true
                         preferences.edit { putBoolean(PASSWORD_PROMPTED_PREFERENCE, true) }
                         if (enableNow) {
                             val secure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
@@ -634,6 +651,8 @@ open class MainActivity : ComponentActivity() {
                     },
                     lastSavedProfileId = profiles?.lastSavedProfileId,
                     onConsumeLastSavedProfile = { profiles?.consumeLastSavedProfileId() },
+                    openProfileId = profiles?.requestedProfileId,
+                    onConsumeOpenProfile = { profiles?.consumeRequestedProfileId() },
                     acknowledgeStartupRisk = {
                         session.saveStartupRisk {
                             val previous = runCatching { preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) }.getOrDefault(0)
@@ -713,7 +732,7 @@ open class MainActivity : ComponentActivity() {
             if (!authBridge.hasPendingWalletCredential) revokeWalletAccess()
             if (canKeepSessionForSystemDialog()) return
             val terminateSession = sessionActivity && sessionFocused &&
-                session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED
+                (session.currentLifecycleTier() == LifecycleTier.TIER_A_SEED || session.state.value.isTemporaryWalletExit)
             if (terminateSession) sessionInterrupted = true
             session.pauseDisplay()
             if (terminateSession) session.endSession()

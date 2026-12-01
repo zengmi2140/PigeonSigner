@@ -231,8 +231,9 @@ pub struct AccountExport {
 }
 
 impl CurrentWallet {
-    /// Restores public policy from a previously confirmed account. This does not
-    /// establish backend trust; authorization still calls `verify_backend`.
+    /// Restores a previously confirmed public account. A pending P2WSH account
+    /// has no wallet descriptor and cannot derive wallet addresses. Restoring an
+    /// account does not establish backend trust; authorization still calls `verify_backend`.
     pub fn from_public_account(
         network: Network,
         account_type: AccountType,
@@ -295,7 +296,7 @@ impl CurrentWallet {
             (true, Some(text)) if text.starts_with("wsh(") && !text.contains(['\r', '\n']) => {
                 wallet.confirm_multisig(text)?;
             }
-            (false, None) => {}
+            (_, None) => {}
             _ => return Err(WalletError::InvalidPolicy),
         }
         Ok(wallet)

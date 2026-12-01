@@ -508,7 +508,7 @@ private fun checkGeneratedRoute(test: Instrumentation, ui: UiActions, host: Sess
                 stage = CardInitStage.RESULT, outcome = org.oms.signer.bindings.CardInitOutcome.READBACK_MATCHED)) }
             ui.seek("初始化完成")
             ui.onScreen("返回")
-            ui.seek("测试网模式 (Signet)")
+            ui.seek("Signet 测试网")
             check(ui.find(test.uiAutomation.rootInActiveWindow,"测试网模式 · Signet")==null)
             UiSnapshots.capture(test,"17-initialized-public-state-fixture")
             test.runOnMainSync { state.value = original.copy(cardInit = original.cardInit!!.copy(

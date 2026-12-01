@@ -110,6 +110,8 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
     suspend fun delete(id: java.util.UUID) = change { registry.delete(id) }
     suspend fun updateMultisigDescriptor(id: java.util.UUID, descriptor: String) =
         change { registry.updateMultisigDescriptor(id, descriptor) }
+    suspend fun reuseMultisigPolicy(source: WalletProfile, newId: UUID, descriptor: String, createdAt: Long) =
+        change { registry.reuseMultisigPolicy(source, newId, descriptor, createdAt) }
 
     private suspend fun change(operation: suspend () -> List<WalletProfile>) {
         check(state.value.stage == WalletProfileStage.Open)
@@ -123,6 +125,8 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
             if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Checking)
             throw cancelled
         } catch (error: WalletProfileAuthException) {
+            throw error
+        } catch (error: WalletProfileConflictException) {
             throw error
         } catch (error: Exception) {
             if (state.value === previous) mutable.value = WalletProfileStartupState(WalletProfileStage.Failed)

@@ -498,7 +498,13 @@ fn restores_p2wsh_only_with_the_full_matching_local_account() {
         case["change"].as_str().unwrap()
     );
     restored.verify_backend(&signer).unwrap();
-    assert!(load("73C5DA0A", &xpub, None).is_err());
+    let mut pending = load("73C5DA0A", &xpub, None).unwrap();
+    assert!(pending.descriptor().is_none());
+    assert_eq!(pending.export_account().unwrap().xpub, xpub);
+    assert!(pending.address(Chain::Receive, 0).is_err());
+    pending.verify_backend(&signer).unwrap();
+    pending.confirm_multisig(descriptor).unwrap();
+    assert_eq!(pending.descriptor(), restored.descriptor());
     assert!(load("00000000", &xpub, Some(descriptor)).is_err());
     let mut serialized = base58::decode_check(&xpub).unwrap();
     serialized[13] ^= 1; // Chain code; the public key and origin stay the same.

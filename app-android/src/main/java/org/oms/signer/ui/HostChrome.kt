@@ -128,7 +128,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
         else if (state.cardSession.waitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "收款地址"
-    HostPage.ADDRESS_SCAN -> "扫描地址二维码"
+    HostPage.ADDRESS_SCAN -> "扫描地址"
     HostPage.ADDRESS_RESULT -> "核验结果"
     HostPage.POLICY_SCAN -> "扫描多签配置"
     HostPage.POLICY_REVIEW -> "核对多签钱包"
@@ -160,7 +160,8 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
 ) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(PaperColor).padding(horizontal = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(PaperColor)
+            .padding(horizontal = if (home) 18.dp else 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         // Reserve matching sides on legacy pages so the title stays centered and never covers the exit.
@@ -173,7 +174,7 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
                 ChromeButton(IconKind.BACK, "返回", !busy, onBack)
             } else if (home) {
                 Text(
-                    "我的钱包", Modifier.weight(1f).padding(start = 12.dp),
+                    "我的钱包", Modifier.weight(1f).padding(start = 6.dp),
                     style = AppText.H1, color = DeepInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }

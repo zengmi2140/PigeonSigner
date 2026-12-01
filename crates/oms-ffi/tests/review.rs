@@ -237,13 +237,49 @@ fn public_multisig_reviews_a_core_psbt_without_a_signer() {
         wallet.review(vec![0, 1, 2], false),
         Err(SessionError::ReviewRejected { .. })
     ));
+    let pending_account = PublicWalletAccount {
+        multisig_descriptor: None,
+        ..account
+    };
+    let pending = PublicWallet::restore(pending_account.clone()).unwrap();
+    assert_eq!(
+        pending.export_account().unwrap().xpub,
+        pending_account.account_xpub
+    );
+    assert!(pending.address(AddressChain::Receive, 0).is_err());
+    assert!(
+        pending
+            .review(case["psbt"].as_str().unwrap().as_bytes().to_vec(), false)
+            .is_err()
+    );
+    let registered_key = vec![
+        0x02, 0x79, 0xbe, 0x66, 0x7e, 0xf9, 0xdc, 0xbb, 0xac, 0x55, 0xa0, 0x62, 0x95, 0xce, 0x87,
+        0x0b, 0x07, 0x02, 0x9b, 0xfc, 0xdb, 0x2d, 0xce, 0x28, 0xd9, 0x59, 0xf2, 0x81, 0x5b, 0x16,
+        0xf8, 0x17, 0x98,
+    ];
+    let bound =
+        WalletSession::open_card_profile(pending_account, CardModel::SatochipV0_16, registered_key)
+            .unwrap();
+    let preview = bound
+        .preview_multisig(case["policy"].as_str().unwrap().into())
+        .unwrap();
+    assert_eq!(
+        bound.confirm_multisig(preview),
+        Err(SessionError::InvalidState)
+    );
+    let psbt = case["psbt"].as_str().unwrap().as_bytes().to_vec();
+    let unconfirmed = bound.clone().import_transaction(psbt.clone()).unwrap();
     assert!(matches!(
-        PublicWallet::restore(PublicWalletAccount {
-            multisig_descriptor: None,
-            ..account
-        }),
-        Err(SessionError::InvalidAccount)
+        unconfirmed.review(),
+        Err(SessionError::ReviewRejected { .. })
     ));
+    drop(unconfirmed);
+    let limited = bound
+        .import_transaction_with_policy(psbt, true, true)
+        .unwrap();
+    let review = limited.review().unwrap();
+    assert!(review.change.is_empty());
+    assert_eq!(review.multisig_threshold, None);
     assert_eq!(
         oms_ffi::detect_qr_text_network_hint("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx".into()),
         Some(AppNetwork::Signet)

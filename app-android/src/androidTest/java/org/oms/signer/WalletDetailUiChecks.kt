@@ -2,12 +2,18 @@ package org.oms.signer
 
 import android.app.Instrumentation
 import android.content.Intent
+import androidx.compose.foundation.rememberScrollState
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.ImportedMultisigView
+import org.oms.signer.bindings.PolicyCosignerView
 import org.oms.signer.bindings.PublicWalletAccount
 import org.oms.signer.bindings.inspectMultisig
 import org.oms.signer.card.NfcReaderController
@@ -21,7 +27,12 @@ import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletProfileStartupState
 import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.ui.CameraPermission
+import org.oms.signer.ui.LocalPageScroll
+import org.oms.signer.ui.MultisigPolicyReviewContent
+import org.oms.signer.ui.Page
+import org.oms.signer.ui.Primary
 import org.oms.signer.ui.SignerApp
+import org.oms.signer.ui.Tiny
 import java.io.DataInputStream
 import java.util.UUID
 
@@ -82,12 +93,12 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "钱包管理 ⋮") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "退出本次使用") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "返回我的钱包") == null)
-    ui.seek("Satochip #1")
-    ui.seek("账户详情")
-    ui.click("账户详情")
+    ui.seek("单签")
+    ui.seek("64D6 B690")
+    ui.seek("原生隔离见证 · P2WPKH")
     ui.seek("m/84h/1h/0h")
-    UiSnapshots.capture(test, "154-workbench-detail-initial")
-    ui.click("账户详情")
+    ui.seek("Satochip #1")
+    UiSnapshots.capture(test, "186-wallet-detail")
     ui.click("扫描交易")
     check(signed == single.profileId)
     signed = null
@@ -108,11 +119,26 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.click("返回")
 
     ui.click("导出账户")
-    ui.seek("通用动态码")
-    ui.click("纯公钥码")
+    ui.seek("UR · crypto-account")
+    ui.seek("观察钱包无法识别？切换备用格式与调节速度")
+    ui.click("观察钱包无法识别？切换备用格式与调节速度")
+    ui.click("crypto-hdkey")
+    ui.seek("UR · crypto-hdkey")
     ui.click("单张文本码")
-    UiSnapshots.capture(test, "154-single-account-export")
-    ui.click("返回")
+    ui.seek("单张文本码")
+    UiSnapshots.capture(test, "186-single-account-export")
+    ui.click("完成")
+
+    ui.click("钱包管理")
+    ui.seek("重命名")
+    ui.click("重命名")
+    ui.seek("钱包名称")
+    ui.click("取消")
+    ui.click("钱包管理")
+    ui.click("移除")
+    ui.seek("将从这台手机移除「日常钱包」的公开资料。卡内的钱包与链上资金不会受到任何影响，随时可重新贴卡添加。")
+    ui.click("取消")
+    check(deleted == null)
 
     ui.click("返回")
     ui.seek("我的钱包")
@@ -143,13 +169,70 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.click("多签配置")
     ui.seek("共同签名者 1")
     ui.seek("本机")
-    ui.seek("扫描并替换多签配置")
-    UiSnapshots.capture(test, "154-multisig-policy")
+    ui.seek("查看多签钱包描述符")
+    check(ui.find(test.uiAutomation.rootInActiveWindow, "扫描并替换多签配置") == null)
+    UiSnapshots.capture(test, "186-multisig-policy")
     ui.click("返回")
     ui.click("导出多签公钥")
-    ui.seek("通用动态码")
+    ui.seek("UR · crypto-hdkey")
+    ui.seek("用此公钥再建一个多签钱包")
+    ui.click("用此公钥再建一个多签钱包")
+    ui.seek("扫描多签配置")
     ui.click("返回")
+    ui.seek("用此公钥再建一个多签钱包")
+    ui.click("完成")
     ui.click("返回")
     ui.seek("我的钱包")
-    return "PASS: unified wallet detail, list management, address QR and pagination, export modes and multisig policy"
+    checkCosignerReviewFixture(test, activity, 2)
+    checkCosignerReviewFixture(test, activity, 5)
+    return "PASS: P08 wallet detail, S03 management, address QR/pagination, P16 export defaults, read-only policy and 2/5 signer review scroll"
+}
+
+/** UI-only display fixture: checks all signer rows and the scroll confirmation gate, not policy parsing. */
+private fun checkCosignerReviewFixture(test: Instrumentation, activity: MainActivity, signerCount: Int) {
+    test.runOnMainSync {
+        activity.setContent {
+            val scroll = rememberScrollState()
+            val atEnd by remember(scroll) {
+                derivedStateOf { scroll.maxValue > 0 && scroll.value >= scroll.maxValue - 10 }
+            }
+            val imported = remember(signerCount) {
+                ImportedMultisigView(
+                    descriptor = "UI-only display fixture: $signerCount cosigners",
+                    threshold = 2u,
+                    accountNumber = 0u,
+                    cosigners = List(signerCount) { index ->
+                        PolicyCosignerView(
+                            path = "m/48h/1h/0h/2h",
+                            fingerprint = "%08X".format(index + 1),
+                            xpub = "tpub-ui-display-fixture-${index + 1}-${"A".repeat(96)}",
+                        )
+                    },
+                    firstAddress = "",
+                )
+            }
+            CompositionLocalProvider(LocalPageScroll provides scroll) {
+                Page(foot = {
+                    Primary("确认多签钱包", enabled = atEnd) {}
+                    if (!atEnd) Tiny("向下滚动核对全部签名者后确认。", center = true)
+                }) {
+                    MultisigPolicyReviewContent(
+                        imported = imported,
+                        network = AppNetwork.SIGNET,
+                        intro = "仅用于验证共同签名者列表的排版与滚动门禁。",
+                    )
+                }
+            }
+        }
+    }
+    val ui = UiActions(test)
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "共同签名者 1") != null }
+    ui.onScreen("共同签名者 1")
+    val initialButton = checkNotNull(ui.find(test.uiAutomation.rootInActiveWindow, "确认多签钱包"))
+    check(!initialButton.isEnabled) { "$signerCount signer confirmation must stay locked before reading to the end" }
+    ui.scrollToBottom("确认多签钱包")
+    ui.onScreen("共同签名者 $signerCount")
+    val finalXpub = "tpub-ui-display-fixture-$signerCount-${"A".repeat(96)}"
+    ui.seek(finalXpub)
+    check(checkNotNull(ui.find(test.uiAutomation.rootInActiveWindow, "确认多签钱包")).isEnabled)
 }
