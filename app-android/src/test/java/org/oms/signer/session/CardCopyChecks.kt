@@ -181,5 +181,20 @@ fun main() {
         }
     }
 
+    // Shared 8-section safety copy (startup notice details + settings safety page) stays aligned with
+    // docs/02 and the redesigned wording; both pages read the same list.
+    val safetySource = java.io.File("src/main/java/org/oms/signer/ui/SettingsScreen.kt").readText()
+    check(safetySource.contains("internal val safetyTopics")) { "safety topics must have one shared source" }
+    check(safetySource.contains("8 · 使用风险与责任")) { "safety copy must keep all eight sections" }
+    check(safetySource.contains("「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）")) {
+        "locked Keycard guidance must follow option B"
+    }
+    check(safetySource.contains("应用会退出当前秘密会话进程并返回卡片工具页")) {
+        "card-init cleanup wording must match docs/02"
+    }
+    for (term in listOf("您", "恢复出厂", "联网钱包")) {
+        check(!safetySource.contains(term)) { "Forbidden legacy term '$term' found in the safety copy" }
+    }
+
     println("PASS: card-family copy, exit-wording decoupling and global terminology checks")
 }

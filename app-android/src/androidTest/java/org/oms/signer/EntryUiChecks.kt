@@ -36,29 +36,32 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     check(ui.find(test.uiAutomation.rootInActiveWindow, "选择你的\n签名方式") == null)
     val titleBounds = ui.onScreen("用前须知")
     val exitBounds = ui.onScreen("退出")
-    val continueBounds = ui.onScreen("我已了解，继续使用")
+    val continueBounds = ui.onScreen("开始使用")
     val windowBounds = android.graphics.Rect()
     checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(windowBounds)
     check(kotlin.math.abs(titleBounds.centerX() - windowBounds.centerX()) <= 3)
-    check(kotlin.math.abs(exitBounds.centerY() - continueBounds.centerY()) <= 3)
-    if (ui.find(test.uiAutomation.rootInActiveWindow, "请继续向下滑动阅读") != null) {
-        requireDisabled("我已了解，继续使用")
-        ui.seek("1 · 使用专用离线手机")
+    check(kotlin.math.abs(continueBounds.centerX() - windowBounds.centerX()) <= 3)
+    check(exitBounds.top >= continueBounds.bottom - 1) { "退出 must stay below the primary action" }
+    ui.seek("签名前逐项核对交易细节")
+    UiSnapshots.capture(test, "u2-startup-notice")
+    if (ui.find(test.uiAutomation.rootInActiveWindow, "向下滑动阅读完整须知后即可开始。") != null) {
+        requireDisabled("开始使用")
     }
     test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     ui.seek("用前须知")
-    ui.scrollToBottom("我已了解，继续使用")
+    ui.scrollToBottom("开始使用")
     ui.click("查看完整使用风险与责任说明")
     ui.seek("使用风险与责任说明")
     ui.seek("1 · 使用专用离线设备")
+    UiSnapshots.capture(test, "u2-startup-details")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "当前使用范围") == null)
     ui.seek("8 · 使用风险与责任")
     ui.click("返回用前须知")
     ui.seek("用前须知")
-    ui.click("我已了解，继续使用")
+    ui.click("开始使用")
     ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "用前须知") == null }
     check(preferences.getInt(STARTUP_NOTICE_PREFERENCE, 0) == STARTUP_NOTICE_REVISION)
-    if (startupOnly) return "PASS: startup notice, centered title, same-row actions, scroll gate, back blocking, offline safety details and confirmation"
+    if (startupOnly) return "PASS: startup notice, centered title, stacked actions, scroll gate, back blocking, offline safety details and confirmation"
     ui.await { host.state.value.page == HostPage.HOME }
     if (UiSnapshots.enabled) {
         UiSnapshots.state(test, activity, host.state.value.copy(connectivity = org.oms.signer.session.Connectivity(true,true,false)), "01-offline-public-state-fixture")

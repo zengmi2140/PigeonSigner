@@ -406,10 +406,7 @@ internal fun SignerApp(
                     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = DeepInk, trackColor = Soft)
                     Box(Modifier.weight(1f)) {
                         when {
-                            inMultiWindow && state.page != HostPage.ENDED -> Page {
-                                Title("请在前台单窗口使用")
-                                Sub("秘密输入或钱包操作只能在单窗口全屏下使用。")
-                            }
+                            inMultiWindow && state.page != HostPage.ENDED -> MultiWindowPage()
                             gated -> OfflineGate(state.connectivity, openSystemSettings, openSecuritySettings)
                             state.error != null && state.page != HostPage.ENDED -> ErrorPage(state, session)
                             workbenchHome && pendingEnrollment != null -> SaveWalletProfile(

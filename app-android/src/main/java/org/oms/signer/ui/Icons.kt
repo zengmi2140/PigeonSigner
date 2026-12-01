@@ -97,9 +97,10 @@ import org.oms.signer.R
 }
 
 enum class IconKind {
-    SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, LOCK, CARD, SEED, SIGN, RESET,
+    SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, WIFI_OFF, BLUETOOTH, LOCK, CARD, SEED, SIGN, RESET,
     CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, FORBIDDEN, PAUSE, CIRCLE, MAIL, KEYBOARD,
     WALLET, MULTISIG, KEY, EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, PIGEON,
+    SHIELD_OFFLINE, SHIELD_CHECK, GLOBE, NETWORK, CLOCK, SPLIT_WINDOW,
 }
 
 @Composable internal fun Icon(kind: IconKind, color: Color = Ink, size: Dp = 20.dp) {
@@ -139,6 +140,59 @@ enum class IconKind {
                     )
                 }
                 drawCircle(color, 1.2f * u, Offset(10 * u, 16 * u))
+            }
+            IconKind.WIFI_OFF -> {
+                for ((left, top, diameter) in listOf(Triple(1f, 3f, 18f), Triple(4f, 7f, 12f), Triple(7f, 11f, 6f))) {
+                    drawArc(
+                        color, 225f, 90f, false, Offset(left * u, top * u), Size(diameter * u, diameter * u),
+                        style = Stroke(1.7f * u, cap = StrokeCap.Round),
+                    )
+                }
+                drawCircle(color, 1.2f * u, Offset(10 * u, 16 * u))
+                drawLine(color, Offset(3 * u, 2.6f * u), Offset(17 * u, 17.4f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.SHIELD_OFFLINE, IconKind.SHIELD_CHECK -> {
+                val shield = Path().apply {
+                    moveTo(10 * u, 2 * u)
+                    lineTo(17 * u, 5 * u)
+                    lineTo(17 * u, 10 * u)
+                    cubicTo(17 * u, 14.4f * u, 13.6f * u, 17.2f * u, 10 * u, 18.4f * u)
+                    cubicTo(6.4f * u, 17.2f * u, 3 * u, 14.4f * u, 3 * u, 10 * u)
+                    lineTo(3 * u, 5 * u)
+                    close()
+                }
+                drawPath(shield, color, style = stroke)
+                if (kind == IconKind.SHIELD_CHECK) {
+                    drawLine(color, Offset(6.8f * u, 10 * u), Offset(9.1f * u, 12.3f * u), 1.6f * u, StrokeCap.Round)
+                    drawLine(color, Offset(9.1f * u, 12.3f * u), Offset(13.4f * u, 7.6f * u), 1.6f * u, StrokeCap.Round)
+                } else {
+                    drawLine(color, Offset(10 * u, 7.6f * u), Offset(10 * u, 11.6f * u), 1.6f * u, StrokeCap.Round)
+                    drawCircle(color, .8f * u, Offset(10 * u, 14 * u))
+                }
+            }
+            IconKind.GLOBE -> {
+                drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
+                drawArc(color, 0f, 360f, false, Offset(6.2f * u, 2.5f * u), Size(7.6f * u, 15f * u), style = stroke)
+                drawLine(color, Offset(2.5f * u, 10 * u), Offset(17.5f * u, 10 * u), 1.7f * u)
+            }
+            IconKind.NETWORK -> {
+                drawCircle(color, 7.6f * u, Offset(10 * u, 10 * u), style = stroke)
+                drawLine(color, Offset(10 * u, 5.6f * u), Offset(10 * u, 14.4f * u), 1.5f * u, StrokeCap.Round)
+                drawArc(color, 270f, 180f, false, Offset(9.8f * u, 6.2f * u), Size(3.2f * u, 3.4f * u), style = Stroke(1.4f * u))
+                drawArc(color, 270f, 180f, false, Offset(9.8f * u, 10.2f * u), Size(3.2f * u, 3.4f * u), style = Stroke(1.4f * u))
+                for (y in listOf(4.6f, 13.6f)) {
+                    drawLine(color, Offset(9.1f * u, y * u), Offset(10.7f * u, y * u), 1.2f * u, StrokeCap.Round)
+                }
+            }
+            IconKind.CLOCK -> {
+                drawCircle(color, 7.5f * u, Offset(10 * u, 10 * u), style = stroke)
+                drawLine(color, Offset(10 * u, 5.6f * u), Offset(10 * u, 10 * u), 1.7f * u, StrokeCap.Round)
+                drawLine(color, Offset(10 * u, 10 * u), Offset(13.2f * u, 11.9f * u), 1.7f * u, StrokeCap.Round)
+            }
+            IconKind.SPLIT_WINDOW -> {
+                drawRoundRect(color, Offset(3 * u, 3.5f * u), Size(14 * u, 13 * u), CornerRadius(2 * u), style = stroke)
+                drawLine(color, Offset(10 * u, 3.5f * u), Offset(10 * u, 16.5f * u), 1.6f * u)
+                drawLine(color, Offset(3 * u, 6.6f * u), Offset(17 * u, 6.6f * u), 1.4f * u)
             }
             IconKind.BLUETOOTH -> {
                 val bluetooth = Path().apply {

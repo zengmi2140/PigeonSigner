@@ -101,8 +101,8 @@ class UiActions(private val test: Instrumentation) {
         test.waitForIdleSync()
         if (find(root(), "用前须知") == null) return
         seek("用前须知")
-        scrollToBottom("我已了解，继续使用")
-        click("我已了解，继续使用")
+        scrollToBottom("开始使用")
+        click("开始使用")
         await { find(root(), "用前须知") == null }
     }
     fun seek(text:String):AccessibilityNodeInfo {
@@ -117,8 +117,8 @@ class UiActions(private val test: Instrumentation) {
         while(SystemClock.elapsedRealtime()<deadline) {
             val currentRoot=root()
             find(currentRoot,text)?.let{return it}
-            if (text != "我已了解，继续使用" && text != "用前须知") {
-                clickableMatch(currentRoot, "我已了解，继续使用")
+            if (text != "开始使用" && text != "用前须知") {
+                clickableMatch(currentRoot, "开始使用")
                     ?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             }
             scroll(currentRoot,AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)

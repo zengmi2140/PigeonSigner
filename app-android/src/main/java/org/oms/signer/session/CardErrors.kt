@@ -151,14 +151,6 @@ internal fun hostErrorTitle(error: HostError): String = when (error) {
     HostError.INTERNAL -> "操作未能完成"
 }
 
-internal fun hostErrorTechnicalCode(error: HostError): String? = when (error) {
-    HostError.CARD_SECURITY_FAILURE,
-    HostError.CARD_CHANNEL_FAILED,
-    HostError.CARD_AUTHORIZATION,
-    HostError.INTERNAL -> error.name
-    else -> null
-}
-
 /** Card copy that names a card family comes from [cardAppletUnavailableMessage]; [model] is the
  *  card type the session is running, so a seed-mode page simply never reaches that branch. */
 internal fun hostErrorMessage(error: HostError, model: CardModel): String = when (error) {

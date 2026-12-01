@@ -473,6 +473,14 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
     Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
 }
 
+/** 1dp separator that can start after a leading icon inside an inset grouped card. */
+@Composable internal fun Hairline(indent: Dp = 0.dp) {
+    Row(Modifier.fillMaxWidth()) {
+        if (indent > 0.dp) Spacer(Modifier.width(indent))
+        Box(Modifier.weight(1f).height(1.dp).background(Hair))
+    }
+}
+
 enum class Mark { OK, BAD, ALERT, PAUSE }
 
 @Composable internal fun BigMark(mark: Mark) {
@@ -498,9 +506,14 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     summary: String,
     details: List<String>,
     @Suppress("UNUSED_PARAMETER") dropdown: Boolean = false,
+    initiallyOpen: Boolean = false,
+    strongTitle: Boolean = false,
 ) {
-    var open by remember(summary, details) { mutableStateOf(false) }
-    SubtleCard {
+    var open by remember(summary, details) { mutableStateOf(initiallyOpen) }
+    SubtleCard(
+        spacing = 6.dp,
+        contentPadding = PaddingValues(horizontal = 15.dp, vertical = 4.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .clip(AppShape.Control).clickable(role = Role.Button) { open = !open }
@@ -508,11 +521,16 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(summary, Modifier.weight(1f), style = AppText.Quiet, color = Color(0xff334155))
+            Text(
+                summary, Modifier.weight(1f), style = AppText.Quiet,
+                color = if (strongTitle) DeepInk else Color(0xff334155),
+            )
             DisclosureChevron(open)
         }
-        if (open) for (line in details) {
-            Text(line, style = AppText.Secondary, color = TextSecondary)
+        if (open) {
+            Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (line in details) Text(line, style = AppText.Secondary, color = TextSecondary)
+            }
         }
     }
 }
@@ -695,6 +713,8 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 
 @Composable internal fun SubtleCard(
     modifier: Modifier = Modifier,
+    spacing: Dp = 8.dp,
+    contentPadding: PaddingValues = PaddingValues(14.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
@@ -703,13 +723,13 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
             .clip(AppShape.Large)
             .background(PaperWhite)
             .border(1.dp, Hair, AppShape.Large)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(contentPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing),
         content = content,
     )
 }
 
-enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
+enum class HintKind { INFO, SUCCESS, WARNING, DANGER, NEUTRAL }
 
 private data class HintTone(val foreground: Color, val surface: Color, val border: Color)
 
@@ -718,6 +738,7 @@ private fun HintKind.tone(): HintTone = when (this) {
     HintKind.SUCCESS -> HintTone(SuccessFg, SuccessBg, SuccessBorder)
     HintKind.WARNING -> HintTone(WarningFg, WarningBg, WarningBorder)
     HintKind.DANGER -> HintTone(DangerFg, DangerBg, DangerBorder)
+    HintKind.NEUTRAL -> HintTone(NeutralFg, NeutralBg, NeutralBorder)
 }
 
 @Composable internal fun HeroBadge(icon: IconKind, kind: HintKind) {

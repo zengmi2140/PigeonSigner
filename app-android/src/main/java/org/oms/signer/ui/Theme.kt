@@ -51,6 +51,10 @@ internal val WarningBorder = Color(0xffb45309).copy(alpha = 0.20f)
 internal val DangerFg = Color(0xff991b1b)
 internal val DangerBg = Color(0xfffef2f2)
 internal val DangerBorder = Color(0xffdc2626).copy(alpha = 0.18f)
+internal val NeutralFg = Color(0xff475569)
+internal val NeutralBg = Color(0xfff1f5f9)
+internal val NeutralBorder = Color(0xffe2e8f0)
+internal val IconWellBg = Color(0xfff5f7fa)
 
 internal val AirmailRed = Color(0xffd0473f)
 internal val AirmailBlue = BrandBlue

@@ -34,7 +34,7 @@ def ack():
   if find(r,'请向下滑动，阅读完整内容') is None:break
   sh('shell','input','swipe','540','1500','540','600','300')
  else:raise Exception('scroll gate not reached')
- click('我已了解，继续使用')
+ click('开始使用')
 import argparse
 parser=argparse.ArgumentParser(description="Public UI initialization cancellation and process handoff check; no card commands.")
 parser.add_argument("--profile",type=int,choices=(0,1),required=True)

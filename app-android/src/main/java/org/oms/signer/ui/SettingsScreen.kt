@@ -4,38 +4,47 @@ import android.content.pm.PackageManager
 import android.os.Build
 import java.security.MessageDigest
 import java.util.Locale
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.oms.signer.R
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.session.WalletProfileAction
 import org.oms.signer.session.WalletProfileStage
@@ -70,40 +79,32 @@ internal enum class SettingsPage(val title: String) {
     Page(spacing = 12.dp) {
         when (page) {
             SettingsPage.ROOT -> {
-                Label("安全与环境")
-                SubtleCard {
+                GroupLabel("安全与偏好")
+                SubtleCard(spacing = 0.dp) {
                     val passwordProtected = walletProfileState?.passwordProtectionEnabled == true
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    PreferenceRow(
+                        icon = IconKind.LOCK,
+                        title = "密码保护",
+                        subtitle = "启动或从后台返回时验证锁屏",
                     ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("密码保护", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                            Tiny("开启后打开应用或返回前台时验证手机锁屏")
-                        }
-                        StrictFeeSwitch(
+                        SettingsSwitch(
                             passwordProtected,
                             enabled && walletProfileState?.stage == WalletProfileStage.Open && !passwordToggleBusy,
                             onTogglePasswordProtection,
                         )
                     }
-                    passwordToggleError?.let {
-                        Spacer(Modifier.height(4.dp))
-                        HintCard(it, kind = HintKind.DANGER)
+                    Hairline(46.dp)
+                    PreferenceRow(
+                        icon = IconKind.SHIELD_CHECK,
+                        title = "严格手续费核验",
+                        subtitle = "多输入交易缺少前序交易数据时拒绝签名",
+                    ) {
+                        SettingsSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
                     }
-                    if (walletProfileState?.authenticationUnavailable == true) {
-                        Spacer(Modifier.height(4.dp))
-                        Tiny("系统认证暂不可用，请重试。")
-                    }
-                    Divider()
-                    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("比特币网络", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                            Tiny("切换后首页钱包列表及扫码导入均使用对应网络")
-                        }
+                    Hairline(46.dp)
+                    PreferenceRow(icon = IconKind.NETWORK, title = "比特币网络") {
                         Row(
-                            Modifier.clip(RoundedCornerShape(18.dp)).background(Soft).padding(2.dp),
+                            Modifier.clip(AppShape.Pill).background(Soft).padding(3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             NetworkSegment(
@@ -111,114 +112,250 @@ internal enum class SettingsPage(val title: String) {
                                 homeNetwork == AppNetwork.BITCOIN,
                                 AirmailBlue,
                                 canSwitchNetwork,
+                                compact = true,
                             ) { onSelectHomeNetwork(AppNetwork.BITCOIN) }
                             NetworkSegment(
-                                "Signet 测试网",
+                                "Signet",
                                 homeNetwork == AppNetwork.SIGNET,
                                 SignetOchre,
                                 canSwitchNetwork,
+                                compact = true,
                             ) { onSelectHomeNetwork(AppNetwork.SIGNET) }
                         }
                     }
-                    Divider()
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("严格手续费核验", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                            Tiny("开启后拒绝缺少前序交易的多输入二维码；关闭时保留兼容并对未核验交易显式提示")
-                        }
-                        StrictFeeSwitch(strictFeeVerification, enabled, onStrictFeeVerification)
-                    }
+                    Hairline(46.dp)
+                    LanguagePreferenceRow()
+                }
+                passwordToggleError?.let { HintCard(it, kind = HintKind.DANGER) }
+                if (walletProfileState?.authenticationUnavailable == true) {
+                    Tiny("系统认证暂不可用，请重试。")
                 }
                 Spacer(Modifier.height(4.dp))
-                Label("帮助与安全")
-                SubtleCard {
-                    ListRow(IconKind.LIST, "使用指南", "四步完成离线准备、扫码核对与交易签名") { open(SettingsPage.USAGE) }
-                    Divider()
-                    ListRow(IconKind.WARNING, "安全说明", "设备要求、备份保管、卡片边界与风险责任") { open(SettingsPage.SAFETY) }
-                }
-                Spacer(Modifier.height(4.dp))
-                Label("关于")
-                SubtleCard {
-                    ListRow(IconKind.PIGEON, "关于 Pigeon Signer", "版本 $version · 签名证书自检与开源许可") { open(SettingsPage.ABOUT) }
+                GroupLabel("帮助与关于")
+                SubtleCard(spacing = 0.dp) {
+                    PreferenceRow(
+                        icon = IconKind.LIST,
+                        title = "使用指南",
+                        subtitle = "四步完成离线准备、扫码核对与签名",
+                        onClick = { open(SettingsPage.USAGE) },
+                    )
+                    Hairline(46.dp)
+                    PreferenceRow(
+                        icon = IconKind.WARNING,
+                        title = "安全说明",
+                        subtitle = "设备要求、备份保管与风险责任",
+                        onClick = { open(SettingsPage.SAFETY) },
+                    )
+                    Hairline(46.dp)
+                    PreferenceRow(
+                        icon = IconKind.PIGEON,
+                        title = "关于 Pigeon Signer",
+                        subtitle = "版本 $version · 安装包签名指纹自检",
+                        brand = true,
+                        onClick = { open(SettingsPage.ABOUT) },
+                    )
                 }
             }
             SettingsPage.USAGE -> {
-                Sub("只需四步，把一台闲置手机变成安全的比特币离线签名器。")
-                UsageStepCard(
-                    step = "1",
-                    title = "准备专用离线手机与硬件卡",
-                    body = "使用来源可信、支持 NFC 且相机正常的专用手机，并准备好 Satochip 或 Keycard 硬件签名卡。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；贴卡时开启 NFC。",
+                val steps = listOf(
+                    Triple("1", "准备专用离线手机与硬件卡", "拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；贴卡时开启 NFC。"),
+                    Triple("2", "添加或临时使用钱包", "保存到「我的钱包」后可随时离线审核交易，也可仅单次临时使用。"),
+                    Triple("3", "二维码传递数据", "先导出账户二维码至观察钱包，再扫码审核交易并贴卡签名。"),
+                    Triple("4", "妥善保管纸质备份", "日常签名私钥始终留在硬件卡内；请将助记词与多签配置抄在纸上分开保管。"),
                 )
-                UsageStepCard(
-                    step = "2",
-                    title = "添加或临时使用硬件钱包",
-                    body = "点击「添加钱包」读取硬件卡公开账户，可保存到「我的钱包」以便日常免贴卡看地址与审单，也可在核对指纹页选择「仅本次临时使用」，退出即自动清空。",
-                )
-                UsageStepCard(
-                    step = "3",
-                    title = "二维码传递数据",
-                    body = "先将账户二维码导入电脑或手机观察钱包，再扫描待签名交易。在本机核对收款地址、金额与手续费后贴卡签名，并将签名二维码传回广播。",
-                )
-                UsageStepCard(
-                    step = "4",
-                    title = "保护秘密与离线备份",
-                    body = "日常签名私钥始终留在硬件卡内；仅在初始化或重置写卡时短暂经手助记词，切出应用或锁屏会自动清理。请务必将助记词、密码短语与多签配置写在纸上妥善保管。",
-                )
+                SubtleCard(spacing = 0.dp) {
+                    steps.forEachIndexed { index, (number, title, body) ->
+                        if (index > 0) Hairline(34.dp)
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 13.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                "$number.",
+                                Modifier.width(22.dp).padding(top = 1.dp),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DeepInk,
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(title, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                                Text(body, fontSize = 12.sp, lineHeight = 18.sp, color = TextSecondary)
+                            }
+                        }
+                    }
+                }
             }
             SettingsPage.SAFETY -> {
-                SettingsSafetyContents()
+                Sub("Pigeon Signer 是一款与观察钱包配合使用的比特币离线交易审核与签名工具。点按主题展开阅读。")
+                safetyTopics.forEachIndexed { index, topic ->
+                    Disclosure(
+                        topic.title,
+                        topic.paragraphs,
+                        initiallyOpen = index == 0,
+                        strongTitle = true,
+                    )
+                }
             }
             SettingsPage.ABOUT -> {
                 val context = LocalContext.current
                 val certFingerprint = remember(context) { apkSigningSha256(context) }
                 SubtleCard {
                     Column(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(IconKind.PIGEON, size = 60.dp)
-                        Text("Pigeon Signer", style = AppText.H1.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif), color = DeepInk)
-                        Sub("与联网观察钱包配合使用，在联网设备与离线签名设备之间，用二维码安全传递账户与交易。")
+                        Box(
+                            Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(painterResource(R.drawable.brand_pigeon), contentDescription = null, modifier = Modifier.size(60.dp))
+                        }
+                        Text("Pigeon Signer", style = AppText.H1, color = DeepInk)
+                        Sub("与观察钱包配合使用，通过二维码离线传递账户与交易。", center = true)
                     }
-                    Divider()
-                    KeyValue("版本", version, mono = false)
-                    KeyValue("语言", "简体中文", mono = false)
-                    KeyValue("许可", "MIT / Apache-2.0", mono = false)
-                    Divider()
-                    StackedMonoValue("安装包签名证书 SHA-256", certFingerprint ?: "未能读取签名证书")
-                    Tiny("可与官方发布页公布的证书指纹比对，确认安装包未被篡改。")
                 }
                 SubtleCard {
-                    ListRow(IconKind.LIST, "开源许可", "查看随应用提供的第三方组件与品牌声明", onClick = { open(SettingsPage.LICENSES) })
+                    KeyValue("版本", version, mono = false)
+                    Divider()
+                    KeyValue("开源许可", "MIT / Apache-2.0", mono = false)
                 }
-                Tiny("Satochip 与 Keycard 标志归各自品牌方所有，使用其官方图形仅为识别产品，不表示合作或背书。")
+                SubtleCard {
+                    Text("安装包签名证书指纹（SHA-256）", fontSize = 12.sp, color = TextTertiary)
+                    CertificateFingerprint(certFingerprint)
+                }
+                SubtleCard(spacing = 0.dp) {
+                    PreferenceRow(
+                        icon = IconKind.LIST,
+                        title = "开源许可",
+                        subtitle = "查看随应用提供的第三方组件与品牌声明",
+                        onClick = { open(SettingsPage.LICENSES) },
+                    )
+                }
             }
             SettingsPage.LICENSES -> LicenseContents()
         }
     }
 }
 
-@Composable private fun UsageStepCard(step: String, title: String, body: String) {
-    SubtleCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+@Composable private fun GroupLabel(text: String) {
+    Text(
+        text,
+        Modifier.fillMaxWidth().padding(start = 4.dp),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = TextTertiary,
+    )
+}
+
+/** One inset row: 34dp icon well, title, optional subtitle and a trailing control. */
+@Composable private fun PreferenceRow(
+    icon: IconKind,
+    title: String,
+    subtitle: String? = null,
+    brand: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable () -> Unit = { Icon(IconKind.CHEVRON, Color(0xff94a3b8), size = 18.dp) },
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .then(
+                if (onClick != null) Modifier.clip(AppShape.Control)
+                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics { contentDescription = title }
+                else Modifier,
+            )
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(34.dp).clip(AppShape.Small)
+                .background(if (brand) Color.Black else IconWellBg),
+            contentAlignment = Alignment.Center,
         ) {
+            Icon(icon, if (brand) Color.White else DeepInk, size = if (brand) 34.dp else 18.dp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+            subtitle?.let { Text(it, fontSize = 11.sp, lineHeight = 15.sp, color = TextTertiary) }
+        }
+        trailing()
+    }
+}
+
+@Composable private fun LanguagePreferenceRow() {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        PreferenceRow(icon = IconKind.GLOBE, title = "界面语言") {
             Box(
-                Modifier.size(32.dp).clip(CircleShape).background(Soft),
-                contentAlignment = Alignment.Center,
+                Modifier.clip(AppShape.Control)
+                    .clickable(role = Role.Button) { open = !open }
+                    .background(IconWellBg)
+                    .border(1.dp, Hair, AppShape.Control)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
-                Text(step, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DeepInk)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("简体中文", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
+                    Box(Modifier.rotate(if (open) 180f else 0f)) {
+                        Icon(IconKind.CHEVRON_DOWN, TextTertiary, size = 14.dp)
+                    }
+                }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = DeepInk)
-                Sub(body)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.background(PaperWhite),
+        ) {
+            DropdownMenuItem(
+                text = { Text("简体中文", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BrandBlue) },
+                trailingIcon = { Icon(IconKind.CHECK, BrandBlue, size = 16.dp) },
+                onClick = { open = false },
+            )
+            DropdownMenuItem(
+                text = { Text("English", fontSize = 13.sp, color = TextTertiary) },
+                trailingIcon = {
+                    Text(
+                        "即将支持",
+                        Modifier.clip(AppShape.Pill).background(Soft).padding(horizontal = 7.dp, vertical = 2.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextTertiary,
+                    )
+                },
+                onClick = {},
+                enabled = false,
+            )
+        }
+    }
+}
+
+@Composable private fun CertificateFingerprint(fingerprint: String?) {
+    Box(
+        Modifier.fillMaxWidth().clip(AppShape.Small).background(IconWellBg).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (fingerprint == null) {
+            Text("未能读取签名证书", fontSize = 12.sp, color = TextTertiary)
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (row in fingerprint.chunked(16)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (group in row.chunked(4)) {
+                            Text(
+                                group,
+                                Modifier.weight(1f),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DeepInk,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -270,31 +407,30 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
         }
         val subtitle = if (expanded == index) "收起声明" else "查看声明"
         SubtleCard {
-            ListRow(
-                IconKind.LIST,
-                primaryTitle,
-                subtitle,
+            PreferenceRow(
+                icon = IconKind.LIST,
+                title = primaryTitle,
+                subtitle = subtitle,
                 onClick = { expanded = if (expanded == index) null else index },
             )
             if (items.size > 2 && expanded != index) {
                 Tiny(section.owners)
             }
             if (expanded == index) {
-                Divider()
                 if (items.size > 2) {
                     Tiny("适用组件：${section.owners}")
                 }
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Soft)
+                        .clip(AppShape.Small)
+                        .background(IconWellBg)
                         .padding(12.dp)
                 ) {
                     Text(
                         section.text.trim(),
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 17.sp,
                         fontFamily = FontFamily.Monospace,
                         color = Ink,
                     )
@@ -304,12 +440,15 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
     }
 }
 
-private data class SafetyTopic(
+internal data class SafetyTopic(
     val title: String,
     val paragraphs: List<String>,
 )
 
-private val safetyTopics = listOf(
+internal const val SAFETY_INTRO =
+    "Pigeon Signer 是一款与观察钱包配合使用的比特币离线交易审核与签名工具。使用前，请阅读以下说明，了解应用的能力、限制以及你需要自行承担的风险。"
+
+internal val safetyTopics = listOf(
     SafetyTopic(
         title = "1 · 使用专用离线设备",
         paragraphs = listOf(
@@ -331,10 +470,10 @@ private val safetyTopics = listOf(
         paragraphs = listOf(
             "本应用会检查交易结构，并在具备完整钱包配置时核验输入与找零归属，但无法判断一笔付款是否符合你的真实意图。",
             "每次签名前，请逐项核对：\n• 当前网络、钱包和账户是否正确。\n• 每笔付款的完整收款地址。\n• 每笔付款的金额。\n• 交易手续费及页面显示的其他风险提示。",
-            "请依据独立确认的收款信息核对交易，不要只与生成交易的联网钱包相互比对。联网设备或钱包软件被攻破时，其显示的收款信息与生成的交易可能同时被替换。",
-            "收款时，也请使用本机地址核验功能确认收款地址。不要仅凭联网钱包显示的地址收款。",
-            "重复签名与手续费风险：某些多输入隔离见证 v0 交易缺少完整的前序交易信息，输入金额与手续费无法密码学核验。此时审核页会明确降级显示为“电脑申报手续费（未核验）”，且当前会话内禁止对同一未核验交易重复签名。如联网或观察钱包在返回钱包主页、重新进入或跨多签设备后仍要求为同一组输入重复签名，请先查明原因，不要反复授权。可在首页「设置」开启「严格手续费核验」强制要求前序交易，或在单签时优先选用可锁定全部输入金额的 Taproot（P2TR）。",
-            "签名、广播与确认：本应用不广播交易。签名成功只表示生成了签名，不表示付款符合你的意图，也不表示交易已经广播或获得确认。有效签名交付给联网钱包或其他人后，可能被用于广播交易。退出应用、清空离开或删除应用，都不能使已经交付的签名失效。本应用无法撤销已确认的链上交易。",
+            "请依据独立确认的收款信息核对交易，不要只与生成交易的观察钱包相互比对。联网设备或观察钱包被攻破时，其显示的收款信息与生成的交易可能同时被替换。",
+            "收款时，也请使用本机地址核验功能确认收款地址。不要仅凭观察钱包显示的地址收款。",
+            "重复签名与手续费风险：某些多输入隔离见证 v0 交易缺少完整的前序交易信息，输入金额与手续费无法密码学核验。此时审核页会明确降级显示为「手续费未核验」，且当前会话内禁止对同一未核验交易重复签名。如观察钱包在返回钱包主页、重新进入或跨多签设备后仍要求为同一组输入重复签名，请先查明原因，不要反复授权。可在首页「设置」开启「严格手续费核验」强制要求前序交易，或在单签时优先选用可锁定全部输入金额的 Taproot（P2TR）。",
+            "签名、广播与确认：本应用不广播交易。签名成功只表示生成了签名，不表示付款符合你的意图，也不表示交易已经广播或获得确认。有效签名交付给观察钱包或其他人后，可能被用于广播交易。退出应用、清空离开或删除应用，都不能使已经交付的签名失效。本应用无法撤销已确认的链上交易。",
         ),
     ),
     SafetyTopic(
@@ -352,9 +491,9 @@ private val safetyTopics = listOf(
         paragraphs = listOf(
             "本应用目前不验证卡片的出厂证书或来源。成功读取卡片、显示指纹或核对本次使用内身份一致，都不代表已经认证卡片为正品。",
             "首次发送 PIN 时，存在被近距离主动攻击者截获的风险；当前卡片通道响应也缺少完整性认证。请使用来源可信、型号及版本受支持的卡片，并在可信环境中操作。",
-            "PIN 与卡片丢失：请妥善保管 PIN，不要猜测或反复尝试未知 PIN。错误次数可能触发卡内限制并导致卡片锁定。若 Keycard PIN 锁定且你保留了 12 位 PUK 解锁码，可前往「卡片工具 → 修改 PIN / PUK 解锁」重设 PIN；Satochip 协议不支持 PUK 解锁，卡片丢失、损坏或锁定后须使用完整助记词备份恢复或重置卡片。持有卡片和有效 PIN 的人可能具备签名能力，请分别保护。",
-            "初始化与恢复出厂：初始化会修改卡片状态；恢复出厂会清除卡片中的钱包和相关设置。请在执行前确认目标卡片，并确保已有可用备份。",
-            "恢复出厂不能找回资金。如果清除了唯一可用的密钥且没有完整备份，对应资金可能永久无法使用。",
+            "PIN 与卡片丢失：请妥善保管 PIN，不要猜测或反复尝试未知 PIN。错误次数可能触发卡内限制并导致卡片锁定。若本机「我的卡片」已保存的 Keycard 发生 PIN 锁定且你保留了 12 位 PUK 解锁码，可前往「卡片工具 → 我的卡片」进入对应卡片详情重设 PIN（未保存在本机的已锁定卡片不支持直接从此入口解锁）；Satochip 协议不支持 PUK 解锁，卡片丢失、损坏或锁定后须使用完整助记词备份恢复或重置卡片。持有卡片和有效 PIN 的人可能具备签名能力，请分别保护。",
+            "初始化与重置卡片：初始化会修改卡片状态；重置卡片会清除卡片中的钱包和相关设置。请在执行前确认目标卡片，并确保已有可用备份。",
+            "重置卡片不能找回资金。如果清除了唯一可用的密钥且没有完整备份，对应资金可能永久无法使用。",
             "写卡或重置过程中发生中断时，操作可能已经生效。取消流程、退出应用或移开卡片，不能撤销卡片上已经执行的命令。结果未知时，请保留备份并按应用提示核实状态，不要盲目重复写入或清除。",
         ),
     ),
@@ -363,7 +502,7 @@ private val safetyTopics = listOf(
         paragraphs = listOf(
             "多签钱包需要正确、完整的共同签名者配置。",
             "未导入并确认完整多签配置时，本应用只能执行有限验证，不能确认完整钱包归属、全部共同签名者或找零归属。此时所有输出按对外付款审核。",
-            "“疑似找零”只表示存在匹配线索，不代表已经验证为你的找零。请勿凭该标记跳过地址和金额核验。",
+            "「疑似找零」只表示存在匹配线索，不代表已经验证为你的找零。请勿凭该标记跳过地址和金额核验。",
             "即使完整配置已通过应用检查，也仍需由你确认共同签名者、签名门限及配置来源符合预期。多签只分散签名权限，不能消除设备被攻破、配置错误、备份丢失或共同签名者失误等风险。",
         ),
     ),
@@ -373,7 +512,7 @@ private val safetyTopics = listOf(
             "不持久化存储秘密，不代表秘密从未进入手机内存，也不代表使用后所有副本都能被证明已彻底擦除。",
             "本应用会清理应用可控的秘密缓冲，但无法保证系统、编译器、相机或底层组件留下的所有副本均已擦除。能够读取设备内存的攻击者仍可能获取敏感信息。",
             "秘密操作期间切换应用、锁屏、离开前台或失去窗口焦点，会触发清理并退出。重新使用时需要重新导入或授权。正在执行的平台操作可能延迟资源释放和进程退出。",
-            "卡片初始化成功并完成规定的清理后，应用允许在同一进程中返回卡片工具页。此时仍不能保证所有系统或底层副本均已擦除；后续签名需要重新输入 PIN 并授权。",
+            "卡片初始化成功并完成规定的清理后，应用会退出当前秘密会话进程并返回卡片工具页。此时仍不能保证所有系统或底层副本均已擦除；后续签名需要重新输入 PIN 并授权。",
         ),
     ),
     SafetyTopic(
@@ -386,47 +525,7 @@ private val safetyTopics = listOf(
     ),
 )
 
-@Composable private fun SettingsSafetyContents() {
-    Sub("Pigeon Signer 是一款与联网钱包配合使用的比特币离线交易审核与签名工具。点按下方主题展开阅读完整说明：")
-    var expandedIndex by remember { mutableStateOf<Int?>(0) }
-    safetyTopics.forEachIndexed { index, topic ->
-        val expanded = expandedIndex == index
-        SubtleCard {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { expandedIndex = if (expanded) null else index }
-                    .padding(vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(topic.title, style = AppText.BodyStrong, color = DeepInk, modifier = Modifier.weight(1f))
-                    DisclosureChevron(expanded)
-                }
-            }
-            if (expanded) {
-                topic.paragraphs.forEach { paragraph ->
-                    Sub(paragraph)
-                }
-            }
-        }
-    }
-}
-
-@Composable internal fun SafetyDetails(sectionHeading: @Composable (Int, String) -> Unit = { _, text -> Label(text) }) {
-    Sub("Pigeon Signer 是一款与联网钱包配合使用的比特币离线交易审核与签名工具。使用前，请阅读以下说明，了解应用的能力、限制以及你需要自行承担的风险。")
-    safetyTopics.forEachIndexed { index, topic ->
-        sectionHeading(index, topic.title)
-        topic.paragraphs.forEach { paragraph ->
-            Sub(paragraph)
-        }
-    }
-}
-
+/** Lowercase-free uppercase SHA-256 of the signing certificate, 64 hex characters. */
 @Suppress("DEPRECATION")
 private fun apkSigningSha256(context: android.content.Context): String? = runCatching {
     val pm = context.packageManager
@@ -439,12 +538,12 @@ private fun apkSigningSha256(context: android.content.Context): String? = runCat
     }
     val certBytes = certs?.firstOrNull()?.toByteArray() ?: return null
     val digest = MessageDigest.getInstance("SHA-256").digest(certBytes)
-    digest.joinToString("") { "%02X".format(Locale.ROOT, it) }.chunked(4).joinToString(" ")
+    digest.joinToString("") { "%02X".format(Locale.ROOT, it) }
 }.getOrNull()
 
-@Composable private fun StrictFeeSwitch(strict: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+@Composable private fun SettingsSwitch(checked: Boolean, enabled: Boolean, onToggle: (Boolean) -> Unit) {
     Switch(
-        checked = strict,
+        checked = checked,
         onCheckedChange = onToggle,
         enabled = enabled,
         colors = SwitchDefaults.colors(

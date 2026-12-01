@@ -72,7 +72,6 @@ fun main() {
     check(hostErrorTitle(HostError.CARD_UNINITIALIZED) == "卡片尚未初始化")
     check(hostErrorTitle(HostError.CARD_WALLET_MISMATCH) == "卡片与当前钱包不符")
     check(hostErrorTitle(HostError.CARD_SECURITY_FAILURE) == "这张卡的响应异常")
-    check(hostErrorTechnicalCode(HostError.CARD_SECURITY_FAILURE) == "CARD_SECURITY_FAILURE")
 
     val keycardBlocked = hostErrorMessage(HostError.CARD_PIN_BLOCKED, CardModel.KEYCARD4)
     check(keycardBlocked.contains("12 位 PUK") && keycardBlocked.contains("修改 PIN / PUK 解锁"))
