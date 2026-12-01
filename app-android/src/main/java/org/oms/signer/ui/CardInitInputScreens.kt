@@ -1,45 +1,46 @@
 package org.oms.signer.ui
 
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -134,7 +135,7 @@ internal class WordEntryControls(
     val complete: Boolean get() = entered == target && editing == null
 }
 
-/** Only the word grid scrolls; candidate rows, keyboard and actions stay on screen. */
+/** Keep the keyboard pinned when the window has room for a usable word grid. */
 @Composable internal fun WordEntryLayout(controls: WordEntryControls, grid: WordGridState, keys: WordKeys,
     words: List<String>, notice: String?, header: @Composable ColumnScope.() -> Unit = {},
     foot: @Composable ColumnScope.() -> Unit) {
@@ -143,43 +144,52 @@ internal class WordEntryControls(
     LaunchedEffect(keys.position, controls.target, scroll.maxValue) {
         scroll.animateScrollTo((keys.position / 2 * rowHeight).toInt().coerceAtMost(scroll.maxValue))
     }
-    Column(Modifier.fillMaxSize().paperSurface().padding(horizontal = 26.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        header()
-        Tiny("请在无人窥视的环境中操作。")
-        Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
-            enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
-        notice?.let { Sub(it) }
-        if (controls.pendingTarget != null) {
-            Sub("已输入超过 12 个词，切换为 ${controls.pendingTarget} 词将清空已输入的助记词，是否继续？")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
-                Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
-            }
-            Spacer(Modifier.weight(1f))
-        } else {
-            Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) { EnteredWordGrid(grid, words) }
-            if (controls.editing != null) {
+    BoxWithConstraints(Modifier.fillMaxSize().paperSurface()) {
+        val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val extraHeight = if (controls.editing != null || notice != null) 48.dp * scale else 0.dp
+        val compact = maxHeight < 454.dp + 52.dp * (scale - 1f) + extraHeight
+        val layout = if (compact) Modifier.fillMaxWidth().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
+        Column(layout.padding(horizontal = 26.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            header()
+            Tiny("请在无人窥视的环境中操作。")
+            Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
+                enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
+            notice?.let { Sub(it) }
+            if (controls.pendingTarget != null) {
+                Sub("已输入超过 12 个词，切换为 ${controls.pendingTarget} 词将清空已输入的助记词，是否继续？")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Tiny("正在修改第 ${controls.editing + 1} 词", Modifier.weight(1f))
-                    Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
+                    Chip("清空并切换", Modifier.weight(1f), selected = true, enabled = controls.enabled, onClick = controls.confirmTarget)
+                    Chip("保留已输入", Modifier.weight(1f), enabled = controls.enabled, onClick = controls.cancelTarget)
+                }
+                if (!compact) Spacer(Modifier.weight(1f))
+            } else {
+                val gridHeight = if (compact) Modifier.height(96.dp) else Modifier.weight(1f)
+                Box(gridHeight.fillMaxWidth().verticalScroll(scroll)) { EnteredWordGrid(grid, words) }
+                if (controls.editing != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Tiny("正在修改第 ${controls.editing + 1} 词", Modifier.weight(1f))
+                        Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
+                    }
+                }
+                if (controls.complete) {
+                    Tiny("请逐一核对全部单词，点按任一词可修改，确认后再校验。")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { WordKeypad(keys, words) }
                 }
             }
-            if (controls.complete) {
-                Tiny("请逐一核对全部单词，点按任一词可修改，确认后再校验。")
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { WordKeypad(keys, words) }
-            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = foot)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = foot)
     }
 }
 
 @Composable internal fun ColumnScope.WordKeypad(keys: WordKeys, words: List<String>) {
     // Only the length of the private prefix is shown, never its letters.
-    Text("●".repeat(keys.prefixLength), Modifier.fillMaxWidth().height(28.dp),
-        fontFamily = FontFamily.Monospace, style = AppText.H1, color = TextPrimary)
-    Divider()
+    Canvas(Modifier.fillMaxWidth().height(10.dp).clearAndSetSemantics {}) {
+        repeat(keys.prefixLength) { index ->
+            drawCircle(Ink, 3.5.dp.toPx(), center.copy(x = (6 + 12 * index).dp.toPx()))
+        }
+    }
     // Prefix bytes are private mutable state; scope all dependent controls to their public revision.
     key(keys.inputRevision) {
         Column(Modifier.fillMaxWidth().height(100.dp), verticalArrangement = Arrangement.Center) {
@@ -214,18 +224,13 @@ internal class WordEntryControls(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((rowIndex, row) in qwerty.withIndex()) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (rowIndex == 2) Key(Modifier.weight(1.5f), "撤销", "撤销上一词",
-                        keys.enabled && keys.undoEnabled, small = true, onClick = keys.undo)
-                    for (letter in row) {
-                        Key(Modifier.weight(1f), letter.toString(), "字母 $letter",
-                            keys.enabled && keys.canType(letter)) { keys.type(letter) }
-                    }
-                    if (rowIndex == 2) Key(Modifier.weight(1.5f), "⌫", "删除字母",
-                        keys.enabled && keys.prefixLength > 0, onClick = keys.delete)
-                }
+        AlphaKeys(
+            rowKeys = qwerty,
+            leading = { KeyboardKey(it, "撤销", "撤销上一词", keys.enabled && keys.undoEnabled, function = true, onClick = keys.undo) },
+            trailing = { KeyboardKey(it, "⌫", "删除字母", keys.enabled && keys.prefixLength > 0, function = true, onClick = keys.delete) },
+        ) { modifier, letter ->
+            KeyboardKey(modifier, letter.toString(), "字母 $letter", keys.enabled && keys.canType(letter)) {
+                keys.type(letter)
             }
         }
     }
@@ -300,15 +305,24 @@ internal class PassphraseKeys(
         }
     }
     when (tab) {
-        0 -> KeyRows("abcdefghijklmnopqrstuvwxyz".chunked(8), keys)
-        1 -> KeyRows("ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunked(8), keys)
+        0, 1 -> {
+            val upper = tab == 1
+            AlphaKeys(
+                rowKeys = if (upper) qwerty.map { it.uppercase() } else qwerty,
+                leading = { KeyboardKey(it, "⇧", if (upper) "切换小写" else "切换大写", keys.enabled, function = true) { tab = 1 - tab } },
+                trailing = { KeyboardKey(it, "⌫", "删除字符", keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar) },
+            ) { modifier, letter ->
+                KeyboardKey(modifier, letter.toString(), "键 $letter", keys.enabled) { keys.typeScalar(letter.code) }
+            }
+            KeyboardKey(Modifier.fillMaxWidth(), "空格", "键 空格", keys.enabled, function = true) { keys.typeScalar(' '.code) }
+        }
         2 -> KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(8), keys)
         3 -> {
             Tiny("逐位输入码点的十六进制数字，然后确认。已输入 ${keys.unicodeDigits}/6 位。")
             for (row in "0123456789ABCDEF".chunked(6)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (symbol in row) {
-                        Key(Modifier.weight(1f), symbol.toString(), "码点 $symbol", keys.enabled && keys.unicodeDigits < 6) {
+                        KeyboardKey(Modifier.weight(1f), symbol.toString(), "码点 $symbol", keys.enabled && keys.unicodeDigits < 6) {
                             keys.typeUnicodeDigit(symbol.digitToInt(16))
                         }
                     }
@@ -324,7 +338,7 @@ internal class PassphraseKeys(
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (tab != 3) {
+        if (tab == 2) {
             Chip("删除字符", Modifier.weight(1f), enabled = keys.enabled && keys.length > 0, onClick = keys.deleteScalar)
         }
         Chip("清空", Modifier.weight(1f), enabled = keys.enabled && (keys.length > 0 || keys.unicodeDigits > 0),
@@ -338,27 +352,64 @@ internal class PassphraseKeys(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (symbol in row) {
                 val name = if (symbol == ' ') "空格" else symbol.toString()
-                Key(Modifier.weight(1f), name, "键 $name", keys.enabled, small = symbol == ' ') { keys.typeScalar(symbol.code) }
+                KeyboardKey(Modifier.weight(1f), name, "键 $name", keys.enabled, function = symbol == ' ') { keys.typeScalar(symbol.code) }
             }
             repeat(8 - row.length) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
 
-@Composable internal fun Key(modifier: Modifier = Modifier, label: String, description: String, enabled: Boolean,
-    small: Boolean = false, onClick: () -> Unit) {
+@Composable private fun AlphaKeys(
+    rowKeys: List<String>,
+    leading: @Composable (Modifier) -> Unit,
+    trailing: @Composable (Modifier) -> Unit,
+    letterKey: @Composable (Modifier, Char) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val gap = 6.dp
+        val keyWidth = ((maxWidth - gap * 9) / 10).coerceAtLeast(0.dp)
+        val functionWidth = keyWidth * 1.5f + gap / 2
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            rowKeys.forEachIndexed { index, row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally)) {
+                    if (index == 2) leading(Modifier.width(functionWidth))
+                    row.forEach { letterKey(Modifier.width(keyWidth), it) }
+                    if (index == 2) trailing(Modifier.width(functionWidth))
+                }
+            }
+        }
+    }
+}
+
+@Composable internal fun KeyboardKey(
+    modifier: Modifier,
+    label: String,
+    description: String,
+    enabled: Boolean,
+    function: Boolean = false,
+    onClick: () -> Unit,
+) {
     val haptics = rememberAppHaptics()
-    Button(
-        onClick = {
-            haptics.tap()
-            onClick()
-        },
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 46.dp).semantics { contentDescription = description },
-        shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Soft, contentColor = TextPrimary,
-            disabledContainerColor = Soft.copy(alpha = 0.5f), disabledContentColor = Line),
-        contentPadding = PaddingValues(horizontal = 1.dp, vertical = 4.dp)) {
-        Text(label, style = if (small) AppText.Caption else AppText.Body, maxLines = 1)
+    val foreground = when {
+        !enabled -> DisabledText
+        function -> TextSecondary
+        else -> TextPrimary
+    }
+    Box(
+        modifier.heightIn(min = 42.dp).clip(AppShape.Control)
+            .background(if (function || !enabled) Soft else PaperWhite)
+            .border(1.dp, Hair, AppShape.Control)
+            .clickable(enabled = enabled, role = Role.Button) {
+                haptics.tap()
+                onClick()
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        when (label) {
+            "⇧" -> Icon(IconKind.SHIFT, foreground, size = 19.dp)
+            "⌫" -> Icon(IconKind.BACKSPACE, foreground, size = 19.dp)
+            else -> Text(label, style = if (function) AppText.Quiet else AppText.BodyStrong, color = foreground, maxLines = 1)
+        }
     }
 }

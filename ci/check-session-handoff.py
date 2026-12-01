@@ -102,13 +102,13 @@ try:
         assert any(node.get("text") == "本次会话已结束。" for node in home), "cleanup notice missing after cached session"
 
     if args.camera:
-        click("＋ 添加钱包")
+        click("添加钱包")
         click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
         wait_for(lambda: find("扫描多签配置"), "multisig policy scanner did not open")
         run("shell", "input", "keyevent", "KEYCODE_HOME")
         run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
         wait_for(lambda: find("Pigeon Signer"), "home did not return after camera background")
-        click("＋ 添加钱包")
+        click("添加钱包")
         click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
         wait_for(lambda: find("扫描多签配置"), "multisig policy scanner did not reopen")
         click("返回")

@@ -143,7 +143,7 @@ internal enum class SettingsPage(val title: String) {
                 Spacer(Modifier.height(4.dp))
                 Label("关于")
                 SubtleCard {
-                    ListRow(IconKind.MAIL, "关于 Pigeon Signer", "版本 $version · 签名证书自检与开源许可") { open(SettingsPage.ABOUT) }
+                    ListRow(IconKind.PIGEON, "关于 Pigeon Signer", "版本 $version · 签名证书自检与开源许可") { open(SettingsPage.ABOUT) }
                 }
             }
             SettingsPage.USAGE -> {
@@ -181,7 +181,7 @@ internal enum class SettingsPage(val title: String) {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PigeonArt(Modifier.size(84.dp))
+                        Icon(IconKind.PIGEON, size = 60.dp)
                         Text("Pigeon Signer", style = AppText.H1.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif), color = DeepInk)
                         Sub("与联网观察钱包配合使用，在联网设备与离线签名设备之间，用二维码安全传递账户与交易。")
                     }
@@ -306,14 +306,12 @@ private data class LicenseRead(val sections: List<LicenseSection>, val incomplet
 
 private data class SafetyTopic(
     val title: String,
-    val summary: String,
     val paragraphs: List<String>,
 )
 
 private val safetyTopics = listOf(
     SafetyTopic(
         title = "1 · 使用专用离线设备",
-        summary = "离线不等于设备绝对可信，请使用来源可信的专用离线手机",
         paragraphs = listOf(
             "请在来源可信、状态可信的专用离线手机上使用本软件。拔除 SIM 卡，开启飞行模式，关闭 Wi-Fi 与蓝牙；与联网设备之间仅通过二维码交换数据。使用卡片功能时，按操作提示开启 NFC。",
             "不要在日常联网手机上初始化或恢复写入卡片。请勿在处理秘密信息或签名时连接其他设备的 USB 数据接口，或启用无线调试。",
@@ -323,7 +321,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "2 · 硬件卡安全边界",
-        summary = "私钥不离开卡片不代表手机被攻破后仍能安全签名",
         paragraphs = listOf(
             "日常派生与签名时，私钥始终留在 Satochip / Keycard 硬件卡安全元件内，不向手机导出；但交易解析、地址展示和人工审核仍依赖手机。若手机被攻破，卡片可能按照被篡改的请求签署非预期交易。",
             "初始化或恢复写入卡片时，助记词的生成或输入、备份展示及写卡操作仍会短暂经过手机内存。初始化过程同样需要可信的离线设备和操作环境。",
@@ -331,7 +328,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "3 · 核验每次交易",
-        summary = "核对网络、收款地址、金额、手续费，警惕未核验前序交易",
         paragraphs = listOf(
             "本应用会检查交易结构，并在具备完整钱包配置时核验输入与找零归属，但无法判断一笔付款是否符合你的真实意图。",
             "每次签名前，请逐项核对：\n• 当前网络、钱包和账户是否正确。\n• 每笔付款的完整收款地址。\n• 每笔付款的金额。\n• 交易手续费及页面显示的其他风险提示。",
@@ -343,7 +339,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "4 · 妥善保管完整恢复资料",
-        summary = "本应用不托管资金，助记词、密码短语与多签配置需分开备份",
         paragraphs = listOf(
             "本应用不托管资金，也不提供云端备份或找回服务。日常签名仅读取公开钱包信息并可加密保存在本机，公开信息不能替代完整的纸质恢复备份。",
             "请根据实际使用方式保存恢复资料：\n• 纸质助记词备份。不要拍照上传、存入联网云盘或发送给他人。\n• 所用密码短语。密码短语不包含在助记词中，必须另行可靠备份。遗忘后，本应用无法找回对应钱包。\n• 多签钱包完整配置。包括签名门限、共同签名者的公开账户与派生信息等。仅有单卡助记词，未必足以恢复多签钱包。\n• 必要的账户信息。建议记录网络、地址类型、账户编号、派生路径与主密钥指纹，便于恢复时核对。",
@@ -354,7 +349,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "5 · 卡片来源、PIN 与不可逆操作",
-        summary = "不验证出厂证书；Keycard 支持 12 位 PUK 解锁，Satochip 须重置恢复",
         paragraphs = listOf(
             "本应用目前不验证卡片的出厂证书或来源。成功读取卡片、显示指纹或核对本次使用内身份一致，都不代表已经认证卡片为正品。",
             "首次发送 PIN 时，存在被近距离主动攻击者截获的风险；当前卡片通道响应也缺少完整性认证。请使用来源可信、型号及版本受支持的卡片，并在可信环境中操作。",
@@ -366,7 +360,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "6 · 多签验证限制",
-        summary = "未导入完整多签配置时仅做有限验证，所有输出按付款审核",
         paragraphs = listOf(
             "多签钱包需要正确、完整的共同签名者配置。",
             "未导入并确认完整多签配置时，本应用只能执行有限验证，不能确认完整钱包归属、全部共同签名者或找零归属。此时所有输出按对外付款审核。",
@@ -376,7 +369,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "7 · 内存清理与退出边界",
-        summary = "切出或锁屏触发秘密清理，仍不保证底层系统副本已全部擦除",
         paragraphs = listOf(
             "不持久化存储秘密，不代表秘密从未进入手机内存，也不代表使用后所有副本都能被证明已彻底擦除。",
             "本应用会清理应用可控的秘密缓冲，但无法保证系统、编译器、相机或底层组件留下的所有副本均已擦除。能够读取设备内存的攻击者仍可能获取敏感信息。",
@@ -386,7 +378,6 @@ private val safetyTopics = listOf(
     ),
     SafetyTopic(
         title = "8 · 使用风险与责任",
-        summary = "不托管资金、不提供赔付，使用风险由你自行承担",
         paragraphs = listOf(
             "本应用无法消除软件缺陷、设备故障、系统被攻破、恶意交易、备份泄露或丢失、配置错误及操作失误等风险，也不能保证避免资产损失。",
             "本应用不提供资金托管、赔付或恢复保证，开发者与贡献者无法替你找回丢失的恢复资料，也无法撤销已经确认的链上交易。",
@@ -414,12 +405,10 @@ private val safetyTopics = listOf(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(topic.title, style = AppText.BodyStrong, color = DeepInk, modifier = Modifier.weight(1f))
-                    Text(if (expanded) "收起" else "展开", style = AppText.Caption, color = AirmailBlue)
+                    DisclosureChevron(expanded)
                 }
-                Tiny(topic.summary)
             }
             if (expanded) {
-                Divider()
                 topic.paragraphs.forEach { paragraph ->
                     Sub(paragraph)
                 }
@@ -460,7 +449,7 @@ private fun apkSigningSha256(context: android.content.Context): String? = runCat
         enabled = enabled,
         colors = SwitchDefaults.colors(
             checkedThumbColor = PaperWhite,
-            checkedTrackColor = DeepInk,
+            checkedTrackColor = BrandBlue,
             uncheckedThumbColor = DeepInk,
             uncheckedTrackColor = Soft,
             uncheckedBorderColor = Line,

@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,8 +21,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,22 +38,24 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -59,7 +63,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -67,9 +70,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val ContentGap = 14.dp
+private val LocalSheet = staticCompositionLocalOf { false }
 
 /**
- * Standard page: warm paper background, scrolling body, primary actions pinned at the bottom.
+ * Standard page: cool background, scrolling body, primary actions pinned at the bottom.
  * Short windows (landscape) fold the actions into the scroll so nothing is clipped.
  */
 @Composable internal fun Page(
@@ -134,22 +138,24 @@ private val ContentGap = 14.dp
     minOf(280.dp, LocalViewport.current - reservedHeight).coerceAtLeast(120.dp)
 
 @Composable internal fun Title(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    val centered = center || LocalSheet.current
     Text(
         text = text,
-        modifier = if (center) modifier.fillMaxWidth() else modifier,
+        modifier = if (centered) modifier.fillMaxWidth() else modifier,
         style = AppText.H1,
         color = DeepInk,
-        textAlign = if (center) TextAlign.Center else null,
+        textAlign = if (centered) TextAlign.Center else null,
     )
 }
 
 @Composable internal fun Sub(text: String, modifier: Modifier = Modifier, center: Boolean = false) {
+    val centered = center || LocalSheet.current
     Text(
         text = text,
-        modifier = if (center) modifier.fillMaxWidth() else modifier,
+        modifier = if (centered) modifier.fillMaxWidth() else modifier,
         style = AppText.Body,
         color = TextSecondary,
-        textAlign = if (center) TextAlign.Center else null,
+        textAlign = if (centered) TextAlign.Center else null,
     )
 }
 
@@ -183,7 +189,10 @@ private val ContentGap = 14.dp
     )
 }
 
-private val actionShape = RoundedCornerShape(12.dp)
+@Composable private fun actionModifier(): Modifier =
+    if (LocalSheet.current) Modifier.widthIn(min = 152.dp) else Modifier.fillMaxWidth()
+
+private val actionShape = AppShape.Pill
 private const val ACTION_COOLDOWN_NS = 300_000_000L
 
 @Composable
@@ -206,7 +215,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
     val guardedClick = rememberThrottledAction(onClick)
     Button(
         onClick = guardedClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
+        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         colors = ButtonDefaults.buttonColors(
@@ -224,7 +233,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
     val guardedClick = rememberThrottledAction(onClick)
     Button(
         onClick = guardedClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
+        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         colors = ButtonDefaults.buttonColors(
@@ -241,7 +250,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
 @Composable internal fun Ghost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
+        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) Color(0xffa9b0b6) else Hair),
@@ -254,11 +263,11 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
 @Composable internal fun DangerGhost(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).describe(description),
+        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
         shape = actionShape,
         border = BorderStroke(1.dp, if (enabled) DangerFg.copy(alpha = 0.5f) else Hair),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (enabled) DangerFg else Line),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = DangerFg, disabledContentColor = DisabledText),
     ) {
         Text(text, style = AppText.BodyStrong)
     }
@@ -267,10 +276,10 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
 @Composable internal fun Quiet(text: String, enabled: Boolean = true, description: String? = null, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).describe(description),
+        modifier = actionModifier().heightIn(min = 48.dp).describe(description),
         enabled = enabled,
     ) {
-        Text(text, style = AppText.Secondary, color = if (enabled) TextSecondary else Line)
+        Text(text, style = AppText.Quiet, color = if (enabled) TextSecondary else DisabledText)
     }
 }
 
@@ -287,7 +296,7 @@ private fun rememberThrottledAction(onClick: () -> Unit): () -> Unit {
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp).describe(description),
         enabled = enabled,
-        shape = RoundedCornerShape(9.dp),
+        shape = AppShape.Pill,
         colors = ButtonDefaults.buttonColors(
             containerColor = if (selected) DeepInk else Color.Transparent,
             contentColor = if (selected) Color.White else TextPrimary,
@@ -310,14 +319,14 @@ private fun Modifier.describe(description: String?): Modifier =
     if (description == null) this else semantics { contentDescription = description }
 
 @Composable internal fun Segmented(options: List<String>, selected: Int, enabled: Boolean = true, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Soft).padding(4.dp)) {
+    Row(Modifier.fillMaxWidth().clip(AppShape.Pill).background(Soft).padding(horizontal = 4.dp)) {
         for ((index, option) in options.withIndex()) {
             val on = index == selected
             Box(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(AppShape.Pill)
                     .background(if (on) PaperWhite else Color.Transparent)
                     .semantics { this.selected = on }
                     .clickable(enabled = enabled && !on, role = Role.Tab) { onSelect(index) },
@@ -325,9 +334,8 @@ private fun Modifier.describe(description: String?): Modifier =
             ) {
                 Text(
                     option,
-                    fontSize = 14.sp,
+                    style = AppText.Secondary.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal),
                     color = if (on) DeepInk else Mid,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                 )
             }
         }
@@ -390,7 +398,7 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(AppShape.Control)
                 .background(Soft)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         ) {
@@ -423,9 +431,9 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(AppShape.Control)
                 .background(PaperWhite)
-                .border(if (focused) 1.5.dp else 1.dp, if (focused) DeepInk else Line, RoundedCornerShape(12.dp))
+                .border(if (focused) 1.5.dp else 1.dp, if (focused) DeepInk else Line, AppShape.Control)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -439,7 +447,7 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
                     onValueChange = { next -> onValueChange(next.take(maxLength)) },
                     enabled = enabled,
                     singleLine = true,
-                    textStyle = AppText.Body.copy(color = TextPrimary),
+                    textStyle = AppText.BodyStrong.copy(color = TextPrimary),
                     cursorBrush = SolidColor(DeepInk),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -450,7 +458,7 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
                 Text(
                     "清空",
                     Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(AppShape.Small)
                         .clickable(role = Role.Button) { onValueChange("") }
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     style = AppText.Caption,
@@ -468,42 +476,43 @@ internal fun shouldShowScannerRestart(scanPercent: Int, scanError: String?): Boo
 enum class Mark { OK, BAD, ALERT, PAUSE }
 
 @Composable internal fun BigMark(mark: Mark) {
-    RoundIllustration(
-        when (mark) {
-            Mark.OK -> "✓"
-            Mark.BAD, Mark.ALERT -> "!"
-            Mark.PAUSE -> "Ⅱ"
-        },
-        success = mark == Mark.OK,
-        danger = mark == Mark.BAD || mark == Mark.ALERT,
-    )
+    val (icon, kind) = when (mark) {
+        Mark.OK -> IconKind.CHECK to HintKind.SUCCESS
+        Mark.BAD -> IconKind.FORBIDDEN to HintKind.DANGER
+        Mark.ALERT -> IconKind.WARNING to HintKind.DANGER
+        Mark.PAUSE -> IconKind.PAUSE to HintKind.INFO
+    }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        HeroBadge(icon, kind)
+    }
 }
 
-/** One-line notice with expandable full text; used for mandatory but secondary disclosures. */
-@Composable internal fun Disclosure(summary: String, details: List<String>, dropdown: Boolean = false) {
-    var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (dropdown) TextButton(onClick = { open = !open }) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(summary, style = AppText.Caption, color = TextSecondary)
-                Icon(if (open) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, TextSecondary, size = 14.dp)
-            }
-        } else Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(summary, Modifier.weight(1f, fill = false), style = AppText.Caption, color = TextSecondary, textAlign = TextAlign.Center)
-            TextButton(onClick = { open = !open }, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text(if (open) "收起" else "详情", style = AppText.Caption, color = DeepInk, textDecoration = TextDecoration.Underline)
-            }
-        }
-        if (open) Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(PaperWhite)
-                .border(1.dp, Line, RoundedCornerShape(12.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+@Composable internal fun DisclosureChevron(expanded: Boolean, color: Color = TextSecondary) {
+    Box(Modifier.rotate(if (expanded) 90f else 0f)) {
+        Icon(IconKind.CHEVRON, color, size = 16.dp)
+    }
+}
+
+/** Important summaries stay visible when their secondary details are collapsed. */
+@Composable internal fun Disclosure(
+    summary: String,
+    details: List<String>,
+    @Suppress("UNUSED_PARAMETER") dropdown: Boolean = false,
+) {
+    var open by remember(summary, details) { mutableStateOf(false) }
+    SubtleCard {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                .clip(AppShape.Control).clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = if (open) "已展开" else "已收起" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (line in details) Text(line, style = AppText.Caption, color = TextSecondary)
+            Text(summary, Modifier.weight(1f), style = AppText.Quiet, color = Color(0xff334155))
+            DisclosureChevron(open)
+        }
+        if (open) for (line in details) {
+            Text(line, style = AppText.Secondary, color = TextSecondary)
         }
     }
 }
@@ -516,7 +525,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
         horizontalArrangement = Arrangement.spacedBy(13.dp),
     ) {
         Box(Modifier.size(35.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, if (enabled) AirmailBlue else TextSecondary, size = 22.dp)
+            Icon(icon, if (enabled) AirmailBlue else TextSecondary, size = if (icon == IconKind.PIGEON) 34.dp else 22.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = AppText.BodyStrong, color = if (enabled) DeepInk else TextSecondary)
@@ -530,7 +539,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         repeat(total) { index ->
             Box(
-                Modifier.size(width = 27.dp, height = 3.dp).clip(RoundedCornerShape(3.dp))
+                Modifier.size(width = 27.dp, height = 3.dp).clip(AppShape.Pill)
                     .background(if (index < active) SuccessFg else Line),
             )
         }
@@ -541,7 +550,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     val color = if (success) SuccessFg else if (danger) DangerFg else AirmailBlue
     Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(80.dp).clip(RoundedCornerShape(18.dp))
+            Modifier.size(80.dp).clip(AppShape.Inset)
                 .background(if (danger) DangerBg else Soft),
             contentAlignment = Alignment.Center,
         ) {
@@ -585,13 +594,13 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(AppShape.Inset)
             .background(if (enabled) PaperWhite else Color(0xfff1efeb))
             .then(
                 if (enabled) Modifier.border(
                     1.dp,
                     if (accented) Color(0xffb4c9e8) else Line,
-                    RoundedCornerShape(14.dp),
+                    AppShape.Inset,
                 ) else Modifier.drawBehind {
                     drawRoundRect(
                         Color(0xffd9d9d9),
@@ -631,7 +640,7 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
                     Text(
                         it,
                         Modifier
-                            .clip(RoundedCornerShape(4.dp))
+                            .clip(AppShape.Small)
                             .background(if (enabled) SuccessBg else Color(0xffe7e9eb))
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                         style = AppText.Caption,
@@ -647,42 +656,43 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 }
 
 @Composable internal fun Progress(fraction: Float, color: Color = DeepInk) {
-    Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Soft)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(3.dp)).background(color))
+    Box(Modifier.fillMaxWidth().height(6.dp).clip(AppShape.Pill).background(Soft)) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp).clip(AppShape.Pill).background(color))
     }
 }
 
-/** In-window bottom sheet; stays under the activity's FLAG_SECURE, unlike a dialog window. */
+/** The activity window also owns the scrim and sheet, including its FLAG_SECURE. */
 @Composable internal fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(Color(0x59000000))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClickLabel = "关闭面板",
-                onClick = onDismiss,
-            )
-            .semantics { contentDescription = "关闭面板" },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
+    BackHandler(onBack = onDismiss)
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        val sheetHeight = maxHeight
+        Box(
+            Modifier.matchParentSize().background(Color(0x590f172a))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "关闭面板",
+                    onClick = onDismiss,
+                )
+                .semantics { contentDescription = "关闭面板" },
+        )
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .heightIn(max = sheetHeight)
+                .clip(AppShape.Sheet)
                 .background(PaperWhite)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                .heightIn(max = LocalViewport.current.coerceAtLeast(200.dp))
                 .verticalScroll(rememberScrollState())
-                .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(Line))
-            content()
+            Box(Modifier.width(38.dp).height(5.dp).clip(AppShape.Pill).background(Line))
+            CompositionLocalProvider(LocalSheet provides true) { content() }
         }
     }
 }
 
-/** Card with subtle paper-white background and light line border. */
 @Composable internal fun SubtleCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
@@ -690,9 +700,9 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(AppShape.Large)
             .background(PaperWhite)
-            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .border(1.dp, Hair, AppShape.Large)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         content = content,
@@ -701,10 +711,25 @@ enum class Mark { OK, BAD, ALERT, PAUSE }
 
 enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
 
-/**
- * Non-intrusive disclosure/hint card. Important summaries are always shown;
- * technical reasons or recovery actions expand on user request.
- */
+private data class HintTone(val foreground: Color, val surface: Color, val border: Color)
+
+private fun HintKind.tone(): HintTone = when (this) {
+    HintKind.INFO -> HintTone(InfoFg, InfoBg, InfoBorder)
+    HintKind.SUCCESS -> HintTone(SuccessFg, SuccessBg, SuccessBorder)
+    HintKind.WARNING -> HintTone(WarningFg, WarningBg, WarningBorder)
+    HintKind.DANGER -> HintTone(DangerFg, DangerBg, DangerBorder)
+}
+
+@Composable internal fun HeroBadge(icon: IconKind, kind: HintKind) {
+    val (fg, bg, border) = kind.tone()
+    Box(
+        Modifier.size(48.dp).clip(AppShape.Control).background(bg).border(1.dp, border, AppShape.Control),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, fg, size = 22.dp)
+    }
+}
+
 @Composable internal fun HintCard(
     message: String,
     modifier: Modifier = Modifier,
@@ -712,48 +737,37 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
     details: List<String> = emptyList(),
     kind: HintKind = HintKind.INFO,
 ) {
-    val (fg, bg, border, icon) = when (kind) {
-        HintKind.INFO -> listOf(InfoFg, InfoBg, InfoBorder, IconKind.INFO)
-        HintKind.SUCCESS -> listOf(SuccessFg, SuccessBg, SuccessBorder, IconKind.CHECK)
-        HintKind.WARNING -> listOf(WarningFg, WarningBg, WarningBorder, IconKind.WARNING)
-        HintKind.DANGER -> listOf(DangerFg, DangerBg, DangerBorder, IconKind.FORBIDDEN)
-    }
-    val textCol = fg as Color
-    val bgCol = bg as Color
-    val borderCol = border as Color
-    val iconKind = icon as IconKind
-    var expanded by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bgCol)
-            .border(1.dp, borderCol, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top,
+    val (fg, bg, border) = kind.tone()
+    var expanded by remember(message, details) { mutableStateOf(false) }
+    Column(
+        modifier = modifier.fillMaxWidth().clip(AppShape.Inset).background(bg)
+            .border(1.dp, border, AppShape.Inset).padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.padding(top = 2.dp)) {
-            Icon(iconKind, textCol, size = 18.dp)
+        if (!title.isNullOrBlank()) {
+            Text(title, style = AppText.Secondary.copy(fontWeight = FontWeight.Bold), color = fg)
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (!title.isNullOrBlank()) {
-                Text(title, style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold), color = textCol)
-            }
-            Text(message, style = AppText.Secondary, color = textCol)
-            if (details.isNotEmpty()) {
-                TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (expanded) "收起详情" else "了解详情", style = AppText.Caption, color = textCol)
-                        Icon(if (expanded) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, textCol, size = 14.dp)
-                    }
+        Text(message, style = AppText.Secondary, color = fg)
+        if (details.isNotEmpty()) {
+            TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(if (expanded) "收起详情" else "了解详情", style = AppText.Quiet, color = Color(0xff334155))
+                    DisclosureChevron(expanded)
                 }
             }
-            if (expanded) for (line in details) {
-                Text(line, style = AppText.Secondary, color = textCol)
-            }
         }
+        if (expanded) for (line in details) {
+            Text(line, style = AppText.Secondary, color = fg)
+        }
+    }
+}
+
+@Composable internal fun CardStatusValue(value: String, alert: HintKind? = null) {
+    if (alert == HintKind.WARNING || alert == HintKind.DANGER) {
+        val (fg, bg) = alert.tone()
+        StatusBadge(value, color = fg, backgroundColor = bg)
+    } else {
+        Text(value, style = AppText.Secondary, color = TextPrimary, textAlign = TextAlign.End)
     }
 }
 
@@ -768,9 +782,9 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(AppShape.Pill)
             .background(backgroundColor)
-            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, RoundedCornerShape(20.dp)) else Modifier)
+            .then(if (borderColor != null) Modifier.border(1.dp, borderColor, AppShape.Pill) else Modifier)
             .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -813,7 +827,11 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
         } else if (scanError != null) {
             HintCard(scanError, kind = HintKind.DANGER)
         } else if (visible && foreground) {
-            AirmailFrame(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                    .clip(AppShape.Large).background(PaperWhite).border(1.dp, Hair, AppShape.Large),
+                contentAlignment = Alignment.Center,
+            ) {
                 preview()
             }
         }
@@ -839,9 +857,9 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(AppShape.Control)
             .background(if (checked) WarningBg else PaperWhite)
-            .border(1.dp, if (checked) WarningFg else Line, RoundedCornerShape(10.dp))
+            .border(1.dp, if (checked) WarningFg else Line, AppShape.Control)
             .clickable(enabled = enabled, role = Role.Checkbox) { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -880,7 +898,7 @@ enum class HintKind { INFO, SUCCESS, WARNING, DANGER }
                 onDismiss()
                 onOpenNfcSettings()
             }
-            Ghost("取消", onClick = onDismiss)
+            Quiet("取消", onClick = onDismiss)
         } else {
             Title("此手机不支持 NFC")
             Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。Pigeon Signer 仅支持配合 Satochip / Keycard 硬件卡离线签名，请更换支持 NFC 的专用离线手机。")

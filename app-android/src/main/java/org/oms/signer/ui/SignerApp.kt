@@ -385,9 +385,9 @@ internal fun SignerApp(
                                     state.page == HostPage.CARD_INIT && initView?.stage in initBackStages
                                 )),
                         connectivity = state.connectivity,
-                        home = profileGate == null && settingsPage == null && state.page == HostPage.HOME &&
-                            (activeChrome == null || !activeChrome.showBack) && !paused && !gated && state.error == null,
-                        showEnd = inSession && !paused && !hideSavedProfileEnd,
+                        home = activeChrome?.walletHome == true && pendingEnrollment == null && !paused && state.error == null,
+                        viewToggle = activeChrome?.viewToggle,
+                        showEnd = inSession && !paused && !state.endConfirmation && !hideSavedProfileEnd,
                         endLabel = exitCopy.topBarLabel,
                         busy = state.busy,
                         onBack = {

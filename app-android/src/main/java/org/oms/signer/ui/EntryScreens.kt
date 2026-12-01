@@ -128,7 +128,7 @@ import org.oms.signer.session.cardSessionLabel
             TapWaiting(
                 message = cardNfcMessage(status),
                 title = "贴卡识别",
-                instruction = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。",
+                instruction = "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。",
                 animate = state.foreground && !state.endConfirmation,
             )
         } else if (identified == null) {

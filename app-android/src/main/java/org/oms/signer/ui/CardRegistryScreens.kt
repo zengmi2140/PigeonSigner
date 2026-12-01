@@ -1,16 +1,19 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.session.CARD_LABEL_MAX_LENGTH
-import org.oms.signer.session.HostState
 import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.CardIdentityRecordSource
+import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardSessionLabel
 import org.oms.signer.session.normalizeCardLabel
@@ -65,10 +68,13 @@ import org.oms.signer.session.normalizeCardLabel
         } else {
             if (state.cardRegistry.records.isEmpty()) Sub("这台手机还没有记住任何硬件卡片。在初始化新卡或添加钱包时会自动记录。")
             state.cardRegistry.records.forEach { record ->
-                val summary = "${cardSessionLabel(record.model)} · ${record.sourceListLabel()}"
-                ModeCard(record.displayName, summary, enabled = !state.busy, appIcon = IconKind.CARD) {
-                    session.showKeycardDetail(record.key, record.model)
-                }
+                HardwareCardFace(
+                    record,
+                    modifier = Modifier.clickable(enabled = !state.busy, role = Role.Button) {
+                        session.showKeycardDetail(record.key, record.model)
+                    },
+                    subtitle = "${cardSessionLabel(record.model)} · ${record.sourceListLabel()}",
+                )
             }
             Ghost("贴卡检查是否已记住", enabled = !state.busy) {
                 if (nfc != NfcAvailability.ENABLED) nfcGuide = nfc else session.beginKeycardVerify()
@@ -101,7 +107,7 @@ import org.oms.signer.session.normalizeCardLabel
     var renaming by remember(record.keyHex) { mutableStateOf(false) }
     var draftLabel by remember(record.keyHex, record.label) { mutableStateOf(record.displayName) }
     Page {
-        Title(record.displayName)
+        HardwareCardFace(record)
         Sub("${cardSessionLabel(record.model)} · 保存来源：${record.sourceLabel()}。卡片身份与 8 位钱包指纹是不同的信息。")
         CardPublicKeyDetails(record)
         when {

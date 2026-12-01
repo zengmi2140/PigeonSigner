@@ -195,66 +195,62 @@ internal fun WalletDetail(
                             onDismiss = onDismissFirstTimeGuide,
                         )
                     }
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(DeepInk).padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                    val finish = WalletCardFinishes[profile.colorSlot]
+                    CardFace(finish, profile.signerBinding.cardModel, Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(profile.name, Modifier.weight(1f), color = Color.White, style = AppText.H1)
-                            Text(signerLabel, color = Color(0xffb7c2d2), style = AppText.Caption)
-                        }
-                        val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
-                        Text(
-                            fpUpper.chunked(4).joinToString(" "),
-                            Modifier.fillMaxWidth().padding(top = 2.dp).semantics { contentDescription = fpUpper },
-                            color = PaperWhite,
-                            style = AppText.Display.copy(fontFamily = FontFamily.Monospace, letterSpacing = 2.sp),
-                        )
-                        Text(
-                            "${accountTypeName(profile.scriptType)} · ${walletNetworkLabel(profile.account.network)}",
-                            color = Color(0xffc0c9d3), style = AppText.Secondary,
-                        )
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xff253352)))
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                                .clickable(role = Role.Button) { showAccountDetails = !showAccountDetails },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    "账户详情",
-                                    style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
-                                    color = PaperWhite,
-                                )
-                                Icon(if (showAccountDetails) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN, PaperWhite, size = 14.dp)
-                            }
+                            CardFaceHeading(profile.name, signerLabel, profile.signerBinding.cardModel, finish)
+                            val fpUpper = profile.account.masterFingerprint.uppercase(Locale.ROOT)
                             Text(
-                                profile.account.derivationPath,
-                                fontFamily = FontFamily.Monospace,
-                                style = AppText.Caption,
-                                color = Color(0xffc0c9d3),
+                                fpUpper.chunked(4).joinToString(" "),
+                                Modifier.fillMaxWidth().padding(top = 2.dp).semantics { contentDescription = fpUpper },
+                                color = finish.foreground,
+                                style = AppText.Display.copy(fontFamily = FontFamily.Monospace, letterSpacing = 2.sp),
                             )
-                        }
-                        if (showAccountDetails) {
-                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("账户 xpub", color = Color(0xff9aa7bc), style = AppText.Caption)
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xff1a2643))
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                ) {
+                            Text(
+                                "${accountTypeName(profile.scriptType)} · ${walletNetworkLabel(profile.account.network)}",
+                                color = finish.secondary, style = AppText.Secondary,
+                            )
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(finish.edge))
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 36.dp)
+                                    .clickable(role = Role.Button) { showAccountDetails = !showAccountDetails },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        profile.account.accountXpub,
-                                        color = PaperWhite,
-                                        style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
+                                        "账户详情",
+                                        style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
+                                        color = finish.foreground,
                                     )
+                                    DisclosureChevron(showAccountDetails, finish.foreground)
+                                }
+                                Text(
+                                    profile.account.derivationPath,
+                                    fontFamily = FontFamily.Monospace,
+                                    style = AppText.Caption,
+                                    color = finish.secondary,
+                                )
+                            }
+                            if (showAccountDetails) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("账户 xpub", color = finish.secondary, style = AppText.Caption)
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(AppShape.Small)
+                                            .background(finish.edge)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    ) {
+                                        Text(
+                                            profile.account.accountXpub,
+                                            color = finish.foreground,
+                                            style = AppText.Caption.copy(fontFamily = FontFamily.Monospace),
+                                        )
+                                    }
                                 }
                             }
                         }

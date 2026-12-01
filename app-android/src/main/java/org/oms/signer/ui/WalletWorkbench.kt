@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -55,6 +56,8 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import org.oms.signer.HomeViewMode
+import org.oms.signer.HomeViewPreference
 import org.oms.signer.SessionAction
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.ImportedMultisigView
@@ -193,6 +196,9 @@ internal fun WalletWorkbench(
     }
 
     val visibleProfiles = profiles.filter { it.account.network == homeNetwork }
+    val context = LocalContext.current
+    val viewPreference = remember(context) { HomeViewPreference(context) }
+    var homeViewMode by remember(viewPreference) { mutableStateOf(viewPreference.mode) }
 
     val back: () -> Unit = {
         when {
@@ -213,7 +219,7 @@ internal fun WalletWorkbench(
     }
     val currentBack by rememberUpdatedState(back)
     val inWalletDetail = page == WorkbenchPage.WALLET
-    LaunchedEffect(page, temporaryOnly, detailChrome) {
+    LaunchedEffect(page, temporaryOnly, detailChrome, homeViewMode, visibleProfiles.isNotEmpty()) {
         if (inWalletDetail) {
             onChrome(detailChrome)
         } else {
@@ -230,6 +236,14 @@ internal fun WalletWorkbench(
                     title = title,
                     showBack = showBack,
                     onBack = if (showBack) ({ currentBack() }) else null,
+                    walletHome = page == WorkbenchPage.HOME,
+                    viewToggle = if (page == WorkbenchPage.HOME && visibleProfiles.isNotEmpty()) {
+                        HomeViewToggle(showList = homeViewMode == HomeViewMode.Deck) {
+                            swipedProfileId = null
+                            homeViewMode = if (homeViewMode == HomeViewMode.Deck) HomeViewMode.List else HomeViewMode.Deck
+                            viewPreference.mode = homeViewMode
+                        }
+                    } else null,
                 ),
             )
         }
@@ -254,7 +268,6 @@ internal fun WalletWorkbench(
         CompositionLocalProvider(LocalPageScroll provides pageScroll) {
             when (page) {
                 WorkbenchPage.HOME -> Page {
-                    Title("我的钱包")
                     profileEditError?.let { HintCard(it, kind = HintKind.DANGER) }
                     if (visibleProfiles.isEmpty()) {
                         SubtleCard {
@@ -284,7 +297,12 @@ internal fun WalletWorkbench(
                             }
                         }
                     } else {
-                        visibleProfiles.forEach { profile ->
+                        if (homeViewMode == HomeViewMode.Deck) {
+                            WalletDeck(visibleProfiles, records, !profileEditBusy) { profile ->
+                                selected = profile.profileId
+                                page = WorkbenchPage.WALLET
+                            }
+                        } else visibleProfiles.forEach { profile ->
                             androidx.compose.runtime.key(profile.profileId) {
                                 HomeWalletCard(
                                     profile = profile,
@@ -318,7 +336,7 @@ internal fun WalletWorkbench(
                                 )
                             }
                         }
-                        Ghost("＋ 添加钱包") {
+                        Ghost("添加钱包") {
                             swipedProfileId = null
                             page = WorkbenchPage.ADD
                         }
@@ -578,6 +596,48 @@ private fun CompactToolCard(
             Text(detail, style = AppText.Caption, color = TextSecondary)
         }
         Icon(IconKind.CHEVRON, TextTertiary, size = 16.dp)
+    }
+}
+
+@Composable
+private fun WalletDeck(
+    profiles: List<WalletProfile>,
+    records: List<CardIdentityRecord>?,
+    enabled: Boolean,
+    open: (WalletProfile) -> Unit,
+) {
+    val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val faceHeight = 160.dp + 64.dp * (scale - 1f)
+    val visibleStrip = 56.dp + 39.dp * (scale - 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(visibleStrip - faceHeight)) {
+        profiles.forEachIndexed { index, profile ->
+            androidx.compose.runtime.key(profile.profileId) {
+                val finish = WalletCardFinishes[profile.colorSlot]
+                CardFace(
+                    finish, profile.signerBinding.cardModel,
+                    Modifier.fillMaxWidth().height(faceHeight)
+                        .clickable(enabled = enabled, role = Role.Button) { open(profile) },
+                    overlapsCardBehind = index > 0,
+                ) {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = 15.dp, vertical = 11.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        CardFaceHeading(
+                            profile.name, profile.multisigSummary() ?: "单签",
+                            profile.signerBinding.cardModel, finish,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(accountTypeName(profile.scriptType), style = AppText.Secondary, color = finish.foreground)
+                            Text(
+                                "${profile.account.masterFingerprint.uppercase(Locale.ROOT).chunked(4).joinToString(" ")}  ·  ${profile.signerBinding.label(records)}",
+                                style = AppText.Caption.copy(fontFamily = FontFamily.Monospace), color = finish.secondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

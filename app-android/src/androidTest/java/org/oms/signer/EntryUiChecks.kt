@@ -41,14 +41,14 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     checkNotNull(test.uiAutomation.rootInActiveWindow).getBoundsInScreen(windowBounds)
     check(kotlin.math.abs(titleBounds.centerX() - windowBounds.centerX()) <= 3)
     check(kotlin.math.abs(exitBounds.centerY() - continueBounds.centerY()) <= 3)
-    if (ui.find(test.uiAutomation.rootInActiveWindow, "请继续向下滑动阅读 ↓") != null) {
+    if (ui.find(test.uiAutomation.rootInActiveWindow, "请继续向下滑动阅读") != null) {
         requireDisabled("我已了解，继续使用")
         ui.seek("1 · 使用专用离线手机")
     }
     test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     ui.seek("用前须知")
     ui.scrollToBottom("我已了解，继续使用")
-    ui.click("查看完整使用风险与责任说明 →")
+    ui.click("查看完整使用风险与责任说明")
     ui.seek("使用风险与责任说明")
     ui.seek("1 · 使用专用离线设备")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "当前使用范围") == null)
@@ -67,7 +67,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
     }
     ui.seek("我的钱包")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "扫一扫") == null)
-    ui.seek("＋ 添加钱包")
+    ui.seek("添加钱包")
     ui.onScreen("卡片工具，我的卡片、初始化、PIN 管理、重置")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "临时使用，助记词或贴卡") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "测试网模式 (Signet)") == null)
@@ -78,7 +78,7 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         val own = if (node.isVisibleToUser) listOfNotNull(node.text?.toString(), node.contentDescription?.toString()) else emptyList()
         return (own + listOf(children)).filter { it.isNotBlank() }.joinToString(" | ")
     }
-    ui.click("＋ 添加钱包")
+    ui.click("添加钱包")
     ui.seek("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "从助记词或 SeedQR 添加，核对公开账户后清理助记词") == null)
     ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
@@ -157,7 +157,9 @@ fun checkWordLayoutUi(test: Instrumentation) {
     ui.seek("选择候选 1 · 第 1 词 · 2 个字母")
     check(ui.onScreen("字母 q")==keys){"candidate rows moved the keyboard"}
     check(ui.find(test.uiAutomation.rootInActiveWindow,"至少输入两个字母后显示候选词。")==null)
-    test.sendStatus(1,Bundle().apply{putString("word_layout","PASS: 12/24 grid scroll, stable visible keyboard and candidates, no instructional text; no mnemonic entered")})
+    val summary = "PASS: 12/24 grid scroll, stable visible keyboard and candidates, no mnemonic entered"
+    writeSessionStatus(test, "wordlayout-status.txt", summary)
+    test.sendStatus(1, Bundle().apply { putString("word_layout", summary) })
     test.runOnMainSync{host.requestEnd()}
     ui.seek("清空并退出？")
     UiSnapshots.capture(test,"31-end-session")

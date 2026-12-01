@@ -46,7 +46,7 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     val local = policy.cosigners.single { it.fingerprint == "73C5DA0A" }
     val multi = WalletProfile(UUID.randomUUID(), "家庭金库", PublicWalletAccount(
         AppNetwork.SIGNET, AccountType.P2WSH, local.path, local.fingerprint, local.xpub, policy.descriptor),
-        binding, 0L)
+        binding, 0L, colorSlot = 2)
     var signed: UUID? = null
     var deleted: UUID? = null
     val nfc = MainActivity::class.java.getDeclaredField("nfcReader").apply { isAccessible = true }
@@ -71,7 +71,13 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
         }
     }
     ui.seek("我的钱包")
+    if (HomeViewPreference(activity).mode == HomeViewMode.List) ui.click("卡片视图")
+    ui.seek("列表视图")
+    check(ui.onScreen("日常钱包").top < ui.onScreen("家庭金库").top)
+    UiSnapshots.capture(test, "u1-wallet-deck")
     ui.click("日常钱包")
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "钱包详情") != null }
+    ui.centeredTitle("钱包详情")
     ui.seek("日常钱包")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "钱包管理 ⋮") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "退出本次使用") == null)
@@ -109,6 +115,13 @@ internal fun checkWalletDetailUi(test: Instrumentation): String {
     ui.click("返回")
 
     ui.click("返回")
+    ui.seek("我的钱包")
+    ui.click("列表视图")
+    check(HomeViewPreference(activity).mode == HomeViewMode.List)
+    ui.click("管理钱包 日常钱包")
+    UiSnapshots.capture(test, "u1-wallet-sheet")
+    test.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK").close()
+    ui.await { ui.find(test.uiAutomation.rootInActiveWindow, "重命名") == null }
     ui.seek("我的钱包")
     ui.click("管理钱包 日常钱包")
     ui.click("重命名")

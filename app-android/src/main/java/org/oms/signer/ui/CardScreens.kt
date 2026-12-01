@@ -1,5 +1,6 @@
 package org.oms.signer.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -13,28 +14,27 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.font.FontWeight
 import kotlinx.coroutines.delay
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardFamily
@@ -45,7 +45,6 @@ import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderState
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.HostState
-import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
 import org.oms.signer.session.cardFirstTapDetails
@@ -56,6 +55,7 @@ import org.oms.signer.session.cardNfcMessage
 import org.oms.signer.session.cardSessionLabel
 import org.oms.signer.session.keycardIdentityMessage
 import org.oms.signer.session.normalizeCardLabel
+import org.oms.signer.session.pinInputBufferFor
 import org.oms.signer.session.satochipIdentityMessage
 
 /**
@@ -73,8 +73,7 @@ import org.oms.signer.session.satochipIdentityMessage
     submitLabel: String = "确认并贴卡",
     customRange: IntRange? = null,
     credentialLabel: String = "PIN",
-    dotGroupSize: Int = 8,
-    minDots: Int = 4,
+    fixedSlots: Int? = null,
     revision: Int = 0,
     head: (@Composable ColumnScope.() -> Unit)? = null,
     notice: @Composable ColumnScope.() -> Unit = {},
@@ -105,7 +104,7 @@ import org.oms.signer.session.satochipIdentityMessage
     }
     if (submitted) {
         Page(centerBody = true, head = head, foot = {
-            Ghost("取消") {
+            Quiet("取消") {
                 input.close()
                 length = 0
                 onCancel()
@@ -115,43 +114,51 @@ import org.oms.signer.session.satochipIdentityMessage
     }
     Page(head = head, foot = {
         inputPrompt()
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 14.dp).semantics(mergeDescendants = true) { contentDescription = "$credentialLabel 长度 $length 位" },
-            horizontalArrangement = Arrangement.Center) {
-            val rows = if (length > dotGroupSize || minDots > dotGroupSize) {
-                (maxOf(length, minDots) + dotGroupSize - 1) / dotGroupSize
-            } else 1
-            val cols = if (rows > 1) dotGroupSize else maxOf(length, minDots)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                repeat(rows) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(if (cols <= 4) 20.dp else 12.dp, Alignment.CenterHorizontally)) {
-                        repeat(cols) { column ->
-                            val index = row * dotGroupSize + column
-                            Box(Modifier.size(12.dp).clip(CircleShape).background(if (index < length) Ink else PaperWhite)
-                                .border(1.5.dp, Ink, CircleShape))
-                        }
-                    }
+        val dotRows = pinDotRows(length, fixedSlots)
+        val largeDots = dotRows.size == 1 && dotRows.single() <= 6
+        Canvas(
+            Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 12.dp)
+                .height(if (dotRows.size == 1) 16.dp else 30.dp)
+                .semantics { contentDescription = "$credentialLabel 长度 $length 位" },
+        ) {
+            val radius = (if (largeDots) 6.5.dp else 5.5.dp).toPx()
+            val gap = (if (largeDots) 14.dp else 10.dp).toPx()
+            var index = 0
+            dotRows.forEachIndexed { row, count ->
+                val start = center.x - (count - 1) * (2 * radius + gap) / 2
+                val y = if (dotRows.size == 1) center.y else (7 + row * 16).dp.toPx()
+                repeat(count) { column ->
+                    val dot = Offset(start + column * (2 * radius + gap), y)
+                    if (index++ < length) drawCircle(Ink, radius, dot)
+                    else drawCircle(Ink, radius - 0.75.dp.toPx(), dot, style = Stroke(1.5.dp.toPx()))
                 }
             }
         }
         val digitsEnabled = submitEnabled && length < input.lengths.last
-        for (row in listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (digit in row) PinKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
-                    if (input.appendDigit(digit)) length = input.length
+        val editingEnabled = submitEnabled && length > 0
+        val addDigit: (Int) -> Unit = { digit ->
+            if (input.appendDigit(digit)) length = input.length
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            for (first in 1..7 step 3) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    for (digit in first until first + 3) {
+                        KeyboardKey(Modifier.weight(1f), digit.toString(), "数字键 $digit", digitsEnabled) {
+                            addDigit(digit)
+                        }
+                    }
                 }
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PinKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", submitEnabled && length > 0, function = true) {
-                input.clear()
-                length = input.length
-            }
-            PinKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) {
-                if (input.appendDigit(0)) length = input.length
-            }
-            PinKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", submitEnabled && length > 0, function = true) {
-                input.backspace()
-                length = input.length
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                KeyboardKey(Modifier.weight(1f), "清空", "清空 $credentialLabel", editingEnabled, function = true) {
+                    input.clear()
+                    length = input.length
+                }
+                KeyboardKey(Modifier.weight(1f), "0", "数字键 0", digitsEnabled) { addDigit(0) }
+                KeyboardKey(Modifier.weight(1f), "⌫", "删除 $credentialLabel 末位", editingEnabled, function = true) {
+                    input.backspace()
+                    length = input.length
+                }
             }
         }
         Primary(submitLabel, enabled = submitEnabled && length in input.lengths) {
@@ -168,21 +175,12 @@ import org.oms.signer.session.satochipIdentityMessage
     }
 }
 
-@Composable private fun PinKey(modifier: Modifier, label: String, description: String, enabled: Boolean,
-    function: Boolean = false, onClick: () -> Unit) {
-    val haptics = rememberAppHaptics()
-    Button(
-        onClick = {
-            haptics.tap()
-            onClick()
-        },
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 56.dp).semantics { contentDescription = description },
-        shape = RoundedCornerShape(13.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Line),
-        colors = ButtonDefaults.buttonColors(containerColor = PaperWhite, contentColor = if (function) TextSecondary else TextPrimary,
-            disabledContainerColor = PaperWhite, disabledContentColor = Line)) {
-        Text(label, style = if (function) AppText.Secondary else AppText.H1)
+/** Display grouping is independent of the Rust-provided submission range. */
+internal fun pinDotRows(length: Int, fixedSlots: Int? = null): List<Int> {
+    val slots = fixedSlots ?: maxOf(6, length)
+    return if (slots <= 10) listOf(slots) else {
+        val firstRow = (slots + 1) / 2
+        listOf(firstRow, slots - firstRow)
     }
 }
 
@@ -190,14 +188,20 @@ import org.oms.signer.session.satochipIdentityMessage
 @Composable internal fun ColumnScope.TapWaiting(
     message: String,
     title: String = "贴卡",
-    instruction: String = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。",
+    instruction: String = "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。",
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
-    if (title.isNotEmpty()) CardActionTitle(title, center = true)
-    CardTapScene(placement, animate)
-    if (instruction.isNotEmpty()) CardInstruction(instruction, center = true)
-    if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO)
+    Column(
+        Modifier.fillMaxWidth().padding(bottom = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CardTapScene(placement, animate)
+        if (title.isNotEmpty()) CardActionTitle(title, center = true)
+        if (instruction.isNotEmpty()) CardInstruction(instruction, center = true)
+        if (message.isNotEmpty()) HintCard(message, kind = HintKind.INFO)
+    }
 }
 
 private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOIN) "比特币主网" else "Signet 测试网"
@@ -308,7 +312,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
         }
     }) {
         if (state.cardSession.waitingForTap) {
-            val prompt = "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。"
+            val prompt = "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。"
             TapWaiting(
                 message = "",
                 title = when (selectedFamily) {
@@ -479,7 +483,7 @@ internal fun canReselectCardAccount(state: HostState, model: CardModel, firstUse
     }
     if (!firstUse && hasWallet && state.cardSession.sessionPin) {
         if (state.cardSession.waitingForTap) {
-            Page(centerBody = true, foot = { Ghost("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
+            Page(centerBody = true, foot = { Quiet("取消", enabled = !state.busy, onClick = session::cancelCardIdentityFlow) }) {
                 TapWaiting(tapMessage, title = if (state.busy) "保持贴合" else if (boundCardName != null) "请贴入「$boundCardName」" else "重新贴卡",
                     instruction = if (boundCardName != null) "请贴回「$boundCardName」以继续完成本次交易签名。" else "请贴回本次已核对的同一张卡。",
                     animate = state.foreground && !state.endConfirmation)

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,9 +13,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -75,7 +78,7 @@ internal fun WalletProfileGate(state: WalletProfileStartupState, onAction: (Wall
                         confirmRebuild = false
                         onAction(WalletProfileAction.Rebuild)
                     }
-                    Ghost("返回") { confirmRebuild = false }
+                    Quiet("返回") { confirmRebuild = false }
                 } else {
                     Title("无法读取本机钱包")
                     Sub("本机钱包存储可能已损坏，或系统密钥不可用。")
@@ -95,7 +98,11 @@ internal data class WorkbenchChrome(
     val title: String? = null,
     val showBack: Boolean = false,
     val onBack: (() -> Unit)? = null,
+    val walletHome: Boolean = false,
+    val viewToggle: HomeViewToggle? = null,
 )
+
+internal data class HomeViewToggle(val showList: Boolean, val onClick: () -> Unit)
 
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
     HostPage.CARD_IDENTIFY -> "识别卡片"
@@ -143,96 +150,89 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     onBack: () -> Unit,
     onEnd: () -> Unit,
     onInfo: () -> Unit,
+    viewToggle: HomeViewToggle? = null,
 ) {
-    val offline = connectivity.offline
-    Box(
-        Modifier.fillMaxWidth().height(56.dp).background(PaperColor)
-            .padding(horizontal = 12.dp),
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).background(PaperColor).padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+        // Reserve matching sides on legacy pages so the title stays centered and never covers the exit.
+        val trailingWidth = if (showEnd) 24.dp + 12.dp + (13 * endLabel.length).dp * fontScale
+        else if (connectivity.offline) 32.dp else 12.dp + 39.dp * fontScale
+        val exitMaxWidth = maxWidth * 0.45f
+        val titleInset = maxOf(48.dp, trailingWidth).coerceAtMost(maxWidth * 0.43f)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (showBack) {
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !busy, role = Role.Button, onClick = onBack)
-                        .semantics { contentDescription = "返回" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(IconKind.BACK, DeepInk, size = 22.dp)
-                }
+                ChromeButton(IconKind.BACK, "返回", !busy, onBack)
             } else if (home) {
                 Text(
-                    "Pigeon Signer",
-                    Modifier.padding(start = 12.dp),
-                    style = AppText.H2.copy(fontFamily = FontFamily.Serif),
-                    color = DeepInk,
+                    "我的钱包", Modifier.weight(1f).padding(start = 12.dp),
+                    style = AppText.H1, color = DeepInk, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                Spacer(Modifier.size(48.dp))
             }
-            Spacer(Modifier.weight(1f))
-            if (offline) {
-                Row(
-                    Modifier.height(48.dp).semantics(mergeDescendants = true) {
-                        contentDescription = "离线设置符合要求"
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(IconKind.AIRPLANE, SuccessFg, size = 18.dp)
-                    if (home) Text("离线", style = AppText.Caption, color = SuccessFg)
+            if (!home) Spacer(Modifier.weight(1f))
+            if (connectivity.offline) {
+                if (home) {
+                    StatusBadge("离线", color = OfflineGreen, backgroundColor = OfflineBg, borderColor = SuccessBorder,
+                        icon = IconKind.AIRPLANE,
+                        modifier = Modifier.semantics { contentDescription = "离线设置符合要求" })
+                } else {
+                    Box(Modifier.size(24.dp).semantics { contentDescription = "离线设置符合要求" },
+                        contentAlignment = Alignment.Center) {
+                        Icon(IconKind.AIRPLANE, OfflineGreen, size = 17.dp)
+                    }
                 }
             } else {
-                Text(
-                    "未断网",
-                    style = AppText.Caption,
-                    color = DangerFg,
-                )
+                Text("未断网", style = AppText.Caption, color = DangerFg, maxLines = 1)
             }
             if (home) {
-                Box(
-                    Modifier.size(48.dp).clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !busy, role = Role.Button, onClick = onInfo)
-                        .semantics { contentDescription = "应用设置" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(IconKind.SETTINGS, size = 20.dp)
+                viewToggle?.let {
+                    ChromeButton(if (it.showList) IconKind.LIST else IconKind.DECK,
+                        if (it.showList) "列表视图" else "卡片视图", !busy, it.onClick)
                 }
+                ChromeButton(IconKind.SETTINGS, "应用设置", !busy, onInfo)
             }
             if (showEnd) {
                 TextButton(
                     onClick = onEnd,
-                    modifier = Modifier.height(48.dp).semantics { contentDescription = "退出本次使用" },
+                    modifier = Modifier.heightIn(min = 48.dp).widthIn(max = exitMaxWidth)
+                        .semantics { contentDescription = "退出本次使用" },
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                 ) {
-                    Text(endLabel, style = AppText.Secondary, color = TextSecondary, maxLines = 1)
+                    Text(endLabel, style = AppText.Quiet, color = TextSecondary, textAlign = TextAlign.Center)
                 }
-            } else if (!home) {
-                Spacer(Modifier.size(12.dp))
             }
         }
-        if (title != null) {
-            Box(
-                Modifier.align(Alignment.Center).height(48.dp).fillMaxWidth().padding(horizontal = 96.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    title,
-                    Modifier.fillMaxWidth(),
-                    style = AppText.H2,
-                    color = DeepInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
+        if (title != null && !home) {
+            Text(
+                title, Modifier.fillMaxWidth().padding(horizontal = titleInset, vertical = 4.dp),
+                style = AppText.H1, color = DeepInk, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable private fun ChromeButton(icon: IconKind, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(AppShape.Pill)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(34.dp).background(PaperWhite, AppShape.Pill).border(1.dp, Hair, AppShape.Pill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, if (enabled) DeepInk else DisabledText, size = 19.dp)
         }
     }
 }
 
 @Composable internal fun NetworkSegment(label: String, active: Boolean, color: Color, enabled: Boolean, onClick: () -> Unit) {
     Box(
-        Modifier.height(34.dp).clip(RoundedCornerShape(16.dp))
+        Modifier.height(34.dp).clip(AppShape.Pill)
             .background(if (active) color else Color.Transparent)
             .clickable(enabled = enabled && !active, role = Role.Tab, onClick = onClick)
             .semantics { selected = active }
@@ -271,19 +271,14 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
-                Modifier.size(45.dp).clip(RoundedCornerShape(14.dp)).background(PaperWhite)
-                    .border(1.dp, Line, RoundedCornerShape(14.dp)),
+                Modifier.size(45.dp).clip(AppShape.Inset).background(PaperWhite)
+                    .border(1.dp, Line, AppShape.Inset),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, color = Color(0xff2a5a9c), size = 24.dp)
             }
             Text(name, style = AppText.BodyStrong, color = DeepInk, modifier = Modifier.weight(1f))
-            StatusBadge(
-                status,
-                color = if (pass) SuccessFg else WarningFg,
-                backgroundColor = if (pass) SuccessBg else WarningBg,
-                icon = if (pass) IconKind.CHECK else null,
-            )
+            CardStatusValue(status, if (pass) null else HintKind.WARNING)
         }
     }
 }

@@ -96,7 +96,7 @@ import androidx.compose.ui.unit.sp
                             title = "自担使用风险与责任",
                             body = "使用本软件的风险请自行承担。对于因使用本软件造成的资金损失或其他损害，开发者与贡献者不承担责任。若无法接受，请勿使用。",
                         )
-                        TextButton(onClick = { details = true }) { Text("查看完整使用风险与责任说明 →", color = Ink) }
+                        TextButton(onClick = { details = true }) { Text("查看完整使用风险与责任说明", color = Ink) }
                         Spacer(Modifier.height(12.dp))
                     }
                     if (!readToEnd) {
@@ -114,7 +114,7 @@ import androidx.compose.ui.unit.sp
                     text = when {
                         saving -> "正在保存…"
                         readToEnd -> "我已了解，继续使用"
-                        else -> "请继续向下滑动阅读 ↓"
+                        else -> "请继续向下滑动阅读"
                     },
                     enabled = readToEnd && !saving,
                     onClick = onAcknowledge,

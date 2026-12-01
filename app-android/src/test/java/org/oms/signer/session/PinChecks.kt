@@ -3,6 +3,7 @@ package org.oms.signer.session
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.SessionException
 import org.oms.signer.bindings.cardModelInfo
+import org.oms.signer.ui.pinDotRows
 
 private fun pinStorage(input: PinInputBuffer): ByteArray {
     val field = input.javaClass.getDeclaredField("storage")
@@ -11,6 +12,14 @@ private fun pinStorage(input: PinInputBuffer): ByteArray {
 }
 
 fun main() {
+    check(pinDotRows(4) == listOf(6))
+    check(pinDotRows(6) == listOf(6))
+    check(pinDotRows(7) == listOf(7))
+    check(pinDotRows(10) == listOf(10))
+    check(pinDotRows(11) == listOf(6, 5))
+    check(pinDotRows(16) == listOf(8, 8))
+    check(pinDotRows(0, fixedSlots = 12) == listOf(6, 6))
+
     // The keypad takes its bounds from Rust for every model; Satochip stays 4–16 digits.
     for (model in CardModel.entries) {
         val rules = cardModelInfo(model)

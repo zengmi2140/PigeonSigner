@@ -218,7 +218,7 @@ private fun networkName(network: AppNetwork) = if (network == AppNetwork.SIGNET)
             SubtleCard {
                 ListRow(
                     IconKind.CARD,
-                    "＋ 保存到我的钱包",
+                    "保存到我的钱包",
                     "将此硬件卡公开账户保存到本机，下次免贴卡查看地址并直接扫码审单",
                     enabled = !state.busy,
                     onClick = session::saveTemporaryCardToMyWallets,

@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -98,14 +99,23 @@ import org.oms.signer.R
 enum class IconKind {
     SCAN, LIST, QR, SETTINGS, AIRPLANE, WIFI, BLUETOOTH, LOCK, CARD, SEED, SIGN, RESET,
     CHEVRON, CHEVRON_UP, CHEVRON_DOWN, BACK, CHECK, WARNING, FORBIDDEN, PAUSE, CIRCLE, MAIL, KEYBOARD,
-    WALLET, MULTISIG, KEY, EDIT, TRASH, INFO, MORE, ARROW_RIGHT,
+    WALLET, MULTISIG, KEY, EDIT, TRASH, INFO, MORE, ARROW_RIGHT, SHIFT, BACKSPACE, CONTACTLESS, DECK, PIGEON,
 }
 
 @Composable internal fun Icon(kind: IconKind, color: Color = Ink, size: Dp = 20.dp) {
+    if (kind == IconKind.PIGEON) {
+        Image(
+            painterResource(R.drawable.brand_pigeon),
+            contentDescription = null,
+            modifier = Modifier.size(size).clip(AppShape.Small),
+        )
+        return
+    }
     Canvas(Modifier.size(size)) {
         val u = this.size.width / 20f
         val stroke = Stroke(width = 1.7f * u)
         when (kind) {
+            IconKind.PIGEON -> Unit
             IconKind.AIRPLANE -> {
                 val plane = Path().apply {
                     moveTo(10 * u, 1 * u)
@@ -205,6 +215,33 @@ enum class IconKind {
                 drawLine(color, Offset(3 * u, 8 * u), Offset(8 * u, 8 * u), 1.7f * u)
             }
             IconKind.SCAN -> scanIcon(u, color)
+            IconKind.SHIFT -> {
+                val arrow = Path().apply {
+                    moveTo(10 * u, 3 * u); lineTo(17 * u, 10 * u); lineTo(13 * u, 10 * u)
+                    lineTo(13 * u, 17 * u); lineTo(7 * u, 17 * u); lineTo(7 * u, 10 * u)
+                    lineTo(3 * u, 10 * u); close()
+                }
+                drawPath(arrow, color, style = stroke)
+            }
+            IconKind.BACKSPACE -> {
+                val key = Path().apply {
+                    moveTo(2 * u, 10 * u); lineTo(7 * u, 4 * u); lineTo(18 * u, 4 * u)
+                    lineTo(18 * u, 16 * u); lineTo(7 * u, 16 * u); close()
+                }
+                drawPath(key, color, style = stroke)
+                drawLine(color, Offset(9 * u, 7 * u), Offset(15 * u, 13 * u), stroke.width)
+                drawLine(color, Offset(15 * u, 7 * u), Offset(9 * u, 13 * u), stroke.width)
+            }
+            IconKind.CONTACTLESS -> {
+                for (radius in 3..9 step 3) {
+                    val r = radius * u
+                    drawArc(color, -42f, 84f, false, Offset(5 * u - r, 10 * u - r), Size(r * 2, r * 2), style = stroke)
+                }
+            }
+            IconKind.DECK -> {
+                drawRoundRect(color, Offset(4 * u, 3 * u), Size(12 * u, 6 * u), CornerRadius(2 * u), style = stroke)
+                drawRoundRect(color, Offset(2 * u, 7 * u), Size(16 * u, 10 * u), CornerRadius(2 * u), style = stroke)
+            }
             IconKind.LIST -> for (y in listOf(5f, 10f, 15f)) {
                 drawLine(color, Offset(3 * u, y * u), Offset((if (y == 15f) 12f else 17f) * u, y * u), 1.7f * u)
             }

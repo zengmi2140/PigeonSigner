@@ -302,7 +302,7 @@ internal fun openCardInitPage(test: Instrumentation): MainActivity {
         "notice=${state.cardInit?.notice} offline=${state.connectivity.offline}")
 }
 
-internal fun openCardInit(test: Instrumentation): MainActivity {
+private fun openCardInitPin(test: Instrumentation): MainActivity {
     val activity = openCardInitPage(test)
     val ui = UiActions(test)
     val host = activity.session
@@ -315,7 +315,7 @@ internal fun openCardInit(test: Instrumentation): MainActivity {
     ports.isAccessible = true
     ports.set(host.cardInit, TestPorts(test))
     ui.click("贴卡识别")
-    ui.seek("把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。")
+    ui.seek("把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。")
     UiSnapshots.capture(test,"12a-initialization-tap")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "读取卡片状态；设置前不发送 PIN、不写入内容。") == null)
     tap(test, ui, host, StatusOnlyChannel(seeded = 0, setup = 0))
@@ -332,7 +332,11 @@ internal fun openCardInit(test: Instrumentation): MainActivity {
     check(prompt.bottom < pinDots.top && pinProgress.bottom <= prompt.top)
     check(kotlin.math.abs(prompt.centerX() - pinDots.centerX()) <= 2) { "PIN prompt and dots must share a centerline" }
     UiSnapshots.capture(test, "12b-new-pin")
-    for (digit in 1..4) ui.click("数字键 $digit")
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        test.uiAutomation.executeShellCommand("input tap ${pinKey.centerX()} ${pinKey.centerY()}"),
+    ).use { it.readBytes() }
+    ui.seek("PIN 长度 1 位")
+    for (digit in 2..4) ui.click("数字键 $digit")
     ui.click("下一步")
     ui.await { host.state.value.cardInit?.pinConfirming == true }
     ui.seek("设置 PIN")
@@ -342,6 +346,26 @@ internal fun openCardInit(test: Instrumentation): MainActivity {
     for (digit in 1..4) ui.click("数字键 $digit")
     ui.click("确认 PIN")
     ui.await { !host.state.value.busy && stage(host) == CardInitStage.CONFIRM }
+    return activity
+}
+
+internal fun checkCardInitPinUi(test: Instrumentation) {
+    val activity = openCardInitPin(test)
+    val ui = UiActions(test)
+    ui.click("退出本次使用")
+    ui.seek("退出当前流程？")
+    UiSnapshots.capture(test, "u1-legacy-exit-sheet")
+    test.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+    ui.await { !activity.session.state.value.endConfirmation }
+    ui.seek("确认设置")
+    finish(test, ui, activity.session, "退出",
+        "PASS: scripted tap, PIN entry and confirmation, legacy exit and system-back dismissal")
+}
+
+internal fun openCardInit(test: Instrumentation): MainActivity {
+    val activity = openCardInitPin(test)
+    val ui = UiActions(test)
+    val host = activity.session
     ui.seek("确认设置")
     ui.seek("第 1 条：本次只设置 PIN，不会写入钱包。")
     ui.seek("第 2 条：PIN 遗忘或锁定后无法解锁，请妥善保管备份。")
@@ -633,7 +657,7 @@ internal fun checkCardInitFinishUi(test: Instrumentation): String {
         initializationFinished = false) }
     check(ui.find(test.uiAutomation.rootInActiveWindow, message) == null)
     test.runOnMainSync { host.backFromCardActions() }
-    ui.click("＋ 添加钱包")
+    ui.click("添加钱包")
     ui.click("从硬件签名卡添加，选择 Satochip 或 Keycard 后贴卡")
     ui.seek("选择硬件签名卡")
     ui.seek("Satochip，协议 0.12 对应 Applet 0.5\n协议 0.16 对应 Applet 0.1")

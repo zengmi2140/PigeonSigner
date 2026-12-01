@@ -131,7 +131,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 if (view.waitingForTap || view.writing) {
                     TapWaiting(if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status),
                         title = if (view.writing) "保持贴合" else tapTitle,
-                        instruction = if (view.writing) "正在采集卡片随机数。" else "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。",
+                        instruction = if (view.writing) "正在采集卡片随机数。" else "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。",
                         placement = if (view.writing) CardTapPlacement.ATTACHED else CardTapPlacement.APPROACH,
                         animate = visible && state.foreground && !state.endConfirmation)
                 } else {
@@ -341,7 +341,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
                 view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER) }
                 if (!nfcReady) cardEntryMessage(nfcState.availability, view.model)?.let { HintCard(it, kind = HintKind.WARNING) }
             }
-        } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别", "把卡片贴在手机背面感应区，震动或跳转前不要移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。",
+        } else TapStage(view, nfcState, flow, enabled, nfcReady, "贴卡识别", "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。",
             animate = visible && state.foreground && !state.endConfirmation)
         CardInitStage.SEEDED -> InitPage(center = true, foot = {
             Primary("换一张卡识别", enabled = enabled, onClick = flow::identifyAgain)
@@ -470,7 +470,7 @@ private fun cardInitBodyTitle(view: CardInitView): String? = when (view.stage) {
 ) {
     val nfcHint = if (!nfcReady) cardEntryMessage(nfcState.availability, view.model) else null
     if (view.waitingForTap) {
-        Page(centerBody = true, head = { CardInitProgress(view) }, foot = { Ghost("取消", enabled = enabled, onClick = flow::stopWaiting) }) {
+        Page(centerBody = true, head = { CardInitProgress(view) }, foot = { Quiet("取消", enabled = enabled, onClick = flow::stopWaiting) }) {
             val message = nfcHint ?: if (nfcState.status in setOf(org.oms.signer.card.NfcReaderStatus.IDLE, org.oms.signer.card.NfcReaderStatus.SCANNING)) "" else cardNfcMessage(nfcState.status)
             TapWaiting(message, title = action, instruction = instruction, animate = animate)
             view.notice?.let { HintCard(cardInitNoticeMessage(it, view.model), kind = HintKind.DANGER) }

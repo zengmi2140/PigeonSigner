@@ -87,8 +87,6 @@ internal fun CardPinManageScreen(
                     submitLabel = submitLabel,
                     customRange = range,
                     credentialLabel = "PIN",
-                    dotGroupSize = 8,
-                    minDots = range.first.coerceAtMost(6),
                     revision = view.pinRevision,
                     notice = {
                         val pinLeft = probe?.pinTriesRemaining
@@ -125,8 +123,7 @@ internal fun CardPinManageScreen(
                 submitLabel = "下一步",
                 customRange = 12..12,
                 credentialLabel = "PUK",
-                dotGroupSize = 6,
-                minDots = 12,
+                fixedSlots = 12,
                 revision = view.pinRevision,
                 notice = {
                     val pukLeft = probe?.pukTriesRemaining
@@ -159,7 +156,7 @@ internal fun CardPinManageScreen(
                     TapWaiting(
                         message = cardNfcMessage(nfc.status),
                         title = "贴卡识别",
-                        instruction = "贴卡查看 PIN 状态，这一步不需要输入 PIN。把卡片贴在手机背面感应区，震动或跳转前不要移开。",
+                        instruction = "贴卡查看 PIN 状态，这一步不需要输入 PIN。把卡片贴在手机背面感应区，完成前请勿移开。",
                         animate = state.foreground && !state.endConfirmation,
                     )
                 } else {
@@ -223,7 +220,7 @@ internal fun CardPinManageScreen(
                         Primary("修改卡片 PIN", enabled = enabled, onClick = flow::startChangePin)
                     }
                 }
-                Ghost("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
+                Quiet("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
             }) {
                 Title(label ?: modelLabel)
                 Sub(if (label != null) "$modelLabel · 已保存到我的卡片" else if (currentProbe.registered) "$modelLabel · 已匹配我的卡片" else "$modelLabel · 尚未保存到我的卡片")

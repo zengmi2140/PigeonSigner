@@ -93,7 +93,7 @@ import org.oms.signer.session.SessionController
                     if (view.status?.keysInitialized == false) {
                         Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
                     }
-                    Ghost("返回", onClick = session::leaveKeycardCredentials)
+                    Quiet("返回", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.WAIT_VERIFY -> {
                     Title("贴卡验证 PIN")
@@ -109,7 +109,7 @@ import org.oms.signer.session.SessionController
                     })
                     if (view.pinVerified && view.status?.keysInitialized == false) {
                         Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
-                        Ghost("返回", onClick = session::leaveKeycardCredentials)
+                        Quiet("返回", onClick = session::leaveKeycardCredentials)
                     } else Primary(if (view.pinVerified) "完成" else "返回", onClick = session::leaveKeycardCredentials)
                 }
                 KeycardCredentialStage.STOPPED -> Title("本次操作已停止")
@@ -125,7 +125,7 @@ import org.oms.signer.session.SessionController
         .clearAndSetSemantics { contentDescription = "PUK 共 $length 位" }) {
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.rgb(0x1a, 0x26, 0x43)
-            textSize = 24.sp.toPx()
+            textSize = AppText.Value.fontSize.toPx()
             typeface = android.graphics.Typeface.MONOSPACE
         }
         val chars = CharArray(length)

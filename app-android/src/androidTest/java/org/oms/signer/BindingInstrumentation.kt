@@ -32,6 +32,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var cameraSuite = false
     private var accountSuite = false
     private var cardInitSuite = false
+    private var cardInitPinOnly = false
     private var cardInitBackup = false
     private var cardInitScenario = 0
     private var cardResetSuite = false
@@ -93,7 +94,8 @@ class BindingInstrumentation : HostInstrumentation() {
         cameraSuite = arguments?.getString("suite") == "camera"
         qrSuite = arguments?.getString("suite") == "qr"
         cardSuite = arguments?.getString("suite") == "card"
-        cardInitSuite = arguments?.getString("suite") == "cardinit"
+        cardInitPinOnly = arguments?.getString("suite") == "cardinitpin"
+        cardInitSuite = cardInitPinOnly || arguments?.getString("suite") == "cardinit"
         cardInitBackup = arguments?.getString("start_case") == "1"
         cardInitScenario = Integer.parseInt(arguments?.getString("start_case") ?: "0")
         cardResetSuite = arguments?.getString("suite") == "cardreset"
@@ -227,8 +229,11 @@ class BindingInstrumentation : HostInstrumentation() {
                 // same one-use handoff the home uses, and the session instance drives the pages.
                 if (sessionProcess) {
                     runInSession(this, CARD_INIT_STATUS) {
-                        if (cardInitScenario >= 2) checkCardV016Ui(this, cardInitScenario)
-                        else checkCardInitUi(this, cardInitBackup)
+                        when {
+                            cardInitPinOnly -> checkCardInitPinUi(this)
+                            cardInitScenario >= 2 -> checkCardV016Ui(this, cardInitScenario)
+                            else -> checkCardInitUi(this, cardInitBackup)
+                        }
                     }
                     return
                 }

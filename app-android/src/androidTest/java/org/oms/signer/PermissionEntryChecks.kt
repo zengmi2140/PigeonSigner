@@ -18,7 +18,7 @@ fun checkPermissionEntry(test: Instrumentation) {
     ui.await { activity.hasWindowFocus() }
     check(test.targetContext.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
     check(host.state.value.page == HostPage.HOME)
-    ui.click("＋ 添加钱包")
+    ui.click("添加钱包")
     ui.click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
     check(host.state.value.wallet == null)
     fun deny(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {

@@ -85,7 +85,7 @@ open class HostInstrumentation : Instrumentation() {
                 if (granted) {
                     result.putString("camera", "granted")
                 } else {
-                    click("＋ 添加钱包")
+                    click("添加钱包")
                     click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
                     var refusals = 0
                     for (attempt in 0 until 2) {
