@@ -11,7 +11,6 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--serial", required=True, help="Authorized Android device serial")
 parser.add_argument("--package", default="org.oms.signer", help="Installed application ID")
 parser.add_argument("--kill-session", action="store_true", help="Also check unexpected session death on a debuggable build")
-parser.add_argument("--camera", action="store_true", help="Also test public multisig camera scanner shutdown and reopening")
 parser.add_argument("--freeze-seconds", type=int, default=0, help="Wait in a session to exercise a cached home process")
 args = parser.parse_args()
 adb = ["adb", "-s", args.serial]
@@ -101,20 +100,6 @@ try:
         home = return_home(main_pid, frozen)
         assert any(node.get("text") == "本次会话已结束。" for node in home), "cleanup notice missing after cached session"
 
-    if args.camera:
-        click("添加钱包")
-        click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
-        wait_for(lambda: find("扫描多签配置"), "multisig policy scanner did not open")
-        run("shell", "input", "keyevent", "KEYCODE_HOME")
-        run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
-        wait_for(lambda: find("Pigeon Signer"), "home did not return after camera background")
-        click("添加钱包")
-        click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
-        wait_for(lambda: find("扫描多签配置"), "multisig policy scanner did not reopen")
-        click("返回")
-        click("返回")
-        wait_for(lambda: find("Pigeon Signer"), "home did not return from add wallet")
-
     if args.kill_session:
         third = start_session()
         run("shell", "run-as", args.package, "kill", "-9", third)
@@ -130,8 +115,6 @@ try:
     print(f"PASS session handoff: main PID {main_pid}, old session PIDs {child}, {second}, {shade}; explicit end, background and focus loss")
     if args.kill_session:
         print(f"PASS unexpected session death: PID {third}, interrupted notice; home death also ended PID {fourth}")
-    if args.camera:
-        print("PASS public multisig camera scanner reopened cleanly")
     if args.freeze_seconds:
         print(f"PASS session PID {frozen} exited after {args.freeze_seconds}s with home PID {main_pid} retained")
 finally:

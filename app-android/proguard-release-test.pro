@@ -70,6 +70,8 @@
 # Public frozen review observation ABI for independent release acceptance.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void showPsbtScanner();
+    public void scanFailed(java.lang.String);
+    public boolean prepareExternalUi();
     public void showSeedScanner();
     public void endSession(boolean, boolean);
     public static void endSession$default(org.oms.signer.session.SessionController, boolean, boolean, int, java.lang.Object);
@@ -79,6 +81,7 @@
 # Lifecycle acceptance observes the production camera and dispatches normal owner actions.
 -keepclassmembers,allowobfuscation class org.oms.signer.session.HostState {
     public boolean getScanCameraRunning();
+    public java.lang.String getScanError();
 }
 -keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
     public void startWords(int, java.util.List);
@@ -195,3 +198,26 @@
 -keep,allowobfuscation class org.oms.signer.session.CardIdentityRegistry { *; }
 -keep,allowobfuscation class org.oms.signer.session.CardIdentityRecord { *; }
 -keep,allowobfuscation enum org.oms.signer.session.CardIdentityRecordSource { *; }
+
+# The separate test APK constructs public wallet fixtures and hands them to the session activity.
+-keep,allowobfuscation class org.oms.signer.session.WalletEnrollmentResult {
+    public <init>(...);
+    public org.oms.signer.session.WalletSignerBinding getBinding();
+}
+-keep,allowobfuscation class org.oms.signer.session.WalletSignerBinding {
+    public <init>(java.lang.String, org.oms.signer.bindings.CardModel);
+    public java.lang.String getCardIdentityPublicKeyHex();
+    public org.oms.signer.bindings.CardModel getCardModel();
+}
+-keepclassmembers,allowobfuscation class org.oms.signer.session.SessionController {
+    public void setSelectedProfile*(org.oms.signer.session.WalletEnrollmentResult);
+}
+-keep,allowobfuscation interface org.oms.signer.session.CardIdentityStorage { *; }
+-keep,allowobfuscation class org.oms.signer.session.AndroidCardIdentityCrypto { public <init>(); }
+-keep,allowobfuscation class org.oms.signer.session.EncryptedCardIdentityStorage {
+    public <init>(org.oms.signer.session.RegistryFile, org.oms.signer.session.CardIdentityCrypto);
+}
+-keep,allowobfuscation class org.oms.signer.SessionHandoff { public <init>(...); }
+-keep,allowobfuscation class org.oms.signer.SessionHandoffKt {
+    public static boolean safeInitializationReturn(android.content.Context);
+}

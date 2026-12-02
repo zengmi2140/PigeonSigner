@@ -1155,6 +1155,13 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         check(host.state.value.page == HostPage.INTERRUPTED && host.state.value.cardSession.sessionPin &&
             wallet.hasCardSessionPin())
 
+        val paused = host.state.value.transaction.signProgress
+        host.showSigningAbandon()
+        check(host.state.value.transaction.confirmSigningAbandon)
+        host.keepSigning()
+        check(!host.state.value.transaction.confirmSigningAbandon &&
+            host.state.value.transaction.signProgress == paused && wallet.hasCardSessionPin())
+
         host.resumeSigning(review.sessionId, review.transactionId); idle(host)
         check(host.state.value.page == HostPage.CARD_REAUTHORIZE && host.state.value.cardSession.sessionPin &&
             host.state.value.cardSession.waitingForTap)
@@ -1233,16 +1240,26 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         val thirdWallet = SessionController::class.java.getDeclaredField("wallet").apply { isAccessible = true }
             .get(thirdHost) as org.oms.signer.bindings.WalletSession
         check(thirdHost.submitCardPin("123456".toByteArray()))
-        thirdHost.authorizeCardIdentity(disconnectAfterPinChannel(simulator.tap()), thirdHost.state.value.cardSession.attemptToken)
+        thirdHost.authorizeCardIdentity(
+            disconnectAfterPinChannel(simulator.tap(), disconnectAt = 8),
+            thirdHost.state.value.cardSession.attemptToken,
+        )
         thirdIdle()
         check(thirdHost.state.value.page == HostPage.INTERRUPTED && thirdHost.state.value.cardSession.sessionPin &&
             thirdWallet.hasCardSessionPin())
-        // Tier B background while INTERRUPTED retains tx progress but wipes kept session PIN in Rust & Kotlin.
+        val partial = checkNotNull(thirdHost.state.value.transaction.signProgress)
+        check(partial.completed in 1u until partial.total) { "expected partial progress for $model: $partial" }
+        thirdHost.showSigningAbandon()
+        check(thirdHost.state.value.transaction.confirmSigningAbandon)
+        // Tier B closes the sheet, preserves verified partial progress and wipes both PIN flags.
         thirdHost.background()
         delay(100)
         check(!thirdExited && thirdHost.state.value.page == HostPage.INTERRUPTED &&
-            !thirdHost.state.value.cardSession.sessionPin && !thirdWallet.hasCardSessionPin())
+            !thirdHost.state.value.cardSession.sessionPin && !thirdWallet.hasCardSessionPin() &&
+            !thirdHost.state.value.transaction.confirmSigningAbandon && thirdHost.state.value.transaction.signProgress == partial)
         thirdHost.foreground()
+        thirdHost.confirmSigningAbandon()
+        check(thirdHost.state.value.page == HostPage.INTERRUPTED)
         thirdHost.resumeSigning(autoReview.sessionId, autoReview.transactionId); thirdIdle()
         check(thirdHost.state.value.page == HostPage.CARD_REAUTHORIZE && !thirdHost.state.value.cardSession.sessionPin)
         check(thirdHost.submitCardPin("123456".toByteArray()))
@@ -1264,11 +1281,22 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             keycardPendingReset = MemoryPendingReset())
         fourthHost.selectHomeNetwork(AppNetwork.SIGNET)
         fourthHost.configureSelectedProfile(profile)
-        fourthHost.openSavedCardProfile()
-        withTimeout(10000) { while (fourthHost.state.value.busy) delay(1) }
+        fourthHost.openSavedCardProfile(); idle(fourthHost)
+        fourthHost.publicScanResult(org.oms.signer.camera.PublicScanResult.Psbt(psbt)); idle(fourthHost)
+        val fourthReview = checkNotNull(fourthHost.state.value.transaction.review)
+        fourthHost.confirmAndSign(fourthReview.sessionId, fourthReview.transactionId); idle(fourthHost)
+        check(fourthHost.submitCardPin("123456".toByteArray()))
+        fourthHost.authorizeCardIdentity(
+            disconnectAfterPinChannel(simulator.tap()), fourthHost.state.value.cardSession.attemptToken,
+        )
+        idle(fourthHost)
+        check(fourthHost.state.value.page == HostPage.INTERRUPTED)
+        fourthHost.showSigningAbandon()
+        check(fourthHost.state.value.transaction.confirmSigningAbandon)
         fourthHost.updateConnectivity(Connectivity(airplane = false, wifi = false, bluetooth = false))
         withTimeout(10000) { while (!fourthExited) delay(1) }
-        check(fourthHost.state.value.page == HostPage.ENDED && fourthHost.state.value.externalConnection)
+        check(fourthHost.state.value.page == HostPage.ENDED && fourthHost.state.value.externalConnection &&
+            !fourthHost.state.value.transaction.confirmSigningAbandon && fourthHost.state.value.transaction.review == null)
 
         // 5. Temporary card wallet save-to-my-wallets + abandon interrupted transaction checks.
         if (model == CardModel.SATOCHIP_V0_16) {
@@ -1301,7 +1329,9 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
             tempHost.authorizeCardIdentity(disconnectAfterPinChannel(simulator.tap()), tempHost.state.value.cardSession.attemptToken)
             tempIdle()
             check(tempHost.state.value.page == HostPage.INTERRUPTED && tempHost.state.value.cardSession.sessionPin)
-            tempHost.abandonInterruptedTransaction(); tempIdle()
+            tempHost.showSigningAbandon()
+            check(tempHost.state.value.transaction.confirmSigningAbandon)
+            tempHost.confirmSigningAbandon(); tempIdle()
             check(tempHost.state.value.page == HostPage.WALLET && !tempHost.state.value.cardSession.sessionPin &&
                 tempHost.state.value.transaction.review == null)
             // Save temporary card to my wallets hands back WalletSignerBinding enrollment on exit.

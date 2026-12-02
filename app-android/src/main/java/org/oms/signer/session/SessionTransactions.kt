@@ -109,6 +109,8 @@ internal fun SessionController.publicScanResultImpl(result: org.oms.signer.camer
     }
 }
 
+private data class TransactionImport(val review: ReviewSnapshot? = null, val rejection: RejectionView? = null, val scanError: String? = null)
+
 internal fun SessionController.importTransaction(bytes: ByteArray) {
     val unverified = state.value.transaction.unverifiedMultisigScan
     val strictUtxo = state.value.strictFeeVerification
@@ -118,29 +120,37 @@ internal fun SessionController.importTransaction(bytes: ByteArray) {
         val session = requireNotNull(wallet)
         val current = session.importTransactionWithPolicy(bytes, unverified, strictUtxo)
         transaction = current
-        try { Pair(current.review(), null) }
+        try { TransactionImport(review = current.review()) }
         catch (failure: SessionException.ReviewRejected) {
             val crossMessage = runCatching { detectPsbtNetworkHint(bytes) }.getOrNull()
                 ?.let { crossNetworkScanMessage(activeNetwork, it) }
-            Pair<ReviewSnapshot?, RejectionView?>(
-                null,
-                RejectionView(failure.code, crossMessage ?: failure.reason),
-            )
+            if (crossMessage != null) {
+                current.close()
+                transaction = null
+                TransactionImport(scanError = crossMessage)
+            } else {
+                TransactionImport(rejection = RejectionView(failure.code, failure.reason))
+            }
         }
     }) { result ->
         update {
             it.copy(
-                page = if (result.first != null) HostPage.REVIEW else HostPage.REJECTED,
+                page = when {
+                    result.scanError != null -> HostPage.PSBT_SCAN
+                    result.review != null -> HostPage.REVIEW
+                    else -> HostPage.REJECTED
+                },
                 transaction = it.transaction.copy(
-                    review = result.first,
-                    rejection = result.second,
+                    review = result.review,
+                    rejection = result.rejection,
                     reviewConfirmed = false,
                     detailAddress = null,
                     signProgress = null,
                     signReason = null,
                     signedPsbt = null,
                 ),
-                scanError = null,
+                scanError = result.scanError,
+                scanPercent = 0,
                 scanRevision = it.scanRevision + 1,
             )
         }
@@ -269,7 +279,7 @@ private fun SessionController.beginCardSigning(review: ReviewSnapshot, resume: B
                     pinRevision = it.cardSession.pinRevision + 1,
                     remainingPinTries = null,
                     wrongCardRetry = false,
-                    message = cardSigningPrompt(resume, sessionPin),
+                    message = if (resume || sessionPin) cardSigningPrompt(resume, sessionPin) else null,
                 ),
                 transaction = it.transaction.copy(reviewConfirmed = false, signReason = null, signedPsbt = null),
             )
@@ -296,7 +306,7 @@ internal fun SessionController.applyTransactionSigningResult(result: Pair<SignSn
         SignState.EXPORT -> update {
             it.copy(
                 page = HostPage.SIGNED_QR,
-                transaction = it.transaction.copy(signProgress = status.progress, signedPsbt = signedPsbt),
+                transaction = it.transaction.copy(signProgress = status.progress, signedPsbt = signedPsbt, confirmSigningAbandon = false),
                 cardSession = it.cardSession.copy(message = null),
             )
         }
@@ -316,6 +326,7 @@ internal fun SessionController.applyTransactionSigningResult(result: Pair<SignSn
                 review = null,
                 reviewConfirmed = false,
                 rejection = RejectionView("signing_rejected", status.reason ?: "签名未通过安全核验"),
+            confirmSigningAbandon = false,
             )
         }
         else -> endSession()

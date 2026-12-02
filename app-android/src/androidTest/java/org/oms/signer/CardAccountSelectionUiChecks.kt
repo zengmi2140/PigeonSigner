@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
@@ -17,6 +19,7 @@ import org.oms.signer.session.CardWalletReference
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.ui.CardFingerprintScreen
+import org.oms.signer.ui.CardPinKeyboard
 import org.oms.signer.ui.AccountScreen
 import org.oms.signer.ui.LocalPageScroll
 
@@ -118,6 +121,7 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     ui.seek("钱包归属尚未核验；请与观察钱包或备份记录对照。")
     UiSnapshots.capture(test, "card-first-enrollment-fingerprint-unregistered")
     renderFingerprint(fingerprintBase.copy(cardSession = fingerprintBase.cardSession.copy(matchedRecord = record)))
+    ui.seek("账户已读取，现在可以移开卡片。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "a registered card must not show the first receive address on the enrollment review"
     }
@@ -127,8 +131,78 @@ fun checkCardAccountSelectionUi(test: Instrumentation): String {
     renderFingerprint(fingerprintBase.copy(cardSession = fingerprintBase.cardSession.copy(
         walletReference = reference.copy(firstReceiveAddress = null),
     )))
+    ui.seek("请核对电脑钱包相同网络和路径下的账户 xpub。如不一致，请取消。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "收款地址 0") == null) {
         "multisig account confirmation must not show a single-signature receive address"
     }
-    return "PASS: P13 account selection and P14 registered/unregistered address disclosure"
+    checkSharedPinKeyboard(test, activity, ui)
+    return "PASS: P13/P14 account selection and disclosure, P25 Satochip/Keycard shared keypad"
+}
+
+private fun checkSharedPinKeyboard(test: Instrumentation, activity: MainActivity, ui: UiActions) {
+    val model = mutableStateOf(CardModel.SATOCHIP_V0_16)
+    val revision = mutableIntStateOf(0)
+    val cardName = mutableStateOf("Satochip #1")
+    var submittedLength = 0
+    var cleanup: (() -> Unit)? = null
+    test.runOnMainSync {
+        activity.setContent {
+            CompositionLocalProvider(LocalPageScroll provides rememberScrollState()) {
+                CardPinKeyboard(
+                    model = model.value,
+                    revision = revision.intValue,
+                    targetCard = cardName.value,
+                    registerCleanup = { erase -> cleanup = erase; { cleanup = null } },
+                    onSubmit = { submittedLength = it.size; false },
+                    onCancel = {},
+                )
+            }
+        }
+    }
+    fun pressDigits(count: Int) = repeat(count) { ui.click("数字键 1") }
+    fun verifyLength(length: Int, valid: Boolean) {
+        ui.seek("PIN 长度 $length 位")
+        check(ui.hasEnabledAction("确认并贴卡") == valid) { "PIN length $length has wrong submit state" }
+    }
+
+    ui.seek("目标卡片：Satochip #1")
+    pressDigits(3)
+    verifyLength(3, false)
+    pressDigits(1)
+    verifyLength(4, true)
+    pressDigits(2)
+    verifyLength(6, true)
+    pressDigits(1)
+    verifyLength(7, true)
+    pressDigits(3)
+    verifyLength(10, true)
+    pressDigits(1)
+    verifyLength(11, true)
+    test.runOnMainSync { cardName.value = "Satochip #2" }
+    ui.seek("目标卡片：Satochip #2")
+    verifyLength(11, true)
+    ui.click("删除 PIN 末位")
+    verifyLength(10, true)
+    pressDigits(6)
+    verifyLength(16, true)
+    check(!ui.hasEnabledAction("数字键 1"))
+    test.runOnMainSync {
+        checkNotNull(cleanup).invoke()
+        revision.intValue++
+    }
+    verifyLength(0, false)
+
+    test.runOnMainSync {
+        model.value = CardModel.KEYCARD4
+        cardName.value = "Keycard #1"
+    }
+    ui.seek("目标卡片：Keycard #1")
+    pressDigits(5)
+    verifyLength(5, false)
+    pressDigits(1)
+    verifyLength(6, true)
+    check(!ui.hasEnabledAction("数字键 1"))
+    ui.click("确认并贴卡")
+    check(submittedLength == 6)
+    verifyLength(0, false)
 }

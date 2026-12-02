@@ -78,7 +78,7 @@ fun checkSingleSigUi(test:Instrumentation,scenario:Int) {
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
     checkNotNull(host.state.value.transaction.review)
     UiSnapshots.capture(test,"issue69-$name-review")
-    ui.scrollToBottom();ui.click("确认并签名")
+    ui.scrollToBottom();ui.dragReviewSlider()
     ui.await{!host.state.value.busy && host.state.value.page==HostPage.CARD_REAUTHORIZE}
     val encoder=UrEncoder("crypto-psbt",cborBytes(payload),30)
     val decoder=org.oms.signer.camera.PublicQrScanner()

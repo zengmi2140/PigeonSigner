@@ -109,6 +109,7 @@ data class TransactionUiState(
     val reviewConfirmed: Boolean = false,
     val detailAddress: String? = null,
     val signProgress: SignProgress? = null,
+    val confirmSigningAbandon: Boolean = false,
     val signReason: String? = null,
     val signedPsbt: ByteArray? = null,
 )

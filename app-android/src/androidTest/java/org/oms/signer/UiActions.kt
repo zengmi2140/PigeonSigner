@@ -7,6 +7,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.MotionEvent
 
 /** UI synchronization shared by independent review and signing acceptance. */
+private const val REVIEW_SLIDER = "滑动确认交易"
+
 class UiActions(private val test: Instrumentation) {
     private fun root(): AccessibilityNodeInfo? {
         test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo
@@ -60,7 +62,7 @@ class UiActions(private val test: Instrumentation) {
         walk(node)
         return text.toString()
     }
-    fun scrollToBottom(confirmText: String = "确认并签名") {
+    fun scrollToBottom(confirmText: String = REVIEW_SLIDER) {
         val metrics=DisplayMetrics()
         @Suppress("DEPRECATION")
         test.targetContext.getSystemService(android.view.WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
@@ -70,7 +72,7 @@ class UiActions(private val test: Instrumentation) {
             test.waitForIdleSync()
             val windowRoot=root()
             var action=find(windowRoot,confirmText)
-            while(action!=null && !action.isClickable)action=action.parent
+            while(confirmText != REVIEW_SLIDER && action!=null && !action.isClickable)action=action.parent
             if(action?.isEnabled==true)return
             val before=signature(windowRoot)
             if (scroll(windowRoot, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
@@ -97,6 +99,26 @@ class UiActions(private val test: Instrumentation) {
         }
         error("review body did not reach its end; confirm=${find(root(),confirmText)?.parent?.isEnabled}")
     }
+    fun dragReviewSlider(fraction: Float = 1f) {
+        val bounds = onScreen(REVIEW_SLIDER)
+        val density = test.targetContext.resources.displayMetrics.density
+        val startX = bounds.left + 28f * density
+        val endX = startX + (bounds.right - 2f - startX) * fraction
+        val y = bounds.centerY().toFloat()
+        val downTime = SystemClock.uptimeMillis()
+        fun send(action: Int, x: Float) {
+            val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+            try { check(test.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN, startX)
+        if (fraction > 0) repeat(12) { index ->
+            SystemClock.sleep(16)
+            send(MotionEvent.ACTION_MOVE, startX + (endX - startX) * (index + 1) / 12f)
+        }
+        send(MotionEvent.ACTION_UP, endX)
+        test.waitForIdleSync()
+    }
+
     fun acknowledgeStartup() {
         test.waitForIdleSync()
         if (find(root(), "用前须知") == null) return
@@ -138,6 +160,11 @@ class UiActions(private val test: Instrumentation) {
         for (i in 0 until node.childCount) clickableMatch(node.getChild(i), text)?.let { return it }
         return null
     }
+    fun hasEnabledAction(text: String): Boolean {
+        seek(text)
+        return clickableMatch(root(), text) != null
+    }
+
     fun click(text:String) {
         val started=SystemClock.elapsedRealtime()
         seek(text)

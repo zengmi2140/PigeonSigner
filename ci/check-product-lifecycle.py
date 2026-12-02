@@ -19,14 +19,27 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--phase',type=int,choices=range(8),required=True)
 parser.add_argument('--operation',choices=['retain','permissions','entry','quick-return','home','shade','recents','screen-off','recreate','kill','sign-cancel','sign-background','card-pending'],required=True)
 args=parser.parse_args()
+if args.operation == 'permissions' and args.phase != 0:
+    parser.error('permissions requires phase 0')
 # USB by default; OMS_ADB_SERIAL selects an emulator or a specific device.
 serial=os.environ.get('OMS_ADB_SERIAL')
 adb=['adb']+(['-s',serial] if serial else ['-d'])
 subprocess.run(adb+['shell','cmd','statusbar','collapse'],check=True)
 subprocess.run(adb+['shell','am','force-stop',application_id],check=True)
 if args.operation == 'permissions':
-    subprocess.run(adb+['shell','pm','revoke',application_id,'android.permission.CAMERA'],check=True)
-    subprocess.run(adb+['shell','pm','clear-permission-flags',application_id,'android.permission.CAMERA','user-set','user-fixed'],check=True)
+    camera = [application_id, 'android.permission.CAMERA']
+    try:
+        subprocess.run(adb + ['shell', 'pm', 'revoke'] + camera, check=True)
+        subprocess.run(adb + ['shell', 'pm', 'clear-permission-flags'] + camera + ['user-set', 'user-fixed'], check=True)
+        scanner = subprocess.run(adb + ['shell', 'am', 'instrument', '-w', '-e', 'suite', 'signing',
+                                       '-e', 'scan_permissions', 'true', component],
+                                 capture_output=True, text=True, check=True, timeout=90)
+        print(scanner.stdout, scanner.stderr, sep='', end='', flush=True)
+        assert 'INSTRUMENTATION_STATUS: scan_permissions=PASS:' in scanner.stdout
+        assert 'INSTRUMENTATION_RESULT: result=PASS:' in scanner.stdout and 'INSTRUMENTATION_CODE: -1' in scanner.stdout
+    finally:
+        subprocess.run(adb + ['shell', 'am', 'force-stop', application_id], check=True)
+        subprocess.run(adb + ['shell', 'pm', 'grant'] + camera, check=True)
 process=subprocess.Popen(adb+['shell','am','instrument','-w','-e','suite','lifecycle','-e','phase',str(args.phase),
     '-e','operation',args.operation,component],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
 timer=threading.Timer(180,process.kill)
@@ -49,7 +62,8 @@ try:
     assert 'FATAL EXCEPTION' not in crash and 'Fatal signal' not in crash,'target crashed'
     elapsed=time.monotonic()-ready
     assert elapsed<10,f'shutdown exceeded bound: {elapsed:.2f}'
-    if args.operation=='retain':assert any('lifecycle_checks=PASS' in line for line in lines)
+    if args.operation in ('retain', 'permissions'):
+        assert any('lifecycle_checks=PASS' in line for line in lines)
     subprocess.run(adb+['shell','input','keyevent','KEYCODE_WAKEUP'],check=True)
     subprocess.run(adb+['shell','wm','dismiss-keyguard'],check=True)
     subprocess.run(adb+['shell','cmd','statusbar','collapse'],check=True)
@@ -68,8 +82,6 @@ try:
     assert 'result=PASS: fresh process' in cold.stdout and 'result=FAIL' not in cold.stdout,'cold state survived restart'
     print(f'PASS: phase={args.phase}; operation={args.operation}; pid={pid} absent without crash/restart; elapsed={elapsed:.2f}s; cold state empty')
 finally:
-    if args.operation == 'permissions':
-        subprocess.run(adb+['shell','pm','grant',application_id,'android.permission.CAMERA'],check=True)
     timer.cancel()
     if process.poll() is None:process.kill();process.wait(timeout=5)
     subprocess.run(adb+['shell','am','force-stop',application_id],check=True)

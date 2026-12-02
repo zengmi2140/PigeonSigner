@@ -2,6 +2,7 @@ package org.oms.signer.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
@@ -820,7 +822,7 @@ private fun HintKind.tone(): HintTone = when (this) {
     }
 }
 
-/** Unified QR scanner viewport used across seed, public QR, and card-init backup scans. */
+/** Viewfinder for public QR flows. Camera lifecycle stays with the preview. */
 @Composable internal fun ScannerViewport(
     permissionGranted: Boolean,
     permissionBlocked: Boolean,
@@ -831,38 +833,55 @@ private fun HintKind.tone(): HintTone = when (this) {
     prompt: String,
     secondaryHints: List<String> = emptyList(),
     showProgress: Boolean = false,
-    messengerText: String = "信鸽正在收信",
     preview: @Composable () -> Unit,
 ) {
     Column(
         Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        PigeonMessenger(messengerText)
-        if (!permissionGranted) {
-            Sub(
-                if (permissionBlocked) "相机权限已关闭，请到应用设置中允许。" else "需要相机权限，画面不会保存。",
-                center = true,
-            )
-        } else if (scanError != null) {
-            HintCard(scanError, kind = HintKind.DANGER)
-        } else if (visible && foreground) {
-            Box(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                    .clip(AppShape.Large).background(PaperWhite).border(1.dp, Hair, AppShape.Large),
-                contentAlignment = Alignment.Center,
-            ) {
-                preview()
+        when {
+            !permissionGranted -> {
+                HeroBadge(IconKind.QR, HintKind.WARNING)
+                Title("需要相机权限", center = true)
+                Sub(
+                    if (permissionBlocked) "请在应用设置中开启相机权限。"
+                    else "相机只扫描公开二维码，画面不会保存。",
+                    center = true,
+                )
             }
-        }
-        Tiny(prompt, center = true)
-        if (showProgress && scanPercent > 0) {
-            Progress(scanPercent / 100f)
-            Tiny("已接收 $scanPercent%", center = true)
-        }
-        for (hint in secondaryHints) {
-            Tiny(hint, center = true)
+            scanError != null -> {
+                HeroBadge(IconKind.QR, HintKind.DANGER)
+                Title("二维码无法导入", center = true)
+                HintCard(scanError, kind = HintKind.DANGER)
+            }
+            visible && foreground -> {
+                Box(
+                    Modifier.fillMaxWidth().clip(AppShape.Large).background(DeepInk),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    preview()
+                    Canvas(Modifier.matchParentSize()) {
+                        val inset = 20.dp.toPx()
+                        val length = 18.dp.toPx()
+                        val stroke = 2.dp.toPx()
+                        val color = Color(0xFF93C5FD)
+                        for (x in listOf(inset, size.width - inset)) {
+                            for (y in listOf(inset, size.height - inset)) {
+                                val corner = Offset(x, y)
+                                drawLine(color, corner, corner + Offset(if (x == inset) length else -length, 0f), stroke)
+                                drawLine(color, corner, corner + Offset(0f, if (y == inset) length else -length), stroke)
+                            }
+                        }
+                    }
+                }
+                Sub(prompt, center = true)
+                if (showProgress && scanPercent > 0) {
+                    Progress(scanPercent / 100f)
+                    Tiny("已接收 $scanPercent%", center = true)
+                }
+                for (hint in secondaryHints) Tiny(hint, center = true)
+            }
         }
     }
 }

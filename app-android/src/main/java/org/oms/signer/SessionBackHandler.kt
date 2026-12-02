@@ -32,6 +32,9 @@ internal fun handleSessionBackPress(session: SessionController, onFinish: () -> 
         HostPage.ADDRESS_RESULT -> session.returnToAddressList()
         HostPage.REVIEW, HostPage.REJECTED, HostPage.SIGNED_QR -> session.discardTransaction()
         HostPage.ADDRESS_DETAIL -> session.returnToReview()
+        HostPage.SIGNING, HostPage.INTERRUPTED -> if (state.transaction.confirmSigningAbandon) {
+            session.keepSigning()
+        } else session.showSigningAbandon()
         HostPage.ADDRESS -> if (state.addressBook.qrIndex != null) session.hideAddressQr() else session.returnToWallet()
         HostPage.ACCOUNT_QR -> session.returnToWallet()
         HostPage.POLICY_REVIEW -> session.returnToMultisigScanner()

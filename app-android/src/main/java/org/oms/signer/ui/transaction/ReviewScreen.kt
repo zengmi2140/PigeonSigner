@@ -5,9 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,25 +24,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -56,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.PaymentDestination
 import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostState
@@ -66,6 +68,7 @@ import org.oms.signer.ui.AppText
 import org.oms.signer.ui.BigMark
 import org.oms.signer.ui.DeepInk
 import org.oms.signer.ui.Disabled
+import org.oms.signer.ui.DisclosureChevron
 import org.oms.signer.ui.DisabledText
 import org.oms.signer.ui.Divider
 import org.oms.signer.ui.Ghost
@@ -86,7 +89,6 @@ import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Quiet
 import org.oms.signer.ui.Sheet
 import org.oms.signer.ui.Soft
-import org.oms.signer.ui.StatusBadge
 import org.oms.signer.ui.Sub
 import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.SuccessBg
@@ -96,23 +98,20 @@ import org.oms.signer.ui.TextPrimary
 import org.oms.signer.ui.TextSecondary
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
-import org.oms.signer.ui.WarningBg
-import org.oms.signer.ui.WarningBorder
-import org.oms.signer.ui.WarningFg
 import org.oms.signer.ui.rememberAppHaptics
+import org.oms.signer.ui.accountScriptLabel
 
-internal const val SLIDE_CONFIRM_THRESHOLD = 0.85f
+internal const val REVIEW_SLIDE_LABEL = "滑动确认交易"
+internal const val REVIEW_SCROLL_HINT = "向下滚动查看完整内容后确认"
 
 internal fun reviewReachedBottom(bodyLaidOut: Boolean, scrollValue: Int, maxValue: Int): Boolean =
-    bodyLaidOut && (maxValue == 0 || (maxValue != Int.MAX_VALUE && scrollValue >= maxValue - 10))
+    bodyLaidOut && maxValue != Int.MAX_VALUE && scrollValue == maxValue
 
 internal fun reviewCanConfirm(busy: Boolean, hasScrolledToBottom: Boolean): Boolean =
     !busy && hasScrolledToBottom
 
 internal fun reviewHasRiskWarning(review: ReviewSnapshot, unverifiedMultisig: Boolean): Boolean =
     !review.feeVerified || unverifiedMultisig || review.warnings.isNotEmpty()
-
-internal fun reviewSlideLabel(): String = "滑动确认，下一步贴卡"
 
 /** Pure read-only view model for the top review total card; all amounts come from core. */
 internal data class ReviewSummaryCardModel(
@@ -122,7 +121,7 @@ internal data class ReviewSummaryCardModel(
     val feeSummaryText: String?,
     val unverifiedFeeWarning: String?,
     val breakdownText: String,
-    val showSignetBadge: Boolean,
+    val consumedInputsText: String?,
 )
 
 internal fun buildReviewSummaryCard(
@@ -138,33 +137,33 @@ internal fun buildReviewSummaryCard(
     val breakdown = "$paymentSummary · $changeSummary"
     val verifiedSpendBtc = review.totalSpendBtc
     val verifiedSpendSats = review.totalSpendSatFormatted
-    val showSignetBadge = if (review.network == AppNetwork.SIGNET) true else false
     return if (review.feeVerified && verifiedSpendBtc != null && verifiedSpendSats != null) {
-        val percentPart = review.feePercent?.let { " · 约 $it" }.orEmpty()
+        val inputBtc = review.inputSat.toString().padStart(9, '0')
+            .let { "${it.dropLast(8)}.${it.takeLast(8)}" }
         ReviewSummaryCardModel(
             title = "本次总转出（含手续费）",
             primaryBtc = verifiedSpendBtc,
             primarySatsText = "$verifiedSpendSats sats",
-            feeSummaryText = "手续费 ${review.feeSatFormatted} sats$percentPart · ${review.feeRate} sat/vB",
+            feeSummaryText = "手续费 ${review.feeSatFormatted} sats · ${review.feeRate} sat/vB",
             unverifiedFeeWarning = null,
             breakdownText = breakdown,
-            showSignetBadge = showSignetBadge,
+            consumedInputsText = "消耗输入：${review.inputCount} 笔 · 共 $inputBtc BTC",
         )
     } else {
         ReviewSummaryCardModel(
-            title = "对外付款合计（未含未核验手续费）",
+            title = "对外付款合计（不含手续费）",
             primaryBtc = review.totalPaymentBtc,
             primarySatsText = "${review.totalPaymentSatFormatted} sats",
             feeSummaryText = null,
-            unverifiedFeeWarning = "电脑申报手续费（未核验）：${review.feeSatFormatted} sats · 估算费率（未核验）${review.feeRate} sat/vB",
+            unverifiedFeeWarning = "未核验手续费：${review.feeSatFormatted} sats · ${review.feeRate} sat/vB · 请勿重复签名",
             breakdownText = breakdown,
-            showSignetBadge = showSignetBadge,
+            consumedInputsText = null,
         )
     }
 }
 
 /** Pure state tracker for slide-to-confirm gesture threshold and snap-back behavior. */
-internal class SlideConfirmTracker(val threshold: Float = SLIDE_CONFIRM_THRESHOLD) {
+internal class SlideConfirmTracker {
     var progress: Float = 0f
         private set
     var confirmed: Boolean = false
@@ -181,7 +180,7 @@ internal class SlideConfirmTracker(val threshold: Float = SLIDE_CONFIRM_THRESHOL
             if (!confirmed) progress = 0f
             return false
         }
-        return if (progress >= threshold) {
+        return if (progress == 1f) {
             confirmed = true
             progress = 1f
             true
@@ -197,25 +196,28 @@ internal class SlideConfirmTracker(val threshold: Float = SLIDE_CONFIRM_THRESHOL
     }
 }
 
-/** Presentation only. Amounts, categories, warnings and fee formatting come from core. */
-fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList {
-    add((if (review.feeVerified) "网络手续费" else "电脑申报手续费（未核验）") to "${review.feeSatFormatted} sats")
-    if (review.feeVerified) {
-        review.feePercent?.let { add("手续费占比" to "约 $it") }
-    }
-    add((if (review.feeVerified) "估算费率" else "估算费率（未核验）") to "${review.feeRate} sat/vB")
-    add("输入 / 输出笔数" to "${review.inputCount} / ${review.outputCount}")
-    add("网络" to if (review.network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网")
-    if (review.lockTime != 0u) add("时间锁 (nLockTime)" to review.lockTime.toString())
-}
+internal fun reviewLockTimeText(review: ReviewSnapshot): String? =
+    review.lockTime.takeIf { it != 0u }?.let { "时间锁 (nLockTime)：$it" }
+
+internal fun reviewWarningText(review: ReviewSnapshot, code: String, message: String): String =
+    if (review.feeVerified && (code == "high_fee" || code == "high_fee_rate") && review.feePercent != null) {
+        "$message。手续费占已核验总支出的 ${review.feePercent}。"
+    } else message
 
 @Composable fun ReviewScreen(state: HostState, session: SessionController) {
     val review = state.transaction.review ?: return
-    val pageScroll = LocalPageScroll.current
+    key(review.sessionId, review.transactionId) {
+        val scroll = rememberScrollState()
+        CompositionLocalProvider(LocalPageScroll provides scroll) {
+            TransactionReviewContent(state, session, review)
+        }
+    }
+}
 
-    var hasScrolledToBottom by remember(review.transactionId) { mutableStateOf(false) }
-    var bodyLaidOut by remember(review.transactionId) { mutableStateOf(false) }
-    var showDetails by remember(review.transactionId) { mutableStateOf(false) }
+@Composable private fun TransactionReviewContent(state: HostState, session: SessionController, review: ReviewSnapshot) {
+    val pageScroll = LocalPageScroll.current
+    var hasScrolledToBottom by remember { mutableStateOf(false) }
+    var bodyLaidOut by remember { mutableStateOf(false) }
 
     LaunchedEffect(review.transactionId, pageScroll) {
         snapshotFlow {
@@ -242,161 +244,105 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             ?: org.oms.signer.session.cardSessionLabel(session.selectedCardModel)
         "付款钱包：临时钱包（使用「$cName」，离开即清空）"
     }
-    val slideLabel = reviewSlideLabel()
-
-    key(review.transactionId) {
-        Page(
-            bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true },
-            head = {
-                SubtleCard { Text(sourceLabel, color = TextPrimary, style = AppText.Secondary.copy(fontWeight = FontWeight.Medium)) }
-                if (state.transaction.unverifiedMultisigScan) {
-                    HintCard("有限验证：尚未导入多签钱包配置，本机无法确认哪笔是找零。以下所有输出均按对外转出展示，请逐一核对。", kind = HintKind.WARNING)
-                }
-            },
-            foot = {
-                SlideToConfirm(
-                    label = slideLabel,
-                    enabled = canConfirm,
-                    risky = risky,
-                    description = if (canConfirm) "确认并签名" else "请向下滚动查看完整内容后再确认并签名",
-                    onConfirm = { session.confirmAndSign(review.sessionId, review.transactionId) },
-                )
-                if (!hasScrolledToBottom && pageScroll.maxValue > 0) {
-                    Tiny("↓ 向下滚动查看完整内容后确认", center = true)
-                }
-                Spacer(Modifier.height(6.dp))
-                Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
-            },
-        ) {
-            ReviewTotalCard(summary)
-            if (state.transaction.unverifiedMultisigScan) {
-                for (index in 0u until review.inputCount) {
-                    Tiny("输入 ${index + 1u} · 钱包归属未验证")
-                }
-            } else if (review.multisigThreshold != null) {
-                SubtleCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(IconKind.CHECK, SuccessFg, size = 14.dp)
-                        Text("多签钱包策略已验证", color = TextPrimary, style = AppText.Secondary)
-                    }
-                }
+    Page(
+        bodyModifier = Modifier.onGloballyPositioned { bodyLaidOut = true },
+        head = {
+            SubtleCard { Text(sourceLabel, color = TextPrimary, style = AppText.Secondary.copy(fontWeight = FontWeight.Medium)) }
+        },
+        foot = {
+            if (!hasScrolledToBottom && pageScroll.maxValue > 0) {
+                Tiny(REVIEW_SCROLL_HINT, center = true)
             }
-            review.multisigThreshold?.let { threshold ->
-                Tiny("本机将签署 ${review.signedInputs.size} 个输入，每笔需要 $threshold 个有效签名。")
-            }
-            for (warning in review.warnings) {
-                HintCard(
-                    if (state.transaction.unverifiedMultisigScan && warning.code == "foreign_inputs")
-                        "部分输入不包含本机可验证的签名信息，钱包归属未验证，本机不会为它们签名。"
-                    else warning.message,
-                    kind = HintKind.WARNING,
-                )
-            }
-            for ((number, payment) in review.payments.withIndex()) {
-                OutputCard(isChange = false) {
-                    OutputHeading("收款方 ${number + 1}", payment.kind)
-                    if (payment.suspectedChange) Tiny("疑似找零（未验证，仍按对外转出展示）")
-                    Amount(payment.amountBtc, payment.amountSatFormatted, large = true)
-                    payment.ownReceiveIndex?.let { Tiny("注意：这是本钱包收款地址 #$it（非找零，仍按付款展示）") }
-                    when (val destination = payment.destination) {
-                        is PaymentDestination.Address -> {
-                            GroupedAddress(destination.address, size = 14.sp)
-                            CheckLink("逐字符核对付款输出 ${payment.output}") { session.showTransactionAddress(destination.address) }
-                        }
-                        is PaymentDestination.Data -> {
-                            Tiny("链上备注数据 (OP_RETURN 十六进制)")
-                            Text(
-                                destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                color = Ink,
-                            )
-                        }
-                    }
-                }
-            }
-            for (change in review.change) {
-                OutputCard(isChange = true) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "✓ 找零 · 退回本钱包",
-                            style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
-                            color = SuccessFg,
-                        )
-                        Text(
-                            "索引 ${change.index}",
-                            Modifier.weight(1f),
-                            style = AppText.Caption,
-                            color = SuccessFg,
-                            textAlign = TextAlign.End,
-                        )
-                    }
-                    Tiny("已由本钱包描述符验证")
-                    Amount(change.amountBtc, change.amountSatFormatted, large = false)
-                    GroupedAddress(change.address, size = 14.sp)
-                    CheckLink("逐字符核对找零输出 ${change.output}") { session.showTransactionAddress(change.address) }
-                }
-            }
+            SlideToConfirm(
+                enabled = canConfirm,
+                risky = risky,
+                onConfirm = { session.confirmAndSign(review.sessionId, review.transactionId) },
+            )
+            Spacer(Modifier.height(6.dp))
+            Quiet("放弃交易", enabled = !state.busy, onClick = session::discardTransaction)
+        },
+    ) {
+        ReviewTotalCard(summary)
+        if (state.transaction.unverifiedMultisigScan) {
             SubtleCard {
-                FeeRow(
-                    label = if (review.feeVerified) "网络手续费" else "电脑申报手续费（未核验）",
-                    value = "${review.feeSatFormatted} sats",
-                    valueColor = if (review.feeVerified) TextPrimary else WarningFg,
+                ReviewNotice(
+                    "有限验证：尚未导入多签配置。所有输出均按对外付款展示，请逐一核对。",
+                    "为什么无法自动识别找零？",
+                    "导入观察钱包的完整多签配置后，才能按本钱包的描述符核对找零。",
                 )
-                if (review.feeVerified) {
-                    review.feePercent?.let { percent ->
-                        FeeRow("手续费占比", "约 $percent", TextPrimary)
+            }
+        } else if (review.multisigThreshold != null) {
+            SubtleCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(IconKind.CHECK, SuccessFg, size = 14.dp)
+                    Text("多签钱包策略已验证", color = TextPrimary, style = AppText.Secondary)
+                }
+            }
+        }
+        review.multisigThreshold?.let { threshold ->
+            Tiny("本机将签署 ${review.signedInputs.size} 个输入，每笔需要 $threshold 个有效签名。")
+        }
+        reviewLockTimeText(review)?.let { HintCard(it, kind = HintKind.WARNING) }
+        for (warning in review.warnings) {
+            if (warning.code == "unverified_input_amounts" && summary.unverifiedFeeWarning != null) continue
+            val message = when (warning.code) {
+                "foreign_inputs" -> if (state.transaction.unverifiedMultisigScan) {
+                    "部分输入的归属未经验证，本机只签署可核对的输入。合并多方输入时，请核对整笔交易。"
+                } else {
+                    "${warning.message}。合并多方输入时，请核对整笔交易。"
+                }
+                else -> reviewWarningText(review, warning.code, warning.message)
+            }
+            HintCard(message, kind = HintKind.WARNING)
+        }
+        for ((number, payment) in review.payments.withIndex()) {
+            OutputCard(isChange = false) {
+                OutputHeading("收款方 ${number + 1}", "输出 #${payment.output} · ${payment.kind}")
+                if (payment.suspectedChange) Tiny("疑似找零（未验证，仍按对外转出展示）")
+                Amount(payment.amountBtc, payment.amountSatFormatted, large = true)
+                payment.ownReceiveIndex?.let { Tiny("注意：这是本钱包收款地址 #$it（非找零，仍按付款展示）") }
+                when (val destination = payment.destination) {
+                    is PaymentDestination.Address -> {
+                        GroupedAddress(destination.address, size = 14.sp)
+                        CheckLink("逐字符核对付款输出 ${payment.output}") { session.showTransactionAddress(destination.address) }
+                    }
+                    is PaymentDestination.Data -> {
+                        Tiny("附加数据（OP_RETURN 十六进制）")
+                        Tiny("金额为 0 sats。数据上链后公开且无法撤回。")
+                        Text(
+                            destination.bytes.joinToString("") { "%02x".format(java.util.Locale.ROOT, it.toInt() and 255) },
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 13.sp,
+                            color = Ink,
+                        )
                     }
                 }
-                FeeRow(
-                    label = if (review.feeVerified) "估算费率" else "估算费率（未核验）",
-                    value = "${review.feeRate} sat/vB",
-                    valueColor = if (review.feeVerified) TextPrimary else WarningFg,
-                )
-                Divider()
+            }
+        }
+        for (change in review.change) {
+            OutputCard(isChange = true) {
                 Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button) { showDetails = !showDetails }
-                        .padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "交易详情",
+                        "✓ 找零 · 退回本钱包",
                         style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
-                        color = DeepInk,
+                        color = SuccessFg,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            if (showDetails) "收起" else "展开",
-                            style = AppText.Caption,
-                            color = TextSecondary,
-                        )
-                        Icon(
-                            if (showDetails) IconKind.CHEVRON_UP else IconKind.CHEVRON_DOWN,
-                            TextSecondary,
-                            size = 14.dp,
-                        )
-                    }
+                    Text(
+                        listOfNotNull("索引 ${change.index}", state.wallet?.accountType?.let(::accountScriptLabel)).joinToString(" · "),
+                        Modifier.weight(1f),
+                        style = AppText.Caption,
+                        color = SuccessFg,
+                        textAlign = TextAlign.End,
+                    )
                 }
-                if (showDetails) {
-                    FeeRow("输入 / 输出笔数", "${review.inputCount} / ${review.outputCount}", TextPrimary)
-                    FeeRow("网络", if (review.network == AppNetwork.SIGNET) "Signet 测试网" else "比特币主网", TextPrimary)
-                    if (review.lockTime != 0u) {
-                        FeeRow("时间锁 (nLockTime)", review.lockTime.toString(), TextPrimary)
-                    }
-                    review.payments.forEachIndexed { index, payment ->
-                        FeeRow("收款方 ${index + 1} 输出索引", "#${payment.output} · ${payment.kind}", TextSecondary)
-                    }
-                    review.change.forEachIndexed { index, change ->
-                        FeeRow("找零 ${index + 1} 输出索引", "#${change.output} · 链索引 ${change.index}", TextSecondary)
-                    }
-                }
+                Tiny("输出 #${change.output} · 已由本钱包描述符验证")
+                Amount(change.amountBtc, change.amountSatFormatted, large = false)
+                GroupedAddress(change.address, size = 14.sp)
+                CheckLink("逐字符核对找零输出 ${change.output}") { session.showTransactionAddress(change.address) }
             }
         }
     }
@@ -404,33 +350,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 
 @Composable private fun ReviewTotalCard(summary: ReviewSummaryCardModel) {
     SubtleCard {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                summary.title,
-                Modifier.weight(1f),
-                style = AppText.Secondary.copy(fontWeight = FontWeight.SemiBold),
-                color = TextSecondary,
-            )
-            if (summary.showSignetBadge) {
-                StatusBadge(
-                    "Signet 测试网",
-                    color = WarningFg,
-                    backgroundColor = WarningBg,
-                    borderColor = WarningBorder,
-                )
-            } else {
-                StatusBadge(
-                    "比特币主网",
-                    color = DeepInk,
-                    backgroundColor = Color.Transparent,
-                    borderColor = DeepInk,
-                )
-            }
-        }
+        Text(summary.title, style = AppText.BodyStrong, color = TextSecondary)
         Text(
             buildAnnotatedString {
                 append(summary.primaryBtc)
@@ -446,38 +366,39 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace),
             color = TextSecondary,
         )
+        summary.consumedInputsText?.let { Text(it, style = AppText.Secondary, color = TextPrimary) }
         summary.feeSummaryText?.let { feeLine ->
             Divider()
             Text(feeLine, style = AppText.Secondary, color = TextPrimary)
         }
-        summary.unverifiedFeeWarning?.let { warning ->
-            HintCard(warning, kind = HintKind.WARNING)
-        }
         Text(summary.breakdownText, style = AppText.Caption, color = TextSecondary)
+        summary.unverifiedFeeWarning?.let { warning ->
+            ReviewNotice(
+                warning,
+                "为什么会出现此提示？",
+                "交易缺少完整前序交易，本机无法核验输入金额和手续费。请在观察钱包核对费用，勿对同一笔交易重复签名。",
+            )
+        }
     }
 }
 
-@Composable private fun FeeRow(label: String, value: String, valueColor: Color) {
+@Composable private fun ReviewNotice(message: String, question: String, detail: String) {
+    var expanded by remember { mutableStateOf(false) }
+    HintCard(message, kind = HintKind.WARNING)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }.padding(vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = AppText.Secondary, color = TextSecondary)
-        Text(
-            value,
-            style = AppText.Secondary.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold),
-            color = valueColor,
-            textAlign = TextAlign.End,
-        )
+        Text(question, Modifier.weight(1f), style = AppText.BodyStrong, color = DeepInk)
+        DisclosureChevron(expanded)
     }
+    if (expanded) Sub(detail)
 }
 
 @Composable private fun SlideToConfirm(
-    label: String,
     enabled: Boolean,
     risky: Boolean,
-    description: String,
     onConfirm: () -> Unit,
 ) {
     val tracker = remember { SlideConfirmTracker() }
@@ -485,7 +406,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     val scope = rememberCoroutineScope()
     val reducedMotion = LocalReducedMotion.current
     val haptics = rememberAppHaptics()
-    var thresholdHapticPlayed by remember { mutableStateOf(false) }
+    val latestConfirm by rememberUpdatedState(onConfirm)
     val shape = RoundedCornerShape(14.dp)
     val thumbSize = 48.dp
     val trackPadding = 4.dp
@@ -493,7 +414,6 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
     LaunchedEffect(enabled) {
         if (!enabled && !tracker.confirmed) {
             tracker.reset()
-            thresholdHapticPlayed = false
             progress.snapTo(0f)
         }
     }
@@ -531,36 +451,17 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             .clip(shape)
             .background(trackBg)
             .border(if (enabled && risky) 1.5.dp else 1.dp, trackBorder, shape)
-            .semantics(mergeDescendants = true) {
-                contentDescription = description
-                if (!enabled) disabled()
-                onClick(label = description) {
-                    if (!enabled || tracker.confirmed) false else {
-                        tracker.onDrag(true, 1f)
-                        if (tracker.onRelease(true)) {
-                            haptics.confirm()
-                            scope.launch { progress.snapTo(1f) }
-                            onConfirm()
-                            true
-                        } else false
-                    }
+            .clearAndSetSemantics {
+                contentDescription = REVIEW_SLIDE_LABEL
+                if (!enabled) {
+                    disabled()
+                    stateDescription = REVIEW_SCROLL_HINT
                 }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
         val density = LocalDensity.current
         val maxSlidePx = with(density) { (maxWidth - thumbSize - trackPadding * 2).toPx().coerceAtLeast(1f) }
-        val dragState = rememberDraggableState { delta ->
-            if (!enabled || tracker.confirmed) return@rememberDraggableState
-            val next = tracker.onDrag(true, delta / maxSlidePx)
-            if (next >= tracker.threshold && !thresholdHapticPlayed) {
-                thresholdHapticPlayed = true
-                haptics.confirm()
-            } else if (next < tracker.threshold) {
-                thresholdHapticPlayed = false
-            }
-            scope.launch { progress.snapTo(next) }
-        }
         val fillWidth = with(density) { ((progress.value * maxSlidePx) + thumbSize.toPx() + trackPadding.toPx() * 2).toDp() }
         if (progress.value > 0f) {
             Box(
@@ -572,7 +473,7 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
             )
         }
         Text(
-            label,
+            REVIEW_SLIDE_LABEL,
             modifier = Modifier.align(Alignment.Center).padding(start = 52.dp, end = 12.dp),
             style = AppText.BodyStrong,
             color = labelColor,
@@ -585,24 +486,31 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
                 .size(thumbSize)
                 .clip(RoundedCornerShape(10.dp))
                 .background(thumbBg)
-                .draggable(
-                    state = dragState,
-                    orientation = Orientation.Horizontal,
-                    enabled = enabled && !tracker.confirmed,
-                    onDragStopped = {
-                        if (tracker.onRelease(enabled)) {
-                            if (!thresholdHapticPlayed) haptics.confirm()
-                            scope.launch { progress.snapTo(1f) }
-                            onConfirm()
-                        } else {
-                            thresholdHapticPlayed = false
-                            scope.launch {
-                                if (reducedMotion) progress.snapTo(0f)
-                                else progress.animateTo(0f, animationSpec = tween(durationMillis = 200))
-                            }
+                .pointerInput(enabled, maxSlidePx, reducedMotion) {
+                    if (!enabled) return@pointerInput
+                    fun snapBack() {
+                        tracker.reset()
+                        scope.launch {
+                            if (reducedMotion) progress.snapTo(0f)
+                            else progress.animateTo(0f, animationSpec = tween(durationMillis = 200))
                         }
-                    },
-                ),
+                    }
+                    detectHorizontalDragGestures(
+                        onDragCancel = { if (!tracker.confirmed) snapBack() },
+                        onDragEnd = {
+                            if (tracker.onRelease(true)) {
+                                haptics.confirm()
+                                latestConfirm()
+                            } else if (!tracker.confirmed) {
+                                snapBack()
+                            }
+                        },
+                    ) { change, delta ->
+                        change.consume()
+                        val next = tracker.onDrag(true, delta / maxSlidePx)
+                        scope.launch { progress.snapTo(next) }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(IconKind.ARROW_RIGHT, PaperWhite, size = 18.dp)
@@ -658,16 +566,16 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
         modifier = Modifier.semantics { contentDescription = description },
         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
     ) {
-        Text("核对完整地址（支持逐字比对）", style = AppText.Secondary, color = DeepInk, textDecoration = TextDecoration.Underline)
+        Text("核对完整地址（支持逐字比对） →", style = AppText.Secondary, color = DeepInk, textDecoration = TextDecoration.Underline)
     }
 }
 
 @Composable fun AddressDetailScreen(address: String, onBack: () -> Unit) {
     var expanded by remember(address) { mutableStateOf(false) }
     Sheet(onDismiss = onBack) {
-        Title("核对完整地址")
-        GroupedAddress(address, size = 20.sp)
-        Sub("依次与电脑钱包核对全部字符。")
+        Title("核对完整地址", center = true)
+        GroupedAddress(address, size = 16.sp, center = true)
+        Sub("依次与观察钱包核对全部字符。", center = true)
         TextButton(onClick = { expanded = !expanded }) {
             Text(if (expanded) "收起逐字符视图" else "展开逐字符视图", style = AppText.Secondary, color = DeepInk)
         }
@@ -707,12 +615,14 @@ fun reviewFacts(review: ReviewSnapshot): List<Pair<String, String>> = buildList 
 }
 
 @Composable fun RejectionScreen(state: HostState, session: SessionController) {
-    Page(foot = { Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction) }) {
+    Page(centerBody = true, foot = {
+        Primary("返回钱包", enabled = !state.busy, onClick = session::discardTransaction)
+    }) {
         BigMark(Mark.BAD)
+        Title("交易未签名", center = true)
         state.transaction.rejection?.let {
             Sub(it.reason, center = true)
-            SubtleCard { Sub("请在电脑上检查钱包和账户，然后重新扫描交易。") }
-            org.oms.signer.ui.Disclosure("查看详情", listOf("原因代码：${it.code}"), dropdown = true)
+            Sub("请在观察钱包检查钱包和账户，然后重新扫描交易。", center = true)
         }
     }
 }

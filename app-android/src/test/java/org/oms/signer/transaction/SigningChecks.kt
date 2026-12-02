@@ -2,6 +2,8 @@ package org.oms.signer.transaction
 
 import java.io.DataInputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -25,6 +27,9 @@ import org.oms.signer.session.SessionController
 import org.oms.signer.session.TestCardIdentityCrypto
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletSignerBinding
+import org.oms.signer.session.transactionObserver
+import org.oms.signer.ui.transaction.multisigThresholdText
+import org.oms.signer.ui.transaction.signingProgressText
 
 private const val SIGNING_CARD_KEY_HEX =
     "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
@@ -189,6 +194,14 @@ fun main() = runBlocking {
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview, null).contains("仍有 2 笔输入"))
     check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(thresholdMetAfterSigning = 2u), null).contains("已凑齐所需的 2 个签名"))
 
+    check(signingProgressText(3u, 12u) == "本机已验签 3 / 12 条")
+    check(multisigThresholdText(sampleReview.copy(thresholdMetAfterSigning = 1u), false) ==
+        "本机签完后，预计 1 / 2 笔输入达到多签门限")
+    check(multisigThresholdText(sampleReview.copy(thresholdMetAfterSigning = 1u), true) ==
+        "1 / 2 笔输入已达到多签门限")
+    check(org.oms.signer.ui.transaction.signedQrSummaryText(sampleReview.copy(multisigThreshold = null), singleOneProgress)
+        .contains("核对其余输入的签名状态"))
+
     // Cancel signing tap -> immediately re-confirm same tx -> late callback from first attempt must not advance second.
     run {
         var cancelExits = 0
@@ -229,10 +242,36 @@ fun main() = runBlocking {
         check(lateCalls == 0 && lateCloses == 2)
         check(cancelHost.state.value.page == HostPage.CARD_REAUTHORIZE && cancelHost.state.value.cardSession.waitingForTap)
         check(cancelHost.state.value.cardSession.attemptToken == secondToken)
-        check(cancelHost.takePendingCardPin() != null) { "late callback from first signing attempt consumed second PIN" }
-        check(cancelHost.state.value.transaction.signedPsbt == null)
-        cancelHost.endSession()
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val delayed = object : org.oms.signer.bindings.CardChannel {
+            override fun transmit(apdu: ByteArray): ByteArray {
+                entered.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                return byteArrayOf(0x90.toByte(), 0x00)
+            }
+            override fun isConnected() = true
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() = Unit
+        }
+        val observer = cancelHost.transactionObserver(review, cancelHost.generation)
+        cancelHost.authorizeCardIdentity(delayed, secondToken)
+        try {
+            withTimeout(5000) { while (entered.count > 0) delay(1) }
+            check(cancelHost.state.value.page == HostPage.SIGNING && cancelHost.state.value.busy)
+            cancelHost.showSigningAbandon()
+            check(cancelHost.state.value.transaction.confirmSigningAbandon)
+            cancelHost.confirmSigningAbandon()
+            check(cancelHost.state.value.page == HostPage.ENDED)
+            observer.onProgress(SignProgress(review.sessionId, review.transactionId, 1u, 1u))
+        } finally {
+            release.countDown()
+        }
         withTimeout(10000) { while (cancelExits == 0) delay(1) }
+        check(cancelHost.state.value.transaction.signedPsbt == null &&
+            cancelHost.state.value.transaction.signProgress == null &&
+            !cancelHost.state.value.transaction.confirmSigningAbandon)
+
     }
     println("PASS: card-profile review & reauthorization gating across single-sig/multi-input/4-script-types, 3 fountain densities beyond first cycle, cancel/background drains without export")
 }

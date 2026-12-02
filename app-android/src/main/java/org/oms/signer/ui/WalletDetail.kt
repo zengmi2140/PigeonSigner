@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -343,13 +341,20 @@ internal fun WalletDetail(
                         )
                     }
                 }
-                DetailPage.ADDRESS_SCAN, DetailPage.POLICY_SCAN -> Page(spacing = 6.dp, foot = {
-                    if (!permission.granted) Primary(
-                        if (permission.blocked) "打开应用设置" else "允许使用相机",
-                        onClick = if (permission.blocked) openSettings else requestCamera,
-                    )
-                    if (shouldShowScannerRestart(scanProgress, scanError)) Ghost("重新扫描") { startScan(page) }
-                }) {
+                DetailPage.ADDRESS_SCAN, DetailPage.POLICY_SCAN -> Page(
+                    spacing = 6.dp,
+                    centerBody = !permission.granted || scanError != null,
+                    foot = {
+                        if (!permission.granted) Primary(
+                            if (permission.blocked) "打开应用设置" else "允许使用相机",
+                            onClick = if (permission.blocked) openSettings else requestCamera,
+                        ) else if (scanError != null) {
+                            Primary("重新扫描") { startScan(page) }
+                        } else if (shouldShowScannerRestart(scanProgress, scanError)) {
+                            Ghost("重新扫描") { startScan(page) }
+                        }
+                    },
+                ) {
                     val scanPage = page
                     ScannerViewport(
                         permissionGranted = permission.granted,
@@ -364,8 +369,7 @@ internal fun WalletDetail(
                     ) {
                         QrScanPreview(
                             Modifier.fillMaxWidth()
-                                .height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
-                                .clip(RoundedCornerShape(8.dp)),
+                                .height(minOf(244.dp, LocalViewport.current - 120.dp).coerceAtLeast(160.dp)),
                             if (scanPage == DetailPage.ADDRESS_SCAN) CameraScanMode.ADDRESS else CameraScanMode.POLICY,
                             scanRevision,
                             onPublic = { result ->

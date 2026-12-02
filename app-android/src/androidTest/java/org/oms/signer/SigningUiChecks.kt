@@ -12,7 +12,7 @@ import org.oms.signer.qr.cborBytes
 import org.oms.signer.session.HostPage
 
 /** Public fixture transport is machine acceptance; screen-to-camera return remains 3.15. */
-fun checkSigningUi(test: Instrumentation, multi: Boolean) {
+fun checkSigningUi(test: Instrumentation, multi: Boolean, scanPermissions: Boolean = false) {
     val ui=UiActions(test)
     val name=if(multi) "multi" else "review"
     val activity=openCardProfileWallet(test)
@@ -21,20 +21,72 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     val payload=ByteArray(source.available())
     try{java.io.DataInputStream(source).readFully(payload)}finally{source.close()}
     var previousId=0L
+    var needsScroll = false
     repeat(2) { round ->
         test.runOnMainSync{host.showPsbtScanner()}
+        if (scanPermissions && round == 0) checkSigningScannerPermissions(test, activity, ui)
         if(UiSnapshots.enabled) {ui.await{host.state.value.page==HostPage.PSBT_SCAN};UiSnapshots.capture(test,"22-transaction-scan")}
         test.runOnMainSync{host.publicScanResult(PublicScanResult.Psbt(payload))}
         ui.await{!host.state.value.busy && host.state.value.page==HostPage.REVIEW}
         val review=checkNotNull(host.state.value.transaction.review)
         check(review.transactionId.toLong()>previousId);previousId=review.transactionId.toLong()
+        val locked = !ui.seek("滑动确认交易").isEnabled
+        if (round == 0) needsScroll = locked
+        else check(!needsScroll || locked) { "the new transaction inherited review approval" }
         ui.scrollToBottom()
-        ui.click("确认并签名");ui.await{host.state.value.page==HostPage.CARD_REAUTHORIZE && !host.state.value.busy}
+        ui.dragReviewSlider();ui.await{host.state.value.page==HostPage.CARD_REAUTHORIZE && !host.state.value.busy}
         if (UiSnapshots.enabled && round == 0) {
-            val dummyProgress = SignProgress(review.sessionId, review.transactionId, 1u, 2u)
-            val value = host.state.value.copy(transaction = host.state.value.transaction.copy(signProgress = dummyProgress))
-            UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNING), "26-signing-public-state-fixture")
-            UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, transaction = value.transaction.copy(signReason = "卡片连接中断。")), "28-interrupted-public-state-fixture")
+            val active = host.state.value
+            val dummyProgress = SignProgress(review.sessionId, review.transactionId, 3u, 12u)
+            val value = active.copy(transaction = active.transaction.copy(signProgress = dummyProgress))
+            UiSnapshots.state(test, activity, value.copy(page = HostPage.SIGNING), "26-signing-over-eight") {
+                ui.seek("本机已验签 3 / 12 条")
+                ui.click("返回")
+                ui.seek("放弃这笔未签完的交易？")
+                UiSnapshots.capture(test, "27-signing-abandon-sheet")
+                ui.click("继续签名")
+                ui.await { !host.state.value.transaction.confirmSigningAbandon &&
+                    ui.find(test.uiAutomation.rootInActiveWindow, "放弃这笔未签完的交易？") == null }
+                check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                ui.seek("放弃这笔未签完的交易？")
+                check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+                ui.await { !host.state.value.transaction.confirmSigningAbandon &&
+                    ui.find(test.uiAutomation.rootInActiveWindow, "放弃这笔未签完的交易？") == null }
+            }
+            val paused = value.transaction.copy(
+                signProgress = SignProgress(review.sessionId, review.transactionId, 1u, 3u),
+                signReason = "Disconnected",
+            )
+            UiSnapshots.state(test, activity, value.copy(page = HostPage.INTERRUPTED, transaction = paused), "28-interrupted") {
+                ui.seek("本机已验签 1 / 3 条")
+                ui.click("放弃交易")
+                ui.seek("放弃这笔未签完的交易？")
+                ui.click("继续签名")
+                check(host.state.value.page == HostPage.INTERRUPTED && !host.state.value.transaction.confirmSigningAbandon)
+            }
+            UiSnapshots.state(
+                test, activity,
+                value.copy(page = HostPage.SIGNED_QR, transaction = value.transaction.copy(
+                    signedPsbt = payload,
+                    signProgress = SignProgress(review.sessionId, review.transactionId, review.inputCount, review.inputCount),
+                )),
+                "29-signed-export-layout-fixture",
+            ) {
+                ui.seek("签名交易二维码")
+                val qrBounds = ui.onScreen("签名交易二维码")
+                val metrics = test.targetContext.resources.displayMetrics
+                if (metrics.widthPixels / metrics.density >= 312 && metrics.heightPixels / metrics.density >= 600) {
+                    check(qrBounds.width() >= (232 * metrics.density).toInt() - 1) { "QR frame did not reach 232 dp" }
+                }
+                UiSnapshots.capture(test, "29-signed-export")
+                ui.seek("已扫码，返回钱包")
+                ui.seek("已扫码，清空并离开")
+                ui.click("调节二维码密度与速度")
+                ui.seek("单帧密度")
+                ui.seek("切换速度")
+                ui.click("低")
+                ui.click("慢")
+            }
         }
         if(round==0) {
             for(density in intArrayOf(10,30,120)) {
@@ -73,4 +125,57 @@ fun checkSigningUi(test: Instrumentation, multi: Boolean) {
     ui.await{host.state.value.endConfirmation}
     ui.click("清空并退出")
     SystemClock.sleep(15000);error("signing process survived shutdown")
+}
+
+
+private fun checkSigningScannerPermissions(test: Instrumentation, activity: MainActivity, ui: UiActions) {
+    val host = activity.session
+    fun hasFocus() = activity.hasWindowFocus() && host.state.value.foreground && host.state.value.page == HostPage.PSBT_SCAN
+    ui.seek("需要相机权限")
+    repeat(2) {
+        ui.click("允许使用相机")
+        denyCameraPermissionDialog(test, ui)
+        ui.await(::hasFocus)
+    }
+    ui.click("打开应用设置")
+    ui.await {
+        !activity.hasWindowFocus() &&
+            test.uiAutomation.rootInActiveWindow?.packageName?.toString() == "com.android.settings"
+    }
+    val packageName = test.targetContext.packageName
+    val grant = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        test.uiAutomation.executeShellCommand("pm grant $packageName android.permission.CAMERA"),
+    )
+    try { while (grant.read() != -1) Unit } finally { grant.close() }
+    check(test.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK))
+    ui.await(::hasFocus)
+    ui.seek("对准观察钱包的交易二维码，支持 UR 和 BBQr。")
+    val crossNetwork = "这是比特币主网数据，当前处于 Signet 测试网模式。"
+    test.runOnMainSync { host.scanFailed(crossNetwork) }
+    ui.seek("二维码无法导入")
+    ui.seek(crossNetwork)
+    ui.click("重新扫描")
+    ui.await { host.state.value.scanError == null && host.state.value.page == HostPage.PSBT_SCAN }
+    test.sendStatus(1, Bundle().apply {
+        putString("scan_permissions", "PASS: permanent denial opens application settings; camera reopens; scan error retries")
+    })
+}
+
+private fun denyCameraPermissionDialog(test: Instrumentation, ui: UiActions) {
+    fun deny(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+        if(node == null)return null
+        when(node.viewIdResourceName) {
+            "com.android.permissioncontroller:id/permission_deny_button",
+            "com.google.android.permissioncontroller:id/permission_deny_button",
+            "com.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button",
+            "com.google.android.permissioncontroller:id/permission_deny_and_dont_ask_again_button" -> return node
+        }
+        for(i in 0 until node.childCount)deny(node.getChild(i))?.let { return it }
+        return null
+    }
+    test.uiAutomation.serviceInfo = test.uiAutomation.serviceInfo.apply {
+        flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+    }
+    ui.await { deny(test.uiAutomation.rootInActiveWindow) != null }
+    check(checkNotNull(deny(test.uiAutomation.rootInActiveWindow)).performAction(AccessibilityNodeInfo.ACTION_CLICK))
 }

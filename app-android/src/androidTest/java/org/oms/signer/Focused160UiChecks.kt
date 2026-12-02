@@ -1,10 +1,8 @@
 package org.oms.signer
 
 import android.app.Instrumentation
-import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.MotionEvent
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
@@ -109,26 +107,38 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         }
         ui.await { host.state.value.page == HostPage.REVIEW && !host.state.value.busy }
         ui.seek("审核交易")
-        check(ui.find(test.uiAutomation.rootInActiveWindow, "确认并签名") == null) {
-            "the long review was confirmable before scrolling"
+        UiSnapshots.capture(test, "160-review-at-entry")
+        val lockedSlider = ui.seek("滑动确认交易")
+        check(!lockedSlider.isEnabled) {
+            "long review slider state: ${lockedSlider.stateDescription}; scroll hint visible: " +
+                (ui.find(test.uiAutomation.rootInActiveWindow, "向下滚动查看完整内容后确认") != null)
         }
+        ui.dragReviewSlider()
+        check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
         ui.scrollToBottom()
-        val bounds = ui.onScreen("确认并签名")
         UiSnapshots.capture(test, "160-review-before-slide")
-        dragReviewSlider(test, bounds, 0.45f)
-        SystemClock.sleep(400)
-        check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed) {
-            "a partial slide confirmed the transaction"
+        for (fraction in listOf(0f, 0.45f, 0.85f)) {
+            ui.dragReviewSlider(fraction)
+            SystemClock.sleep(250)
+            check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed) {
+                "tap or a partial slide confirmed the transaction: $fraction"
+            }
         }
         UiSnapshots.capture(test, "160-review-after-partial-slide")
-        dragReviewSlider(test, bounds, 0.98f)
+        ui.dragReviewSlider()
         ui.await { host.state.value.page == HostPage.CARD_REAUTHORIZE && !host.state.value.busy }
         UiSnapshots.capture(test, "160-review-after-confirmation")
         profileActivity
     }
     val host = activity.session
 
-    ui.click("退出本次使用")
+    if (scenario == "review") {
+        ui.click("返回")
+        ui.await { host.state.value.page == HostPage.REVIEW && !host.state.value.busy }
+        ui.click("放弃交易")
+        ui.await { host.state.value.page == HostPage.WALLET && !host.state.value.busy }
+        ui.click("返回")
+    } else ui.click("退出本次使用")
     ui.await { host.state.value.endConfirmation }
     val summary = "PASS: focused 160 $scenario UI"
     test.sendStatus(1, Bundle().apply { putString("focused_ui_checks", summary) })
@@ -136,23 +146,4 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
     ui.click(org.oms.signer.session.sessionExitCopy(host.state.value).confirmLabel)
     SystemClock.sleep(15_000)
     error("focused UI session survived termination")
-}
-
-private fun dragReviewSlider(test: Instrumentation, bounds: Rect, fraction: Float) {
-    val density = test.targetContext.resources.displayMetrics.density
-    val startX = bounds.left + 28f * density
-    val endX = startX + (bounds.width() - 56f * density) * fraction
-    val y = bounds.centerY().toFloat()
-    val downTime = SystemClock.uptimeMillis()
-    fun send(action: Int, x: Float) {
-        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
-        try { check(test.uiAutomation.injectInputEvent(event, true)) }
-        finally { event.recycle() }
-    }
-    send(MotionEvent.ACTION_DOWN, startX)
-    repeat(12) { index ->
-        SystemClock.sleep(16)
-        send(MotionEvent.ACTION_MOVE, startX + (endX - startX) * (index + 1) / 12f)
-    }
-    send(MotionEvent.ACTION_UP, endX)
 }

@@ -2,128 +2,122 @@ package org.oms.signer.ui.transaction
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.oms.signer.bindings.ReviewSnapshot
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.ui.AppText
 import org.oms.signer.ui.BigMark
+import org.oms.signer.ui.CardTapPlacement
 import org.oms.signer.ui.DangerPrimary
-import org.oms.signer.ui.Ghost
-import org.oms.signer.ui.HintCard
-import org.oms.signer.ui.HintKind
 import org.oms.signer.ui.Ink
 import org.oms.signer.ui.Mark
-import org.oms.signer.ui.Mid
 import org.oms.signer.ui.Page
 import org.oms.signer.ui.PhaseSteps
 import org.oms.signer.ui.Primary
 import org.oms.signer.ui.Progress
 import org.oms.signer.ui.Quiet
-import org.oms.signer.ui.RoundIllustration
 import org.oms.signer.ui.Sheet
 import org.oms.signer.ui.Sub
-import org.oms.signer.ui.SubtleCard
 import org.oms.signer.ui.SuccessFg
+import org.oms.signer.ui.TapWaiting
 import org.oms.signer.ui.Tiny
 import org.oms.signer.ui.Title
 import org.oms.signer.ui.rememberAppHaptics
 
+internal fun signingProgressText(completed: UInt, total: UInt) = "本机已验签 $completed / $total 条"
+
+internal fun multisigThresholdText(review: ReviewSnapshot?, signingComplete: Boolean): String? =
+    review?.takeIf { it.multisigThreshold != null }?.let {
+        val count = "${it.thresholdMetAfterSigning} / ${it.inputCount} 笔输入"
+        if (signingComplete) "${count}已达到多签门限"
+        else "本机签完后，预计 ${count}达到多签门限"
+    }
+
 @Composable fun SigningScreen(state: HostState, session: SessionController) {
     val interrupted = state.page == HostPage.INTERRUPTED
     val progress = state.transaction.signProgress
+    val review = state.transaction.review
+    val total = progress?.total ?: review?.signedInputs?.size?.toUInt() ?: 0u
+    val completed = progress?.completed ?: 0u
+    val confirmAbandon = state.transaction.confirmSigningAbandon && state.foreground && state.connectivity.offline
     val haptics = rememberAppHaptics()
-    var confirmAbandon by remember(interrupted, state.transaction.review?.transactionId) { mutableStateOf(false) }
 
-    LaunchedEffect(interrupted, progress?.completed, progress?.total) {
-        if (!interrupted && progress != null && progress.total > 0u && progress.completed >= progress.total) {
-            haptics.success()
-        }
+    LaunchedEffect(interrupted, completed, total) {
+        if (!interrupted && total > 0u && completed >= total) haptics.success()
     }
 
     Box(Modifier.fillMaxSize()) {
-        Page(centerBody = true, foot = {
-            if (interrupted) state.transaction.review?.let { review ->
-                Primary("继续签名", enabled = !state.busy) { session.resumeSigning(review.sessionId, review.transactionId) }
-                Ghost("放弃这笔未签完的交易", enabled = !state.busy) { confirmAbandon = true }
-            }
-        }) {
+        Page(
+            modifier = if (confirmAbandon) Modifier.clearAndSetSemantics {} else Modifier,
+            centerBody = true,
+            foot = {
+                if (interrupted && review != null) {
+                    Primary("继续签名", enabled = !state.busy) { session.resumeSigning(review.sessionId, review.transactionId) }
+                    Quiet("放弃交易", enabled = !state.busy, onClick = session::showSigningAbandon)
+                }
+            },
+        ) {
             if (interrupted) {
                 BigMark(Mark.PAUSE)
-                Title("签名已暂停，你的资金没有受到影响", center = true)
-                Spacer(Modifier.height(4.dp))
-                Sub("卡片移开太快或连接中断，已完成的签名进度已安全保留。请贴回同一张卡，从断点继续。", center = true)
-                Spacer(Modifier.height(10.dp))
-                SubtleCard {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("已签名进度", style = AppText.Secondary, color = Mid)
-                        Text(
-                            if (progress == null) "等待核对" else "${progress.completed} / ${progress.total}",
-                            style = AppText.BodyStrong,
-                            color = Ink,
-                        )
-                    }
+                Title("签名已暂停", center = true)
+                val reason = when (state.transaction.signReason) {
+                    "Disconnected" -> "卡片连接中断。"
+                    "Timeout" -> "与卡片通信超时。"
+                    "AuthorizationRequired" -> "需要重新授权卡片。"
+                    else -> ""
                 }
-                state.transaction.signReason?.let {
-                    Spacer(Modifier.height(8.dp))
-                    HintCard(it, kind = HintKind.WARNING)
-                }
-                Spacer(Modifier.height(6.dp))
-                Tiny("点击下方按钮重新贴卡，只会继续签署未完成的条目。", center = true)
+                Sub("${reason}已完成的签名仍保留。贴回同一张卡可从断点继续。", center = true)
             } else {
-                RoundIllustration("▣")
-                Title("请保持卡片稳稳贴在手机背面", center = true)
-                Spacer(Modifier.height(4.dp))
-                Sub("不要移动卡片，直到签名全部完成。", center = true)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    if (progress != null) "已完成 ${progress.completed} / ${progress.total} 条签名" else "正在核对钱包账户并安全生成签名…",
-                    Modifier.fillMaxWidth(),
-                    style = AppText.BodyStrong,
-                    color = Ink,
-                    textAlign = TextAlign.Center,
+                TapWaiting(
+                    message = "",
+                    title = "正在签名，请勿移开卡片",
+                    instruction = "将卡片贴在手机背面感应区，完成前请勿移开。",
+                    placement = CardTapPlacement.ATTACHED,
+                    animate = state.foreground && !confirmAbandon,
                 )
-                Tiny("请稍候，完成后将出示已签交易二维码。", center = true)
-                Spacer(Modifier.height(8.dp))
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (progress != null && progress.total in 1u..8u) {
-                        PhaseSteps(progress.completed.toInt(), progress.total.toInt())
+                Sub("每条签名经本机独立核验后写入交易。", center = true)
+            }
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (total > 0u) {
+                    Text(signingProgressText(completed, total), style = AppText.BodyStrong, color = Ink, textAlign = TextAlign.Center)
+                    if (total <= 8u) {
+                        PhaseSteps(completed.toInt(), total.toInt())
                     } else {
-                        Box(Modifier.width(120.dp)) {
-                            Progress(
-                                if (progress == null || progress.total == 0u) 0f else progress.completed.toFloat() / progress.total.toFloat(),
-                                color = SuccessFg,
-                            )
+                        Box(Modifier.width(160.dp)) {
+                            Progress(completed.toFloat() / total.toFloat(), color = SuccessFg)
                         }
                     }
                 }
+                multisigThresholdText(review, signingComplete = false)?.let { Tiny(it, center = true) }
             }
         }
-        if (confirmAbandon && interrupted && state.foreground) {
-            Sheet(onDismiss = { confirmAbandon = false }) {
-                Title("放弃这笔未签完的交易？")
-                Sub("将丢弃当前交易审核与已生成的部分签名，不会改变卡片内的钱包。")
-                DangerPrimary("放弃并返回", enabled = !state.busy) {
-                    confirmAbandon = false
-                    session.abandonInterruptedTransaction()
-                }
-                Quiet("继续签名", onClick = { confirmAbandon = false })
+        if (confirmAbandon) {
+            Sheet(onDismiss = session::keepSigning) {
+                Title("放弃这笔未签完的交易？", center = true)
+                Sub(
+                    if (interrupted) "将丢弃当前交易审核与已生成的部分签名。"
+                    else "将结束本次会话，清除当前交易审核与已生成的部分签名。",
+                    center = true,
+                )
+                DangerPrimary("放弃交易", onClick = session::confirmSigningAbandon)
+                Quiet("继续签名", onClick = session::keepSigning)
             }
         }
     }

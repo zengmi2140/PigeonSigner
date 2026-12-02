@@ -286,7 +286,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
             it.copy(
                 page = HostPage.SIGNING,
                 cardSession = it.cardSession.copy(waitingForTap = false),
-                transaction = it.transaction.copy(signProgress = null, signReason = null, signedPsbt = null),
+                transaction = it.transaction.copy(confirmSigningAbandon = false, signReason = null, signedPsbt = null),
                 error = null,
             )
         }
@@ -310,6 +310,7 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                             transaction = it.transaction.copy(
                                 review = null,
                                 reviewConfirmed = false,
+                                confirmSigningAbandon = false,
                                 rejection = RejectionView("signing_rejected",
                                     if (failure is SessionException.CardWalletMismatch)
                                         hostErrorMessage(HostError.CARD_WALLET_MISMATCH, cardModel)
@@ -325,17 +326,21 @@ internal fun SessionController.authorizeCardIdentityImpl(channel: CardChannel, a
                 } else {
                     val rem = inlineRemainingPinTries(failure)
                     val savedWrongCard = state.value.savedProfile && failure is SessionException.InvalidCardIdentity
-                    updateCardSession(page = HostPage.CARD_REAUTHORIZE) {
+                    update {
                         it.copy(
-                            waitingForTap = false,
-                            sessionPin = sessionPin,
-                            remainingPinTries = rem,
-                            wrongCardRetry = savedWrongCard,
-                            message = when {
-                                savedWrongCard || rem != null -> null
-                                sessionPin -> "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
-                                else -> "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
-                            },
+                            page = HostPage.CARD_REAUTHORIZE,
+                            transaction = it.transaction.copy(confirmSigningAbandon = false),
+                            cardSession = it.cardSession.copy(
+                                waitingForTap = false,
+                                sessionPin = sessionPin,
+                                remainingPinTries = rem,
+                                wrongCardRetry = savedWrongCard,
+                                message = when {
+                                    savedWrongCard || rem != null -> null
+                                    sessionPin -> "本次授权或签名未完成。请核对卡片后重新贴卡；仅当前中断交易仍保留已验证的 PIN。"
+                                    else -> "本次授权或签名未完成。请核对卡片后重新输入 PIN。"
+                                },
+                            ),
                         )
                     }
                 }

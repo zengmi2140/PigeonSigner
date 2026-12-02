@@ -332,9 +332,10 @@ private fun openCardInitPin(test: Instrumentation): MainActivity {
     check(prompt.bottom < pinDots.top && pinProgress.bottom <= prompt.top)
     check(kotlin.math.abs(prompt.centerX() - pinDots.centerX()) <= 2) { "PIN prompt and dots must share a centerline" }
     UiSnapshots.capture(test, "12b-new-pin")
-    android.os.ParcelFileDescriptor.AutoCloseInputStream(
+    val tapResult = android.os.ParcelFileDescriptor.AutoCloseInputStream(
         test.uiAutomation.executeShellCommand("input tap ${pinKey.centerX()} ${pinKey.centerY()}"),
-    ).use { it.readBytes() }
+    )
+    try { while (tapResult.read() != -1) Unit } finally { tapResult.close() }
     ui.seek("PIN 长度 1 位")
     for (digit in 2..4) ui.click("数字键 $digit")
     ui.click("下一步")

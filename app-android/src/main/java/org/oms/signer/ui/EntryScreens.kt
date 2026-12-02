@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -302,21 +301,22 @@ private fun CardFamilyChoice(
 ) {
     val address = state.page == HostPage.ADDRESS_SCAN
     val policy = state.page == HostPage.POLICY_SCAN
-    Page(spacing = 6.dp, foot = {
+    Page(spacing = 6.dp, centerBody = !permission.granted || state.scanError != null, foot = {
         if (!permission.granted) {
             Primary(
                 if (permission.blocked) "打开应用设置" else "允许使用相机",
                 onClick = if (permission.blocked) openSettings else requestCamera,
             )
-        }
-        if (state.scanPercent > 0 || state.scanError != null) {
+        } else if (state.scanError != null) {
+            Primary("重新扫描", onClick = session::restartScanner)
+        } else if (shouldShowScannerRestart(state.scanPercent, state.scanError)) {
             Ghost("重新扫描", onClick = session::restartScanner)
         }
     }) {
         val prompt = when {
-            address -> "将桌面钱包的地址放入取景框内。"
-            policy -> "请扫描描述文件、BSMS 或 UR 动态配置码。"
-            else -> "将电脑上的二维码放入取景框内。"
+            address -> "对准比特币地址二维码。"
+            policy -> "扫描 BSMS、UR 配置码或带校验和的多签配置。"
+            else -> "对准观察钱包的交易二维码，支持 UR 和 BBQr。"
         }
         val secondaryHints = buildList {
             if (!address && !policy) {
@@ -336,8 +336,7 @@ private fun CardFamilyChoice(
             showProgress = !address,
         ) {
             QrScanPreview(
-                Modifier.fillMaxWidth().height(minOf(260.dp, LocalViewport.current - 240.dp).coerceAtLeast(180.dp))
-                    .clip(RoundedCornerShape(8.dp)),
+                Modifier.fillMaxWidth().height(minOf(244.dp, LocalViewport.current - 120.dp).coerceAtLeast(160.dp)),
                 if (policy) CameraScanMode.POLICY else if (address) CameraScanMode.ADDRESS else CameraScanMode.PSBT,
                 state.scanRevision,
                 session::publicScanResult,

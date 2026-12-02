@@ -58,7 +58,7 @@ fun checkMultisigUi(test: Instrumentation) {
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.REVIEW }
     ui.seek("多签钱包策略已验证")
     ui.scrollToBottom()
-    ui.click("确认并签名")
+    ui.dragReviewSlider()
     ui.await { !host.state.value.busy && host.state.value.page == HostPage.CARD_REAUTHORIZE }
     val summary = "PASS: multisig account, policy confirmation, address, review and card tap confirmation"
     test.sendStatus(1, Bundle().apply {

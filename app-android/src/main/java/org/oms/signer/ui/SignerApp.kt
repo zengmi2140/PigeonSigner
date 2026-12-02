@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -78,7 +77,7 @@ private val backPages = setOf(
     HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE, HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE,
     HostPage.CARD_RESET, HostPage.PSBT_SCAN, HostPage.ADDRESS_SCAN, HostPage.POLICY_SCAN,
     HostPage.ADDRESS, HostPage.ADDRESS_RESULT, HostPage.ACCOUNT_QR, HostPage.POLICY_REVIEW, HostPage.ADDRESS_DETAIL,
-    HostPage.REJECTED, HostPage.ACCOUNT,
+    HostPage.REVIEW, HostPage.REJECTED, HostPage.ACCOUNT, HostPage.SIGNING, HostPage.INTERRUPTED, HostPage.SIGNED_QR,
 )
 private val initBackStages = setOf(
     CardInitStage.SOURCE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
@@ -193,18 +192,6 @@ internal fun SignerApp(
             settingsDirectReturnHome = false
         }
     }
-    var lastReviewTxId by remember { mutableStateOf<ULong?>(null) }
-    var lastReviewScroll by remember { mutableStateOf(0) }
-    var previousPage by remember { mutableStateOf<HostPage?>(null) }
-    LaunchedEffect(state.page, state.transaction.review?.transactionId) {
-        if (state.page == HostPage.REVIEW && state.transaction.review != null) {
-            lastReviewTxId = state.transaction.review.transactionId
-            snapshotFlow { pageScroll.value }.collect {
-                lastReviewScroll = it
-            }
-        }
-    }
-
     val nfcState by nfcReader.state.collectAsStateWithLifecycle()
     val haptics = rememberAppHaptics()
     var previousNfcStatus by remember { mutableStateOf(nfcState.status) }
@@ -318,19 +305,7 @@ internal fun SignerApp(
     }
 
     LaunchedEffect(state.page, state.error, state.addressBook.page, state.addressBook.chain, initView?.stage, initView?.position) {
-        val returningFromDetail = state.page == HostPage.REVIEW && previousPage == HostPage.ADDRESS_DETAIL &&
-            state.transaction.review?.transactionId == lastReviewTxId
-        if (state.page == HostPage.ADDRESS_DETAIL) {
-            // The full-address panel covers the same review; keep its scroll and confirmation gate.
-        } else if (returningFromDetail) {
-            pageScroll.scrollTo(lastReviewScroll)
-        } else {
-            pageScroll.scrollTo(0)
-            if (state.page == HostPage.REVIEW && state.transaction.review?.transactionId != lastReviewTxId) {
-                lastReviewScroll = 0
-            }
-        }
-        previousPage = state.page
+        pageScroll.scrollTo(0)
     }
 
     val publicHandoff = sessionWaiting && startSession != null && state.page in setOf(HostPage.HOME, HostPage.CARD_ACTIONS)
@@ -355,8 +330,10 @@ internal fun SignerApp(
         state.page == HostPage.HOME && it.stage != WalletProfileStage.Open
     }
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
-    val hideSavedProfileEnd = state.savedProfile && state.page in setOf(
-        HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
+    val signingPage = state.page == HostPage.SIGNING || state.page == HostPage.INTERRUPTED
+    val hideEnd = signingPage || state.page in setOf(
+        HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.PSBT_SCAN,
+        HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
     )
     val useWalletBack = state.page == HostPage.WALLET && !state.enrollingWallet || state.page in setOf(
         HostPage.ACCOUNT_QR, HostPage.POLICY_SCAN, HostPage.POLICY_REVIEW,
@@ -390,6 +367,7 @@ internal fun SignerApp(
                     TopBar(
                         title = if (paused || gated || state.error != null) null else settingsPage?.title ?: if (activeChrome != null) activeChrome.title else barTitle(state, session.selectedCardModel),
                         showBack = !paused && !gated && state.error == null && !state.endConfirmation &&
+                            !state.transaction.confirmSigningAbandon &&
                             (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
                                 state.page in backPages ||
                                     (state.page == HostPage.WALLET && !state.enrollingWallet) ||
@@ -398,9 +376,9 @@ internal fun SignerApp(
                         connectivity = state.connectivity,
                         home = activeChrome?.walletHome == true && pendingEnrollment == null && !paused && state.error == null,
                         viewToggle = activeChrome?.viewToggle,
-                        showEnd = inSession && !paused && !state.endConfirmation && !hideSavedProfileEnd && !useWalletBack,
+                        showEnd = inSession && !paused && !state.endConfirmation && !hideEnd && !useWalletBack,
                         endLabel = exitCopy.topBarLabel,
-                        busy = state.busy,
+                        busy = state.busy && !signingPage,
                         onBack = {
                             when {
                                 settingsPage != null -> returnFromSettings()

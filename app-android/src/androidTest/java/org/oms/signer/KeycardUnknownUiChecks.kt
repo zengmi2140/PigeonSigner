@@ -28,7 +28,7 @@ internal fun keycardUnknownSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     ui.seek("贴卡识别")
-    ui.seek("把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。")
+    ui.seek("把卡片贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。")
     check(ui.find(test.uiAutomation.rootInActiveWindow, "数字键 1") == null)
     check(ui.find(test.uiAutomation.rootInActiveWindow, "继续选择账户") == null)
     // The live page is waiting for a tap; the disclosure state is the one shown after it.

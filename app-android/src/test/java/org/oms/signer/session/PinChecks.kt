@@ -20,6 +20,23 @@ fun main() {
     check(pinDotRows(16) == listOf(8, 8))
     check(pinDotRows(0, fixedSlots = 12) == listOf(6, 6))
 
+    check(pinDotRows(3) == listOf(6))
+    check(pinDotRows(5) == listOf(6))
+    pinInputBufferFor(CardModel.KEYCARD4).use { keycard ->
+        repeat(5) { check(keycard.appendDigit(it)) }
+        check(keycard.takeValidatedBytes() == null && keycard.length == 5)
+        check(keycard.appendDigit(5) && !keycard.appendDigit(6))
+        val pin = checkNotNull(keycard.takeValidatedBytes())
+        check(pin.size == 6 && keycard.length == 0)
+        pin.fill(0)
+    }
+    pinInputBufferFor(CardModel.SATOCHIP_V0_16).use { satochip ->
+        repeat(11) { check(satochip.appendDigit(it % 10)) }
+        check(pinDotRows(satochip.length) == listOf(6, 5))
+        check(satochip.backspace() && pinDotRows(satochip.length) == listOf(10))
+        check(pinStorage(satochip)[10] == 0.toByte())
+    }
+
     // The keypad takes its bounds from Rust for every model; Satochip stays 4–16 digits.
     for (model in CardModel.entries) {
         val rules = cardModelInfo(model)

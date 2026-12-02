@@ -33,10 +33,6 @@ private fun countThreadsNamed(snapshot: Map<Thread, Array<StackTraceElement>>, n
 
 /** Platform lifecycle uses real Activity recreation and system events; no seed screenshots. */
 fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) {
-    if(operation == "permissions") {
-        checkPermissionSession(test)
-        return
-    }
     if(operation == "entry") {
         checkEmptyEntryLifecycle(test)
         return
@@ -152,7 +148,13 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         val input=android.os.ParcelFileDescriptor.AutoCloseInputStream(test.uiAutomation.executeShellCommand(command))
         try{while(input.read()!=-1)Unit}finally{input.close()}
     }
-    if(operation=="sign-cancel" || operation=="sign-background") {
+    if (operation == "permissions") {
+        check(phase == 0 && host.state.value.page == HostPage.CARD_INIT &&
+            host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS)
+        test.sendStatus(1, Bundle().apply { putString("lifecycle_checks", "PASS: card backup entry blocks external UI") })
+        ready()
+        test.runOnMainSync { check(!host.prepareExternalUi()) }
+    } else if(operation=="sign-cancel" || operation=="sign-background") {
         check(phase==3)
         val review=checkNotNull(host.state.value.transaction.review)
         ready()
@@ -195,7 +197,7 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         check(operation=="retain")
         fun verifyPublicQr() {
             check(host.state.value.page==HostPage.SIGNED_QR)
-            ui.click("电脑扫不出？调节二维码密度与速度")
+            ui.click("调节二维码密度与速度")
             ui.click("暂停播放");ui.seek("继续播放")
             ui.seek("签名交易二维码").performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             test.waitForIdleSync();SystemClock.sleep(300)

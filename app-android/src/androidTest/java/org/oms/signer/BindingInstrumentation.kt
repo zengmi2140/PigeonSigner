@@ -24,6 +24,7 @@ class BindingInstrumentation : HostInstrumentation() {
     private var keycardManageCase = 0
     private var exportArgs: Bundle? = null
     private var signingSuite = false
+    private var signingCameraPermission = false
     private var signingMulti = false
     private var reviewSuite = false
     private var hostSuite = false
@@ -90,6 +91,7 @@ class BindingInstrumentation : HostInstrumentation() {
         if (arguments?.getString("suite") == "keycardmanage") keycardManageCase = Integer.parseInt(arguments.getString("start_case") ?: "0")
         if (arguments?.getString("suite") == "cardexport") exportArgs = arguments
         signingSuite = arguments?.getString("suite") == "signing"
+        signingCameraPermission = arguments?.getString("scan_permissions") == "true"
         signingMulti = arguments?.getString("start_case") == "1"
         reviewSuite = arguments?.getString("suite") == "review"
         accountSuite = arguments?.getString("suite") == "account"
@@ -214,7 +216,7 @@ class BindingInstrumentation : HostInstrumentation() {
             if (signingSuite) {
                 // Card profile review and transaction checks live in :session; the entry opens PROFILE_CARD.
                 if (sessionProcess) {
-                    runInSession(this, SIGNING_STATUS) { checkSigningUi(this, signingMulti) }
+                    runInSession(this, SIGNING_STATUS) { checkSigningUi(this, signingMulti, signingCameraPermission) }
                     return
                 }
                 clearSessionStatus(this, SIGNING_STATUS)
@@ -286,10 +288,6 @@ class BindingInstrumentation : HostInstrumentation() {
                 if (sessionProcess) {
                     checkProductLifecycle(this, lifecyclePhase, lifecycleOperation)
                     return
-                }
-                if (lifecycleOperation == "permissions") {
-                    checkPermissionEntry(this)
-                    holdForSessionDeath(this.targetContext)
                 }
                 val home = startEntryHome(this)
                 when {

@@ -124,8 +124,8 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
         if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) {
             if (state.cardSession.verifyOnly) "核验卡片" else "识别卡片"
-        } else if (state.cardSession.wrongCardRetry) "卡片不匹配"
-        else if (state.cardSession.waitingForTap || state.busy) "卡片授权" else "输入卡片 PIN"
+        } else if (state.cardSession.wrongCardRetry || state.cardSession.waitingForTap || state.busy || state.cardSession.sessionPin) "卡片授权"
+        else "签名授权"
     HostPage.PSBT_SCAN -> "扫描交易"
     HostPage.ADDRESS -> "收款地址"
     HostPage.ADDRESS_SCAN -> "扫描地址"
@@ -136,10 +136,9 @@ internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: Car
     HostPage.ACCOUNT -> if (state.wallet == null) "选择地址类型" else "账户设置"
     HostPage.WALLET -> if (state.enrollingWallet) "确认添加钱包" else "临时钱包"
     HostPage.REVIEW, HostPage.ADDRESS_DETAIL -> "审核交易"
-    HostPage.SIGNING -> "正在签名"
-    HostPage.INTERRUPTED -> "签名已暂停"
-    HostPage.SIGNED_QR -> if (state.transaction.unverifiedMultisigScan || state.transaction.review?.multisigThreshold != null) "本机签名已完成" else "已签交易"
-    HostPage.REJECTED -> "交易未签名"
+    HostPage.SIGNING, HostPage.INTERRUPTED -> "卡片签名"
+    HostPage.SIGNED_QR -> "已签交易"
+    HostPage.REJECTED -> "审核交易"
     HostPage.CARD_INIT -> state.cardInit?.let(::cardInitTitle)
     HostPage.CARD_RESET -> cardResetPageTitle(state.cardReset)
     else -> null

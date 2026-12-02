@@ -340,14 +340,7 @@ internal enum class CardTapPlacement { APPROACH, ATTACHED, AWAY, READY }
                     color = if (listening) AirmailBlue.copy(alpha = pulseAlpha) else Line,
                     shape = AppShape.Inset,
                 ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (listening) "NFC 感应区" else "NFC",
-                color = if (listening) AirmailBlue else TextTertiary,
-                style = AppText.Caption,
-            )
-        }
+        )
         Box(
             Modifier.size(width = 88.dp, height = 56.dp)
                 .graphicsLayer {

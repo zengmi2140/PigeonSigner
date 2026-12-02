@@ -107,7 +107,7 @@ internal fun launchSessionFromHome(home: MainActivity, action: SessionAction, mo
         profile = profile,
         cardStorage = storage,
         canUseCardStorage = { home.safeInitializationReturn() },
-        resetCardStorage = registry::reset,
+        resetCardStorage = { registry.reset() },
         onDeath = {},
     )
     entryHandoff = handoff

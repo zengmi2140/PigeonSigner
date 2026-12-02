@@ -499,6 +499,35 @@ class SessionController(
     fun startSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId, transactionId, false)
     fun resumeSigning(sessionId: ULong, transactionId: ULong) = signTransaction(sessionId, transactionId, true)
     fun abandonInterruptedTransaction() = abandonInterruptedTransactionImpl()
+    fun showSigningAbandon() {
+        checkOwner()
+        val current = state.value
+        if (!closing && current.foreground && current.connectivity.offline && current.error == null &&
+            current.page in setOf(HostPage.SIGNING, HostPage.INTERRUPTED)) {
+            updateTransaction { it.copy(confirmSigningAbandon = true) }
+        }
+    }
+
+    fun keepSigning() {
+        checkOwner()
+        if (!closing) updateTransaction { it.copy(confirmSigningAbandon = false) }
+    }
+
+    fun confirmSigningAbandon() {
+        checkOwner()
+        val current = state.value
+        if (closing || !current.foreground || !current.connectivity.offline ||
+            !current.transaction.confirmSigningAbandon) return
+        when (current.page) {
+            HostPage.SIGNING -> endSession()
+            HostPage.INTERRUPTED -> {
+                keepSigning()
+                abandonInterruptedTransaction()
+            }
+            else -> Unit
+        }
+    }
+
     fun finishTransaction() = finishTransactionImpl()
 
     fun changeAccount(account: UInt, accountType: AccountType = state.value.wallet?.accountType ?: AccountType.P2WPKH) =
@@ -803,7 +832,7 @@ class SessionController(
             it.copy(
                 foreground = false,
                 scanCameraRunning = false,
-                transaction = it.transaction.copy(reviewConfirmed = false),
+                transaction = it.transaction.copy(reviewConfirmed = false, confirmSigningAbandon = false),
             )
         }
         when (tier) {

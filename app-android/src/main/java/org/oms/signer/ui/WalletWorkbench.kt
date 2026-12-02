@@ -107,7 +107,9 @@ private fun WalletProfile.workbenchModeLabel(): String = when {
     else -> multisigSummary() ?: "单签"
 }
 
-private fun WalletProfile.shortAddressType(): String = when (scriptType) {
+private fun WalletProfile.shortAddressType(): String = accountScriptLabel(scriptType)
+
+internal fun accountScriptLabel(scriptType: AccountType): String = when (scriptType) {
     AccountType.P2PKH -> "P2PKH"
     AccountType.P2SH_P2WPKH -> "P2SH-P2WPKH"
     AccountType.P2WPKH -> "P2WPKH"

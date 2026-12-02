@@ -81,34 +81,6 @@ open class HostInstrumentation : Instrumentation() {
                 activity = rotate(activity, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
                 val current = activity
                 runOnMainSync { check(current.session === retained.get()) }
-                val granted = targetContext.checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                if (granted) {
-                    result.putString("camera", "granted")
-                } else {
-                    click("添加钱包")
-                    click("扫码导入多签配置，扫描 BSMS、UR 或带校验和的描述符")
-                    var refusals = 0
-                    for (attempt in 0 until 2) {
-                        if (hasText("打开应用设置")) break
-                        click("允许使用相机")
-                        await { denyButton() != null || hasText("打开应用设置") }
-                        val deny = denyButton()
-                        if (deny != null) {
-                            check(deny.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                            refusals++
-                            await { uiAutomation.rootInActiveWindow?.packageName?.toString() == targetContext.packageName }
-                        }
-                    }
-                    await { hasText("打开应用设置") }
-                    click("打开应用设置")
-                    await { uiAutomation.rootInActiveWindow?.packageName?.toString() != targetContext.packageName }
-                    uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-                    await { hasText("打开应用设置") }
-                    result.putString("camera", "runtime refusals=" + refusals + "; permanent refusal and settings round trip")
-                    check(current.session.state.value.page == HostPage.HOME && current.session.state.value.wallet == null)
-                    result.putString("result", "PASS: permission refusal preserves empty state on on-demand scan page; settings return retains empty state")
-                    finished.set(true); finish(Activity.RESULT_OK, result); return
-                }
             }
             val active = activity
             runOnMainSync { active.session.showCardTools() }
@@ -138,7 +110,7 @@ open class HostInstrumentation : Instrumentation() {
             }
             runOnMainSync { current.session.backFromCardActions() }
             await { current.session.state.value.page == HostPage.HOME }
-            result.putString("result", "PASS: host navigation, secure window, permissions, retained ViewModel and card-tools return")
+            result.putString("result", "PASS: host navigation, secure window, retained ViewModel and card-tools return")
             finished.set(true)
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
@@ -203,22 +175,6 @@ open class HostInstrumentation : Instrumentation() {
         if (containsText(node.text, text) || containsText(node.contentDescription, text)) return node
         for (index in 0 until node.childCount) {
             val found = findText(node.getChild(index), text)
-            if (found != null) return found
-        }
-        return null
-    }
-    private fun denyButton(): AccessibilityNodeInfo? {
-        val root = uiAutomation.rootInActiveWindow ?: return null
-        val provider = root.packageName?.toString() ?: return null
-        if (provider != "com.android.permissioncontroller" && provider != "com.google.android.permissioncontroller") return null
-        return findResource(root, "id/permission_deny_button")
-            ?: findResource(root, "id/permission_deny_and_dont_ask_again_button")
-    }
-    private fun findResource(node: AccessibilityNodeInfo, id: String): AccessibilityNodeInfo? {
-        if (node.viewIdResourceName?.let { java.util.regex.Pattern.compile("^[^:]+:" + java.util.regex.Pattern.quote(id) + "$").matcher(it).matches() } == true) return node
-        for (index in 0 until node.childCount) {
-            val child = node.getChild(index) ?: continue
-            val found = findResource(child, id)
             if (found != null) return found
         }
         return null

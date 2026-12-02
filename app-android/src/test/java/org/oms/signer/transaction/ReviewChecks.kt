@@ -68,27 +68,27 @@ fun main() = runBlocking {
                 check(view.warnings.map { it.code } == warnings) { name }
                 if (name == "NORMAL-4_multi_input") check(!view.feeVerified && warnings.contains("unverified_input_amounts"))
                 else if (name == "two-inputs" || name == "payment-and-change") check(view.feeVerified)
-                val facts = org.oms.signer.ui.transaction.reviewFacts(view)
-                val feeLabel = if (view.feeVerified) "网络手续费" else "电脑申报手续费（未核验）"
-                val rateLabel = if (view.feeVerified) "估算费率" else "估算费率（未核验）"
-                check(facts.contains(feeLabel to "${view.feeSatFormatted} sats")) { name }
-                check(facts.contains(rateLabel to "${view.feeRate} sat/vB")) { name }
-                check(facts.contains("输入 / 输出笔数" to "${view.inputCount} / ${view.outputCount}")) { name }
-                if (view.lockTime != 0u) check(facts.contains("时间锁 (nLockTime)" to view.lockTime.toString())) { name }
+                val lockTime = org.oms.signer.ui.transaction.reviewLockTimeText(view)
+                check(lockTime == if (view.lockTime != 0u) "时间锁 (nLockTime)：${view.lockTime}" else null) { name }
+                for (warning in view.warnings.filter { it.code == "high_fee" || it.code == "high_fee_rate" }) {
+                    val text = org.oms.signer.ui.transaction.reviewWarningText(view, warning.code, warning.message)
+                    check(text.contains(warning.message))
+                    view.feePercent?.let { check(text.contains(it)) }
+                }
                 for (payment in view.payments) {
                     check(Regex("[0-9]+\\.[0-9]{8}").matches(payment.amountBtc))
                     check(payment.amountSatFormatted.isNotEmpty()) { name }
                 }
                 val summary = org.oms.signer.ui.transaction.buildReviewSummaryCard(view, unverifiedMultisig = false)
-                check(summary.showSignetBadge == (view.network == AppNetwork.SIGNET)) { name }
                 if (view.feeVerified) {
                     check(view.totalSpendSat == view.totalPaymentSat + view.feeSat) { name }
                     check(summary.primaryBtc == view.totalSpendBtc && summary.unverifiedFeeWarning == null) { name }
-                    check(summary.feeSummaryText?.contains(view.feeSatFormatted) == true) { name }
+                    check(summary.feeSummaryText == "手续费 ${view.feeSatFormatted} sats · ${view.feeRate} sat/vB") { name }
+                    check(summary.consumedInputsText?.startsWith("消耗输入：${view.inputCount} 笔") == true) { name }
                 } else {
                     check(view.totalSpendSat == null && view.totalSpendBtc == null && view.feePercent == null) { name }
                     check(summary.primaryBtc == view.totalPaymentBtc && summary.feeSummaryText == null) { name }
-                    check(summary.unverifiedFeeWarning?.contains("电脑申报手续费（未核验）") == true) { name }
+                    check(summary.unverifiedFeeWarning?.contains("请勿重复签名") == true) { name }
                 }
             } else {
                 try { tx.review(); error("rejected external case accepted: $name") }
@@ -126,11 +126,12 @@ fun main() = runBlocking {
     check(review.feeSat == 5000uL && review.payments.single().amountBtc == "0.01000000")
     check(review.change.single().amountBtc == "0.98995000")
 
-    // Slide-to-confirm scroll gate, drag threshold (>= 0.85), snap-back, and risk-warning checks.
+    // The review unlocks at the bottom and authorizes only on release at the end of the track.
     check(!org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = false, scrollValue = 0, maxValue = 0))
     check(org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 0, maxValue = 0))
     check(!org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 100, maxValue = 500))
-    check(org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 492, maxValue = 500))
+    check(!org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 492, maxValue = 500))
+    check(org.oms.signer.ui.transaction.reviewReachedBottom(bodyLaidOut = true, scrollValue = 500, maxValue = 500))
     check(!org.oms.signer.ui.transaction.reviewCanConfirm(busy = false, hasScrolledToBottom = false))
     check(!org.oms.signer.ui.transaction.reviewCanConfirm(busy = true, hasScrolledToBottom = true))
     check(org.oms.signer.ui.transaction.reviewCanConfirm(busy = false, hasScrolledToBottom = true))
@@ -139,21 +140,20 @@ fun main() = runBlocking {
     check(slider.progress == 0f && !slider.onRelease(enabled = false) && !slider.confirmed) { "disabled slider must not move or trigger" }
     slider.onDrag(enabled = true, deltaFraction = 0.50f)
     check(slider.progress == 0.50f && !slider.onRelease(enabled = true) && slider.progress == 0f && !slider.confirmed) { "partial slide must snap back" }
-    slider.onDrag(enabled = true, deltaFraction = 0.84f)
-    check(!slider.onRelease(enabled = true) && slider.progress == 0f && !slider.confirmed) { "slide below 85% threshold must snap back" }
-    slider.onDrag(enabled = true, deltaFraction = 0.85f)
-    check(slider.onRelease(enabled = true) && slider.confirmed && slider.progress == 1f) { "slide at 85% threshold must confirm" }
+    slider.onDrag(enabled = true, deltaFraction = 0.99f)
+    check(!slider.onRelease(enabled = true) && slider.progress == 0f && !slider.confirmed) { "slide short of the end must snap back" }
+    slider.onDrag(enabled = true, deltaFraction = 1f)
+    check(slider.onRelease(enabled = true) && slider.confirmed && slider.progress == 1f) { "end of track must confirm on release" }
     check(!slider.onRelease(enabled = true)) { "confirmed slider must not trigger twice" }
     check(!org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = false))
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(review, unverifiedMultisig = true))
-    check(org.oms.signer.ui.transaction.reviewSlideLabel() == "滑动确认，下一步贴卡")
-    check(!org.oms.signer.ui.transaction.reviewSlideLabel().contains("➔"))
-
     val verifiedSummary = org.oms.signer.ui.transaction.buildReviewSummaryCard(review, unverifiedMultisig = false)
     check(verifiedSummary.title == "本次总转出（含手续费）")
     check(verifiedSummary.primaryBtc == "0.01005000" && verifiedSummary.primarySatsText == "1,005,000 sats")
-    check(verifiedSummary.feeSummaryText?.contains("5,000 sats") == true && verifiedSummary.feeSummaryText.contains("约 0.50%"))
-    check(verifiedSummary.unverifiedFeeWarning == null && verifiedSummary.showSignetBadge)
+    check(review.inputSat == 100_000_000uL && review.inputSat != review.totalSpendSat)
+    check(verifiedSummary.consumedInputsText == "消耗输入：1 笔 · 共 1.00000000 BTC")
+    check(verifiedSummary.feeSummaryText == "手续费 5,000 sats · ${review.feeRate} sat/vB")
+    check(verifiedSummary.unverifiedFeeWarning == null)
 
     host.confirmAndSign(review.sessionId, review.transactionId + 1u); idle()
     check(host.state.value.page == HostPage.REVIEW && !host.state.value.transaction.reviewConfirmed)
@@ -176,10 +176,12 @@ fun main() = runBlocking {
     host.showPsbtScanner()
     val unverifiedPsbt = checkNotNull(multiUnverifiedBytes)
     host.showPsbtScanner(); host.publicScanResult(PublicScanResult.Psbt(unverifiedPsbt)); idle()
-    check(host.state.value.page == HostPage.REJECTED &&
-        host.state.value.transaction.rejection?.reason?.contains("比特币主网数据") == true) {
-        "unexpected cross-network signet<-mainnet rejection: ${host.state.value.transaction.rejection}"
-    }
+    check(host.state.value.page == HostPage.PSBT_SCAN &&
+        host.state.value.scanError?.contains("比特币主网数据") == true && host.state.value.transaction.review == null)
+    host.restartScanner()
+    check(host.state.value.scanError == null)
+    host.publicScanResult(PublicScanResult.Psbt(bytes)); idle()
+    check(host.state.value.page == HostPage.REVIEW)
     host.endSession()
     withTimeout(5000) { while (exits == 0) delay(1) }
 
@@ -209,10 +211,10 @@ fun main() = runBlocking {
     check(unverifiedSummary.primaryBtc == unverifiedReview.totalPaymentBtc)
     check(unverifiedSummary.primarySatsText == "${unverifiedReview.totalPaymentSatFormatted} sats")
     check(unverifiedSummary.feeSummaryText == null)
-    check(unverifiedSummary.unverifiedFeeWarning?.contains("电脑申报手续费（未核验）") == true)
-    check(!unverifiedSummary.showSignetBadge)
+    check(unverifiedSummary.title == "对外付款合计（不含手续费）")
+    check(unverifiedSummary.unverifiedFeeWarning == "未核验手续费：${unverifiedReview.feeSatFormatted} sats · ${unverifiedReview.feeRate} sat/vB · 请勿重复签名")
+    check(unverifiedSummary.consumedInputsText == null)
     check(org.oms.signer.ui.transaction.reviewHasRiskWarning(unverifiedReview, unverifiedMultisig = false))
-    check(org.oms.signer.ui.transaction.reviewFacts(unverifiedReview).any { it.first == "电脑申报手续费（未核验）" })
     compatHost.confirmAndSign(unverifiedReview.sessionId, unverifiedReview.transactionId); idle(compatHost)
     check(compatHost.state.value.page == HostPage.CARD_REAUTHORIZE)
     compatHost.cancelCardIdentityFlow(); idle(compatHost)
@@ -224,10 +226,9 @@ fun main() = runBlocking {
     crossHost.configureSelectedProfile(WalletEnrollmentResult(publicAccountFromWords(shieldWords, AppNetwork.BITCOIN), cardBinding))
     crossHost.openSavedCardProfile(); idle(crossHost)
     crossHost.publicScanResult(PublicScanResult.Psbt(bytes)); idle(crossHost)
-    check(crossHost.state.value.page == HostPage.REJECTED &&
-        crossHost.state.value.transaction.rejection?.reason?.contains("Signet 测试网数据") == true) {
-        "unexpected cross-network mainnet<-signet rejection: ${crossHost.state.value.transaction.rejection}"
-    }
+    check(crossHost.state.value.page == HostPage.PSBT_SCAN &&
+        crossHost.state.value.scanError?.contains("Signet 测试网数据") == true &&
+        crossHost.state.value.transaction.review == null)
     crossHost.endSession(); withTimeout(5000) { while (crossExits == 0) delay(1) }
 
     println("PASS: $cases external cases; external review amounts, rejection, same-transaction confirmation, stale confirmation, strict mode")
