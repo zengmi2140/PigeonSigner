@@ -41,11 +41,11 @@ import org.oms.signer.camera.QrScanPreview
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderStatus
 import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.CardFamilyContext
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardEntryMessage
-import org.oms.signer.session.cardNfcMessage
 import org.oms.signer.session.cardProtocolLabel
 import org.oms.signer.session.cardSessionLabel
 
@@ -54,11 +54,41 @@ import org.oms.signer.session.cardSessionLabel
     session: SessionController,
     nfc: NfcAvailability,
     openNfcSettings: () -> Unit,
+    wordList: List<String> = emptyList(),
+    startSession: ((SessionAction) -> Unit)? = null,
+    startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)? = null,
 ) {
     var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
+    val ctx = state.cardSession.familyContext
     fun select(family: CardFamily) {
-        if (nfc == NfcAvailability.ENABLED) session.selectEnrollmentCardFamily(family)
-        else nfcGuide = nfc
+        if (nfc != NfcAvailability.ENABLED) {
+            nfcGuide = nfc
+            return
+        }
+        when (ctx) {
+            CardFamilyContext.WALLET -> session.selectEnrollmentCardFamily(family)
+            CardFamilyContext.INIT -> {
+                val action = if (family == CardFamily.KEYCARD) SessionAction.KEYCARD_MANAGE else SessionAction.SATOCHIP_INIT
+                when {
+                    startWorkbenchSession != null -> startWorkbenchSession(action, state.homeNetwork, null)
+                    startSession != null -> startSession(action)
+                    else -> session.selectManagementCardFamily(family, wordList)
+                }
+            }
+            CardFamilyContext.RESET -> {
+                val action = if (family == CardFamily.KEYCARD) SessionAction.KEYCARD_RESET else SessionAction.SATOCHIP_RESET
+                when {
+                    startWorkbenchSession != null -> startWorkbenchSession(action, state.homeNetwork, null)
+                    startSession != null -> startSession(action)
+                    else -> session.selectManagementCardFamily(family, wordList)
+                }
+            }
+        }
+    }
+    val footerHint = when (ctx) {
+        CardFamilyContext.WALLET -> "贴卡后会自动识别具体版本，只读取公开账户信息。"
+        CardFamilyContext.INIT -> "若同一张 Java Card 同时安装多个应用，请先选择本次要初始化的类型。"
+        CardFamilyContext.RESET -> "若同一张 Java Card 同时安装多个应用，请先选择本次要重置的类型。"
     }
     Page(spacing = 12.dp) {
         CardFamilyChoice(
@@ -77,7 +107,7 @@ import org.oms.signer.session.cardSessionLabel
             brandResource = R.drawable.brand_keycard,
             onClick = { select(CardFamily.KEYCARD) },
         )
-        Sub("贴卡后会自动识别具体版本，只读取公开账户信息。", center = true)
+        Sub(footerHint, center = true)
     }
     nfcGuide?.let { NfcGuideSheet(it, openNfcSettings) { nfcGuide = null } }
 }
@@ -170,15 +200,13 @@ private fun CardFamilyChoice(
     state: HostState,
     session: SessionController,
     nfc: NfcAvailability,
-    status: NfcReaderStatus,
+    @Suppress("UNUSED_PARAMETER") status: NfcReaderStatus,
 ) {
     val view = state.cardIdentify ?: return
     val identified = view.identified
     Page(centerBody = view.waitingForTap && identified == null, foot = {
         if (identified == null) {
-            if (view.waitingForTap) {
-                Primary("正在等待贴卡…", enabled = false, onClick = {})
-            } else {
+            if (!view.waitingForTap) {
                 Primary(
                     if (view.notice == null) "贴卡识别" else "重新贴卡",
                     enabled = !state.busy && nfc == NfcAvailability.ENABLED,
@@ -195,21 +223,21 @@ private fun CardFamilyChoice(
     }) {
         if (identified == null && view.waitingForTap) {
             TapWaiting(
-                message = cardNfcMessage(status),
+                message = "",
                 title = "贴卡识别",
-                instruction = "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。这一步不需要输入 PIN。",
+                instruction = "贴在手机背面感应区，完成前请勿移开。本步无需输入 PIN。",
                 animate = state.foreground && !state.endConfirmation,
             )
         } else if (identified == null) {
-            Sub(cardEntryMessage(nfc, null) ?: "把卡片贴在手机背面感应区，自动识别 Satochip 或 Keycard。这一步不需要输入 PIN。")
+            Sub(cardEntryMessage(nfc, null) ?: "把卡片贴在手机背面感应区，自动识别 Satochip 或 Keycard。这一步不需要输入 PIN。", center = true)
             view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
         } else {
-            Title(cardProtocolLabel(identified) ?: cardSessionLabel(identified))
+            Title(cardProtocolLabel(identified) ?: cardSessionLabel(identified), center = true)
             HintCard(
                 when (view.action) {
                     CardEntryAction.SIGN -> "只读识别完成，没有发送 PIN。继续进入签名流程。"
                     CardEntryAction.INIT -> "只读识别完成，没有发送 PIN。继续进入初始化流程，为这张卡设置身份、PIN 与钱包。"
-                    CardEntryAction.RESET -> "只读识别完成，没有发送 PIN。继续进入恢复出厂，会先只读核对再执行重置。"
+                    CardEntryAction.RESET -> "只读识别完成，没有发送 PIN。继续进入重置卡片，会先只读核对再执行清除。"
                 },
                 kind = HintKind.INFO,
             )
@@ -221,73 +249,91 @@ private fun CardFamilyChoice(
     state: HostState,
     session: SessionController,
     nfc: NfcAvailability,
-    wordList: List<String>,
-    startSession: ((SessionAction) -> Unit)?,
-    startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)?,
+    @Suppress("UNUSED_PARAMETER") wordList: List<String>,
+    @Suppress("UNUSED_PARAMETER") startSession: ((SessionAction) -> Unit)?,
+    @Suppress("UNUSED_PARAMETER") startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)?,
     openNfcSettings: () -> Unit = {},
 ) {
     var nfcGuide by remember { mutableStateOf<NfcAvailability?>(null) }
-    Page(foot = {
+    Page(spacing = 12.dp, foot = {
         if (state.cardInitFinished) {
-            HintCard("初始化已完成，本次使用的助记词和 PIN 已安全清理。返回首页点击「添加钱包」即可贴卡建档。", kind = HintKind.INFO)
+            HintCard("初始化已完成，本次用到的助记词和 PIN 已从内存清除。返回首页点击「添加钱包」即可保存使用。", kind = HintKind.INFO)
         }
     }) {
-        cardEntryMessage(nfc, null)?.let { Sub(it) }
-        ModeCard(
-            "我的卡片",
-            "查看、修改名称或移除本机保存的 Satochip / Keycard 记录",
-            enabled = !state.busy,
-            appIcon = IconKind.CARD,
-        ) {
-            if (startSession == null) session.showKeycardRegistry() else startSession(SessionAction.KEYCARD_REGISTRY)
+        SubtleCard(spacing = 0.dp) {
+            CardToolRow(
+                title = "我的卡片",
+                subtitle = "查看、改名、修改 PIN / PUK 解锁或移除卡片",
+                icon = IconKind.CARD,
+                enabled = !state.busy,
+                onClick = session::showKeycardRegistry,
+            )
+            Hairline(46.dp)
+            CardToolRow(
+                title = "初始化新卡",
+                subtitle = "贴卡识别，设置身份、PIN 并写入钱包",
+                icon = IconKind.SEED,
+                enabled = !state.busy,
+                onClick = {
+                    if (nfc != NfcAvailability.ENABLED) {
+                        nfcGuide = nfc
+                    } else {
+                        session.showCardFamilyFor(CardFamilyContext.INIT)
+                    }
+                },
+            )
         }
-        ModeCard(
-            "初始化新卡",
-            "贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包",
-            enabled = !state.busy,
-            appIcon = IconKind.SEED,
-        ) {
-            if (nfc != NfcAvailability.ENABLED) {
-                nfcGuide = nfc
-            } else if (startWorkbenchSession != null) {
-                startWorkbenchSession(SessionAction.CARD_INIT, state.homeNetwork, null)
-            } else if (startSession == null) {
-                session.beginAutoCardInit(wordList)
-            } else {
-                startSession(SessionAction.CARD_INIT)
-            }
-        }
-        ModeCard(
-            "修改 PIN / PUK 解锁",
-            "贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
-            enabled = !state.busy,
-            appIcon = IconKind.KEY,
-        ) {
-            if (nfc != NfcAvailability.ENABLED) {
-                nfcGuide = nfc
-            } else if (startSession == null) {
-                session.beginCardPinManage()
-            } else {
-                startSession(SessionAction.CARD_PIN_MANAGE)
-            }
-        }
-        ModeCard(
-            "重置卡片",
-            "贴卡自动识别卡片型号，清空卡内钱包与 PIN，恢复出厂设置（需已备好助记词）",
-            enabled = !state.busy,
-            appIcon = IconKind.RESET,
-        ) {
-            if (nfc != NfcAvailability.ENABLED) {
-                nfcGuide = nfc
-            } else if (startSession == null) {
-                session.beginAutoCardReset()
-            } else {
-                startSession(SessionAction.CARD_RESET)
-            }
+        SubtleCard(spacing = 0.dp) {
+            CardToolRow(
+                title = "重置卡片",
+                subtitle = "清空卡内钱包与 PIN，恢复未设置状态",
+                icon = IconKind.RESET,
+                danger = true,
+                enabled = !state.busy,
+                onClick = {
+                    if (nfc != NfcAvailability.ENABLED) {
+                        nfcGuide = nfc
+                    } else {
+                        session.showCardFamilyFor(CardFamilyContext.RESET)
+                    }
+                },
+            )
         }
     }
     nfcGuide?.let { availability ->
         NfcGuideSheet(availability, openNfcSettings) { nfcGuide = null }
+    }
+}
+
+@Composable private fun CardToolRow(
+    title: String,
+    subtitle: String,
+    icon: IconKind,
+    enabled: Boolean,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 66.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "$title，$subtitle" }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(34.dp).clip(AppShape.Small).background(if (danger) DangerBg else Soft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, if (danger) DangerFg else if (enabled) DeepInk else TextSecondary, size = 18.dp)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = AppText.BodyStrong, color = if (danger) DangerFg else if (enabled) DeepInk else TextSecondary)
+            Text(subtitle, style = AppText.Secondary, color = TextSecondary)
+        }
+        Icon(IconKind.CHEVRON, TextSecondary, size = 16.dp)
     }
 }
 

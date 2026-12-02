@@ -34,13 +34,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -77,40 +82,68 @@ internal class WordGridState(
  */
 @Composable internal fun EnteredWordGrid(grid: WordGridState, words: List<String>) {
     val current = grid.editing ?: grid.entered
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val dashedStroke = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (row in 0 until grid.target / 2) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (column in 0 until 2) {
                     val position = row * 2 + column
                     val entered = position < grid.entered
-                    val highlighted = position == current
+                    val highlighted = position == current && grid.entered <= grid.target
                     val status = when {
                         position == grid.editing -> "正在修改"
                         entered -> "已输入，点按修改"
                         highlighted -> "当前输入"
                         else -> "未输入"
                     }
+                    val bgColor = when {
+                        highlighted -> Color(0xfffffbeb)
+                        entered -> PaperWhite
+                        else -> Color(0xfff8fafc)
+                    }
+                    val shape = RoundedCornerShape(8.dp)
+                    val borderModifier = when {
+                        highlighted -> Modifier.border(1.5.dp, Color(0xffd97706), shape)
+                        entered -> Modifier.border(1.dp, Line, shape)
+                        else -> Modifier.drawBehind {
+                            drawRoundRect(
+                                color = Color(0xffcbd5e1),
+                                cornerRadius = CornerRadius(8.dp.toPx()),
+                                style = Stroke(width = 1.dp.toPx(), pathEffect = dashedStroke),
+                            )
+                        }
+                    }
                     Box(Modifier.weight(1f).height(36.dp)
-                        .background(if (highlighted) Color(0xfffff8ef) else PaperWhite, RoundedCornerShape(8.dp))
-                        .border(if (highlighted) 2.dp else 1.dp, if (highlighted) Color(0xffb66a60) else Line, RoundedCornerShape(8.dp))
+                        .clip(shape)
+                        .background(bgColor)
+                        .then(borderModifier)
                         .clickable(enabled = grid.enabled && entered) { grid.edit(position) }
                         .clearAndSetSemantics { contentDescription = "第 ${position + 1} 词，$status" }) {
                         Canvas(Modifier.fillMaxSize()) {
-                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                                color = if (entered) android.graphics.Color.rgb(0x1a, 0x26, 0x43) else android.graphics.Color.rgb(0x8a, 0x8d, 0x91)
-                                textSize = 13.sp.toPx()
+                            val numPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = android.graphics.Color.rgb(0x64, 0x74, 0x8b)
+                                textSize = 11.sp.toPx()
                                 typeface = android.graphics.Typeface.MONOSPACE
                             }
-                            val y = size.height / 2 - (paint.ascent() + paint.descent()) / 2
+                            val wordPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                color = if (highlighted) android.graphics.Color.rgb(0xb4, 0x53, 0x09)
+                                    else android.graphics.Color.rgb(0x0f, 0x17, 0x2a)
+                                textSize = 12.sp.toPx()
+                                typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+                            }
                             val canvas = drawContext.canvas.nativeCanvas
-                            canvas.drawText((position + 1).toString().padStart(2, '0'), 8.dp.toPx(), y, paint)
+                            val numY = size.height / 2 - (numPaint.ascent() + numPaint.descent()) / 2
+                            canvas.drawText((position + 1).toString().padStart(2, '0'), 9.dp.toPx(), numY, numPaint)
                             val index = if (entered) grid.read(position) else -1
+                            val wordY = size.height / 2 - (wordPaint.ascent() + wordPaint.descent()) / 2
+                            val x = 32.dp.toPx()
                             if (index in words.indices) {
-                                val x = 34.dp.toPx()
-                                val available = size.width - x - 4.dp.toPx()
-                                val width = paint.measureText(words[index])
-                                if (width > available && available > 0) paint.textScaleX = available / width
-                                canvas.drawText(words[index], x, y, paint)
+                                val available = size.width - x - 6.dp.toPx()
+                                val width = wordPaint.measureText(words[index])
+                                if (width > available && available > 0) wordPaint.textScaleX = available / width
+                                canvas.drawText(words[index], x, wordY, wordPaint)
+                            } else if (highlighted) {
+                                canvas.drawText("_", x, wordY, wordPaint)
                             }
                         }
                     }
@@ -120,7 +153,7 @@ internal class WordGridState(
     }
 }
 
-/** Public controls around the word grid for card initialization backup entry. */
+/** Public controls around the word grid for card initialization backup entry and reentry verification. */
 internal class WordEntryControls(
     val target: Int,
     val entered: Int,
@@ -136,11 +169,21 @@ internal class WordEntryControls(
 }
 
 /** Keep the keyboard pinned when the window has room for a usable word grid. */
-@Composable internal fun WordEntryLayout(controls: WordEntryControls, grid: WordGridState, keys: WordKeys,
-    words: List<String>, notice: String?, header: @Composable ColumnScope.() -> Unit = {},
-    foot: @Composable ColumnScope.() -> Unit) {
+@Composable internal fun WordEntryLayout(
+    controls: WordEntryControls,
+    grid: WordGridState,
+    keys: WordKeys,
+    words: List<String>,
+    notice: String?,
+    showWordCountSelector: Boolean = true,
+    instruction: String? = null,
+    noticeKind: HintKind = HintKind.DANGER,
+    hideKeypadOnComplete: Boolean = true,
+    header: @Composable ColumnScope.() -> Unit = {},
+    foot: @Composable ColumnScope.() -> Unit,
+) {
     val scroll = rememberScrollState()
-    val rowHeight = with(LocalDensity.current) { 44.dp.toPx() }
+    val rowHeight = with(LocalDensity.current) { 42.dp.toPx() }
     LaunchedEffect(keys.position, controls.target, scroll.maxValue) {
         scroll.animateScrollTo((keys.position / 2 * rowHeight).toInt().coerceAtMost(scroll.maxValue))
     }
@@ -149,13 +192,30 @@ internal class WordEntryControls(
         val extraHeight = if (controls.editing != null || notice != null) 48.dp * scale else 0.dp
         val compact = maxHeight < 454.dp + 52.dp * (scale - 1f) + extraHeight
         val layout = if (compact) Modifier.fillMaxWidth().verticalScroll(rememberScrollState()) else Modifier.fillMaxSize()
-        Column(layout.padding(horizontal = 26.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            layout.padding(horizontal = 24.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             header()
-            Tiny("请在无人窥视的环境中操作。")
-            Segmented(listOf("12 词", "24 词"), if (controls.target == 24) 1 else 0,
-                enabled = controls.enabled && controls.pendingTarget == null) { controls.requestTarget(if (it == 1) 24 else 12) }
-            notice?.let { Sub(it) }
+            if (showWordCountSelector) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("助记词长度", style = AppText.BodyStrong, color = DeepInk)
+                    Box(Modifier.width(148.dp)) {
+                        Segmented(
+                            listOf("12 词", "24 词"),
+                            if (controls.target == 24) 1 else 0,
+                            enabled = controls.enabled && controls.pendingTarget == null,
+                        ) { controls.requestTarget(if (it == 1) 24 else 12) }
+                    }
+                }
+            } else if (!instruction.isNullOrEmpty()) {
+                Text(instruction, style = AppText.Secondary, color = TextSecondary)
+            }
+            notice?.let { HintCard(it, kind = noticeKind) }
             if (controls.pendingTarget != null) {
                 Sub("已输入超过 12 个词，切换为 ${controls.pendingTarget} 词将清空已输入的助记词，是否继续？")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -164,21 +224,27 @@ internal class WordEntryControls(
                 }
                 if (!compact) Spacer(Modifier.weight(1f))
             } else {
-                val gridHeight = if (compact) Modifier.height(96.dp) else Modifier.weight(1f)
+                val gridHeight = if (compact) Modifier.height(110.dp) else Modifier.weight(1f)
                 Box(gridHeight.fillMaxWidth().verticalScroll(scroll)) { EnteredWordGrid(grid, words) }
                 if (controls.editing != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Tiny("正在修改第 ${controls.editing + 1} 词", Modifier.weight(1f))
                         Chip("取消修改", enabled = controls.enabled, onClick = controls.cancelEdit)
                     }
                 }
-                if (controls.complete) {
-                    Tiny("请逐一核对全部单词，点按任一词可修改，确认后再校验。")
+                if (controls.complete && hideKeypadOnComplete) {
+                    Text(
+                        "${controls.target} 个单词已填满，点按任意词格可修改",
+                        Modifier.fillMaxWidth(),
+                        style = AppText.Caption,
+                        color = TextSecondary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { WordKeypad(keys, words) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { WordKeypad(keys, words) }
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp), content = foot)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), content = foot)
         }
     }
 }
@@ -272,51 +338,81 @@ internal class PassphraseKeys(
     val read: (Int, ULong) -> Int = { _, _ -> -1 },
 )
 
-@Composable internal fun PassphraseReviewPanel(length: Int, revision: ULong, read: (Int, ULong) -> Int,
-    enabled: Boolean, edit: () -> Unit, confirm: () -> Unit) {
-    Sheet(onDismiss = edit) {
-        Title("核对密码短语")
-        PassphraseDisplay(length, revision, true, read)
-        Tiny("空格以 ␣ 标记，不可见字符与组合标记显示码点。标记不会写入密码短语。")
-        Sub("请核对大小写、空格和符号。恢复钱包时需要使用相同的密码短语，请另行可靠备份。")
-        Primary("确认并继续", enabled = enabled, onClick = confirm)
-        Ghost("返回修改", enabled = enabled, onClick = edit)
+@Composable internal fun PassphraseReviewContent(
+    length: Int,
+    revision: ULong,
+    inputContext: Any?,
+    read: (Int, ULong) -> Int,
+) {
+    var revealed by remember(inputContext, length == 0) { mutableStateOf(false) }
+    SubtleCard {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("共 $length 个字符", style = AppText.Caption, color = TextSecondary)
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xfff8fafc))
+                    .border(1.dp, Line, RoundedCornerShape(999.dp))
+                    .clickable(enabled = length > 0, role = Role.Button) { revealed = !revealed }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    if (revealed) "隐藏明文" else "显示明文核对",
+                    style = AppText.Caption.copy(fontWeight = FontWeight.SemiBold),
+                    color = Ink,
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        PassphraseReviewGrid(length, revision, revealed, read)
     }
+    Tiny("空格以 ␣ 标记，不可见字符与组合标记显示码点。标记不会写入密码短语。")
 }
 
 @Composable internal fun ColumnScope.PassphraseKeypad(keys: PassphraseKeys) {
-    var tab by remember { mutableStateOf(0) }
-    var revealed by remember(keys.inputContext, keys.length == 0) { mutableStateOf(false) }
-    if (keys.length == 0) Tiny("未输入")
-    PassphraseDisplay(keys.length, keys.revision, revealed, keys.read)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Tiny("${keys.length} 个字符", Modifier.weight(1f))
-        Chip(if (revealed) "隐藏密码短语" else "显示密码短语", enabled = keys.enabled && keys.length > 0) { revealed = !revealed }
-    }
-    Divider()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth < 450.dp * LocalDensity.current.fontScale) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Segmented(listOf("小写", "大写"), if (tab < 2) tab else -1) { tab = it }
-                Segmented(listOf("数字与符号", "高级字符"), if (tab >= 2) tab - 2 else -1) { tab = it + 2 }
+    var mode by remember(keys.inputContext) { mutableStateOf(0) }
+    PassphraseDotsCard(keys.length)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Tiny("${keys.length} 个字符")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (keys.length > 0 || keys.unicodeDigits > 0) {
+                Chip("清空", enabled = keys.enabled, onClick = keys.clear)
             }
-        } else {
-            Segmented(listOf("小写", "大写", "数字与符号", "高级字符"), tab) { tab = it }
         }
     }
-    when (tab) {
+    when (mode) {
         0, 1 -> {
-            val upper = tab == 1
+            val upper = mode == 1
             AlphaKeys(
                 rowKeys = if (upper) qwerty.map { it.uppercase() } else qwerty,
-                leading = { KeyboardKey(it, "⇧", if (upper) "切换小写" else "切换大写", keys.enabled, function = true) { tab = 1 - tab } },
+                leading = { KeyboardKey(it, "⇧", if (upper) "切换小写" else "切换大写", keys.enabled, function = true) { mode = 1 - mode } },
                 trailing = { KeyboardKey(it, "⌫", "删除字符", keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar) },
             ) { modifier, letter ->
                 KeyboardKey(modifier, letter.toString(), "键 $letter", keys.enabled) { keys.typeScalar(letter.code) }
             }
-            KeyboardKey(Modifier.fillMaxWidth(), "空格", "键 空格", keys.enabled, function = true) { keys.typeScalar(' '.code) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KeyboardKey(Modifier.weight(1.2f), "123/#", "切换数字与符号", keys.enabled, function = true) { mode = 2 }
+                KeyboardKey(Modifier.weight(2.4f), "空格", "键 空格", keys.enabled, function = true) { keys.typeScalar(' '.code) }
+                KeyboardKey(Modifier.weight(1.4f), "Unicode", "切换高级字符", keys.enabled, function = true) { mode = 3 }
+            }
         }
-        2 -> KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(8), keys)
+        2 -> {
+            KeyRows(("0123456789" + " !\"#\$%&'()*+,-./:;<=>?@[\\]^_`{|}~").chunked(8), keys)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KeyboardKey(Modifier.weight(1.2f), "ABC", "切换字母", keys.enabled, function = true) { mode = 0 }
+                KeyboardKey(Modifier.weight(2.0f), "空格", "键 空格", keys.enabled, function = true) { keys.typeScalar(' '.code) }
+                KeyboardKey(Modifier.weight(1.0f), "⌫", "删除字符", keys.enabled && keys.length > 0, function = true, onClick = keys.deleteScalar)
+                KeyboardKey(Modifier.weight(1.3f), "Unicode", "切换高级字符", keys.enabled, function = true) { mode = 3 }
+            }
+        }
         3 -> {
             Tiny("逐位输入码点的十六进制数字，然后确认。已输入 ${keys.unicodeDigits}/6 位。")
             for (row in "0123456789ABCDEF".chunked(6)) {
@@ -329,21 +425,13 @@ internal class PassphraseKeys(
                     repeat(6 - row.length) { Spacer(Modifier.weight(1f)) }
                 }
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                KeyboardKey(Modifier.weight(1f), "ABC", "切换字母", keys.enabled, function = true) { mode = 0 }
+                KeyboardKey(Modifier.weight(1f), "123/#", "切换数字与符号", keys.enabled, function = true) { mode = 2 }
+                Chip("删除一位码点", Modifier.weight(1.2f), enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.deleteUnicodeDigit)
+                Chip("确认码点", Modifier.weight(1.2f), selected = true, enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.commitUnicode)
+            }
         }
-    }
-    if (tab == 3) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Chip("删除一位码点", Modifier.weight(1f), enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.deleteUnicodeDigit)
-            Chip("确认码点", Modifier.weight(1f), selected = true, enabled = keys.enabled && keys.unicodeDigits > 0, onClick = keys.commitUnicode)
-        }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (tab == 2) {
-            Chip("删除字符", Modifier.weight(1f), enabled = keys.enabled && keys.length > 0, onClick = keys.deleteScalar)
-        }
-        Chip("清空", Modifier.weight(1f), enabled = keys.enabled && (keys.length > 0 || keys.unicodeDigits > 0),
-            onClick = keys.clear)
-        Chip("返回选择", Modifier.weight(1f), enabled = keys.enabled, onClick = keys.back)
     }
 }
 

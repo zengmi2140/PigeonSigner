@@ -1,7 +1,6 @@
 package org.oms.signer.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +26,7 @@ import org.oms.signer.session.SessionController
     when (view.stage) {
         KeycardCredentialStage.PIN, KeycardCredentialStage.PIN_CONFIRM -> key(view.pinRevision) {
             val first = view.stage == KeycardCredentialStage.PIN
+            val pinTitle = if (first) "设置 6 位卡片 PIN" else "再次输入 6 位 PIN"
             CardPinKeyboard(
                 model = CardModel.KEYCARD4,
                 registerCleanup = session::registerSecretCleanup,
@@ -34,119 +34,190 @@ import org.oms.signer.session.SessionController
                 onCancel = session::leaveKeycardCredentials,
                 onDisposeCancel = {},
                 submitEnabled = enabled,
-                title = if (first) "设置 6 位 PIN" else "再次输入 PIN",
-                submitLabel = if (first) "下一步" else "确认 PIN",
+                title = pinTitle,
+                submitLabel = if (first) "继续" else "查看 12 位 PUK",
                 notice = {
                     KeycardSetupStepHint(2)
                     view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
                 },
                 inputPrompt = {
-                    CardActionTitle(if (first) "设置 6 位 PIN" else "再次输入 PIN", center = true)
-                    CardInstruction(if (first) "PIN 用于日常贴卡授权。遗忘或锁定后只能用 PUK 解锁。" else "请再次输入同一个 PIN。", center = true)
+                    CardActionTitle(pinTitle, center = true)
+                    Sub(
+                        if (first) "请避开生日或连号。下一步将生成仅显示一次的 12 位 PUK 解锁码，请备好纸笔。"
+                        else "再次输入刚才的 6 位 PIN；连续错 3 次锁卡后需用 PUK 解锁。",
+                        center = true,
+                    )
                 },
             )
         }
-        else -> Page {
-            if (view.stage != KeycardCredentialStage.STOPPED) KeycardSetupStepHint(2)
-            when (view.stage) {
-                KeycardCredentialStage.WARNING -> {
-                    Title("设置卡片 PIN／PUK")
-                    Sub("为这张已核验的 Keycard 设置 6 位日常解锁 PIN。")
-                    HintCard("PUK 解锁码由本机生成并只显示一次，应用不会保存 PIN 或 PUK。", kind = HintKind.INFO)
-                    Disclosure(
-                        "了解详情",
-                        listOf(
-                            "凭据只在本次已核验卡片身份的加密连接中发送；身份不符的卡片收不到任何凭据。",
-                            "卡片已有 PIN 时不会发送凭据，也不会覆盖。",
-                        ),
-                        dropdown = true,
+        else -> {
+            val centerStages = setOf(
+                KeycardCredentialStage.WAIT_WRITE,
+                KeycardCredentialStage.WAIT_CHECK,
+                KeycardCredentialStage.WAIT_VERIFY,
+                KeycardCredentialStage.VERIFIED,
+                KeycardCredentialStage.STOPPED,
+            )
+            Page(
+                spacing = 12.dp,
+                centerBody = view.stage in centerStages,
+                head = if (view.stage in centerStages && view.stage != KeycardCredentialStage.STOPPED) ({ KeycardSetupStepHint(2) }) else null,
+                foot = {
+                    when (view.stage) {
+                        KeycardCredentialStage.WARNING -> Primary("开始设置 PIN", enabled = enabled, onClick = flow::confirmRisk)
+                        KeycardCredentialStage.PUK -> {
+                            Primary("已抄写，贴卡设置", enabled = enabled, onClick = flow::acknowledgePuk)
+                            Quiet("取消", onClick = session::leaveKeycardCredentials)
+                        }
+                        KeycardCredentialStage.WAIT_CHECK -> {
+                            if (!view.waitingForTap) Primary("贴卡核对", enabled = enabled, onClick = flow::retryTap)
+                        }
+                        KeycardCredentialStage.REVIEW -> {
+                            if (view.status?.keysInitialized == false) {
+                                Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
+                            }
+                            if (!view.pinVerified && view.pukAvailable) {
+                                Ghost("验证 PIN（消耗 1 次机会）", enabled = enabled, onClick = flow::startVerification)
+                            }
+                            Quiet("返回", onClick = session::leaveKeycardCredentials)
+                        }
+                        KeycardCredentialStage.WAIT_VERIFY -> {
+                            if (!view.waitingForTap) Primary("贴卡验证", enabled = enabled, onClick = flow::retryTap)
+                        }
+                        KeycardCredentialStage.VERIFIED -> {
+                            if (view.pinVerified) {
+                                if (view.status?.keysInitialized == false) {
+                                    Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
+                                    Quiet("返回", onClick = session::leaveKeycardCredentials)
+                                } else {
+                                    Primary("完成", onClick = session::leaveKeycardCredentials)
+                                }
+                            } else {
+                                Primary("返回查看状态", enabled = !state.busy, onClick = flow::returnToReview)
+                                if (view.verifyBlocked) Quiet("返回", onClick = session::leaveKeycardCredentials)
+                            }
+                        }
+                        else -> Unit
+                    }
+                },
+            ) {
+                if (view.stage !in centerStages && view.stage != KeycardCredentialStage.STOPPED) {
+                    KeycardSetupStepHint(2)
+                }
+                when (view.stage) {
+                    KeycardCredentialStage.WARNING -> {
+                        Title("设置卡片 PIN / PUK", center = true)
+                        Sub("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK 解锁码，本机不会保存。", center = true)
+                        Disclosure(
+                            "关于 PIN / PUK 传输",
+                            listOf(
+                                "凭据仅在已核验卡片身份的加密连接中发送，身份不符的卡片收不到任何凭据。",
+                                "卡片已有 PIN 时不会发送凭据，也不会覆盖。",
+                            ),
+                            dropdown = true,
+                        )
+                    }
+                    KeycardCredentialStage.PUK -> {
+                        Title("抄写 12 位 PUK", center = true)
+                        Sub("PUK 仅显示这一次，请立即抄在纸上并与 PIN 分开保管。PIN 连续输错锁卡后需靠它解锁。", center = true)
+                        SubtleCard {
+                            key(view.pukRevision, view.pukLength) { PukPanel(flow, view.pukLength) }
+                        }
+                    }
+                    KeycardCredentialStage.WAIT_WRITE -> TapWaiting(
+                        message = "",
+                        title = "贴卡设置 PIN / PUK",
+                        instruction = "贴在手机背面感应区，完成前请勿移开。",
+                        animate = state.foreground && !state.endConfirmation,
                     )
-                    Primary("我已了解，设置 PIN", enabled = enabled, onClick = flow::confirmRisk)
-                }
-                KeycardCredentialStage.PUK -> {
-                    Title("抄写 PUK")
-                    Sub("PUK 只在本机显示这一次。请立即抄写，并与 PIN 分开保管。")
-                    key(view.pukRevision, view.pukLength) { PukPanel(flow, view.pukLength) }
-                    HintCard("PIN 连续错误后可用 PUK 解锁。应用不会保存或再次生成 PUK。")
-                    Primary("我已抄写 PUK，贴卡设置", enabled = enabled, onClick = flow::acknowledgePuk)
-                    Quiet("取消", onClick = session::leaveKeycardCredentials)
-                }
-                KeycardCredentialStage.WAIT_WRITE -> {
-                    Title("贴卡设置 PIN／PUK")
-                    Sub("请贴这张已核验的卡并保持贴合。凭据只发送一次，完成前不要移开。")
-                }
-                KeycardCredentialStage.WAIT_CHECK -> {
-                    Title("贴卡核对状态")
-                    Sub("请再次贴卡，用新通道只读核对。不会再次发送 PIN 或 PUK。")
-                    if (!view.waitingForTap) Primary("贴卡核对", enabled = enabled, onClick = flow::retryTap)
-                }
-                KeycardCredentialStage.REVIEW -> {
-                    Title("PIN／PUK 已设置")
-                    view.status?.let { status ->
-                        HintCard("卡片报告已设置 PIN：PIN 剩余 ${status.pinTries} 次，PUK 剩余 ${status.pukTries} 次。")
-                        HintCard(if (status.keysInitialized) "卡片报告已有钱包。本步骤没有修改钱包。" else "卡片报告尚无钱包。")
+                    KeycardCredentialStage.WAIT_CHECK -> TapWaiting(
+                        message = "",
+                        title = "正在核对写入结果",
+                        instruction = "请贴回同一张卡只读检查状态，不会重复发送 PIN 或 PUK。",
+                        placement = if (view.waitingForTap) CardTapPlacement.APPROACH else CardTapPlacement.READY,
+                        animate = view.waitingForTap && state.foreground && !state.endConfirmation,
+                    )
+                    KeycardCredentialStage.REVIEW -> {
+                        Title("PIN / PUK 已设置", center = true)
+                        CardIdentityStatusCard(
+                            name = "Keycard 4.0",
+                            rows = buildList {
+                                add(Triple("PIN 状态", "已设置", null))
+                                view.status?.let { status ->
+                                    add(Triple("PIN 剩余次数", "${status.pinTries} 次", null))
+                                    add(Triple("PUK 剩余次数", "${status.pukTries} 次", null))
+                                }
+                            },
+                        )
+                        HintCard("卡片无法回传 PIN 明文。若输入无误可直接继续；如曾中断不确定，可先验证一次（消耗 1 次机会）。", kind = HintKind.WARNING)
                     }
-                    HintCard("已设置状态不能证明 PIN 就是你刚输入的 PIN。验证会消耗一次 PIN 尝试。")
-                    if (!view.pinVerified && view.pukAvailable) {
-                        Primary("验证 PIN（消耗一次尝试）", enabled = enabled, onClick = flow::startVerification)
+                    KeycardCredentialStage.WAIT_VERIFY -> TapWaiting(
+                        message = "",
+                        title = "贴卡验证 PIN",
+                        instruction = "请贴回刚才同一张卡验证一次（消耗 1 次机会），不会自动重试。",
+                        placement = if (view.waitingForTap) CardTapPlacement.APPROACH else CardTapPlacement.READY,
+                        animate = view.waitingForTap && state.foreground && !state.endConfirmation,
+                    )
+                    KeycardCredentialStage.VERIFIED -> {
+                        HeroBadge(
+                            if (view.pinVerified) IconKind.CHECK else IconKind.WARNING,
+                            if (view.pinVerified) HintKind.SUCCESS else HintKind.DANGER,
+                        )
+                        Title(if (view.pinVerified) "PIN 已验证" else "PIN 未通过", center = true)
+                        Sub(
+                            when {
+                                view.pinVerified -> "卡片已接受刚设置的 6 位 PIN，接下来可继续写入钱包助记词。"
+                                view.verifyBlocked -> "PIN 已锁定，请使用 PUK 解锁或重置卡片。"
+                                else -> "PIN 不正确，剩余 ${view.verifyRemaining} 次尝试机会。请核对后谨慎输入。"
+                            },
+                            center = true,
+                        )
                     }
-                    if (view.status?.keysInitialized == false) {
-                        Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
+                    KeycardCredentialStage.STOPPED -> {
+                        HeroBadge(IconKind.WARNING, HintKind.DANGER)
+                        Title("本次操作已停止", center = true)
                     }
-                    Quiet("返回", onClick = session::leaveKeycardCredentials)
                 }
-                KeycardCredentialStage.WAIT_VERIFY -> {
-                    Title("贴卡验证 PIN")
-                    Sub("请贴同一张卡。PIN 只发送一次；错误会消耗一次剩余尝试。")
-                    if (!view.waitingForTap) Primary("贴卡验证", enabled = enabled, onClick = flow::retryTap)
-                }
-                KeycardCredentialStage.VERIFIED -> {
-                    Title(if (view.pinVerified) "PIN 已验证" else "PIN 未通过")
-                    HintCard(when {
-                        view.pinVerified -> "卡片接受了刚设置的 PIN。"
-                        view.verifyBlocked -> "PIN 已锁定。请用 PUK 解锁，或按备份恢复卡片。"
-                        else -> "PIN 不正确，剩余 ${view.verifyRemaining} 次尝试。没有自动重试。"
-                    })
-                    if (view.pinVerified && view.status?.keysInitialized == false) {
-                        Primary("继续写入密钥", enabled = enabled) { session.continueKeycardEnrollment(words) }
-                        Quiet("返回", onClick = session::leaveKeycardCredentials)
-                    } else Primary(if (view.pinVerified) "完成" else "返回", onClick = session::leaveKeycardCredentials)
-                }
-                KeycardCredentialStage.STOPPED -> Title("本次操作已停止")
+                view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
             }
-            view.notice?.let { HintCard(it) }
         }
     }
 }
 
-/** Draws the twelve PUK digits on a canvas; the complete secret never becomes a String. */
+private val PUK_DIGITS = arrayOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9")
+
+/** Draws the twelve PUK digits one scalar at a time on one line; no multi-digit buffer enters the Kotlin heap. */
 @Composable private fun ColumnScope.PukPanel(flow: KeycardCredentialsFlow, length: Int) {
-    Canvas(Modifier.fillMaxWidth().height(64.dp)
+    Canvas(Modifier.fillMaxWidth().height(56.dp)
         .clearAndSetSemantics { contentDescription = "PUK 共 $length 位" }) {
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(0x1a, 0x26, 0x43)
-            textSize = AppText.Value.fontSize.toPx()
-            typeface = android.graphics.Typeface.MONOSPACE
+            color = android.graphics.Color.rgb(0x0f, 0x17, 0x2a)
+            textSize = 24.sp.toPx()
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
         }
-        val chars = CharArray(length)
-        try {
-            for (index in 0 until length) {
-                val digit = flow.pukDigit(index)
-                chars[index] = if (digit in 0..9) ('0' + digit) else ' '
+        val groups = (length + 3) / 4
+        var digitWidth = paint.measureText("0")
+        var groupGap = 14.dp.toPx()
+        val maxTotalWidth = size.width - 8.dp.toPx()
+        val needed = length * digitWidth + (groups - 1).coerceAtLeast(0) * groupGap
+        if (needed > maxTotalWidth && needed > 0f && maxTotalWidth > 0f) {
+            val scale = maxTotalWidth / needed
+            paint.textSize *= scale
+            digitWidth *= scale
+            groupGap *= scale
+        }
+        val groupWidth = 4 * digitWidth + groupGap
+        val totalWidth = groups * 4 * digitWidth + (groups - 1).coerceAtLeast(0) * groupGap
+        val start = ((size.width - totalWidth) / 2f).coerceAtLeast(0f)
+        val y = size.height / 2 - (paint.ascent() + paint.descent()) / 2
+        for (index in 0 until length) {
+            val digit = flow.pukDigit(index)
+            if (digit in 0..9) {
+                val group = index / 4
+                val offsetInGroup = index % 4
+                val x = start + group * groupWidth + offsetInGroup * digitWidth
+                drawContext.canvas.nativeCanvas.drawText(PUK_DIGITS[digit], x, y, paint)
             }
-            val digitWidth = paint.measureText("0")
-            val groupGap = 16.dp.toPx()
-            val groupWidth = 4 * digitWidth + groupGap
-            val groups = (length + 3) / 4
-            val start = (size.width - (groups * groupWidth - groupGap)) / 2
-            val y = size.height / 2 - (paint.ascent() + paint.descent()) / 2
-            for (group in 0 until groups) {
-                val offset = group * 4
-                val count = minOf(4, length - offset)
-                drawContext.canvas.nativeCanvas.drawText(chars, offset, count, start + group * groupWidth, y, paint)
-            }
-        } finally {
-            chars.fill('\u0000')
         }
     }
 }

@@ -148,8 +148,8 @@ internal fun sessionExitCopy(state: HostState): SessionExitCopy {
             kind = SessionExitKind.CARD_RESET,
             topBarLabel = "退出",
             sheetTitle = "停止重置卡片？",
-            sheetBody = "将停止重置卡片并返回。已发送给卡片的指令无法撤销；如结果未知，请保留助记词备份并重新检查卡片。",
-            confirmLabel = "停止并返回",
+            sheetBody = "已发送给卡片的指令无法撤销；若结果未知，请保留助记词备份并重新检查卡片。",
+            confirmLabel = "停止重置",
         )
     }
     val seedInMemory = state.page == HostPage.CARD_INIT && state.cardInit?.stage in cardInitSeedStages

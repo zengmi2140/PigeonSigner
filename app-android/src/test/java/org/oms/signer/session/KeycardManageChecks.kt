@@ -200,7 +200,7 @@ fun main() {
     check(identityHint(ByteArray(32)) == "—")
     check(manageErrorMessage(SessionException.CardAppletUnavailable()).contains("Keycard"))
     check(manageErrorMessage(CardResetException.NoIdentity()).contains("身份"))
-    check(manageErrorMessage(CardResetException.UnsupportedCapability()).contains("恢复出厂"))
+    check(manageErrorMessage(CardResetException.UnsupportedCapability()).contains("重置卡片"))
     check(manageErrorMessage(CardResetException.IdentityMismatch()).contains("不符"))
     println("PASS: card management identification, no registration gate, pending marker and late taps")
 }

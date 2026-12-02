@@ -41,7 +41,9 @@ import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardChannel
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.card.NfcReaderController
+import org.oms.signer.session.CardInitSource
 import org.oms.signer.session.CardInitStage
+import org.oms.signer.session.ExpectedCardTarget
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.CardIdentityRecord
@@ -80,7 +82,8 @@ private val backPages = setOf(
     HostPage.REVIEW, HostPage.REJECTED, HostPage.ACCOUNT, HostPage.SIGNING, HostPage.INTERRUPTED, HostPage.SIGNED_QR,
 )
 private val initBackStages = setOf(
-    CardInitStage.SOURCE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
+    CardInitStage.SOURCE, CardInitStage.CARD_ENTROPY, CardInitStage.CARD_ENTROPY_NOTICE,
+    CardInitStage.COPY_GUIDE, CardInitStage.SHOW_WORD, CardInitStage.REENTER,
     CardInitStage.BACKUP_WORDS, CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT,
     CardInitStage.PIN, CardInitStage.IDENTIFY, CardInitStage.RESULT, CardInitStage.STOPPED,
 )
@@ -123,6 +126,7 @@ internal fun SignerApp(
     walletProfileState: WalletProfileStartupState? = null,
     onWalletProfileAction: (WalletProfileAction) -> Unit = {},
     startWorkbenchSession: ((SessionAction, AppNetwork, String?) -> Unit)? = null,
+    startCardTargetSession: ((SessionAction, ExpectedCardTarget) -> Unit)? = null,
     pendingEnrollment: WalletEnrollmentResult? = null,
     cardRecords: List<CardIdentityRecord>? = null,
     enrollmentSaving: Boolean = false,
@@ -327,13 +331,23 @@ internal fun SignerApp(
         if (!workbenchHome) workbenchChrome = WorkbenchChrome()
     }
     val profileGate = walletProfileState?.takeIf {
-        state.page == HostPage.HOME && it.stage != WalletProfileStage.Open
+        state.page in setOf(
+            HostPage.HOME,
+            HostPage.CARD_ACTIONS,
+            HostPage.CARD_FAMILY,
+            HostPage.KEYCARD_REGISTRY,
+            HostPage.KEYCARD_DETAIL,
+        ) && it.stage != WalletProfileStage.Open
     }
     val inSession = state.page !in entryPages && state.page != HostPage.ENDED
     val signingPage = state.page == HostPage.SIGNING || state.page == HostPage.INTERRUPTED
     val hideEnd = signingPage || state.page in setOf(
-        HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.PSBT_SCAN,
-        HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
+        HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE, HostPage.CARD_FINGERPRINT, HostPage.ACCOUNT,
+        HostPage.CARD_FAMILY, HostPage.CARD_IDENTIFY, HostPage.CARD_VERSION,
+        HostPage.KEYCARD_REGISTRY, HostPage.KEYCARD_DETAIL, HostPage.KEYCARD_MANAGE,
+        HostPage.KEYCARD_SETUP, HostPage.KEYCARD_CREDENTIALS, HostPage.CARD_PIN_MANAGE,
+        HostPage.CARD_INIT, HostPage.CARD_RESET,
+        HostPage.PSBT_SCAN, HostPage.REVIEW, HostPage.ADDRESS_DETAIL, HostPage.REJECTED, HostPage.SIGNED_QR,
     )
     val useWalletBack = state.page == HostPage.WALLET && !state.enrollingWallet || state.page in setOf(
         HostPage.ACCOUNT_QR, HostPage.POLICY_SCAN, HostPage.POLICY_REVIEW,
@@ -371,7 +385,8 @@ internal fun SignerApp(
                             (settingsPage != null || if (activeChrome != null) activeChrome.showBack else (
                                 state.page in backPages ||
                                     (state.page == HostPage.WALLET && !state.enrollingWallet) ||
-                                    state.page == HostPage.CARD_INIT && initView?.stage in initBackStages
+                                    (state.page == HostPage.CARD_INIT && (initView?.stage in initBackStages ||
+                                        (initView?.stage == CardInitStage.PASSPHRASE_CHOICE && initView.source == CardInitSource.GENERATE)))
                                 )),
                         connectivity = state.connectivity,
                         home = activeChrome?.walletHome == true && pendingEnrollment == null && !paused && state.error == null,
@@ -459,11 +474,11 @@ internal fun SignerApp(
                             else -> when (state.page) {
                                 HostPage.HOME -> Page { }
                                 HostPage.CARD_IDENTIFY -> CardIdentifyPage(state, session, nfcState.availability, nfcState.status)
-                                HostPage.CARD_FAMILY -> EnrollmentCardFamilyPage(state, session, nfcState.availability, openNfcSettings)
+                                HostPage.CARD_FAMILY -> EnrollmentCardFamilyPage(state, session, nfcState.availability, openNfcSettings, wordList, startSession, startWorkbenchSession)
                                 HostPage.CARD_VERSION -> CardVersionPage(state, session, nfcState.availability, wordList)
                                 HostPage.CARD_ACTIONS -> CardActionsPage(state, session, nfcState.availability, wordList, startSession, startWorkbenchSession, openNfcSettings)
-                                HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability, openNfcSettings)
-                                HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session)
+                                HostPage.KEYCARD_REGISTRY -> CardRegistryScreen(state, session, nfcState.availability, openNfcSettings, startSession, startWorkbenchSession)
+                                HostPage.KEYCARD_DETAIL -> CardRegistryDetailScreen(state, session, nfcState.availability, openNfcSettings, wordList, startCardTargetSession)
                                 HostPage.KEYCARD_MANAGE -> KeycardManageScreen(state, session, nfcState, wordList)
                                 HostPage.KEYCARD_SETUP -> KeycardSetupScreen(state, session, nfcState.availability, wordList)
                                 HostPage.KEYCARD_CREDENTIALS -> KeycardCredentialsScreen(state, session, nfcState.availability, wordList)
@@ -507,15 +522,26 @@ internal fun SignerApp(
                         if (state.endConfirmation && !paused && state.page != HostPage.ENDED) {
                             if (state.isTemporaryWalletExit) {
                                 SessionExitSheet(exitCopy, session::keepSession, { session.endSession() })
+                            } else if (state.page == HostPage.CARD_RESET) {
+                                Box(Modifier.fillMaxSize().background(PaperColor))
+                                Sheet(onDismiss = session::keepSession) {
+                                    Title(exitCopy.sheetTitle, center = true)
+                                    Sub(exitCopy.sheetBody, center = true)
+                                    state.cardReset?.let {
+                                        HintCard(cardResetOutcomeMessage(it.outcome))
+                                    }
+                                    DangerPrimary(exitCopy.confirmLabel) {
+                                        session.keepSession()
+                                        session.cancelCardReset()
+                                    }
+                                    Quiet("继续重置", onClick = session::keepSession)
+                                }
                             } else {
                                 // Other flows may contain secrets or camera data beneath the sheet.
                                 Box(Modifier.fillMaxSize().background(PaperColor))
                                 Sheet(onDismiss = session::keepSession) {
-                                    Title(exitCopy.sheetTitle)
-                                    Sub(exitCopy.sheetBody)
-                                    if (state.page == HostPage.CARD_RESET) state.cardReset?.let {
-                                        HintCard(cardResetOutcomeMessage(it.outcome))
-                                    }
+                                    Title(exitCopy.sheetTitle, center = true)
+                                    Sub(exitCopy.sheetBody, center = true)
                                     Primary(exitCopy.confirmLabel) {
                                         if (state.page == HostPage.CARD_INIT) session.cancelCardInit() else session.endSession()
                                     }

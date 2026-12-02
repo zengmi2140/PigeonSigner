@@ -525,4 +525,228 @@ private fun sessionLifecycleChecks() = runBlocking {
     reset.cancelCardReset()
     check(reset.state.value.page == HostPage.CARD_ACTIONS)
     reset.endSession()
+
+    // S10 confirmation during ROUNDS/VERIFY: back asks S10; continue keeps reset; stop ends active tap keeping unknown outcome.
+    var s10Exits = 0
+    val s10Reset = SessionController(true, dispatcher, { s10Exits++ })
+    s10Reset.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    s10Reset.foreground()
+    val s10Channel = object : CardChannel {
+        val replies = java.util.ArrayDeque(listOf(
+            byteArrayOf(0x90.toByte(), 0), status,
+            byteArrayOf(0x90.toByte(), 0), status,
+        ))
+        override fun transmit(apdu: ByteArray) = replies.removeFirst()
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    s10Reset.beginCardReset()
+    s10Reset.cardReset.waitForTap()
+    val s10Token = s10Reset.state.value.cardReset!!.tapToken
+    s10Reset.cardReset.onChannel(s10Channel, byteArrayOf(1), s10Token)
+    s10Reset.cardReset.onRemoved(true, s10Token)
+    withTimeout(5000) { while (s10Reset.state.value.busy) delay(1) }
+    s10Reset.cardReset.setBackupConfirmed(true)
+    s10Reset.cardReset.confirm()
+    withTimeout(5000) { while (s10Reset.state.value.busy) delay(1) }
+    check(s10Reset.state.value.cardReset?.stage == CardResetStage.ROUNDS)
+
+    org.oms.signer.handleSessionBackPress(s10Reset) {}
+    check(s10Reset.state.value.endConfirmation)
+    s10Reset.keepSession()
+    check(!s10Reset.state.value.endConfirmation && s10Reset.state.value.page == HostPage.CARD_RESET)
+
+    // Tier A focus loss during ROUNDS exits immediately.
+    s10Reset.background()
+    withTimeout(5000) { while (s10Exits == 0) delay(1) }
+    check(s10Reset.state.value.page == HostPage.ENDED)
+    check(!s10Reset.lastResetOutcomeUnknown) { "pre-send interruption must not set resetResultUnknown" }
+
+    // P32 targeted Satochip reset rejects mismatched or failed card identity before inspect/resetTap.
+    val targetKey = ByteArray(33) { 0x02 }.apply { this[1] = 0x11 }
+    val target = ExpectedCardTarget(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, targetKey, "我的 Satochip 16")
+    val innerTargetPort = ResetPort(org.oms.signer.bindings.CardModel.SATOCHIP_V0_16)
+    var targetInspections = 0
+    val targetPort = object : CardResetPort by innerTargetPort {
+        override fun inspect(channel: CardChannel, tagId: ByteArray): CardResetProgress {
+            targetInspections++
+            return innerTargetPort.inspect(channel, tagId)
+        }
+    }
+    var nextCheck = SatochipResetTargetCheck.MISMATCH
+    val targetHost = object : CardResetHost {
+        val queue = ArrayDeque<() -> Unit>()
+        var latestView = CardResetView()
+        override fun checkOwner() = Unit
+        override fun available() = true
+        override fun publish(view: CardResetView) { latestView = view }
+        override fun verifySatochipTarget(channel: CardChannel, target: ExpectedCardTarget) = nextCheck
+        override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) {
+            queue.add { done(runCatching(work)) }
+        }
+        fun drain() { while (queue.isNotEmpty()) queue.removeFirst()() }
+    }
+    val targetedReset = CardResetFlow({ targetPort }, targetHost) { org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 }
+    targetedReset.start(target)
+    check(targetedReset.view.targetLabel == "我的 Satochip 16" && targetedReset.view.stage == CardResetStage.IDENTIFY)
+    targetedReset.waitForTap()
+    val mismatchChannel = ResetChannel()
+    targetedReset.onChannel(mismatchChannel, byteArrayOf(0x09), targetedReset.view.tapToken)
+    targetHost.drain()
+    check(mismatchChannel.closes == 1 && targetInspections == 0 && innerTargetPort.writes == 0)
+    check(targetedReset.view.stage == CardResetStage.IDENTIFY && !targetedReset.view.waitingForTap &&
+        targetedReset.view.notice?.contains("不是「我的 Satochip 16」") == true)
+
+    nextCheck = SatochipResetTargetCheck.FAILED
+    targetedReset.waitForTap()
+    val failedChannel = ResetChannel()
+    targetedReset.onChannel(failedChannel, byteArrayOf(0x0a), targetedReset.view.tapToken)
+    targetHost.drain()
+    check(failedChannel.closes == 1 && targetInspections == 0 && innerTargetPort.writes == 0)
+    check(targetedReset.view.stage == CardResetStage.IDENTIFY && targetedReset.view.notice?.contains("无法核验目标卡片身份") == true)
+
+    nextCheck = SatochipResetTargetCheck.MATCHED
+    targetedReset.waitForTap()
+    val matchedChannel = ResetChannel()
+    targetedReset.onChannel(matchedChannel, byteArrayOf(0x0b), targetedReset.view.tapToken)
+    targetHost.drain()
+    check(targetInspections == 1 && targetedReset.view.stage == CardResetStage.CONFIRM && targetedReset.view.totalSteps == 1)
+    targetedReset.close()
+
+    // S10 interruption after a reset countdown/command started preserves lastResetOutcomeUnknown.
+    var unknownExits = 0
+    val unknownReset = SessionController(true, dispatcher, { unknownExits++ })
+    unknownReset.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    unknownReset.foreground()
+    unknownReset.beginCardReset()
+    unknownReset.cardReset.waitForTap()
+    val uToken = unknownReset.state.value.cardReset!!.tapToken
+    val uChannel = object : CardChannel {
+        val replies = java.util.ArrayDeque(listOf(byteArrayOf(0x90.toByte(), 0), status, byteArrayOf(0x90.toByte(), 0), status))
+        override fun transmit(apdu: ByteArray) = replies.removeFirst()
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    unknownReset.cardReset.onChannel(uChannel, byteArrayOf(1), uToken)
+    unknownReset.cardReset.onRemoved(true, uToken)
+    withTimeout(5000) { while (unknownReset.state.value.busy) delay(1) }
+    unknownReset.cardReset.setBackupConfirmed(true)
+    unknownReset.cardReset.confirm()
+    withTimeout(5000) { while (unknownReset.state.value.busy) delay(1) }
+    unknownReset.cardReset.waitForTap()
+    val countdownToken = unknownReset.state.value.cardReset!!.tapToken
+    // Simulate disconnect right on reset APDU -> outcome == RESULT_UNKNOWN, preserved across Tier A exit.
+    val countdownChannel = object : CardChannel {
+        var calls = 0
+        override fun transmit(apdu: ByteArray): ByteArray {
+            if (calls++ == 0) return byteArrayOf(0x90.toByte(), 0)
+            throw org.oms.signer.bindings.CardChannelException.Disconnected()
+        }
+        override fun isConnected() = true
+        override fun setTimeout(timeoutMs: UInt) = Unit
+        override fun close() = Unit
+    }
+    unknownReset.cardReset.onChannel(countdownChannel, byteArrayOf(1), countdownToken)
+    withTimeout(5000) { while (unknownReset.state.value.busy) delay(1) }
+    check(unknownReset.state.value.cardReset?.outcome == CardResetOutcome.RESULT_UNKNOWN)
+    unknownReset.background()
+    withTimeout(5000) { while (unknownExits == 0) delay(1) }
+    check(unknownReset.state.value.page == HostPage.ENDED && unknownReset.lastResetOutcomeUnknown)
+
+    // S10 mid-flight resetTap interruption (while UI cache is still NOT_SENT) reads outcome() after cancel/drain before close().
+    suspend fun checkMidFlightTeardownOutcome(finalOutcome: CardResetOutcome, expectUnknown: Boolean) {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val released = java.util.concurrent.CountDownLatch(1)
+        val events = mutableListOf<String>()
+        var reportedAtClose: Boolean? = null
+        lateinit var midSession: SessionController
+        midSession = SessionController(
+            guideComplete = true,
+            dispatcher = dispatcher,
+            exitProcess = {},
+            onSessionClosed = { _, _, _ -> reportedAtClose = midSession.lastResetOutcomeUnknown },
+        )
+        val midPort = object : CardResetPort {
+            var currentStep = CardResetStep.AWAITING_INSPECTION
+            override fun inspect(channel: CardChannel, tagId: ByteArray): CardResetProgress {
+                channel.close()
+                currentStep = CardResetStep.AWAITING_CONFIRMATION
+                return CardResetProgress(currentStep, 0u, CardResetOutcome.NOT_SENT, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, 1u)
+            }
+            override fun confirm(backupConfirmed: Boolean): CardResetProgress {
+                currentStep = CardResetStep.AWAITING_RESET
+                return CardResetProgress(currentStep, 0u, CardResetOutcome.NOT_SENT, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, 1u)
+            }
+            override fun resetTap(channel: CardChannel, tagId: ByteArray): CardResetProgress {
+                entered.countDown()
+                released.await()
+                channel.close()
+                throw CardResetException.ChannelFailed()
+            }
+            override fun verify(channel: CardChannel, tagId: ByteArray) = error("unused")
+            override fun progress() = CardResetProgress(currentStep, 0u, finalOutcome, org.oms.signer.bindings.CardModel.SATOCHIP_V0_16, 1u)
+            override fun outcome(): CardResetOutcome {
+                events += "outcome"
+                return finalOutcome
+            }
+            override fun cancel(): CardResetOutcome {
+                events += "cancel"
+                released.countDown()
+                return finalOutcome
+            }
+            override fun close() {
+                events += "close"
+            }
+        }
+        val midHost = object : CardResetHost {
+            override fun checkOwner() = midSession.checkOwner()
+            override fun available() = midSession.available() && midSession.state.value.page == HostPage.CARD_RESET
+            override fun publish(view: CardResetView) {
+                if (!midSession.closing) midSession.update { it.copy(cardReset = view) }
+            }
+            override fun onTeardownResetOutcome(outcome: CardResetOutcome) {
+                if (outcome in setOf(CardResetOutcome.COUNTDOWN_STARTED, CardResetOutcome.RESET_REPORTED, CardResetOutcome.RESULT_UNKNOWN)) {
+                    midSession.lastResetOutcomeUnknown = true
+                }
+            }
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
+                midSession.taskRunner.runSubflow(work = work, done = done)
+        }
+        val midFlow = CardResetFlow({ midPort }, midHost) { org.oms.signer.bindings.CardModel.SATOCHIP_V0_16 }
+        // Replace cardReset on controller cleanly for this focused in-flight harness check.
+        val flowField = SessionController::class.java.getDeclaredField("cardReset").apply { isAccessible = true }
+        flowField.set(midSession, midFlow)
+        midSession.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+        midSession.foreground()
+        midSession.beginCardReset()
+        midSession.cardReset.waitForTap()
+        val t1 = midSession.state.value.cardReset!!.tapToken
+        midSession.cardReset.onChannel(ResetChannel(), byteArrayOf(1), t1)
+        midSession.cardReset.onRemoved(true, t1)
+        withTimeout(5000) { while (midSession.state.value.busy) delay(1) }
+        midSession.cardReset.setBackupConfirmed(true)
+        midSession.cardReset.confirm()
+        withTimeout(5000) { while (midSession.state.value.busy) delay(1) }
+        midSession.cardReset.waitForTap()
+        val t2 = midSession.state.value.cardReset!!.tapToken
+        check(midSession.state.value.cardReset?.outcome == CardResetOutcome.NOT_SENT)
+        midSession.cardReset.onChannel(ResetChannel(), byteArrayOf(1), t2)
+        withTimeout(5000) {
+            while (!entered.await(5, java.util.concurrent.TimeUnit.MILLISECONDS)) delay(1)
+        }
+        // UI cache must still be NOT_SENT while resetTap is blocked in-flight.
+        check(midSession.state.value.busy && midSession.state.value.cardReset?.outcome == CardResetOutcome.NOT_SENT)
+        midSession.background()
+        withTimeout(5000) { while (reportedAtClose == null) delay(1) }
+        check(reportedAtClose == expectUnknown) { "expected lastResetOutcomeUnknown=$expectUnknown for $finalOutcome" }
+        check(events.indexOf("cancel") >= 0 && events.indexOf("outcome") > events.indexOf("cancel") &&
+            events.indexOf("close") > events.indexOf("outcome")) { "unexpected teardown order: $events" }
+    }
+    checkMidFlightTeardownOutcome(CardResetOutcome.RESULT_UNKNOWN, expectUnknown = true)
+    checkMidFlightTeardownOutcome(CardResetOutcome.COUNTDOWN_STARTED, expectUnknown = true)
+    checkMidFlightTeardownOutcome(CardResetOutcome.RESET_REPORTED, expectUnknown = true)
+    checkMidFlightTeardownOutcome(CardResetOutcome.NOT_SENT, expectUnknown = false)
+    checkMidFlightTeardownOutcome(CardResetOutcome.VERIFIED_BLANK, expectUnknown = false)
 }

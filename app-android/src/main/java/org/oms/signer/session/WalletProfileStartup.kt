@@ -137,11 +137,18 @@ internal class WalletProfileStartup(private val registry: WalletProfileRegistry)
     fun relock() {
         registry.lock()
         val current = state.value
-        if (current.passwordProtectionEnabled && current.stage == WalletProfileStage.Open) {
-            mutable.value = WalletProfileStartupState(
-                stage = WalletProfileStage.Locked,
-                passwordProtectionEnabled = true,
-            )
+        if (current.stage == WalletProfileStage.Open) {
+            mutable.value = if (current.passwordProtectionEnabled) {
+                WalletProfileStartupState(
+                    stage = WalletProfileStage.Locked,
+                    passwordProtectionEnabled = true,
+                )
+            } else {
+                WalletProfileStartupState(
+                    stage = WalletProfileStage.Checking,
+                    passwordProtectionEnabled = false,
+                )
+            }
         }
     }
 

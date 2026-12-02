@@ -92,14 +92,29 @@ fun checkUiRefinement(test: Instrumentation, settingsOnly: Boolean = false): Str
     UiSnapshots.state(test, activity, original.copy(page = HostPage.CARD_ACTIONS), "refinement-card-entry-public-fixture") {
         test.runOnMainSync { host.beginCardInit(test.targetContext.assets.open("bip39-english.txt").bufferedReader().use { it.readLines() }) }
         val firstInput = host.state.value.copy(page = HostPage.CARD_INIT,
-            cardInit = org.oms.signer.session.CardInitView(stage = org.oms.signer.session.CardInitStage.PASSPHRASE, passphraseLength = 3))
+            cardInit = org.oms.signer.session.CardInitView(
+                stage = org.oms.signer.session.CardInitStage.PASSPHRASE,
+                passphraseLength = 3,
+                passphraseReviewing = true,
+            ))
         UiSnapshots.state(test, activity, firstInput, "refinement-card-passphrase-first-public-fixture") {
-            ui.click("显示密码短语")
-            ui.seek("隐藏密码短语")
-            UiSnapshots.state(test, activity, firstInput.copy(cardInit = firstInput.cardInit?.copy(stage = org.oms.signer.session.CardInitStage.PASSPHRASE_REPEAT)),
-                "refinement-card-passphrase-repeat-public-fixture") {
-                ui.seek("显示密码短语")
-                check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏密码短语") == null)
+            ui.click("显示明文核对")
+            ui.seek("隐藏明文")
+            UiSnapshots.state(
+                test,
+                activity,
+                firstInput.copy(cardInit = firstInput.cardInit?.copy(passphraseLength = 0)),
+                "refinement-card-passphrase-cleared-public-fixture",
+            ) {
+                UiSnapshots.state(
+                    test,
+                    activity,
+                    firstInput.copy(cardInit = firstInput.cardInit?.copy(passphraseLength = 3)),
+                    "refinement-card-passphrase-reentered-public-fixture",
+                ) {
+                    ui.seek("显示明文核对")
+                    check(ui.find(test.uiAutomation.rootInActiveWindow, "隐藏明文") == null)
+                }
             }
         }
     }

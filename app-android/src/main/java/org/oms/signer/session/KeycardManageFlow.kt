@@ -172,7 +172,7 @@ class KeycardManageFlow internal constructor(
                 publish(view.copy(stage = KeycardManageStage.STATE, pendingReset = false, verifying = false,
                     card = view.card?.copy(pinSet = readback.pinSet, hasWallet = readback.hasWallet),
                     notice = if (readback.blank) "已读到未设置 PIN 和钱包的状态，待核查标记已解除。"
-                    else "卡片仍报告已设置，未核实恢复出厂。再次重置须重新识别并确认；不会自动重发。"))
+                    else "卡片仍报告已设置，未核实重置卡片。再次重置须重新识别并确认；不会自动重发。"))
             }.onFailure { failure ->
                 publish(view.copy(stage = KeycardManageStage.STATE, verifying = false,
                     notice = manageErrorMessage(failure)))
@@ -197,7 +197,7 @@ internal fun manageErrorMessage(failure: Throwable): String = when (failure) {
     is SessionException.CardChannelFailed -> "卡片连接中断或超时，请移开卡片后重试。"
     is SessionException.InvalidCardIdentity -> "卡片身份或握手不符合预期，已停止。"
     is CardResetException.NoIdentity -> "卡片没有身份，请先初始化身份。"
-    is CardResetException.UnsupportedCapability -> "这张卡没有声明恢复出厂能力。"
+    is CardResetException.UnsupportedCapability -> "这张卡没有声明重置卡片能力。"
     is CardResetException.IdentityMismatch -> "卡片身份与记录不符，未发送重置命令。"
     is CardResetException.ChannelFailed -> "卡片连接中断或超时，请检查卡片状态。"
     else -> "无法安全识别卡片，已停止。"

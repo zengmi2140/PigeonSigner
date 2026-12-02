@@ -377,8 +377,9 @@ private suspend fun checkLegacyOrdering() {
 
 }
 
-fun main() = runBlocking {
-    checkSharedProtection()
+fun main() {
+    runBlocking {
+        checkSharedProtection()
     var preferenceProtected = false
     val file = ProfileFile()
     val crypto = ProfileCrypto()
@@ -800,4 +801,181 @@ fun main() = runBlocking {
     check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 2, 0) == listOf("c", "a", "b"))
     check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 1, 1) == listOf("a", "b", "c"))
     check(org.oms.signer.ui.moveWalletItem(listOf("a", "b", "c"), 5, 0) == listOf("a", "b", "c"))
+    }
+    runBlocking { checkAtomicCardWriteGuardAndRelockRecovery(signet) }
+}
+
+private suspend fun checkAtomicCardWriteGuardAndRelockRecovery(signet: PublicWalletAccount) {
+    // U5 #3 / #5: atomic unlink write guard inside mutex + unprotected & protected relock/recovery.
+    val guardHex = card.cardIdentityPublicKeyHex
+    val guardKey = guardHex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    val guardBinding = WalletSignerBinding(guardHex, CardModel.KEYCARD4)
+    class PlainCardStore(private val gatedLock: () -> Boolean = { false }) : CardIdentityStorage {
+        var bytes: ByteArray? = null
+        override fun read(): ByteArray? {
+            check(!gatedLock()) { "protected card store locked" }
+            return bytes?.copyOf()
+        }
+        override fun write(payload: ByteArray) {
+            check(!gatedLock()) { "protected card store locked" }
+            bytes = payload.copyOf()
+        }
+        override fun reset(payload: ByteArray) {
+            check(!gatedLock()) { "protected card store locked" }
+            bytes = payload.copyOf()
+        }
+    }
+    var cardProtectedLocked = false
+    val openCardStore = PlainCardStore()
+    val protectedCardStore = PlainCardStore { cardProtectedLocked }
+    val guardCardProtection = CardRegistryProtection(
+        openStore = openCardStore,
+        protectedStore = protectedCardStore,
+        retireOpen = { openCardStore.bytes = null },
+        retireProtected = { protectedCardStore.bytes = null },
+        lockProtected = { cardProtectedLocked = true },
+        protectedKeyExists = { protectedCardStore.bytes != null },
+    )
+    val guardCardRegistry = CardIdentityRegistry(guardCardProtection, MemorySetupJournal())
+    var guardPref = false
+    val guardProfileFile = ProfileFile()
+    val guardProfileCrypto = ProfileCrypto()
+    val guardAuth = ProfileAuth().apply { result = DeviceAuthResult.AUTHENTICATED }
+    val guardWalletRegistry = WalletProfileRegistry(
+        guardProfileFile,
+        guardProfileCrypto,
+        object : DeviceAuthenticator {
+            override fun authenticate(title: String, description: String, onResult: (DeviceAuthResult) -> Unit) =
+                guardAuth.authenticate(title, description) { res ->
+                    if (res == DeviceAuthResult.AUTHENTICATED) cardProtectedLocked = false
+                    onResult(res)
+                }
+        },
+        isRegistered = { b -> guardCardRegistry.readAll().any { it.model == b.cardModel && it.keyHex == b.cardIdentityPublicKeyHex } },
+        preferenceProtected = { guardPref },
+        setPreferenceProtected = { guardPref = it },
+        cardProtection = guardCardProtection,
+    )
+    val guardStartup = WalletProfileStartup(guardWalletRegistry)
+    guardStartup.checkPresence()
+    check(guardStartup.state.value.stage == WalletProfileStage.Open && !guardStartup.state.value.passwordProtectionEnabled)
+    guardCardRegistry.addFromBackup(guardKey, CardModel.KEYCARD4, "联动测试卡")
+
+    // Unprotected background relock -> Checking -> checkPresence re-opens both wallet & card stores without prompt.
+    val authCallsBeforeUnprotectedRelock = guardAuth.requested
+    guardStartup.relock()
+    check(guardStartup.state.value.stage == WalletProfileStage.Checking)
+    expectFailure<IllegalStateException> { guardCardRegistry.readAll() }
+    guardStartup.checkPresence()
+    check(guardStartup.state.value.stage == WalletProfileStage.Open && guardAuth.requested == authCallsBeforeUnprotectedRelock)
+    check(guardCardRegistry.readAll().single().keyHex == guardHex)
+
+    // Protected relock locks card storage until unlock().
+    guardStartup.setPasswordProtection(true)
+    guardStartup.relock()
+    check(guardStartup.state.value.stage == WalletProfileStage.Locked && cardProtectedLocked)
+    expectFailure<Exception> { guardCardRegistry.readAll() }
+    check(guardWalletRegistry.withUnlinkedCardsWriteGuard(listOf(guardBinding), isOpenCheck = {
+        guardStartup.state.value.stage == WalletProfileStage.Open
+    }) { error("must not write while locked") } is GuardedCardWriteResult.Unavailable)
+    guardStartup.unlock()
+    check(guardStartup.state.value.stage == WalletProfileStage.Open && guardCardRegistry.readAll().single().keyHex == guardHex)
+
+    // Atomic guard blocks delete while a wallet (on any network) is still associated, then commits once removed.
+    val linkedProfile = WalletProfile(
+        UUID.randomUUID(), "关联测试钱包",
+        signet,
+        guardBinding, 10L, 0,
+    )
+    guardStartup.add(linkedProfile)
+    var atomicWrites = 0
+    val blockedRes = guardWalletRegistry.withUnlinkedCardsWriteGuard(listOf(guardBinding)) {
+        atomicWrites++
+        guardCardRegistry.delete(guardKey, CardModel.KEYCARD4)
+    }
+    check(blockedRes is GuardedCardWriteResult.Blocked && blockedRes.wallets.single().profileId == linkedProfile.profileId)
+    check(atomicWrites == 0 && guardCardRegistry.readAll().size == 1)
+
+    guardStartup.delete(linkedProfile.profileId)
+    val committedRes = guardWalletRegistry.withUnlinkedCardsWriteGuard(listOf(guardBinding)) {
+        atomicWrites++
+        guardCardRegistry.delete(guardKey, CardModel.KEYCARD4)
+    }
+    check(committedRes == GuardedCardWriteResult.Committed && atomicWrites == 1 && guardCardRegistry.readAll().isEmpty())
+
+    // Step 2 regression: active :session gateway queries associated wallets + commits unlink write while waitingForSession == true,
+    // fails closed once locked/revoked, and allows PROFILE_CARD/PROFILE_CARD_LIMITED UUID returns.
+    guardCardRegistry.addFromBackup(guardKey, CardModel.KEYCARD4, "子进程会话卡")
+    val sessionLinked = WalletProfile(UUID.randomUUID(), "子进程同网钱包", signet, guardBinding, 20L, 0)
+    guardStartup.add(sessionLinked)
+    var gatewayUnlocked = true
+    val sessionLookup = if (guardStartup.state.value.stage == WalletProfileStage.Open && gatewayUnlocked) {
+        AssociatedWalletsLookup.Ready(
+            guardWalletRegistry.associatedWallets(guardBinding).map {
+                LinkedWalletSummary(it.profileId, it.name, it.account.network, it.scriptType, it.account.derivationPath, it.pendingMultisig)
+            },
+        )
+    } else {
+        AssociatedWalletsLookup.Unavailable("locked")
+    }
+    check(sessionLookup is AssociatedWalletsLookup.Ready && sessionLookup.wallets.single().profileId == sessionLinked.profileId)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sessionController = SessionController(
+        guideComplete = true,
+        dispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+        exitProcess = {},
+        keycardRegistry = guardCardRegistry,
+        initialHomeNetwork = AppNetwork.SIGNET,
+        queryAssociatedWallets = { model, keyHex ->
+            if (!gatewayUnlocked || guardStartup.state.value.stage !in setOf(WalletProfileStage.Open, WalletProfileStage.Locked)) {
+                AssociatedWalletsLookup.Unavailable("网关已锁")
+            } else {
+                kotlinx.coroutines.runBlocking {
+                    runCatching {
+                        guardWalletRegistry.associatedWallets(WalletSignerBinding(keyHex, model)).map {
+                            LinkedWalletSummary(it.profileId, it.name, it.account.network, it.scriptType, it.account.derivationPath, it.pendingMultisig)
+                        }
+                    }.map { AssociatedWalletsLookup.Ready(it) }.getOrElse { AssociatedWalletsLookup.Unavailable("存储未解锁") }
+                }
+            }
+        },
+        guardedCardDelete = { record, action ->
+            kotlinx.coroutines.runBlocking {
+                guardWalletRegistry.withUnlinkedCardsWriteGuard(
+                    listOf(WalletSignerBinding(record.keyHex, record.model)),
+                    isOpenCheck = { gatewayUnlocked },
+                    writeAction = action,
+                )
+            }
+        },
+    )
+    sessionController.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    sessionController.foreground()
+    sessionController.showKeycardRegistry()
+    val rec = checkNotNull(guardCardRegistry.readAll().singleOrNull())
+    sessionController.showKeycardDetail(rec.key, rec.model)
+    val detailState = checkNotNull(sessionController.state.value.cardRegistry.associatedWallets as? AssociatedWalletsLookup.Ready)
+    check(detailState.wallets.single().profileId == sessionLinked.profileId)
+    sessionController.openLinkedWallet(detailState.wallets.single())
+    withTimeout(5000) {
+        while (sessionController.state.value.page != HostPage.ENDED || sessionController.state.value.busy) delay(1)
+    }
+    check(sessionController.takeOpenProfileId() == sessionLinked.profileId)
+
+    // Verify OPEN_PROFILE_ALLOWED_ACTIONS includes PROFILE_CARD & PROFILE_CARD_LIMITED.
+    val handoffKtClass = Class.forName("org.oms.signer.SessionHandoffKt")
+    val allowedField = handoffKtClass.getDeclaredField("OPEN_PROFILE_ALLOWED_ACTIONS").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST")
+    val allowedActions = allowedField.get(null) as Set<org.oms.signer.SessionAction>
+    check(org.oms.signer.SessionAction.PROFILE_CARD in allowedActions)
+    check(org.oms.signer.SessionAction.PROFILE_CARD_LIMITED in allowedActions)
+
+    // Relock rejects further guarded write inside mutex without deadlocking.
+    guardStartup.relock()
+    gatewayUnlocked = false
+    check(guardWalletRegistry.withUnlinkedCardsWriteGuard(
+        listOf(guardBinding),
+        isOpenCheck = { gatewayUnlocked },
+    ) { error("must fail closed") } is GuardedCardWriteResult.Unavailable)
 }

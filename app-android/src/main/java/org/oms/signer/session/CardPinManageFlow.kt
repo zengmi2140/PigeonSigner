@@ -120,6 +120,8 @@ data class CardPinManageView(
     val probe: CardCredentialProbe? = null,
     val selectedAction: CardCredentialAction? = null,
     val matchedCardLabel: String? = null,
+    val expectedCardLabel: String? = null,
+    val identityVerified: Boolean = false,
     val registryDamaged: Boolean = false,
     val notice: String? = null,
     val unknownCheck: CardCredentialOutcomeCheck? = null,
@@ -142,6 +144,7 @@ class CardPinManageFlow internal constructor(
     private val create: (List<SatochipRegistration>, List<ByteArray>) -> CardPinManagePort = { sato, kc ->
         FfiCardPinManagePort(sato, kc)
     },
+    private val expectedTarget: ExpectedCardTarget? = null,
 ) : SessionSubflow {
     var view = CardPinManageView()
         private set
@@ -174,8 +177,28 @@ class CardPinManageFlow internal constructor(
             )
             return
         }
-        registry = snapshot
-        port = create(snapshot.satochipRegistrations(), snapshot.keycardKeys())
+        val effectiveSnapshot = if (expectedTarget != null) {
+            val matched = snapshot.records.firstOrNull {
+                it.model == expectedTarget.model && it.key.contentEquals(expectedTarget.key)
+            }
+            if (matched == null) {
+                closed = false
+                registry = null
+                port = null
+                publish(
+                    CardPinManageView(
+                        stage = CardPinManageStage.STOPPED,
+                        notice = "该卡片已从本机「我的卡片」移除，请返回确认后再操作。",
+                    ),
+                )
+                return
+            }
+            CardPinRegistrySnapshot(listOf(matched))
+        } else {
+            snapshot
+        }
+        registry = effectiveSnapshot
+        port = create(effectiveSnapshot.satochipRegistrations(), effectiveSnapshot.keycardKeys())
         closed = false
         firstUseRiskAccepted = false
         epoch++
@@ -185,6 +208,8 @@ class CardPinManageFlow internal constructor(
                 stage = CardPinManageStage.TAP_IDENTIFY,
                 waitingForTap = true,
                 tapToken = taps,
+                expectedCardLabel = expectedTarget?.displayName,
+                identityVerified = false,
             ),
         )
     }
@@ -562,7 +587,31 @@ class CardPinManageFlow internal constructor(
         outcome.onSuccess { value ->
             when (value) {
                 is TapOutcome.Probe -> {
+                    val expected = expectedTarget
+                    if (expected != null && (
+                            value.probe.model != expected.model ||
+                                !value.probe.registered ||
+                                value.probe.identityPublicKey?.contentEquals(expected.key) != true
+                            )
+                    ) {
+                        port?.cancel()
+                        port?.close()
+                        val snap = registry
+                        port = snap?.let { create(it.satochipRegistrations(), it.keycardKeys()) }
+                        publish(
+                            view.copy(
+                                stage = CardPinManageStage.TAP_IDENTIFY,
+                                waitingForTap = false,
+                                probe = null,
+                                matchedCardLabel = null,
+                                identityVerified = false,
+                                notice = "这不是「${expected.displayName}」，未发送任何凭据，请换回对应卡片重试。",
+                            ),
+                        )
+                        return
+                    }
                     val label = registry?.findLabel(value.probe.model, value.probe.identityPublicKey)
+                        ?: expected?.displayName
                     val nextStage = if (
                         value.probe.initialized &&
                         !value.probe.pinBlocked &&
@@ -578,6 +627,7 @@ class CardPinManageFlow internal constructor(
                             waitingForTap = false,
                             probe = value.probe,
                             matchedCardLabel = label,
+                            identityVerified = value.probe.registered,
                             notice = null,
                         ),
                     )
@@ -801,6 +851,20 @@ class CardPinManageFlow internal constructor(
         ))
     }
 
+    internal fun resolvedResetTarget(): ExpectedCardTarget? {
+        expectedTarget?.let { return it.copy(key = it.key.copyOf()) }
+        val probe = view.probe ?: return null
+        val key = probe.identityPublicKey?.takeIf { it.size == 33 } ?: return null
+        return ExpectedCardTarget(
+            model = probe.model,
+            key = key.copyOf(),
+            displayName = view.matchedCardLabel
+                ?: view.expectedCardLabel
+                ?: probe.identityFingerprint?.takeIf { it.isNotBlank() }
+                ?: cardSessionLabel(probe.model),
+        )
+    }
+
     internal fun hasPendingCredentials(): Boolean =
         runCatching { port?.hasStagedCredentials() == true }.getOrDefault(false)
 
@@ -876,9 +940,9 @@ internal fun pinManageError(failure: Throwable, model: CardModel?): String = whe
         "PIN 不正确，还剩 ${failure.remaining} 次尝试机会（耗尽后卡片将锁定）；临时输入已清除。"
     }
     is SessionException.CardWrongPuk -> if (failure.remaining == 0.toUByte()) {
-        "PUK 解锁码错误，PUK 剩余次数已耗尽，无法再通过 PUK 解锁。"
+        "PUK 错误，剩余尝试次数已耗尽，无法再通过 PUK 解锁。"
     } else {
-        "PUK 解锁码错误，PUK 还剩 ${failure.remaining} 次尝试；请核对纸质备份。"
+        "PUK 错误，还剩 ${failure.remaining} 次尝试机会；请核对纸质备份。"
     }
     is SessionException.InvalidCardIdentity ->
         "当前贴上的卡片未在本机有效登记，或与前一步核对过的卡不一致。已停止通信，未发送任何凭据。"

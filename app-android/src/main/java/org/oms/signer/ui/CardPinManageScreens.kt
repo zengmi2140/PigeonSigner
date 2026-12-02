@@ -1,15 +1,13 @@
 package org.oms.signer.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.oms.signer.bindings.CardCredentialAction
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.KeycardIssuer
 import org.oms.signer.card.NfcAvailability
@@ -18,7 +16,6 @@ import org.oms.signer.session.CardPinManageStage
 import org.oms.signer.session.HostState
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.cardNfcMessage
-import org.oms.signer.session.cardProtocolLabel
 import org.oms.signer.session.cardSessionLabel
 
 @Composable
@@ -32,6 +29,8 @@ internal fun CardPinManageScreen(
     val flow = session.cardPinManage
     val enabled = !state.busy && nfc.availability == NfcAvailability.ENABLED
     val probe = view.probe
+    val cardCaption = view.matchedCardLabel ?: view.expectedCardLabel ?: cardSessionLabel(probe?.model ?: CardModel.KEYCARD4)
+    val unblockFlow = view.selectedAction == CardCredentialAction.UNBLOCK_PIN
 
     when (view.stage) {
         CardPinManageStage.ENTER_OLD_PIN,
@@ -45,27 +44,32 @@ internal fun CardPinManageScreen(
             } else {
                 4..16
             }
-            val (promptTitle, promptSub, submitLabel) = when (view.stage) {
-                CardPinManageStage.ENTER_OLD_PIN -> Triple(
-                    "输入当前卡片 PIN",
-                    "请使用内置数字键盘输入卡片当前 PIN（${range.first} 到 ${range.last} 位）。",
-                    "下一步",
-                )
-                CardPinManageStage.ENTER_NEW_PIN -> Triple(
-                    "设置新卡片 PIN",
-                    "请输入新的卡片 PIN（${range.first} 到 ${range.last} 位数字）。",
-                    "下一步",
-                )
-                CardPinManageStage.CONFIRM_NEW_PIN -> Triple(
-                    "再次确认新 PIN",
-                    "请再次输入同一个新 PIN，确认一致后贴卡写入。",
-                    "确认并贴卡",
-                )
-                else -> Triple(
-                    "输入刚设置的新 PIN",
-                    "请使用内置键盘输入刚提交的新 PIN，贴同一张卡进行单次验证。",
-                    "贴卡验证一次",
-                )
+            val pillText = when (view.stage) {
+                CardPinManageStage.VERIFY_NEW_PIN_INPUT -> "验证新 PIN · 仅试 1 次"
+                else -> if (unblockFlow) "PUK 解锁并重设 · $cardCaption" else "修改卡片 PIN · $cardCaption"
+            }
+            val oldTriesText = probe?.pinTriesRemaining?.let { "剩余 $it 次尝试机会" } ?: "剩余尝试机会待读取"
+            val headingText = when (view.stage) {
+                CardPinManageStage.ENTER_OLD_PIN -> "输入当前卡片 PIN"
+                CardPinManageStage.ENTER_NEW_PIN -> "设置新的卡片 PIN"
+                CardPinManageStage.CONFIRM_NEW_PIN -> "再次输入新的卡片 PIN"
+                else -> "输入刚设置的新 PIN"
+            }
+            val guidanceText = when (view.stage) {
+                CardPinManageStage.ENTER_OLD_PIN -> "当前卡片 PIN $oldTriesText；仅在提交时贴卡验证。"
+                CardPinManageStage.ENTER_NEW_PIN -> if (activeModel == CardModel.KEYCARD4) {
+                    "新 PIN 为 6 位数字，不能与 12 位 PUK 的前 6 位相同。"
+                } else {
+                    "新 PIN 为 ${range.first} 到 ${range.last} 位数字。"
+                }
+                CardPinManageStage.CONFIRM_NEW_PIN -> "请确认两次输入的新 PIN 完全一致。"
+                else -> "仅发往刚才同一张卡验证 1 次，不会自动重试。请勿尝试旧 PIN。"
+            }
+            val buttonText = when (view.stage) {
+                CardPinManageStage.ENTER_OLD_PIN -> "设置新 PIN"
+                CardPinManageStage.ENTER_NEW_PIN -> "确认新 PIN"
+                CardPinManageStage.CONFIRM_NEW_PIN -> "贴卡提交修改"
+                else -> "贴卡验证新 PIN"
             }
             val onSubmit: (ByteArray) -> Boolean = when (view.stage) {
                 CardPinManageStage.ENTER_OLD_PIN -> flow::submitOldPin
@@ -83,33 +87,39 @@ internal fun CardPinManageScreen(
                     },
                     onDisposeCancel = {},
                     submitEnabled = enabled,
-                    title = promptTitle,
-                    submitLabel = submitLabel,
+                    title = headingText,
+                    submitLabel = buttonText,
                     customRange = range,
                     credentialLabel = "PIN",
                     revision = view.pinRevision,
                     notice = {
-                        val pinLeft = probe?.pinTriesRemaining
-                        val pinLow = view.stage == CardPinManageStage.ENTER_OLD_PIN &&
-                            pinLeft != null && pinLeft <= 2.toUByte() && pinLeft > 0.toUByte()
-                        if (pinLow && view.notice == null) {
-                            HintCard("注意：卡片 PIN 仅剩 $pinLeft 次尝试机会，耗尽后卡片将锁定。", kind = HintKind.WARNING)
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            StatusBadge(pillText, color = TextSecondary, backgroundColor = Soft, borderColor = Line)
+                        }
+                        val triesLeft = probe?.pinTriesRemaining
+                        val triesLow = view.stage == CardPinManageStage.ENTER_OLD_PIN &&
+                            triesLeft != null && triesLeft <= 2.toUByte() && triesLeft > 0.toUByte()
+                        if (triesLow && view.notice == null) {
+                            HintCard("注意：卡片 PIN 仅剩 $triesLeft 次尝试机会，耗尽后卡片将锁定。", kind = HintKind.WARNING)
                         }
                         view.notice?.let {
-                            val isWrongPinNotice = view.stage == CardPinManageStage.ENTER_OLD_PIN ||
+                            val danger = view.stage == CardPinManageStage.ENTER_OLD_PIN ||
                                 view.stage == CardPinManageStage.VERIFY_NEW_PIN_INPUT
-                            HintCard(it, kind = if (isWrongPinNotice) HintKind.DANGER else HintKind.WARNING)
+                            HintCard(it, kind = if (danger) HintKind.DANGER else HintKind.WARNING)
                         }
                     },
                     inputPrompt = {
-                        CardActionTitle(promptTitle, center = true)
-                        CardInstruction(promptSub, center = true)
+                        CardActionTitle(headingText, center = true)
+                        Sub(guidanceText, center = true)
                     },
                 )
             }
         }
 
         CardPinManageStage.ENTER_PUK -> key(view.pinRevision) {
+            val triesLeft = probe?.pukTriesRemaining
+            val triesLabel = triesLeft?.let { "$it 次" } ?: "可用"
+            val triesLow = triesLeft != null && triesLeft <= 2.toUByte() && triesLeft > 0.toUByte()
             CardPinKeyboard(
                 model = CardModel.KEYCARD4,
                 registerCleanup = session::registerSecretCleanup,
@@ -120,31 +130,37 @@ internal fun CardPinManageScreen(
                 onDisposeCancel = {},
                 submitEnabled = enabled,
                 title = "输入 12 位 PUK",
-                submitLabel = "下一步",
+                submitLabel = "继续设置新 PIN",
                 customRange = 12..12,
                 credentialLabel = "PUK",
                 fixedSlots = 12,
                 revision = view.pinRevision,
                 notice = {
-                    val pukLeft = probe?.pukTriesRemaining
-                    val pukLow = pukLeft != null && pukLeft <= 2.toUByte() && pukLeft > 0.toUByte()
-                    if (pukLow && view.notice == null) {
-                        HintCard("注意：PUK 仅剩 $pukLeft 次尝试机会，耗尽后卡片将永久锁定。", kind = HintKind.WARNING)
-                    } else {
-                        HintCard("请输入初始化时抄写的 12 位数字 PUK 解锁码。", kind = HintKind.INFO)
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        StatusBadge(
+                            "$cardCaption · PUK 剩余 $triesLabel",
+                            color = TextSecondary,
+                            backgroundColor = Soft,
+                            borderColor = Line,
+                        )
+                    }
+                    if (triesLow && view.notice == null) {
+                        HintCard("注意：PUK 仅剩 $triesLeft 次尝试机会，耗尽后卡片将永久锁定。", kind = HintKind.WARNING)
                     }
                     view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
                 },
                 inputPrompt = {
-                    CardActionTitle("输入 12 位 PUK 解锁码", center = true)
-                    CardInstruction("连续输错 PUK 会导致 PUK 永久锁定，请对照纸质备份仔细输入。", center = true)
+                    CardActionTitle("输入 12 位 PUK", center = true)
+                    Sub("连续输错会导致 PUK 永久锁定，请对照纸质备份输入。", center = true)
                 },
             )
         }
 
         CardPinManageStage.TAP_IDENTIFY -> {
+            val promptTarget = view.expectedCardLabel?.let { "请将「$it」" } ?: "将卡片"
             Page(
-                centerBody = view.waitingForTap,
+                spacing = 12.dp,
+                centerBody = true,
                 foot = {
                     if (!view.waitingForTap) {
                         Primary("重新贴卡识别", enabled = enabled, onClick = flow::retryIdentifyTap)
@@ -156,35 +172,43 @@ internal fun CardPinManageScreen(
                     TapWaiting(
                         message = cardNfcMessage(nfc.status),
                         title = "贴卡识别",
-                        instruction = "贴卡查看 PIN 状态，这一步不需要输入 PIN。把卡片贴在手机背面感应区，完成前请勿移开。",
+                        instruction = "${promptTarget}贴在手机背面感应区，完成前请勿移开。这一步仅读取状态，不输入 PIN。",
                         animate = state.foreground && !state.endConfirmation,
                     )
                 } else {
-                    Title("识别卡片")
-                    Sub("贴卡查看 PIN 状态，这一步不需要输入 PIN。")
+                    HeroBadge(IconKind.CARD, HintKind.INFO)
+                    Title("识别卡片", center = true)
+                    Sub("${promptTarget}贴在手机背面感应区，完成前请勿移开。这一步仅读取状态，不输入 PIN。", center = true)
                     view.notice?.let { HintCard(it, kind = HintKind.WARNING) }
                 }
             }
         }
 
         CardPinManageStage.FIRST_USE_RISK -> {
-            Page(foot = {
-                Primary("我已了解，继续修改 PIN", enabled = enabled) {
-                    flow.confirmFirstUseRisk(true)
-                }
-                Ghost("取消并退出", enabled = !state.busy) {
-                    flow.confirmFirstUseRisk(false)
-                }
-            }) {
-                Title("首次使用此卡片")
-                Sub("这台手机还没有记住这张 Satochip 0.12 卡片。")
-                HintCard(
-                    "该型号需先验证当前 PIN 才能确认卡片身份。请确认你在私密安全的环境中使用本人持有的卡片。",
-                    kind = HintKind.WARNING,
+            Page(
+                spacing = 12.dp,
+                foot = {
+                    Primary("继续修改 PIN", enabled = enabled) {
+                        flow.confirmFirstUseRisk(true)
+                    }
+                    Quiet("取消", enabled = !state.busy) {
+                        flow.confirmFirstUseRisk(false)
+                    }
+                },
+            ) {
+                Title("首次使用此卡片", center = true)
+                Sub("本机还没有记住这张 Satochip 0.12 卡片。", center = true)
+                CardIdentityStatusCard(
+                    name = "Satochip 0.12",
+                    subtitle = "尚未保存到我的卡片",
+                    rows = listOf(
+                        Triple("证书状态", "无出厂硬件证书链", null),
+                        Triple("身份读取", "需先验证 PIN", HintKind.WARNING),
+                    ),
                 )
                 Disclosure(
-                    "了解详情",
-                    listOf("受 0.12 协议限制，首次贴卡必须先验证当前 PIN 后才能读取并绑定卡片身份信息；请在私密安全的环境操作，防范附近假卡或中继设备套取 PIN。"),
+                    "为什么需先验证 PIN",
+                    listOf("受 0.12 协议限制，首次贴卡须先验证当前 PIN 后才能读取卡片身份。请在私密安全的环境操作，防范附近假卡或中继设备套取 PIN。"),
                     dropdown = true,
                 )
                 view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
@@ -195,84 +219,99 @@ internal fun CardPinManageScreen(
             val currentProbe = probe ?: return
             val label = view.matchedCardLabel
             val modelLabel = cardSessionLabel(currentProbe.model)
-            val pinTries = currentProbe.pinTriesRemaining
-            val pukTries = currentProbe.pukTriesRemaining
-            val pinLow = pinTries != null && pinTries <= 2.toUByte()
-            val pukLow = pukTries != null && pukTries <= 2.toUByte()
-            Page(foot = {
-                when {
-                    !currentProbe.initialized -> {
-                        Primary("前往「初始化新卡」", enabled = enabled) {
-                            session.startInitFromPinManage(words)
-                        }
+            val triesLeft = currentProbe.pinTriesRemaining
+            val recoveryLeft = currentProbe.pukTriesRemaining
+            val triesLow = triesLeft != null && triesLeft <= 2.toUByte()
+            val recoveryLow = recoveryLeft != null && recoveryLeft <= 2.toUByte()
+            val uninit = !currentProbe.initialized
+            val noRecoveryLeft = currentProbe.pinBlocked && currentProbe.model == CardModel.KEYCARD4 && recoveryLeft == 0.toUByte()
+            val satoBlocked = currentProbe.pinBlocked && currentProbe.model != CardModel.KEYCARD4
+            val keycardBlocked = currentProbe.pinBlocked && currentProbe.model == CardModel.KEYCARD4 && !noRecoveryLeft
+            val headingText = when {
+                uninit -> "卡片尚未初始化"
+                noRecoveryLeft -> "PIN 与 PUK 均已锁定"
+                currentProbe.pinBlocked -> "卡片 PIN 已锁定"
+                else -> "卡片状态正常"
+            }
+            val savedSubtitle = when {
+                label != null -> "$modelLabel · 已保存到我的卡片"
+                view.identityVerified || currentProbe.registered -> "$modelLabel · 已保存到我的卡片"
+                else -> "$modelLabel · 尚未保存到我的卡片"
+            }
+            Page(
+                spacing = 12.dp,
+                foot = {
+                    when {
+                        uninit -> Primary("开始初始化", enabled = enabled) { session.startInitFromPinManage(words) }
+                        keycardBlocked -> Primary("使用 PUK 解锁并重设 PIN", enabled = enabled, onClick = flow::startUnblockPin)
+                        currentProbe.pinBlocked -> Primary("前往重置卡片", enabled = enabled, onClick = session::startResetFromPinManage)
+                        else -> Primary("修改卡片 PIN", enabled = enabled, onClick = flow::startChangePin)
                     }
-                    currentProbe.pinBlocked && currentProbe.model == CardModel.KEYCARD4 -> {
-                        if (currentProbe.pukTriesRemaining != 0.toUByte()) {
-                            Primary("使用 PUK 解锁并重置 PIN", enabled = enabled, onClick = flow::startUnblockPin)
-                        } else {
-                            Primary("前往「重置卡片」恢复出厂", enabled = enabled, onClick = session::startResetFromPinManage)
-                        }
-                    }
-                    currentProbe.pinBlocked -> {
-                        Primary("前往「重置卡片」恢复出厂", enabled = enabled, onClick = session::startResetFromPinManage)
-                    }
-                    else -> {
-                        Primary("修改卡片 PIN", enabled = enabled, onClick = flow::startChangePin)
-                    }
+                    Quiet("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
+                },
+            ) {
+                Title(headingText, center = true)
+                if (!uninit && !currentProbe.pinBlocked) {
+                    Sub("修改 PIN 不会影响卡内钱包与助记词备份。", center = true)
                 }
-                Quiet("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
-            }) {
-                Title(label ?: modelLabel)
-                Sub(if (label != null) "$modelLabel · 已保存到我的卡片" else if (currentProbe.registered) "$modelLabel · 已匹配我的卡片" else "$modelLabel · 尚未保存到我的卡片")
-                SubtleCard {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Tiny("PIN 剩余尝试次数")
-                            Text(
-                                currentProbe.pinTriesRemaining?.let { "$it 次" } ?: "可用",
-                                style = AppText.H2,
-                                color = if (currentProbe.pinBlocked || pinLow) WarningFg else DeepInk,
+                CardIdentityStatusCard(
+                    name = label ?: modelLabel,
+                    subtitle = savedSubtitle,
+                    rows = buildList {
+                        add(
+                            Triple(
+                                "卡片状态",
+                                if (uninit) "未初始化" else if (currentProbe.pinBlocked) "PIN 已锁定" else "正常",
+                                if (uninit) HintKind.WARNING else if (currentProbe.pinBlocked) HintKind.DANGER else HintKind.SUCCESS,
+                            ),
+                        )
+                        add(
+                            Triple(
+                                "PIN 剩余次数",
+                                when {
+                                    uninit -> "未设置"
+                                    currentProbe.pinBlocked -> "0 次"
+                                    else -> triesLeft?.let { "$it 次" } ?: "可用"
+                                },
+                                if (currentProbe.pinBlocked || triesLow) HintKind.DANGER else null,
+                            ),
+                        )
+                        recoveryLeft?.let { rem ->
+                            add(
+                                Triple(
+                                    "PUK 剩余次数",
+                                    "$rem 次",
+                                    when {
+                                        rem == 0.toUByte() -> HintKind.DANGER
+                                        rem <= 2.toUByte() -> HintKind.WARNING
+                                        else -> null
+                                    },
+                                ),
                             )
                         }
-                        if (currentProbe.pukTriesRemaining != null) {
-                            Column(Modifier.weight(1f)) {
-                                Tiny("PUK 剩余尝试次数")
-                                Text(
-                                    "${currentProbe.pukTriesRemaining} 次",
-                                    style = AppText.H2,
-                                    color = if (pukLow) WarningFg else DeepInk,
-                                )
-                            }
-                        }
-                    }
-                }
-                Tiny("修改 PIN 不会影响卡里的钱包和助记词备份。")
-                if (!currentProbe.initialized) {
-                    HintCard("这张卡尚未完成初始化（尚未设置 PIN），请先前往「初始化新卡」。", kind = HintKind.WARNING)
-                } else if (currentProbe.pinBlocked) {
-                    if (currentProbe.model == CardModel.KEYCARD4) {
-                        if (currentProbe.pukTriesRemaining == 0.toUByte()) {
-                            HintCard("当前 Keycard PIN 已锁定，且 PUK 尝试次数已耗尽（剩余 0 次），只能通过恢复出厂重置清空重来。", kind = HintKind.DANGER)
-                        } else {
-                            val pukLeft = currentProbe.pukTriesRemaining?.toString() ?: "未知"
-                            HintCard("当前 Keycard PIN 已锁定（剩余 0 次）。请使用初始化时保存的 12 位 PUK 解锁并重设新 PIN（PUK 剩余 $pukLeft 次）。", kind = HintKind.DANGER)
-                        }
-                    } else {
-                        HintCard("此 Satochip 卡片 PIN 已锁定（剩余 0 次），本协议不支持在线 PUK 解锁；如已备好助记词，可前往「重置卡片」恢复出厂设置。", kind = HintKind.DANGER)
-                    }
-                } else if (pinLow || pukLow) {
-                    HintCard("剩余尝试次数较低，请仔细确认后再输入，避免卡片锁定。", kind = HintKind.WARNING)
+                    },
+                )
+                when {
+                    uninit -> HintCard("此卡尚未设置 PIN，请先完成初始化。", kind = HintKind.WARNING)
+                    keycardBlocked -> HintCard("PIN 已锁定，请使用初始化时备份的 12 位 PUK 解锁并重设。", kind = HintKind.DANGER)
+                    noRecoveryLeft -> HintCard("PIN 与 PUK 均已锁死，需重置卡片后重新导入备份。", kind = HintKind.DANGER)
+                    satoBlocked -> HintCard("PIN 已锁定且该卡不支持 PUK 解锁；备好助记词后可重置卡片。", kind = HintKind.DANGER)
+                    triesLow || recoveryLow -> HintCard("剩余尝试次数较低，请仔细确认后再输入，避免卡片锁定。", kind = HintKind.WARNING)
                 }
                 currentProbe.identityFingerprint?.let { fp ->
-                    val issuerSuffix = when (currentProbe.issuer) {
-                        KeycardIssuer.PRODUCTION -> "正式证书"
+                    val issuerText = when (currentProbe.issuer) {
                         KeycardIssuer.TEST -> "测试证书"
                         KeycardIssuer.OTHER -> "未知签发者"
-                        null -> null
+                        KeycardIssuer.PRODUCTION, null -> null
                     }
+                    val matchLine = if (view.identityVerified || currentProbe.registered) "已匹配本机记录" else null
                     Disclosure(
                         "查看卡片身份信息",
-                        listOfNotNull("卡片身份信息：$fp", issuerSuffix?.let { "证书状态：$it" }),
+                        listOfNotNull(
+                            "卡片身份：$fp",
+                            issuerText?.let { "证书状态：$it" },
+                            matchLine?.let { "身份核验：$it" },
+                        ),
                         dropdown = true,
                     )
                 }
@@ -289,8 +328,8 @@ internal fun CardPinManageScreen(
             ) {
                 TapWaiting(
                     message = cardNfcMessage(nfc.status),
-                    title = if (view.selectedAction?.name == "UNBLOCK_PIN") "贴卡执行 PUK 解锁" else "贴卡提交新 PIN",
-                    instruction = "请贴回刚才识别的同一张卡，提交完成前请保持不要移开。凭据只单次发送，不自动重试。",
+                    title = if (unblockFlow) "贴卡执行 PUK 解锁" else "贴卡提交新 PIN",
+                    instruction = "请将「$cardCaption」贴在手机背面感应区，完成前请勿移开。",
                     animate = state.foreground && !state.endConfirmation,
                 )
             }
@@ -298,7 +337,9 @@ internal fun CardPinManageScreen(
 
         CardPinManageStage.UNKNOWN_OUTCOME -> {
             val canVerify = view.canVerifyNewPin()
+            val modelLabel = probe?.let { cardSessionLabel(it.model) } ?: cardSessionLabel(CardModel.KEYCARD4)
             Page(
+                spacing = 12.dp,
                 centerBody = view.waitingForTap,
                 foot = {
                     if (view.waitingForTap) {
@@ -306,7 +347,7 @@ internal fun CardPinManageScreen(
                     } else {
                         Primary("只读检查卡片状态", enabled = enabled, onClick = flow::startUnknownCheckTap)
                         if (canVerify) {
-                            Ghost("用新 PIN 单次验证", enabled = enabled, onClick = flow::startVerifyNewPinEntry)
+                            Ghost("验证新 PIN（消耗 1 次机会）", enabled = enabled, onClick = flow::startVerifyNewPinEntry)
                         }
                         Quiet("退出核对", enabled = !state.busy, onClick = session::leaveCardPinManage)
                     }
@@ -316,19 +357,24 @@ internal fun CardPinManageScreen(
                     TapWaiting(
                         message = cardNfcMessage(nfc.status),
                         title = "贴卡只读检查",
-                        instruction = "不会再次提交修改 PIN 或解锁指令，只检查卡片身份与剩余尝试次数。",
+                        instruction = "请贴回同一张卡只读检查状态，不会再次提交修改指令。",
                         animate = state.foreground && !state.endConfirmation,
                     )
                 } else {
-                    Title("卡片结果待核对")
-                    Sub("新 PIN 可能已经生效。请记住这次设置的新 PIN，贴回同一张卡检查。")
-                    HintCard("只读检查不消耗尝试次数。请勿反复尝试旧 PIN。", kind = HintKind.WARNING)
-                    if (canVerify) {
-                        Sub("如需确认新 PIN 是否生效，可以手动验证一次。输错可能消耗一次尝试机会。")
-                    }
+                    Title("PIN 修改结果待确认", center = true)
+                    Sub("新 PIN 可能已生效。请先贴回同一张卡只读检查状态。", center = true)
+                    CardIdentityStatusCard(
+                        name = cardCaption,
+                        subtitle = "$modelLabel · ${if (view.matchedCardLabel != null || probe?.registered == true) "已保存到我的卡片" else "等待核对"}",
+                        rows = listOf(
+                            Triple("新 PIN", "结果待确认", HintKind.WARNING),
+                            Triple("PIN 剩余次数", view.unknownCheck?.pinTriesRemaining?.let { "$it 次" } ?: "待读取", null),
+                        ),
+                    )
+                    HintCard("若只读检查后仍不确定，可用新 PIN 验证 1 次；切勿用旧 PIN 试错锁卡。", kind = HintKind.WARNING)
                     view.notice?.let { HintCard(it, kind = HintKind.INFO) }
                     if (view.verifyAttempted) {
-                        HintCard("已执行过单次新 PIN 验证，本次操作不允许继续在此页反复猜解。", kind = HintKind.INFO)
+                        HintCard("已执行过单次新 PIN 验证，本次操作不允许继续在此页反复尝试。", kind = HintKind.INFO)
                     }
                 }
             }
@@ -344,7 +390,7 @@ internal fun CardPinManageScreen(
                 TapWaiting(
                     message = cardNfcMessage(nfc.status),
                     title = "贴卡单次验证新 PIN",
-                    instruction = "请贴回同一张卡片；只发送一次验证指令，验证完成前请保持不要移开。",
+                    instruction = "请将「$cardCaption」贴在手机背面感应区，完成前请勿移开。",
                     animate = state.foreground && !state.endConfirmation,
                 )
             }
@@ -352,34 +398,31 @@ internal fun CardPinManageScreen(
 
         CardPinManageStage.SUCCESS -> {
             val res = view.result
-            val isUnblock = res?.action?.name == "UNBLOCK_PIN"
-            Page(foot = {
-                Primary("完成并返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
-            }) {
-                BigMark(Mark.OK)
-                Title(if (isUnblock) "PIN 已解锁并重设" else "卡片 PIN 修改完成")
-                Sub(res?.let { cardSessionLabel(it.model) } ?: "")
-                HintCard(
-                    "新 PIN 已写入并通过验证。卡内助记词 / 私钥、衍生地址、钱包账户以及你原有的纸质与多签备份均保持不变。",
-                    kind = HintKind.INFO,
-                )
-                res?.identityFingerprint?.let { fp ->
-                    HintCard("卡片身份信息：$fp", kind = HintKind.INFO)
-                }
-                res?.pinTriesRemaining?.let { pinLeft ->
-                    val pukNote = res.pukTriesRemaining?.let { " · PUK 剩余 $it 次" } ?: ""
-                    HintCard("当前卡片计数：PIN 剩余 $pinLeft 次$pukNote", kind = HintKind.INFO)
-                }
+            val isUnblock = res?.action == CardCredentialAction.UNBLOCK_PIN
+            Page(
+                spacing = 12.dp,
+                centerBody = true,
+                foot = {
+                    Primary("完成", enabled = !state.busy, onClick = session::leaveCardPinManage)
+                },
+            ) {
+                HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
+                Title(if (isUnblock) "PIN 已解锁并重设" else "卡片 PIN 已更新", center = true)
+                Sub("新 PIN 已写入并通过验证，卡内私钥、地址与原备份均保持不变。", center = true)
             }
         }
 
         CardPinManageStage.STOPPED -> {
-            Page(foot = {
-                Primary("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
-            }) {
-                Title("PIN 管理已结束")
+            Page(
+                centerBody = true,
+                foot = {
+                    Primary("返回", enabled = !state.busy, onClick = session::leaveCardPinManage)
+                },
+            ) {
+                HeroBadge(IconKind.WARNING, HintKind.DANGER)
+                Title("PIN 管理已结束", center = true)
                 view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
-                    ?: Sub("暂存凭据已安全清除。")
+                    ?: Sub("暂存凭据已安全清除。", center = true)
             }
         }
     }

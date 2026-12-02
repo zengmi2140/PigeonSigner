@@ -93,7 +93,7 @@ import org.oms.signer.session.cardSessionLabel
 }
 
 @Composable internal fun CardWorkflowProgress(active: Int) {
-    StepProgressBar(listOf("设置卡片", "写入密钥", "写入卡片"), active, "初始化进度")
+    StepProgressBar(listOf("识别卡片", "准备密钥", "写入卡片"), active, "初始化进度")
 }
 
 @Composable internal fun CardTapStepProgress(active: Int) {
@@ -101,19 +101,24 @@ import org.oms.signer.session.cardSessionLabel
 }
 
 @Composable internal fun KeycardSetupStepHint(active: Int) {
-    StepProgressBar(listOf("写入身份", "设置 PIN／PUK", "写入密钥"), active, "新卡设置路线")
+    StepProgressBar(listOf("身份", "PIN / PUK", "钱包"), active, "新卡设置路线")
 }
 
 @Composable internal fun FingerprintBadgeCard(
     fingerprint: String,
     sourceLabel: String? = null,
     caption: String = "钱包指纹（8 位核验码）",
+    light: Boolean = false,
 ) {
+    val bg = if (light) PaperWhite else DeepInk
+    val fg = if (light) DeepInk else PaperWhite
+    val capColor = if (light) TextSecondary else Color(0xffb7c2d2)
     Column(
         Modifier
             .fillMaxWidth()
             .clip(AppShape.Inset)
-            .background(DeepInk)
+            .background(bg)
+            .then(if (light) Modifier.border(1.dp, Hair, AppShape.Inset) else Modifier)
             .padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -123,9 +128,9 @@ import org.oms.signer.session.cardSessionLabel
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(caption, color = Color(0xffb7c2d2), style = AppText.Caption)
+            Text(caption, color = capColor, style = AppText.Caption)
             if (sourceLabel != null) {
-                Text(sourceLabel, color = Color(0xffb7c2d2), style = AppText.Caption)
+                Text(sourceLabel, color = capColor, style = AppText.Caption)
             }
         }
         Text(
@@ -140,7 +145,7 @@ import org.oms.signer.session.cardSessionLabel
                 letterSpacing = 2.sp,
             ),
             textAlign = TextAlign.Center,
-            color = PaperWhite,
+            color = fg,
         )
     }
 }
@@ -237,15 +242,43 @@ private fun cardBrand(model: CardModel): Int =
     record: CardIdentityRecord,
     modifier: Modifier = Modifier,
     subtitle: String = cardSessionLabel(record.model),
+    sourceBadge: String? = record.sourceListLabel(),
+    overlapsCardBehind: Boolean = false,
 ) {
     val finish = HardwareCardFinishes[record.colorSlot]
-    CardFace(finish, record.model, modifier.fillMaxWidth()) {
+    CardFace(finish, record.model, modifier.fillMaxWidth(), overlapsCardBehind = overlapsCardBehind) {
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 122.dp).padding(15.dp),
+            Modifier.fillMaxWidth().heightIn(min = 188.dp).padding(horizontal = 15.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            CardFaceHeading(record.displayName, subtitle, record.model, finish)
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    CardFaceHeading(record.displayName, subtitle, record.model, finish)
+                }
+                if (!sourceBadge.isNullOrBlank()) {
+                    Text(
+                        sourceBadge,
+                        Modifier
+                            .clip(AppShape.Pill)
+                            .background(if (finish.light) Color.White.copy(alpha = 0.74f) else Color.White.copy(alpha = 0.10f))
+                            .border(1.dp, finish.edge, AppShape.Pill)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        color = finish.foreground,
+                        style = AppText.Caption,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 EmvChip(29.dp)
                 Icon(IconKind.CONTACTLESS, finish.secondary, size = 21.dp)
             }

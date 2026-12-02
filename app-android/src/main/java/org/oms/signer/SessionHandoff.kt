@@ -16,15 +16,25 @@ import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.bindings.PublicWalletAccount
+import org.oms.signer.session.AssociatedWalletsLookup
+import org.oms.signer.session.ExpectedCardTarget
+import org.oms.signer.session.GuardedCardWriteResult
+import org.oms.signer.session.LinkedWalletSummary
 import org.oms.signer.session.MAX_ENROLLMENT_POLICY
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.CardIdentityRecord
 import org.oms.signer.session.CardIdentityStorage
 import org.oms.signer.session.MAX_CARD_REGISTRY_BYTES
+import java.util.UUID
 
 /** The session action contains no secrets; selected public profiles travel only through the binder. */
-internal enum class SessionAction { CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP, KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, PROFILE_CARD, PROFILE_CARD_LIMITED }
+internal enum class SessionAction {
+    CARD_SIGN, CARD_ACCOUNT, CARD_INIT, CARD_RESET, SATOCHIP_INIT, SATOCHIP_RESET,
+    CARD_PIN_MANAGE, KEYCARD_REGISTRY, KEYCARD_MANAGE, KEYCARD_OTHER, KEYCARD_SETUP,
+    KEYCARD_SIGN, KEYCARD_RESET, ADD_CARD, ADD_CARD_INIT, PROFILE_CARD, PROFILE_CARD_LIMITED,
+}
 
 internal val SessionAction.opensSavedWallet: Boolean
     get() = this == SessionAction.PROFILE_CARD || this == SessionAction.PROFILE_CARD_LIMITED
@@ -36,8 +46,15 @@ internal fun CardEntryAction.sessionAction(): SessionAction = when (this) {
     CardEntryAction.RESET -> SessionAction.CARD_RESET
 }
 
-internal data class SessionResult(val cleaned: Boolean, val cardModel: CardModel?, val interrupted: Boolean,
-    val initializationFinished: Boolean, val enrollment: WalletEnrollmentResult? = null)
+internal data class SessionResult(
+    val cleaned: Boolean,
+    val cardModel: CardModel?,
+    val interrupted: Boolean,
+    val initializationFinished: Boolean,
+    val enrollment: WalletEnrollmentResult? = null,
+    val openProfileId: UUID? = null,
+    val resetResultUnknown: Boolean = false,
+)
 
 internal const val HANDOFF_BINDER = "handoff"
 internal const val HANDOFF_ACTION = "action"
@@ -45,6 +62,7 @@ internal const val HANDOFF_MODEL = "model"
 internal const val HANDOFF_NETWORK = "network"
 internal const val HANDOFF_STRICT_UTXO = "strict_utxo"
 internal const val HANDOFF_PASSWORD_PROTECTED = "password_protected"
+internal const val HANDOFF_TARGETED = "targeted"
 private const val REGISTER = IBinder.FIRST_CALL_TRANSACTION
 private const val COMPLETE = IBinder.FIRST_CALL_TRANSACTION + 1
 private const val ABORT = IBinder.FIRST_CALL_TRANSACTION + 2
@@ -56,6 +74,8 @@ private const val CARD_REGISTRY_WRITE = IBinder.FIRST_CALL_TRANSACTION + 7
 private const val CARD_REGISTRY_RESET = IBinder.FIRST_CALL_TRANSACTION + 8
 private const val CARD_REGISTRY_LOCK = IBinder.FIRST_CALL_TRANSACTION + 9
 private const val CARD_REGISTRY_UNLOCK = IBinder.FIRST_CALL_TRANSACTION + 10
+private const val SELECTED_CARD_TARGET = IBinder.FIRST_CALL_TRANSACTION + 11
+private const val CARD_ASSOCIATED_WALLETS = IBinder.FIRST_CALL_TRANSACTION + 12
 private const val MAX_RESULT_PARCEL = 8192
 
 internal fun Context.sessionProcessRunning(): Boolean {
@@ -77,31 +97,51 @@ internal fun Context.safeInitializationReturn(): Boolean {
         radioOff(Settings.Global.BLUETOOTH_ON, PackageManager.FEATURE_BLUETOOTH)
 }
 
+private val OPEN_PROFILE_ALLOWED_ACTIONS = setOf(
+    SessionAction.KEYCARD_REGISTRY,
+    SessionAction.KEYCARD_OTHER,
+    SessionAction.PROFILE_CARD,
+    SessionAction.PROFILE_CARD_LIMITED,
+    SessionAction.CARD_SIGN,
+    SessionAction.KEYCARD_SIGN,
+    SessionAction.CARD_INIT,
+    SessionAction.SATOCHIP_INIT,
+    SessionAction.KEYCARD_SETUP,
+    SessionAction.KEYCARD_MANAGE,
+    SessionAction.ADD_CARD,
+    SessionAction.ADD_CARD_INIT,
+)
+
 /** The object is an unforgeable, one-use capability for one Activity instance. */
 internal class SessionHandoff(
     private val handler: Handler,
     private val enrollmentAction: SessionAction? = null,
     private val policy: String? = null,
     private val profile: WalletEnrollmentResult? = null,
+    private val cardTarget: ExpectedCardTarget? = null,
     private val onClosing: () -> Unit = {},
     private val cardStorage: CardIdentityStorage? = null,
     private val canUseCardStorage: () -> Boolean = { false },
     private val resetCardStorage: () -> Unit = {},
     private val lockCardStorage: () -> Unit = {},
     private val unlockCardStorage: () -> Unit = {},
+    private val queryAssociatedWallets: ((WalletSignerBinding) -> AssociatedWalletsLookup)? = null,
+    private val decodeCardRecords: ((ByteArray) -> List<CardIdentityRecord>)? = null,
+    private val guardedCardWrite: ((List<WalletSignerBinding>, () -> Unit) -> GuardedCardWriteResult)? = null,
     private val onDeath: (SessionResult?) -> Unit,
 ) : Binder() {
     private val lock = Any()
-    private var registered = false
-    private var revoked = false
-    private var dead = false
+    @Volatile private var registered = false
+    @Volatile private var revoked = false
+    @Volatile private var dead = false
     private var remote: IBinder? = null
     private var result: SessionResult? = null
     private var policyDelivered = false
     private var profileDelivered = false
+    private var cardTargetDelivered = false
     private var childPid = 0
-    private var cardAccessLocked = false
-    private var closing = false
+    @Volatile private var cardAccessLocked = false
+    @Volatile private var closing = false
 
     private val death = IBinder.DeathRecipient {
         synchronized(lock) {
@@ -147,7 +187,7 @@ internal class SessionHandoff(
                     val decoded = runCatching { data.readEnrollment() }.getOrNull() ?: return false
                     val validBinding = when (enrollmentAction) {
                         SessionAction.ADD_CARD, SessionAction.ADD_CARD_INIT -> true
-                        SessionAction.CARD_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
+                        SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT, SessionAction.KEYCARD_SETUP, SessionAction.KEYCARD_MANAGE, SessionAction.CARD_PIN_MANAGE ->
                             policy == null && initializationFinished
                         SessionAction.CARD_SIGN ->
                             policy == null && !initializationFinished
@@ -157,6 +197,24 @@ internal class SessionHandoff(
                         (policy != null && decoded.account.multisigDescriptor != policy)) return false
                     decoded
                 } else null
+                val openProfileId = if (data.dataAvail() >= 4) {
+                    val hasOpen = data.readInt()
+                    if (hasOpen !in 0..1) return false
+                    if (hasOpen == 1) {
+                        if (enrollmentAction !in OPEN_PROFILE_ALLOWED_ACTIONS || !clean || interrupted) return false
+                        runCatching { UUID.fromString(checkNotNull(data.readString())) }.getOrNull() ?: return false
+                    } else null
+                } else null
+                val resetResultUnknown = if (data.dataAvail() >= 4) {
+                    val hasUnknown = data.readInt()
+                    if (hasUnknown !in 0..1) return false
+                    hasUnknown == 1 && enrollmentAction in setOf(
+                        SessionAction.CARD_RESET,
+                        SessionAction.SATOCHIP_RESET,
+                        SessionAction.KEYCARD_RESET,
+                        SessionAction.CARD_PIN_MANAGE,
+                    )
+                } else false
                 if (data.dataAvail() != 0) return false
                 val card = when (model) {
                     0 -> CardModel.SATOCHIP_V0_12
@@ -166,8 +224,15 @@ internal class SessionHandoff(
                 }
                 synchronized(lock) {
                     if (!registered || revoked || result != null || model !in -1..2) return false
-                    result = SessionResult(clean, if (clean && !interrupted) card else null, interrupted,
-                        clean && !interrupted && initializationFinished, enrollment)
+                    result = SessionResult(
+                        cleaned = clean,
+                        cardModel = if (clean && !interrupted) card else null,
+                        interrupted = interrupted,
+                        initializationFinished = clean && !interrupted && initializationFinished,
+                        enrollment = enrollment,
+                        openProfileId = openProfileId,
+                        resetResultUnknown = resetResultUnknown,
+                    )
                 }
                 reply?.writeNoException()
                 true
@@ -184,6 +249,29 @@ internal class SessionHandoff(
                 profileDelivered = true
                 reply.writeNoException()
                 reply.writeEnrollment(profile)
+                true
+            }
+            SELECTED_CARD_TARGET -> synchronized(lock) {
+                if (!registered || revoked || dead || cardTargetDelivered || reply == null || cardTarget == null) return false
+                cardTargetDelivered = true
+                reply.writeNoException()
+                reply.writeCardTarget(cardTarget)
+                true
+            }
+            CARD_ASSOCIATED_WALLETS -> synchronized(lock) {
+                val query = queryAssociatedWallets
+                if (!registered || revoked || dead || closing || result != null ||
+                    childPid != Binder.getCallingPid() || reply == null) return false
+                val model = cardModelFromCode(data.readInt()) ?: return false
+                val keyHex = data.readString()?.takeIf { it.length == 66 } ?: return false
+                if (data.dataAvail() != 0) return false
+                val lookup = if (!canUseCardStorage() || cardAccessLocked || query == null) {
+                    AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+                } else {
+                    runCatching { query(WalletSignerBinding(keyHex, model)) }
+                        .getOrElse { AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。") }
+                }
+                reply.writeAssociatedWallets(lookup)
                 true
             }
             CLOSING -> {
@@ -222,7 +310,36 @@ internal class SessionHandoff(
                             check(!cardAccessLocked)
                             when (code) {
                                 CARD_REGISTRY_READ -> storage.read()
-                                CARD_REGISTRY_WRITE -> { storage.write(checkNotNull(payload)); null }
+                                CARD_REGISTRY_WRITE -> {
+                                    val nextBytes = checkNotNull(payload)
+                                    val decoder = decodeCardRecords
+                                    val removed = if (decoder != null) {
+                                        val previous = storage.read()?.let(decoder).orEmpty()
+                                        val next = decoder(nextBytes)
+                                        previous.filter { old ->
+                                            next.none { it.model == old.model && it.key.contentEquals(old.key) }
+                                        }
+                                    } else emptyList()
+                                    val removedBindings = removed.map { WalletSignerBinding(it.keyHex, it.model) }
+                                    val guard = guardedCardWrite
+                                    if (removedBindings.isNotEmpty() && guard != null) {
+                                        check(guard(removedBindings) { storage.write(nextBytes) } == GuardedCardWriteResult.Committed) {
+                                            "Card still has associated wallets or wallet storage is locked"
+                                        }
+                                    } else {
+                                        val query = queryAssociatedWallets
+                                        if (decoder != null && query != null) {
+                                            for (binding in removedBindings) {
+                                                val lookup = query(binding)
+                                                check(lookup is AssociatedWalletsLookup.Ready && lookup.wallets.isEmpty()) {
+                                                    "Card still has associated wallets or wallet storage is locked"
+                                                }
+                                            }
+                                        }
+                                        storage.write(nextBytes)
+                                    }
+                                    null
+                                }
                                 CARD_REGISTRY_RESET -> { resetCardStorage(); null }
                                 else -> error("Unsupported card registry operation")
                             }
@@ -254,9 +371,8 @@ internal class SessionHandoff(
         }
     }
 
-    fun hasUnlockedCardAccess(): Boolean = synchronized(lock) {
+    fun hasUnlockedCardAccess(): Boolean =
         registered && !revoked && !dead && !closing && !cardAccessLocked
-    }
 }
 
 internal class SessionCardStorage(private val parent: IBinder) : CardIdentityStorage {
@@ -303,8 +419,16 @@ internal fun registerSession(parent: IBinder, child: IBinder): Boolean {
     finally { data.recycle(); reply.recycle() }
 }
 
-internal fun reportSessionResult(parent: IBinder, cleaned: Boolean, model: CardModel?, interrupted: Boolean,
-    initializationFinished: Boolean, enrollment: WalletEnrollmentResult? = null) {
+internal fun reportSessionResult(
+    parent: IBinder,
+    cleaned: Boolean,
+    model: CardModel?,
+    interrupted: Boolean,
+    initializationFinished: Boolean,
+    enrollment: WalletEnrollmentResult? = null,
+    openProfileId: UUID? = null,
+    resetResultUnknown: Boolean = false,
+) {
     val data = Parcel.obtain()
     try {
         data.writeInt(if (cleaned) 1 else 0)
@@ -313,10 +437,99 @@ internal fun reportSessionResult(parent: IBinder, cleaned: Boolean, model: CardM
         data.writeInt(if (initializationFinished) 1 else 0)
         data.writeInt(if (enrollment != null) 1 else 0)
         if (enrollment != null) data.writeEnrollment(enrollment)
+        data.writeInt(if (openProfileId != null) 1 else 0)
+        if (openProfileId != null) data.writeString(openProfileId.toString())
+        data.writeInt(if (resetResultUnknown) 1 else 0)
         parent.transact(COMPLETE, data, null, IBinder.FLAG_ONEWAY)
     } catch (_: Exception) {
         // The entry process has already gone away.
     } finally { data.recycle() }
+}
+
+internal fun readSelectedCardTarget(parent: IBinder): ExpectedCardTarget? {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        check(parent.transact(SELECTED_CARD_TARGET, data, reply, 0)) { "Selected card target transaction failed" }
+        reply.readException()
+        reply.readCardTarget()
+    } finally {
+        data.recycle()
+        reply.recycle()
+    }
+}
+
+internal fun queryAssociatedWalletsFromParent(parent: IBinder, binding: WalletSignerBinding): AssociatedWalletsLookup {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+        data.writeInt(cardModelCode(binding.cardModel))
+        data.writeString(binding.cardIdentityPublicKeyHex.lowercase())
+        if (!parent.transact(CARD_ASSOCIATED_WALLETS, data, reply, 0)) {
+            AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。")
+        } else {
+            reply.readAssociatedWallets()
+        }
+    } catch (_: Exception) {
+        AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。")
+    } finally {
+        data.recycle()
+        reply.recycle()
+    }
+}
+
+private fun Parcel.writeCardTarget(target: ExpectedCardTarget) {
+    writeInt(cardModelCode(target.model))
+    writeByteArray(target.key)
+    writeString(target.displayName)
+}
+
+private fun Parcel.readCardTarget(): ExpectedCardTarget {
+    val model = checkNotNull(cardModelFromCode(readInt()))
+    val key = checkNotNull(createByteArray()).also { check(it.size == 33) }
+    val label = checkNotNull(readString())
+    return ExpectedCardTarget(model, key, label)
+}
+
+private fun Parcel.writeAssociatedWallets(lookup: AssociatedWalletsLookup) {
+    when (lookup) {
+        is AssociatedWalletsLookup.Ready -> {
+            writeInt(1)
+            writeInt(lookup.wallets.size)
+            for (wallet in lookup.wallets) {
+                writeString(wallet.profileId.toString())
+                writeString(wallet.name)
+                writeInt(wallet.network.ordinal)
+                writeInt(wallet.accountType.ordinal)
+                writeString(wallet.derivationPath)
+                writeInt(if (wallet.pendingMultisig) 1 else 0)
+            }
+        }
+        is AssociatedWalletsLookup.Unavailable -> {
+            writeInt(0)
+            writeString(lookup.reason)
+        }
+    }
+}
+
+private fun Parcel.readAssociatedWallets(): AssociatedWalletsLookup {
+    return if (readInt() == 1) {
+        val count = readInt()
+        check(count in 0..256)
+        val items = List(count) {
+            LinkedWalletSummary(
+                profileId = UUID.fromString(checkNotNull(readString())),
+                name = checkNotNull(readString()),
+                network = AppNetwork.entries[readInt()],
+                accountType = AccountType.entries[readInt()],
+                derivationPath = checkNotNull(readString()),
+                pendingMultisig = readInt() == 1,
+            )
+        }
+        AssociatedWalletsLookup.Ready(items)
+    } else {
+        AssociatedWalletsLookup.Unavailable(readString() ?: "无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+    }
 }
 
 internal fun readEnrollmentPolicy(parent: IBinder): String? {

@@ -125,8 +125,8 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
         check(missing.instructions == java.util.Arrays.asList(0xa4, 0xa4)) { "identification must only send two SELECTs" }
         check(missing.closed)
         ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
-        ui.seek("这张卡片还没有写入卡片身份信息，暂时无法判断 PIN 和钱包状态。")
-        ui.seek("初始化身份")
+        ui.seek("未写入")
+        ui.seek("写入卡片身份")
         check(host.state.value.keycardManage?.card?.hasIdentity == false)
         UiSnapshots.capture(test, "20-keycard-manage-no-identity")
         finishKeycardSuite(test, activity, KEYCARD_MANAGE_STATUS, "keycardmanage",
@@ -138,7 +138,8 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     tapManage(test, ui, host, present)
     check(present.instructions == java.util.Arrays.asList(0xa4, 0xa4))
     ui.await { host.state.value.keycardManage?.stage == org.oms.signer.session.KeycardManageStage.STATE }
-    ui.seek("已识别的卡片")
+    ui.seek("Keycard 4.0")
+    ui.seek("已写入")
     if (manageCase != 2) {
         ui.seek("使用已有钱包")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "确认本次使用该身份") == null) {
@@ -154,7 +155,7 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
         }
     } else {
         check(host.state.value.keycardResetIntent) { "case 2 must use the direct reset entry" }
-        ui.seek("确认恢复出厂")
+        ui.seek("确认重置卡片")
         check(ui.find(test.uiAutomation.rootInActiveWindow, "确认本次使用该身份") == null) {
             "reset must not ask for registration trust"
         }
@@ -164,7 +165,7 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
         UiSnapshots.capture(test, "20-keycard-manage-reset-entry")
     }
 
-    ui.click("确认恢复出厂")
+    ui.click("确认重置卡片")
     ui.await { host.state.value.page == HostPage.CARD_RESET }
     check(host.state.value.cardReset?.model == CardModel.KEYCARD4)
     ui.seek("贴卡识别")
@@ -174,12 +175,12 @@ internal fun keycardManageSession(test: Instrumentation, manageCase: Int) {
     ui.await { host.state.value.cardReset?.stage == org.oms.signer.session.CardResetStage.CONFIRM }
     check(host.state.value.cardReset?.totalSteps == 1)
     check(host.state.value.cardReset?.outcome == org.oms.signer.bindings.CardResetOutcome.NOT_SENT)
-    ui.seek("重置会清除卡内钱包密钥与 PIN／PUK，无法撤销。没有可靠备份时，原钱包将无法恢复。")
-    ui.seek("我确认已拿好助记词备份，了解重置后无法撤销")
+    ui.seek("重置会清除卡内钱包密钥与 PIN / PUK，无法撤销。无可靠备份时，原钱包将无法恢复。")
+    ui.seek("我已备份助记词，了解重置无法撤销")
     UiSnapshots.capture(test, "20-keycard-reset-confirm")
 
-    // The end confirmation cancels once, so the suite still ends on the page it asserted.
-    ui.click("退出本次使用")
+    // Request end confirmation once, keep session so the suite finishes on the expected page.
+    test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
     ui.click("继续使用")
     ui.await { !host.state.value.endConfirmation && host.state.value.page == HostPage.CARD_RESET }

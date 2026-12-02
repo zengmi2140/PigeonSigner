@@ -275,6 +275,47 @@ private fun SessionController.routeManagementIdentification(
     }
 }
 
+internal fun SessionController.selectManagementCardFamilyImpl(family: CardFamily, words: List<String>) {
+    checkOwner()
+    val current = state.value
+    val ctx = current.cardSession.familyContext
+    if (!available() || current.page != HostPage.CARD_FAMILY || ctx == CardFamilyContext.WALLET ||
+        current.wallet != null || !current.connectivity.offline
+    ) return
+    val effectiveWords = if (words.isNotEmpty()) words else pendingInitWords
+    when (ctx) {
+        CardFamilyContext.INIT -> when (family) {
+            CardFamily.SATOCHIP -> {
+                cardModel = CardModel.SATOCHIP_V0_12
+                cardVersionResolved = false
+                update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                beginCardInit(effectiveWords)
+            }
+            CardFamily.KEYCARD -> {
+                cardModel = CardModel.KEYCARD4
+                cardVersionResolved = true
+                update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                beginKeycardManage()
+            }
+        }
+        CardFamilyContext.RESET -> when (family) {
+            CardFamily.SATOCHIP -> {
+                cardModel = CardModel.SATOCHIP_V0_12
+                cardVersionResolved = false
+                update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                beginCardReset()
+            }
+            CardFamily.KEYCARD -> {
+                cardModel = CardModel.KEYCARD4
+                cardVersionResolved = true
+                update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+                beginKeycardReset()
+            }
+        }
+        CardFamilyContext.WALLET -> Unit
+    }
+}
+
 internal fun SessionController.showCardVersionFallbackImpl() {
     checkOwner()
     if (selectedProfile != null) return

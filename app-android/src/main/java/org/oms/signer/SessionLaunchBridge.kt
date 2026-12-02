@@ -7,6 +7,7 @@ import android.os.IBinder
 import org.oms.signer.bindings.AppNetwork
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.CardEntryAction
+import org.oms.signer.session.ExpectedCardTarget
 import org.oms.signer.session.HostPage
 import org.oms.signer.session.SessionController
 import org.oms.signer.session.WalletEnrollmentResult
@@ -19,6 +20,8 @@ private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
     SessionAction.PROFILE_CARD_LIMITED,
     SessionAction.CARD_INIT,
     SessionAction.CARD_RESET,
+    SessionAction.SATOCHIP_INIT,
+    SessionAction.SATOCHIP_RESET,
     SessionAction.CARD_PIN_MANAGE,
     SessionAction.KEYCARD_REGISTRY,
     SessionAction.KEYCARD_OTHER,
@@ -27,6 +30,8 @@ private val AUTO_CROSS_FAMILY_ACTIONS = setOf(
 private val CARD_TOOLS_ACTIONS = setOf(
     SessionAction.CARD_INIT,
     SessionAction.CARD_RESET,
+    SessionAction.SATOCHIP_INIT,
+    SessionAction.SATOCHIP_RESET,
     SessionAction.CARD_PIN_MANAGE,
     SessionAction.KEYCARD_REGISTRY,
     SessionAction.KEYCARD_MANAGE,
@@ -38,11 +43,11 @@ private val CARD_TOOLS_ACTIONS = setOf(
 internal fun isCardToolsAction(action: SessionAction): Boolean = action in CARD_TOOLS_ACTIONS
 
 internal fun explicitModelForSessionAction(action: SessionAction, selected: CardModel): CardModel? = when (action) {
-    SessionAction.CARD_ACCOUNT,
+    SessionAction.CARD_ACCOUNT -> selected
     SessionAction.KEYCARD_MANAGE,
     SessionAction.KEYCARD_SETUP,
     SessionAction.KEYCARD_SIGN,
-    SessionAction.KEYCARD_RESET -> selected
+    SessionAction.KEYCARD_RESET -> CardModel.KEYCARD4
     else -> null
 }
 
@@ -58,13 +63,16 @@ internal class PendingSessionLaunch(
     private val model: CardModel?,
     private val network: AppNetwork,
     private val strictUtxo: Boolean,
+    val passwordProtected: Boolean,
     private var enrollmentPolicy: String?,
     private var selectedProfile: WalletEnrollmentResult?,
+    private var selectedCardTarget: ExpectedCardTarget? = null,
 ) {
     val hasPendingAction: Boolean get() = pendingAction != null
 
     fun startOn(session: SessionController, wordList: List<String>) {
         val action = pendingAction ?: return
+        val cardTarget = selectedCardTarget
         session.selectHomeNetwork(network)
         session.selectStrictFeeVerification(strictUtxo)
         try {
@@ -79,6 +87,7 @@ internal class PendingSessionLaunch(
         } finally {
             enrollmentPolicy = null
             selectedProfile = null
+            selectedCardTarget = null
         }
         val explicitModel = model
         if (action !in setOf(
@@ -89,7 +98,9 @@ internal class PendingSessionLaunch(
             session.restoreCardActions(
                 model = explicitModel,
                 identified = explicitModel != null && action !in setOf(
-                    SessionAction.CARD_RESET, SessionAction.CARD_INIT, SessionAction.CARD_ACCOUNT, SessionAction.CARD_SIGN,
+                    SessionAction.CARD_RESET, SessionAction.SATOCHIP_RESET,
+                    SessionAction.CARD_INIT, SessionAction.SATOCHIP_INIT,
+                    SessionAction.CARD_ACCOUNT, SessionAction.CARD_SIGN,
                 ),
             )
         }
@@ -100,19 +111,23 @@ internal class PendingSessionLaunch(
             SessionAction.CARD_SIGN -> session.beginCardSign(explicitModel)
             SessionAction.ADD_CARD_INIT -> session.beginAutoCardInit(wordList)
             SessionAction.CARD_ACCOUNT -> session.beginCardAction(CardEntryAction.SIGN, wordList)
+            SessionAction.SATOCHIP_INIT -> session.beginCardInit(wordList)
+            SessionAction.SATOCHIP_RESET -> session.beginCardReset()
             SessionAction.CARD_INIT -> if (explicitModel == null) session.beginAutoCardInit(wordList)
             else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardManage()
             else session.beginCardAction(CardEntryAction.INIT, wordList)
-            SessionAction.CARD_RESET -> if (explicitModel == null) session.beginAutoCardReset()
+            SessionAction.CARD_RESET -> if (cardTarget != null) session.beginTargetedReset(cardTarget)
+            else if (explicitModel == null) session.beginAutoCardReset()
             else if (explicitModel == CardModel.KEYCARD4) session.beginKeycardReset()
             else session.beginCardAction(CardEntryAction.RESET, wordList)
-            SessionAction.CARD_PIN_MANAGE -> session.beginCardPinManage()
+            SessionAction.CARD_PIN_MANAGE -> session.beginCardPinManage(cardTarget)
             SessionAction.KEYCARD_REGISTRY -> session.showKeycardRegistry()
             SessionAction.KEYCARD_MANAGE -> session.beginKeycardManage()
             SessionAction.KEYCARD_OTHER -> session.beginKeycardVerify()
             SessionAction.KEYCARD_SETUP -> session.beginKeycardSetup()
             SessionAction.KEYCARD_SIGN -> session.beginKeycardSign()
-            SessionAction.KEYCARD_RESET -> session.beginKeycardReset()
+            SessionAction.KEYCARD_RESET -> if (cardTarget != null) session.beginTargetedReset(cardTarget)
+            else session.beginKeycardReset()
         }
         pendingAction = null
         if (!session.state.value.busy && session.state.value.page in setOf(HostPage.HOME, HostPage.CARD_ACTIONS)) {
@@ -150,6 +165,8 @@ internal fun registerSessionHandoff(
     if (action == SessionAction.CARD_ACCOUNT && model == CardModel.KEYCARD4) return null
     val network = AppNetwork.entries.getOrNull(extras.getInt(HANDOFF_NETWORK, -1)) ?: return null
     val strictUtxo = extras.getBoolean(HANDOFF_STRICT_UTXO, false)
+    val passwordProtected = extras.getBoolean(HANDOFF_PASSWORD_PROTECTED, false)
+    val targeted = extras.getBoolean(HANDOFF_TARGETED, false)
     val child = SessionLifetime(handler, onAbort)
     val death = IBinder.DeathRecipient { handler.post(onAbort) }
     try {
@@ -181,6 +198,25 @@ internal fun registerSessionHandoff(
             return null
         }
     }
+    val selectedCardTarget = if (targeted) {
+        if (action !in setOf(
+                SessionAction.CARD_PIN_MANAGE,
+                SessionAction.CARD_RESET,
+                SessionAction.KEYCARD_RESET,
+            )
+        ) {
+            runCatching { parent.unlinkToDeath(death, 0) }
+            return null
+        }
+        try {
+            checkNotNull(readSelectedCardTarget(parent)).also {
+                check(it.model == model)
+            }
+        } catch (_: Exception) {
+            runCatching { parent.unlinkToDeath(death, 0) }
+            return null
+        }
+    } else null
     intent.replaceExtras(Bundle())
     return PendingSessionLaunch(
         parentHandoff = parent,
@@ -190,7 +226,9 @@ internal fun registerSessionHandoff(
         model = model,
         network = network,
         strictUtxo = strictUtxo,
+        passwordProtected = passwordProtected,
         enrollmentPolicy = enrollmentPolicy,
         selectedProfile = selectedProfile,
+        selectedCardTarget = selectedCardTarget,
     )
 }

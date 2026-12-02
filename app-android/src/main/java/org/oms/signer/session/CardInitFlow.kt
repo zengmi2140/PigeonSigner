@@ -41,6 +41,7 @@ class CardInitFlow internal constructor(
     internal var repeatDraft: SecretPassphrase? = null
     internal var firstPin: PendingCardPin? = null
     internal var shownWords: ByteArray? = null
+    internal var reentryWords: EnteredWords? = null
     internal var backupWords: EnteredWords? = null
     internal var inFlight = false
     internal var epoch = 0L
@@ -78,6 +79,13 @@ class CardInitFlow internal constructor(
         return words[position]
     }
 
+    /** Reentry confirmation canvas read; -1 outside the reentry page or past the entered words. */
+    fun reentryWord(position: Int): Int {
+        val words = reentryWords ?: return -1
+        if (closed || view.stage != CardInitStage.REENTER || position !in 0 until view.enteredWords) return -1
+        return words[position]
+    }
+
     /** The canvas reads one index at a time; no indices are exposed outside the display page. */
     fun displayedWord(position: Int): Int {
         val bytes = shownWords ?: return -1
@@ -90,19 +98,18 @@ class CardInitFlow internal constructor(
         if (!ready(CardInitStage.SOURCE) || (!view.setupComplete && view.cardRandom == null)) return
         if (model == CardModel.KEYCARD4) {
             // Keycard always mixes card randomness, so the first tap of the round comes
-            // before any word exists. A failed tap is retried; it never becomes phone-only.
+            // before any word exists. Two-step P35: show ready overview, then tap on request.
             freshRandom = true
             retryingRandom = true
             publish(view.copy(stage = CardInitStage.CARD_ENTROPY, source = CardInitSource.GENERATE,
-                cardRandom = null, notice = null))
-            waitForTap()
+                cardRandom = null, waitingForTap = false, notice = null))
         } else {
             val setup = setupSession ?: return
             freshRandom = true
             retryingRandom = true
             publish(view.copy(stage = CardInitStage.CARD_ENTROPY, source = CardInitSource.GENERATE,
-                cardRandom = null, notice = null))
-            if (setup.hasSessionPin()) waitForTap() else showPin(CardInitPinKind.EXISTING, null, null)
+                cardRandom = null, waitingForTap = false, notice = null))
+            if (!setup.hasSessionPin()) showPin(CardInitPinKind.EXISTING, null, null)
         }
     }
 
@@ -125,12 +132,18 @@ class CardInitFlow internal constructor(
             if (model != CardModel.KEYCARD4 && setup != null) {
                 check(setup.finishSetupForImport() == CardInitStep.COMPLETED)
             }
-            ports.backupEntry()
+            ports.backupEntry().also { it.beginWords(12) }
         }, discard = ::dispose) { result ->
             result.onSuccess {
                 backup = it
-                publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, source = CardInitSource.BACKUP,
-                    setupComplete = true, notice = null))
+                closePrefix()
+                prefix = WordPrefix(dictionary)
+                backupWords?.close()
+                backupWords = EnteredWords()
+                publish(view.copy(stage = CardInitStage.BACKUP_WORDS, source = CardInitSource.BACKUP,
+                    setupComplete = true, wordCount = 12, enteredWords = 0,
+                    editingPosition = null, pendingWordCount = null,
+                    prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
             }.onFailure(::stop)
         }
     }
@@ -164,6 +177,9 @@ class CardInitFlow internal constructor(
     /** [revision] stops a delayed candidate callback from selecting for a newer prefix. */
     fun selectWord(index: Int, revision: Long) = selectWordImpl(index, revision)
     fun undoWord() = undoWordImpl()
+    fun editReentryWord(position: Int) = editReentryWordImpl(position)
+    fun cancelReentryEdit() = cancelReentryEditImpl()
+    fun confirmReentryWords() = confirmReentryWordsImpl()
     fun startBackupWords(count: Int) = startBackupWordsImpl(count)
     fun editBackupWord(position: Int) = editBackupWordImpl(position)
     fun cancelBackupEdit() = cancelBackupEditImpl()
@@ -186,6 +202,7 @@ class CardInitFlow internal constructor(
     fun submitPassphrase() = submitPassphraseImpl()
     fun resumePassphraseEditing() = resumePassphraseEditingImpl()
     fun confirmPassphrase() = confirmPassphraseImpl()
+    fun submitAndConfirmRepeatPassphrase() = submitAndConfirmRepeatPassphraseImpl()
     fun backFromPassphrase() = backFromPassphraseImpl()
     fun confirmFingerprint() = confirmFingerprintImpl()
     /** The user's records disagree: erase the derived material and enter the backup again. */
@@ -221,16 +238,14 @@ class CardInitFlow internal constructor(
                 if (view.waitingForTap) stopWaiting()
                 returnToSource()
             }
-            CardInitStage.REENTER -> startDisplay()
+            CardInitStage.REENTER -> {
+                if (view.editingPosition != null) { cancelReentryEdit(); return true }
+                startDisplay()
+            }
             CardInitStage.BACKUP_WORDS -> {
                 if (view.pendingWordCount != null) { cancelBackupWordCount(); return true }
                 if (view.editingPosition != null) { cancelBackupEdit(); return true }
-                val current = backup ?: return true
-                closePrefix()
-                launch(work = { current.clearWords() }) { result ->
-                    result.onSuccess { publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, enteredWords = 0, prefixLength = 0)) }
-                        .onFailure(::stop)
-                }
+                returnToSource()
             }
             CardInitStage.PASSPHRASE, CardInitStage.PASSPHRASE_REPEAT -> backFromPassphrase()
             CardInitStage.PASSPHRASE_CHOICE -> if (view.source == CardInitSource.GENERATE) startReentry() else return false
@@ -245,7 +260,8 @@ class CardInitFlow internal constructor(
     /** Owner-thread wipe of shell buffers; native handles are detached for the controller to revoke. */
     internal fun hasSeedMaterial(): Boolean =
         generation != null || backup != null || material != null || session != null || wallet != null ||
-            draft != null || repeatDraft != null || shownWords != null || backupWords != null || prefix != null ||
+            draft != null || repeatDraft != null || shownWords != null || reentryWords != null ||
+            backupWords != null || prefix != null ||
             view.stage in setOf(
                 CardInitStage.COPY_GUIDE,
                 CardInitStage.SHOW_WORD,
@@ -326,6 +342,7 @@ class CardInitFlow internal constructor(
         closeDrafts()
         clearFirstPin()
         clearShownWords()
+        clearReentryWords()
         expectedIdentity?.fill(0); expectedIdentity = null
         setupCompletedIdentity?.fill(0); setupCompletedIdentity = null
         backupWords?.close(); backupWords = null
@@ -362,6 +379,7 @@ class CardInitFlow internal constructor(
 
     internal fun closePrefix() { prefix?.close(); prefix = null }
     internal fun clearShownWords() { shownWords?.fill(0); shownWords = null }
+    internal fun clearReentryWords() { reentryWords?.close(); reentryWords = null }
     internal fun closeDrafts() {
         draft?.close(); draft = null
         repeatDraft?.close(); repeatDraft = null
@@ -374,6 +392,7 @@ class CardInitFlow internal constructor(
         val outcome = if (session != null) null else view.outcome
         closePrefix(); closeDrafts(); clearFirstPin()
         clearShownWords()
+        clearReentryWords()
         expectedIdentity?.fill(0); expectedIdentity = null
         setupCompletedIdentity?.fill(0); setupCompletedIdentity = null
         val generated = generation; generation = null
@@ -396,8 +415,9 @@ class CardInitFlow internal constructor(
     }
 
     internal fun publish(next: CardInitView) {
-        // Leaving backup entry by any route erases its display copy.
+        // Leaving backup entry or reentry by any route erases its display copy.
         if (next.stage != CardInitStage.BACKUP_WORDS) { backupWords?.close(); backupWords = null }
+        if (next.stage != CardInitStage.REENTER) { clearReentryWords() }
         view = next
         host.publish(next)
     }

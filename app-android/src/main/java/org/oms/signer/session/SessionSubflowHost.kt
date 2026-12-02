@@ -4,8 +4,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.oms.signer.bindings.CardChannel
+import org.oms.signer.bindings.CardChannelAdapter
+import org.oms.signer.bindings.CardFamily
+import org.oms.signer.bindings.CardInitCardState
 import org.oms.signer.bindings.CardModel
+import org.oms.signer.bindings.CrossFamilyCardProbe
 import org.oms.signer.bindings.KeycardSetupStatus
+import org.oms.signer.bindings.SatochipIdentityStatus
+import org.oms.signer.bindings.SatochipRegistration
 
 internal fun SessionController.buildCardInitHost(): CardInitHost = object : CardInitHost {
     override fun checkOwner() = this@buildCardInitHost.checkOwner()
@@ -34,14 +41,14 @@ internal fun SessionController.endCardInitialization() {
     endSession()
 }
 
-internal fun SessionController.beginCardPinManageImpl() {
+internal fun SessionController.beginCardPinManageImpl(target: ExpectedCardTarget? = null) {
     checkOwner()
     val current = state.value
-    if (!available() || current.page !in SessionController.cardEntryPages || current.wallet != null ||
-        !current.connectivity.offline || activeCardPinManage != null) return
+    if (!available() || current.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.KEYCARD_DETAIL) ||
+        current.wallet != null || !current.connectivity.offline || activeCardPinManage != null) return
     val registry = keycardRegistry ?: return
     val flow = CardPinManageFlow(
-        readRegistry = { CardPinRegistrySnapshot(registry.read()) },
+        readRegistry = { CardPinRegistrySnapshot(registry.readAll()) },
         host = object : CardPinManageHost {
             override fun checkOwner() = this@beginCardPinManageImpl.checkOwner()
             override fun available() = this@beginCardPinManageImpl.available() && state.value.page == HostPage.CARD_PIN_MANAGE
@@ -51,10 +58,28 @@ internal fun SessionController.beginCardPinManageImpl() {
             override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
                 taskRunner.runSubflow(work = work, done = done)
         },
+        expectedTarget = target,
     )
     activeCardPinManage = flow
     update { it.copy(page = HostPage.CARD_PIN_MANAGE, cardPinManage = null) }
     flow.start()
+}
+
+internal fun SessionController.beginTargetedResetImpl(target: ExpectedCardTarget) {
+    checkOwner()
+    val current = state.value
+    if (!available() || current.page !in setOf(HostPage.HOME, HostPage.CARD_ACTIONS, HostPage.KEYCARD_DETAIL) ||
+        current.wallet != null || !current.connectivity.offline) return
+    cardModel = target.model
+    cardVersionResolved = true
+    if (target.model == CardModel.KEYCARD4) {
+        if (!keycardResetResolved()) return
+        pendingResetIdentity = target.key.copyOf()
+    } else {
+        pendingResetIdentity = null
+    }
+    update { it.copy(page = HostPage.CARD_ACTIONS, error = null) }
+    beginCardResetWithTarget(target)
 }
 
 internal fun SessionController.leaveCardPinManageImpl() {
@@ -62,7 +87,8 @@ internal fun SessionController.leaveCardPinManageImpl() {
     if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
     activeCardPinManage?.close()?.let { it.cancel(); it.close() }
     activeCardPinManage = null
-    update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
+    val returnPage = if (state.value.cardRegistry.selected != null) HostPage.KEYCARD_DETAIL else HostPage.CARD_ACTIONS
+    update { it.copy(page = returnPage, cardPinManage = null) }
 }
 
 internal fun SessionController.startInitFromPinManageImpl(words: List<String>) {
@@ -77,10 +103,15 @@ internal fun SessionController.startInitFromPinManageImpl(words: List<String>) {
 internal fun SessionController.startResetFromPinManageImpl() {
     checkOwner()
     if (state.value.page != HostPage.CARD_PIN_MANAGE || closing) return
+    val target = activeCardPinManage?.resolvedResetTarget()
     activeCardPinManage?.close()?.let { it.cancel(); it.close() }
     activeCardPinManage = null
     update { it.copy(page = HostPage.CARD_ACTIONS, cardPinManage = null) }
-    beginAutoCardReset()
+    if (target != null) {
+        beginTargetedResetImpl(target)
+    } else {
+        beginAutoCardReset()
+    }
 }
 
 internal fun SessionController.startKeycardCredentialsImpl(trusted: ByteArray) {
@@ -294,6 +325,35 @@ internal fun SessionController.buildCardResetFlow(): CardResetFlow = CardResetFl
             this@buildCardResetFlow.cardModel = model
             this@buildCardResetFlow.cardVersionResolved = true
         }
+        override fun verifySatochipTarget(channel: CardChannel, target: ExpectedCardTarget): SatochipResetTargetCheck {
+            val probe = runCatching {
+                CardChannelAdapter(channel).use { adapter ->
+                    CrossFamilyCardProbe.probeSelectedFamily(
+                        adapter,
+                        listOf(SatochipRegistration(target.model, target.key)),
+                        emptyList(),
+                        CardFamily.SATOCHIP,
+                    )
+                }
+            }.getOrElse { return SatochipResetTargetCheck.FAILED }
+            try {
+                if (probe.model() != target.model) return SatochipResetTargetCheck.MISMATCH
+                if (probe.satochipInitState() == CardInitCardState.NEEDS_SETUP) {
+                    return SatochipResetTargetCheck.ALREADY_BLANK
+                }
+                val satochip = probe.takeSatochipProbe() ?: return SatochipResetTargetCheck.MISMATCH
+                try {
+                    val matched = satochip.status() == SatochipIdentityStatus.REGISTERED &&
+                        satochip.identityPublicKey()?.contentEquals(target.key) == true
+                    return if (matched) SatochipResetTargetCheck.MATCHED else SatochipResetTargetCheck.MISMATCH
+                } finally {
+                    satochip.close()
+                }
+            } finally {
+                probe.cancel()
+                probe.close()
+            }
+        }
         override fun prepareKeycardReset() {
             val identity = requireNotNull(pendingResetIdentity)
             val store = requireNotNull(keycardPendingReset)
@@ -310,13 +370,25 @@ internal fun SessionController.buildCardResetFlow(): CardResetFlow = CardResetFl
             store.clear()
             check(store.read() == null)
         }
+        override fun onTeardownResetOutcome(outcome: org.oms.signer.bindings.CardResetOutcome) {
+            if (outcome in setOf(
+                    org.oms.signer.bindings.CardResetOutcome.COUNTDOWN_STARTED,
+                    org.oms.signer.bindings.CardResetOutcome.RESET_REPORTED,
+                    org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN,
+                )
+            ) {
+                lastResetOutcomeUnknown = true
+            }
+        }
         override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) =
             taskRunner.runSubflow(work = work, keepBusyOnComplete = { resetReturnPending }, done = done)
     },
     { resolvedCardModel() },
 )
 
-internal fun SessionController.beginCardResetImpl() {
+internal fun SessionController.beginCardResetImpl() = beginCardResetWithTarget(null)
+
+private fun SessionController.beginCardResetWithTarget(target: ExpectedCardTarget?) {
     checkOwner()
     if (!available() || state.value.page !in SessionController.cardEntryPages || state.value.wallet != null ||
         !state.value.connectivity.offline || !supportsCardFactoryReset(cardModel)) return
@@ -325,7 +397,7 @@ internal fun SessionController.beginCardResetImpl() {
     clearInputBuffers()
     nativeSessionStarted = true
     update { it.copy(page = HostPage.CARD_RESET, error = null, cardInitFinished = false) }
-    cardReset.start()
+    cardReset.start(target)
 }
 
 internal fun SessionController.cancelCardResetImpl() {

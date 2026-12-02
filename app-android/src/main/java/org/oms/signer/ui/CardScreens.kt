@@ -198,7 +198,7 @@ internal fun pinDotRows(length: Int, fixedSlots: Int? = null): List<Int> {
 @Composable internal fun ColumnScope.TapWaiting(
     message: String,
     title: String = "贴卡",
-    instruction: String = "把卡片贴在手机背面感应区，完成前请勿移开（若无反应，可缓慢上下移动卡片寻找感应区）。",
+    instruction: String = "把卡片贴在手机背面感应区，完成前请勿移开。",
     placement: CardTapPlacement = CardTapPlacement.APPROACH,
     animate: Boolean = true,
 ) {
@@ -229,7 +229,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             blankGuide.model == CardModel.KEYCARD4 -> {
                 val kc = blankGuide.keycardState
                 when {
-                    blankGuide.keycardPendingReset -> "存在上次恢复出厂的待核查记录，请先贴卡只读核查。"
+                    blankGuide.keycardPendingReset -> "存在上次重置卡片的待核查记录，请先贴卡只读核查。"
                     kc == null || !kc.hasIdentity -> "尚未写入卡片身份，需依次完成身份写入、PIN／PUK 与钱包设置。"
                     !kc.pinSet -> "已具备卡片身份，尚未设置 PIN／PUK 与钱包。"
                     else -> "已设置 PIN，尚未创建或导入钱包。"
@@ -268,7 +268,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
             )
             Sub(stageSummary, center = true)
             if (blankGuide.keycardPendingReset) {
-                HintCard("上次恢复出厂的结果未知，继续使用前须先贴同一张卡只读核查。", kind = HintKind.DANGER)
+                HintCard("上次重置卡片的结果未知，继续使用前须先贴同一张卡只读核查。", kind = HintKind.DANGER)
             } else {
                 Tiny("本次只做了只读识别，未发送 PIN，也未修改卡片。", center = true)
             }
@@ -364,17 +364,17 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
                 }
                 if (registered) {
                     BigMark(Mark.OK)
-                    Title("已认出：${matchedRecord?.displayName ?: modelLabel}")
+                    Title("已认出：${matchedRecord?.displayName ?: modelLabel}", center = true)
                     matchedRecord?.let { record ->
-                        Sub("${cardSessionLabel(record.model)} · ${record.sourceLabel()}")
+                        Sub("${cardSessionLabel(record.model)} · ${record.sourceLabel()}", center = true)
                     }
                 } else {
                     BigMark(Mark.ALERT)
-                    Title("本机未记录的卡片")
+                    Title("本机未记录的卡片", center = true)
                     HintCard("这台手机还没有保存过这张卡片。", kind = HintKind.WARNING)
                 }
                 Disclosure("查看卡片身份信息", techDetails, dropdown = true)
-                Tiny("只读核验：这一步不需要输入 PIN，也不会修改卡片。")
+                Tiny("只读核验：这一步不需要输入 PIN，也不会修改卡片。", center = true)
             } else {
                 if (unregisteredWalletCard) {
                     Title("确认这是你的卡片", center = true)
@@ -446,7 +446,7 @@ private fun networkName(network: AppNetwork?) = if (network == AppNetwork.BITCOI
     }
 }
 
-@Composable private fun CardIdentityStatusCard(
+@Composable internal fun CardIdentityStatusCard(
     name: String,
     rows: List<Triple<String, String, HintKind?>>,
     subtitle: String? = null,

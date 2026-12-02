@@ -55,6 +55,9 @@ class SessionController(
     internal val secretsAllowed: Boolean = true,
     initialStrictFeeVerification: Boolean = false,
     initialHomeNetwork: AppNetwork = DEFAULT_HOME_NETWORK,
+    internal val queryAssociatedWallets: ((CardModel, String) -> AssociatedWalletsLookup)? = null,
+    internal val guardedCardDelete: ((CardIdentityRecord, () -> Unit) -> GuardedCardWriteResult)? = null,
+    internal val onOpenLinkedWallet: ((java.util.UUID) -> Boolean)? = null,
 ) : ViewModel() {
     private val ownerThread = Thread.currentThread()
     // Kept alive through native cleanup; ViewModel clearing must not cancel an in-flight JNI return.
@@ -96,10 +99,15 @@ class SessionController(
     internal var selectedAccountNumber: UInt = 0u
     internal var confirmedEnrollment: WalletEnrollmentResult? = null
     internal var completedEnrollment: WalletEnrollmentResult? = null
+    internal var pendingOpenProfileId: java.util.UUID? = null
+    internal var completedOpenProfileId: java.util.UUID? = null
     internal var enrollmentCredentialTarget: ByteArray? = null
 
     internal fun takeEnrollmentResult(): WalletEnrollmentResult? =
         completedEnrollment.also { completedEnrollment = null }
+
+    internal fun takeOpenProfileId(): java.util.UUID? =
+        completedOpenProfileId.also { completedOpenProfileId = null }
 
     internal fun configureEnrollment(enroll: Boolean, policy: String?) {
         checkOwner()
@@ -283,6 +291,8 @@ class SessionController(
     internal var initializationReturnRequested = false
     /** Set when the user finished a successful initialization and returned to the card actions. */
     internal var initializationFinished = false
+    @Volatile var lastResetOutcomeUnknown = false
+        internal set
     internal var resetReturnPending = false
     internal var accountCancelPending = false
     internal var pendingCardAccount: UInt? = null
@@ -413,16 +423,26 @@ class SessionController(
 
     fun showKeycardDetail(key: ByteArray, model: CardModel? = null) = showKeycardDetailImpl(key, model)
 
+    fun openLinkedWallet(summary: LinkedWalletSummary) = openLinkedWalletImpl(summary)
+
+    fun openFirstAssociatedWallet() = openFirstAssociatedWalletImpl()
+
+    fun dismissCrossNetworkNotice() = dismissCrossNetworkNoticeImpl()
+
     fun renameKeycardRecord(newLabel: String) = renameKeycardRecordImpl(newLabel)
 
     fun deleteKeycardRecord() = deleteKeycardRecordImpl()
+
+    fun refreshCardAssociatedWallets(): AssociatedWalletsLookup? = refreshCardAssociatedWalletsImpl()
 
     val keycardSetup: KeycardSetupFlow get() = requireNotNull(activeKeycardSetup)
 
     val keycardCredentials: KeycardCredentialsFlow get() = requireNotNull(activeKeycardCredentials)
     val cardPinManage: CardPinManageFlow get() = requireNotNull(activeCardPinManage)
 
-    fun beginCardPinManage() = beginCardPinManageImpl()
+    fun beginCardPinManage(target: ExpectedCardTarget? = null) = beginCardPinManageImpl(target)
+
+    fun beginTargetedReset(target: ExpectedCardTarget) = beginTargetedResetImpl(target)
 
     fun leaveCardPinManage() = leaveCardPinManageImpl()
 
@@ -564,11 +584,46 @@ class SessionController(
     fun showEnrollmentCardFamilies() {
         checkOwner()
         if (available() && state.value.enrollingWallet && state.value.page == HostPage.HOME) {
-            update { it.copy(page = HostPage.CARD_FAMILY) }
+            update {
+                it.copy(
+                    page = HostPage.CARD_FAMILY,
+                    cardSession = it.cardSession.copy(familyContext = CardFamilyContext.WALLET, selectedFamily = null),
+                )
+            }
         }
     }
 
+    fun showCardFamilyFor(context: CardFamilyContext) {
+        checkOwner()
+        if (available() && state.value.page == HostPage.CARD_ACTIONS && state.value.wallet == null) {
+            update {
+                it.copy(
+                    page = HostPage.CARD_FAMILY,
+                    cardInitFinished = false,
+                    cardSession = it.cardSession.copy(familyContext = context, selectedFamily = null),
+                )
+            }
+        }
+    }
+
+    fun backFromCardFamily(): Boolean {
+        checkOwner()
+        val current = state.value
+        if (!available() || current.page != HostPage.CARD_FAMILY) return false
+        if (current.cardSession.familyContext == CardFamilyContext.WALLET) return false
+        update {
+            it.copy(
+                page = HostPage.CARD_ACTIONS,
+                cardSession = it.cardSession.copy(familyContext = CardFamilyContext.WALLET, selectedFamily = null),
+            )
+        }
+        return true
+    }
+
     fun selectEnrollmentCardFamily(family: CardFamily) = selectEnrollmentCardFamilyImpl(family)
+
+    fun selectManagementCardFamily(family: CardFamily, words: List<String> = emptyList()) =
+        selectManagementCardFamilyImpl(family, words)
 
     fun beginCardSign(explicitModel: CardModel? = null) = beginCardSignImpl(explicitModel)
 
@@ -899,6 +954,8 @@ class SessionController(
         closing = true
         val enrollment = confirmedEnrollment
         confirmedEnrollment = null
+        val openProfileId = pendingOpenProfileId
+        pendingOpenProfileId = null
         enrollmentPolicy = null
         enrollmentCredentialTarget = null
         var preparationCleaned = runCatching(onSessionClosing).isSuccess
@@ -910,6 +967,13 @@ class SessionController(
         pendingCardAccountType = null
         pendingCardSigning = null
         cardReturnPage = null
+        val resetUnknownOnClose = state.value.page == HostPage.CARD_RESET &&
+            state.value.cardReset?.outcome in setOf(
+                org.oms.signer.bindings.CardResetOutcome.COUNTDOWN_STARTED,
+                org.oms.signer.bindings.CardResetOutcome.RESET_REPORTED,
+                org.oms.signer.bindings.CardResetOutcome.RESULT_UNKNOWN,
+            )
+        if (resetUnknownOnClose) lastResetOutcomeUnknown = true
         if (prepare { clearInputBuffers() } != true) preparationCleaned = false
         prepare { clearCardIdentityFlow() }
         val subflowTeardowns = activeSubflows().mapNotNull { flow -> prepare { flow.detachForTeardown() } }
@@ -959,7 +1023,10 @@ class SessionController(
                 val returnReady = cleaned && initializationReturnRequested && state.value.foreground &&
                     state.value.connectivity.offline && !timedOut && !externalConnection && !internalError
                 if (cleaned && state.value.foreground && state.value.connectivity.offline &&
-                    !timedOut && !externalConnection && !internalError) completedEnrollment = enrollment
+                    !timedOut && !externalConnection && !internalError) {
+                    completedEnrollment = enrollment
+                    completedOpenProfileId = openProfileId
+                }
                 update { it.copy(busy = false) }
                 try { onSessionClosed(cleaned, if (returnReady) resolvedCardModel() else null, returnReady && initializationFinished) }
                 finally { try { exitProcess() } finally { scope.cancel() } }

@@ -1,6 +1,7 @@
 package org.oms.signer.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import org.oms.signer.card.NfcAvailability
 import org.oms.signer.session.HostState
 import org.oms.signer.session.KeycardSetupStage
@@ -9,56 +10,88 @@ import org.oms.signer.session.SessionController
 @Composable internal fun KeycardSetupScreen(state: HostState, session: SessionController, nfc: NfcAvailability, @Suppress("UNUSED_PARAMETER") words: List<String> = emptyList()) {
     val view = state.keycardSetup ?: return
     val enabled = !state.busy && nfc == NfcAvailability.ENABLED
-    Page {
-        if (view.stage !in setOf(KeycardSetupStage.STOPPED, KeycardSetupStage.PENDING)) {
+    val centerStages = setOf(
+        KeycardSetupStage.WAIT_WRITE,
+        KeycardSetupStage.PENDING,
+        KeycardSetupStage.WAIT_RECOVERY,
+        KeycardSetupStage.SUCCESS,
+        KeycardSetupStage.STOPPED,
+    )
+    Page(
+        spacing = 12.dp,
+        centerBody = view.stage in centerStages,
+        head = if (view.stage in centerStages && view.stage != KeycardSetupStage.STOPPED) ({ KeycardSetupStepHint(1) }) else null,
+        foot = {
+            when (view.stage) {
+                KeycardSetupStage.WARNING -> Primary("贴卡写入", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
+                KeycardSetupStage.PENDING -> Primary("贴卡只读核对", enabled = enabled, onClick = session.keycardSetup::checkPending)
+                KeycardSetupStage.REVIEW -> Primary("确认记住这张卡", enabled = !state.busy) {
+                    session.keycardSetup.confirmRegistration()
+                }
+                KeycardSetupStage.SUCCESS -> Primary("继续设置 PIN / PUK", onClick = session::leaveKeycardSetup)
+                else -> Unit
+            }
+        },
+    ) {
+        if (view.stage !in centerStages && view.stage != KeycardSetupStage.STOPPED) {
             KeycardSetupStepHint(1)
         }
         when (view.stage) {
             KeycardSetupStage.WARNING -> {
-                Title("写入卡片身份")
-                Sub("适用于尚未写入身份信息的空白 Keycard，写入后不可更改。")
-                HintCard("请在私密、无人旁观的离线环境贴卡一次写入。写入前无法确定卡里是否已有 PIN 或钱包，请确认卡片来源可信。", kind = HintKind.WARNING)
+                Title("写入卡片身份", center = true)
+                Sub("为这张空白 Keycard 写入不可更改的身份信息，请在无人旁观的私密离线环境贴卡完成。", center = true)
                 Disclosure(
-                    "了解详情",
+                    "关于身份私钥传输",
                     listOf(
-                        "身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。",
-                        "请确认卡片物理来源与刷写环境可信。",
+                        "身份私钥在首次写入时经 NFC 明文发送，请确认卡片物理来源与操作环境可信。",
+                        "写入前无法确定卡里是否已有 PIN 或钱包，写后核对无法发现明文被窃听。",
                     ),
                     dropdown = true,
                 )
-                Primary("我已了解，贴卡写入", enabled = enabled, onClick = session.keycardSetup::confirmWrite)
             }
-            KeycardSetupStage.WAIT_WRITE -> {
-                Title("贴卡写入身份")
-                Sub("请贴同一张已确认来源与刷写环境的卡。身份最多写入一次，完成前请保持贴卡。")
-            }
+            KeycardSetupStage.WAIT_WRITE -> TapWaiting(
+                message = "",
+                title = "贴卡写入身份",
+                instruction = "贴在手机背面感应区，完成前请勿移开。",
+                animate = state.foreground && !state.endConfirmation,
+            )
             KeycardSetupStage.PENDING -> {
-                Title("核对上次写入")
-                Sub("卡片可能已经被修改。只能只读核对，不会重新写入身份。")
-                Primary("贴卡只读核对", enabled = enabled, onClick = session.keycardSetup::checkPending)
+                HeroBadge(IconKind.WARNING, HintKind.WARNING)
+                Title("核对上次写入", center = true)
+                Sub("写入途中连接中断，请贴回同一张卡只读核对状态，不会重复写入身份。", center = true)
             }
-            KeycardSetupStage.WAIT_RECOVERY -> {
-                Title("贴卡只读核对")
-                Sub("请贴上次写入的卡。只有证书与新握手均匹配，才可以记住这张卡。")
-            }
+            KeycardSetupStage.WAIT_RECOVERY -> TapWaiting(
+                message = "",
+                title = "核对上次写入",
+                instruction = "写入途中连接中断，请贴回同一张卡只读核对状态，不会重复写入身份。",
+                animate = state.foreground && !state.endConfirmation,
+            )
             KeycardSetupStage.REVIEW -> {
-                Title("确认记住卡片")
+                Title("确认记住卡片", center = true)
                 if (view.oldSettings) {
-                    HintCard("卡片报告已有 PIN 或钱包。新身份已经写入；此步骤没有修改旧设置。请确认这是你的卡，并用独立备份核对钱包。")
+                    HintCard("卡片报告已有 PIN 或钱包。新身份已写入且未改动原有设置，请确认这是你的卡片。", kind = HintKind.WARNING)
                 } else {
-                    Sub("身份已读回并通过新握手。")
+                    Sub("身份已写入并通过握手验证，确认后保存到「我的卡片」。", center = true)
                 }
-                Primary("确认记住这张卡", enabled = !state.busy) {
-                    session.keycardSetup.confirmRegistration()
-                }
+                CardIdentityStatusCard(
+                    name = "Keycard 4.0",
+                    rows = listOf(
+                        Triple("卡片身份", "已写入", HintKind.SUCCESS),
+                        Triple("握手验证", "通过", HintKind.SUCCESS),
+                        Triple("本机记录", "确认后保存", null),
+                    ),
+                )
             }
             KeycardSetupStage.SUCCESS -> {
-                Title("已记住这张卡")
-                Sub("卡片身份已保存到本机「我的卡片」。")
-                Primary("完成", onClick = session::leaveKeycardSetup)
+                HeroBadge(IconKind.CHECK, HintKind.SUCCESS)
+                Title("已记住这张卡", center = true)
+                Sub("卡片身份已保存到本机「我的卡片」。", center = true)
             }
-            KeycardSetupStage.STOPPED -> Title("本次操作已停止")
+            KeycardSetupStage.STOPPED -> {
+                HeroBadge(IconKind.WARNING, HintKind.DANGER)
+                Title("本次操作已停止", center = true)
+            }
         }
-        view.notice?.let { HintCard(it) }
+        view.notice?.let { HintCard(it, kind = HintKind.DANGER) }
     }
 }

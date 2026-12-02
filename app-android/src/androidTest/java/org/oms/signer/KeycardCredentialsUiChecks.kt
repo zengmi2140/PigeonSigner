@@ -42,30 +42,29 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     tapManageCard(test, ui, host, platform, pinSet = false, hasWallet = false)
-    ui.click("设置 PIN／PUK")
+    ui.click("设置 PIN / PUK")
     ui.await { host.state.value.page == HostPage.KEYCARD_CREDENTIALS && host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WARNING }
-    ui.seek("为这张已核验的 Keycard 设置 6 位日常解锁 PIN。")
-    ui.seek("PUK 解锁码由本机生成并只显示一次，应用不会保存 PIN 或 PUK。")
-    ui.click("了解详情")
-    ui.seek("凭据只在本次已核验卡片身份的加密连接中发送；身份不符的卡片收不到任何凭据。")
+    ui.seek("为这张 Keycard 设置 6 位日常解锁 PIN；下一步将生成仅显示一次的 12 位 PUK 解锁码，本机不会保存。")
+    ui.click("关于 PIN / PUK 传输")
+    ui.seek("凭据仅在已核验卡片身份的加密连接中发送，身份不符的卡片收不到任何凭据。")
     ui.seek("卡片已有 PIN 时不会发送凭据，也不会覆盖。")
-    ui.click("了解详情")
+    ui.click("关于 PIN / PUK 传输")
     UiSnapshots.capture(test, "keycard-credentials-warning")
-    ui.click("我已了解，设置 PIN")
+    ui.click("开始设置 PIN")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN }
-    ui.seek("设置 6 位 PIN")
+    ui.seek("设置 6 位卡片 PIN")
     for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
     UiSnapshots.capture(test, "keycard-credentials-pin")
-    ui.click("下一步")
+    ui.click("继续")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PIN_CONFIRM }
-    ui.seek("再次输入 PIN")
+    ui.seek("再次输入 6 位 PIN")
     for (digit in intArrayOf(1, 2, 3, 4, 5, 6)) ui.click("数字键 $digit")
-    ui.click("确认 PIN")
+    ui.click("查看 12 位 PUK")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.PUK }
     ui.seek("PUK 共 12 位")
-    ui.seek("我已抄写 PUK，贴卡设置")
+    ui.seek("已抄写，贴卡设置")
     UiSnapshots.capture(test, "keycard-credentials-puk")
-    ui.click("我已抄写 PUK，贴卡设置")
+    ui.click("已抄写，贴卡设置")
     ui.await { host.state.value.keycardCredentials?.stage == KeycardCredentialStage.WAIT_WRITE && platform.discover != null }
     val refused = KeycardCredentialUiChannel(certificate)
     test.runOnMainSync { platform.discover?.invoke(ResetTestTag(refused)) }
@@ -78,8 +77,10 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
         stage = KeycardCredentialStage.REVIEW,
         status = KeycardCredentialStatus(true, 3u, 5u, false),
         pukAvailable = true)), "keycard-credentials-review") {
-        ui.seek("卡片报告已设置 PIN：PIN 剩余 3 次，PUK 剩余 5 次。")
-        ui.seek("验证 PIN（消耗一次尝试）")
+        ui.seek("PIN / PUK 已设置")
+        ui.seek("PIN 剩余次数")
+        ui.seek("3 次")
+        ui.seek("验证 PIN（消耗 1 次机会）")
         ui.seek("继续写入密钥")
         ui.seek("返回")
     }
@@ -87,7 +88,8 @@ internal fun keycardCredentialsSession(test: Instrumentation) {
         stage = KeycardCredentialStage.VERIFIED,
         status = KeycardCredentialStatus(true, 3u, 5u, false),
         verifyRemaining = 2)), "keycard-credentials-wrong-pin") {
-        ui.seek("PIN 不正确，剩余 2 次尝试。没有自动重试。")
+        ui.seek("PIN 不正确，剩余 2 次尝试机会。请核对后谨慎输入。")
+        ui.seek("返回查看状态")
     }
     finishKeycardSuite(test, activity, KEYCARD_CREDENTIALS_STATUS, "keycardcredentials",
         "PASS: manage no-PIN route, credential warning, PIN keyboard, PUK backup and identity-mismatch refusal; no physical NFC")

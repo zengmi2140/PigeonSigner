@@ -53,66 +53,97 @@ def click(label):
     run("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
 
+HOME_TITLE = "我的钱包"
+CLEAN_END_NOTICE = "本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
+INTERRUPTED_END_NOTICE = "离开应用后，本次会话已结束。已清理本次使用的助记词、PIN／PUK、钱包及交易信息。"
+CRASH_END_NOTICE = "会话已中断，请重新开始。"
+
+
 def return_home(main_pid, session_pid):
     wait_for(lambda: pid(args.package + ":session") is None, f"session process {session_pid} survived")
     assert pid(args.package) == main_pid, "home process changed"
     def home_nodes():
         current = nodes()
-        return current if any(node.get("text") == "Pigeon Signer" for node in current) else None
+        return current if any(node.get("text") in (HOME_TITLE, "卡片工具") for node in current) else None
     return wait_for(home_nodes, "home did not return")
 
 
-def start_session():
-    click("卡片工具，我的卡片、初始化、PIN 管理、重置")
-    click("初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包")
-    wait_for(lambda: find("初始化新卡"), "card-init page did not appear")
+def open_card_tools_if_needed():
+    if find("初始化新卡，贴卡识别，设置身份、PIN 并写入钱包") is None:
+        click("卡片工具，管理已存卡片、初始化新卡与重置卡片")
+
+
+def start_card_init_session():
+    open_card_tools_if_needed()
+    click("初始化新卡，贴卡识别，设置身份、PIN 并写入钱包")
+    click("Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1")
+    wait_for(lambda: find("初始化卡片"), "card-init page did not appear")
+    return wait_for(lambda: pid(args.package + ":session"), "session process missing")
+
+
+def start_card_reset_session():
+    open_card_tools_if_needed()
+    click("重置卡片，清空卡内钱包与 PIN，恢复未设置状态")
+    click("Satochip，0.12 / 0.16，协议 0.12 对应 Applet 0.5 · 协议 0.16 对应 Applet 0.1")
+    wait_for(lambda: find("重置卡片"), "card-reset page did not appear")
     return wait_for(lambda: pid(args.package + ":session"), "session process missing")
 
 
 try:
     run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
-    wait_for(lambda: find("Pigeon Signer"), "prepare the app home and camera permission before this check")
+    wait_for(lambda: find(HOME_TITLE), "prepare the app home and camera permission before this check")
     main_pid = wait_for(lambda: pid(args.package), "home process missing")
-    child = start_session()
-    click("退出本次使用")
-    click("退出")
+    child = start_card_init_session()
+    click("返回")
     home = return_home(main_pid, child)
-    assert any(node.get("text") == "本次会话已结束。" for node in home), "cleanup notice missing"
+    assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing"
 
-    second = start_session()
-    assert second != child, "a previous session process was reused"
+    # Tier C card-init IDENTIFY preserves the :session process across backgrounding.
+    tier_c = start_card_init_session()
+    assert tier_c != child, "a previous session process was reused"
+    run("shell", "input", "keyevent", "KEYCODE_HOME")
+    run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
+    wait_for(lambda: find("初始化卡片"), "Tier C card-init session did not resume")
+    assert pid(args.package + ":session") == tier_c, "Tier C session process did not survive backgrounding"
+    click("返回")
+    home = return_home(main_pid, tier_c)
+    assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing after Tier C return"
+
+    # Tier A card-reset ends the :session process immediately on backgrounding and focus loss.
+    second = start_card_reset_session()
+    assert second != tier_c, "a previous session process was reused"
     run("shell", "input", "keyevent", "KEYCODE_HOME")
     run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
     home = return_home(main_pid, second)
-    assert any(node.get("text") == "离开应用后，本次会话已结束。" for node in home), "interruption notice missing"
+    assert any(node.get("text") == INTERRUPTED_END_NOTICE for node in home), "interruption notice missing"
 
-    shade = start_session()
+    shade = start_card_reset_session()
     run("shell", "cmd", "statusbar", "expand-notifications")
-    wait_for(lambda: pid(args.package + ":session") is None, "session survived focus loss")
+    wait_for(lambda: pid(args.package + ":session") is None, "Tier A session survived focus loss")
     run("shell", "cmd", "statusbar", "collapse")
-    return_home(main_pid, shade)
+    home = return_home(main_pid, shade)
+    assert any(node.get("text") == INTERRUPTED_END_NOTICE for node in home), "focus loss interruption notice missing"
 
     if args.freeze_seconds:
-        frozen = start_session()
+        frozen = start_card_init_session()
         time.sleep(args.freeze_seconds)
-        click("退出本次使用")
-        click("退出")
+        click("返回")
         home = return_home(main_pid, frozen)
-        assert any(node.get("text") == "本次会话已结束。" for node in home), "cleanup notice missing after cached session"
+        assert any(node.get("text") == CLEAN_END_NOTICE for node in home), "cleanup notice missing after cached session"
 
     if args.kill_session:
-        third = start_session()
+        third = start_card_init_session()
         run("shell", "run-as", args.package, "kill", "-9", third)
         home = return_home(main_pid, third)
-        assert any(node.get("text") == "会话已中断，请重新开始。" for node in home), "unexpected death reported as a clean completion"
-        fourth = start_session()
+        assert any(node.get("text") == CRASH_END_NOTICE for node in home), "unexpected death reported as a clean completion"
+        fourth = start_card_init_session()
         run("shell", "run-as", args.package, "kill", "-9", main_pid)
         wait_for(lambda: pid(args.package + ":session") is None, "session survived its home process")
         run("shell", "am", "start", "-W", "-n", args.package + "/org.oms.signer.MainActivity")
-        wait_for(lambda: find("Pigeon Signer"), "home did not recover after its process was killed")
+        wait_for(lambda: find(HOME_TITLE), "home did not recover after its process was killed")
         assert pid(args.package) != main_pid, "home process did not restart"
 
-    print(f"PASS session handoff: main PID {main_pid}, old session PIDs {child}, {second}, {shade}; explicit end, background and focus loss")
+    print(f"PASS session handoff: main PID {main_pid}, Tier C PID {tier_c} preserved, Tier A PIDs {second}, {shade} exited")
     if args.kill_session:
         print(f"PASS unexpected session death: PID {third}, interrupted notice; home death also ended PID {fourth}")
     if args.freeze_seconds:

@@ -32,18 +32,17 @@ internal fun keycardWalletSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     tapManageCard(test, ui, host, platform, pinSet = true, hasWallet = false)
-    ui.click("生成或导入钱包")
-    ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == CardInitStage.SOURCE }
-    ui.seek("创建新的助记词")
-    ui.seek("导入已有助记词")
-    check(ui.find(test.uiAutomation.rootInActiveWindow, "初始化进度：第 1 步，共 3 步：设置卡片、写入密钥、写入卡片。") == null) {
-        "the Keycard wallet flow must not show the Satochip setup progress"
+    ui.click("创建或导入钱包")
+    ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE && !host.state.value.busy }
+    ui.seek("创建或导入钱包")
+    ui.await {
+        ui.find(test.uiAutomation.rootInActiveWindow, "创建新的助记词") != null &&
+            ui.find(test.uiAutomation.rootInActiveWindow, "导入已有助记词") != null
     }
     UiSnapshots.capture(test, "keycard-wallet-source")
 
+    // Choose backup import -> direct 12 words -> no passphrase -> fingerprint -> PIN -> tap write -> result.
     ui.click("导入已有助记词")
-    ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
-    ui.click("输入助记词")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS &&
         host.state.value.cardInit?.wordCount == 12 }
     val words = dictionary(test)
@@ -54,18 +53,18 @@ internal fun keycardWalletSession(test: Instrumentation) {
         typeWord(ui, words, vector[position], position)
     }
     ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 12 }
-    ui.click("确认并校验")
+    ui.click("继续")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
-    ui.click("不使用（推荐）")
+    ui.click("不使用密码短语")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.FINGERPRINT }
     ui.seek("核对钱包指纹")
     UiSnapshots.capture(test, "keycard-wallet-fingerprint")
-    ui.click("指纹一致，输入 PIN")
+    ui.click("指纹一致，继续")
     ui.await { host.state.value.cardInit?.stage == CardInitStage.PIN }
     ui.seek("输入这张卡片的 6 位 PIN。")
     for (digit in intArrayOf(2, 4, 6, 8, 1, 0)) ui.click("数字键 $digit")
     UiSnapshots.capture(test, "keycard-wallet-pin")
-    ui.click("确认 PIN")
+    ui.click("继续")
     ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.WRITE &&
         host.state.value.cardInit?.waitingForTap == true }
     ui.seek("贴卡写入")
@@ -83,13 +82,13 @@ internal fun keycardWalletSession(test: Instrumentation) {
 
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.VERIFY, model = CardModel.KEYCARD4, setupComplete = true, waitingForTap = true)), "keycard-wallet-verify") {
-        ui.seek("贴卡核对")
-        ui.seek("写入结果未知。请贴同一张卡，用新通道只读核对；不会再次发送助记词。")
+        ui.seek("核对写入结果")
+        ui.seek("写入中途连接中断。请留好纸质备份，贴回同一张卡只读确认状态（不会重复写入）。")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(
         stage = CardInitStage.RESULT, model = CardModel.KEYCARD4, setupComplete = true,
         outcome = CardInitOutcome.READBACK_MATCHED)), "keycard-wallet-result") {
-        ui.seek("钱包已写入")
+        ui.seek("钱包已写入卡片")
         ui.seek("保存到我的钱包")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(cardInit = CardInitView(

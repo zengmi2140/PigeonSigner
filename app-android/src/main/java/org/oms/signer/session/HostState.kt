@@ -30,6 +30,32 @@ internal fun supportsPinFirstTap(model: CardModel, info: CardModelInfo = cardMod
 /** Entry actions that need the Satochip protocol version before a session starts. */
 enum class CardEntryAction { SIGN, INIT, RESET }
 
+/** Where `P11` (select hardware card family) was opened from. */
+enum class CardFamilyContext { WALLET, INIT, RESET }
+
+/** Public summary of a saved wallet linked to a registered hardware card across all networks. */
+data class LinkedWalletSummary(
+    val profileId: java.util.UUID,
+    val name: String,
+    val network: AppNetwork,
+    val accountType: AccountType,
+    val derivationPath: String,
+    val pendingMultisig: Boolean,
+)
+
+/** Result of querying saved wallets linked to a card across all networks (fail-closed on unavailable). */
+sealed interface AssociatedWalletsLookup {
+    data class Ready(val wallets: List<LinkedWalletSummary>) : AssociatedWalletsLookup
+    data class Unavailable(val reason: String) : AssociatedWalletsLookup
+}
+
+/** Expected hardware card identity passed from P32 into `:session` for PIN manage or reset. */
+data class ExpectedCardTarget(
+    val model: CardModel,
+    val key: ByteArray,
+    val displayName: String,
+)
+
 /** Three-tier foreground lifecycle classification (docs/02 section 4). */
 enum class LifecycleTier { TIER_A_SEED, TIER_B_CARD_PIN, TIER_C_PUBLIC }
 
@@ -121,6 +147,7 @@ data class CardSessionUiState(
     val targetAccount: UInt? = null,
     val autoDetect: Boolean = false,
     val selectedFamily: CardFamily? = null,
+    val familyContext: CardFamilyContext = CardFamilyContext.WALLET,
     val blankGuide: BlankCardGuide? = null,
     val probeFailed: Boolean = false,
     val message: String? = null,
@@ -150,6 +177,9 @@ data class CardRegistryUiState(
     val records: List<CardIdentityRecord> = emptyList(),
     val selected: CardIdentityRecord? = null,
     val error: String? = null,
+    val associatedWallets: AssociatedWalletsLookup? = null,
+    val deleteBlockedExpandWallets: Boolean = false,
+    val crossNetworkNotice: String? = null,
 )
 
 data class HostState(

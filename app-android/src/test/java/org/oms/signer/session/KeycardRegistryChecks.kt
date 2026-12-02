@@ -387,9 +387,7 @@ private class WalletFlowRig(port: WalletTestPort) {
         flow.start(List(2048) { "w$it" })
         check(host.view.stage == CardInitStage.SOURCE && host.view.model == CardModel.KEYCARD4)
         flow.chooseBackup()
-        check(host.view.stage == CardInitStage.BACKUP_ENTRY)
-        flow.startBackupWords(12)
-        check(host.view.stage == CardInitStage.BACKUP_WORDS)
+        check(host.view.stage == CardInitStage.BACKUP_WORDS && host.view.wordCount == 12)
         repeat(11) { flow.selectWord(0, host.view.inputRevision) }
         flow.selectWord(3, host.view.inputRevision)
         flow.confirmBackupWords()
@@ -424,6 +422,8 @@ private fun checkKeycardEntropyFlow() {
     flow.start(List(2048) { "w$it" })
     check(host.view.stage == CardInitStage.SOURCE)
     flow.chooseGenerate()
+    check(host.view.stage == CardInitStage.CARD_ENTROPY && !host.view.waitingForTap)
+    flow.waitForTap()
     check(host.view.stage == CardInitStage.CARD_ENTROPY && host.view.waitingForTap)
     flow.onChannel(WalletTestChannel(), host.view.tapToken)
     check(ports.entropyFetches == 1 && ports.mixedGenerations == 1)
@@ -450,6 +450,8 @@ private fun checkKeycardEntropyFlow() {
     val retryFlow = CardInitFlow(retryPorts, retryHost, AppNetwork.BITCOIN, CardModel.KEYCARD4)
     retryFlow.start(List(2048) { "w$it" })
     retryFlow.chooseGenerate()
+    check(retryHost.view.stage == CardInitStage.CARD_ENTROPY && !retryHost.view.waitingForTap)
+    retryFlow.waitForTap()
     retryFlow.onChannel(WalletTestChannel(), retryHost.view.tapToken)
     check(retryHost.view.stage == CardInitStage.CARD_ENTROPY && !retryHost.view.waitingForTap)
     check(retryHost.view.notice?.problem == CardInitProblem.CHANNEL_LOST)
@@ -1138,4 +1140,127 @@ private suspend fun checkCardLabelAndDeviceAuth(dispatcher: CoroutineDispatcher)
     check(setupHost.view.stage == KeycardSetupStage.REVIEW && setupRegistry.read().isEmpty())
     oldFlow.confirmRegistration("自刷主力卡")
     check(setupHost.view.stage == KeycardSetupStage.SUCCESS && setupRegistry.read().single().label == "自刷主力卡")
+
+    // Associated wallet query, fail-closed delete guard, and cross-network jump vs prompt.
+    val linkedKey = key2
+    val guardRegistry = CardIdentityRegistry(MemoryRegistryFile(), TestCardIdentityCrypto())
+    guardRegistry.addFromBackup(linkedKey, CardModel.KEYCARD4)
+    val mainWalletId = java.util.UUID.randomUUID()
+    val signetWalletId = java.util.UUID.randomUUID()
+    val mainWallet = LinkedWalletSummary(
+        mainWalletId, "主网日常", AppNetwork.BITCOIN,
+        org.oms.signer.bindings.AccountType.P2WPKH, "m/84h/0h/0h", pendingMultisig = false,
+    )
+    val signetWallet = LinkedWalletSummary(
+        signetWalletId, "Signet 测试", AppNetwork.SIGNET,
+        org.oms.signer.bindings.AccountType.P2WPKH, "m/84h/1h/0h", pendingMultisig = false,
+    )
+    var lookupMode: AssociatedWalletsLookup = AssociatedWalletsLookup.Ready(listOf(mainWallet, signetWallet))
+    val openedWallets = mutableListOf<java.util.UUID>()
+    val guardController = SessionController(
+        guideComplete = true,
+        dispatcher = dispatcher,
+        exitProcess = {},
+        keycardRegistry = guardRegistry,
+        keycardPendingReset = MemoryPendingReset(),
+        deviceAuthenticator = auth,
+        queryAssociatedWallets = { _, _ -> lookupMode },
+        onOpenLinkedWallet = { id -> openedWallets += id; true },
+    )
+    guardController.selectHomeNetwork(AppNetwork.BITCOIN)
+    guardController.showCardTools()
+    guardController.showKeycardRegistry()
+    guardController.showKeycardDetail(linkedKey, CardModel.KEYCARD4)
+    val loaded = guardController.state.value.cardRegistry.associatedWallets as AssociatedWalletsLookup.Ready
+    check(loaded.wallets.size == 2)
+
+    guardController.deleteKeycardRecord()
+    check(guardRegistry.readAll().size == 1 && guardController.state.value.cardRegistry.deleteBlockedExpandWallets)
+
+    guardController.openLinkedWallet(signetWallet)
+    check(guardController.state.value.homeNetwork == AppNetwork.BITCOIN)
+    check(guardController.state.value.cardRegistry.crossNetworkNotice?.contains("Signet") == true)
+    check(openedWallets.isEmpty())
+
+    guardController.openLinkedWallet(mainWallet)
+    check(openedWallets == listOf(mainWalletId) && guardController.state.value.cardRegistry.crossNetworkNotice == null)
+
+    guardController.showCardTools()
+    guardController.showKeycardRegistry()
+    guardController.showKeycardDetail(linkedKey, CardModel.KEYCARD4)
+    lookupMode = AssociatedWalletsLookup.Unavailable("密码保护已锁定")
+    guardController.deleteKeycardRecord()
+    check(guardRegistry.readAll().size == 1 && guardController.state.value.cardRegistry.error?.contains("已锁定") == true)
+
+    lookupMode = AssociatedWalletsLookup.Unavailable("读取失败")
+    guardController.deleteKeycardRecord()
+    check(guardRegistry.readAll().size == 1 && guardController.state.value.cardRegistry.error?.contains("失败") == true)
+
+    lookupMode = AssociatedWalletsLookup.Ready(emptyList())
+    guardController.deleteKeycardRecord()
+    check(guardRegistry.readAll().isEmpty() && guardController.state.value.page == HostPage.KEYCARD_REGISTRY)
+
+    // P32 refresh-before-confirm never deletes on initial Unavailable -> Ready(empty), and atomic guard blocks late link/lock.
+    guardRegistry.addFromBackup(linkedKey, CardModel.KEYCARD4)
+    var guardResult: GuardedCardWriteResult = GuardedCardWriteResult.Blocked(listOf(mainWallet))
+    var guardWrites = 0
+    var recoveryExits = 0
+    var openProfileCalls = 0
+    val atomicController = SessionController(
+        guideComplete = true,
+        dispatcher = dispatcher,
+        exitProcess = { recoveryExits++ },
+        keycardRegistry = guardRegistry,
+        keycardPendingReset = MemoryPendingReset(),
+        deviceAuthenticator = auth,
+        queryAssociatedWallets = { _, _ -> lookupMode },
+        guardedCardDelete = { _, write ->
+            guardWrites++
+            if (guardResult == GuardedCardWriteResult.Committed) write()
+            guardResult
+        },
+        onOpenLinkedWallet = { openProfileCalls++; true },
+    )
+    atomicController.selectHomeNetwork(AppNetwork.BITCOIN)
+    atomicController.showCardTools()
+    atomicController.showKeycardRegistry()
+    lookupMode = AssociatedWalletsLookup.Unavailable("存储暂时不可用")
+    atomicController.showKeycardDetail(linkedKey, CardModel.KEYCARD4)
+    check(atomicController.state.value.cardRegistry.associatedWallets is AssociatedWalletsLookup.Unavailable)
+    lookupMode = AssociatedWalletsLookup.Ready(emptyList())
+    val refreshed = atomicController.refreshCardAssociatedWallets()
+    check(refreshed is AssociatedWalletsLookup.Ready && refreshed.wallets.isEmpty())
+    check(guardWrites == 0 && guardRegistry.readAll().size == 1) { "refreshCardAssociatedWallets must never write or skip confirmation" }
+
+    // Atomic guard rejects delete if a concurrent wallet link or relock occurred after UI check.
+    guardResult = GuardedCardWriteResult.Blocked(listOf(mainWallet))
+    atomicController.deleteKeycardRecord()
+    check(guardWrites == 1 && guardRegistry.readAll().size == 1 && atomicController.state.value.cardRegistry.deleteBlockedExpandWallets)
+    guardResult = GuardedCardWriteResult.Unavailable("密码保护已重锁")
+    atomicController.deleteKeycardRecord()
+    check(guardWrites == 2 && guardRegistry.readAll().size == 1 && atomicController.state.value.cardRegistry.error == "密码保护已重锁")
+    guardResult = GuardedCardWriteResult.Committed
+    atomicController.deleteKeycardRecord()
+    check(guardWrites == 3 && guardRegistry.readAll().isEmpty() && atomicController.state.value.page == HostPage.KEYCARD_REGISTRY)
+
+    // :session recovery P31/P32 (e.g. from KEYCARD_OTHER failure) hands openProfileId back cleanly on same network.
+    guardRegistry.addFromBackup(linkedKey, CardModel.KEYCARD4)
+    val childController = SessionController(
+        guideComplete = true,
+        dispatcher = dispatcher,
+        exitProcess = { recoveryExits++ },
+        keycardRegistry = guardRegistry,
+        keycardPendingReset = MemoryPendingReset(),
+        deviceAuthenticator = auth,
+        secretsAllowed = true,
+        queryAssociatedWallets = { _, _ -> AssociatedWalletsLookup.Ready(listOf(mainWallet)) },
+        onOpenLinkedWallet = null,
+    )
+    childController.selectHomeNetwork(AppNetwork.BITCOIN)
+    childController.showCardTools()
+    childController.showKeycardRegistry()
+    childController.showKeycardDetail(linkedKey, CardModel.KEYCARD4)
+    childController.openLinkedWallet(mainWallet)
+    withTimeout(5000) { while (recoveryExits == 0) delay(1) }
+    check(childController.takeOpenProfileId() == mainWalletId)
 }

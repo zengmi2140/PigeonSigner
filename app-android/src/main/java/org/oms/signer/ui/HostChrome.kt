@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.sp
 import org.oms.signer.bindings.AccountType
 import org.oms.signer.bindings.CardModel
 import org.oms.signer.session.CardErrorActionKind
+import org.oms.signer.session.CardFamilyContext
+import org.oms.signer.session.CardPinManageStage
 import org.oms.signer.session.Connectivity
 import org.oms.signer.session.HostError
 import org.oms.signer.session.HostPage
@@ -112,14 +114,18 @@ internal data class HomeViewToggle(val showList: Boolean, val onClick: () -> Uni
 
 internal fun barTitle(state: HostState, @Suppress("UNUSED_PARAMETER") model: CardModel): String? = when (state.page) {
     HostPage.CARD_IDENTIFY -> "识别卡片"
-    HostPage.CARD_FAMILY -> "选择硬件签名卡"
+    HostPage.CARD_FAMILY -> when (state.cardSession.familyContext) {
+        CardFamilyContext.WALLET -> "选择硬件签名卡"
+        CardFamilyContext.INIT, CardFamilyContext.RESET -> "选择卡片类型"
+    }
     HostPage.CARD_VERSION -> "选择卡片型号"
     HostPage.CARD_ACTIONS -> "卡片工具"
     HostPage.KEYCARD_REGISTRY -> "我的卡片"
     HostPage.KEYCARD_DETAIL -> "卡片详情"
+    HostPage.KEYCARD_MANAGE -> "Keycard 初始化"
     HostPage.KEYCARD_SETUP -> "写入卡片身份"
-    HostPage.KEYCARD_CREDENTIALS -> "卡片 PIN／PUK"
-    HostPage.CARD_PIN_MANAGE -> "修改 PIN / PUK 解锁"
+    HostPage.KEYCARD_CREDENTIALS -> "设置 PIN / PUK"
+    HostPage.CARD_PIN_MANAGE -> if (state.cardPinManage?.stage == CardPinManageStage.ENTER_PUK) "PUK 解锁" else "修改 PIN / PUK 解锁"
     HostPage.CARD_FINGERPRINT -> if (state.cardSession.walletReference?.unknownIdentity == true) "核对钱包资料" else "核对钱包指纹"
     HostPage.CARD_FIRST_TAP, HostPage.CARD_REAUTHORIZE ->
         if (state.page == HostPage.CARD_FIRST_TAP && !state.cardSession.pinAllowed) {

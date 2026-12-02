@@ -487,5 +487,176 @@ fun main() {
         check(!Regex("\\b[0-9]+\\s*(次|tries)\\b").containsMatchIn(msg))
     }
 
+    // 8. Expected card target from P32: not verified before probe; mismatched card resets flow; exact card sets identityVerified.
+    run {
+        val expectedKey = ByteArray(33) { 2 }
+        val wrongKey = ByteArray(33) { 3 }
+        var portCreations = 0
+        var probeKey = wrongKey
+        val host = object : CardPinManageHost {
+            var current = CardPinManageView()
+            override fun checkOwner() = Unit
+            override fun available() = true
+            override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
+            override fun publish(view: CardPinManageView) { current = view }
+        }
+        val flow = CardPinManageFlow(
+            readRegistry = {
+                CardPinRegistrySnapshot(listOf(CardIdentityRecord(expectedKey, CardIdentityRecordSource.NFC_SETUP, CardModel.KEYCARD4, label = "主力卡")))
+            },
+            host = host,
+            create = { _, _ ->
+                portCreations++
+                ScriptPinManagePort(
+                    onProbe = {
+                        CardCredentialProbe(
+                            model = CardModel.KEYCARD4,
+                            initialized = true,
+                            seeded = true,
+                            pinBlocked = false,
+                            pinTriesRemaining = 3u,
+                            pukTriesRemaining = 5u,
+                            registered = probeKey.contentEquals(expectedKey),
+                            identityPublicKey = probeKey.copyOf(),
+                            identityFingerprint = cardIdentityFingerprintHex(probeKey),
+                            issuer = KeycardIssuer.PRODUCTION,
+                            supportsPukUnblock = true,
+                            requiresFirstUseRiskConfirmation = false,
+                            pinRules = keycardRules(),
+                        )
+                    },
+                )
+            },
+            expectedTarget = ExpectedCardTarget(CardModel.KEYCARD4, expectedKey.copyOf(), "主力卡"),
+        )
+        flow.start()
+        check(flow.view.stage == CardPinManageStage.TAP_IDENTIFY && flow.view.expectedCardLabel == "主力卡" && !flow.view.identityVerified)
+
+        // Tap wrong card -> refused, stays on TAP_IDENTIFY, session recreated.
+        flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
+        check(flow.view.stage == CardPinManageStage.TAP_IDENTIFY && !flow.view.identityVerified && portCreations == 2)
+        check(flow.view.notice?.contains("主力卡") == true)
+
+        // Tap expected card after retry -> CARD_OVERVIEW with identityVerified = true.
+        probeKey = expectedKey
+        flow.retryIdentifyTap()
+        flow.onChannel(ScriptPinChannel(), flow.view.tapToken)
+        check(flow.view.stage == CardPinManageStage.CARD_OVERVIEW && flow.view.identityVerified && flow.view.matchedCardLabel == "主力卡")
+        val targetFromExpected = checkNotNull(flow.resolvedResetTarget())
+        check(targetFromExpected.model == CardModel.KEYCARD4 &&
+            targetFromExpected.key.contentEquals(expectedKey) &&
+            targetFromExpected.displayName == "主力卡")
+        flow.close()
+    }
+
+    // 9. P44 transitioning to reset preserves full target identity (both P32 targeted and auto-detected) and rejects swapped card.
+    run {
+        fun decodeHex(hex: String) = ByteArray(hex.length / 2) { idx -> hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte() }
+        // 1*G and 2*G (compressed secp256k1 points) pass CardIdentityRegistry.validateCardIdentityKey().
+        val targetAKey = decodeHex("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
+        val targetBKey = decodeHex("02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5")
+        val regStore = object : CardIdentityStorage {
+            private var data: ByteArray? = null
+            override fun read(): ByteArray? = data?.copyOf()
+            override fun write(payload: ByteArray) { data = payload.copyOf() }
+            override fun reset(payload: ByteArray) { data = payload.copyOf() }
+        }
+        val registry = CardIdentityRegistry(regStore, MemorySetupJournal())
+        registry.addFromBackup(targetAKey, CardModel.SATOCHIP_V0_16, "卡 A")
+        registry.addFromBackup(targetBKey, CardModel.SATOCHIP_V0_16, "卡 B")
+
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        val dispatcher = Dispatchers.Unconfined
+        fun verifyPinManageToResetRejectsWrongCard(targetedEntry: ExpectedCardTarget?) {
+            val controller = SessionController(true, dispatcher, {}, keycardRegistry = registry)
+            controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+            controller.foreground()
+            controller.beginCardPinManage(targetedEntry)
+            val pinFlow = checkNotNull(controller.activeCardPinManage)
+            val flowClass = CardPinManageFlow::class.java
+            val lockedProbe = CardCredentialProbe(
+                model = CardModel.SATOCHIP_V0_16,
+                initialized = true,
+                seeded = true,
+                pinBlocked = true,
+                pinTriesRemaining = 0u,
+                pukTriesRemaining = null,
+                registered = true,
+                identityPublicKey = targetAKey.copyOf(),
+                identityFingerprint = cardIdentityFingerprintHex(targetAKey),
+                issuer = null,
+                supportsPukUnblock = false,
+                requiresFirstUseRiskConfirmation = false,
+                pinRules = satochipRules(),
+            )
+            // Replace port with scripted probe returning blocked Satochip 0.16 card A.
+            val scriptPort = ScriptPinManagePort(onProbe = { lockedProbe })
+            flowClass.getDeclaredField("port").apply { isAccessible = true }.set(pinFlow, scriptPort)
+            pinFlow.onChannel(ScriptPinChannel(), pinFlow.view.tapToken)
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(5000) {
+                    while (controller.state.value.busy) kotlinx.coroutines.delay(1)
+                }
+            }
+            check(controller.state.value.page == HostPage.CARD_PIN_MANAGE &&
+                pinFlow.view.stage == CardPinManageStage.CARD_OVERVIEW &&
+                pinFlow.view.probe?.pinBlocked == true)
+
+            controller.startResetFromPinManage()
+            check(controller.state.value.page == HostPage.CARD_RESET)
+            val resetView = checkNotNull(controller.state.value.cardReset)
+            check(resetView.model == CardModel.SATOCHIP_V0_16 && resetView.targetLabel == "卡 A")
+
+            // Swap a different Satochip 0.16 card B into reset flow -> rejected before inspect/resetTap.
+            var inspectCalls = 0
+            var resetWrites = 0
+            val swapPort = object : CardResetPort {
+                override fun inspect(channel: CardChannel, tagId: ByteArray): org.oms.signer.bindings.CardResetProgress {
+                    inspectCalls++
+                    error("swapped card must not inspect")
+                }
+                override fun confirm(backupConfirmed: Boolean) = error("unused")
+                override fun resetTap(channel: CardChannel, tagId: ByteArray): org.oms.signer.bindings.CardResetProgress {
+                    resetWrites++
+                    error("swapped card must not write")
+                }
+                override fun verify(channel: CardChannel, tagId: ByteArray) = error("unused")
+                override fun progress() = error("unused")
+                override fun outcome() = org.oms.signer.bindings.CardResetOutcome.NOT_SENT
+                override fun cancel() = org.oms.signer.bindings.CardResetOutcome.NOT_SENT
+                override fun close() = Unit
+            }
+            val resetHost = object : CardResetHost {
+                var current = CardResetView()
+                override fun checkOwner() = Unit
+                override fun available() = true
+                override fun publish(view: CardResetView) { current = view }
+                override fun verifySatochipTarget(channel: CardChannel, target: ExpectedCardTarget): SatochipResetTargetCheck {
+                    check(target.model == CardModel.SATOCHIP_V0_16 && target.key.contentEquals(targetAKey))
+                    return SatochipResetTargetCheck.MISMATCH
+                }
+                override fun <T> run(work: () -> T, done: (Result<T>) -> Unit) = done(runCatching(work))
+            }
+            val targetedFlow = CardResetFlow({ swapPort }, resetHost) { CardModel.SATOCHIP_V0_16 }
+            val resolvedTarget = checkNotNull(
+                CardResetFlow::class.java.getDeclaredField("expectedTarget").apply { isAccessible = true }
+                    .get(controller.cardReset) as? ExpectedCardTarget,
+            )
+            check(resolvedTarget.model == CardModel.SATOCHIP_V0_16 && resolvedTarget.key.contentEquals(targetAKey))
+            targetedFlow.start(resolvedTarget)
+            targetedFlow.waitForTap()
+            val ch = ScriptPinChannel()
+            targetedFlow.onChannel(ch, byteArrayOf(0x09), targetedFlow.view.tapToken)
+            check(ch.closed && inspectCalls == 0 && resetWrites == 0)
+            check(targetedFlow.view.stage == CardResetStage.IDENTIFY &&
+                targetedFlow.view.notice?.contains("卡 A") == true)
+            targetedFlow.close()
+            controller.endSession()
+        }
+
+        verifyPinManageToResetRejectsWrongCard(ExpectedCardTarget(CardModel.SATOCHIP_V0_16, targetAKey.copyOf(), "卡 A"))
+        verifyPinManageToResetRejectsWrongCard(null)
+    }
+
     println("PASS: cross-family card PIN/PUK management checks")
 }

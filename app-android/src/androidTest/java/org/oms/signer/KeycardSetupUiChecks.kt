@@ -55,15 +55,13 @@ internal fun keycardSetupSession(test: Instrumentation) {
     val host = activity.session
     val ui = UiActions(test)
     ui.await { host.state.value.keycardSetup?.stage == KeycardSetupStage.WARNING }
-    ui.seek("适用于尚未写入身份信息的空白 Keycard，写入后不可更改。")
-    ui.seek("请在私密、无人旁观的离线环境贴卡一次写入。写入前无法确定卡里是否已有 PIN 或钱包，请确认卡片来源可信。")
-    ui.click("了解详情")
-    ui.seek("身份私钥通过 NFC 明文发送，附近设备或冒充对端可能复制它，且写后核对不能发现复制。")
-    ui.seek("请确认卡片物理来源与刷写环境可信。")
-    ui.click("了解详情")
+    ui.seek("为这张空白 Keycard 写入不可更改的身份信息，请在无人旁观的私密离线环境贴卡完成。")
+    ui.click("关于身份私钥传输")
+    ui.seek("身份私钥在首次写入时经 NFC 明文发送，请确认卡片物理来源与操作环境可信。")
+    ui.click("关于身份私钥传输")
     check(nfc.discover == null)
     UiSnapshots.capture(test, "keycard-setup-warning")
-    ui.click("我已了解，贴卡写入")
+    ui.click("贴卡写入")
     ui.await { host.state.value.keycardSetup?.stage == KeycardSetupStage.WAIT_WRITE && nfc.discover != null }
     UiSnapshots.capture(test, "keycard-setup-tap")
     val refused = ResetUiChannel()
@@ -75,18 +73,18 @@ internal fun keycardSetupSession(test: Instrumentation) {
     UiSnapshots.capture(test, "keycard-setup-refused")
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(
         stage = KeycardSetupStage.REVIEW, oldSettings = true)), "keycard-setup-old-settings") {
-        ui.seek("卡片报告已有 PIN 或钱包。新身份已经写入；此步骤没有修改旧设置。请确认这是你的卡，并用独立备份核对钱包。")
+        ui.seek("卡片报告已有 PIN 或钱包。新身份已写入且未改动原有设置，请确认这是你的卡片。")
         ui.seek("确认记住这张卡")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(
         stage = KeycardSetupStage.PENDING)), "keycard-setup-pending") {
-        ui.seek("卡片可能已经被修改。只能只读核对，不会重新写入身份。")
+        ui.seek("写入途中连接中断，请贴回同一张卡只读核对状态，不会重复写入身份。")
         ui.seek("贴卡只读核对")
     }
     UiSnapshots.state(test, activity, host.state.value.copy(keycardSetup = KeycardSetupView(
         stage = KeycardSetupStage.SUCCESS)), "keycard-setup-success") {
         ui.seek("卡片身份已保存到本机「我的卡片」。")
-        ui.seek("完成")
+        ui.seek("继续设置 PIN / PUK")
     }
     finishKeycardSuite(test, activity, KEYCARD_SETUP_STATUS, "keycardsetup",
         "PASS: identity risk and one-tap refusal UI; no physical NFC")

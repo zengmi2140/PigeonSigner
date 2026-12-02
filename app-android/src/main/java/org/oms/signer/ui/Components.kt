@@ -932,16 +932,16 @@ private fun HintKind.tone(): HintTone = when (this) {
 ) {
     Sheet(onDismiss = onDismiss) {
         if (availability == org.oms.signer.card.NfcAvailability.DISABLED) {
-            Title("需要开启 NFC")
-            Sub("贴卡识别、初始化或签名需要开启手机的 NFC 功能。开启后返回应用即可继续。")
-            Primary("前往系统设置") {
+            Title("请先开启手机 NFC", center = true)
+            Sub("需要通过 NFC 感应读写硬件签名卡，开启后返回本应用即可继续。", center = true)
+            Primary("打开 NFC 设置") {
                 onDismiss()
                 onOpenNfcSettings()
             }
-            Quiet("取消", onClick = onDismiss)
+            Quiet("关闭", onClick = onDismiss)
         } else {
-            Title("此手机不支持 NFC")
-            Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。Pigeon Signer 仅支持配合 Satochip / Keycard 硬件卡离线签名，请更换支持 NFC 的专用离线手机。")
+            Title("此手机不支持 NFC", center = true)
+            Sub("当前设备没有内置 NFC 硬件，无法读取或使用硬件签名卡。Pigeon Signer 仅支持配合 Satochip / Keycard 硬件卡离线签名，请更换支持 NFC 的专用离线手机。", center = true)
             Primary("我知道了", onClick = onDismiss)
         }
     }

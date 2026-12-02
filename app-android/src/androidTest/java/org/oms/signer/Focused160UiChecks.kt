@@ -13,6 +13,7 @@ import org.oms.signer.session.HostPage
 import org.oms.signer.session.WalletEnrollmentResult
 import org.oms.signer.session.WalletProfileStage
 import org.oms.signer.session.WalletSignerBinding
+import org.oms.signer.session.returnToSource
 import java.io.DataInputStream
 
 /** Creates one explicitly named public Signet fixture through the real authenticated registry. */
@@ -56,8 +57,8 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         val host = activity.session
         val ui = UiActions(test)
         ui.await { host.state.value.page == HostPage.CARD_PIN_MANAGE && host.state.value.cardPinManage != null }
-        ui.seek("贴卡识别卡片与 PIN 状态")
-        ui.seek("自动识别 Satochip 0.12 / 0.16 或 Keycard 4.0，并匹配本机「我的卡片」；不会发送任何 PIN 或 PUK。")
+        ui.seek("贴卡识别")
+        ui.seek("将卡片贴在手机背面感应区，完成前请勿移开。这一步仅读取状态，不输入 PIN。")
         UiSnapshots.capture(test, "160-card-pin-management")
         writeSessionStatus(test, statusFile, "PASS: focused 160 card UI")
         SystemClock.sleep(500)
@@ -70,8 +71,6 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         val initActivity = openCardInit(test)
         val host = initActivity.session
         ui.click("导入已有助记词")
-        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
-        ui.click("输入助记词")
         ui.await { host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS && !host.state.value.busy }
         ui.click("24 词")
         ui.await { host.state.value.cardInit?.wordCount == 24 && !host.state.value.busy }
@@ -86,7 +85,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
             ui.click("选择候选 1 · 第 ${index + 1} 词 · 2 个字母")
             ui.await { host.state.value.cardInit?.enteredWords == index + 1 && !host.state.value.busy }
         }
-        ui.click("确认并校验")
+        ui.click("继续")
         ui.await { host.state.value.cardInit?.notice != null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
         ui.seek("助记词校验和无效。请对照你的纸质备份检查，点击输错的单词即可直接修改。")
         ui.click("第 12 词，已输入，点按修改")
@@ -94,8 +93,45 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         for (letter in "abou") ui.click("字母 $letter")
         ui.click("选择候选 1 · 第 12 词 · 4 个字母")
         ui.await { host.state.value.cardInit?.editingPosition == null && host.state.value.cardInit?.enteredWords == 12 && !host.state.value.busy }
-        ui.click("确认并校验")
+        ui.click("继续")
         ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE && !host.state.value.busy }
+
+        // Reset back to SOURCE and run generated-route 24-word REENTER double-column grid + inplace edit + explicit submit.
+        test.runOnMainSync { host.cardInit.returnToSource() }
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.SOURCE && !host.state.value.busy }
+        ui.click("创建新的助记词")
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == false }
+        ui.click("贴卡获取随机数")
+        ui.await { host.state.value.cardInit?.stage == CardInitStage.CARD_ENTROPY && host.state.value.cardInit?.waitingForTap == true }
+        val entropyToken = checkNotNull(host.state.value.cardInit).tapToken
+        val entropyChannel = object : org.oms.signer.bindings.CardChannel {
+            override fun transmit(apdu: ByteArray) = byteArrayOf(0x90.toByte(), 0x00)
+            override fun isConnected() = true
+            override fun setTimeout(timeoutMs: UInt) = Unit
+            override fun close() = Unit
+        }
+        test.runOnMainSync { host.cardInit.onChannel(entropyChannel, entropyToken) }
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.COPY_GUIDE }
+        ui.click("显示助记词")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.SHOW_WORD }
+        val dict = dictionary(test)
+        val shown = IntArray(24) { host.cardInit.displayedWord(it) }
+        ui.click("已全部抄写，开始核对")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.REENTER }
+        ui.seek("第 24 词，未输入")
+        typeWord(ui, dict, shown[0], 0)
+        ui.click("第 1 词，已输入，点按修改")
+        ui.await { host.state.value.cardInit?.editingPosition == 0 }
+        typeWord(ui, dict, shown[0], 0)
+        ui.await { host.state.value.cardInit?.editingPosition == null && host.state.value.cardInit?.enteredWords == 1 }
+        for (pos in 1 until 24) {
+            ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == pos }
+            typeWord(ui, dict, shown[pos], pos)
+        }
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.enteredWords == 24 }
+        java.util.Arrays.fill(shown, 0)
+        ui.click("继续")
+        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
         initActivity
     } else {
         val profileActivity = openCardProfileWallet(test)
@@ -138,7 +174,7 @@ internal fun checkFocused160Ui(test: Instrumentation, scenario: String, statusFi
         ui.click("放弃交易")
         ui.await { host.state.value.page == HostPage.WALLET && !host.state.value.busy }
         ui.click("返回")
-    } else ui.click("退出本次使用")
+    } else test.runOnMainSync { host.requestEnd() }
     ui.await { host.state.value.endConfirmation }
     val summary = "PASS: focused 160 $scenario UI"
     test.sendStatus(1, Bundle().apply { putString("focused_ui_checks", summary) })

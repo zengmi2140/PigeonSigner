@@ -177,6 +177,11 @@ class KeycardCredentialsFlow internal constructor(
         wait(KeycardCredentialStage.WAIT_VERIFY)
     }
 
+    fun returnToReview() {
+        if (!ready() || view.stage != KeycardCredentialStage.VERIFIED || view.pinVerified) return
+        publish(view.copy(stage = KeycardCredentialStage.REVIEW, notice = null))
+    }
+
     fun onChannel(channel: CardChannel, token: Long) {
         host.checkOwner()
         if (!ready() || !view.waitingForTap || token != view.tapToken) { channel.close(); return }

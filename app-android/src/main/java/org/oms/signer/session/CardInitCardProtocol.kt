@@ -25,7 +25,7 @@ private data class SetupResult(
     val alreadyRegistered: Boolean = false,
 )
 
-internal fun CardInitFlow.prepareWrite(confirmedWrite: Boolean = false) {
+internal fun CardInitFlow.prepareWrite() {
     val setup = setupSession ?: return
     val handle = material ?: return
     if (!setup.hasSessionPin()) {
@@ -36,13 +36,7 @@ internal fun CardInitFlow.prepareWrite(confirmedWrite: Boolean = false) {
         result.onSuccess {
             session = it
             sessionConnected = false
-            if (confirmedWrite) {
-                tapCounter++
-                publish(view.copy(stage = CardInitStage.WRITE, waitingForTap = true, tapToken = tapCounter,
-                    pinKind = CardInitPinKind.EXISTING, notice = null))
-            } else {
-                publish(view.copy(stage = CardInitStage.CONFIRM, pinKind = CardInitPinKind.EXISTING, notice = null))
-            }
+            publish(view.copy(stage = CardInitStage.CONFIRM, pinKind = CardInitPinKind.EXISTING, notice = null))
         }.onFailure(::stop)
     }
 }

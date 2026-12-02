@@ -374,6 +374,8 @@ private class Rig(val words: List<String>, prepare: Boolean = true, network: App
 
     fun generateAndVerify(count: Int = 24) {
         flow.chooseGenerate()
+        check(view.stage == CardInitStage.CARD_ENTROPY && !view.waitingForTap)
+        flow.waitForTap()
         check(view.stage == CardInitStage.CARD_ENTROPY && view.waitingForTap)
         flow.onChannel(FakeChannel(), view.tapToken); host.drain()
         check(view.stage == CardInitStage.COPY_GUIDE && view.wordCount == count)
@@ -389,6 +391,8 @@ private class Rig(val words: List<String>, prepare: Boolean = true, network: App
         check(displayed.all { it == 0.toByte() }) { "display buffer must be erased after leaving the page" }
         check(view.stage == CardInitStage.REENTER && flow.displayedWord(0) == -1)
         for (index in generation().words) enterWord(index)
+        check(view.stage == CardInitStage.REENTER && view.enteredWords == count) { "must wait for manual continue after filling words" }
+        flow.confirmReentryWords(); host.drain()
         check(view.stage == CardInitStage.PASSPHRASE_CHOICE) { "full ordered reentry must unlock the passphrase choice" }
     }
 
@@ -436,7 +440,9 @@ private fun generatedWriteCompletes(words: List<String>) {
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
     val generation = rig.generation()
-    check(rig.view.stage == CardInitStage.CONFIRM && generation.erased && generation.closes == 1)
+    check(rig.view.stage == CardInitStage.FINGERPRINT && generation.erased && generation.closes == 1)
+    rig.flow.confirmFingerprint(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.CONFIRM)
     check(generation.passphrases.all { it.isEmpty() })
     val material = checkNotNull(generation.material)
     rig.flow.acceptRisk()
@@ -465,12 +471,13 @@ private fun generatedWriteCompletes(words: List<String>) {
 
 private fun reentryMismatchBlocks(words: List<String>) {
     val rig = Rig(words)
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.nextWord(); rig.host.drain()
     val expected = rig.generation().words
     for (position in 0 until 24) rig.enterWord(if (position == 3) (expected[3] + 1) % 2048 else expected[position])
+    rig.flow.confirmReentryWords(); rig.host.drain()
     check(rig.view.stage == CardInitStage.REENTER && rig.view.position == 0)
     check(rig.view.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
     check(!cardInitNoticeMessage(checkNotNull(rig.view.notice)).contains("第 4"))
@@ -495,7 +502,7 @@ private fun regenerationInvalidatesReentry(words: List<String>) {
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.previousWord(); rig.host.drain()
     check(rig.view.stage == CardInitStage.SOURCE && old.erased && rig.flow.displayedWord(0) == -1)
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.ports.generations.size == 2 && rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24)
 }
@@ -503,7 +510,7 @@ private fun regenerationInvalidatesReentry(words: List<String>) {
 private fun randomFailureStops(words: List<String>) {
     val rig = Rig(words)
     rig.ports.generateFailure = CardInitException.RandomUnavailable()
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.STOPPED && rig.view.notice?.problem == CardInitProblem.RANDOM_UNAVAILABLE)
     check(rig.ports.generations.isEmpty() && rig.flow.displayedWord(0) == -1)
@@ -524,6 +531,8 @@ private fun passphraseIsDoubleEnteredAndZeroed(words: List<String>) {
     rig.flow.submitPassphrase(); rig.flow.confirmPassphrase()
     rig.flow.typeScalar(0xe9)
     rig.flow.submitPassphrase(); rig.flow.confirmPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT && rig.view.passphraseUsed)
+    rig.flow.confirmFingerprint(); rig.host.drain()
     check(rig.view.stage == CardInitStage.CONFIRM && rig.view.passphraseUsed)
     check(rig.generation().passphrases.size == 4 && rig.generation().passphrases.all { array -> array.isNotEmpty() && array.all { it == 0.toByte() } })
 }
@@ -602,6 +611,8 @@ private fun writeFailures(words: List<String>) {
         val rig = Rig(words)
         rig.generateAndVerify()
         rig.flow.skipPassphrase(); rig.host.drain()
+        check(rig.view.stage == CardInitStage.FINGERPRINT)
+        rig.flow.confirmFingerprint(); rig.host.drain()
         val material = checkNotNull(rig.generation().material)
         val session = material.sessions.single()
         case.setup(session)
@@ -624,7 +635,7 @@ private fun firstConnectReturnsMaterial(words: List<String>) {
     rig.ports.nextAvailability = CardRandomAvailability.FAILED
     setup.availability = CardRandomAvailability.FAILED
     setup.randomFailure = CardInitException.CardSecurityFailure()
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.CARD_ENTROPY_NOTICE && rig.view.cardRandomRetryPinRequired)
     rig.flow.confirmPhoneOnly(); rig.host.drain()
@@ -632,8 +643,11 @@ private fun firstConnectReturnsMaterial(words: List<String>) {
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.nextWord(); rig.host.drain()
     for (index in rig.generation().words) rig.enterWord(index)
+    rig.flow.confirmReentryWords(); rig.host.drain()
     val material = checkNotNull(rig.generation()).let {
         rig.flow.skipPassphrase(); rig.host.drain()
+        check(rig.view.stage == CardInitStage.FINGERPRINT)
+        rig.flow.confirmFingerprint(); rig.host.drain()
         checkNotNull(it.material)
     }
     check(rig.view.stage == CardInitStage.PIN && rig.view.pinKind == CardInitPinKind.EXISTING)
@@ -647,6 +661,8 @@ private fun interruptedWriteResumes(words: List<String>) {
     val rig = Rig(words)
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT)
+    rig.flow.confirmFingerprint(); rig.host.drain()
     val material = checkNotNull(rig.generation().material)
     val session = material.sessions.single()
     session.writePlan.add { session.step = CardInitStep.AWAITING_CARD; throw CardInitException.CardChannelFailed() }
@@ -663,6 +679,8 @@ private fun declinedRiskStops(words: List<String>) {
     val rig = Rig(words)
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT)
+    rig.flow.confirmFingerprint(); rig.host.drain()
     val material = checkNotNull(rig.generation().material)
     check(rig.view.stage == CardInitStage.CONFIRM)
     rig.flow.declineRisk(); rig.host.drain()
@@ -675,6 +693,8 @@ private fun lateResultsAreDiscarded(words: List<String>) {
     val rig = Rig(words)
     rig.generateAndVerify()
     rig.flow.skipPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT)
+    rig.flow.confirmFingerprint(); rig.host.drain()
     val material = checkNotNull(rig.generation().material)
     check(rig.view.stage == CardInitStage.CONFIRM)
     rig.flow.acceptRisk()
@@ -695,7 +715,7 @@ private fun lateResultsAreDiscarded(words: List<String>) {
 
 private fun foregroundLossIgnoresInput(words: List<String>) {
     val rig = Rig(words)
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     check(rig.flow.displayedWord(0) >= 0)
@@ -713,9 +733,8 @@ private fun foregroundLossIgnoresInput(words: List<String>) {
 private fun backupEntryPaths(words: List<String>) {
     val rig = Rig(words)
     rig.flow.chooseBackup(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.BACKUP_ENTRY)
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.wordCount == 12)
     val entry = rig.ports.backups.single()
-    rig.flow.startBackupWords(12); rig.host.drain()
     entry.checksumFails = true
     for (position in 0 until 12) rig.enterWord(position * 3)
     check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 12)
@@ -736,8 +755,7 @@ private fun backupEntryPaths(words: List<String>) {
     check(rig.view.stage == CardInitStage.FINGERPRINT && entry.erased && entry.closes == 1)
     check(entry.passphrase?.let { array -> array.size == 1 && array[0] == 0.toByte() } == true)
     rig.flow.rejectFingerprint(); rig.host.drain()
-    check(rig.view.stage == CardInitStage.BACKUP_ENTRY && rig.ports.backups.size == 2)
-    rig.flow.startBackupWords(12); rig.host.drain()
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.ports.backups.size == 2)
     repeat(11) { rig.enterWord(0) }
     rig.enterWord(3)
     rig.flow.confirmBackupWords(); rig.host.drain()
@@ -745,6 +763,8 @@ private fun backupEntryPaths(words: List<String>) {
     check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && rig.ports.backups[0].erased)
     rig.flow.skipPassphrase(); rig.host.drain()
     rig.flow.confirmFingerprint(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.CONFIRM && !rig.view.waitingForTap && reentered.erased)
+    rig.flow.acceptRisk(); rig.host.drain()
     check(rig.view.stage == CardInitStage.WRITE && rig.view.waitingForTap && reentered.erased)
 }
 
@@ -759,7 +779,6 @@ private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
 
         val imported = Rig(words, network = network)
         imported.flow.chooseBackup(); imported.host.drain()
-        imported.flow.startBackupWords(12); imported.host.drain()
         repeat(12) { imported.enterWord(it * 3) }
         imported.flow.confirmBackupWords(); imported.host.drain()
         imported.flow.skipPassphrase(); imported.host.drain()
@@ -769,7 +788,6 @@ private fun sessionNetworksReachBothInitializationSources(words: List<String>) {
     val wrong = Rig(words, network = AppNetwork.BITCOIN)
     wrong.flow.chooseBackup(); wrong.host.drain()
     wrong.ports.backups.single().resultNetwork = AppNetwork.SIGNET
-    wrong.flow.startBackupWords(12); wrong.host.drain()
     repeat(12) { wrong.enterWord(it * 3) }
     wrong.flow.confirmBackupWords(); wrong.host.drain()
     wrong.flow.skipPassphrase(); wrong.host.drain()
@@ -854,7 +872,6 @@ private fun rustPorts(words: List<String>) {
     flow.start(words)
     prepareCard(flow, host)
     flow.chooseBackup(); host.drain()
-    flow.startBackupWords(12); host.drain()
     // Public A-014 backup, typed with a wrong sixth word and corrected in place through the real Rust entry.
     for (index in listOf(75, 1208, 900, 1383, 1207, 0, 929, 714, 513, 370, 1602, 1788)) enter(index)
     check(flow.current.stage == CardInitStage.BACKUP_WORDS && flow.backupWord(5) == 0)
@@ -870,7 +887,7 @@ private fun rustPorts(words: List<String>) {
 
     flow.start(words)
     prepareCard(flow, host)
-    flow.chooseGenerate()
+    flow.chooseGenerate(); flow.waitForTap()
     flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     flow.startDisplay(); host.drain()
     val shown = IntArray(24) { position ->
@@ -879,12 +896,16 @@ private fun rustPorts(words: List<String>) {
     flow.nextWord(); host.drain()
     shown[0] = (shown[0] + 1) % 2048
     for (index in shown) enter(index)
+    flow.confirmReentryWords(); host.drain()
     check(flow.current.stage == CardInitStage.REENTER && flow.current.notice == CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
     shown[0] = (shown[0] + 2047) % 2048
     for (index in shown) enter(index)
+    flow.confirmReentryWords(); host.drain()
     shown.fill(0)
     check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE)
     flow.skipPassphrase(); host.drain()
+    check(flow.current.stage == CardInitStage.FINGERPRINT && flow.current.account?.masterFingerprint?.size == 4)
+    flow.confirmFingerprint(); host.drain()
     check(flow.current.stage == CardInitStage.CONFIRM && flow.current.account?.masterFingerprint?.size == 4)
     flow.close().forEach(CardInitFlow::dispose)
 
@@ -1094,13 +1115,15 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
         flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.SOURCE && flow.current.cardRandom == null)
         flow.chooseGenerate(); host.drain()
+        check(flow.current.stage == CardInitStage.CARD_ENTROPY && !flow.current.waitingForTap)
+        flow.waitForTap()
         check(flow.current.stage == CardInitStage.CARD_ENTROPY && flow.current.waitingForTap)
         flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
         flow.startDisplay(); host.drain()
         flow.back(); host.drain()
         check(flow.current.stage == CardInitStage.SOURCE && flow.displayedWord(0) == -1)
-        flow.chooseGenerate()
+        flow.chooseGenerate(); flow.waitForTap()
         check(flow.current.stage == CardInitStage.CARD_ENTROPY && flow.current.waitingForTap)
         flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.COPY_GUIDE)
@@ -1113,9 +1136,12 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
                 words[index].take(4).forEach(flow::typeLetter)
                 flow.selectWord(index, flow.current.inputRevision); host.drain()
             }
+            flow.confirmReentryWords(); host.drain()
         } finally { indices.fill(0) }
         check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE)
         flow.skipPassphrase(); host.drain()
+        check(flow.current.stage == CardInitStage.FINGERPRINT)
+        flow.confirmFingerprint(); host.drain()
         check(flow.current.stage == CardInitStage.CONFIRM)
         flow.acceptRisk(); host.drain()
         flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
@@ -1151,7 +1177,7 @@ private fun v16SimulatorCheck(words: List<String>, classpath: String) {
             flow.submitPin("123456".toByteArray()); flow.submitPin("123456".toByteArray()); host.drain()
             flow.acceptRisk(); host.drain()
             flow.onChannel(simulator.tap(), flow.current.tapToken); host.drain()
-            flow.chooseGenerate()
+            flow.chooseGenerate(); flow.waitForTap()
             flow.onChannel(simulator.tap(randomPolicy = if (disabled) 1 else null, loseRandomReply = !disabled && !invalid, invalidRandomReply = invalid), flow.current.tapToken); host.drain()
             check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE && flow.current.setupComplete)
             check(flow.current.cardRandom == if (disabled) CardRandomAvailability.DISABLED else CardRandomAvailability.FAILED)
@@ -1194,6 +1220,8 @@ private fun v16InitializationChecks(words: List<String>) {
         val (flow, ports, host) = rig(CardRandomAvailability.COLLECTED)
         repeat(3) { round ->
             flow.chooseGenerate(); host.drain()
+            check(flow.current.stage == CardInitStage.CARD_ENTROPY && !flow.current.waitingForTap)
+            flow.waitForTap()
             check(flow.current.stage == CardInitStage.CARD_ENTROPY && flow.current.waitingForTap)
             check(ports.v16Generations == round && flow.displayedWord(0) == -1)
             flow.chooseGenerate(); check(ports.setups.single().fetches == round)
@@ -1208,14 +1236,13 @@ private fun v16InitializationChecks(words: List<String>) {
             check(old.erased && !ports.setups.single().erased && ports.setups.single().retryPins == 0)
         }
         flow.chooseBackup(); host.drain()
-        check(flow.current.stage == CardInitStage.BACKUP_ENTRY && ports.setups.single().fetches == 3)
+        check(flow.current.stage == CardInitStage.BACKUP_WORDS && ports.setups.single().fetches == 3)
         flow.close().forEach(CardInitFlow::dispose)
         check(ports.setups.single().erased)
     }
     run {
         val (flow, _, host) = rig(CardRandomAvailability.COLLECTED)
         flow.chooseBackup(); host.drain()
-        flow.startBackupWords(12); host.drain()
         repeat(11) { flow.selectWord(0, flow.current.inputRevision); host.drain() }
         flow.selectWord(3, flow.current.inputRevision); host.drain()
         flow.confirmBackupWords(); host.drain()
@@ -1224,6 +1251,12 @@ private fun v16InitializationChecks(words: List<String>) {
         val previousToken = flow.current.tapToken
         flow.confirmFingerprint()
         flow.confirmFingerprint()
+        host.drain()
+        check(flow.current.stage == CardInitStage.CONFIRM && !flow.current.waitingForTap)
+        val premature = FakeChannel()
+        flow.onChannel(premature, flow.current.tapToken)
+        check(premature.closes == 1 && flow.current.stage == CardInitStage.CONFIRM && !flow.current.waitingForTap)
+        flow.acceptRisk()
         host.drain()
         check(flow.current.stage == CardInitStage.WRITE && flow.current.waitingForTap)
         check(flow.current.tapToken == previousToken + 1)
@@ -1235,17 +1268,17 @@ private fun v16InitializationChecks(words: List<String>) {
     }
     for (availability in listOf(CardRandomAvailability.DISABLED, CardRandomAvailability.BLOCKED, CardRandomAvailability.UNAVAILABLE)) {
         val (flow, ports, host) = rig(availability)
-        flow.chooseGenerate(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        flow.chooseGenerate(); flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE && ports.v16Generations == 0)
         flow.confirmPhoneOnly(); host.drain()
         check(ports.setups.single().phoneConfirmed == 1 && ports.v16Generations == 1 && ports.v16PhoneOnly)
         flow.back(); host.drain()
-        flow.chooseGenerate(); check(flow.current.stage == CardInitStage.CARD_ENTROPY && flow.current.waitingForTap)
+        flow.chooseGenerate(); check(flow.current.stage == CardInitStage.CARD_ENTROPY && !flow.current.waitingForTap)
         flow.close().forEach(CardInitFlow::dispose)
     }
     for (failure in listOf(CardInitException.CardChannelFailed(), CardInitException.CardSecurityFailure())) {
         val (flow, ports, host) = rig(CardRandomAvailability.FAILED, failure)
-        flow.chooseGenerate(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
+        flow.chooseGenerate(); flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.CARD_ENTROPY_NOTICE)
         flow.retryCardRandom()
         if (failure is CardInitException.CardChannelFailed) check(flow.current.waitingForTap)
@@ -1261,7 +1294,7 @@ private fun v16InitializationChecks(words: List<String>) {
     }
     run {
         val (flow, ports, host) = rig(CardRandomAvailability.COLLECTED)
-        flow.chooseGenerate(); flow.onChannel(FakeChannel(), flow.current.tapToken)
+        flow.chooseGenerate(); flow.waitForTap(); flow.onChannel(FakeChannel(), flow.current.tapToken)
         flow.close().forEach(CardInitFlow::dispose)
         val published = host.publishes
         host.drain()
@@ -1329,7 +1362,6 @@ private fun backupAccountFailureStopsTheFlow(words: List<String>) {
     val rig = Rig(words)
     rig.flow.chooseBackup(); rig.host.drain()
     val entry = rig.ports.backups.single()
-    rig.flow.startBackupWords(12); rig.host.drain()
     for (position in 0 until 12) rig.enterWord(position * 3)
     rig.flow.confirmBackupWords(); rig.host.drain()
     check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE)
@@ -1408,6 +1440,7 @@ private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<Str
         // A wrong last word fails without naming it, and the words stay available.
         for (position in 0 until count - 1) enterWord(flow, host, words, expected[position])
         enterWord(flow, host, words, (expected[count - 1] + 1) % 2048)
+        flow.confirmReentryWords(); host.drain()
         check(flow.current.stage == CardInitStage.REENTER && flow.current.position == 0)
         check(generation.entered.all { it == -1 })
         val notice = checkNotNull(flow.current.notice)
@@ -1426,9 +1459,11 @@ private fun reviewAndRestart(flow: CardInitFlow, host: FakeHost, words: List<Str
         for (position in 0 until 5) enterWord(flow, host, words, expected[position])
         enterWord(flow, host, words, (expected[5] + 1) % 2048)
         for (position in 6 until count) enterWord(flow, host, words, expected[position])
+        flow.confirmReentryWords(); host.drain()
         check(flow.current.notice?.problem == CardInitProblem.BACKUP_MISMATCH) { "the new attempt must be compared in full" }
         flow.restartVerification(); host.drain()
         for (position in 0 until count) enterWord(flow, host, words, expected[position])
+        flow.confirmReentryWords(); host.drain()
         check(flow.current.stage == CardInitStage.PASSPHRASE_CHOICE) { "only a full ordered re-entry continues" }
         check(generation.entered.all { it == -1 })
         val resets = generation.verificationResets
@@ -1451,7 +1486,8 @@ private fun reviewChecks(words: List<String>) {
         flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.SOURCE)
         flow.chooseGenerate(); host.drain()
-        check(flow.current.stage == CardInitStage.CARD_ENTROPY)
+        check(flow.current.stage == CardInitStage.CARD_ENTROPY && !flow.current.waitingForTap)
+        flow.waitForTap()
         flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
         check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
         reviewAndRestart(flow, host, words, 24, ports.generations.last())
@@ -1465,6 +1501,8 @@ private fun reviewChecks(words: List<String>) {
     keycard.start(words)
     check(keycard.current.stage == CardInitStage.SOURCE && keycard.current.setupComplete)
     keycard.chooseGenerate()
+    check(keycard.current.stage == CardInitStage.CARD_ENTROPY && !keycard.current.waitingForTap)
+    keycard.waitForTap()
     check(keycard.current.stage == CardInitStage.CARD_ENTROPY && keycard.current.waitingForTap)
     keycard.onChannel(FakeChannel(), keycard.current.tapToken); keycardHost.drain()
     check(keycard.current.stage == CardInitStage.COPY_GUIDE && keycard.current.wordCount == 24)
@@ -1475,7 +1513,7 @@ private fun reviewChecks(words: List<String>) {
 /** Ending the session or losing the foreground leaves no reviewable words behind. */
 private fun reviewStopsWithTheSession(words: List<String>) {
     val rig = Rig(words)
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     rig.flow.startDisplay(); rig.host.drain()
     rig.flow.nextWord(); rig.host.drain()
@@ -1496,14 +1534,14 @@ private fun reviewStopsWithTheSession(words: List<String>) {
 private fun regenerationWarnsAboutTheOldBackup(words: List<String>) {
     val rig = Rig(words)
     check(!rig.view.backupShown)
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.COPY_GUIDE && !rig.view.backupShown)
     rig.flow.startDisplay(); rig.host.drain()
     check(rig.view.backupShown) { "displaying the words must mark the backup as written" }
     rig.flow.previousWord(); rig.host.drain()
     check(rig.view.stage == CardInitStage.SOURCE && rig.view.backupShown) { "returning to source must keep the old-backup warning" }
-    rig.flow.chooseGenerate()
+    rig.flow.chooseGenerate(); rig.flow.waitForTap()
     rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
     check(rig.view.stage == CardInitStage.COPY_GUIDE && rig.view.wordCount == 24 && rig.view.backupShown)
     rig.flow.close().forEach(CardInitFlow::dispose)
@@ -1513,7 +1551,7 @@ private fun regenerationWarnsAboutTheOldBackup(words: List<String>) {
     val host = FakeHost()
     val keycard = CardInitFlow(ports, host, AppNetwork.SIGNET, CardModel.KEYCARD4)
     keycard.start(words)
-    keycard.chooseGenerate(); keycard.onChannel(FakeChannel(), keycard.current.tapToken); host.drain()
+    keycard.chooseGenerate(); keycard.waitForTap(); keycard.onChannel(FakeChannel(), keycard.current.tapToken); host.drain()
     keycard.startDisplay(); host.drain()
     check(keycard.current.stage == CardInitStage.SHOW_WORD && keycard.current.backupShown)
     keycard.previousWord(); host.drain()
@@ -1583,6 +1621,8 @@ fun main() {
     foregroundLossIgnoresInput(words)
     backupEntryPaths(words)
     backupCorrections(words)
+    reentryGridEditAndOneStepRepeatChecks(words)
+    s09SyncWipeClearsGridBeforeAsyncCompletes(words)
     sessionNetworksReachBothInitializationSources(words)
     sessionControllerEntry(words)
     finishInitializationChecks(words)
@@ -1697,7 +1737,7 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
     })
 
     // Seed generation fetches card entropy, generates 24 words, and moves directly to CONFIRM via beginWithSetup.
-    flow.chooseGenerate()
+    flow.chooseGenerate(); flow.waitForTap()
     flow.onChannel(FakeChannel(), flow.current.tapToken); host.drain()
     check(flow.current.stage == CardInitStage.COPY_GUIDE && flow.current.wordCount == 24)
     flow.startDisplay(); host.drain()
@@ -1707,7 +1747,10 @@ private fun sec03TargetLockingAndSetupBridgeChecks(words: List<String>) {
         words[idx].take(4).forEach(flow::typeLetter)
         flow.selectWord(idx, flow.current.inputRevision); host.drain()
     }
+    flow.confirmReentryWords(); host.drain()
     flow.skipPassphrase(); host.drain()
+    check(flow.current.stage == CardInitStage.FINGERPRINT)
+    flow.confirmFingerprint(); host.drain()
     check(wroteWithSetup && flow.current.stage == CardInitStage.CONFIRM && flow.current.lockedIdentityHex == gHex)
     flow.close().forEach(CardInitFlow::dispose)
 }
@@ -1717,11 +1760,15 @@ private fun backupDisplayBuffer(flow: CardInitFlow): ByteArray? {
     return display.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(display) as ByteArray
 }
 
+private fun reentryDisplayBuffer(flow: CardInitFlow): ByteArray? {
+    val display = CardInitFlow::class.java.getDeclaredField("reentryWords").apply { isAccessible = true }.get(flow) ?: return null
+    return display.javaClass.getDeclaredField("storage").apply { isAccessible = true }.get(display) as ByteArray
+}
+
 private fun backupCorrections(words: List<String>) {
     val rig = Rig(words)
     rig.flow.chooseBackup(); rig.host.drain()
     val entry = rig.ports.backups.single()
-    rig.flow.startBackupWords(12); rig.host.drain()
     entry.readbackShift = 1
     for (position in 0 until 12) rig.enterWord(position * 3)
     check(rig.view.stage == CardInitStage.BACKUP_WORDS && rig.view.enteredWords == 12 && entry.finishes == 0) { "entry validated before confirmation" }
@@ -1760,10 +1807,10 @@ private fun backupCorrections(words: List<String>) {
     for (position in 0 until 12) rig.enterWord(position * 3)
     val accepted = checkNotNull(backupDisplayBuffer(rig.flow))
     rig.flow.back()
-    check(rig.view.stage == CardInitStage.BACKUP_WORDS) { "back leaves only after Rust cleared the words" }
+    check(rig.view.stage == CardInitStage.BACKUP_WORDS) { "back leaves only after discarding generation" }
     rig.host.drain()
-    check(rig.view.stage == CardInitStage.BACKUP_ENTRY && accepted.all { it == 0.toByte() } && backupDisplayBuffer(rig.flow) == null)
-    rig.flow.startBackupWords(12); rig.host.drain()
+    check(rig.view.stage == CardInitStage.SOURCE && accepted.all { it == 0.toByte() } && backupDisplayBuffer(rig.flow) == null)
+    rig.flow.chooseBackup(); rig.host.drain()
     for (position in 0 until 3) rig.enterWord(position)
     val closing = checkNotNull(backupDisplayBuffer(rig.flow))
     rig.flow.close().forEach(CardInitFlow::dispose)
@@ -1773,4 +1820,101 @@ private fun backupCorrections(words: List<String>) {
         check(field.type !in setOf(IntArray::class.java, ShortArray::class.java, ByteArray::class.java,
             List::class.java, Collection::class.java)) { "view field ${field.name} could carry words" }
     }
+}
+
+private fun reentryGridEditAndOneStepRepeatChecks(words: List<String>) {
+    val rig = Rig(words)
+    rig.flow.chooseGenerate()
+    check(rig.view.stage == CardInitStage.CARD_ENTROPY && !rig.view.waitingForTap)
+    rig.flow.waitForTap()
+    rig.flow.onChannel(FakeChannel(), rig.view.tapToken); rig.host.drain()
+    rig.flow.startDisplay(); rig.host.drain()
+    rig.flow.nextWord(); rig.host.drain()
+    val expected = rig.generation().words
+    check(rig.view.stage == CardInitStage.REENTER && rig.flow.reentryWord(-1) == -1 && rig.flow.reentryWord(0) == -1)
+
+    for (pos in 0 until 24) rig.enterWord(expected[pos])
+    check(rig.view.stage == CardInitStage.REENTER && rig.view.enteredWords == 24)
+    check(rig.flow.reentryWord(23) == expected[23] && rig.flow.reentryWord(24) == -1)
+
+    // Editing a filled slot bumps inputRevision, ignores stale callbacks, and wipes reentryWords on mismatch.
+    val revBeforeEdit = rig.view.inputRevision
+    rig.flow.editReentryWord(3)
+    check(rig.view.editingPosition == 3 && rig.view.inputRevision > revBeforeEdit)
+    val wrong = (expected[3] + 1) % 2048
+    rig.flow.typeLetter(words[wrong][0]); rig.flow.typeLetter(words[wrong][1])
+    rig.flow.selectWord(wrong, revBeforeEdit)
+    check(rig.view.editingPosition == 3) { "stale callback revision must be ignored" }
+    rig.flow.selectWord(wrong, rig.view.inputRevision); rig.host.drain()
+    check(rig.view.editingPosition == null && rig.flow.reentryWord(3) == wrong)
+
+    val bufOnMismatch = checkNotNull(reentryDisplayBuffer(rig.flow))
+    rig.flow.confirmReentryWords(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.REENTER && rig.view.notice?.problem == CardInitProblem.BACKUP_MISMATCH)
+    check(rig.view.enteredWords == 0 && rig.flow.reentryWord(0) == -1 && bufOnMismatch.all { it == 0.toByte() })
+
+    // Fixing an erroneous slot in place before confirmation succeeds and frees reentryWords.
+    for (pos in 0 until 23) rig.enterWord(expected[pos])
+    rig.enterWord((expected[23] + 1) % 2048)
+    rig.flow.editReentryWord(23)
+    rig.enterWord(expected[23])
+    val bufBeforeConfirm = checkNotNull(reentryDisplayBuffer(rig.flow))
+    rig.flow.confirmReentryWords(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.PASSPHRASE_CHOICE && reentryDisplayBuffer(rig.flow) == null && bufBeforeConfirm.all { it == 0.toByte() })
+
+    // P38 one-step repeat submit confirmation without intermediate review sheet.
+    rig.flow.enterPassphrase()
+    rig.flow.typeScalar('p'.code); rig.flow.typeScalar('w'.code)
+    rig.flow.submitPassphrase(); rig.flow.confirmPassphrase()
+    check(rig.view.stage == CardInitStage.PASSPHRASE_REPEAT)
+    rig.flow.typeScalar('p'.code); rig.flow.typeScalar('x'.code)
+    rig.flow.submitAndConfirmRepeatPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.PASSPHRASE && rig.view.notice?.problem == CardInitProblem.PASSPHRASE_MISMATCH)
+
+    rig.flow.typeScalar('p'.code); rig.flow.typeScalar('w'.code)
+    rig.flow.submitPassphrase(); rig.flow.confirmPassphrase()
+    check(rig.view.stage == CardInitStage.PASSPHRASE_REPEAT)
+    rig.flow.typeScalar('p'.code); rig.flow.typeScalar('w'.code)
+    rig.flow.submitAndConfirmRepeatPassphrase(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.FINGERPRINT && rig.view.passphraseUsed)
+    rig.flow.confirmFingerprint(); rig.host.drain()
+    check(rig.view.stage == CardInitStage.CONFIRM && rig.view.passphraseUsed)
+    rig.flow.close().forEach(CardInitFlow::dispose)
+}
+
+private fun s09SyncWipeClearsGridBeforeAsyncCompletes(words: List<String>) {
+    // Generated REENTER back to SHOW_WORD: synchronously zero reentryWords & clear view BEFORE background work completes.
+    val genRig = Rig(words)
+    genRig.flow.chooseGenerate(); genRig.flow.waitForTap()
+    genRig.flow.onChannel(FakeChannel(), genRig.view.tapToken); genRig.host.drain()
+    genRig.flow.startDisplay(); genRig.host.drain()
+    genRig.flow.nextWord(); genRig.host.drain()
+    genRig.enterWord(0)
+    genRig.enterWord(1)
+    val reentryBuf = checkNotNull(reentryDisplayBuffer(genRig.flow))
+    val revBeforeGenBack = genRig.view.inputRevision
+    check(genRig.view.enteredWords == 2 && reentryBuf.any { it != 0.toByte() })
+    genRig.flow.back()
+    check(genRig.host.queue.isNotEmpty())
+    check(reentryBuf.all { it == 0.toByte() } && reentryDisplayBuffer(genRig.flow) == null)
+    check(genRig.flow.reentryWord(0) == -1 && genRig.view.enteredWords == 0 && genRig.view.inputRevision > revBeforeGenBack)
+    genRig.host.drain()
+    check(genRig.view.stage == CardInitStage.SHOW_WORD)
+    genRig.flow.close().forEach(CardInitFlow::dispose)
+
+    // Imported BACKUP_WORDS back to SOURCE: synchronously zero backupWords & clear view BEFORE background discard completes.
+    val backupRig = Rig(words)
+    backupRig.flow.chooseBackup(); backupRig.host.drain()
+    backupRig.enterWord(0)
+    backupRig.enterWord(3)
+    val backupBuf = checkNotNull(backupDisplayBuffer(backupRig.flow))
+    val revBeforeBackupBack = backupRig.view.inputRevision
+    check(backupRig.view.enteredWords == 2 && backupBuf.any { it != 0.toByte() })
+    backupRig.flow.back()
+    check(backupRig.host.queue.isNotEmpty())
+    check(backupBuf.all { it == 0.toByte() } && backupDisplayBuffer(backupRig.flow) == null)
+    check(backupRig.flow.backupWord(0) == -1 && backupRig.view.enteredWords == 0 && backupRig.view.inputRevision > revBeforeBackupBack)
+    backupRig.host.drain()
+    check(backupRig.view.stage == CardInitStage.SOURCE)
+    backupRig.flow.close().forEach(CardInitFlow::dispose)
 }

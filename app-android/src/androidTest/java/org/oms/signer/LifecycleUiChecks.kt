@@ -93,8 +93,6 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
     }
     if(phase==0) {
         ui.click("导入已有助记词")
-        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
-        ui.click("输入助记词")
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS }
         ui.click("字母 a")
     } else if(phase==1) {
@@ -110,13 +108,11 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         }
     } else if(phase==5) {
         ui.click("导入已有助记词")
-        ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_ENTRY }
-        ui.click("输入助记词")
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.BACKUP_WORDS }
         repeat(11) { ui.click("字母 a"); ui.click("字母 b"); ui.click("选择候选 1 · 第 ${it + 1} 词 · 2 个字母") }
         for (letter in "abou") ui.click("字母 $letter")
         ui.click("选择候选 1 · 第 12 词 · 4 个字母")
-        ui.click("确认并校验")
+        ui.click("继续")
         ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE_CHOICE }
         ui.click("使用密码短语")
         ui.await { host.state.value.cardInit?.stage == CardInitStage.PASSPHRASE }
@@ -276,7 +272,8 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         test.sendStatus(1,Bundle().apply{putString("lifecycle_checks","PASS: phase=$phase; portrait rotation retained; internal navigation and camera plateau where applicable")})
         if(phase==1)cameras.unregisterAvailabilityCallback(availability)
         try {
-            ui.click("退出本次使用")
+            if (host.state.value.page == HostPage.CARD_INIT) test.runOnMainSync { host.requestEnd() }
+            else ui.click("退出本次使用")
             ui.await{host.state.value.endConfirmation}
             ui.seek("清空并离开")
         } catch(failure:Exception) {
@@ -289,7 +286,8 @@ fun checkProductLifecycle(test: Instrumentation, phase: Int, operation: String) 
         ui.await { !host.state.value.endConfirmation }
         check(host.state.value.page != HostPage.ENDED && host.state.value.foreground)
         ready()
-        ui.click("退出本次使用")
+        if (host.state.value.page == HostPage.CARD_INIT) test.runOnMainSync { host.requestEnd() }
+        else ui.click("退出本次使用")
         ui.await{host.state.value.endConfirmation}
         ui.click("清空并离开")
     }

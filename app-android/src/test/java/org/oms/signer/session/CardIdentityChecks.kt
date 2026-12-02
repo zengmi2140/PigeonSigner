@@ -45,6 +45,7 @@ fun main() = runBlocking {
     check(!attempts.accepts(second)) { "a newer identity attempt must reject late callbacks" }
 
     val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
+    checkCardToolsFamilyRouting(dispatcher)
     identifyEntryChecks(dispatcher)
     var exits = 0
     var controller = SessionController(true, dispatcher = dispatcher, exitProcess = { exits++ })
@@ -263,8 +264,7 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         check(flow.current.stage == CardInitStage.SOURCE) { flow.current.stage }
         flow.chooseBackup()
         idle()
-        flow.startBackupWords(12)
-        idle()
+        check(flow.current.stage == CardInitStage.BACKUP_WORDS)
         repeat(11) {
             flow.selectWord(0, flow.current.inputRevision)
             idle()
@@ -281,6 +281,8 @@ private suspend fun initializeAndEnroll(classpath: String, model: CardModel, dis
         if (flow.current.stage == CardInitStage.PIN) {
             flow.submitPin("123456".toByteArray())
             idle()
+        }
+        if (flow.current.stage == CardInitStage.CONFIRM) {
             flow.acceptRisk()
             idle()
         }
@@ -1041,8 +1043,7 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         idle(initHost)
         flow.chooseBackup()
         idle(initHost)
-        flow.startBackupWords(12)
-        idle(initHost)
+        check(flow.current.stage == CardInitStage.BACKUP_WORDS)
         repeat(11) {
             flow.selectWord(0, flow.current.inputRevision)
             idle(initHost)
@@ -1058,6 +1059,8 @@ private suspend fun oneTapSavedProfileChecks(classpath: String, model: CardModel
         if (flow.current.stage == CardInitStage.PIN) {
             flow.submitPin("123456".toByteArray())
             idle(initHost)
+        }
+        if (flow.current.stage == CardInitStage.CONFIRM) {
             flow.acceptRisk()
             idle(initHost)
         }
@@ -1472,4 +1475,32 @@ private suspend fun accountSwitchCancelAndLateCallbackChecks(dispatcher: Corouti
     host.endSession()
     withTimeout(5000) { while (exits == 0) delay(1) }
     println("PASS: account switch cancel + late callback rejection without advancing second attempt")
+}
+
+private suspend fun checkCardToolsFamilyRouting(dispatcher: CoroutineDispatcher) {
+    val controller = SessionController(guideComplete = true, dispatcher = dispatcher, exitProcess = {})
+    controller.updateConnectivity(Connectivity(airplane = true, wifi = false, bluetooth = false))
+    controller.foreground()
+    controller.showCardTools()
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
+
+    // P29 -> P11 (INIT) -> back -> P11 (RESET) -> select Satochip/Keycard.
+    controller.showCardFamilyFor(CardFamilyContext.INIT)
+    check(controller.state.value.page == HostPage.CARD_FAMILY && controller.state.value.cardSession.familyContext == CardFamilyContext.INIT)
+    check(controller.backFromCardFamily() && controller.state.value.page == HostPage.CARD_ACTIONS)
+
+    controller.showCardFamilyFor(CardFamilyContext.RESET)
+    check(controller.state.value.page == HostPage.CARD_FAMILY && controller.state.value.cardSession.familyContext == CardFamilyContext.RESET)
+    controller.selectManagementCardFamily(CardFamily.SATOCHIP)
+    check(controller.state.value.page == HostPage.CARD_RESET)
+    controller.cancelCardReset()
+    withTimeout(5000) { while (controller.state.value.page != HostPage.CARD_ACTIONS || controller.state.value.busy) delay(1) }
+    check(controller.state.value.page == HostPage.CARD_ACTIONS)
+    controller.endSession()
+
+    // P11 cold-start model resolution: KEYCARD_* always fixes KEYCARD4 regardless of default selected model.
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.KEYCARD_MANAGE, CardModel.SATOCHIP_V0_12) == CardModel.KEYCARD4)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.KEYCARD_RESET, CardModel.SATOCHIP_V0_12) == CardModel.KEYCARD4)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.SATOCHIP_INIT, CardModel.KEYCARD4) == null)
+    check(org.oms.signer.explicitModelForSessionAction(org.oms.signer.SessionAction.SATOCHIP_RESET, CardModel.KEYCARD4) == null)
 }

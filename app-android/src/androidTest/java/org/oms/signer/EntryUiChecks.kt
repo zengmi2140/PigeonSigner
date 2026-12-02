@@ -113,12 +113,11 @@ fun checkEntryUi(test: Instrumentation, startupOnly: Boolean = false): String {
         }
         check(tops == tops.sorted()) { "card action order must be ${labels.toList()}" }
     }
-    settle("我的卡片，查看、修改名称或移除本机保存的 Satochip / Keycard 记录")
+    settle("我的卡片，查看、改名、修改 PIN / PUK 解锁或移除卡片")
     requireOrder(
-        "我的卡片，查看、修改名称或移除本机保存的 Satochip / Keycard 记录",
-        "初始化新卡，贴卡自动识别 Satochip 或 Keycard，设置身份、PIN 并创建或导入钱包",
-        "修改 PIN / PUK 解锁，贴卡自动识别 Satochip 或 Keycard，修改卡片 PIN 或用 PUK 解锁被锁定的 Keycard",
-        "重置卡片，贴卡自动识别卡片型号，清空卡内钱包与 PIN，恢复出厂设置（需已备好助记词）",
+        "我的卡片，查看、改名、修改 PIN / PUK 解锁或移除卡片",
+        "初始化新卡，贴卡识别，设置身份、PIN 并写入钱包",
+        "重置卡片，清空卡内钱包与 PIN，恢复未设置状态",
     )
     UiSnapshots.capture(test, "04-card-tools")
     test.runOnMainSync { host.backFromCardActions() }
@@ -132,12 +131,10 @@ fun checkWordLayoutUi(test: Instrumentation) {
     val activity = openCardInit(test)
     val host = activity.session
     ui.click("导入已有助记词")
-    ui.await { !host.state.value.busy && host.state.value.cardInit?.stage == org.oms.signer.session.CardInitStage.BACKUP_ENTRY }
-    ui.click("输入助记词")
     ui.await { host.state.value.page == HostPage.CARD_INIT && host.state.value.cardInit?.stage == org.oms.signer.session.CardInitStage.BACKUP_WORDS }
     UiSnapshots.capture(test,"07-word-entry-initial")
     ui.await{test.uiAutomation.serviceInfo=test.uiAutomation.serviceInfo;ui.find(test.uiAutomation.rootInActiveWindow,"字母 q")!=null}
-    ui.onScreen("输入助记词");ui.onScreen("请在无人窥视的环境中操作。")
+    ui.onScreen("导入助记词");ui.onScreen("助记词长度")
     val keys=ui.onScreen("字母 q")
     ui.onScreen("删除字母");ui.onScreen("12 词");ui.onScreen("24 词")
     UiSnapshots.capture(test,"07-words-12")

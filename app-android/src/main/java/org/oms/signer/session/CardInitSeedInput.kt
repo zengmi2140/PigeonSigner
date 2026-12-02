@@ -13,6 +13,10 @@ internal fun CardInitFlow.startDisplayImpl() {
     val current = generation ?: return
     val count = view.wordCount
     clearShownWords()
+    clearReentryWords()
+    closePrefix()
+    publish(view.copy(position = 0, enteredWords = 0, editingPosition = null,
+        prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
     launch(work = {
         current.resetVerification()
         val bytes = ByteArray(count * 2)
@@ -31,8 +35,10 @@ internal fun CardInitFlow.startDisplayImpl() {
     }, discard = { it.fill(0) }) { result ->
         result.onSuccess {
             shownWords = it
+            clearReentryWords()
             closePrefix()
-            publish(view.copy(stage = CardInitStage.SHOW_WORD, position = 0, reviewing = reviewing,
+            publish(view.copy(stage = CardInitStage.SHOW_WORD, position = 0, enteredWords = 0,
+                editingPosition = null, reviewing = reviewing,
                 backupShown = true, wordRevision = view.wordRevision + 1, notice = null))
         }.onFailure(::stop)
     }
@@ -63,9 +69,12 @@ internal fun CardInitFlow.startReentry() {
 
 private fun CardInitFlow.showReentry(notice: CardInitNotice? = null) {
     clearShownWords()
+    clearReentryWords()
     closePrefix()
     prefix = WordPrefix(dictionary)
-    publish(view.copy(stage = CardInitStage.REENTER, position = 0, prefixLength = 0, reviewing = false,
+    reentryWords = EnteredWords()
+    publish(view.copy(stage = CardInitStage.REENTER, position = 0, enteredWords = 0,
+        editingPosition = null, prefixLength = 0, reviewing = false,
         inputRevision = view.inputRevision + 1, wordRevision = view.wordRevision + 1, notice = notice))
 }
 
@@ -98,17 +107,54 @@ internal fun CardInitFlow.selectWordImpl(index: Int, revision: Long) {
 
 private fun CardInitFlow.selectReentry(index: Int) {
     val current = generation ?: return
-    val position = view.position
-    val last = position + 1 == view.wordCount
+    val editing = view.editingPosition
+    if (editing == null && view.enteredWords >= view.wordCount) return
+    val pos = editing ?: view.enteredWords
     launch(work = {
-        current.setVerificationWord(position, index)
-        if (last) current.verifyBackup()
-    }) { result ->
+        current.setVerificationWord(pos, index)
+        val scratch = EnteredWords.scratch()
+        try {
+            EnteredWords.store(scratch, index)
+            scratch
+        } catch (failure: Throwable) {
+            scratch.fill(0)
+            throw failure
+        }
+    }, discard = { it.fill(0) }) { result ->
+        result.onSuccess { scratch ->
+            reentryWords?.take(pos, scratch) ?: scratch.fill(0)
+            val nextEntered = if (editing == null) pos + 1 else view.enteredWords
+            publish(view.copy(enteredWords = nextEntered, editingPosition = null,
+                position = nextEntered, prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
+        }.onFailure(::stop)
+    }
+}
+
+internal fun CardInitFlow.editReentryWordImpl(position: Int) {
+    if (!ready(CardInitStage.REENTER) || view.notice?.problem == CardInitProblem.BACKUP_MISMATCH ||
+        position !in 0 until view.enteredWords) return
+    prefix?.clear()
+    publish(view.copy(editingPosition = position, position = position, prefixLength = 0,
+        inputRevision = view.inputRevision + 1, notice = null))
+}
+
+internal fun CardInitFlow.cancelReentryEditImpl() {
+    if (!ready(CardInitStage.REENTER) || view.editingPosition == null) return
+    prefix?.clear()
+    publish(view.copy(editingPosition = null, position = view.enteredWords, prefixLength = 0,
+        inputRevision = view.inputRevision + 1))
+}
+
+internal fun CardInitFlow.confirmReentryWordsImpl() {
+    if (!ready(CardInitStage.REENTER) || view.enteredWords != view.wordCount ||
+        view.editingPosition != null || view.notice?.problem == CardInitProblem.BACKUP_MISMATCH) return
+    val current = generation ?: return
+    launch(work = { current.verifyBackup() }) { result ->
         result.onSuccess {
-            if (last) {
-                closePrefix()
-                publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, position = 0, notice = null))
-            } else publish(view.copy(position = position + 1, notice = null))
+            clearReentryWords()
+            closePrefix()
+            publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, enteredWords = 0,
+                editingPosition = null, position = 0, prefixLength = 0, notice = null))
         }.onFailure { failure ->
             if (failure is CardInitException.BackupMismatch) {
                 showReentry(CardInitNotice(CardInitProblem.BACKUP_MISMATCH))
@@ -118,9 +164,12 @@ private fun CardInitFlow.selectReentry(index: Int) {
 }
 
 internal fun CardInitFlow.undoWordImpl() {
-    if (ready(CardInitStage.REENTER) && view.position > 0) {
+    if (ready(CardInitStage.REENTER) && view.enteredWords > 0 && view.editingPosition == null) {
+        val last = view.enteredWords - 1
         prefix?.clear()
-        publish(view.copy(position = view.position - 1, prefixLength = 0, inputRevision = view.inputRevision + 1))
+        reentryWords?.clear(last)
+        publish(view.copy(enteredWords = last, position = last, prefixLength = 0,
+            inputRevision = view.inputRevision + 1, notice = null))
         return
     }
     if (!ready(CardInitStage.BACKUP_WORDS) || view.enteredWords == 0 || view.editingPosition != null ||
@@ -351,6 +400,23 @@ internal fun CardInitFlow.resumePassphraseEditingImpl() {
     publish(view.copy(passphraseReviewing = false, passphraseRevision = activeDraft()?.revision ?: 0uL))
 }
 
+internal fun CardInitFlow.submitAndConfirmRepeatPassphraseImpl() {
+    if (!ready(CardInitStage.PASSPHRASE_REPEAT) || view.passphraseLength == 0 || unicodeLength != 0) return
+    val repeat = repeatDraft ?: return
+    if (!view.passphraseReviewing) repeat.beginReview()
+    val (first, firstToken) = requireNotNull(draft).takeReviewed()
+    val (second, secondToken) = try {
+        repeat.takeReviewed()
+    } catch (failure: Exception) {
+        first.endInput()
+        first.destroy()
+        throw failure
+    }
+    closeDrafts()
+    publish(view.copy(passphraseLength = 0, passphraseReviewing = false))
+    finishGenerationWithPassphrase(first, firstToken, second, secondToken)
+}
+
 internal fun CardInitFlow.confirmPassphraseImpl() {
     if (!passphraseStage() || !view.passphraseReviewing || view.passphraseLength == 0 || unicodeLength != 0) return
     if (view.stage == CardInitStage.PASSPHRASE && view.source == CardInitSource.GENERATE) {
@@ -423,8 +489,7 @@ private fun CardInitFlow.handleGenerationFinishResult(
     result.onSuccess { handle ->
         generation = null
         CardInitFlow.dispose(current)
-        acceptMaterial(handle, used,
-            if (model == CardModel.KEYCARD4) CardInitStage.FINGERPRINT else CardInitStage.IDENTIFY)
+        acceptMaterial(handle, used, CardInitStage.FINGERPRINT)
     }.onFailure { failure ->
         when (failure) {
             is CardInitException.PassphraseMismatch -> reenterPassphrase(CardInitProblem.PASSPHRASE_MISMATCH)
@@ -492,14 +557,15 @@ private fun CardInitFlow.acceptMaterial(handle: CardInitMaterialPort, used: Bool
 
 internal fun CardInitFlow.backFromPassphraseImpl() {
     when {
+        passphraseStage() && view.passphraseReviewing -> resumePassphraseEditingImpl()
         ready(CardInitStage.PASSPHRASE_REPEAT) -> {
             closeDrafts()
             draft = SecretPassphrase()
-            publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0))
+            publish(view.copy(stage = CardInitStage.PASSPHRASE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, notice = null))
         }
         ready(CardInitStage.PASSPHRASE) -> {
             closeDrafts()
-            publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0))
+            publish(view.copy(stage = CardInitStage.PASSPHRASE_CHOICE, passphraseLength = 0, passphraseReviewing = false, unicodeDigits = 0, notice = null))
         }
     }
 }
@@ -507,16 +573,19 @@ internal fun CardInitFlow.backFromPassphraseImpl() {
 internal fun CardInitFlow.confirmFingerprintImpl() {
     if (!ready(CardInitStage.FINGERPRINT)) return
     if (model == CardModel.KEYCARD4) showPin(CardInitPinKind.EXISTING, null, null)
-    else prepareWrite(confirmedWrite = true)
+    else prepareWrite()
 }
 
 internal fun CardInitFlow.returnToSource() {
     epoch++
-    clearShownWords(); closePrefix(); closeDrafts(); clearFirstPin()
+    clearShownWords(); clearReentryWords(); closePrefix(); closeDrafts(); clearFirstPin()
     generation?.let(CardInitFlow::dispose); generation = null
     backup?.let(CardInitFlow::dispose); backup = null
+    backupWords?.close(); backupWords = null
     discardMaterial()
     retryingRandom = false; freshRandom = false
+    publish(view.copy(position = 0, enteredWords = 0, editingPosition = null, pendingWordCount = null,
+        prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
     val setup = setupSession
     launch(work = { if (model != CardModel.KEYCARD4) setup?.discardGeneration() }) { result ->
         result.onSuccess {
@@ -531,10 +600,16 @@ internal fun CardInitFlow.rejectFingerprintImpl() {
     val old = material
     material = null
     if (old != null) CardInitFlow.dispose(old)
-    launch(work = { cardPorts.backupEntry() }, discard = CardInitFlow::dispose) { result ->
+    launch(work = { cardPorts.backupEntry().also { it.beginWords(12) } }, discard = CardInitFlow::dispose) { result ->
         result.onSuccess {
             backup = it
-            publish(view.copy(stage = CardInitStage.BACKUP_ENTRY, account = null, passphraseUsed = false, notice = null))
+            closePrefix()
+            prefix = WordPrefix(dictionary)
+            backupWords?.close()
+            backupWords = EnteredWords()
+            publish(view.copy(stage = CardInitStage.BACKUP_WORDS, account = null, passphraseUsed = false,
+                wordCount = 12, enteredWords = 0, editingPosition = null, pendingWordCount = null,
+                prefixLength = 0, inputRevision = view.inputRevision + 1, notice = null))
         }.onFailure(::stop)
     }
 }

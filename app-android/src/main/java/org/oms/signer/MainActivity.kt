@@ -41,7 +41,11 @@ import org.oms.signer.card.AndroidNfcReaderPlatform
 import org.oms.signer.card.NfcReaderController
 import org.oms.signer.session.AndroidKeycardPendingReset
 import org.oms.signer.session.AndroidKeycardSetupJournal
+import org.oms.signer.session.AssociatedWalletsLookup
 import org.oms.signer.session.CardRegistryProtection
+import org.oms.signer.session.ExpectedCardTarget
+import org.oms.signer.session.LinkedWalletSummary
+import org.oms.signer.session.WalletSignerBinding
 import org.oms.signer.session.androidCardRegistryProtection
 import org.oms.signer.session.clearCardRegistryForLock
 import org.oms.signer.session.isTemporaryWalletExit
@@ -85,7 +89,7 @@ open class MainActivity : ComponentActivity() {
     private var resumed = false
     private val sessionActivity get() = this is SessionActivity
     private val handler = Handler(Looper.getMainLooper())
-    private var handoff: SessionHandoff? = null
+    @Volatile private var handoff: SessionHandoff? = null
     private var pendingSession: PendingSessionLaunch? = null
     private var actionStarted = false
     private var sessionEntered = false
@@ -102,6 +106,7 @@ open class MainActivity : ComponentActivity() {
     private var sessionCardUnlockGeneration = 0L
     private var inMultiWindow by mutableStateOf(false)
     private lateinit var cardRegistry: CardIdentityRegistry
+    @Volatile private var sessionWaiting = false
     private var waitingForSession by mutableStateOf(false)
     private var sessionClosing by mutableStateOf(false)
     private var sessionNotice by mutableStateOf<String?>(null)
@@ -168,9 +173,117 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun canAccessWalletProfiles(): Boolean =
-        !sessionActivity && !waitingForSession && ::session.isInitialized &&
-            session.state.value.page == HostPage.HOME && session.state.value.startupRiskAcknowledged &&
+        !sessionActivity && !sessionWaiting && ::session.isInitialized &&
+            session.state.value.page in setOf(
+                HostPage.HOME,
+                HostPage.CARD_ACTIONS,
+                HostPage.CARD_FAMILY,
+                HostPage.KEYCARD_REGISTRY,
+                HostPage.KEYCARD_DETAIL,
+            ) &&
+            session.state.value.startupRiskAcknowledged &&
             !isInMultiWindowMode && safeInitializationReturn()
+
+    private fun canAccessWalletProfilesForSession(gateway: SessionHandoff): Boolean {
+        val stage = walletProfiles?.startup?.state?.value?.stage ?: return false
+        return !sessionActivity &&
+            sessionWaiting &&
+            handoff === gateway &&
+            gateway.hasUnlockedCardAccess() &&
+            stage in setOf(WalletProfileStage.Open, WalletProfileStage.Locked) &&
+            ::session.isInitialized &&
+            session.state.value.startupRiskAcknowledged &&
+            !isInMultiWindowMode &&
+            safeInitializationReturn()
+    }
+
+    private fun queryAssociatedWalletsWithGate(
+        binding: WalletSignerBinding,
+        requireOpenStage: Boolean,
+        accessCheck: () -> Boolean,
+    ): AssociatedWalletsLookup {
+        val profiles = walletProfiles
+        val storage = walletProfileStorage
+        if (sessionActivity || profiles == null || storage == null ||
+            (requireOpenStage && profiles.startup.state.value.stage != WalletProfileStage.Open) ||
+            !accessCheck()
+        ) {
+            return AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+        }
+        return runCatching {
+            val wallets = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                storage.associatedWallets(binding)
+            }.map {
+                LinkedWalletSummary(
+                    profileId = it.profileId,
+                    name = it.name,
+                    network = it.account.network,
+                    accountType = it.scriptType,
+                    derivationPath = it.account.derivationPath,
+                    pendingMultisig = it.pendingMultisig,
+                )
+            }
+            AssociatedWalletsLookup.Ready(wallets)
+        }.getOrElse {
+            AssociatedWalletsLookup.Unavailable("无法核对本机关联钱包，请检查「我的钱包」状态。")
+        }
+    }
+
+    private fun queryAssociatedWalletsForMain(binding: WalletSignerBinding): AssociatedWalletsLookup =
+        queryAssociatedWalletsWithGate(binding, requireOpenStage = true, ::canAccessWalletProfiles)
+
+    private fun queryAssociatedWalletsForSession(
+        gateway: SessionHandoff,
+        binding: WalletSignerBinding,
+    ): AssociatedWalletsLookup =
+        queryAssociatedWalletsWithGate(binding, requireOpenStage = false) {
+            canAccessWalletProfilesForSession(gateway)
+        }
+
+    private fun guardedCardWriteWithGate(
+        removedBindings: List<org.oms.signer.session.WalletSignerBinding>,
+        requireOpenStage: Boolean,
+        accessCheck: () -> Boolean,
+        writeAction: () -> Unit,
+    ): org.oms.signer.session.GuardedCardWriteResult {
+        val profiles = walletProfiles
+        val storage = walletProfileStorage
+        if (sessionActivity || profiles == null || storage == null ||
+            (requireOpenStage && profiles.startup.state.value.stage != WalletProfileStage.Open) ||
+            !accessCheck()
+        ) {
+            return org.oms.signer.session.GuardedCardWriteResult.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+        }
+        return kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            storage.withUnlinkedCardsWriteGuard(
+                bindings = removedBindings,
+                isOpenCheck = {
+                    !sessionActivity &&
+                        (!requireOpenStage || profiles.startup.state.value.stage == WalletProfileStage.Open) &&
+                        accessCheck()
+                },
+                writeAction = writeAction,
+            )
+        }
+    }
+
+    private fun guardedCardWriteForMain(
+        removedBindings: List<org.oms.signer.session.WalletSignerBinding>,
+        writeAction: () -> Unit,
+    ): org.oms.signer.session.GuardedCardWriteResult =
+        guardedCardWriteWithGate(removedBindings, requireOpenStage = true, ::canAccessWalletProfiles, writeAction)
+
+    private fun guardedCardWriteForSession(
+        gateway: SessionHandoff,
+        removedBindings: List<org.oms.signer.session.WalletSignerBinding>,
+        writeAction: () -> Unit,
+    ): org.oms.signer.session.GuardedCardWriteResult =
+        guardedCardWriteWithGate(
+            removedBindings,
+            requireOpenStage = false,
+            { canAccessWalletProfilesForSession(gateway) },
+            writeAction,
+        )
 
     /** Entry for public main-process navigation, including the card's associated-wallet list. */
     internal fun openSavedWalletProfile(id: UUID): Boolean {
@@ -185,6 +298,9 @@ open class MainActivity : ComponentActivity() {
     private fun revokeWalletAccess(relock: Boolean = false) {
         authBridge.cancelWalletCredential()
         walletProfiles?.revokeAccess(relock)
+        if (relock && !sessionActivity && ::session.isInitialized) {
+            session.clearCardRegistryForLock()
+        }
     }
 
     private fun lockSessionCardStorage() {
@@ -254,6 +370,7 @@ open class MainActivity : ComponentActivity() {
         policy: String?,
         profile: WalletEnrollmentResult? = null,
         profileId: UUID? = null,
+        cardTarget: ExpectedCardTarget? = null,
     ) {
         val profiles = walletProfiles ?: return
         if (profiles.startup.state.value.stage != WalletProfileStage.Open ||
@@ -267,17 +384,21 @@ open class MainActivity : ComponentActivity() {
         if (sessionActivity || waitingForSession || !resumed || !hasWindowFocus() ||
             isInMultiWindowMode || !safeInitializationReturn()) return
         if (sessionProcessRunning()) {
+            sessionWaiting = true
             waitingForSession = true
             awaitOrphanSession(cardToolsFlow)
             return
         }
-        val explicitModel = explicitModelForSessionAction(action, session.selectedCardModel)
+        val explicitModel = cardTarget?.model ?: explicitModelForSessionAction(action, session.selectedCardModel)
+        val launchedFromRegistry = session.state.value.page == HostPage.KEYCARD_REGISTRY && action == SessionAction.KEYCARD_OTHER
+        val launchedFromCardDetail = session.state.value.page == HostPage.KEYCARD_DETAIL && action == SessionAction.CARD_PIN_MANAGE
         lateinit var gateway: SessionHandoff
         gateway = SessionHandoff(
             handler,
             enrollmentAction = action,
             policy = policy,
             profile = profile,
+            cardTarget = cardTarget,
             onClosing = { sessionClosing = true },
             cardStorage = cardProtection,
             canUseCardStorage = { safeInitializationReturn() && !isInMultiWindowMode },
@@ -298,8 +419,12 @@ open class MainActivity : ComponentActivity() {
                     }
                 }
             },
+            queryAssociatedWallets = { binding -> queryAssociatedWalletsForSession(gateway, binding) },
+            decodeCardRecords = cardRegistry::decodeRecords,
+            guardedCardWrite = { removedBindings, writeAction -> guardedCardWriteForSession(gateway, removedBindings, writeAction) },
         ) { result ->
             handoff = null
+            sessionWaiting = false
             waitingForSession = false
             sessionClosing = false
             val currentProfiles = walletProfiles
@@ -309,6 +434,7 @@ open class MainActivity : ComponentActivity() {
             }
             val allowInitSave = action in setOf(
                 SessionAction.CARD_INIT,
+                SessionAction.SATOCHIP_INIT,
                 SessionAction.KEYCARD_SETUP,
                 SessionAction.KEYCARD_MANAGE,
                 SessionAction.CARD_PIN_MANAGE,
@@ -319,18 +445,33 @@ open class MainActivity : ComponentActivity() {
                     currentProfiles?.startup?.state?.value?.stage == WalletProfileStage.Open &&
                     it.validate(network)
             }
+            val requestedOpenProfileId = result?.openProfileId?.takeIf { id ->
+                validReturn && result.cleaned && !isInMultiWindowMode && safeInitializationReturn() &&
+                    currentProfiles?.startup?.state?.value?.let { startupState ->
+                        startupState.stage == WalletProfileStage.Open &&
+                            startupState.profiles.any { it.profileId == id && it.account.network == network }
+                    } == true
+            }
             val initializationFinished = result?.initializationFinished == true && !enroll && enrollment == null
-            session.returnFromSession(
-                result?.cardModel.takeIf { !enroll && enrollment == null && !action.opensSavedWallet },
-                initializationFinished,
-                cardFlow = cardToolsFlow && enrollment == null,
-            )
+            if (requestedOpenProfileId != null) {
+                session.returnFromSession(model = null, initializationFinished = false, cardFlow = false)
+                currentProfiles?.requestOpenProfile(requestedOpenProfileId, network)
+            } else if (!((launchedFromRegistry || launchedFromCardDetail) && validReturn && enrollment == null && !initializationFinished)) {
+                session.returnFromSession(
+                    result?.cardModel.takeIf { !enroll && enrollment == null && !action.opensSavedWallet },
+                    initializationFinished,
+                    cardFlow = cardToolsFlow && enrollment == null,
+                )
+            }
             if (enrollment != null) currentProfiles?.acceptEnrollment(enrollment)
-            if (profileId != null && validReturn && result.cleaned) {
+            if (requestedOpenProfileId == null && profileId != null && validReturn && result.cleaned) {
                 currentProfiles?.requestOpenProfile(profileId, network)
             }
             sessionNotice = when {
-                enrollment != null || (initializationFinished && result.cleaned) -> null
+                result?.resetResultUnknown == true ->
+                    "重置结果未知，卡片可能已被修改。请保留助记词备份，并重新贴卡只读核对卡片状态。"
+                enrollment != null || requestedOpenProfileId != null || (initializationFinished && result.cleaned) -> null
+                (launchedFromRegistry || launchedFromCardDetail) && validReturn && result.cleaned -> null
                 action.opensSavedWallet && result != null && result.cleaned && !result.interrupted -> null
                 result?.cleaned == true -> {
                     val reason = if (result.interrupted) "离开应用后，本次会话已结束。" else "本次会话已结束。"
@@ -340,6 +481,7 @@ open class MainActivity : ComponentActivity() {
             }
         }
         handoff = gateway
+        sessionWaiting = true
         waitingForSession = true
         sessionClosing = false
         sessionNotice = null
@@ -350,6 +492,7 @@ open class MainActivity : ComponentActivity() {
             putInt(HANDOFF_NETWORK, network.ordinal)
             putBoolean(HANDOFF_STRICT_UTXO, session.state.value.strictFeeVerification)
             putBoolean(HANDOFF_PASSWORD_PROTECTED, passwordProtected)
+            putBoolean(HANDOFF_TARGETED, cardTarget != null)
         }
         try {
             startActivity(Intent(this, SessionActivity::class.java).putExtras(extras))
@@ -362,6 +505,7 @@ open class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             gateway.revoke()
             handoff = null
+            sessionWaiting = false
             waitingForSession = false
             sessionNotice = "无法开始会话，请重试。"
         }
@@ -370,6 +514,7 @@ open class MainActivity : ComponentActivity() {
     private fun awaitOrphanSession(cardFlow: Boolean = false) {
         handler.postDelayed({
             if (!sessionProcessRunning()) {
+                sessionWaiting = false
                 waitingForSession = false
                 session.returnFromSession(null, cardFlow = cardFlow)
                 sessionNotice = "会话已中断，请重新开始。"
@@ -413,7 +558,7 @@ open class MainActivity : ComponentActivity() {
         }
         val setupJournal = AndroidKeycardSetupJournal(runCatching { noBackupFilesDir }.getOrNull())
         if (sessionActivity) {
-            protectedSession = intent.getBooleanExtra(HANDOFF_PASSWORD_PROTECTED, false)
+            protectedSession = checkNotNull(pendingSession).passwordProtected
             val storage = SessionCardStorage(checkNotNull(pendingSession).parentHandoff)
             sessionCardStorage = storage
             cardRegistry = CardIdentityRegistry(storage, setupJournal)
@@ -473,6 +618,8 @@ open class MainActivity : ComponentActivity() {
                             reportSessionResult(
                                 it, cleaned, model, sessionInterrupted, initializationFinished,
                                 session.takeEnrollmentResult().takeUnless { sessionInterrupted },
+                                session.takeOpenProfileId().takeUnless { sessionInterrupted },
+                                resetResultUnknown = session.lastResetOutcomeUnknown,
                             )
                         }
                     },
@@ -501,6 +648,16 @@ open class MainActivity : ComponentActivity() {
                         preferences.getBoolean(STRICT_UTXO_PREFERENCE, false)
                     }.getOrDefault(false),
                     initialHomeNetwork = if (sessionActivity) AppNetwork.BITCOIN else preferredNetwork,
+                    queryAssociatedWallets = if (sessionActivity) {
+                        val parent = checkNotNull(pendingSession).parentHandoff
+                        { model, keyHex -> queryAssociatedWalletsFromParent(parent, WalletSignerBinding(keyHex, model)) }
+                    } else {
+                        { model, keyHex -> queryAssociatedWalletsForMain(WalletSignerBinding(keyHex, model)) }
+                    },
+                    guardedCardDelete = if (sessionActivity) null else { record, write ->
+                        guardedCardWriteForMain(listOf(WalletSignerBinding(record.keyHex, record.model)), write)
+                    },
+                    onOpenLinkedWallet = if (sessionActivity) null else ::openSavedWalletProfile,
                     onAccountRestartRequired = {
                         android.widget.Toast.makeText(applicationContext, "账户状态已变化，请重新开始会话。", android.widget.Toast.LENGTH_LONG).show()
                     }))!!
@@ -510,6 +667,7 @@ open class MainActivity : ComponentActivity() {
             session.resetHomeNetworkAfterRecreation(if (sessionActivity) AppNetwork.BITCOIN else preferredNetwork)
         }
         if (!sessionActivity && sessionProcessRunning()) {
+            sessionWaiting = true
             waitingForSession = true
             awaitOrphanSession()
         }
@@ -550,12 +708,24 @@ open class MainActivity : ComponentActivity() {
             val profiles = walletProfiles
             val profileState = profiles?.startup?.state?.collectAsStateWithLifecycle()?.value
             val canCheckProfiles = !sessionActivity && contentVisible && !waitingForSession &&
-                state.page == HostPage.HOME && state.startupRiskAcknowledged && state.connectivity.offline
-            LaunchedEffect(canCheckProfiles, profileState?.stage, contentVisible) {
+                state.page in setOf(
+                    HostPage.HOME,
+                    HostPage.CARD_ACTIONS,
+                    HostPage.CARD_FAMILY,
+                    HostPage.KEYCARD_REGISTRY,
+                    HostPage.KEYCARD_DETAIL,
+                ) && state.startupRiskAcknowledged && state.connectivity.offline
+            LaunchedEffect(canCheckProfiles, profileState?.stage, contentVisible, state.page) {
                 if (canCheckProfiles) {
                     profiles?.startup?.checkPresence()
                     if (canAccessWalletProfiles() && resumed && hasWindowFocus()) {
                         profiles?.attemptAutoUnlockIfNeeded()
+                    }
+                    if (profileState?.stage == WalletProfileStage.Open &&
+                        state.page == HostPage.KEYCARD_REGISTRY &&
+                        state.cardRegistry.records.isEmpty() && state.cardRegistry.error == null
+                    ) {
+                        session.showKeycardRegistry()
                     }
                 }
             }
@@ -589,6 +759,9 @@ open class MainActivity : ComponentActivity() {
                     onWalletProfileAction = { profiles?.performAction(it) },
                     startWorkbenchSession = if (sessionActivity) null else { action, network, policy ->
                         launchWorkbenchSession(action, network, policy)
+                    },
+                    startCardTargetSession = if (sessionActivity) null else { action, target ->
+                        launchWorkbenchSession(action, session.state.value.homeNetwork, null, cardTarget = target)
                     },
                     pendingEnrollment = enrollment,
                     cardRecords = cardRecords,

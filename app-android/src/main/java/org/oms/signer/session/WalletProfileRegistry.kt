@@ -29,6 +29,13 @@ internal data class WalletSignerBinding(
     val cardModel: CardModel,
 )
 
+sealed interface GuardedCardWriteResult {
+    data object Committed : GuardedCardWriteResult
+    data class Blocked(val wallets: List<LinkedWalletSummary>) : GuardedCardWriteResult
+    data class Unavailable(val reason: String) : GuardedCardWriteResult
+    data object WriteFailed : GuardedCardWriteResult
+}
+
 internal data class WalletProfile(
     val profileId: UUID,
     val name: String,
@@ -185,6 +192,51 @@ internal class WalletProfileRegistry(
             load(crypto::openInSession)?.first.orEmpty().filter {
                 it.signerBinding.cardModel == binding.cardModel &&
                     it.signerBinding.cardIdentityPublicKeyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+            }
+        }
+    }
+
+    suspend fun withUnlinkedCardsWriteGuard(
+        bindings: List<WalletSignerBinding>,
+        isOpenCheck: () -> Boolean = { true },
+        writeAction: () -> Unit,
+    ): GuardedCardWriteResult = withContext(io) {
+        mutex.withLock {
+            if (!isOpenCheck()) {
+                return@withLock GuardedCardWriteResult.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+            }
+            val profiles = try {
+                load(crypto::openInSession)?.first.orEmpty()
+            } catch (_: Exception) {
+                return@withLock GuardedCardWriteResult.Unavailable("无法核对本机关联钱包，请先解锁或检查「我的钱包」状态。")
+            }
+            for (binding in bindings) {
+                val registered = runCatching { isRegistered(binding) }.getOrDefault(false)
+                if (!registered) {
+                    return@withLock GuardedCardWriteResult.Unavailable("卡片记录已变更，请重新打开卡片详情后重试。")
+                }
+                val matched = profiles.filter {
+                    it.signerBinding.cardModel == binding.cardModel &&
+                        it.signerBinding.cardIdentityPublicKeyHex.equals(binding.cardIdentityPublicKeyHex, ignoreCase = true)
+                }.map {
+                    LinkedWalletSummary(
+                        profileId = it.profileId,
+                        name = it.name,
+                        network = it.account.network,
+                        accountType = it.scriptType,
+                        derivationPath = it.account.derivationPath,
+                        pendingMultisig = it.pendingMultisig,
+                    )
+                }
+                if (matched.isNotEmpty()) {
+                    return@withLock GuardedCardWriteResult.Blocked(matched)
+                }
+            }
+            try {
+                writeAction()
+                GuardedCardWriteResult.Committed
+            } catch (_: Exception) {
+                GuardedCardWriteResult.WriteFailed
             }
         }
     }
